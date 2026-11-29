@@ -193,3 +193,7 @@ Gate output for 35dd56fd62a0 (final code commit, before this LOG entry):
 [SKIP] scorecard: SKIP (inactive)
 GATE: PASS (step tier)
 ```
+
+## [F-08] Review round 1: dependency, lint and float fixes
+
+A workspace-crate name is accepted only for a `path` dependency inside the workspace (a registry crate named or renamed like a member fails); TOML comments are stripped before the workspace-lint match; `0x`, `0b`, `0o` literals skip the `f32`/`f64` suffix test. Tests that failed first: `a_registry_crate_named_like_a_member_is_rejected`, `commented_out_lints_do_not_count`, `hex_constants_ending_in_f32_are_not_floats`; all 10 `gate_static` tests pass after.

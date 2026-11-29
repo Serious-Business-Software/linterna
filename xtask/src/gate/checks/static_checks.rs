@@ -2,7 +2,6 @@ use crate::gate::assertions::{is_word, skip_token};
 use crate::gate::git::worktree;
 use crate::gate::report::{Report, Status};
 use anyhow::{Context, Result, bail};
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -55,7 +54,8 @@ fn line_has_float(line: &str) -> bool {
         if !word.as_bytes()[0].is_ascii_digit() {
             continue;
         }
-        if word.ends_with("f32") || word.ends_with("f64") {
+        let radix = ["0x", "0b", "0o"].iter().any(|p| word.starts_with(p));
+        if !radix && (word.ends_with("f32") || word.ends_with("f64")) {
             return true;
         }
         // `t.0.1` indexes a tuple; `1..2.5` is a range followed by a float.
@@ -71,7 +71,7 @@ fn line_has_float(line: &str) -> bool {
             }
         }
         let w = word.as_bytes();
-        if !(word.starts_with("0x") || word.starts_with("0b") || word.starts_with("0o")) {
+        if !radix {
             for j in 1..w.len() {
                 let exponent = matches!(w[j], b'e' | b'E') && w[j - 1].is_ascii_digit();
                 let signed = j + 1 == w.len() && matches!(b.get(i), Some(b'+' | b'-'));
@@ -179,7 +179,6 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
     let packages = meta["packages"]
         .as_array()
         .context("no packages in metadata")?;
-    let own: BTreeSet<&str> = packages.iter().filter_map(|p| p["name"].as_str()).collect();
     let dirs: Vec<PathBuf> = packages
         .iter()
         .filter_map(|p| {
@@ -198,7 +197,10 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
         for dep in deps {
             let (name, kind) = (dep["name"].as_str().unwrap_or("?"), dep["kind"].as_str());
             let user = package["name"].as_str().unwrap_or("?");
-            let allowed = own.contains(name)
+            let member = dep["path"]
+                .as_str()
+                .is_some_and(|p| dirs.iter().any(|d| d == Path::new(p)));
+            let allowed = member
                 || APPROVED.split(' ').any(|a| a == name)
                 || (kind == Some("dev") && DEV_ONLY == name);
             let git = dep["source"]
@@ -229,7 +231,18 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
 pub fn missing_workspace_lints(root: &Path) -> Result<Vec<String>> {
     let meta = metadata(root)?;
     let mut bad = Vec::new();
-    let squeeze = |t: &str| -> String { t.split_whitespace().collect() };
+    // Whitespace-free text with TOML comments (an unquoted `#` to end of line) removed.
+    let squeeze = |t: &str| -> String {
+        let lines = t.lines().map(|l| {
+            let mut quoted = false;
+            let end = l.find(|c| {
+                quoted ^= c == '"';
+                c == '#' && !quoted
+            });
+            &l[..end.unwrap_or(l.len())]
+        });
+        lines.flat_map(|l| l.split_whitespace()).collect()
+    };
     let rootless = squeeze(&std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default());
     if !rootless.contains("[workspace.lints.rust]") || !rootless.contains("unsafe_code=\"forbid\"")
     {

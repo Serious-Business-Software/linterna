@@ -136,3 +136,44 @@ fn members_must_opt_in_to_workspace_lints() {
     assert_eq!(bad.len(), 1, "{bad:?}");
     assert!(bad[0].starts_with('b'), "{bad:?}");
 }
+
+const PKG: &str = "[package]\nname = \"NAME\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
+
+fn pkg(name: &str, rest: &str) -> String {
+    PKG.replace("NAME", name) + rest
+}
+
+#[test]
+fn a_registry_crate_named_like_a_member_is_rejected() {
+    let repo = TempRepo::new();
+    repo.commit(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"fixed\"]\nresolver = \"3\"\n"),
+        ("a/Cargo.toml", &pkg("a", "[dependencies]\nfoo = { package = \"fixed\", version = \"1\" }\nfixed = { path = \"../fixed\" }\n")),
+        ("a/src/lib.rs", ""),
+        ("fixed/Cargo.toml", &pkg("fixed", "")),
+        ("fixed/src/lib.rs", ""),
+    ]);
+    let bad = xtask::gate::checks::static_checks::unapproved_dependencies(&repo.path).unwrap();
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].contains("fixed"), "{bad:?}");
+}
+
+#[test]
+fn commented_out_lints_do_not_count() {
+    let repo = TempRepo::new();
+    repo.commit(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"3\"\n# [workspace.lints.rust]\n# unsafe_code = \"forbid\"\n"),
+        ("a/Cargo.toml", &pkg("a", "[lints]\n# workspace = true\n")),
+        ("a/src/lib.rs", ""),
+    ]);
+    let bad = xtask::gate::checks::static_checks::missing_workspace_lints(&repo.path).unwrap();
+    assert_eq!(bad.len(), 2, "{bad:?}");
+    assert!(bad.iter().any(|m| m.starts_with("Cargo.toml")), "{bad:?}");
+}
+
+#[test]
+fn hex_constants_ending_in_f32_are_not_floats() {
+    use xtask::gate::checks::static_checks::float_violations;
+    assert!(float_violations("let a = 0x7f4a7f32;\nlet b = 0b1f64;").is_empty());
+    assert_eq!(float_violations("let a = 1f32;"), vec![1]);
+}
