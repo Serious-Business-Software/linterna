@@ -213,3 +213,7 @@ The `ENGINE_GATE_RUNNING` bypass is gone. The lock file is `~/.engine-gate-<12 h
 ## [F-09] Review round 1: error codes and target directory
 
 E0583 was missing from the missing-symbol list in the previous commit (a formatter had reflowed the array so the edit never applied); it is now there with E0603 and E0616 (private items), covered by `missing_module_and_private_item_errors_count_as_missing_symbols`. Cargo runs started by the gate remove any inherited `CARGO_TARGET_DIR` unless one is given, because the `answer_key` run sets it and the new driver tests start cargo inside that run.
+
+## [F-10] Scenario format, validation and schema
+
+Plan: a `sim` crate whose `Scenario` is parsed with serde (`deny_unknown_fields`) and validated into a `Resolved` with `Fx` values; decimals are JSON strings parsed with `Fx::parse`; errors carry the field path. Arena helpers (`arena_min`, `arena_max`, `contains`, `clamp_to_arena`) live on `Resolved` for later tasks. Test that failed first: `crates/sim/tests/scenario.rs` (compile error, module `scenario` missing). All 6 tests pass after.
