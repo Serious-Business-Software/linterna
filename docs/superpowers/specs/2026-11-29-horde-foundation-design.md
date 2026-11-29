@@ -255,3 +255,23 @@ The milestone is done when all of these hold on `horde-foundation` at one commit
 - CLI flag names and the exact JSON shapes of results, within Section 5.8.
 - The fixed tick counts per scenario used by gate check 8, balancing coverage against gate runtime (the 10M CPU runs are the slow ones).
 - The order of steps, written as a plan before work starts.
+
+## 9. Future requirements (owner, 2026-11-29; not in this milestone, but designs must not preclude them)
+
+### 9.1 Local AI models
+
+It must be easy to add AI models to games: small local models for speech or text generation, Apple's Foundation Models on Apple platforms, and remote APIs later.
+
+- Model output is not deterministic and not available on every device, so it never runs inside the simulation tick. A game requests a result; a provider fulfils it asynchronously; the result enters the simulation at a specific tick as a recorded input, exactly like player input, and is stored in the replay. Replays, seeks and every determinism check reuse recorded results and never call the model again.
+- Providers sit behind one interface (Apple Foundation Models, MLX, local model runtimes, remote APIs).
+- Output that never touches simulation state (for example synthesized speech) is cached by a hash of its input and may be regenerated freely.
+- Native bindings to Apple frameworks will be the one isolated crate exempt from `forbid(unsafe_code)`, with owner approval, run under Miri where possible.
+
+### 9.2 Procedural generation
+
+Procedural generation of giant worlds should be easier in this engine than in any other.
+
+- Chunk content is a pure integer function of (world seed, chunk coordinate), built on the counter-based `rand` of Section 5.2, so any chunk generates identically in any order on any device, and on the GPU through WGSL twins.
+- Fixed-point noise functions (value, gradient and similar) live in `fixed` with WGSL twins.
+- Saves store only what the player changed relative to the generated world.
+- Agents get map previews: render a generator's output over any region at any zoom, so a generator can be tuned by looking at it.
