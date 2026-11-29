@@ -133,3 +133,9 @@ Plan: attribute detection removes all whitespace from the added line and matches
 ## [F-07] Fail closed on paths
 
 Plan: the changed-path list is read as raw bytes and a non-UTF-8 list is a violation; a scanned test or manifest file whose per-file diff is empty is a violation. No test for either: APFS refuses non-UTF-8 file names and a literal pathspec cannot be made to miss a listed path in a temp repo. Existing 21 xtask tests still pass.
+
+## [F-07] Refine manifest protection
+
+Plan: manifest protection matches TOML keys at line start (`test`, `harness`, `autotests`, `autobenches`, `bench`, `members`, `exclude`, `default-members`, `required-features`, and `[[test]]` or `[[bench]]` tables) instead of substrings, so adding `proptest = "1"` is not a violation; newly added manifests are exempt; any change to `rust-toolchain.toml`, any `build.rs` or any path containing `.cargo/config` is a violation. No regex crate.
+
+Test that failed first: `adding_a_dependency_with_test_in_its_name_is_fine`, `new_manifests_are_exempt` and `toolchain_build_scripts_and_cargo_config_are_protected` failed against the substring matcher (3 failed, 18 passed). After the change `cargo test -p xtask` passes (25 tests).

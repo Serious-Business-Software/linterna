@@ -200,3 +200,66 @@ fn editing_root_workspace_members_is_a_violation() {
         "{v:?}"
     );
 }
+
+#[test]
+fn adding_a_dependency_with_test_in_its_name_is_fine() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/Cargo.toml", "[package]\nname = \"a\"\n")]);
+    let candidate = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\n\n[dev-dependencies]\nproptest = \"1\"\n",
+    )]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert!(v.is_empty(), "{v:?}");
+}
+
+#[test]
+fn manifest_keys_match_at_line_start_with_spacing() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/Cargo.toml", "[package]\nname = \"a\"\n")]);
+    for bad in [
+        "  harness=false",
+        "[[test]]",
+        "[[bench]]",
+        "default-members = []",
+    ] {
+        let candidate = repo.commit(&[(
+            "crates/a/Cargo.toml",
+            &format!("[package]\nname = \"a\"\n{bad}\n"),
+        )]);
+        let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+        assert_eq!(v.len(), 1, "{bad}: {v:?}");
+    }
+}
+
+#[test]
+fn new_manifests_are_exempt() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("README", "x\n")]);
+    let candidate = repo.commit(&[(
+        "crates/b/Cargo.toml",
+        "[package]\nname = \"b\"\n\n[[test]]\nname = \"t\"\n",
+    )]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert!(v.is_empty(), "{v:?}");
+}
+
+#[test]
+fn toolchain_build_scripts_and_cargo_config_are_protected() {
+    for path in [
+        "rust-toolchain.toml",
+        "crates/a/build.rs",
+        "build.rs",
+        ".cargo/config.toml",
+        "crates/a/.cargo/config",
+    ] {
+        let repo = TempRepo::new();
+        let parent = repo.commit(&[(path, "a\n")]);
+        let candidate = repo.commit(&[(path, "b\n")]);
+        let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+        assert!(!v.is_empty(), "{path}: {v:?}");
+        let added = repo.commit(&[("other/build.rs", "x\n")]);
+        let v = protected_violations(&repo.path, &candidate, &added).unwrap();
+        assert!(!v.is_empty(), "added build.rs: {v:?}");
+    }
+}

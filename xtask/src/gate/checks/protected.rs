@@ -5,10 +5,11 @@ use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const MANIFEST_WORDS: [&str; 8] = [
+const MANIFEST_KEYS: [&str; 9] = [
     "test",
     "harness",
     "autotests",
+    "autobenches",
     "bench",
     "members",
     "exclude",
@@ -24,6 +25,27 @@ const ATTRIBUTES: [&str; 7] = [
     "#[cfg_attr(",
     "#![cfg_attr(",
 ];
+
+/// True for a manifest line that sets a protected key (`key =`) or opens a `[[test]]` or `[[bench]]` table.
+fn manifest_key_line(text: &str) -> bool {
+    let text = text.trim_start();
+    if text.starts_with("[[") {
+        let squeezed: String = text.split_whitespace().collect();
+        return squeezed.starts_with("[[test]]") || squeezed.starts_with("[[bench]]");
+    }
+    let key_end = text
+        .find(|c: char| c.is_whitespace() || c == '=')
+        .unwrap_or(text.len());
+    let key = text[..key_end].trim_matches(['"', '\'']);
+    text[key_end..].trim_start().starts_with('=') && MANIFEST_KEYS.contains(&key)
+}
+
+/// Files whose every change is a violation: toolchain pin, build scripts and cargo config.
+fn always_protected(path: &str) -> bool {
+    path == "rust-toolchain.toml"
+        || path.rsplit('/').next() == Some("build.rs")
+        || path.contains(".cargo/config")
+}
 
 fn in_test_dir(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
@@ -49,6 +71,7 @@ fn file_violations(
     candidate: &str,
     path: &str,
     spans: &BTreeSet<usize>,
+    added: bool,
 ) -> Result<Vec<String>> {
     let literal = format!(":(literal){path}");
     let diff = git(
@@ -66,7 +89,7 @@ fn file_violations(
             &literal,
         ],
     )?;
-    let (tests, manifest) = (in_test_dir(path), is_manifest(path));
+    let (tests, manifest) = (in_test_dir(path), is_manifest(path) && !added);
     let mut found = Vec::new();
     if diff.trim().is_empty() {
         found.push(format!(
@@ -86,7 +109,7 @@ fn file_violations(
                 old_count == 0 && spans.contains(&old_start) && spans.contains(&(old_start + 1));
         } else if in_hunks && line.starts_with('-') {
             let text = line[1..].trim();
-            let keyword = MANIFEST_WORDS.iter().any(|k| text.contains(k));
+            let keyword = manifest_key_line(text);
             if tests || (manifest && keyword) {
                 found.push(format!(
                     "{path}:{old_line}: line removed or edited: {}",
@@ -99,7 +122,7 @@ fn file_violations(
             let squeezed: String = text.split_whitespace().collect();
             let attribute =
                 path.ends_with(".rs") && tests && ATTRIBUTES.iter().any(|a| squeezed.contains(a));
-            let keyword = MANIFEST_WORDS.iter().any(|k| text.contains(k));
+            let keyword = manifest_key_line(text);
             if pure_add_inside && tests {
                 found.push(format!(
                     "{path}:{old_line}: line added inside an assertion: {text}"
@@ -155,6 +178,11 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
         if path == "docs/BASELINE.md" && !listed.trim().is_empty() {
             found.push(format!("{path}: baseline changed or deleted"));
         }
+        if always_protected(path) {
+            found.push(format!(
+                "{path}: toolchain, build script or cargo config changed"
+            ));
+        }
         if in_test_dir(path) || is_manifest(path) {
             let spans = if status == "A" || !path.ends_with(".rs") {
                 BTreeSet::new()
@@ -164,7 +192,14 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
                         .with_context(|| format!("reading {path}"))?,
                 )
             };
-            found.extend(file_violations(repo, parent, candidate, path, &spans)?);
+            found.extend(file_violations(
+                repo,
+                parent,
+                candidate,
+                path,
+                &spans,
+                status == "A",
+            )?);
         }
     }
     Ok(found)
