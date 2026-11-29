@@ -2,6 +2,7 @@
 
 pub mod cpu;
 pub mod grid;
+pub mod interact;
 pub mod player;
 pub mod scenario;
 pub mod simulator;
