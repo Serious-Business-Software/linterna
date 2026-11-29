@@ -122,7 +122,9 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             ),
             ("tests", ..) => checks::tests::check(&mut report, &repo, parent, candidate),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
-            ("determinism", ..) => checks::determinism::check(&mut report, &repo, candidate, tier),
+            ("determinism", ..) => {
+                checks::determinism::check(&mut report, &repo, parent, candidate, tier)
+            }
             _ => report.add(id, Status::Fail, "not implemented"),
         }
     }

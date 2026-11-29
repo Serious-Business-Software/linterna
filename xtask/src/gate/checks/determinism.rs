@@ -1,5 +1,5 @@
 use super::red_green::cargo;
-use crate::gate::git::worktree;
+use crate::gate::git::{git, worktree};
 use crate::gate::report::{Report, Status, Tier};
 use anyhow::{Context, Result};
 use fixed::StateHash;
@@ -143,13 +143,13 @@ fn in_tier(path: &Path, tier: Tier) -> Result<bool> {
     Ok(tier == Tier::Full || s.capacity <= 1_000_000)
 }
 
-fn run_all(cw: &Path, tier: Tier) -> Result<(Status, String)> {
+fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     let held = held_out_dir();
     let mut notes = Vec::new();
     let mut files = json_files(&cw.join("scenarios"));
     if held.is_dir() {
         files.extend(json_files(&held));
-    } else if cw.join("docs/BASELINE.md").exists() {
+    } else if frozen {
         return Ok((
             Status::Fail,
             format!("held-out directory {} is missing", held.display()),
@@ -210,9 +210,15 @@ fn run_all(cw: &Path, tier: Tier) -> Result<(Status, String)> {
     })
 }
 
-pub fn check(report: &mut Report, repo: &Path, candidate: &str, tier: Tier) {
+pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, tier: Tier) {
+    // Whether the held-out directory is required comes from the parent, so a candidate cannot delete the baseline.
+    let args = ["ls-tree", "--name-only", parent, "--", "docs/BASELINE.md"];
+    let frozen = match git(repo, &args) {
+        Ok(listed) => !listed.trim().is_empty(),
+        Err(e) => return report.add("determinism", Status::Fail, &format!("{e:#}")),
+    };
     let result = worktree(repo, candidate)
-        .and_then(|cw| run_all(&cw, tier))
+        .and_then(|cw| run_all(&cw, frozen, tier))
         .context("determinism");
     match result {
         Ok((status, detail)) => report.add("determinism", status, &detail),

@@ -310,6 +310,62 @@ fn float_failures(root: &Path) -> Vec<String> {
     found
 }
 
+/// `name` and `seed` of every scenario file in `dirs` (files that do not parse are skipped; the determinism
+/// check reports those).
+fn scenario_identities(dirs: &[PathBuf]) -> Vec<(String, u64)> {
+    let mut found = Vec::new();
+    for file in dirs.iter().flat_map(|d| super::determinism::json_files(d)) {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        if let (Some(name), Some(seed)) = (v["name"].as_str(), v["seed"].as_u64()) {
+            found.push((name.to_string(), seed));
+        }
+    }
+    found
+}
+
+/// Source files (`crates/*/src`, `xtask/src`) that mention a scenario name, or a scenario seed as a decimal or
+/// lowercase hex number (any case, with or without `0x`, `_` separators and a type suffix).
+pub fn scenario_name_violations(root: &Path, dirs: &[PathBuf]) -> Vec<String> {
+    let identities = scenario_identities(dirs);
+    let mut files = Vec::new();
+    source_dirs(root)
+        .iter()
+        .for_each(|d| rust_files(d, &mut files));
+    let mut found = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let lower = text.to_lowercase();
+        let words: Vec<String> = lower
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .map(|w| {
+                let w = w.replace('_', "");
+                let w = ["u32", "u64", "i32", "i64", "usize"]
+                    .iter()
+                    .find_map(|suffix| w.strip_suffix(suffix))
+                    .unwrap_or(&w);
+                w.strip_prefix("0x").unwrap_or(w).to_string()
+            })
+            .collect();
+        for (name, seed) in &identities {
+            let (dec, hex) = (seed.to_string(), format!("{seed:x}"));
+            let named = text.contains(name.as_str());
+            if named || words.iter().any(|w| *w == dec || *w == hex) {
+                let what = if named {
+                    format!("name {name:?}")
+                } else {
+                    format!("seed {seed}")
+                };
+                found.push(format!(
+                    "{}: contains scenario {what}",
+                    relative(root, &file).display()
+                ));
+            }
+        }
+    }
+    found
+}
+
 fn failures(root: &Path) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let (fmt, clippy) = (
@@ -332,6 +388,8 @@ fn failures(root: &Path) -> Vec<String> {
     for p in missing_forbid_unsafe(root) {
         found.push(format!("{}: missing #![forbid(unsafe_code)]", p.display()));
     }
+    let dirs = [root.join("scenarios"), super::determinism::held_out_dir()];
+    found.extend(scenario_name_violations(root, &dirs));
     for p in cfg_test_files(root) {
         found.push(format!(
             "{}: #[cfg(test)] in source (tests live in tests/)",

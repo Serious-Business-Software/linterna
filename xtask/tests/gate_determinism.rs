@@ -1,7 +1,11 @@
+mod support;
+
 use fixed::StateHash;
 use std::sync::atomic::{AtomicU32, Ordering};
+use support::TempRepo;
 use xtask::Tier;
 use xtask::gate::checks::determinism::{determinism_for, determinism_with};
+use xtask::gate::checks::static_checks::scenario_name_violations;
 
 const SMALL: &str = r#"{
   "name": "tiny", "seed": 7, "ticks": 40,
@@ -71,4 +75,36 @@ fn a_simulator_that_differs_on_its_second_instance_is_named_with_its_tick() {
     assert!(err.contains("tiny"), "{err}");
     assert!(err.contains("single run 2"), "{err}");
     assert!(err.contains("tick 0"), "{err}");
+}
+
+#[test]
+fn the_lint_flags_a_scenario_name_and_a_seed_in_source() {
+    let repo = TempRepo::new();
+    repo.commit(&[
+        (
+            "scenarios/a.json",
+            r#"{ "name": "swarm-1m", "seed": 3390212577 }"#,
+        ),
+        ("crates/a/src/lib.rs", "const N: &str = \"swarm-1m\";\n"),
+        ("crates/b/src/lib.rs", "const S: u32 = 3390212577;\n"),
+        ("crates/c/src/lib.rs", "const S: u32 = 0xCA1289E1;\n"),
+        ("xtask/src/ok.rs", "const S: u32 = 33902125770;\n"),
+    ]);
+    let dirs = [repo.path.join("scenarios")];
+    let found = scenario_name_violations(&repo.path, &dirs);
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(found.iter().any(|f| f.contains("crates/a/src/lib.rs")));
+    assert!(found.iter().any(|f| f.contains("crates/b/src/lib.rs")));
+    assert!(found.iter().any(|f| f.contains("crates/c/src/lib.rs")));
+}
+
+#[test]
+fn the_tuning_scenarios_load_and_validate() {
+    for name in ["swarm-100k", "swarm-1m", "swarm-10m", "clump-1m"] {
+        let path = format!("{}/../scenarios/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let text = std::fs::read_to_string(&path).unwrap();
+        let s = sim::load_scenario(&text).unwrap();
+        assert_eq!(s.name, name);
+        s.validate().unwrap();
+    }
 }

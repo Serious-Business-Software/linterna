@@ -1,0 +1,70 @@
+{
+  "name": "swarm-1m",
+  "seed": 3390212577,
+  "tick_rate": 60,
+  "ticks": 3600,
+  "arena": {
+    "origin_chunk": [
+      -1,
+      -1
+    ],
+    "size_chunks": [
+      2,
+      2
+    ]
+  },
+  "capacity": 1000000,
+  "spawn": {
+    "kind": "uniform"
+  },
+  "enemy": {
+    "radius": "0.5",
+    "max_speed": "0.2",
+    "accel": "0.1",
+    "separation": "0.5",
+    "max_neighbors": 16,
+    "health": 30,
+    "respawn_delay": 120
+  },
+  "player": {
+    "start": [
+      "1024",
+      "1024"
+    ],
+    "radius": "1",
+    "speed": "0.25",
+    "aura_radius": "6",
+    "aura_damage": 1,
+    "contact_damage": 1
+  },
+  "script": [
+    {
+      "ticks": 240,
+      "move": [
+        1,
+        0
+      ]
+    },
+    {
+      "ticks": 240,
+      "move": [
+        0,
+        1
+      ]
+    },
+    {
+      "ticks": 240,
+      "move": [
+        -1,
+        0
+      ]
+    },
+    {
+      "ticks": 240,
+      "move": [
+        0,
+        -1
+      ]
+    }
+  ]
+}
