@@ -197,3 +197,7 @@ GATE: PASS (step tier)
 ## [F-08] Review round 1: dependency, lint and float fixes
 
 A workspace-crate name is accepted only for a `path` dependency inside the workspace (a registry crate named or renamed like a member fails); TOML comments are stripped before the workspace-lint match; `0x`, `0b`, `0o` literals skip the `f32`/`f64` suffix test. Tests that failed first: `a_registry_crate_named_like_a_member_is_rejected`, `commented_out_lints_do_not_count`, `hex_constants_ending_in_f32_are_not_floats`; all 10 `gate_static` tests pass after.
+
+## [F-07] Review round 1: manifest protection
+
+The root `Cargo.toml` is always protected; added or removed lines inside a multi-line array under a protected key are violations (old line numbers checked against the parent, new against the candidate); the key matcher splits at every `=` outside quotes so `description = "a test = b"` is fine. Tests that failed first: `root_manifest_changes_are_always_violations`, `lines_inside_a_protected_multi_line_array_are_violations`, `equals_inside_a_quoted_value_is_not_a_key`; 28 `gate_protected` tests pass after.

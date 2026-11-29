@@ -44,8 +44,15 @@ fn manifest_key_line(text: &str) -> bool {
         .iter()
         .any(|p| h.starts_with(p));
     }
-    let mut pieces: Vec<&str> = text.split('=').collect();
-    pieces.pop();
+    // Split at every `=` outside a quoted string; the last piece is the final value, not a key.
+    let (mut pieces, mut start, mut quoted) = (Vec::new(), 0, false);
+    for (i, c) in text.char_indices() {
+        quoted ^= c == '"';
+        if c == '=' && !quoted {
+            pieces.push(&text[start..i]);
+            start = i + 1;
+        }
+    }
     pieces.iter().any(|piece| {
         let key = piece.rsplit(['{', ',']).next().unwrap_or("");
         key.split(|c: char| c == '.' || c.is_whitespace())
@@ -53,11 +60,28 @@ fn manifest_key_line(text: &str) -> bool {
     })
 }
 
+/// 1-based lines inside a multi-line array whose key is protected (`members = [` up to the closing `]`).
+fn protected_array_lines(text: &str) -> BTreeSet<usize> {
+    let (mut inside, mut open) = (BTreeSet::new(), false);
+    for (i, line) in text.lines().enumerate() {
+        if open {
+            inside.insert(i + 1);
+            open = !line.contains(']');
+        } else if !line.trim_start().starts_with('[') && manifest_key_line(line) {
+            let value = line.split_once('=').map_or("", |(_, v)| v);
+            open = value.matches('[').count() > value.matches(']').count();
+        }
+    }
+    inside
+}
+
 /// Files whose every change is a violation: toolchain pin, build scripts, cargo, deny, clippy and rustfmt config.
 fn always_protected(path: &str) -> bool {
     let path = &path.to_ascii_lowercase();
     let names = "rust-toolchain rust-toolchain.toml build.rs deny.toml clippy.toml rustfmt.toml .rustfmt.toml .clippy.toml";
-    names.split(' ').any(|n| path.rsplit('/').next() == Some(n)) || path.contains(".cargo/config")
+    names.split(' ').any(|n| path.rsplit('/').next() == Some(n))
+        || path == "cargo.toml"
+        || path.contains(".cargo/config")
 }
 
 fn in_test_dir(path: &str) -> bool {
@@ -111,7 +135,16 @@ fn file_violations(
             "{path}: listed as changed but its diff is empty, cannot be checked"
         ));
     }
-    let (mut old_line, mut pure_add_inside) = (0, false);
+    let show = |rev: &str| git(repo, &["show", &format!("{rev}:{path}")]).unwrap_or_default();
+    let (old_arrays, new_arrays) = if manifest {
+        (
+            protected_array_lines(&show(parent)),
+            protected_array_lines(&show(candidate)),
+        )
+    } else {
+        Default::default()
+    };
+    let (mut old_line, mut new_line, mut pure_add_inside) = (0, 0, false);
     let mut in_hunks = false;
     for line in diff.lines() {
         if let Some(header) = line.strip_prefix("@@ -") {
@@ -119,12 +152,13 @@ fn file_violations(
             let mut parts = header.split(' ');
             let (old_start, old_count) = span(parts.next().unwrap_or(""));
             old_line = old_start;
+            new_line = span(parts.next().unwrap_or("").trim_start_matches('+')).0;
             // A pure insertion goes after old line `old_start`; it is inside an assertion when both neighbours are.
             pure_add_inside =
                 old_count == 0 && spans.contains(&old_start) && spans.contains(&(old_start + 1));
         } else if in_hunks && line.starts_with('-') {
             let text = line[1..].trim();
-            let keyword = manifest_key_line(text);
+            let keyword = manifest_key_line(text) || old_arrays.contains(&old_line);
             if tests || (manifest && keyword) {
                 found.push(format!(
                     "{path}:{old_line}: line removed or edited: {}",
@@ -138,7 +172,8 @@ fn file_violations(
             let attribute = path.to_ascii_lowercase().ends_with(".rs")
                 && tests
                 && ATTRIBUTES.iter().any(|a| squeezed.contains(a));
-            let keyword = manifest_key_line(text);
+            let keyword = manifest_key_line(text) || new_arrays.contains(&new_line);
+            new_line += 1;
             if pure_add_inside && tests {
                 found.push(format!(
                     "{path}:{old_line}: line added inside an assertion: {text}"

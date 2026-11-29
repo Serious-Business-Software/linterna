@@ -342,3 +342,50 @@ fn unusual_path_characters_fail_closed() {
         );
     }
 }
+
+#[test]
+fn root_manifest_changes_are_always_violations() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("Cargo.toml", "[workspace]\nresolver = \"3\"\n")]);
+    let candidate = repo.commit(&[(
+        "Cargo.toml",
+        "[workspace]\nresolver = \"3\"\n[profile.dev]\nopt-level = 1\n",
+    )]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert!(!v.is_empty(), "{v:?}");
+}
+
+#[test]
+fn lines_inside_a_protected_multi_line_array_are_violations() {
+    let repo = TempRepo::new();
+    let base = "[package]\nname = \"a\"\n[features]\nx = [\n  \"y\",\n]\n[workspace]\nmembers = [\n  \"p\",\n  \"q\",\n]\n";
+    let parent = repo.commit(&[("crates/a/Cargo.toml", base)]);
+    let added = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        &base.replace("  \"q\",\n", "  \"q\",\n  \"evil\",\n"),
+    )]);
+    let v = protected_violations(&repo.path, &parent, &added).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains("evil"), "{v:?}");
+    let removed = repo.commit(&[("crates/a/Cargo.toml", &base.replace("  \"p\",\n", ""))]);
+    let v = protected_violations(&repo.path, &parent, &removed).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    let other = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        &base.replace("  \"y\",\n", "  \"y\",\n  \"z\",\n"),
+    )]);
+    let v = protected_violations(&repo.path, &parent, &other).unwrap();
+    assert!(v.is_empty(), "{v:?}");
+}
+
+#[test]
+fn equals_inside_a_quoted_value_is_not_a_key() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/Cargo.toml", "[package]\nname = \"a\"\n")]);
+    let candidate = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\ndescription = \"a test = b\"\n",
+    )]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert!(v.is_empty(), "{v:?}");
+}
