@@ -5,7 +5,25 @@ use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const MANIFEST_WORDS: [&str; 4] = ["test", "harness", "autotests", "bench"];
+const MANIFEST_WORDS: [&str; 8] = [
+    "test",
+    "harness",
+    "autotests",
+    "bench",
+    "members",
+    "exclude",
+    "default-members",
+    "required-features",
+];
+const ATTRIBUTES: [&str; 7] = [
+    "#[ignore",
+    "#![ignore",
+    "#[should_panic",
+    "#[cfg(",
+    "#![cfg(",
+    "#[cfg_attr(",
+    "#![cfg_attr(",
+];
 
 fn in_test_dir(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
@@ -14,7 +32,7 @@ fn in_test_dir(path: &str) -> bool {
 
 fn is_manifest(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
-    path == "xtask/Cargo.toml"
+    ["Cargo.toml", ".cargo/config.toml", "xtask/Cargo.toml"].contains(&path)
         || (parts.len() == 3 && parts[0] == "crates" && parts[2] == "Cargo.toml")
 }
 
@@ -73,11 +91,9 @@ fn file_violations(
             old_line += 1;
         } else if in_hunks && line.starts_with('+') {
             let text = line[1..].trim();
-            let attribute = path.ends_with(".rs")
-                && tests
-                && ["#[ignore", "#[should_panic", "#[cfg("]
-                    .iter()
-                    .any(|a| text.contains(a));
+            let squeezed: String = text.split_whitespace().collect();
+            let attribute =
+                path.ends_with(".rs") && tests && ATTRIBUTES.iter().any(|a| squeezed.contains(a));
             let keyword = MANIFEST_WORDS.iter().any(|k| text.contains(k));
             if pure_add_inside && tests {
                 found.push(format!(

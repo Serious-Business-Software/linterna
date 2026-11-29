@@ -175,3 +175,28 @@ fn manifest_test_settings_are_protected() {
 fn whitespace_between_macro_name_and_bang_counts() {
     assert_eq!(assertion_lines("assert !(\n x);\n"), set(&[1, 2]));
 }
+
+#[test]
+fn spaced_ignore_attribute_is_a_violation() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/tests/t.rs", TEST_V1)]);
+    let attr = concat!("# [ ig", "nore ]");
+    let candidate = repo.commit(&[("crates/a/tests/t.rs", &format!("{attr}\n{TEST_V1}"))]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+}
+
+#[test]
+fn editing_root_workspace_members_is_a_violation() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n")]);
+    let candidate = repo.commit(&[(
+        "Cargo.toml",
+        "[workspace]\nmembers = [\"crates/*\", \"xtask\"]\n",
+    )]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert!(
+        !v.is_empty() && v.iter().all(|m| m.contains("Cargo.toml")),
+        "{v:?}"
+    );
+}

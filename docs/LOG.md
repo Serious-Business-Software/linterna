@@ -125,3 +125,7 @@ Tests: `xtask/tests/gate_protected.rs` (15 tests) and `xtask/tests/gate_size.rs`
 [SKIP] scorecard: SKIP (inactive)
 GATE: PASS (step tier)
 ```
+
+## [F-07] Harden attribute and manifest detection
+
+Plan: attribute detection removes all whitespace from the added line and matches `#[ignore`, `#![ignore`, `#[should_panic`, `#[cfg(`, `#![cfg(`, `#[cfg_attr(` and `#![cfg_attr(`; protected manifests now include the root `Cargo.toml` and `.cargo/config.toml`, and the manifest keywords add `members`, `exclude`, `default-members` and `required-features`. Tests: `spaced_ignore_attribute_is_a_violation`, `editing_root_workspace_members_is_a_violation`; `cargo test -p xtask` passes (21).
