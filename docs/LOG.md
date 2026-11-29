@@ -129,3 +129,7 @@ GATE: PASS (step tier)
 ## [F-07] Harden attribute and manifest detection
 
 Plan: attribute detection removes all whitespace from the added line and matches `#[ignore`, `#![ignore`, `#[should_panic`, `#[cfg(`, `#![cfg(`, `#[cfg_attr(` and `#![cfg_attr(`; protected manifests now include the root `Cargo.toml` and `.cargo/config.toml`, and the manifest keywords add `members`, `exclude`, `default-members` and `required-features`. Tests: `spaced_ignore_attribute_is_a_violation`, `editing_root_workspace_members_is_a_violation`; `cargo test -p xtask` passes (21).
+
+## [F-07] Fail closed on paths
+
+Plan: the changed-path list is read as raw bytes and a non-UTF-8 list is a violation; a scanned test or manifest file whose per-file diff is empty is a violation. No test for either: APFS refuses non-UTF-8 file names and a literal pathspec cannot be made to miss a listed path in a temp repo. Existing 21 xtask tests still pass.

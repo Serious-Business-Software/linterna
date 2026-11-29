@@ -1,5 +1,5 @@
 use crate::gate::assertions::assertion_lines;
-use crate::gate::git::git;
+use crate::gate::git::{git, git_bytes};
 use crate::gate::report::{Report, Status};
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
@@ -68,6 +68,11 @@ fn file_violations(
     )?;
     let (tests, manifest) = (in_test_dir(path), is_manifest(path));
     let mut found = Vec::new();
+    if diff.trim().is_empty() {
+        found.push(format!(
+            "{path}: listed as changed but its diff is empty, cannot be checked"
+        ));
+    }
     let (mut old_line, mut pure_add_inside) = (0, false);
     let mut in_hunks = false;
     for line in diff.lines() {
@@ -109,7 +114,7 @@ fn file_violations(
 
 /// One message per violation between `parent` and `candidate`.
 pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Result<Vec<String>> {
-    let names = git(
+    let raw = git_bytes(
         repo,
         &[
             "diff",
@@ -120,6 +125,11 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
             candidate,
         ],
     )?;
+    let Ok(names) = String::from_utf8(raw) else {
+        return Ok(vec![
+            "changed path list is not valid UTF-8, cannot be checked".into(),
+        ]);
+    };
     // Absent is "not frozen"; any other git failure is an error (the check fails closed).
     let listed = git(
         repo,

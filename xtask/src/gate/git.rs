@@ -3,6 +3,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub fn git(repo: &Path, args: &[&str]) -> Result<String> {
+    Ok(String::from_utf8_lossy(&git_bytes(repo, args)?).into_owned())
+}
+
+/// Raw stdout, for callers that must not accept lossy text.
+pub fn git_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let out = Command::new("git")
         .current_dir(repo)
         .args(["-c", "core.quotepath=false"])
@@ -16,7 +21,7 @@ pub fn git(repo: &Path, args: &[&str]) -> Result<String> {
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out.stdout)
 }
 
 pub fn resolve(repo: &Path, rev: &str) -> Result<String> {
