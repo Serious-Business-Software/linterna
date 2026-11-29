@@ -217,3 +217,7 @@ E0583 was missing from the missing-symbol list in the previous commit (a formatt
 ## [F-10] Scenario format, validation and schema
 
 Plan: a `sim` crate whose `Scenario` is parsed with serde (`deny_unknown_fields`) and validated into a `Resolved` with `Fx` values; decimals are JSON strings parsed with `Fx::parse`; errors carry the field path. Arena helpers (`arena_min`, `arena_max`, `contains`, `clamp_to_arena`) live on `Resolved` for later tasks. Test that failed first: `crates/sim/tests/scenario.rs` (compile error, module `scenario` missing). All 6 tests pass after.
+
+## [F-11] World state, spawning and the player
+
+Plan: structure-of-arrays `Horde`, `World::hash` in the brief's field order, deterministic spawning (uniform: chunk then local per axis from one draw and its mix, so 64 chunks stay valid; near player: streams 2 and 3, clamped to the arena), and `move_player` with the 46341 diagonal scale and arena clamp (maximum is arena_max minus one raw unit). Test that failed first: `crates/sim/tests/world.rs` (unresolved imports `sim::world`, `sim::move_player`, `sim::spawn_world`). All 4 tests pass after.
