@@ -253,3 +253,11 @@ Plan: `interact_one` runs per slot on the post-integration buffer (alive: contac
 ## [F-16] The multithreaded CPU path
 
 Plan: `Threads::Multi` builds keys and sorts them with rayon (`par_extend`, `par_sort_unstable` on unique keys), runs steer and integrate and interact as one parallel pass each over zipped SoA field slices (each task owns exactly one slot), and sums player damage and `World::hash_par` with wrapping addition, so every thread count gives the single-thread hash. `interact_one` is now a wrapper over a by-value `Slot` rule shared with the parallel pass. `with_thread_count(n, f)` runs `f` inside a dedicated pool. Test that failed first: `crates/sim/tests/threads.rs` (compile error, no `with_thread_count`). The 20,000-enemy 200-tick comparison over threads 1, 3, 14 and 64 runs in release only; a 2,000-enemy 50-tick variant and a capacity-1 run on 64 threads run in debug too. All pass.
+
+## [F-17] Snapshots and seek
+
+Plan: `Timeline` keeps a snapshot whenever `tick_index() % every == 0` (replacing a same-tick or later snapshot so it stays sorted after a rewind); `seek` restores the latest snapshot at or before the target and ticks forward with `inputs[t]` (absolute tick, `[0, 0]` past the end) or the scenario script. Test that failed first: `crates/sim/tests/seek.rs` (compile error, no `sim::seek`). Both tests pass after: ticks 0, 1, 137, 250, 300 and backwards seeks match the straight run, and recorded inputs seek correctly.
+
+## [F-17] Review fix: seek returns an error
+
+`Timeline::new(sim, every)` now snapshots the simulator's current state and `seek` returns `Result<StateHash, SeekError>` (`NoSnapshot { tick }`) instead of panicking. Test that failed first: `crates/sim/tests/seek.rs` (compile error, new signatures; `seeking_below_the_earliest_snapshot_is_an_error` pins the error).

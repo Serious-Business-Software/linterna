@@ -5,6 +5,7 @@ pub mod grid;
 pub mod interact;
 pub mod player;
 pub mod scenario;
+pub mod seek;
 pub mod simulator;
 pub mod spawn;
 pub mod steer;
