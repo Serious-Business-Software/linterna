@@ -1,0 +1,15 @@
+{
+  "checks": [
+    { "id": "clean", "active": true },
+    { "id": "size", "active": true },
+    { "id": "protected", "active": false },
+    { "id": "static", "active": false },
+    { "id": "red_green", "active": false },
+    { "id": "tests", "active": false },
+    { "id": "twins", "active": false },
+    { "id": "determinism", "active": false },
+    { "id": "golden", "active": false },
+    { "id": "fuzz", "active": false },
+    { "id": "scorecard", "active": false }
+  ]
+}

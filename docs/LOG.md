@@ -53,3 +53,27 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/fixed/tests/world.rs` (`negative_rebases_left_with_positive_local`, `offset_crosses_chunks`, `delta_across_chunks_and_clamped`); failed with E0432 (no `WorldPos` in the root) before implementation.
 
 Results: `cargo test --workspace` passes (16 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+## [F-06] Gate core: worktrees, lock, report, clean and size checks
+
+Plan: add the `xtask` crate (`cargo xtask gate`) with a registry of check ids (`clean` and `size` active, the rest `SKIP (inactive)`), the exclusive lock on `~/.engine-gate.lock`, detached worktrees for parent and candidate under `<main repo>/.worktrees/gate-<sha12>` (each with its own `<worktree>/target`), the report at `target/gate/report-<sha12>.md`, `changed_source_lines` (numstat limited to `crates/*/src/**`, `xtask/src/**`, `**/*.wgsl`) and the clean check. The gate's own code is held under the 300-line limit (299).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `xtask/tests/gate_size.rs` (`counts_only_source_lines`, `counts_the_limit_exactly`, `failed_report_ends_with_gate_fail`); failed with E0432 (unresolved imports `xtask::Report`, `Status`, `Tier`, `changed_source_lines`) before implementation.
+
+Results: `cargo test -p xtask` passes (3 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean. The first gate run failed size (396 lines, the limit is 300), so the code was compacted to 299.
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 299 changed source lines (limit 300)
+[SKIP] protected: SKIP (inactive)
+[SKIP] static: SKIP (inactive)
+[SKIP] red_green: SKIP (inactive)
+[SKIP] tests: SKIP (inactive)
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
