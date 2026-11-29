@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
+use std::path::PathBuf;
 use std::process::ExitCode;
+use xtask::Tier;
 use xtask::gate::{self, GateArgs};
 
 #[derive(Parser)]
@@ -14,11 +16,30 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(GateArgs),
+    /// Run the determinism comparisons for one scenario file (used by the gate).
+    #[command(hide = true)]
+    Determinism {
+        #[arg(long)]
+        scenario: PathBuf,
+        /// `step` or `full`.
+        #[arg(long, default_value = "step")]
+        tier: String,
+    },
 }
 
 fn main() -> anyhow::Result<ExitCode> {
-    let Command::Gate(args) = Cli::parse().command;
-    Ok(if gate::run(&args)? {
+    let ok = match Cli::parse().command {
+        Command::Gate(args) => gate::run(&args)?,
+        Command::Determinism { scenario, tier } => {
+            let tier = if tier == "full" {
+                Tier::Full
+            } else {
+                Tier::Step
+            };
+            xtask::gate::checks::determinism::run_one(&scenario, tier)
+        }
+    };
+    Ok(if ok {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE

@@ -73,6 +73,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     let repo = PathBuf::from(git::git(Path::new("."), &["rev-parse", "--show-toplevel"])?.trim());
     let _lock = lock(&git::main_root(&repo)?)?;
     let mut report = Report::default();
+    let tier = if args.full { Tier::Full } else { Tier::Step };
     let resolved = git::resolve(&repo, &args.candidate);
     let mut names = ("unresolved".to_string(), String::new());
     let mut parent_error = None;
@@ -121,10 +122,10 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             ),
             ("tests", ..) => checks::tests::check(&mut report, &repo, parent, candidate),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
+            ("determinism", ..) => checks::determinism::check(&mut report, &repo, candidate, tier),
             _ => report.add(id, Status::Fail, "not implemented"),
         }
     }
-    let tier = if args.full { Tier::Full } else { Tier::Step };
     let path = repo.join(format!(
         "target/gate/report-{}.md",
         &candidate[..12.min(candidate.len())]
