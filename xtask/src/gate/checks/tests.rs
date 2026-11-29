@@ -55,7 +55,7 @@ fn is_test_path(p: &str) -> bool {
 }
 
 /// Candidate source with every test file replaced by the parent's version; every test must pass.
-fn answer_key(repo: &Path, parent: &str, candidate: &str) -> Result<Result<String, String>> {
+pub fn answer_key(repo: &Path, parent: &str, candidate: &str) -> Result<Result<String, String>> {
     let path = crate::gate::git::main_root(repo)?
         .join(".worktrees")
         .join(format!("gate-answer-{}", &candidate[..12]));

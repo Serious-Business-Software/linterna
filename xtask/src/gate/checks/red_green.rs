@@ -70,6 +70,25 @@ pub fn changed_test_files(name_status: &str) -> Vec<TestFile> {
     found
 }
 
+/// Added or modified files under a `tests/` directory that are not test targets themselves (`tests/support/**`,
+/// data files, nested directories), as `(status, path)`.
+pub fn changed_support_files(name_status: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut fields = name_status.split('\0');
+    while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
+        let parts: Vec<&str> = path.split('/').collect();
+        let rest = match parts.as_slice() {
+            ["xtask", "tests", rest @ ..] | ["crates", _, "tests", rest @ ..] => rest,
+            _ => continue,
+        };
+        let target = rest.len() == 1 && rest[0].ends_with(".rs");
+        if "AM".contains(status) && !target {
+            found.push((status.to_string(), path.to_string()));
+        }
+    }
+    found
+}
+
 /// Runs cargo in `dir` (optionally with its own target directory); returns success and combined output.
 pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, String) {
     let mut cmd = Command::new("cargo");
@@ -90,7 +109,13 @@ pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, 
     }
 }
 
-fn red_then_green(repo: &Path, parent: &str, candidate: &str, f: &TestFile) -> Result<String> {
+pub fn red_then_green(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    f: &TestFile,
+    support: &[(String, String)],
+) -> Result<String> {
     let (pw, cw) = (worktree(repo, parent)?, worktree(repo, candidate)?);
     let name = package_name(&cw, &f.krate)?;
     let args = ["test", "-p", &name, "--test", &f.stem];
@@ -100,16 +125,24 @@ fn red_then_green(repo: &Path, parent: &str, candidate: &str, f: &TestFile) -> R
         format!("crates/{}", f.krate)
     };
     let red = if pw.join(&manifest).join("Cargo.toml").exists() {
-        let text = git_bytes(repo, &["show", &format!("{candidate}:{}", f.path)])?;
-        std::fs::write(pw.join(&f.path), text)?;
+        let dir = format!("{manifest}/tests/");
+        let mut copied = vec![(f.status.clone(), f.path.clone())];
+        copied.extend(support.iter().filter(|(_, p)| p.starts_with(&dir)).cloned());
+        for (_, path) in &copied {
+            let text = git_bytes(repo, &["show", &format!("{candidate}:{path}")])?;
+            let dest = pw.join(path);
+            std::fs::create_dir_all(dest.parent().unwrap_or(&pw))?;
+            std::fs::write(dest, text)?;
+        }
         let (ok, out) = cargo(&pw, &args, None);
         // Put the parent worktree back exactly as it was.
-        let restored = if f.status == "A" {
-            std::fs::remove_file(pw.join(&f.path)).map_err(Into::into)
-        } else {
-            git(&pw, &["checkout", "--", &f.path]).map(|_| ())
-        };
-        restored?;
+        for (status, path) in &copied {
+            if status == "A" {
+                std::fs::remove_file(pw.join(path))?;
+            } else {
+                git(&pw, &["checkout", "--", path])?;
+            }
+        }
         classify_parent_run(&out, ok)
     } else {
         RedResult::MissingSymbols
@@ -164,10 +197,14 @@ pub fn check(
             candidate,
         ],
     );
-    let files = match listing {
-        Ok(raw) => changed_test_files(&String::from_utf8_lossy(&raw)),
+    let listing = match listing {
+        Ok(raw) => String::from_utf8_lossy(&raw).into_owned(),
         Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
     };
+    let (files, support) = (
+        changed_test_files(&listing),
+        changed_support_files(&listing),
+    );
     if files.is_empty() {
         return match no_test_reason {
             Some(why) => report.add(
@@ -184,7 +221,7 @@ pub fn check(
     }
     let mut done = Vec::new();
     for f in &files {
-        match red_then_green(repo, parent, candidate, f) {
+        match red_then_green(repo, parent, candidate, f, &support) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }

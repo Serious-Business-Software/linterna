@@ -205,3 +205,7 @@ The root `Cargo.toml` is always protected; added or removed lines inside a multi
 ## [F-09] Review round 1: per-repository gate lock
 
 The `ENGINE_GATE_RUNNING` bypass is gone. The lock file is `~/.engine-gate-<12 hex of FNV-1a over the main repository path>.lock`, so a nested gate on a temporary repository (as in `gate_size`) takes a different lock and cannot deadlock on the outer one. Test that failed first: `xtask/tests/gate_lock.rs` (did not compile, `lock_path` missing); it checks that equal paths give equal lock files and different paths give different ones.
+
+## [F-09] Review round 1: support files, E0583 and driver tests
+
+`red_then_green` now also copies the candidate's added or changed non-target files under the same crate's `tests/` directory (`tests/support/**`, data files, nested directories) into the parent worktree for the parent run and restores them afterwards; E0583 counts as a missing symbol. `red_then_green` and `answer_key` are public and covered by `xtask/tests/gate_drivers.rs` on temporary cargo workspaces: red on the parent with support files then green, parent worktree left clean, a test that already passes on the parent is rejected, `answer_key` fails a candidate that weakens its own test, passes a normal candidate (including one that deletes a test, which is restored), and leaves no `gate-answer-*` worktree. These tests were written first and did not compile until the functions were exposed (E0432, E0603).
