@@ -261,3 +261,10 @@ Plan: `Timeline` keeps a snapshot whenever `tick_index() % every == 0` (replacin
 ## [F-17] Review fix: seek returns an error
 
 `Timeline::new(sim, every)` now snapshots the simulator's current state and `seek` returns `Result<StateHash, SeekError>` (`NoSnapshot { tick }`) instead of panicking. Test that failed first: `crates/sim/tests/seek.rs` (compile error, new signatures; `seeking_below_the_earliest_snapshot_is_an_error` pins the error).
+## [F-18] The replay crate
+
+Plan: new crate `replay` with `Replay` (version 1, scenario, `inputs[t]`, `hashes[t]` as the hash after applying `inputs[t]`), `record`, `load_replay` (errors named `$`, `$.version`, `$.scenario.<field>`, `$.inputs`, `$.hashes[i]`), `verify` (first tick whose hash differs) and `first_divergence`. Test that failed first: `crates/replay/tests/replay.rs` (new crate, so the parent has no `replay` package). All 4 tests pass after: 200-tick record, serialize, load and verify on single and multi, a flipped input at tick 120 reports tick 120, and the three `first_divergence` cases.
+
+## [F-18] Review fix: verify compares values and checks its precondition
+
+`verify` returns `Result<Option<Divergence>, VerifyError>`: `NotFresh { tick }` when the simulator is not at tick 0, `BadHash { index }` for an unparsable hash, and hashes are compared as `StateHash` values so uppercase hex verifies. Tests added: `uppercase_hashes_verify`, `verify_requires_a_fresh_simulator`.
