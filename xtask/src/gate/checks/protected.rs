@@ -56,7 +56,7 @@ fn manifest_key_line(text: &str) -> bool {
 /// Files whose every change is a violation: toolchain pin, build scripts, cargo, deny, clippy and rustfmt config.
 fn always_protected(path: &str) -> bool {
     let path = &path.to_ascii_lowercase();
-    let names = "rust-toolchain rust-toolchain.toml build.rs deny.toml clippy.toml rustfmt.toml .rustfmt.toml";
+    let names = "rust-toolchain rust-toolchain.toml build.rs deny.toml clippy.toml rustfmt.toml .rustfmt.toml .clippy.toml";
     names.split(' ').any(|n| path.rsplit('/').next() == Some(n)) || path.contains(".cargo/config")
 }
 
@@ -189,8 +189,17 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
             .iter()
             .any(|p| lower.starts_with(p))
             || lower == "scorecard/baseline.json";
-        if protected || (frozen && lower.starts_with("xtask/")) {
+        let guarded = protected || (frozen && lower.starts_with("xtask/"));
+        if guarded {
             found.push(format!("{path}: protected path changed"));
+        }
+        let unusual = path
+            .chars()
+            .find(|c| !(c.is_ascii_alphanumeric() || "._/-".contains(*c)));
+        if let (false, Some(c)) = (guarded, unusual) {
+            found.push(format!(
+                "{path}: path contains unusual character {c:?}, cannot be checked"
+            ));
         }
         if lower == "docs/baseline.md" && !listed.trim().is_empty() {
             found.push(format!("{path}: baseline changed or deleted"));

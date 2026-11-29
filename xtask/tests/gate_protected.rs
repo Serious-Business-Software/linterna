@@ -317,6 +317,7 @@ fn path_case_does_not_hide_protected_files() {
         "Rust-Toolchain.toml",
         "Deny.toml",
         "clippy.toml",
+        ".Clippy.toml",
         "crates/a/Rustfmt.toml",
         ".rustfmt.toml",
     ] {
@@ -325,5 +326,19 @@ fn path_case_does_not_hide_protected_files() {
         let candidate = repo.commit(&[(path, "fn t() { assert!(b); }\n")]);
         let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
         assert!(!v.is_empty(), "{path}");
+    }
+}
+
+#[test]
+fn unusual_path_characters_fail_closed() {
+    for name in ["crates/a/tests/t\u{e9}.rs", "docs/a b.md", "docs/a'b.md"] {
+        let repo = TempRepo::new();
+        let parent = repo.commit(&[("README", "x\n")]);
+        let candidate = repo.commit(&[(name, "x\n")]);
+        let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+        assert!(
+            v.iter().any(|m| m.contains("unusual character")),
+            "{name}: {v:?}"
+        );
     }
 }

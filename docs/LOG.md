@@ -161,3 +161,7 @@ Plan: every protected-path comparison lowercases the path first (macOS is case-i
 ## [F-08] Harden the static check
 
 Plan: the approved-dependency check rejects any git dependency and any path dependency outside the workspace; unsafe code is also forbidden by the compiler (`[workspace.lints.rust] unsafe_code = "forbid"` in the root manifest and `[lints] workspace = true` in `fixed` and `xtask`); the static check fails when a member lacks `[lints] workspace = true` or the root lacks the lint, alongside the `#![forbid(unsafe_code)]` text check. Tests: `git_and_outside_path_dependencies_are_rejected`, `members_must_opt_in_to_workspace_lints` (written with the code); 7 tests in `gate_static` pass. This commit edits manifests, so its protected check may need `--allow-protected-edits` (reviewer-accepted for this bootstrap step).
+
+## [F-07] Fail closed on unusual path characters
+
+A changed path containing a character outside `[A-Za-z0-9._/-]` is a violation naming the path (unless it is already reported as a protected path), overridable with `--allow-protected-edits`. `.clippy.toml` joins the always-protected names. Tests: `unusual_path_characters_fail_closed`, extended case test; 25 tests pass.
