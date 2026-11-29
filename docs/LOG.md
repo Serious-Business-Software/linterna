@@ -143,3 +143,9 @@ Test that failed first: `adding_a_dependency_with_test_in_its_name_is_fine`, `ne
 ## [F-07] Refine manifest protection, second pass
 
 Plan: a manifest line is a violation when any key segment before any `=` (split on `.`, `{`, `,` and whitespace, quotes trimmed) is protected, so `lib.test = false` and `x = { harness = false }` are caught; `build` and `links` are protected keys; headers `[lib]`, `[profile.test*]`, `[profile.bench*]`, `[[test]]`, `[[bench]]` are violations; `rust-toolchain` and `rust-toolchain.toml` at any depth are always protected. Tests added: `dotted_inline_and_build_keys_and_headers_are_protected` (also proves `proptest = "1"` is fine), `rust_toolchain_files_are_protected_at_any_depth`. Written with the fix, not run red first. `cargo test -p xtask --test gate_protected` passes (23).
+
+## [F-08] Add the static gate checks
+
+Plan: `static` runs in the candidate worktree: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `float_violations` over `crates/fixed/src` and `crates/sim/src`, `missing_forbid_unsafe`, a `#[cfg(test)]` ban (whitespace-insensitive, comments and strings ignored) in `crates/*/src` and `xtask/src`, an exact approved-dependency check (`cargo metadata --no-deps`: every direct dependency of every member must be approved, a workspace crate, or `proptest` as a dev-dependency), and `cargo deny check`. A missing cargo-deny fails the check with the install command. `deny.toml` allows MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0 and ignores private crates, so workspace manifests carry `publish = false` (new crates must too). Full `cargo deny check` (advisories, bans, licenses, sources) passed online; the advisory database was fetchable.
+
+Test that failed first: `cargo test -p xtask --test gate_static` did not compile (`static_checks` missing, E0432). Afterwards 5 tests pass.

@@ -13,13 +13,13 @@ const MACROS: [&str; 10] = [
     "panic",
 ];
 
-fn is_word(b: u8) -> bool {
+pub(crate) fn is_word(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
 }
 
 /// The index just past the comment, string, raw string, byte string or character literal that starts at `i`.
 /// Returns `None` when no such token starts there. A lifetime or label (`'a`) is skipped as a single quote.
-fn skip_token(b: &[u8], i: usize) -> Option<usize> {
+pub(crate) fn skip_token(b: &[u8], i: usize) -> Option<usize> {
     let n = b.len();
     let at_boundary = i == 0 || !is_word(b[i - 1]);
     if b[i..].starts_with(b"//") {

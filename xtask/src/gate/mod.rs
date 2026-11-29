@@ -100,6 +100,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 args.allow_protected_edits,
             ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
+            ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
             _ => report.add(id, Status::Fail, "not implemented"),
         }
     }

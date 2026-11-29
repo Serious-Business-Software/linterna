@@ -1,0 +1,293 @@
+use crate::gate::assertions::{is_word, skip_token};
+use crate::gate::git::worktree;
+use crate::gate::report::{Report, Status};
+use anyhow::{Context, Result, bail};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber";
+const DEV_ONLY: &str = "proptest";
+const INSTALL: &str = "cargo install cargo-deny --locked";
+
+/// The source with comments and string, raw string and character literals blanked (newlines kept).
+fn code_only(src: &str) -> String {
+    let b = src.as_bytes();
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        if let Some(next) = skip_token(b, i) {
+            out.extend(
+                b[i..next]
+                    .iter()
+                    .map(|&c| if c == b'\n' { c } else { b' ' }),
+            );
+            i = next;
+        } else if is_word(b[i]) {
+            let start = i;
+            while i < b.len() && is_word(b[i]) {
+                i += 1;
+            }
+            out.extend(&b[start..i]);
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn line_has_float(line: &str) -> bool {
+    let b = line.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if !is_word(b[i]) {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < b.len() && is_word(b[i]) {
+            i += 1;
+        }
+        let word = &line[start..i];
+        if word == "f32" || word == "f64" {
+            return true;
+        }
+        if !word.as_bytes()[0].is_ascii_digit() {
+            continue;
+        }
+        if word.ends_with("f32") || word.ends_with("f64") {
+            return true;
+        }
+        // `t.0.1` indexes a tuple; `1..2.5` is a range followed by a float.
+        let tuple_index =
+            start >= 1 && b[start - 1] == b'.' && !(start >= 2 && b[start - 2] == b'.');
+        let next = b.get(i + 1).copied();
+        let decimal = word.bytes().all(|c| c.is_ascii_digit() || c == b'_');
+        if decimal && !tuple_index && b.get(i) == Some(&b'.') {
+            let fraction = next.is_some_and(|c| c.is_ascii_digit());
+            let bare = next.is_none_or(|c| c != b'.' && c != b'_' && !c.is_ascii_alphabetic());
+            if fraction || bare {
+                return true;
+            }
+        }
+        let w = word.as_bytes();
+        if !(word.starts_with("0x") || word.starts_with("0b") || word.starts_with("0o")) {
+            for j in 1..w.len() {
+                let exponent = matches!(w[j], b'e' | b'E') && w[j - 1].is_ascii_digit();
+                let signed = j + 1 == w.len() && matches!(b.get(i), Some(b'+' | b'-'));
+                if exponent && (signed || w.get(j + 1).is_some_and(u8::is_ascii_digit)) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// 1-based lines with `f32`, `f64`, a float literal or a float suffix, outside comments and string literals.
+pub fn float_violations(src: &str) -> Vec<usize> {
+    let code = code_only(src);
+    let lines = code.lines().enumerate();
+    lines
+        .filter(|(_, l)| line_has_float(l))
+        .map(|(i, _)| i + 1)
+        .collect()
+}
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+/// `src` directories: `crates/*/src` and `xtask/src`, as absolute paths under `root`.
+fn source_dirs(root: &Path) -> Vec<PathBuf> {
+    let crates = std::fs::read_dir(root.join("crates")).into_iter().flatten();
+    let mut dirs: Vec<PathBuf> = crates.flatten().map(|e| e.path().join("src")).collect();
+    dirs.push(root.join("xtask/src"));
+    dirs
+}
+
+fn relative(root: &Path, p: &Path) -> PathBuf {
+    p.strip_prefix(root).unwrap_or(p).to_path_buf()
+}
+
+/// Crate roots lacking `#![forbid(unsafe_code)]`, relative to `repo`.
+pub fn missing_forbid_unsafe(repo: &Path) -> Vec<PathBuf> {
+    let mut missing = Vec::new();
+    for dir in source_dirs(repo) {
+        for name in ["lib.rs", "main.rs"] {
+            let path = dir.join(name);
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let squeezed: String = code_only(&text).split_whitespace().collect();
+            if !squeezed.contains("#![forbid(unsafe_code)]") {
+                missing.push(relative(repo, &path));
+            }
+        }
+    }
+    missing
+}
+
+/// Source files under `crates/*/src` and `xtask/src` that contain `#[cfg(test)]`, relative to `repo`.
+pub fn cfg_test_files(repo: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    source_dirs(repo)
+        .iter()
+        .for_each(|d| rust_files(d, &mut files));
+    files.retain(|f| {
+        let text = std::fs::read_to_string(f).unwrap_or_default();
+        let squeezed: String = code_only(&text).split_whitespace().collect();
+        squeezed.contains("#[cfg(test)]") || squeezed.contains("#![cfg(test)]")
+    });
+    files.iter().map(|f| relative(repo, f)).collect()
+}
+
+/// Direct dependencies of every workspace member that are neither approved nor workspace crates.
+pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
+    let out = Command::new("cargo")
+        .current_dir(root)
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--no-deps",
+            "--offline",
+        ])
+        .output()
+        .context("failed to run cargo metadata")?;
+    if !out.status.success() {
+        bail!(
+            "cargo metadata: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let meta: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let packages = meta["packages"]
+        .as_array()
+        .context("no packages in metadata")?;
+    let own: BTreeSet<&str> = packages.iter().filter_map(|p| p["name"].as_str()).collect();
+    let mut bad = Vec::new();
+    for package in packages {
+        let deps = package["dependencies"]
+            .as_array()
+            .context("no dependencies array")?;
+        for dep in deps {
+            let (name, kind) = (dep["name"].as_str().unwrap_or("?"), dep["kind"].as_str());
+            let allowed = own.contains(name)
+                || APPROVED.split(' ').any(|a| a == name)
+                || (kind == Some("dev") && DEV_ONLY == name);
+            if !allowed {
+                let user = package["name"].as_str().unwrap_or("?");
+                bad.push(format!(
+                    "{user} depends on unapproved `{name}` ({})",
+                    kind.unwrap_or("normal")
+                ));
+            }
+        }
+    }
+    Ok(bad)
+}
+
+/// Runs a command in `dir`; the error is the tail of its output.
+fn run(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+    let out = Command::new(program)
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .map_err(|e| format!("{program}: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let tail: Vec<&str> = text.lines().rev().take(25).collect();
+    let tail: Vec<&str> = tail.into_iter().rev().collect();
+    Err(format!(
+        "`{program} {}` failed:\n{}",
+        args.join(" "),
+        tail.join("\n")
+    ))
+}
+
+fn float_failures(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    for krate in ["fixed", "sim"] {
+        rust_files(&root.join("crates").join(krate).join("src"), &mut files);
+    }
+    let mut found = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        for line in float_violations(&text) {
+            found.push(format!(
+                "{}:{line}: float in simulation code",
+                relative(root, &file).display()
+            ));
+        }
+    }
+    found
+}
+
+fn failures(root: &Path) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    let (fmt, clippy) = (
+        run(root, "cargo", &["fmt", "--all", "--check"]),
+        run(
+            root,
+            "cargo",
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        ),
+    );
+    found.extend([fmt, clippy].into_iter().filter_map(Result::err));
+    found.extend(float_failures(root));
+    for p in missing_forbid_unsafe(root) {
+        found.push(format!("{}: missing #![forbid(unsafe_code)]", p.display()));
+    }
+    for p in cfg_test_files(root) {
+        found.push(format!(
+            "{}: #[cfg(test)] in source (tests live in tests/)",
+            p.display()
+        ));
+    }
+    match unapproved_dependencies(root) {
+        Ok(bad) => found.extend(bad),
+        Err(e) => found.push(format!("{e:#}")),
+    }
+    if run(root, "cargo", &["deny", "--version"]).is_err() {
+        found.push(format!("cargo-deny is not installed; run `{INSTALL}`"));
+    } else if let Err(e) = run(root, "cargo", &["deny", "check"]) {
+        found.push(e);
+    }
+    found
+}
+
+pub fn check(report: &mut Report, repo: &Path, candidate: &str) {
+    let result = worktree(repo, candidate).map(|root| failures(&root));
+    match result {
+        Ok(f) if f.is_empty() => report.add(
+            "static",
+            Status::Pass,
+            "fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny",
+        ),
+        Ok(f) => report.add("static", Status::Fail, &f.join("\n")),
+        Err(e) => report.add("static", Status::Fail, &format!("{e:#}")),
+    }
+}
