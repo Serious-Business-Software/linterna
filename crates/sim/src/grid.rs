@@ -3,6 +3,7 @@
 use crate::scenario::Resolved;
 use crate::world::World;
 use fixed::{CHUNK_SHIFT, WorldPos};
+use rayon::prelude::*;
 
 /// A cell is `1 << 17` raw units, which is 2 world units.
 pub const CELL_SHIFT: u32 = 17;
@@ -31,6 +32,11 @@ pub fn cell_of(r: &Resolved, p: WorldPos) -> u32 {
 
 /// Rebuilds `grid` from the current positions. Dead slots sort after every cell.
 pub fn build_grid(w: &World, grid: &mut Grid) {
+    build_grid_with(w, grid, false);
+}
+
+/// `build_grid`, with the keys built and sorted in parallel when `par` is set (same result).
+pub fn build_grid_with(w: &World, grid: &mut Grid, par: bool) {
     let r = &w.params;
     grid.width = r.arena.size_chunks[0] << CELLS_PER_CHUNK_SHIFT;
     grid.height = r.arena.size_chunks[1] << CELLS_PER_CHUNK_SHIFT;
@@ -40,15 +46,22 @@ pub fn build_grid(w: &World, grid: &mut Grid) {
     grid.cell_end.resize(cells, 0);
     grid.cell_end.fill(0);
     grid.keys.clear();
-    for i in 0..w.horde.state.len() {
+    let key = |i: usize| {
         let cell = if w.horde.alive(i) {
             cell_of(r, w.horde.pos(i))
         } else {
             u32::MAX
         };
-        grid.keys.push((u64::from(cell) << 32) | i as u64);
+        (u64::from(cell) << 32) | i as u64
+    };
+    let n = w.horde.state.len();
+    if par {
+        grid.keys.par_extend((0..n).into_par_iter().map(key));
+        grid.keys.par_sort_unstable();
+    } else {
+        grid.keys.extend((0..n).map(key));
+        grid.keys.sort_unstable();
     }
-    grid.keys.sort_unstable();
     let mut prev = u32::MAX;
     for (k, key) in grid.keys.iter().enumerate() {
         let cell = (key >> 32) as u32;

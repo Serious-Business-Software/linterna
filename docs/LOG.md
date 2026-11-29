@@ -249,3 +249,7 @@ Plan: `interact_one` runs per slot on the post-integration buffer (alive: contac
 ## [F-14] Pin steering and interaction behavior from review
 
 `CpuSim::restore` now resizes the spare `next` buffer when the restored capacity differs (it indexed out of range in `integrate` before). New file `crates/sim/tests/review_coverage.rs` pins a hand-computed separation result (v = (-8192, 32768)), self-exclusion, cell-boundary and corner traversal, dead slots as non-neighbors, order independence, the hash after 120 ticks of minimal.json (`ad350acad8f901fd`), a hand-built all-in-aura horde (deaths, `respawn_at`, damage, respawn on time) and `respawn_delay = 0`. Test that failed first: `restore_resizes_the_spare_buffer` (panic in `steer.rs`).
+
+## [F-16] The multithreaded CPU path
+
+Plan: `Threads::Multi` builds keys and sorts them with rayon (`par_extend`, `par_sort_unstable` on unique keys), runs steer and integrate and interact as one parallel pass each over zipped SoA field slices (each task owns exactly one slot), and sums player damage and `World::hash_par` with wrapping addition, so every thread count gives the single-thread hash. `interact_one` is now a wrapper over a by-value `Slot` rule shared with the parallel pass. `with_thread_count(n, f)` runs `f` inside a dedicated pool. Test that failed first: `crates/sim/tests/threads.rs` (compile error, no `with_thread_count`). The 20,000-enemy 200-tick comparison over threads 1, 3, 14 and 64 runs in release only; a 2,000-enemy 50-tick variant and a capacity-1 run on 64 threads run in debug too. All pass.

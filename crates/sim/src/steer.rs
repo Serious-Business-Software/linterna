@@ -3,6 +3,7 @@
 use crate::grid::{Grid, cell_of};
 use crate::world::{Horde, World};
 use fixed::{Vec2Fx, WorldPos};
+use rayon::prelude::*;
 
 /// Visits neighbors in the pinned order (3x3 cells, dy then dx, ascending sorted index), skipping
 /// `i` and stopping at `max_neighbors`. Returns how many were visited.
@@ -64,22 +65,47 @@ pub fn steer_one(w: &World, grid: &Grid, i: usize) -> (WorldPos, Vec2Fx) {
     (w.params.clamp_to_arena(me.offset(v)), v)
 }
 
-/// Writes the next positions and velocities into `next`; other fields are carried over unchanged.
-pub fn integrate(w: &World, grid: &Grid, next: &mut Horde) {
-    let h = &w.horde;
+fn step_slot(w: &World, grid: &Grid, i: usize) -> (WorldPos, [i32; 2]) {
+    if w.horde.alive(i) {
+        let (p, v) = steer_one(w, grid, i);
+        (p, [v.x.0, v.y.0])
+    } else {
+        (w.horde.pos(i), [w.horde.vel_x[i], w.horde.vel_y[i]])
+    }
+}
+
+fn carry(h: &Horde, next: &mut Horde) {
     next.health.copy_from_slice(&h.health);
     next.state.copy_from_slice(&h.state);
     next.respawn_at.copy_from_slice(&h.respawn_at);
-    for i in 0..h.state.len() {
-        if h.alive(i) {
-            let (p, v) = steer_one(w, grid, i);
-            next.set_pos(i, p);
-            next.vel_x[i] = v.x.0;
-            next.vel_y[i] = v.y.0;
-        } else {
-            next.set_pos(i, h.pos(i));
-            next.vel_x[i] = h.vel_x[i];
-            next.vel_y[i] = h.vel_y[i];
-        }
+}
+
+/// Writes the next positions and velocities into `next`; other fields are carried over unchanged.
+pub fn integrate(w: &World, grid: &Grid, next: &mut Horde) {
+    carry(&w.horde, next);
+    for i in 0..w.horde.state.len() {
+        let (p, v) = step_slot(w, grid, i);
+        next.set_pos(i, p);
+        next.vel_x[i] = v[0];
+        next.vel_y[i] = v[1];
     }
+}
+
+/// `integrate` with one parallel task per slot; the result is identical.
+pub fn integrate_par(w: &World, grid: &Grid, next: &mut Horde) {
+    carry(&w.horde, next);
+    next.chunk_x
+        .par_iter_mut()
+        .zip(next.chunk_y.par_iter_mut())
+        .zip(next.local_x.par_iter_mut())
+        .zip(next.local_y.par_iter_mut())
+        .zip(next.vel_x.par_iter_mut())
+        .zip(next.vel_y.par_iter_mut())
+        .enumerate()
+        .for_each(|(i, (((((cx, cy), lx), ly), vx), vy))| {
+            let (p, v) = step_slot(w, grid, i);
+            (*cx, *cy) = (p.chunk[0], p.chunk[1]);
+            (*lx, *ly) = (p.local[0].0, p.local[1].0);
+            (*vx, *vy) = (v[0], v[1]);
+        });
 }

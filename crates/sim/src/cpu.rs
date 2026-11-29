@@ -1,11 +1,11 @@
 //! The CPU simulator. Later steps add the horde passes between the player move and the hash.
 
-use crate::grid::{Grid, build_grid};
-use crate::interact::interact_one;
+use crate::grid::{Grid, build_grid_with};
+use crate::interact::{interact_one, interact_par};
 use crate::player::move_player;
 use crate::scenario::Resolved;
 use crate::simulator::{Simulator, Snapshot};
-use crate::steer::integrate;
+use crate::steer::{integrate, integrate_par};
 use crate::world::{Horde, World, spawn_world};
 use fixed::StateHash;
 
@@ -15,11 +15,20 @@ pub enum Threads {
     Multi,
 }
 
+/// Runs `f` on a dedicated rayon pool of `n` threads, so `Threads::Multi` work inside uses exactly
+/// that many.
+pub fn with_thread_count(n: usize, f: impl FnOnce() + Send) {
+    rayon::ThreadPoolBuilder::new()
+        .num_threads(n)
+        .build()
+        .expect("thread pool")
+        .install(f);
+}
+
 pub struct CpuSim {
     world: World,
     grid: Grid,
     next: Horde,
-    #[allow(dead_code)]
     threads: Threads,
 }
 
@@ -38,16 +47,23 @@ impl CpuSim {
 impl Simulator for CpuSim {
     fn tick(&mut self, input: [i8; 2]) -> StateHash {
         move_player(&mut self.world, input);
-        build_grid(&self.world, &mut self.grid);
-        integrate(&self.world, &self.grid, &mut self.next);
-        let mut damage = 0u32;
-        for i in 0..self.next.state.len() {
-            damage = damage.wrapping_add(interact_one(&self.world, &mut self.next, i));
-        }
+        let par = self.threads == Threads::Multi;
+        build_grid_with(&self.world, &mut self.grid, par);
+        let damage = if par {
+            integrate_par(&self.world, &self.grid, &mut self.next);
+            interact_par(&self.world, &mut self.next)
+        } else {
+            integrate(&self.world, &self.grid, &mut self.next);
+            let mut damage = 0u32;
+            for i in 0..self.next.state.len() {
+                damage = damage.wrapping_add(interact_one(&self.world, &mut self.next, i));
+            }
+            damage
+        };
         self.world.player.damage_taken = self.world.player.damage_taken.wrapping_add(damage);
         std::mem::swap(&mut self.world.horde, &mut self.next);
         self.world.tick = self.world.tick.wrapping_add(1);
-        self.world.hash()
+        self.state_hash()
     }
 
     fn tick_index(&self) -> u32 {
@@ -55,7 +71,10 @@ impl Simulator for CpuSim {
     }
 
     fn state_hash(&self) -> StateHash {
-        self.world.hash()
+        match self.threads {
+            Threads::Single => self.world.hash(),
+            Threads::Multi => self.world.hash_par(),
+        }
     }
 
     fn snapshot(&self) -> Snapshot {

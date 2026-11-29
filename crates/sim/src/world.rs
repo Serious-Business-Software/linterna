@@ -3,6 +3,7 @@
 use crate::scenario::Resolved;
 use crate::spawn::spawn_position;
 use fixed::{Fx, StateHash, WorldPos};
+use rayon::prelude::*;
 
 pub const STATE_ALIVE: u32 = 1;
 
@@ -82,8 +83,12 @@ pub fn spawn_world(r: &Resolved) -> World {
 
 impl World {
     pub fn hash(&self) -> StateHash {
+        (0..self.horde.health.len()).fold(self.player_hash(), |h, i| h.combine(self.slot_hash(i)))
+    }
+
+    fn player_hash(&self) -> StateHash {
         let p = &self.player;
-        let mut h = StateHash::slot(
+        StateHash::slot(
             u32::MAX,
             &[
                 p.pos.chunk[0] as u32,
@@ -92,24 +97,33 @@ impl World {
                 p.pos.local[1].0 as u32,
                 p.damage_taken,
             ],
-        );
+        )
+    }
+
+    /// `hash` with the per-slot hashes summed in parallel (wrapping addition, same result).
+    pub fn hash_par(&self) -> StateHash {
+        let sum = (0..self.horde.health.len())
+            .into_par_iter()
+            .map(|i| self.slot_hash(i))
+            .reduce(StateHash::default, StateHash::combine);
+        self.player_hash().combine(sum)
+    }
+
+    fn slot_hash(&self, i: usize) -> StateHash {
         let e = &self.horde;
-        for i in 0..e.health.len() {
-            h = h.combine(StateHash::slot(
-                i as u32,
-                &[
-                    e.chunk_x[i] as u32,
-                    e.chunk_y[i] as u32,
-                    e.local_x[i] as u32,
-                    e.local_y[i] as u32,
-                    e.vel_x[i] as u32,
-                    e.vel_y[i] as u32,
-                    e.health[i] as u32,
-                    e.state[i],
-                    e.respawn_at[i],
-                ],
-            ));
-        }
-        h
+        StateHash::slot(
+            i as u32,
+            &[
+                e.chunk_x[i] as u32,
+                e.chunk_y[i] as u32,
+                e.local_x[i] as u32,
+                e.local_y[i] as u32,
+                e.vel_x[i] as u32,
+                e.vel_y[i] as u32,
+                e.health[i] as u32,
+                e.state[i],
+                e.respawn_at[i],
+            ],
+        )
     }
 }
