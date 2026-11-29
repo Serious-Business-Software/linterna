@@ -116,12 +116,13 @@ pub fn held_out_dir() -> PathBuf {
     corpus.unwrap_or_default().join("held-out")
 }
 
-pub(super) fn json_files(dir: &Path) -> Vec<PathBuf> {
-    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
-    let mut files: Vec<PathBuf> = entries.map(|e| e.path()).collect();
+/// The `.json` files in `dir`, sorted; an unreadable directory is an error (the check fails closed).
+pub(super) fn json_files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let entries = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
+    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     files.retain(|p| p.extension().is_some_and(|e| e == "json"));
     files.sort();
-    files
+    Ok(files)
 }
 
 /// What the hidden `determinism` subcommand does: one scenario file, one JSON line, success flag.
@@ -145,8 +146,16 @@ fn in_tier(path: &Path, tier: Tier) -> Result<bool> {
     Ok(tier == Tier::Full || s.capacity <= 1_000_000)
 }
 
-/// A held-out failure as `diverged at tick <n> (<implementation>)` or a withheld notice; the subprocess line
-/// is parsed and never echoed, since other errors can quote scenario parameters.
+const LABELS: [&str; 5] = [
+    "single run 2",
+    "multi (default pool)",
+    "multi (3 threads)",
+    "replay",
+    "seek",
+];
+
+/// A held-out failure as `diverged at tick <n> (<label>)` or a withheld notice. The subprocess line is parsed
+/// and never echoed (other errors can quote scenario parameters), and the label comes from a fixed list.
 pub fn held_out_failure(name: &str, line: &str) -> String {
     let error = serde_json::from_str::<serde_json::Value>(line)
         .ok()
@@ -157,40 +166,51 @@ pub fn held_out_failure(name: &str, line: &str) -> String {
         let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
         digits.parse::<u32>().ok()
     });
-    match (what.split_once(" diverged"), tick) {
-        (Some((implementation, _)), Some(t)) => {
-            format!("{name}: diverged at tick {t} ({implementation})")
-        }
+    let label = LABELS.iter().find(|l| what.starts_with(**l));
+    match (label, what.contains(" diverged"), tick) {
+        (Some(label), true, Some(t)) => format!("{name}: diverged at tick {t} ({label})"),
         _ => format!("{name}: failed (details withheld for a held-out scenario)"),
     }
 }
 
-fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
-    let held = held_out_dir();
+/// Runs one scenario file: success flag and the subprocess output.
+pub type RunOne<'a> = &'a dyn Fn(&Path, &str) -> (bool, String);
+
+/// The whole check for a candidate checkout `cw`, with the build and the per-scenario subprocess passed in so
+/// tests need no cargo. Fails closed: an unreadable required directory, an empty held-out directory once
+/// `frozen`, or no scenario running at all is a failure, as is a subprocess without an `"ok": true` line.
+pub fn run_all_with(
+    cw: &Path,
+    held: &Path,
+    frozen: bool,
+    tier: Tier,
+    build: &dyn Fn() -> (bool, String),
+    run_one: RunOne,
+) -> Result<(Status, String)> {
     let mut notes = Vec::new();
-    let mut files: Vec<(PathBuf, bool)> = json_files(&cw.join("scenarios"))
+    let mut files: Vec<(PathBuf, bool)> = json_files(&cw.join("scenarios"))?
         .into_iter()
         .map(|p| (p, false))
         .collect();
     if held.is_dir() {
-        files.extend(json_files(&held).into_iter().map(|p| (p, true)));
+        let held_files = json_files(held)?;
+        if frozen && held_files.is_empty() {
+            return Ok((Status::Fail, "held-out directory is empty".to_string()));
+        }
+        files.extend(held_files.into_iter().map(|p| (p, true)));
     } else if frozen {
-        return Ok((
-            Status::Fail,
-            format!("held-out directory {} is missing", held.display()),
-        ));
+        let detail = format!("held-out directory {} is missing", held.display());
+        return Ok((Status::Fail, detail));
     } else {
-        notes.push(format!(
-            "note: held-out directory {} does not exist",
-            held.display()
-        ));
+        let note = format!("note: held-out directory {} does not exist", held.display());
+        notes.push(note);
     }
     let tier_arg = if tier == Tier::Full { "full" } else { "step" };
-    let (ok, out) = cargo(cw, &["build", "--release", "-p", "xtask"], None);
+    let (ok, out) = build();
     if !ok {
         return Ok((Status::Fail, format!("building xtask failed:\n{out}")));
     }
-    let mut failures = Vec::new();
+    let (mut failures, mut ran) = (Vec::new(), 0);
     for (path, held_out) in files {
         let name = path
             .file_stem()
@@ -207,7 +227,38 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
             }
             Err(e) => return Err(e),
         }
+        ran += 1;
         let started = Instant::now();
+        let (ok, out) = run_one(&path, tier_arg);
+        let secs = started.elapsed().as_secs();
+        let line = out
+            .lines()
+            .rev()
+            .find(|l| l.starts_with('{'))
+            .unwrap_or(out.trim());
+        let passed =
+            ok && serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v["ok"] == true);
+        if passed {
+            notes.push(format!("{name} {secs}s"));
+        } else if held_out {
+            failures.push(held_out_failure(&name, line));
+        } else {
+            failures.push(format!("{name}: {line}"));
+        }
+    }
+    if ran == 0 && failures.is_empty() {
+        failures.push("no scenarios ran".to_string());
+    }
+    let detail = notes.join(", ");
+    Ok(match failures.is_empty() {
+        true => (Status::Pass, format!("{tier_arg} tier: {detail}")),
+        false => (Status::Fail, format!("{}\n{detail}", failures.join("\n"))),
+    })
+}
+
+fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
+    let build = || cargo(cw, &["build", "--release", "-p", "xtask"], None);
+    let run_one = |path: &Path, tier_arg: &str| {
         let path_arg = path.to_string_lossy();
         let args = [
             "run",
@@ -222,28 +273,9 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
             "--tier",
             tier_arg,
         ];
-        let (ok, out) = cargo(cw, &args, None);
-        let secs = started.elapsed().as_secs();
-        if ok {
-            notes.push(format!("{name} {secs}s"));
-        } else {
-            let line = out
-                .lines()
-                .rev()
-                .find(|l| l.starts_with('{'))
-                .unwrap_or(out.trim());
-            failures.push(if held_out {
-                held_out_failure(&name, line)
-            } else {
-                format!("{name}: {line}")
-            });
-        }
-    }
-    let detail = notes.join(", ");
-    Ok(match failures.is_empty() {
-        true => (Status::Pass, format!("{tier_arg} tier: {detail}")),
-        false => (Status::Fail, format!("{}\n{detail}", failures.join("\n"))),
-    })
+        cargo(cw, &args, None)
+    };
+    run_all_with(cw, &held_out_dir(), frozen, tier, &build, &run_one)
 }
 
 pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, tier: Tier) {

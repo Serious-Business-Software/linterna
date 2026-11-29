@@ -315,7 +315,7 @@ fn float_failures(root: &Path) -> Vec<String> {
 fn scenario_identities(dirs: &[(PathBuf, bool)]) -> Vec<(String, u64, bool)> {
     let mut found = Vec::new();
     for (dir, held) in dirs {
-        for file in super::determinism::json_files(dir) {
+        for file in super::determinism::json_files(dir).unwrap_or_default() {
             let text = std::fs::read_to_string(&file).unwrap_or_default();
             let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
             if let (Some(name), Some(seed)) = (v["name"].as_str(), v["seed"].as_u64()) {
