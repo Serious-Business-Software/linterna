@@ -6,6 +6,7 @@ pub mod player;
 pub mod scenario;
 pub mod simulator;
 pub mod spawn;
+pub mod steer;
 pub mod world;
 
 pub use cpu::{CpuSim, Threads};

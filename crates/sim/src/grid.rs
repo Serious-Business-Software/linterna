@@ -35,10 +35,10 @@ pub fn build_grid(w: &World, grid: &mut Grid) {
     grid.width = r.arena.size_chunks[0] << CELLS_PER_CHUNK_SHIFT;
     grid.height = r.arena.size_chunks[1] << CELLS_PER_CHUNK_SHIFT;
     let cells = grid.width as usize * grid.height as usize;
-    grid.cell_start.clear();
     grid.cell_start.resize(cells, 0);
-    grid.cell_end.clear();
+    grid.cell_start.fill(0);
     grid.cell_end.resize(cells, 0);
+    grid.cell_end.fill(0);
     grid.keys.clear();
     for i in 0..w.horde.state.len() {
         let cell = if w.horde.alive(i) {

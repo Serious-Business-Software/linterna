@@ -4,7 +4,8 @@ use crate::grid::{Grid, build_grid};
 use crate::player::move_player;
 use crate::scenario::Resolved;
 use crate::simulator::{Simulator, Snapshot};
-use crate::world::{World, spawn_world};
+use crate::steer::integrate;
+use crate::world::{Horde, World, spawn_world};
 use fixed::StateHash;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,14 +17,17 @@ pub enum Threads {
 pub struct CpuSim {
     world: World,
     grid: Grid,
+    next: Horde,
     #[allow(dead_code)]
     threads: Threads,
 }
 
 impl CpuSim {
     pub fn new(r: &Resolved, threads: Threads) -> CpuSim {
+        let world = spawn_world(r);
         CpuSim {
-            world: spawn_world(r),
+            next: world.horde.clone(),
+            world,
             grid: Grid::default(),
             threads,
         }
@@ -34,6 +38,8 @@ impl Simulator for CpuSim {
     fn tick(&mut self, input: [i8; 2]) -> StateHash {
         move_player(&mut self.world, input);
         build_grid(&self.world, &mut self.grid);
+        integrate(&self.world, &self.grid, &mut self.next);
+        std::mem::swap(&mut self.world.horde, &mut self.next);
         self.world.tick = self.world.tick.wrapping_add(1);
         self.world.hash()
     }

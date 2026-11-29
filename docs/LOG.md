@@ -237,3 +237,7 @@ Plan: `player.speed` now goes through the same 0 to 64 check as the other length
 ## [F-13] Binning, sorting and cell ranges
 
 Plan: `Grid` holds `keys` (`cell << 32 | id`, dead slots use cell `u32::MAX`), dense `cell_start`/`cell_end` arrays and is rebuilt by `build_grid` each tick from the pre-integration state with `sort_unstable`; all buffers keep their capacity (`clear` then `resize`). `cell_of` computes the arena-relative cell in i64 so a 64-chunk axis cannot overflow, and clamps to the grid. Test that failed first: `crates/sim/tests/grid.rs` (unresolved import `sim::grid`). All 4 tests pass after.
+
+## [F-14] Steering and integration
+
+Plan: `steer_one` follows the pinned algorithm exactly (seek, then 3x3 cells in dy, dx order, skip self before the cap check, push on `length_sq_raw < (2 * radius)^2`, accelerate, clamp speed, offset, clamp to the arena); a shared `scan` gives `neighbors_considered` the same visiting order. `integrate` writes a second `Horde` buffer (kept in `CpuSim` and swapped each tick, no per-tick allocation) and carries health, state and respawn over. `build_grid` now `fill`s the dense ranges instead of clearing and resizing, so debug runs stay fast. Test that failed first: `crates/sim/tests/steer.rs` (unresolved import `sim::steer`). All 4 tests pass after, including the 200-enemy clump (every enemy considers exactly 16) and the arena edge clamp.
