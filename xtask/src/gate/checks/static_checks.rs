@@ -310,23 +310,36 @@ fn float_failures(root: &Path) -> Vec<String> {
     found
 }
 
-/// `name` and `seed` of every scenario file in `dirs` (files that do not parse are skipped; the determinism
-/// check reports those).
-fn scenario_identities(dirs: &[PathBuf]) -> Vec<(String, u64)> {
+/// `(name, seed, held_out)` of every scenario file in `dirs` (files that do not parse are skipped; the
+/// determinism check reports those). The flag marks a held-out directory.
+fn scenario_identities(dirs: &[(PathBuf, bool)]) -> Vec<(String, u64, bool)> {
     let mut found = Vec::new();
-    for file in dirs.iter().flat_map(|d| super::determinism::json_files(d)) {
-        let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        if let (Some(name), Some(seed)) = (v["name"].as_str(), v["seed"].as_u64()) {
-            found.push((name.to_string(), seed));
+    for (dir, held) in dirs {
+        for file in super::determinism::json_files(dir) {
+            let text = std::fs::read_to_string(&file).unwrap_or_default();
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            if let (Some(name), Some(seed)) = (v["name"].as_str(), v["seed"].as_u64()) {
+                found.push((name.to_string(), seed, *held));
+            }
         }
     }
     found
 }
 
-/// Source files (`crates/*/src`, `xtask/src`) that mention a scenario name, or a scenario seed as a decimal or
-/// lowercase hex number (any case, with or without `0x`, `_` separators and a type suffix).
-pub fn scenario_name_violations(root: &Path, dirs: &[PathBuf]) -> Vec<String> {
+/// A lowercase token with `_` separators, a type suffix and a `0x` prefix removed.
+fn number_token(word: &str) -> String {
+    let w = word.to_lowercase().replace('_', "");
+    let w = ["u32", "u64", "i32", "i64", "usize"]
+        .iter()
+        .find_map(|suffix| w.strip_suffix(suffix))
+        .unwrap_or(&w);
+    w.strip_prefix("0x").unwrap_or(w).to_string()
+}
+
+/// Source lines (`crates/*/src`, `xtask/src`) that mention a scenario name, or a scenario seed as a decimal or
+/// lowercase hex number (any case, with or without `0x`, `_` separators and a type suffix). `dirs` pairs a
+/// directory with whether it is held out; a held-out match reports only the file and line, never the value.
+pub fn scenario_violations(root: &Path, dirs: &[(PathBuf, bool)]) -> Vec<String> {
     let identities = scenario_identities(dirs);
     let mut files = Vec::new();
     source_dirs(root)
@@ -335,35 +348,33 @@ pub fn scenario_name_violations(root: &Path, dirs: &[PathBuf]) -> Vec<String> {
     let mut found = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
-        let lower = text.to_lowercase();
-        let words: Vec<String> = lower
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .map(|w| {
-                let w = w.replace('_', "");
-                let w = ["u32", "u64", "i32", "i64", "usize"]
-                    .iter()
-                    .find_map(|suffix| w.strip_suffix(suffix))
-                    .unwrap_or(&w);
-                w.strip_prefix("0x").unwrap_or(w).to_string()
-            })
-            .collect();
-        for (name, seed) in &identities {
-            let (dec, hex) = (seed.to_string(), format!("{seed:x}"));
-            let named = text.contains(name.as_str());
-            if named || words.iter().any(|w| *w == dec || *w == hex) {
-                let what = if named {
-                    format!("name {name:?}")
-                } else {
-                    format!("seed {seed}")
-                };
-                found.push(format!(
-                    "{}: contains scenario {what}",
-                    relative(root, &file).display()
-                ));
+        for (n, line) in text.lines().enumerate() {
+            let words: Vec<String> = line
+                .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .map(number_token)
+                .collect();
+            for (name, seed, held) in &identities {
+                let (dec, hex) = (seed.to_string(), format!("{seed:x}"));
+                let named = line.contains(name.as_str());
+                if !(named || words.iter().any(|w| *w == dec || *w == hex)) {
+                    continue;
+                }
+                let at = format!("{}:{}", relative(root, &file).display(), n + 1);
+                found.push(match (held, named) {
+                    (true, _) => format!("{at}: source matches a held-out scenario identity"),
+                    (_, true) => format!("{at}: contains scenario name {name:?}"),
+                    _ => format!("{at}: contains scenario seed {seed}"),
+                });
             }
         }
     }
     found
+}
+
+/// `scenario_violations` for directories that are all tuning scenarios (nothing held out).
+pub fn scenario_name_violations(root: &Path, dirs: &[PathBuf]) -> Vec<String> {
+    let dirs: Vec<(PathBuf, bool)> = dirs.iter().map(|d| (d.clone(), false)).collect();
+    scenario_violations(root, &dirs)
 }
 
 fn failures(root: &Path) -> Vec<String> {
@@ -388,8 +399,11 @@ fn failures(root: &Path) -> Vec<String> {
     for p in missing_forbid_unsafe(root) {
         found.push(format!("{}: missing #![forbid(unsafe_code)]", p.display()));
     }
-    let dirs = [root.join("scenarios"), super::determinism::held_out_dir()];
-    found.extend(scenario_name_violations(root, &dirs));
+    let dirs = [
+        (root.join("scenarios"), false),
+        (super::determinism::held_out_dir(), true),
+    ];
+    found.extend(scenario_violations(root, &dirs));
     for p in cfg_test_files(root) {
         found.push(format!(
             "{}: #[cfg(test)] in source (tests live in tests/)",

@@ -108,3 +108,48 @@ fn the_tuning_scenarios_load_and_validate() {
         s.validate().unwrap();
     }
 }
+
+use xtask::gate::checks::determinism::held_out_failure;
+use xtask::gate::checks::static_checks::scenario_violations;
+
+#[test]
+fn a_held_out_match_never_reveals_the_name_or_seed() {
+    let repo = TempRepo::new();
+    repo.commit(&[
+        (
+            "held/h.json",
+            r#"{ "name": "secret-horde", "seed": 4242424242 }"#,
+        ),
+        (
+            "crates/a/src/lib.rs",
+            "// ok\nconst N: &str = \"secret-horde\";\n",
+        ),
+        ("crates/b/src/lib.rs", "const S: u32 = 4242424242;\n"),
+    ]);
+    let found = scenario_violations(&repo.path, &[(repo.path.join("held"), true)]);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found.contains(
+        &"crates/a/src/lib.rs:2: source matches a held-out scenario identity".to_string()
+    ));
+    assert!(found.contains(
+        &"crates/b/src/lib.rs:1: source matches a held-out scenario identity".to_string()
+    ));
+    assert!(
+        found
+            .iter()
+            .all(|f| !f.contains("secret") && !f.contains("4242"))
+    );
+}
+
+#[test]
+fn a_held_out_failure_reports_only_the_tick_and_implementation() {
+    let diverged = r#"{"ok":false,"error":"h1: multi (3 threads) diverged from single run 1 at tick 17 (first_divergence 17): expected aa, got bb"}"#;
+    assert_eq!(
+        held_out_failure("h1", diverged),
+        "h1: diverged at tick 17 (multi (3 threads))"
+    );
+    let other = r#"{"ok":false,"error":"h1: enemy.radius: \"99999.5\" is not a decimal"}"#;
+    let withheld = "h1: failed (details withheld for a held-out scenario)";
+    assert_eq!(held_out_failure("h1", other), withheld);
+    assert_eq!(held_out_failure("h1", "not json: seed 123"), withheld);
+}

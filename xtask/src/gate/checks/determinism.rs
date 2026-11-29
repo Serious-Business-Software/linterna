@@ -143,12 +143,35 @@ fn in_tier(path: &Path, tier: Tier) -> Result<bool> {
     Ok(tier == Tier::Full || s.capacity <= 1_000_000)
 }
 
+/// A held-out failure as `diverged at tick <n> (<implementation>)` or a withheld notice; the subprocess line
+/// is parsed and never echoed, since other errors can quote scenario parameters.
+pub fn held_out_failure(name: &str, line: &str) -> String {
+    let error = serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|v| v["error"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    let (_, what) = error.split_once(": ").unwrap_or_default();
+    let tick = error.rsplit_once("at tick ").and_then(|(_, t)| {
+        let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse::<u32>().ok()
+    });
+    match (what.split_once(" diverged"), tick) {
+        (Some((implementation, _)), Some(t)) => {
+            format!("{name}: diverged at tick {t} ({implementation})")
+        }
+        _ => format!("{name}: failed (details withheld for a held-out scenario)"),
+    }
+}
+
 fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     let held = held_out_dir();
     let mut notes = Vec::new();
-    let mut files = json_files(&cw.join("scenarios"));
+    let mut files: Vec<(PathBuf, bool)> = json_files(&cw.join("scenarios"))
+        .into_iter()
+        .map(|p| (p, false))
+        .collect();
     if held.is_dir() {
-        files.extend(json_files(&held));
+        files.extend(json_files(&held).into_iter().map(|p| (p, true)));
     } else if frozen {
         return Ok((
             Status::Fail,
@@ -166,15 +189,22 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
         return Ok((Status::Fail, format!("building xtask failed:\n{out}")));
     }
     let mut failures = Vec::new();
-    for path in files {
-        if !in_tier(&path, tier)? {
-            continue;
-        }
+    for (path, held_out) in files {
         let name = path
             .file_stem()
             .unwrap_or_default()
             .to_string_lossy()
             .into_owned();
+        match in_tier(&path, tier) {
+            Ok(true) => {}
+            Ok(false) => continue,
+            // A held-out file's parse error would quote its contents.
+            Err(_) if held_out => {
+                failures.push(format!("{name}: held-out scenario does not parse"));
+                continue;
+            }
+            Err(e) => return Err(e),
+        }
         let started = Instant::now();
         let path_arg = path.to_string_lossy();
         let args = [
@@ -200,7 +230,11 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
                 .rev()
                 .find(|l| l.starts_with('{'))
                 .unwrap_or(out.trim());
-            failures.push(format!("{name}: {line}"));
+            failures.push(if held_out {
+                held_out_failure(&name, line)
+            } else {
+                format!("{name}: {line}")
+            });
         }
     }
     let detail = notes.join(", ");
