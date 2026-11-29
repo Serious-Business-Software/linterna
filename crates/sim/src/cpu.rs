@@ -1,0 +1,54 @@
+//! The CPU simulator. Later steps add the horde passes between the player move and the hash.
+
+use crate::player::move_player;
+use crate::scenario::Resolved;
+use crate::simulator::{Simulator, Snapshot};
+use crate::world::{World, spawn_world};
+use fixed::StateHash;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Threads {
+    Single,
+    Multi,
+}
+
+pub struct CpuSim {
+    world: World,
+    #[allow(dead_code)]
+    threads: Threads,
+}
+
+impl CpuSim {
+    pub fn new(r: &Resolved, threads: Threads) -> CpuSim {
+        CpuSim {
+            world: spawn_world(r),
+            threads,
+        }
+    }
+}
+
+impl Simulator for CpuSim {
+    fn tick(&mut self, input: [i8; 2]) -> StateHash {
+        move_player(&mut self.world, input);
+        self.world.tick = self.world.tick.wrapping_add(1);
+        self.world.hash()
+    }
+
+    fn tick_index(&self) -> u32 {
+        self.world.tick
+    }
+
+    fn state_hash(&self) -> StateHash {
+        self.world.hash()
+    }
+
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            world: self.world.clone(),
+        }
+    }
+
+    fn restore(&mut self, s: &Snapshot) {
+        self.world = s.world.clone();
+    }
+}

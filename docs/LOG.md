@@ -221,3 +221,7 @@ Plan: a `sim` crate whose `Scenario` is parsed with serde (`deny_unknown_fields`
 ## [F-11] World state, spawning and the player
 
 Plan: structure-of-arrays `Horde`, `World::hash` in the brief's field order, deterministic spawning (uniform: chunk then local per axis from one draw and its mix, so 64 chunks stay valid; near player: streams 2 and 3, clamped to the arena), and `move_player` with the 46341 diagonal scale and arena clamp (maximum is arena_max minus one raw unit). Test that failed first: `crates/sim/tests/world.rs` (unresolved imports `sim::world`, `sim::move_player`, `sim::spawn_world`). All 4 tests pass after.
+
+## [F-12] The Simulator trait and the CPU tick skeleton
+
+Plan: `Simulator` trait with `Snapshot`, `CpuSim` (`Threads::Single` or `Multi`, unused until Task 16) whose tick is `move_player`, `tick += 1`, `world.hash()`; `run` feeds `input_at(tick_index)` before each tick. Test that failed first: `crates/sim/tests/simulator.rs` (unresolved imports `CpuSim`, `Simulator`, `Threads`, `run`). Both tests pass after.
