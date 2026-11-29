@@ -33,3 +33,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/fixed/tests/vec2.rs` (`isqrt`, `fx_sqrt`, `normalize`, `isqrt_is_floor`); failed with E0432 and E0599 (no `isqrt_u64`, `Vec2Fx` or `Fx::sqrt`) before implementation.
 
 Results: `cargo test --workspace` passes (11 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-04] Hashing, counter-based random numbers and StateHash
+
+Plan: add `mix32` (lowbias32), counter-based `rand(seed, tick, id, stream)`, `rand_below`, and the two-lane order-independent `StateHash` with hex round trip (`from_hex` accepts exactly 16 hex digits).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/hash.rs` (`vectors`, `state_hash_is_order_independent`); failed with E0432 (no `StateHash`, `mix32`, `rand`, `rand_below` in the root) before implementation. The brief's independently computed vectors passed unchanged.
+
+Results: `cargo test --workspace` passes (13 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
