@@ -5,7 +5,7 @@
     { "id": "protected", "active": true },
     { "id": "static", "active": true },
     { "id": "red_green", "active": true },
-    { "id": "tests", "active": false },
+    { "id": "tests", "active": true },
     { "id": "twins", "active": false },
     { "id": "determinism", "active": false },
     { "id": "golden", "active": false },

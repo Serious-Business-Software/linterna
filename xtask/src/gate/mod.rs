@@ -112,6 +112,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 candidate,
                 args.no_test_reason.as_deref(),
             ),
+            ("tests", ..) => checks::tests::check(&mut report, &repo, parent, candidate),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
             _ => report.add(id, Status::Fail, "not implemented"),
         }
