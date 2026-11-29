@@ -165,3 +165,9 @@ Plan: the approved-dependency check rejects any git dependency and any path depe
 ## [F-07] Fail closed on unusual path characters
 
 A changed path containing a character outside `[A-Za-z0-9._/-]` is a violation naming the path (unless it is already reported as a protected path), overridable with `--allow-protected-edits`. `.clippy.toml` joins the always-protected names. Tests: `unusual_path_characters_fail_closed`, extended case test; 25 tests pass.
+
+## [F-09] Red-then-green check
+
+Plan: `classify_parent_run` sorts a parent run into `Assertion`, `MissingSymbols`, `OtherCompileError(codes)` or `Passed`. The `red_green` check copies each added or changed `tests/<stem>.rs` (not `tests/support/**`, not nested directories) of `crates/*` and `xtask` into the parent worktree, runs `cargo test -p <pkg> --test <stem>`, requires an assertion failure or only missing-symbol errors, restores the parent worktree, then requires the test to pass on the candidate. A test in a crate that does not exist in the parent counts as red. No test file and no `--no-test-reason` fails; with a reason it passes and records it. The gate lock is skipped when `ENGINE_GATE_RUNNING` is set (cargo runs started by the gate set it), because `gate_size` runs a nested gate that otherwise deadlocks on `~/.engine-gate.lock` while the outer gate runs `cargo test`.
+
+Test that failed first: `cargo test -p xtask --test gate_red_green` did not compile (E0432, `red_green` module missing). Afterwards 5 tests pass.

@@ -42,7 +42,12 @@ struct Entry {
     active: bool,
 }
 
-fn lock() -> Result<File> {
+/// Held for the whole run. A gate started by a test inside a gate (the `tests` check sets the variable) must not
+/// wait for the lock its parent holds.
+fn lock() -> Result<Option<File>> {
+    if std::env::var_os("ENGINE_GATE_RUNNING").is_some() {
+        return Ok(None);
+    }
     let home = std::env::var_os("HOME").context("HOME is not set")?;
     let path = Path::new(&home).join(".engine-gate.lock");
     let file = File::create(path)?;
@@ -54,7 +59,7 @@ fn lock() -> Result<File> {
         }
         Err(TryLockError::Error(e)) => return Err(e.into()),
     }
-    Ok(file)
+    Ok(Some(file))
 }
 
 pub fn run(args: &GateArgs) -> Result<bool> {
@@ -100,6 +105,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 args.allow_protected_edits,
             ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
+            ("red_green", ..) => checks::red_green::check(
+                &mut report,
+                &repo,
+                parent,
+                candidate,
+                args.no_test_reason.as_deref(),
+            ),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
             _ => report.add(id, Status::Fail, "not implemented"),
         }
