@@ -201,3 +201,7 @@ A workspace-crate name is accepted only for a `path` dependency inside the works
 ## [F-07] Review round 1: manifest protection
 
 The root `Cargo.toml` is always protected; added or removed lines inside a multi-line array under a protected key are violations (old line numbers checked against the parent, new against the candidate); the key matcher splits at every `=` outside quotes so `description = "a test = b"` is fine. Tests that failed first: `root_manifest_changes_are_always_violations`, `lines_inside_a_protected_multi_line_array_are_violations`, `equals_inside_a_quoted_value_is_not_a_key`; 28 `gate_protected` tests pass after.
+
+## [F-09] Review round 1: per-repository gate lock
+
+The `ENGINE_GATE_RUNNING` bypass is gone. The lock file is `~/.engine-gate-<12 hex of FNV-1a over the main repository path>.lock`, so a nested gate on a temporary repository (as in `gate_size`) takes a different lock and cannot deadlock on the outer one. Test that failed first: `xtask/tests/gate_lock.rs` (did not compile, `lock_path` missing); it checks that equal paths give equal lock files and different paths give different ones.

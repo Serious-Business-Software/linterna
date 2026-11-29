@@ -73,9 +73,7 @@ pub fn changed_test_files(name_status: &str) -> Vec<TestFile> {
 /// Runs cargo in `dir` (optionally with its own target directory); returns success and combined output.
 pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, String) {
     let mut cmd = Command::new("cargo");
-    cmd.current_dir(dir)
-        .args(args)
-        .env("ENGINE_GATE_RUNNING", "1");
+    cmd.current_dir(dir).args(args);
     if let Some(t) = target {
         cmd.env("CARGO_TARGET_DIR", t);
     }

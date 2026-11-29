@@ -42,29 +42,36 @@ struct Entry {
     active: bool,
 }
 
-/// Held for the whole run. A gate started by a test inside a gate (the `tests` check sets the variable) must not
-/// wait for the lock its parent holds.
-fn lock() -> Result<Option<File>> {
-    if std::env::var_os("ENGINE_GATE_RUNNING").is_some() {
-        return Ok(None);
-    }
+/// The lock file for one main repository: FNV-1a over its path (stable across runs), so a gate on another
+/// repository, such as a test's temporary one, never waits for this one.
+pub fn lock_path(home: &Path, main_root: &Path) -> PathBuf {
+    let hash = main_root
+        .as_os_str()
+        .as_encoded_bytes()
+        .iter()
+        .fold(0xcbf29ce484222325u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+        });
+    home.join(format!(".engine-gate-{:012x}.lock", hash >> 16))
+}
+
+fn lock(main_root: &Path) -> Result<File> {
     let home = std::env::var_os("HOME").context("HOME is not set")?;
-    let path = Path::new(&home).join(".engine-gate.lock");
-    let file = File::create(path)?;
+    let file = File::create(lock_path(Path::new(&home), main_root))?;
     match file.try_lock() {
         Ok(()) => {}
         Err(TryLockError::WouldBlock) => {
-            println!("another gate is running; waiting for ~/.engine-gate.lock");
+            println!("another gate is running for this repository; waiting for its lock");
             file.lock()?;
         }
         Err(TryLockError::Error(e)) => return Err(e.into()),
     }
-    Ok(Some(file))
+    Ok(file)
 }
 
 pub fn run(args: &GateArgs) -> Result<bool> {
     let repo = PathBuf::from(git::git(Path::new("."), &["rev-parse", "--show-toplevel"])?.trim());
-    let _lock = lock()?;
+    let _lock = lock(&git::main_root(&repo)?)?;
     let mut report = Report::default();
     let resolved = git::resolve(&repo, &args.candidate);
     let mut names = ("unresolved".to_string(), String::new());
