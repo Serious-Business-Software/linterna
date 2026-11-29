@@ -153,3 +153,7 @@ Test that failed first: `cargo test -p xtask --test gate_static` did not compile
 ## [F-07] Case-insensitive protected paths, deny.toml protected
 
 Plan: every protected-path comparison lowercases the path first (macOS is case-insensitive): scenarios/, golden/, scorecard/baseline.json, docs/BASELINE.md, the frozen xtask/ prefix, test directories, manifests and always-protected files. `deny.toml` joins the always-protected paths. Test: `path_case_does_not_hide_protected_files` (`Scenarios/x.json`, `GOLDEN/a.txt`, `Crates/a/tests/t.rs`, `Rust-Toolchain.toml`, `Deny.toml`). `cargo test -p xtask --test gate_protected` passes (24).
+
+## [F-07] Protect lint and format config
+
+`clippy.toml`, `rustfmt.toml`, `.rustfmt.toml` and `deny.toml` (any depth) are always-protected paths. Extended `path_case_does_not_hide_protected_files`; 24 tests pass.

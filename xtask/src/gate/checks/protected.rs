@@ -53,14 +53,11 @@ fn manifest_key_line(text: &str) -> bool {
     })
 }
 
-/// Files whose every change is a violation: toolchain pin, build scripts and cargo config.
+/// Files whose every change is a violation: toolchain pin, build scripts, cargo, deny, clippy and rustfmt config.
 fn always_protected(path: &str) -> bool {
     let path = &path.to_ascii_lowercase();
-    matches!(
-        path.rsplit('/').next(),
-        Some("rust-toolchain" | "rust-toolchain.toml" | "build.rs")
-    ) || path == "deny.toml"
-        || path.contains(".cargo/config")
+    let names = "rust-toolchain rust-toolchain.toml build.rs deny.toml clippy.toml rustfmt.toml .rustfmt.toml";
+    names.split(' ').any(|n| path.rsplit('/').next() == Some(n)) || path.contains(".cargo/config")
 }
 
 fn in_test_dir(path: &str) -> bool {

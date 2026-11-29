@@ -316,6 +316,9 @@ fn path_case_does_not_hide_protected_files() {
         "Crates/a/tests/t.rs",
         "Rust-Toolchain.toml",
         "Deny.toml",
+        "clippy.toml",
+        "crates/a/Rustfmt.toml",
+        ".rustfmt.toml",
     ] {
         let repo = TempRepo::new();
         let parent = repo.commit(&[(path, "fn t() { assert!(a); }\n")]);
