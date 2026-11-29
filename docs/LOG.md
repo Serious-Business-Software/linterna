@@ -13,3 +13,13 @@ First failing test: `crates/fixed/tests/ops.rs` (`wrapping`, `division_matches_w
 Notes: the workspace members list is `crates/*` only because Cargo rejects the missing `xtask` member; Task 6 adds `xtask` to the list. No gate exists yet (Phase 0).
 
 Results: `cargo test --workspace` passes (3 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-02] The Q16.16 Fx type
+
+Plan: add `fixed::Fx` (Q16.16 in `i32`) with wrapping add, sub and neg through `fixed::ops`, flooring mul, truncating div (zero divisor returns the dividend), and exact decimal `Fx::parse` with a hand-written `ParseFxError` (no dependencies).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/fx.rs` (`mul_floors`, `div_truncates_and_zero_returns_dividend`, `parse_exact`, `parse_rejects`); failed with E0432 (no `Fx` in the root) before implementation.
+
+Results: `cargo test --workspace` passes (7 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
