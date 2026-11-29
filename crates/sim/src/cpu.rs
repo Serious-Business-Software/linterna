@@ -66,5 +66,8 @@ impl Simulator for CpuSim {
 
     fn restore(&mut self, s: &Snapshot) {
         self.world = s.world.clone();
+        if self.next.state.len() != self.world.horde.state.len() {
+            self.next = self.world.horde.clone();
+        }
     }
 }
