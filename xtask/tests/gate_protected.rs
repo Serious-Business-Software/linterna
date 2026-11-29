@@ -307,3 +307,20 @@ fn rust_toolchain_files_are_protected_at_any_depth() {
         assert!(!v.is_empty(), "{path}");
     }
 }
+
+#[test]
+fn path_case_does_not_hide_protected_files() {
+    for path in [
+        "Scenarios/x.json",
+        "GOLDEN/a.txt",
+        "Crates/a/tests/t.rs",
+        "Rust-Toolchain.toml",
+        "Deny.toml",
+    ] {
+        let repo = TempRepo::new();
+        let parent = repo.commit(&[(path, "fn t() { assert!(a); }\n")]);
+        let candidate = repo.commit(&[(path, "fn t() { assert!(b); }\n")]);
+        let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+        assert!(!v.is_empty(), "{path}");
+    }
+}

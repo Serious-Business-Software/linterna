@@ -55,21 +55,25 @@ fn manifest_key_line(text: &str) -> bool {
 
 /// Files whose every change is a violation: toolchain pin, build scripts and cargo config.
 fn always_protected(path: &str) -> bool {
+    let path = &path.to_ascii_lowercase();
     matches!(
         path.rsplit('/').next(),
         Some("rust-toolchain" | "rust-toolchain.toml" | "build.rs")
-    ) || path.contains(".cargo/config")
+    ) || path == "deny.toml"
+        || path.contains(".cargo/config")
 }
 
 fn in_test_dir(path: &str) -> bool {
+    let path = &path.to_ascii_lowercase();
     let parts: Vec<&str> = path.split('/').collect();
     path.starts_with("xtask/tests/") || (parts[0] == "crates" && parts.get(2) == Some(&"tests"))
 }
 
 fn is_manifest(path: &str) -> bool {
+    let path = &path.to_ascii_lowercase();
     let parts: Vec<&str> = path.split('/').collect();
-    ["Cargo.toml", ".cargo/config.toml", "xtask/Cargo.toml"].contains(&path)
-        || (parts.len() == 3 && parts[0] == "crates" && parts[2] == "Cargo.toml")
+    ["cargo.toml", ".cargo/config.toml", "xtask/cargo.toml"].contains(&path.as_str())
+        || (parts.len() == 3 && parts[0] == "crates" && parts[2] == "cargo.toml")
 }
 
 /// Starting line and line count of one side of a hunk header part such as `12,3` (the count defaults to 1).
@@ -134,8 +138,9 @@ fn file_violations(
         } else if in_hunks && line.starts_with('+') {
             let text = line[1..].trim();
             let squeezed: String = text.split_whitespace().collect();
-            let attribute =
-                path.ends_with(".rs") && tests && ATTRIBUTES.iter().any(|a| squeezed.contains(a));
+            let attribute = path.to_ascii_lowercase().ends_with(".rs")
+                && tests
+                && ATTRIBUTES.iter().any(|a| squeezed.contains(a));
             let keyword = manifest_key_line(text);
             if pure_add_inside && tests {
                 found.push(format!(
@@ -182,14 +187,15 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
     let mut found = Vec::new();
     let mut fields = names.split('\0');
     while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
+        let lower = path.to_ascii_lowercase();
         let protected = ["scenarios/", "golden/"]
             .iter()
-            .any(|p| path.starts_with(p))
-            || path == "scorecard/baseline.json";
-        if protected || (frozen && path.starts_with("xtask/")) {
+            .any(|p| lower.starts_with(p))
+            || lower == "scorecard/baseline.json";
+        if protected || (frozen && lower.starts_with("xtask/")) {
             found.push(format!("{path}: protected path changed"));
         }
-        if path == "docs/BASELINE.md" && !listed.trim().is_empty() {
+        if lower == "docs/baseline.md" && !listed.trim().is_empty() {
             found.push(format!("{path}: baseline changed or deleted"));
         }
         if always_protected(path) {
@@ -198,7 +204,7 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
             ));
         }
         if in_test_dir(path) || is_manifest(path) {
-            let spans = if status == "A" || !path.ends_with(".rs") {
+            let spans = if status == "A" || !path.to_ascii_lowercase().ends_with(".rs") {
                 BTreeSet::new()
             } else {
                 assertion_lines(
