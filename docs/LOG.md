@@ -43,3 +43,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/fixed/tests/hash.rs` (`vectors`, `state_hash_is_order_independent`); failed with E0432 (no `StateHash`, `mix32`, `rand`, `rand_below` in the root) before implementation. The brief's independently computed vectors passed unchanged.
 
 Results: `cargo test --workspace` passes (13 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-05] Chunked world positions
+
+Plan: add `WorldPos` (chunk index plus local `Fx`) with floor `rebase` (arithmetic shift), `offset`, `delta_to` (chunk difference clamped to 15, built from `fixed::ops`) and `from_units`, plus `CHUNK_SHIFT`, `CHUNK_MASK` and `MAX_CHUNK_DELTA`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/world.rs` (`negative_rebases_left_with_positive_local`, `offset_crosses_chunks`, `delta_across_chunks_and_clamped`); failed with E0432 (no `WorldPos` in the root) before implementation.
+
+Results: `cargo test --workspace` passes (16 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.

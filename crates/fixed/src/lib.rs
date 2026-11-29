@@ -5,8 +5,10 @@ pub mod hash;
 pub mod ops;
 pub mod sqrt;
 pub mod vec2;
+pub mod world;
 
 pub use fx::{Fx, ParseFxError};
 pub use hash::{StateHash, mix32, rand, rand_below};
 pub use sqrt::isqrt_u64;
 pub use vec2::Vec2Fx;
+pub use world::{CHUNK_MASK, CHUNK_SHIFT, MAX_CHUNK_DELTA, WorldPos};
