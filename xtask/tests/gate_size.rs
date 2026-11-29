@@ -38,3 +38,25 @@ fn failed_report_ends_with_gate_fail() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(text.lines().last(), Some("GATE: FAIL"));
 }
+
+#[test]
+fn unresolvable_parent_still_writes_a_failing_report() {
+    let repo = TempRepo::new();
+    repo.commit(&[("README.md", "x\n")]);
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .current_dir(&repo.path)
+        .args(["gate", "--parent", "no-such-ref"])
+        .status()
+        .unwrap();
+    assert!(!status.success());
+    let dir = repo.path.join("target/gate");
+    let report = std::fs::read_dir(dir)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let text = std::fs::read_to_string(report).unwrap();
+    assert_eq!(text.lines().last(), Some("GATE: FAIL"));
+    assert!(text.contains("did not resolve"));
+}

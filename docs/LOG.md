@@ -102,3 +102,26 @@ Results: `cargo test --workspace` passes, `cargo fmt --all --check` clean, `carg
 [SKIP] scorecard: SKIP (inactive)
 GATE: PASS (step tier)
 ```
+
+## [F-07] Close protected-check bypasses from review
+
+Plan: examine additions (a line inserted inside a parent assertion span; added `#[ignore`, `#[should_panic`, `#[cfg(` in test `.rs` files); parse `git diff --name-status -z` and use `:(literal)` pathspecs so quoted names cannot bypass; protect `docs/BASELINE.md` once it exists in the parent; any removed or edited line of any file under `crates/*/tests/**` or `xtask/tests/**` is a violation (additions allowed); added or removed manifest lines mentioning `test`, `harness`, `autotests` or `bench` in `crates/*/Cargo.toml` and `xtask/Cargo.toml` are violations; an absent baseline (via `git ls-tree`) is told apart from other git errors, which fail the check; an unresolvable parent still writes a `GATE: FAIL` report; whitespace is allowed between a macro name and `!`.
+
+Hypothesis: none (not a performance change).
+
+Tests: `xtask/tests/gate_protected.rs` (15 tests) and `xtask/tests/gate_size.rs` (4 tests) pass. The new tests were written alongside the fix, not run red first.
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 173 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[SKIP] static: SKIP (inactive)
+[SKIP] red_green: SKIP (inactive)
+[SKIP] tests: SKIP (inactive)
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```

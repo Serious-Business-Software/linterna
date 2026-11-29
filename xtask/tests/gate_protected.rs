@@ -81,3 +81,97 @@ fn xtask_is_frozen_only_once_baseline_says_so() {
     assert_eq!(v.len(), 1, "{v:?}");
     assert!(v[0].contains("xtask/src/a.rs"));
 }
+
+const MULTI: &str = "fn t() {\n    assert!(\n        a,\n        b\n    );\n}\n";
+
+#[test]
+fn line_inserted_inside_an_assertion_is_a_violation() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/tests/t.rs", MULTI)]);
+    let edited = MULTI.replace("        a,\n", "        a,\n        || true,\n");
+    let candidate = repo.commit(&[("crates/a/tests/t.rs", &edited)]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains("|| true"), "{v:?}");
+}
+
+#[test]
+fn added_ignore_attribute_is_a_violation() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/tests/t.rs", TEST_V1)]);
+    // Spelled in two pieces so this file does not itself contain the forbidden attribute text.
+    let attr = concat!("#[ig", "nore]");
+    let candidate = repo.commit(&[("crates/a/tests/t.rs", &format!("{attr}\n{TEST_V1}"))]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains(attr), "{v:?}");
+}
+
+#[test]
+fn quote_in_a_protected_file_name_is_still_caught() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("README.md", "x\n")]);
+    let candidate = repo.commit(&[("scenarios/x\"y.json", "{}\n")]);
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains("x\"y.json"), "{v:?}");
+}
+
+#[test]
+fn baseline_is_protected_once_it_exists() {
+    let repo = TempRepo::new();
+    let none = repo.commit(&[("README.md", "x\n")]);
+    let created = repo.commit(&[("docs/BASELINE.md", "numbers\n")]);
+    assert!(
+        protected_violations(&repo.path, &none, &created)
+            .unwrap()
+            .is_empty()
+    );
+    let edited = repo.commit(&[("docs/BASELINE.md", "other numbers\n")]);
+    let v = protected_violations(&repo.path, &created, &edited).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains("docs/BASELINE.md"));
+}
+
+#[test]
+fn test_fixtures_cannot_lose_lines_but_may_gain_them() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/tests/fixtures/f.txt", "one\ntwo\n")]);
+    let grown = repo.commit(&[("crates/a/tests/fixtures/f.txt", "one\ntwo\nthree\n")]);
+    assert!(
+        protected_violations(&repo.path, &parent, &grown)
+            .unwrap()
+            .is_empty()
+    );
+    let edited = repo.commit(&[("crates/a/tests/fixtures/f.txt", "one\n2\nthree\n")]);
+    let v = protected_violations(&repo.path, &grown, &edited).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains("f.txt:2"), "{v:?}");
+}
+
+#[test]
+fn manifest_test_settings_are_protected() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/Cargo.toml", "[package]\nname = \"a\"\n")]);
+    let fine = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"1\"\n",
+    )]);
+    assert!(
+        protected_violations(&repo.path, &parent, &fine)
+            .unwrap()
+            .is_empty()
+    );
+    let bad = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\nversion = \"1\"\nautotests = false\n",
+    )]);
+    let v = protected_violations(&repo.path, &fine, &bad).unwrap();
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert!(v[0].contains("autotests"), "{v:?}");
+}
+
+#[test]
+fn whitespace_between_macro_name_and_bang_counts() {
+    assert_eq!(assertion_lines("assert !(\n x);\n"), set(&[1, 2]));
+}

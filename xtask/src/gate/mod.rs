@@ -63,21 +63,35 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     let mut report = Report::default();
     let resolved = git::resolve(&repo, &args.candidate);
     let mut names = ("unresolved".to_string(), String::new());
+    let mut parent_error = None;
     if let Ok(candidate) = &resolved {
         let parent = args.parent.clone().unwrap_or(format!("{candidate}^"));
-        let parent = git::resolve(&repo, &parent)?;
-        // Each gets its own detached checkout (and so its own CARGO_TARGET_DIR at `<worktree>/target`), made once.
-        git::worktree(&repo, &parent)?;
-        git::worktree(&repo, candidate)?;
-        names = (candidate.clone(), parent);
+        match git::resolve(&repo, &parent) {
+            Ok(parent) => {
+                // Each gets its own detached checkout (and so its own CARGO_TARGET_DIR at `<worktree>/target`), made once.
+                git::worktree(&repo, &parent)?;
+                git::worktree(&repo, candidate)?;
+                names = (candidate.clone(), parent);
+            }
+            Err(e) => {
+                names.0 = candidate.clone();
+                parent_error = Some(format!("parent {parent} did not resolve: {e:#}"));
+            }
+        }
     }
+    let ready = resolved.is_ok() && parent_error.is_none();
     let (candidate, parent) = &names;
     let registry: Registry = serde_json::from_str(include_str!("../../registry.json"))?;
     for Entry { id, active } in &registry.checks {
-        match (id.as_str(), *active, resolved.is_ok()) {
+        match (id.as_str(), *active, ready) {
             (_, false, _) => report.add(id, Status::Skip, "SKIP (inactive)"),
             ("clean", ..) => checks::clean::check(&mut report, &repo, &args.candidate),
-            (_, _, false) => report.add(id, Status::Fail, "candidate did not resolve"),
+            (_, _, false) => {
+                let why = parent_error
+                    .as_deref()
+                    .unwrap_or("candidate did not resolve");
+                report.add(id, Status::Fail, why)
+            }
             ("protected", ..) => checks::protected::check(
                 &mut report,
                 &repo,

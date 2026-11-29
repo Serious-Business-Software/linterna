@@ -1,18 +1,38 @@
 use crate::gate::assertions::assertion_lines;
 use crate::gate::git::git;
-use anyhow::Result;
+use crate::gate::report::{Report, Status};
+use anyhow::{Context, Result};
+use std::collections::BTreeSet;
 use std::path::Path;
 
-fn is_test_file(path: &str) -> bool {
+const MANIFEST_WORDS: [&str; 4] = ["test", "harness", "autotests", "bench"];
+
+fn in_test_dir(path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
-    path.ends_with(".rs")
-        && (path.starts_with("xtask/tests/")
-            || (parts[0] == "crates" && parts.get(2) == Some(&"tests")))
+    path.starts_with("xtask/tests/") || (parts[0] == "crates" && parts.get(2) == Some(&"tests"))
 }
 
-/// Removed or edited lines of `path` that sit inside an assertion of the parent, or that mention one.
-fn assertion_edits(repo: &Path, parent: &str, candidate: &str, path: &str) -> Result<Vec<String>> {
-    let spans = assertion_lines(&git(repo, &["show", &format!("{parent}:{path}")])?);
+fn is_manifest(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    path == "xtask/Cargo.toml"
+        || (parts.len() == 3 && parts[0] == "crates" && parts[2] == "Cargo.toml")
+}
+
+/// Starting line and line count of one side of a hunk header part such as `12,3` (the count defaults to 1).
+fn span(part: &str) -> (usize, usize) {
+    let (start, count) = part.split_once(',').unwrap_or((part, "1"));
+    (start.parse().unwrap_or(0), count.parse().unwrap_or(1))
+}
+
+/// Violations inside one changed file. `spans` are the parent's assertion lines (empty for a new file).
+fn file_violations(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    path: &str,
+    spans: &BTreeSet<usize>,
+) -> Result<Vec<String>> {
+    let literal = format!(":(literal){path}");
     let diff = git(
         repo,
         &[
@@ -25,33 +45,47 @@ fn assertion_edits(repo: &Path, parent: &str, candidate: &str, path: &str) -> Re
             parent,
             candidate,
             "--",
-            path,
+            &literal,
         ],
     )?;
+    let (tests, manifest) = (in_test_dir(path), is_manifest(path));
     let mut found = Vec::new();
-    let mut old_line = 0;
+    let (mut old_line, mut pure_add_inside) = (0, false);
     let mut in_hunks = false;
     for line in diff.lines() {
-        if let Some(h) = line.strip_prefix("@@ -") {
+        if let Some(header) = line.strip_prefix("@@ -") {
             in_hunks = true;
-            old_line = h
-                .split([',', ' '])
-                .next()
-                .and_then(|n| n.parse().ok())
-                .unwrap_or(0);
+            let mut parts = header.split(' ');
+            let (old_start, old_count) = span(parts.next().unwrap_or(""));
+            old_line = old_start;
+            // A pure insertion goes after old line `old_start`; it is inside an assertion when both neighbours are.
+            pure_add_inside =
+                old_count == 0 && spans.contains(&old_start) && spans.contains(&(old_start + 1));
         } else if in_hunks && line.starts_with('-') {
             let text = line[1..].trim();
-            if spans.contains(&old_line)
-                || ["assert!", "assert_eq!", "assert_ne!", "panic!"]
-                    .iter()
-                    .any(|m| text.contains(m))
-            {
+            let keyword = MANIFEST_WORDS.iter().any(|k| text.contains(k));
+            if tests || (manifest && keyword) {
                 found.push(format!(
-                    "{path}:{old_line}: assertion removed or edited: {}",
+                    "{path}:{old_line}: line removed or edited: {}",
                     text.chars().take(120).collect::<String>()
                 ));
             }
             old_line += 1;
+        } else if in_hunks && line.starts_with('+') {
+            let text = line[1..].trim();
+            let attribute = path.ends_with(".rs")
+                && tests
+                && ["#[ignore", "#[should_panic", "#[cfg("]
+                    .iter()
+                    .any(|a| text.contains(a));
+            let keyword = MANIFEST_WORDS.iter().any(|k| text.contains(k));
+            if pure_add_inside && tests {
+                found.push(format!(
+                    "{path}:{old_line}: line added inside an assertion: {text}"
+                ));
+            } else if attribute || (manifest && keyword) {
+                found.push(format!("{path}: forbidden line added: {text}"));
+            }
         }
     }
     Ok(found)
@@ -61,15 +95,30 @@ fn assertion_edits(repo: &Path, parent: &str, candidate: &str, path: &str) -> Re
 pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Result<Vec<String>> {
     let names = git(
         repo,
-        &["diff", "--name-status", "--no-renames", parent, candidate],
+        &[
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            parent,
+            candidate,
+        ],
     )?;
-    let baseline = git(repo, &["show", &format!("{parent}:docs/BASELINE.md")]).unwrap_or_default();
-    let frozen = baseline
-        .lines()
-        .any(|l| l.trim().starts_with("xtask frozen at "));
+    // Absent is "not frozen"; any other git failure is an error (the check fails closed).
+    let listed = git(
+        repo,
+        &["ls-tree", "--name-only", parent, "--", "docs/BASELINE.md"],
+    )?;
+    let baseline = if listed.trim().is_empty() {
+        None
+    } else {
+        Some(git(repo, &["show", &format!("{parent}:docs/BASELINE.md")])?)
+    };
+    let frozen =
+        baseline.is_some_and(|b| b.lines().any(|l| l.trim().starts_with("xtask frozen at ")));
     let mut found = Vec::new();
-    for row in names.lines() {
-        let (status, path) = row.split_once('\t').unwrap_or_default();
+    let mut fields = names.split('\0');
+    while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
         let protected = ["scenarios/", "golden/"]
             .iter()
             .any(|p| path.starts_with(p))
@@ -77,21 +126,25 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
         if protected || (frozen && path.starts_with("xtask/")) {
             found.push(format!("{path}: protected path changed"));
         }
-        if is_test_file(path) && status != "A" {
-            found.extend(assertion_edits(repo, parent, candidate, path)?);
+        if path == "docs/BASELINE.md" && !listed.trim().is_empty() {
+            found.push(format!("{path}: baseline changed or deleted"));
+        }
+        if in_test_dir(path) || is_manifest(path) {
+            let spans = if status == "A" || !path.ends_with(".rs") {
+                BTreeSet::new()
+            } else {
+                assertion_lines(
+                    &git(repo, &["show", &format!("{parent}:{path}")])
+                        .with_context(|| format!("reading {path}"))?,
+                )
+            };
+            found.extend(file_violations(repo, parent, candidate, path, &spans)?);
         }
     }
     Ok(found)
 }
 
-pub fn check(
-    report: &mut crate::gate::report::Report,
-    repo: &Path,
-    parent: &str,
-    candidate: &str,
-    allow: bool,
-) {
-    use crate::gate::report::Status;
+pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, allow: bool) {
     match protected_violations(repo, parent, candidate) {
         Ok(v) if v.is_empty() => report.add(
             "protected",

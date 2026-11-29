@@ -104,12 +104,16 @@ pub fn assertion_lines(text: &str) -> BTreeSet<usize> {
             while i < n && is_word(b[i]) {
                 i += 1;
             }
-            let mut open = i + 1;
-            while b.get(open).is_some_and(u8::is_ascii_whitespace) {
-                open += 1;
-            }
+            let skip_space = |mut k: usize| {
+                while b.get(k).is_some_and(u8::is_ascii_whitespace) {
+                    k += 1;
+                }
+                k
+            };
+            let bang = skip_space(i);
+            let open = skip_space(bang + 1);
             let is_call =
-                b.get(i) == Some(&b'!') && b.get(open).is_some_and(|c| b"([{".contains(c));
+                b.get(bang) == Some(&b'!') && b.get(open).is_some_and(|c| b"([{".contains(c));
             if is_call && MACROS.contains(&&text[start..i]) {
                 let (mut depth, mut j, mut closed) = (0, open, false);
                 while j < n && !closed {
