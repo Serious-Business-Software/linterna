@@ -209,3 +209,7 @@ The `ENGINE_GATE_RUNNING` bypass is gone. The lock file is `~/.engine-gate-<12 h
 ## [F-09] Review round 1: support files, E0583 and driver tests
 
 `red_then_green` now also copies the candidate's added or changed non-target files under the same crate's `tests/` directory (`tests/support/**`, data files, nested directories) into the parent worktree for the parent run and restores them afterwards; E0583 counts as a missing symbol. `red_then_green` and `answer_key` are public and covered by `xtask/tests/gate_drivers.rs` on temporary cargo workspaces: red on the parent with support files then green, parent worktree left clean, a test that already passes on the parent is rejected, `answer_key` fails a candidate that weakens its own test, passes a normal candidate (including one that deletes a test, which is restored), and leaves no `gate-answer-*` worktree. These tests were written first and did not compile until the functions were exposed (E0432, E0603).
+
+## [F-09] Review round 1: error codes and target directory
+
+E0583 was missing from the missing-symbol list in the previous commit (a formatter had reflowed the array so the edit never applied); it is now there with E0603 and E0616 (private items), covered by `missing_module_and_private_item_errors_count_as_missing_symbols`. Cargo runs started by the gate remove any inherited `CARGO_TARGET_DIR` unless one is given, because the `answer_key` run sets it and the new driver tests start cargo inside that run.

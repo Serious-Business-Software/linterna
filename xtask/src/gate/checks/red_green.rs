@@ -4,8 +4,9 @@ use anyhow::{Result, bail};
 use std::path::Path;
 use std::process::Command;
 
-const MISSING: [&str; 7] = [
-    "E0425", "E0433", "E0412", "E0432", "E0599", "E0560", "E0609",
+/// Errors a test hits when the code it needs does not exist yet (E0583 missing module, E0603 and E0616 private).
+const MISSING: [&str; 10] = [
+    "E0425", "E0433", "E0412", "E0432", "E0599", "E0560", "E0609", "E0583", "E0603", "E0616",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -93,9 +94,11 @@ pub fn changed_support_files(name_status: &str) -> Vec<(String, String)> {
 pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, String) {
     let mut cmd = Command::new("cargo");
     cmd.current_dir(dir).args(args);
-    if let Some(t) = target {
-        cmd.env("CARGO_TARGET_DIR", t);
-    }
+    // Never inherit a target directory: a gate run inside a gate (a test) must build in its own.
+    match target {
+        Some(t) => cmd.env("CARGO_TARGET_DIR", t),
+        None => cmd.env_remove("CARGO_TARGET_DIR"),
+    };
     match cmd.output() {
         Ok(o) => {
             let text = format!(

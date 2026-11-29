@@ -44,3 +44,15 @@ fn changed_test_files_ignore_support_and_non_test_paths() {
         .collect();
     assert_eq!(got, vec![("A", "a", "new"), ("M", "xtask", "old")]);
 }
+
+#[test]
+fn missing_module_and_private_item_errors_count_as_missing_symbols() {
+    for code in ["E0583", "E0603", "E0616"] {
+        let out = format!("error[{code}]: x\nerror: could not compile `a`\n");
+        assert_eq!(
+            classify_parent_run(&out, false),
+            RedResult::MissingSymbols,
+            "{code}"
+        );
+    }
+}
