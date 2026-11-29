@@ -153,3 +153,24 @@ fn a_held_out_failure_reports_only_the_tick_and_implementation() {
     assert_eq!(held_out_failure("h1", other), withheld);
     assert_eq!(held_out_failure("h1", "not json: seed 123"), withheld);
 }
+
+#[test]
+fn the_step_tier_runs_fewer_ticks_above_100k_enemies() {
+    let mut s = sim::load_scenario(
+        &std::fs::read_to_string(format!(
+            "{}/../scenarios/swarm-1m.json",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    use xtask::gate::checks::determinism::ticks_for;
+    assert_eq!(
+        (ticks_for(&s, Tier::Step), ticks_for(&s, Tier::Full)),
+        (60, 3600)
+    );
+    s.capacity = 100_000;
+    assert_eq!(ticks_for(&s, Tier::Step), 300);
+    s.ticks = 40;
+    assert_eq!(ticks_for(&s, Tier::Step), 40);
+}

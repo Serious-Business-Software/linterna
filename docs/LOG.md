@@ -278,3 +278,7 @@ Per-scenario step-tier timing (release, direct run, 300 ticks): swarm-100k 33s, 
 ## [F-19] Keep held-out values out of gate output
 
 The scenario-name lint now takes `(dir, held_out)` pairs and reports a held-out match as `<file>:<line>: source matches a held-out scenario identity`, never the name or seed; tuning-set matches keep their detail. The determinism check names held-out scenarios (by file name) but, for a held-out scenario, parses the subprocess JSON and reports only `<stem>: diverged at tick <n> (<implementation>)`, or `<stem>: failed (details withheld for a held-out scenario)`, never echoing the line; an unparsable file reads "held-out scenario does not parse". Test: `a_held_out_failure_reports_only_the_tick_and_implementation`. Test: `a_held_out_match_never_reveals_the_name_or_seed` in `xtask/tests/gate_determinism.rs`.
+
+## [F-19] Step-tier tick counts
+
+Ruling: in the step tier, scenarios with capacity above 100,000 run `min(ticks, 60)` ticks and those at or below keep `min(ticks, 300)`; the full tier is unchanged. Test: `the_step_tier_runs_fewer_ticks_above_100k_enemies`. Before the ruling the full step-tier gate took 950s (15.8 min) with clump-1m 190s, swarm-100k 19s and swarm-1m 668s at 300 ticks. Timings after the ruling: see the final gate report.

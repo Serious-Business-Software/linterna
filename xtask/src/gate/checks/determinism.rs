@@ -11,8 +11,10 @@ use std::time::Instant;
 /// Builds a fresh simulator for the scenario; called once per run, so a test can make later instances differ.
 pub type Make<'a> = &'a (dyn Fn(Threads) -> Box<dyn Simulator> + Sync);
 
-fn ticks_for(s: &Scenario, tier: Tier) -> u32 {
+/// Step tier: 300 ticks, or 60 above 100,000 enemies (the 1M scenarios take minutes per 300); full tier: all.
+pub fn ticks_for(s: &Scenario, tier: Tier) -> u32 {
     match tier {
+        Tier::Step if s.capacity > 100_000 => s.ticks.min(60),
         Tier::Step => s.ticks.min(300),
         Tier::Full => s.ticks,
     }
