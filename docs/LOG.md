@@ -23,3 +23,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/fixed/tests/fx.rs` (`mul_floors`, `div_truncates_and_zero_returns_dividend`, `parse_exact`, `parse_rejects`); failed with E0432 (no `Fx` in the root) before implementation.
 
 Results: `cargo test --workspace` passes (7 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-03] Square root, Vec2Fx, length and normalize
+
+Plan: add `isqrt_u64` (std `u64::isqrt`), `Fx::sqrt`, and `Vec2Fx` with add, sub, scale, `length_sq_raw`, `length_raw` and `normalize_or_zero`. `proptest` is added as a dev-dependency of `fixed` only (zero normal dependencies).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/vec2.rs` (`isqrt`, `fx_sqrt`, `normalize`, `isqrt_is_floor`); failed with E0432 and E0599 (no `isqrt_u64`, `Vec2Fx` or `Fx::sqrt`) before implementation.
+
+Results: `cargo test --workspace` passes (11 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
