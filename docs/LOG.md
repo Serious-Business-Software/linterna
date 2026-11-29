@@ -225,3 +225,7 @@ Plan: structure-of-arrays `Horde`, `World::hash` in the brief's field order, det
 ## [F-12] The Simulator trait and the CPU tick skeleton
 
 Plan: `Simulator` trait with `Snapshot`, `CpuSim` (`Threads::Single` or `Multi`, unused until Task 16) whose tick is `move_player`, `tick += 1`, `world.hash()`; `run` feeds `input_at(tick_index)` before each tick. Test that failed first: `crates/sim/tests/simulator.rs` (unresolved imports `CpuSim`, `Simulator`, `Threads`, `run`). Both tests pass after.
+
+## [F-10 to F-12] Gate results
+
+Each code commit passed `cargo xtask gate --candidate HEAD` with `GATE: PASS (step tier)`: F-10 (298 changed source lines, 77 tests, red_green on `crates/sim/tests/scenario.rs`; a first attempt at 301 lines failed the size check and was trimmed before acceptance), F-11 (175 lines, 81 tests, red_green on `crates/sim/tests/world.rs`), F-12 (87 lines, 83 tests, red_green on `crates/sim/tests/simulator.rs`). twins, determinism, golden, fuzz and scorecard were SKIP (inactive).
