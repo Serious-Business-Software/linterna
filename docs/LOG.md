@@ -229,3 +229,7 @@ Plan: `Simulator` trait with `Snapshot`, `CpuSim` (`Threads::Single` or `Multi`,
 ## [F-10 to F-12] Gate results
 
 Each code commit passed `cargo xtask gate --candidate HEAD` with `GATE: PASS (step tier)`: F-10 (298 changed source lines, 77 tests, red_green on `crates/sim/tests/scenario.rs`; a first attempt at 301 lines failed the size check and was trimmed before acceptance), F-11 (175 lines, 81 tests, red_green on `crates/sim/tests/world.rs`), F-12 (87 lines, 83 tests, red_green on `crates/sim/tests/simulator.rs`). twins, determinism, golden, fuzz and scorecard were SKIP (inactive).
+
+## [F-10] Pin hashes and bound player speed from review
+
+Plan: `player.speed` now goes through the same 0 to 64 check as the other lengths, `ScenarioError` implements `std::error::Error`, `clamp_to_arena` uses `fixed::CHUNK_MASK`, and the spawn doc comment says chunk and local come from one draw `d` and `mix32(d)`. New tests pin the tick-0 hash of `minimal.json` (`a421fabda41579a9`) and the raw positions of slots 0 and 1 as a regression anchor for the GPU twin, and check that 20,000 uniform spawns in a 2x2-chunk arena fill 16 buckets per axis within 80% to 120% of the expectation. Test that failed first: `crates/sim/tests/scenario.rs` (compile error, `ScenarioError` lacked `std::error::Error`; the speed test also failed on the old code).

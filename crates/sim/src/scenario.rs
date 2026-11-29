@@ -75,6 +75,8 @@ pub struct ScenarioError {
     pub message: String,
 }
 
+impl std::error::Error for ScenarioError {}
+
 impl fmt::Display for ScenarioError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.path, self.message)
@@ -161,7 +163,7 @@ impl Resolved {
         let mut out = p;
         for i in 0..2 {
             let k = (p.chunk[i], p.local[i].0);
-            let max = (hi.chunk[i] - 1, (1i32 << fixed::CHUNK_SHIFT) - 1);
+            let max = (hi.chunk[i] - 1, fixed::CHUNK_MASK);
             let k = k.max((lo.chunk[i], lo.local[i].0)).min(max);
             out.chunk[i] = k.0;
             out.local[i] = Fx(k.1);
@@ -271,7 +273,7 @@ impl Scenario {
             player: ResolvedPlayer {
                 start: WorldPos::default(),
                 radius: positive("player.radius", &p.radius)?,
-                speed: fx("player.speed", &p.speed)?,
+                speed: positive("player.speed", &p.speed)?,
                 aura_radius: positive("player.aura_radius", &p.aura_radius)?,
                 aura_damage: p.aura_damage,
                 contact_damage: p.contact_damage,

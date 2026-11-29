@@ -3,8 +3,8 @@
 use crate::scenario::{Resolved, ResolvedSpawn};
 use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos, mix32, rand, rand_below};
 
-/// Position for enemy `id` at `tick`. Uniform picks the chunk and the local offset per axis
-/// (the local draw is the mixed chunk draw, so no axis extent ever exceeds `u32`).
+/// Position for enemy `id` at `tick`. Uniform draws one `d` per axis: the chunk comes from `d`
+/// and the local offset comes from `mix32(d)`, so no axis extent ever exceeds `u32`.
 pub fn spawn_position(r: &Resolved, player: WorldPos, tick: u32, id: u32) -> WorldPos {
     match r.spawn {
         ResolvedSpawn::Uniform => {
