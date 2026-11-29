@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod cpu;
+pub mod grid;
 pub mod player;
 pub mod scenario;
 pub mod simulator;

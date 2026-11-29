@@ -233,3 +233,7 @@ Each code commit passed `cargo xtask gate --candidate HEAD` with `GATE: PASS (st
 ## [F-10] Pin hashes and bound player speed from review
 
 Plan: `player.speed` now goes through the same 0 to 64 check as the other lengths, `ScenarioError` implements `std::error::Error`, `clamp_to_arena` uses `fixed::CHUNK_MASK`, and the spawn doc comment says chunk and local come from one draw `d` and `mix32(d)`. New tests pin the tick-0 hash of `minimal.json` (`a421fabda41579a9`) and the raw positions of slots 0 and 1 as a regression anchor for the GPU twin, and check that 20,000 uniform spawns in a 2x2-chunk arena fill 16 buckets per axis within 80% to 120% of the expectation. Test that failed first: `crates/sim/tests/scenario.rs` (compile error, `ScenarioError` lacked `std::error::Error`; the speed test also failed on the old code).
+
+## [F-13] Binning, sorting and cell ranges
+
+Plan: `Grid` holds `keys` (`cell << 32 | id`, dead slots use cell `u32::MAX`), dense `cell_start`/`cell_end` arrays and is rebuilt by `build_grid` each tick from the pre-integration state with `sort_unstable`; all buffers keep their capacity (`clear` then `resize`). `cell_of` computes the arena-relative cell in i64 so a 64-chunk axis cannot overflow, and clamps to the grid. Test that failed first: `crates/sim/tests/grid.rs` (unresolved import `sim::grid`). All 4 tests pass after.
