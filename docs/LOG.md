@@ -77,3 +77,28 @@ Results: `cargo test -p xtask` passes (3 tests), `cargo fmt --all --check` clean
 [SKIP] scorecard: SKIP (inactive)
 GATE: PASS (step tier)
 ```
+
+## [F-07] Gate check: protected files and assertions
+
+Plan: port `assertion_lines` from the sibling project's gate (nested comments, strings, raw and byte strings, char literals, lifetimes; an unclosed call protects the rest of the file), adding the `prop_assert*` forms and skipping comment text when looking for macro names. `protected_violations` reports a removed or edited assertion line in `crates/*/tests/**` and `xtask/tests/**` (judged against the parent's assertion spans, plus any removed line that mentions an assertion macro), any change under `scenarios/`, `golden/` or `scorecard/baseline.json`, and any change under `xtask/` once the parent's `docs/BASELINE.md` has a line `xtask frozen at <sha>`. `--allow-protected-edits` turns the list into a recorded PASS. Registered as the active check `protected`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `xtask/tests/gate_protected.rs` (8 tests); failed with E0432 (unresolved imports `xtask::assertion_lines`, `xtask::protected_violations`) before implementation.
+
+Results: `cargo test --workspace` passes, `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean. `docs/BASELINE.md` does not exist yet, so `xtask/` is not frozen and this commit's own `xtask/` changes pass the check.
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 262 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[SKIP] static: SKIP (inactive)
+[SKIP] red_green: SKIP (inactive)
+[SKIP] tests: SKIP (inactive)
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```

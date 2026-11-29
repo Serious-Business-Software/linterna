@@ -2,7 +2,7 @@
   "checks": [
     { "id": "clean", "active": true },
     { "id": "size", "active": true },
-    { "id": "protected", "active": false },
+    { "id": "protected", "active": true },
     { "id": "static", "active": false },
     { "id": "red_green", "active": false },
     { "id": "tests", "active": false },

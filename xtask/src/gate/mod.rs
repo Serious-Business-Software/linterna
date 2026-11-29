@@ -1,3 +1,4 @@
+pub mod assertions;
 pub mod checks;
 pub mod git;
 pub mod report;
@@ -77,6 +78,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             (_, false, _) => report.add(id, Status::Skip, "SKIP (inactive)"),
             ("clean", ..) => checks::clean::check(&mut report, &repo, &args.candidate),
             (_, _, false) => report.add(id, Status::Fail, "candidate did not resolve"),
+            ("protected", ..) => checks::protected::check(
+                &mut report,
+                &repo,
+                parent,
+                candidate,
+                args.allow_protected_edits,
+            ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
             _ => report.add(id, Status::Fail, "not implemented"),
         }
