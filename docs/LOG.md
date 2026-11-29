@@ -175,3 +175,21 @@ Test that failed first: `cargo test -p xtask --test gate_red_green` did not comp
 ## [F-09] Test-suite and answer-key checks
 
 Plan: the `tests` check runs `cargo test --workspace` and `cargo test --workspace --release` in the candidate worktree and reports the passed counts. A second row, `answer_key` (same registry id), creates `<main repo>/.worktrees/gate-answer-<sha12>` detached at the candidate, overwrites every `crates/*/tests/**` and `xtask/tests/**` file that exists in the parent with the parent's version (`git checkout <parent> -- <paths>`, which also restores deleted files; files only in the candidate stay), runs `cargo test --workspace` there (target directory under the candidate worktree's `target/answer`), and removes that worktree by its exact path. The step is split in two commits (the size check counts 300 lines per commit). Test: `passed_counts_sum_over_every_test_binary`.
+
+Gate output for 35dd56fd62a0 (final code commit, before this LOG entry):
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 115 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: xtask/tests/gate_tests_check.rs (MissingSymbols)
+[PASS] tests: 58 passed (debug), 58 passed (release)
+[PASS] answer_key: 58 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
