@@ -151,8 +151,7 @@ pub fn cfg_test_files(repo: &Path) -> Vec<PathBuf> {
     files.iter().map(|f| relative(repo, f)).collect()
 }
 
-/// Direct dependencies of every workspace member that are neither approved nor workspace crates.
-pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
+fn metadata(root: &Path) -> Result<serde_json::Value> {
     let out = Command::new("cargo")
         .current_dir(root)
         .args([
@@ -170,11 +169,27 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
             String::from_utf8_lossy(&out.stderr).trim()
         );
     }
-    let meta: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    Ok(serde_json::from_slice(&out.stdout)?)
+}
+
+/// Direct dependencies of every workspace member that are neither approved nor workspace crates; any git
+/// dependency, and any path dependency outside the workspace.
+pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
+    let meta = metadata(root)?;
     let packages = meta["packages"]
         .as_array()
         .context("no packages in metadata")?;
     let own: BTreeSet<&str> = packages.iter().filter_map(|p| p["name"].as_str()).collect();
+    let dirs: Vec<PathBuf> = packages
+        .iter()
+        .filter_map(|p| {
+            Some(
+                Path::new(p["manifest_path"].as_str()?)
+                    .parent()?
+                    .to_path_buf(),
+            )
+        })
+        .collect();
     let mut bad = Vec::new();
     for package in packages {
         let deps = package["dependencies"]
@@ -182,16 +197,59 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
             .context("no dependencies array")?;
         for dep in deps {
             let (name, kind) = (dep["name"].as_str().unwrap_or("?"), dep["kind"].as_str());
+            let user = package["name"].as_str().unwrap_or("?");
             let allowed = own.contains(name)
                 || APPROVED.split(' ').any(|a| a == name)
                 || (kind == Some("dev") && DEV_ONLY == name);
-            if !allowed {
-                let user = package["name"].as_str().unwrap_or("?");
+            let git = dep["source"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("git+"));
+            let outside = dep["path"]
+                .as_str()
+                .is_some_and(|p| !dirs.iter().any(|d| d == Path::new(p)));
+            if !allowed || git || outside {
+                let why = if git {
+                    "git source"
+                } else if outside {
+                    "path outside the workspace"
+                } else {
+                    "not approved"
+                };
                 bad.push(format!(
-                    "{user} depends on unapproved `{name}` ({})",
+                    "{user} depends on `{name}` ({}): {why}",
                     kind.unwrap_or("normal")
                 ));
             }
+        }
+    }
+    Ok(bad)
+}
+
+/// Workspace members without `[lints] workspace = true`, and a missing `unsafe_code = "forbid"` workspace lint.
+pub fn missing_workspace_lints(root: &Path) -> Result<Vec<String>> {
+    let meta = metadata(root)?;
+    let mut bad = Vec::new();
+    let squeeze = |t: &str| -> String { t.split_whitespace().collect() };
+    let rootless = squeeze(&std::fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default());
+    if !rootless.contains("[workspace.lints.rust]") || !rootless.contains("unsafe_code=\"forbid\"")
+    {
+        bad.push("Cargo.toml: missing [workspace.lints.rust] unsafe_code = \"forbid\"".to_string());
+    }
+    for package in meta["packages"]
+        .as_array()
+        .context("no packages in metadata")?
+    {
+        let path = package["manifest_path"].as_str().unwrap_or("");
+        let text = squeeze(&std::fs::read_to_string(path).unwrap_or_default());
+        let section = text
+            .split("[lints]")
+            .nth(1)
+            .and_then(|t| t.split('[').next());
+        if section.is_none_or(|s| !s.contains("workspace=true")) {
+            bad.push(format!(
+                "{}: missing `[lints] workspace = true`",
+                package["name"].as_str().unwrap_or("?")
+            ));
         }
     }
     Ok(bad)
@@ -267,9 +325,11 @@ fn failures(root: &Path) -> Vec<String> {
             p.display()
         ));
     }
-    match unapproved_dependencies(root) {
-        Ok(bad) => found.extend(bad),
-        Err(e) => found.push(format!("{e:#}")),
+    for result in [unapproved_dependencies(root), missing_workspace_lints(root)] {
+        match result {
+            Ok(bad) => found.extend(bad),
+            Err(e) => found.push(format!("{e:#}")),
+        }
     }
     if run(root, "cargo", &["deny", "--version"]).is_err() {
         found.push(format!("cargo-deny is not installed; run `{INSTALL}`"));

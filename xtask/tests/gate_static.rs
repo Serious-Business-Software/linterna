@@ -2,6 +2,7 @@ mod support;
 
 use std::path::PathBuf;
 use support::TempRepo;
+use xtask::gate::checks::static_checks::missing_workspace_lints;
 use xtask::gate::checks::static_checks::{
     cfg_test_files, float_violations, missing_forbid_unsafe, unapproved_dependencies,
 };
@@ -91,4 +92,47 @@ fn only_approved_dependencies_pass() {
     for name in ["rand", "proptest", "cc"] {
         assert!(bad.iter().any(|m| m.contains(name)), "{name}: {bad:?}");
     }
+}
+
+#[test]
+fn git_and_outside_path_dependencies_are_rejected() {
+    let repo = TempRepo::new();
+    repo.commit(&[
+        ("ws/Cargo.toml", "[workspace]\nmembers = [\"a\"]\nresolver = \"3\"\n"),
+        (
+            "ws/a/Cargo.toml",
+            "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n[dependencies]\nserde = { git = \"https://example.invalid/serde\" }\nouter = { path = \"../../outer\" }\n",
+        ),
+        ("ws/a/src/lib.rs", ""),
+        ("outer/Cargo.toml", "[package]\nname = \"outer\"\nversion = \"0.1.0\"\nedition = \"2024\"\n"),
+        ("outer/src/lib.rs", ""),
+    ]);
+    let bad = unapproved_dependencies(&repo.path.join("ws")).unwrap();
+    assert!(
+        bad.iter().any(|m| m.contains("serde") && m.contains("git")),
+        "{bad:?}"
+    );
+    assert!(
+        bad.iter()
+            .any(|m| m.contains("outer") && m.contains("outside")),
+        "{bad:?}"
+    );
+}
+
+#[test]
+fn members_must_opt_in_to_workspace_lints() {
+    let repo = TempRepo::new();
+    let pkg = |name: &str, lints: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\n{lints}")
+    };
+    repo.commit(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"3\"\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n"),
+        ("a/Cargo.toml", &pkg("a", "[lints]\nworkspace = true\n")),
+        ("a/src/lib.rs", ""),
+        ("b/Cargo.toml", &pkg("b", "")),
+        ("b/src/lib.rs", ""),
+    ]);
+    let bad = missing_workspace_lints(&repo.path).unwrap();
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert!(bad[0].starts_with('b'), "{bad:?}");
 }

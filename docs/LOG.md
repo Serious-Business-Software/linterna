@@ -157,3 +157,7 @@ Plan: every protected-path comparison lowercases the path first (macOS is case-i
 ## [F-07] Protect lint and format config
 
 `clippy.toml`, `rustfmt.toml`, `.rustfmt.toml` and `deny.toml` (any depth) are always-protected paths. Extended `path_case_does_not_hide_protected_files`; 24 tests pass.
+
+## [F-08] Harden the static check
+
+Plan: the approved-dependency check rejects any git dependency and any path dependency outside the workspace; unsafe code is also forbidden by the compiler (`[workspace.lints.rust] unsafe_code = "forbid"` in the root manifest and `[lints] workspace = true` in `fixed` and `xtask`); the static check fails when a member lacks `[lints] workspace = true` or the root lacks the lint, alongside the `#![forbid(unsafe_code)]` text check. Tests: `git_and_outside_path_dependencies_are_rejected`, `members_must_opt_in_to_workspace_lints` (written with the code); 7 tests in `gate_static` pass. This commit edits manifests, so its protected check may need `--allow-protected-edits` (reviewer-accepted for this bootstrap step).
