@@ -263,3 +263,47 @@ fn toolchain_build_scripts_and_cargo_config_are_protected() {
         assert!(!v.is_empty(), "added build.rs: {v:?}");
     }
 }
+
+#[test]
+fn dotted_inline_and_build_keys_and_headers_are_protected() {
+    let repo = TempRepo::new();
+    let parent = repo.commit(&[("crates/a/Cargo.toml", "[package]\nname = \"a\"\n")]);
+    for bad in [
+        "lib.test = false",
+        "x = { harness = false }",
+        "x = { a = 1, \"test\" = false }",
+        "build = \"x.rs\"",
+        "links = \"z\"",
+        "[lib]",
+        "[profile.test]",
+        "[profile.bench.package.x]",
+    ] {
+        let candidate = repo.commit(&[(
+            "crates/a/Cargo.toml",
+            &format!("[package]\nname = \"a\"\n{bad}\n"),
+        )]);
+        let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+        assert_eq!(v.len(), 1, "{bad}: {v:?}");
+    }
+    let ok = repo.commit(&[(
+        "crates/a/Cargo.toml",
+        "[package]\nname = \"a\"\n[dependencies]\nproptest = \"1\"\nfoo = { version = \"1\", features = [\"test\"] }\n",
+    )]);
+    let v = protected_violations(&repo.path, &parent, &ok).unwrap();
+    assert!(v.is_empty(), "{v:?}");
+}
+
+#[test]
+fn rust_toolchain_files_are_protected_at_any_depth() {
+    for path in [
+        "rust-toolchain",
+        "crates/a/rust-toolchain.toml",
+        "x/rust-toolchain",
+    ] {
+        let repo = TempRepo::new();
+        let parent = repo.commit(&[(path, "a\n")]);
+        let candidate = repo.commit(&[(path, "b\n")]);
+        let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+        assert!(!v.is_empty(), "{path}");
+    }
+}

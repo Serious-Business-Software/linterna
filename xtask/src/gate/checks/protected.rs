@@ -5,7 +5,7 @@ use anyhow::{Context, Result};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-const MANIFEST_KEYS: [&str; 9] = [
+const MANIFEST_KEYS: [&str; 11] = [
     "test",
     "harness",
     "autotests",
@@ -15,6 +15,8 @@ const MANIFEST_KEYS: [&str; 9] = [
     "exclude",
     "default-members",
     "required-features",
+    "build",
+    "links",
 ];
 const ATTRIBUTES: [&str; 7] = [
     "#[ignore",
@@ -26,25 +28,37 @@ const ATTRIBUTES: [&str; 7] = [
     "#![cfg_attr(",
 ];
 
-/// True for a manifest line that sets a protected key (`key =`) or opens a `[[test]]` or `[[bench]]` table.
+/// True for a manifest line that sets a protected key anywhere (`key =`, `lib.key =`, `{ key = .. }`) or is a
+/// protected table header.
 fn manifest_key_line(text: &str) -> bool {
     let text = text.trim_start();
-    if text.starts_with("[[") {
-        let squeezed: String = text.split_whitespace().collect();
-        return squeezed.starts_with("[[test]]") || squeezed.starts_with("[[bench]]");
+    if text.starts_with('[') {
+        let h: String = text.split_whitespace().collect();
+        return [
+            "[[test]]",
+            "[[bench]]",
+            "[lib]",
+            "[profile.test",
+            "[profile.bench",
+        ]
+        .iter()
+        .any(|p| h.starts_with(p));
     }
-    let key_end = text
-        .find(|c: char| c.is_whitespace() || c == '=')
-        .unwrap_or(text.len());
-    let key = text[..key_end].trim_matches(['"', '\'']);
-    text[key_end..].trim_start().starts_with('=') && MANIFEST_KEYS.contains(&key)
+    let mut pieces: Vec<&str> = text.split('=').collect();
+    pieces.pop();
+    pieces.iter().any(|piece| {
+        let key = piece.rsplit(['{', ',']).next().unwrap_or("");
+        key.split(|c: char| c == '.' || c.is_whitespace())
+            .any(|seg| MANIFEST_KEYS.contains(&seg.trim_matches(['"', '\''])))
+    })
 }
 
 /// Files whose every change is a violation: toolchain pin, build scripts and cargo config.
 fn always_protected(path: &str) -> bool {
-    path == "rust-toolchain.toml"
-        || path.rsplit('/').next() == Some("build.rs")
-        || path.contains(".cargo/config")
+    matches!(
+        path.rsplit('/').next(),
+        Some("rust-toolchain" | "rust-toolchain.toml" | "build.rs")
+    ) || path.contains(".cargo/config")
 }
 
 fn in_test_dir(path: &str) -> bool {

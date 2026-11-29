@@ -139,3 +139,7 @@ Plan: the changed-path list is read as raw bytes and a non-UTF-8 list is a viola
 Plan: manifest protection matches TOML keys at line start (`test`, `harness`, `autotests`, `autobenches`, `bench`, `members`, `exclude`, `default-members`, `required-features`, and `[[test]]` or `[[bench]]` tables) instead of substrings, so adding `proptest = "1"` is not a violation; newly added manifests are exempt; any change to `rust-toolchain.toml`, any `build.rs` or any path containing `.cargo/config` is a violation. No regex crate.
 
 Test that failed first: `adding_a_dependency_with_test_in_its_name_is_fine`, `new_manifests_are_exempt` and `toolchain_build_scripts_and_cargo_config_are_protected` failed against the substring matcher (3 failed, 18 passed). After the change `cargo test -p xtask` passes (25 tests).
+
+## [F-07] Refine manifest protection, second pass
+
+Plan: a manifest line is a violation when any key segment before any `=` (split on `.`, `{`, `,` and whitespace, quotes trimmed) is protected, so `lib.test = false` and `x = { harness = false }` are caught; `build` and `links` are protected keys; headers `[lib]`, `[profile.test*]`, `[profile.bench*]`, `[[test]]`, `[[bench]]` are violations; `rust-toolchain` and `rust-toolchain.toml` at any depth are always protected. Tests added: `dotted_inline_and_build_keys_and_headers_are_protected` (also proves `proptest = "1"` is fine), `rust_toolchain_files_are_protected_at_any_depth`. Written with the fix, not run red first. `cargo test -p xtask --test gate_protected` passes (23).
