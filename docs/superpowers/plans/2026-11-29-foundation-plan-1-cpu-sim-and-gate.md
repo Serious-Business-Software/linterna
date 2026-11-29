@@ -10,7 +10,7 @@
 
 **Spec:** `docs/superpowers/specs/2026-11-29-horde-foundation-design.md`. Read it first; this plan argues from it.
 
-**Scope:** This is plan 1 of 5 for the milestone. Later plans, written after this one lands: (2) GPU simulation with WGSL twins and gate check 7, (3) renderer, windowed runner and frame measurement, (4) observation, the `api` command set, CLI and MCP server, (5) the full scorecard, baseline and results note.
+**Scope:** This is plan 1 of 5 for the milestone. Later plans, written after this one lands: (2) GPU simulation with WGSL twins and gate check 7, (3) renderer, windowed runner and frame measurement, (4) observation, the `api` command set, CLI and MCP server, (5) the full scorecard, baseline and results note. Integer trig is deferred until a kernel needs it (none in this plan does).
 
 ## Global Constraints
 
@@ -89,7 +89,7 @@ use fixed::Fx;
 #[test] fn parse_exact() {
     assert_eq!(Fx::parse("0.5"), Ok(Fx(32768))); assert_eq!(Fx::parse("1.25"), Ok(Fx(81920)));
     assert_eq!(Fx::parse("-1.5"), Ok(Fx(-98304))); assert_eq!(Fx::parse("3"), Ok(Fx(196608)));
-    assert_eq!(Fx::parse("0.00001"), Ok(Fx(0))); assert_eq!(Fx::parse("32767.99999"), Ok(Fx(2147483647 - 655)));
+    assert_eq!(Fx::parse("0.00001"), Ok(Fx(0))); assert_eq!(Fx::parse("32767.99999"), Ok(Fx(i32::MAX)));
 }
 #[test] fn parse_rejects() {
     assert!(Fx::parse("").is_err()); assert!(Fx::parse("1e3").is_err()); assert!(Fx::parse("32768").is_err());
@@ -98,7 +98,7 @@ use fixed::Fx;
 ```
 
 - [ ] **Step 2: Run** `cargo test -p fixed --test fx`. Expected: compile error.
-- [ ] **Step 3: Implement.** `mul` is `((a as i64 * b as i64) >> 16) as i32`. `div` is `b == 0 ? a : (((a as i64) << 16) / b as i64) as i32` (truncating, then wrapping). `parse` accepts `-?[0-9]+(\.[0-9]+)?`, integer part at most 32767, uses at most the first 9 fraction digits, and computes `raw = int * 65536 + (frac * 65536) / 10^digits` (integer division, toward zero), applying the sign last. Check the `32767.99999` expectation against this formula before relying on it, and correct the test value if the arithmetic gives a different exact number (record which in the LOG).
+- [ ] **Step 3: Implement.** `mul` is `((a as i64 * b as i64) >> 16) as i32`. `div` is `b == 0 ? a : (((a as i64) << 16) / b as i64) as i32` (truncating, then wrapping). `parse` accepts `-?[0-9]+(\.[0-9]+)?`, integer part at most 32767, uses at most the first 9 fraction digits, and computes `raw = int * 65536 + (frac * 65536) / 10^digits` (integer division, toward zero), applying the sign last.
 - [ ] **Step 4: Run** `cargo test -p fixed`. Expected: PASS.
 - [ ] **Step 5: Commit** `[F-02] Add the Q16.16 Fx type with exact decimal parsing`.
 
@@ -130,7 +130,7 @@ proptest::proptest! {
 ```
 
 - [ ] **Step 2: Run** `cargo test -p fixed --test vec2`. Expected: compile error. (Add `proptest` under `[dev-dependencies]` of `fixed`; that does not break "no dependencies".)
-- [ ] **Step 3: Implement.** `isqrt_u64` uses the bit-by-bit method (no floats, no `u64::isqrt` dependency on float paths; `u64::isqrt` from std is acceptable if it is integer-only, which it is).
+- [ ] **Step 3: Implement.** `isqrt_u64` is `u64::isqrt` from std (integer-only).
 - [ ] **Step 4: Run** `cargo test -p fixed`. Expected: PASS.
 - [ ] **Step 5: Commit** `[F-03] Add integer square root and Vec2Fx normalize`.
 
@@ -141,7 +141,7 @@ proptest::proptest! {
 - Test: `crates/fixed/tests/hash.rs`
 
 **Interfaces:**
-- Produces: `pub const fn mix32(x: u32) -> u32` (lowbias32: `x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16`, wrapping), `pub const fn rand(seed: u32, tick: u32, id: u32, stream: u32) -> u32` (`h = mix32(seed ^ 0x9E3779B9); h = mix32(h ^ tick); h = mix32(h ^ id); mix32(h ^ stream)`), `pub const fn rand_below(r: u32, n: u32) -> u32` (`((r as u64 * n as u64) >> 32) as u32`), `#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, serde-free)] pub struct StateHash { pub a: u32, pub b: u32 }` with `pub fn slot(id: u32, fields: &[u32]) -> StateHash` (lane a starts `mix32(id ^ 0x9E3779B9)`, lane b starts `mix32(id ^ 0x85EBCA6B)`, each then folds `h = mix32(h ^ f)` over fields), `pub const fn combine(self, o: StateHash) -> StateHash` (wrapping add per lane), `pub fn to_hex(self) -> String` (`format!("{:08x}{:08x}", a, b)`), `pub fn from_hex(s: &str) -> Option<StateHash>`.
+- Produces: `pub const fn mix32(x: u32) -> u32` (lowbias32: `x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16`, wrapping), `pub const fn rand(seed: u32, tick: u32, id: u32, stream: u32) -> u32` (`h = mix32(seed ^ 0x9E3779B9); h = mix32(h ^ tick); h = mix32(h ^ id); mix32(h ^ stream)`), `pub const fn rand_below(r: u32, n: u32) -> u32` (`((r as u64 * n as u64) >> 32) as u32`), `#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)] pub struct StateHash { pub a: u32, pub b: u32 }` with `pub fn slot(id: u32, fields: &[u32]) -> StateHash` (lane a starts `mix32(id ^ 0x9E3779B9)`, lane b starts `mix32(id ^ 0x85EBCA6B)`, each then folds `h = mix32(h ^ f)` over fields), `pub const fn combine(self, o: StateHash) -> StateHash` (wrapping add per lane), `pub fn to_hex(self) -> String` (`format!("{:08x}{:08x}", a, b)`), `pub fn from_hex(s: &str) -> Option<StateHash>`.
 
 - [ ] **Step 1: Write the failing test** `crates/fixed/tests/hash.rs`:
 
@@ -468,7 +468,7 @@ Neighbors are taken from the 3x3 cells around `cell_of(me)`, skipping cells outs
 - Test: `xtask/tests/gate_scorecard.rs`
 
 **Interfaces:**
-- Produces: `cargo xtask bench --scenario <path> [--ticks N] [--threads single|multi] --json`, printing `{"scenario": ..., "threads": ..., "ticks": N, "tick_ns": {"median": u64, "p99": u64, "max": u64}, "peak_rss_bytes": u64}` after a warm-up of `min(60, ticks/10)` ticks. Peak RSS comes from `getrusage(RUSAGE_SELF).ru_maxrss` through `std::process::Command` running `/usr/bin/time -l` on a child `cargo xtask bench` process (no `libc` dependency). The `scorecard` check, step tier: each tuning and held-out scenario of at most 1M capacity, `Multi`, 300 ticks; full tier: all scenarios, both paths. Parent and candidate are run interleaved, 5 times each, medians compared. Until `scorecard/baseline.json` exists the check is `PASS` with the comparison table in the report and any metric more than 5% worse marked `WOULD FAIL`; after it exists, 5% per step against the parent and 10% against the baseline are enforced (spec 6.1c), with the machine-load rerun rule of spec Section 6.2 check 11.
+- Produces: `cargo xtask bench --scenario <path> [--ticks N] [--threads single|multi] --json`, printing `{"scenario": ..., "threads": ..., "ticks": N, "tick_ns": {"median": u64, "p99": u64, "max": u64}, "peak_rss_bytes": u64}` after a warm-up of `min(60, ticks/10)` ticks. Peak RSS comes from running the measurement in a child process under `/usr/bin/time -l` and parsing its "maximum resident set size" line (no `libc` dependency). The `scorecard` check, step tier: each tuning and held-out scenario of at most 1M capacity, `Multi`, 300 ticks; full tier: all scenarios, both paths. Parent and candidate are run interleaved, 5 times each, medians compared. Until `scorecard/baseline.json` exists the check is `PASS` with the comparison table in the report and any metric more than 5% worse marked `WOULD FAIL`; after it exists, 5% per step against the parent and 10% against the baseline are enforced (spec 6.1c), with the machine-load rerun rule of spec Section 6.2 check 11.
 - Produces: `pub fn percentile(sorted: &[u64], p: u32) -> u64` (nearest rank).
 
 - [ ] **Step 1: Write the failing test**: `percentile(&[1,2,3,4,5,6,7,8,9,10], 50) == 5`, `percentile(.., 99) == 10`, `percentile(&[7], 99) == 7`; `compare(parent, candidate)` on two synthetic reports marks a 6% slower median `WOULD FAIL` before a baseline exists and `FAIL` after.
@@ -483,7 +483,7 @@ Neighbors are taken from the 3x3 cells around `cell_of(me)`, skipping cells outs
 - Create: `docs/BASELINE.md`
 - Outside the repo: `~/engine-corpus/held-out/churn-2m.json`, `~/engine-corpus/held-out/sparse-4m.json`
 
-- [ ] **Step 1: Held-out scenarios, by a separate agent.** The controller dispatches a fresh agent that has not worked on any task, with only this brief: write two scenario files in the format of `crates/sim/src/scenario.rs` (schema: `cargo run -p xtask -- schema scenario` is not available yet, so give it `scenario_schema()` output) to `~/engine-corpus/held-out/`: `churn-2m` (capacity 2,000,000, respawn_delay at most 10, aura large enough that a large share of the horde dies every second) and `sparse-4m` (capacity 4,000,000, an arena of at least 16x16 chunks with a non-zero origin). It chooses its own seeds and other values, validates both with `sim::load_scenario`, and reports only that they validate. Implementation agents never open that directory.
+- [ ] **Step 1: Held-out scenarios, by a separate agent.** The controller dispatches a fresh agent that has not worked on any task, with only this brief: write two scenario files in the format of `crates/sim/src/scenario.rs` (give it the output of `sim::scenario_schema()`) to `~/engine-corpus/held-out/`: `churn-2m` (capacity 2,000,000, respawn_delay at most 10, aura large enough that a large share of the horde dies every second) and `sparse-4m` (capacity 4,000,000, an arena of at least 16x16 chunks with a non-zero origin). It chooses its own seeds and other values, validates both with `sim::load_scenario`, and reports only that they validate. Implementation agents never open that directory.
 - [ ] **Step 2: Run** `cargo xtask gate --full` on the tip of `horde-foundation`. Expected: `GATE: PASS (full tier)`, including the held-out scenarios. Paste the report into the LOG.
 - [ ] **Step 3: Write `docs/BASELINE.md`** with the lines `xtask frozen at <sha of the tip>`, the pinned nightly, the registry contents and each check's activation commit. From now on `xtask/` changes are `[scorer]` commits needing reviewer acceptance.
 - [ ] **Step 4: Commit** `[F-22] Freeze the gate and record Phase 0`, then open a pull request from `horde-foundation` into `develop` titled "Foundation plan 1: deterministic CPU simulation and the merge gate", body summarizing tasks F-01 to F-22, the full-tier report, and ending with the attribution line in effect.
