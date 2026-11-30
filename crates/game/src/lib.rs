@@ -1,0 +1,33 @@
+#![forbid(unsafe_code)]
+//! The game API: a deterministic `Game` trait, its inputs, tick context, state hasher and draw list.
+
+pub mod ctx;
+pub mod draw;
+pub mod input;
+pub mod serde_pos;
+
+pub use ctx::{Event, StateHasher, TickCtx};
+pub use draw::{Color, DrawItem, DrawList, View};
+pub use input::{Inputs, PlayerInput, buttons};
+
+/// A rejected configuration, naming the field and what is wrong with it.
+#[derive(thiserror::Error, Debug)]
+pub enum ConfigError {
+    #[error("{field}: {problem}")]
+    Invalid { field: String, problem: String },
+}
+
+/// A deterministic fixed-step game. All state arithmetic goes through `fixed`, and all randomness
+/// through `TickCtx::rand`, so the same config, seed and inputs always give the same hashes.
+pub trait Game: Sized {
+    type Config: serde::Serialize + serde::de::DeserializeOwned + schemars::JsonSchema;
+    type State: Clone + serde::Serialize;
+    const NAME: &'static str;
+    /// Fixed ticks per second; the runner's TickClock uses it.
+    const TICK_RATE: u32;
+    fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
+    fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
+    fn hash(state: &Self::State, h: &mut StateHasher);
+    fn draw(state: &Self::State, out: &mut DrawList);
+    fn view(state: &Self::State) -> View;
+}
