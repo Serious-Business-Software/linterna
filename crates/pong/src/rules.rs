@@ -1,7 +1,7 @@
 //! Pong's state and rules. Positions are raw Q16.16 units relative to the arena centre; y is up.
 
-use fixed::{Fx, WorldPos};
-use game::{Inputs, TickCtx};
+use fixed::{Aabb, Fx, Vec2Fx, WorldPos, circle_vs_aabb};
+use game::{Inputs, TickCtx, buttons};
 use serde::Serialize;
 
 const fn u(n: i32) -> i32 {
@@ -17,6 +17,12 @@ pub const PADDLE_X: i32 = u(15);
 pub const PADDLE_HALF: [i32; 2] = [1 << 14, u(3) / 2];
 pub const BALL_R: i32 = 19661;
 const PADDLE_LIMIT: i32 = HALF_H - PADDLE_HALF[1];
+/// No substep moves the ball further than this: 0.25 units, which is below the ball radius (0.3), so a substep cannot
+/// skip over a paddle edge or a wall.
+const MAX_STEP: i32 = 1 << 14;
+/// tan(60 degrees) and tan(30 degrees) in Q16.16.
+const TAN60: Fx = Fx(113_512);
+const TAN30: Fx = Fx(37_837);
 
 /// The arena centre is chunk `[0, 0]`, local (512, 512) units; `x` and `y` are raw offsets from it.
 pub fn arena_pos(x: i32, y: i32) -> WorldPos {
@@ -82,15 +88,40 @@ impl PongState {
             params,
         }
     }
+
+    fn reset_ball(&mut self) {
+        self.ball = [0, 0];
+        self.dir = [0, 0];
+        self.speed = self.params.ball_speed;
+        self.ball_snap = true;
+    }
 }
 
-pub fn step(s: &mut PongState, inputs: &Inputs, _ctx: &mut TickCtx) {
+pub fn step(s: &mut PongState, inputs: &Inputs, ctx: &mut TickCtx) {
     s.ball_snap = false;
     move_paddles(s, inputs);
-    if let Phase::Serving { ticks_left } = s.phase {
-        s.phase = Phase::Serving {
-            ticks_left: ticks_left.saturating_sub(1),
-        };
+    match s.phase {
+        Phase::Won { .. } => {
+            if inputs
+                .players
+                .iter()
+                .any(|p| p.buttons & buttons::START != 0)
+            {
+                s.scores = [0, 0];
+                s.serve_toward = 1;
+                s.phase = Phase::Serving {
+                    ticks_left: s.params.serve_delay,
+                };
+                s.reset_ball();
+            }
+        }
+        Phase::Serving { ticks_left } if ticks_left <= 1 => serve(s, ctx),
+        Phase::Serving { ticks_left } => {
+            s.phase = Phase::Serving {
+                ticks_left: ticks_left - 1,
+            }
+        }
+        Phase::Playing => move_ball(s, ctx),
     }
 }
 
@@ -100,5 +131,119 @@ fn move_paddles(s: &mut PongState, inputs: &Inputs) {
         let delta = axis.wrapping_mul(s.params.paddle_step);
         let y = s.paddle_y[i].wrapping_add(delta);
         s.paddle_y[i] = y.clamp(-PADDLE_LIMIT, PADDLE_LIMIT);
+    }
+}
+
+/// Launches the ball toward `serve_toward` at an angle within 30 degrees, from the tick's random stream.
+fn serve(s: &mut PongState, ctx: &TickCtx) {
+    let r = ctx.rand(0, s.serves);
+    s.serves = s.serves.wrapping_add(1);
+    let offset = Fx(((r >> 16) as i32).wrapping_sub(32768).wrapping_mul(2));
+    let d = Vec2Fx::new(Fx::from_int(s.serve_toward), offset.mul(TAN30)).normalize_or_zero();
+    s.dir = [d.x.0, d.y.0];
+    s.phase = Phase::Playing;
+}
+
+fn move_ball(s: &mut PongState, ctx: &mut TickCtx) {
+    let per_tick = Fx(s.speed).div(Fx::from_int(TICK_RATE as i32));
+    let n = (per_tick.0.wrapping_add(MAX_STEP - 1) / MAX_STEP).max(1);
+    let per_sub = per_tick.div(Fx::from_int(n));
+    // A paddle that moved this tick may now overlap the ball: resolve that once before the first substep.
+    for side in 0..2 {
+        if let Some(c) = contact(s, side) {
+            push_out(s, &c);
+        }
+    }
+    for _ in 0..n {
+        s.ball[0] = Fx(s.ball[0]).add(Fx(s.dir[0]).mul(per_sub)).0;
+        s.ball[1] = Fx(s.ball[1]).add(Fx(s.dir[1]).mul(per_sub)).0;
+        let limit = HALF_H - BALL_R;
+        if s.ball[1] > limit {
+            s.ball[1] = limit;
+            s.dir[1] = s.dir[1].wrapping_abs().wrapping_neg();
+        } else if s.ball[1] < -limit {
+            s.ball[1] = -limit;
+            s.dir[1] = s.dir[1].wrapping_abs();
+        }
+        for side in 0..2 {
+            paddle_hit(s, side, ctx);
+        }
+        if s.ball[0].wrapping_abs() > HALF_W {
+            goal(s, ctx);
+            return;
+        }
+    }
+}
+
+fn contact(s: &PongState, side: usize) -> Option<fixed::Contact> {
+    let px = if side == 0 { -PADDLE_X } else { PADDLE_X };
+    let paddle = Aabb::from_center(
+        Vec2Fx::new(Fx(px), Fx(s.paddle_y[side])),
+        Vec2Fx::new(Fx(PADDLE_HALF[0]), Fx(PADDLE_HALF[1])),
+    );
+    circle_vs_aabb(
+        Vec2Fx::new(Fx(s.ball[0]), Fx(s.ball[1])),
+        Fx(BALL_R),
+        &paddle,
+    )
+}
+
+fn push_out(s: &mut PongState, c: &fixed::Contact) {
+    s.ball[0] = Fx(s.ball[0]).add(c.normal.x.mul(c.depth)).0;
+    s.ball[1] = Fx(s.ball[1]).add(c.normal.y.mul(c.depth)).0;
+}
+
+/// Pushes the ball out of paddle `side` along the contact normal first, then, if it was moving into the paddle,
+/// sends it away with an angle set by where it hit. A ball that hits the paddle from behind keeps going that way.
+fn paddle_hit(s: &mut PongState, side: usize, ctx: &mut TickCtx) {
+    let Some(c) = contact(s, side) else {
+        return;
+    };
+    push_out(s, &c);
+    let into = Fx(s.dir[0])
+        .mul(c.normal.x)
+        .add(Fx(s.dir[1]).mul(c.normal.y));
+    if into.0 > 0 {
+        return;
+    }
+    let toward_centre = if side == 0 { 1 } else { -1 };
+    let away = match c.normal.x.0.signum() {
+        0 => toward_centre,
+        sign => sign,
+    };
+    let reach = Fx(PADDLE_HALF[1] + BALL_R);
+    let offset = Fx(s.ball[1]).sub(Fx(s.paddle_y[side])).div(reach);
+    let offset = Fx(offset.0.clamp(-(1 << 16), 1 << 16));
+    let d = Vec2Fx::new(Fx::from_int(away), offset.mul(TAN60)).normalize_or_zero();
+    s.dir = [d.x.0, d.y.0];
+    // Raise the speed by the step, but never past the maximum (compared first so the sum cannot wrap).
+    let room = s
+        .params
+        .ball_speed_max
+        .wrapping_sub(s.params.ball_speed_step);
+    s.speed = if s.speed >= room {
+        s.params.ball_speed_max
+    } else {
+        Fx(s.speed).add(Fx(s.params.ball_speed_step)).0
+    };
+    ctx.emit("paddle_hit", side as u32, s.speed);
+}
+
+fn goal(s: &mut PongState, ctx: &mut TickCtx) {
+    // Past the left line player 2 scores and the ball is served toward the conceding player 1.
+    let scorer = usize::from(s.ball[0] < 0);
+    s.serve_toward = if scorer == 1 { -1 } else { 1 };
+    s.scores[scorer] = s.scores[scorer].wrapping_add(1);
+    ctx.emit("score", scorer as u32, s.scores[scorer] as i32);
+    s.reset_ball();
+    if s.scores[scorer] >= s.params.win_score {
+        s.phase = Phase::Won {
+            winner: scorer as u8,
+        };
+        ctx.emit("win", scorer as u32, s.scores[scorer] as i32);
+    } else {
+        s.phase = Phase::Serving {
+            ticks_left: s.params.serve_delay,
+        };
     }
 }
