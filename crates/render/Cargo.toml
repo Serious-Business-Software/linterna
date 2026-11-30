@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 fixed = { path = "../fixed" }
+game = { path = "../game" }
 sim = { path = "../sim" }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30.0"

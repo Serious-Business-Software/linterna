@@ -1784,6 +1784,7 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "fixed",
+ "game",
  "png",
  "pollster",
  "rayon",

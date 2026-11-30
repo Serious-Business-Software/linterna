@@ -4,7 +4,7 @@ use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
-use crate::sprites::{SPRITE_SIZE, generate_sprite_layers};
+use crate::sprites::{SPRITE_SIZE, generate_all_layers};
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
@@ -30,7 +30,7 @@ pub struct SpriteRenderer {
 impl SpriteRenderer {
     pub fn new(gpu: &Gpu, target_format: wgpu::TextureFormat) -> SpriteRenderer {
         let device = &gpu.device;
-        let layers = generate_sprite_layers();
+        let layers = generate_all_layers();
         let texels: Vec<u8> = layers.iter().flatten().copied().collect();
         let texture = device.create_texture_with_data(
             &gpu.queue,
@@ -62,14 +62,16 @@ impl SpriteRenderer {
         });
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera"),
-            size: 16,
+            size: 16 + 16 * 16,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        gpu.queue
+            .write_buffer(&uniforms, 16, bytemuck::cast_slice(&palette_linear()));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: if binding == 0 {
-                wgpu::ShaderStages::VERTEX
+                wgpu::ShaderStages::VERTEX_FRAGMENT
             } else {
                 wgpu::ShaderStages::FRAGMENT
             },
@@ -135,7 +137,7 @@ impl SpriteRenderer {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: INSTANCE_BYTES,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -210,6 +212,38 @@ impl SpriteRenderer {
             pass.draw(0..6, 0..instances.len() as u32);
         }
     }
+}
+
+/// The 16 sRGB palette colours, in `game::Color` order (entry 0 is `Clear`, never drawn), as linear RGBA.
+const PALETTE_SRGB: [[u8; 3]; 16] = [
+    [0, 0, 0],
+    [255, 255, 255],
+    [140, 140, 150],
+    [230, 60, 60],
+    [245, 150, 50],
+    [245, 220, 70],
+    [70, 200, 90],
+    [60, 210, 230],
+    [70, 110, 235],
+    [160, 90, 220],
+    [240, 130, 190],
+    [10, 10, 12],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+];
+
+fn palette_linear() -> [[f32; 4]; 16] {
+    let lin = |b: u8| {
+        let s = f32::from(b) / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    PALETTE_SRGB.map(|[r, g, b]| [lin(r), lin(g), lin(b), 1.0])
 }
 
 fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {

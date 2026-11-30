@@ -9,7 +9,7 @@ pub struct SpriteInstance {
     pub pos: [f32; 2],
     /// `sprite | frame << 8 | tint << 16 | scale_q4 << 24`.
     pub packed: u32,
-    /// Reserved, always 0.
+    /// 0, or the half size in Q4 units as `half_x | half_y << 16` (the shader then ignores `scale_q4`).
     pub extra: u32,
 }
 
@@ -22,6 +22,14 @@ impl SpriteInstance {
                 | u32::from(tint) << 16
                 | u32::from(scale_q4) << 24,
             extra: 0,
+        }
+    }
+
+    /// A sprite (frame 0) with its own half size per axis, in 1/16 world units. `tint` n picks palette entry n.
+    pub fn with_half(pos: [f32; 2], sprite: u8, tint: u8, half_q4: [u16; 2]) -> SpriteInstance {
+        SpriteInstance {
+            extra: u32::from(half_q4[0]) | u32::from(half_q4[1]) << 16,
+            ..SpriteInstance::new(pos, sprite, 0, tint, 0)
         }
     }
 

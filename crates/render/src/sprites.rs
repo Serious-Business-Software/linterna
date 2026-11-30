@@ -10,6 +10,96 @@ const CLEAR: [u8; 4] = [0, 0, 0, 0];
 pub enum SpriteKind {
     Enemy = 0,
     Player = 1,
+    /// Fully opaque white; drawn with a palette tint.
+    Square = 2,
+    /// A white disc of radius 15 px.
+    Disc = 3,
+    /// `Digit0 + n` is the decimal digit `n`: a white 3x5 font stretched over the whole sprite.
+    Digit0 = 4,
+    Digit1 = 5,
+    Digit2 = 6,
+    Digit3 = 7,
+    Digit4 = 8,
+    Digit5 = 9,
+    Digit6 = 10,
+    Digit7 = 11,
+    Digit8 = 12,
+    Digit9 = 13,
+}
+
+/// Every kind, so the texture array has `ALL_KINDS * SPRITE_FRAMES` layers.
+pub const ALL_KINDS: u32 = SpriteKind::Digit9 as u32 + 1;
+/// The kinds `generate_shape_layers` makes, in kind order.
+const SHAPE_KINDS: [SpriteKind; 12] = [
+    SpriteKind::Square,
+    SpriteKind::Disc,
+    SpriteKind::Digit0,
+    SpriteKind::Digit1,
+    SpriteKind::Digit2,
+    SpriteKind::Digit3,
+    SpriteKind::Digit4,
+    SpriteKind::Digit5,
+    SpriteKind::Digit6,
+    SpriteKind::Digit7,
+    SpriteKind::Digit8,
+    SpriteKind::Digit9,
+];
+
+/// Rows of the 3x5 digit font, three bits per row, most significant bit on the left.
+const FONT: [[u8; 5]; 10] = [
+    [7, 5, 5, 5, 7],
+    [2, 6, 2, 2, 7],
+    [7, 1, 7, 4, 7],
+    [7, 1, 7, 1, 7],
+    [5, 5, 7, 1, 1],
+    [7, 4, 7, 1, 7],
+    [7, 4, 7, 5, 7],
+    [7, 1, 1, 1, 1],
+    [7, 5, 7, 5, 7],
+    [7, 5, 7, 1, 7],
+];
+
+/// Layers for the shape kinds (`Square`, `Disc` and the ten digits), in kind order. They use frame 0 only, and
+/// the other frames repeat it so the layer index stays `kind * SPRITE_FRAMES + frame`.
+pub fn generate_shape_layers() -> Vec<[u8; N * N * 4]> {
+    let mut layers = Vec::new();
+    for kind in SHAPE_KINDS {
+        let layer = shape(kind);
+        for _ in 0..SPRITE_FRAMES {
+            layers.push(layer);
+        }
+    }
+    layers
+}
+
+/// All layers, enemy and player first, then the shapes, indexed `kind * SPRITE_FRAMES + frame`.
+pub fn generate_all_layers() -> Vec<[u8; N * N * 4]> {
+    let mut layers = generate_sprite_layers();
+    layers.extend(generate_shape_layers());
+    layers
+}
+
+fn shape(kind: SpriteKind) -> [u8; N * N * 4] {
+    let mut out = [0u8; N * N * 4];
+    for y in 0..N {
+        for x in 0..N {
+            let on = match kind {
+                SpriteKind::Square => true,
+                // Radius 15 px in a 32 px sprite: a disc draws at 15/16 of its quad's half size.
+                SpriteKind::Disc => within(dist2(x as i32, y as i32, N as i32, N as i32), 15),
+                SpriteKind::Enemy | SpriteKind::Player => false,
+                digit => {
+                    let (col, row) = (x * 3 / N, y * 5 / N);
+                    FONT[(digit as u32 - SpriteKind::Digit0 as u32) as usize][row] >> (2 - col) & 1
+                        == 1
+                }
+            };
+            if on {
+                out[(y * N + x) * 4..][..4].copy_from_slice(&[255; 4]);
+            }
+        }
+    }
+    out
 }
 
 /// `2 * SPRITE_FRAMES` layers, layer index `kind * SPRITE_FRAMES + frame`.
@@ -30,6 +120,8 @@ fn draw(kind: SpriteKind, frame: u32) -> [u8; N * N * 4] {
             let c = match kind {
                 SpriteKind::Enemy => enemy_pixel(x as i32, y as i32, frame as i32),
                 SpriteKind::Player => player_pixel(x as i32, y as i32, frame as i32),
+                // Shape kinds are made by `shape`, never here.
+                _ => CLEAR,
             };
             out[(y * N + x) * 4..][..4].copy_from_slice(&c);
         }
