@@ -10,7 +10,6 @@ use crate::view::{copy_world, lerp_pos};
 use anyhow::Context;
 use render::from_sim::build_instances;
 use render::instance::SpriteInstance;
-use render::pipeline::CLEAR_COLOR;
 use render::present::Camera;
 use sim::{CpuSim, Resolved, STATE_ALIVE, Scenario, Simulator, Threads, World};
 use std::sync::Arc;
@@ -110,12 +109,11 @@ impl Runner {
             el.exit();
             return;
         }
-        let hidden = self.gfx.as_ref().is_some_and(|g| g.size.contains(&0));
-        el.set_control_flow(if hidden {
-            ControlFlow::WaitUntil(now + self.tick_period)
-        } else {
-            ControlFlow::Poll
-        });
+        el.set_control_flow(
+            self.gfx
+                .as_ref()
+                .map_or(ControlFlow::Poll, |g| g.idle_flow(now, self.tick_period)),
+        );
         if let Some(b) = self.bench.as_mut() {
             match b.counter.on_frame(presented) {
                 BenchStep::Skipped => return,
@@ -183,41 +181,8 @@ impl Runner {
                 aspect,
             ),
         };
-        let (frame, suboptimal) = match g.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
-            wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
-            wgpu::CurrentSurfaceTexture::Outdated => {
-                g.surface.configure(&g.gpu.device, &g.config);
-                return Ok(false);
-            }
-            wgpu::CurrentSurfaceTexture::Lost => {
-                g.recreate_surface()?;
-                return Ok(false);
-            }
-            _ => {
-                std::thread::sleep(Duration::from_millis(1));
-                return Ok(false);
-            }
-        };
-        g.lost.reset();
         build_instances(&self.prev, curr, t, &camera, &mut self.instances);
-        let view = frame.texture.create_view(&Default::default());
-        let mut encoder = g.gpu.device.create_command_encoder(&Default::default());
-        g.renderer.draw(
-            &g.gpu,
-            &mut encoder,
-            &view,
-            &camera,
-            &self.instances,
-            CLEAR_COLOR,
-        );
-        g.gpu.queue.submit([encoder.finish()]);
-        g.window.pre_present_notify();
-        g.gpu.queue.present(frame);
-        if suboptimal {
-            g.surface.configure(&g.gpu.device, &g.config);
-        }
-        Ok(true)
+        g.present(&camera, &self.instances)
     }
 
     fn update_title(&self) {

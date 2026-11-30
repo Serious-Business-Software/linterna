@@ -2,8 +2,12 @@
 
 use anyhow::Context;
 use render::gpu::Gpu;
-use render::pipeline::SpriteRenderer;
+use render::instance::SpriteInstance;
+use render::pipeline::{CLEAR_COLOR, SpriteRenderer};
+use render::present::Camera;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+use winit::event_loop::ControlFlow;
 use winit::window::Window;
 
 /// `Immediate` if the display offers it, else `Mailbox`, else `Fifo`; always `Fifo` when capped.
@@ -29,6 +33,16 @@ impl LostStreak {
 
     pub fn reset(&mut self) {
         self.0 = 0;
+    }
+}
+
+/// What the event loop should do between frames: poll while the window can be drawn, but when it is minimized
+/// (`hidden`) sleep until the next tick is due, so ticks keep running without spinning the CPU.
+pub fn idle_control_flow(hidden: bool, now: Instant, tick_period: Duration) -> ControlFlow {
+    if hidden {
+        ControlFlow::WaitUntil(now + tick_period)
+    } else {
+        ControlFlow::Poll
     }
 }
 
@@ -88,6 +102,66 @@ impl Gfx {
             size: [size.width, size.height],
             lost: LostStreak::default(),
         })
+    }
+
+    /// The window is minimized (a zero side): nothing can be drawn.
+    pub fn is_hidden(&self) -> bool {
+        self.size.contains(&0)
+    }
+
+    pub fn aspect(&self) -> f32 {
+        self.size[0] as f32 / self.size[1] as f32
+    }
+
+    /// The control flow to set after a frame; see `idle_control_flow`.
+    pub fn idle_flow(&self, now: Instant, tick_period: Duration) -> ControlFlow {
+        idle_control_flow(self.is_hidden(), now, tick_period)
+    }
+
+    /// Draws `instances` to the window and presents. Returns whether a frame was presented: false for a minimized
+    /// window or a surface that was outdated, lost (it is recreated, and errors after repeated losses) or busy.
+    pub fn present(
+        &mut self,
+        camera: &Camera,
+        instances: &[SpriteInstance],
+    ) -> anyhow::Result<bool> {
+        if self.is_hidden() {
+            return Ok(false);
+        }
+        let (frame, suboptimal) = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) => (f, false),
+            wgpu::CurrentSurfaceTexture::Suboptimal(f) => (f, true),
+            wgpu::CurrentSurfaceTexture::Outdated => {
+                self.surface.configure(&self.gpu.device, &self.config);
+                return Ok(false);
+            }
+            wgpu::CurrentSurfaceTexture::Lost => {
+                self.recreate_surface()?;
+                return Ok(false);
+            }
+            _ => {
+                std::thread::sleep(Duration::from_millis(1));
+                return Ok(false);
+            }
+        };
+        self.lost.reset();
+        let view = frame.texture.create_view(&Default::default());
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        self.renderer.draw(
+            &self.gpu,
+            &mut encoder,
+            &view,
+            camera,
+            instances,
+            CLEAR_COLOR,
+        );
+        self.gpu.queue.submit([encoder.finish()]);
+        self.window.pre_present_notify();
+        self.gpu.queue.present(frame);
+        if suboptimal {
+            self.surface.configure(&self.gpu.device, &self.config);
+        }
+        Ok(true)
     }
 
     pub fn resize(&mut self, size: [u32; 2]) {
