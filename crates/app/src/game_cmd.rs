@@ -1,6 +1,6 @@
-//! The generic game commands: run, state and capture, for any `Game`.
+//! The generic game commands for any `Game`: play (windowed), run, state and capture.
 
-use crate::cli::{GameCaptureArgs, GameOpts, GameRunArgs, GameStateArgs};
+use crate::cli::{GameCaptureArgs, GameOpts, GameRunArgs, GameStateArgs, PlayArgs};
 use crate::overrides::apply_overrides;
 use anyhow::Context;
 use game::session::Session;
@@ -43,6 +43,10 @@ impl From<GameOpts> for Common {
 }
 
 pub enum GameCommand {
+    Play {
+        common: Common,
+        exit_after_frames: Option<u32>,
+    },
     Run {
         common: Common,
         ticks: u32,
@@ -58,6 +62,15 @@ pub enum GameCommand {
         common: Common,
         tick: u32,
     },
+}
+
+impl From<PlayArgs> for GameCommand {
+    fn from(a: PlayArgs) -> GameCommand {
+        GameCommand::Play {
+            common: a.opts.into(),
+            exit_after_frames: a.exit_after_frames,
+        }
+    }
 }
 
 impl From<GameRunArgs> for GameCommand {
@@ -156,6 +169,14 @@ pub fn execute<G: Game>(
 ) -> anyhow::Result<Option<serde_json::Value>> {
     let summary = |s: &Session<G>| serde_json::json!({"game": G::NAME, "tick": s.tick_index(), "hash": s.hash().to_hex()});
     Ok(Some(match cmd {
+        GameCommand::Play {
+            common,
+            exit_after_frames,
+        } => {
+            let session = session_at::<G>(default_json, &common, 0)?;
+            crate::game_runner::play(session, exit_after_frames)?;
+            return Ok(None);
+        }
         GameCommand::Run {
             common,
             ticks,

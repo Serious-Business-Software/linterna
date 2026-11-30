@@ -7,6 +7,7 @@ pub mod cli;
 pub mod clock;
 pub mod game_cmd;
 pub mod game_keys;
+pub mod game_runner;
 pub mod gfx;
 pub mod keys;
 pub mod overrides;
@@ -24,6 +25,7 @@ pub fn main_entry() -> anyhow::Result<()> {
         cli::Subcommands::BenchFrames(args) => bench_frames::run_bench(args),
         cli::Subcommands::GameRun(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameState(a) => registry::dispatch(&a.game.clone(), a.into()),
+        cli::Subcommands::Play(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameCapture(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameVerify(a) => registry::verify_command(&a.replay),
     }

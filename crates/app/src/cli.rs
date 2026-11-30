@@ -33,6 +33,8 @@ pub enum Subcommands {
     Capture(CaptureArgs),
     /// Run full screen with uncapped present for a fixed number of frames and print JSON timings.
     BenchFrames(BenchArgs),
+    /// Open a window and play a game (W/S and Space for player 1, Up/Down and Enter for player 2, Escape quits).
+    Play(PlayArgs),
     /// Run a game headlessly for a number of ticks and print its hash (optionally recording a replay).
     GameRun(GameRunArgs),
     /// Run a game to a tick and write one PNG of it.
@@ -54,6 +56,16 @@ pub struct GameOpts {
     pub set: Vec<String>,
     #[arg(long, default_value_t = 1)]
     pub seed: u32,
+}
+
+#[derive(Args, Debug)]
+pub struct PlayArgs {
+    pub game: String,
+    #[command(flatten)]
+    pub opts: GameOpts,
+    /// Exit by itself after this many frames (for automated checks).
+    #[arg(long, hide = true)]
+    pub exit_after_frames: Option<u32>,
 }
 
 #[derive(Args, Debug)]
