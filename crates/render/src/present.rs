@@ -10,7 +10,8 @@ const CHUNK_UNITS: f32 = 1024.0;
 const ARENA_MARGIN: f32 = 1.05;
 
 /// Position of `p` relative to `origin` in world units: the exact integer `origin.delta_to(p)` over 65536. Chunk
-/// differences beyond `MAX_CHUNK_DELTA` are clamped, which is fine because such sprites are off screen.
+/// differences beyond `MAX_CHUNK_DELTA` (15 chunks) are clamped, which is fine while the view is narrower than that.
+/// A camera wider than about 30 chunks (an arena that wide fitted whole) would show edge sprites clamped to the wrong place.
 pub fn relative_units(p: WorldPos, origin: WorldPos) -> [f32; 2] {
     let d = origin.delta_to(p);
     [d.x.0 as f32 / RAW_ONE, d.y.0 as f32 / RAW_ONE]
@@ -20,7 +21,8 @@ pub fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }
 
-/// A view centred on `center` showing `half_extent_units` to each side.
+/// A view centred on `center` showing `half_extent_units` to each side. Positions are measured with `relative_units`, so
+/// the view must stay within 15 chunks of `center` on each axis (about 30 chunks across).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub center: WorldPos,

@@ -1,6 +1,7 @@
 //! Presentation code: camera and interpolation math, GPU instance packing, generated sprite bitmaps, and the headless GPU context with readback.
 #![forbid(unsafe_code)]
 
+pub mod from_sim;
 pub mod gpu;
 pub mod instance;
 pub mod pipeline;

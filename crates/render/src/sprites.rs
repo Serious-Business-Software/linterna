@@ -56,7 +56,7 @@ fn enemy_pixel(x: i32, y: i32, frame: i32) -> [u8; 4] {
     if !within(d2, 12) {
         return [140, 20, 20, 255];
     }
-    // A 4-frame bob: the eyes move down one pixel at frames 1 and 2 and up at frame 3.
+    // A ping-pong bob: the eye row offsets are [0, 1, 2, 1], so frames 1 and 3 are identical and the eyes sink two pixels and return.
     let eye_y = 12 + [0, 1, 2, 1][frame as usize];
     for eye_x in [11, 19] {
         if (x - eye_x).abs() <= 1 && (y - eye_y).abs() <= 1 {
