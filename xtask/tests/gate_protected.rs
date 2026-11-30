@@ -43,16 +43,14 @@ fn edited_assertion_is_a_violation() {
 }
 
 #[test]
-fn added_assertion_is_fine() {
+fn added_assertion_inside_an_existing_fn_is_a_violation() {
     let repo = TempRepo::new();
     let parent = repo.commit(&[("crates/a/tests/t.rs", TEST_V1)]);
     let more = TEST_V1.replace("}\n", "    assert_eq!(g(), 5);\n}\n");
     let candidate = repo.commit(&[("crates/a/tests/t.rs", &more)]);
-    assert!(
-        protected_violations(&repo.path, &parent, &candidate)
-            .unwrap()
-            .is_empty()
-    );
+    // Reviewer-authorized change of policy (fix round 1): existing fns are fully frozen, new checks go in new fns.
+    let v = protected_violations(&repo.path, &parent, &candidate).unwrap();
+    assert!(v.iter().any(|m| m.contains("fn `t`")), "{v:?}");
 }
 
 #[test]

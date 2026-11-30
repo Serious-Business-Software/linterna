@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-const MACROS: [&str; 10] = [
+pub(crate) const MACROS: [&str; 10] = [
     "assert",
     "assert_eq",
     "assert_ne",

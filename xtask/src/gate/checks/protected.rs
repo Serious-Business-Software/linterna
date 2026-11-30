@@ -19,7 +19,7 @@ const MANIFEST_KEYS: [&str; 12] = [
     "build",
     "links",
 ];
-const ATTRIBUTES: [&str; 7] = [
+pub(crate) const ATTRIBUTES: [&str; 7] = [
     "#[ignore",
     "#![ignore",
     "#[should_panic",
@@ -384,6 +384,7 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
                         .with_context(|| format!("reading {path}"))?,
                 )
             };
+            let before = found.len();
             found.extend(file_violations(
                 repo,
                 parent,
@@ -392,6 +393,24 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
                 &spans,
                 status == "A",
             )?);
+            if in_test_dir(path) && lower.ends_with(".rs") && status != "D" {
+                let show = |rev: &str| git(repo, &["show", &format!("{rev}:{path}")]);
+                let old = if status == "A" {
+                    String::new()
+                } else {
+                    show(parent)?
+                };
+                let tests: Vec<String> = super::freeze::violations(&old, &show(candidate)?);
+                let tests: Vec<String> =
+                    tests.into_iter().map(|v| format!("{path}: {v}")).collect();
+                // A file a line rule already reported gets the freeze findings appended to that message.
+                match found.get_mut(before) {
+                    Some(first) if !tests.is_empty() => {
+                        first.push_str(&format!(" [also: {}]", tests.join("; ")))
+                    }
+                    _ => found.extend(tests),
+                }
+            }
         }
     }
     Ok(found)
