@@ -49,7 +49,7 @@ All constraints of the foundation design (`2026-11-29-horde-foundation-design.md
 - `crates/game` (new): the `Game` trait, `Inputs`, `TickCtx`, `DrawList`, `StateHasher`, and the generic `Session<G>` (tick, snapshots, seek, replay record and verify, state JSON). It depends on `fixed`, `serde`, `serde_json` and `schemars`.
 - `crates/fixed` (changed): collision helpers.
 - `crates/render` (changed): solid shapes, a palette, digits, and `build_draw_list` turning a `DrawList` into `SpriteInstance`s.
-- `crates/app` (changed): `app play <game>`, plus headless `app game-run`, `app game-capture` and `app game-state` for any registered game.
+- `crates/app` (changed): `linterna play <game>`, plus headless `linterna game-run`, `linterna game-capture` and `linterna game-state` for any registered game.
 - `crates/pong` (new): the game.
 - `xtask` (changed): the no-float rule changes from "banned in `fixed` and `sim`" to "banned everywhere except `render` and `app`", so every game crate gets it automatically.
 
@@ -110,11 +110,11 @@ These are pure integer math with property tests: contacts are symmetric where th
 
 ### 5.7 App commands
 
-- `app play pong [--config <file>] [--p2 human|bot]` opens the window. W/S control the left paddle, Up/Down the right, Space is START and Escape quits. The title shows the score and frame times.
-- `app game-run pong --ticks N [--bots] [--record <replay.json>]` prints JSON `{ tick, hash }`.
-- `app game-capture pong --tick N --out x.png [--size WxH]` renders a tick headlessly.
-- `app game-state pong --tick N` prints the state as JSON.
-- `app game-verify <replay.json>` re-runs a replay and reports the first diverging tick.
+- `linterna play pong [--config <file>] [--set <json-pointer>=<json>]...` opens the window (for example `--set /p2="bot"` for a computer opponent). W/S control the left paddle, Up/Down the right, Space is START and Escape quits. The title shows the score and frame times.
+- `linterna game-run pong --ticks N [--set /p1="bot" --set /p2="bot"] [--record <replay.json>]` prints JSON `{ game, tick, hash }`.
+- `linterna game-capture pong --tick N --out x.png [--size WxH]` renders a tick headlessly.
+- `linterna game-state pong --tick N` prints the state as JSON.
+- `linterna game-verify <replay.json>` re-runs a replay and reports the first diverging tick.
 
 These are the commands that Plan 4 exposes over MCP unchanged.
 
@@ -129,7 +129,7 @@ These are the commands that Plan 4 exposes over MCP unchanged.
    - bot versus bot for 10,000 ticks is deterministic (same hash on two runs and across `Session::seek`);
    - a recorded replay verifies.
 2. A headless capture at a fixed tick of a bot-versus-bot match shows both paddles, the ball and both scores. This is pinned by pixel tests: colors at known positions.
-3. `app play pong` opens a window that a human can play. The owner plays it.
+3. `linterna play pong` opens a window that a human can play. The owner plays it.
 4. The engine crates contain no mention of Pong. The gate passes on every step.
 
 ## 7. Left to the builder
