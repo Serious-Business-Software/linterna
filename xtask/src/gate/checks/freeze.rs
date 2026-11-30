@@ -3,7 +3,9 @@
 //! should_panic or cfg attributes, `macro_rules!`, a `use .. as` rename or a raw identifier.
 
 use super::protected::ATTRIBUTES;
-use crate::gate::assertions::{MACROS, code_strict, code_with_literals, is_word, skip_token};
+use crate::gate::assertions::{
+    MACROS, code_strict, code_with_literals, code_with_strings, is_word, skip_token,
+};
 use std::collections::BTreeMap;
 
 /// The source without comments. Whitespace outside literals is dropped (or collapsed to one space), and literals
@@ -351,6 +353,90 @@ pub fn macro_violations(parent: &str, candidate: &str) -> Vec<String> {
     found
 }
 
+/// Extensions of the data files that may sit in test directories and be included by tests.
+pub(crate) const DATA: [&str; 5] = [".json", ".txt", ".png", ".wgsl", ".csv"];
+
+/// Every `include`, `include_str` or `include_bytes` word outside literals and comments, read from one token stream:
+/// each must be `include_str!("<path>")` or `include_bytes!("<path>")` naming a data file inside the repository.
+fn include_violations(file: &str, text: &str) -> Vec<String> {
+    let kept = code_with_strings(text).unwrap_or_default();
+    let (b, mut i, mut found) = (kept.as_bytes(), 0, Vec::new());
+    while i < b.len() {
+        if let Some(next) = skip_token(b, i) {
+            i = next;
+            continue;
+        }
+        let end = i + b[i..].iter().take_while(|&&c| is_word(c)).count();
+        let word = &kept[i..end.max(i)];
+        let family = matches!(word, "include" | "include_str" | "include_bytes");
+        if family && (word == "include" || !data_call(file, &kept, end)) {
+            found.push(format!("`{word}` is allowed in a new test file only as include_str!/include_bytes! of a literal data path inside the repository"));
+        }
+        i = end.max(i + 1);
+    }
+    found
+}
+
+/// True when `kept[at..]` is `!("<path>")` (whitespace allowed) with a plain relative path to a data file that stays
+/// inside the repository when resolved from the directory of `file`.
+fn data_call(file: &str, kept: &str, at: usize) -> bool {
+    let b = kept.as_bytes();
+    let ws = |k: usize| {
+        k + b[k.min(b.len())..]
+            .iter()
+            .take_while(|c| c.is_ascii_whitespace())
+            .count()
+    };
+    let (bang, open) = (ws(at), ws(ws(at) + 1));
+    let quote = ws(open + 1);
+    if b.get(bang) != Some(&b'!') || b.get(open) != Some(&b'(') || b.get(quote) != Some(&b'"') {
+        return false;
+    }
+    let Some(close) = skip_token(b, quote) else {
+        return false;
+    };
+    let arg = &kept[quote + 1..(close - 1).max(quote + 1)];
+    let plain = arg
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c));
+    let data = DATA.iter().any(|e| arg.to_ascii_lowercase().ends_with(e));
+    let mut dir: Vec<&str> = file.split('/').collect();
+    dir.pop();
+    for part in arg.split('/') {
+        match part {
+            ".." if dir.pop().is_none() => return false,
+            ".." | "." | "" => {}
+            p => dir.push(p),
+        }
+    }
+    b.get(ws(close)) == Some(&b')') && plain && data && !arg.starts_with('/')
+}
+
+/// True when a `use` or `extern crate` item rooted at `std`, `core` or `alloc` renames something (`as _` is fine).
+fn std_renames(code: &str) -> bool {
+    code.split(';').any(|item| {
+        let words: Vec<&str> = item
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .filter(|w| !w.is_empty())
+            .collect();
+        let at = words
+            .iter()
+            .position(|w| *w == "use")
+            .map(|u| u + 1)
+            .or_else(|| {
+                words
+                    .windows(2)
+                    .position(|w| w == ["extern", "crate"])
+                    .map(|e| e + 2)
+            });
+        let Some(at) = at else { return false };
+        let rooted = words
+            .get(at)
+            .is_some_and(|r| ["std", "core", "alloc"].contains(r));
+        rooted && words[at..].windows(2).any(|w| w[0] == "as" && w[1] != "_")
+    })
+}
+
 /// The text inside the brackets that open just before `rest`, or `None` if they never close.
 fn bracket_body(rest: &str) -> Option<&str> {
     let mut depth = 1;
@@ -365,4 +451,62 @@ fn bracket_body(rest: &str) -> Option<&str> {
         }
     }
     None
+}
+
+/// An attribute (whitespace removed, literals reduced to `""`) a new test file may carry. `serde` helpers and
+/// `proptest_config` inside `proptest!` are allowed because merged tests use them.
+fn allowed_attribute(attr: &str, inner: bool) -> bool {
+    let call = |name: &str| attr.starts_with(&format!("{name}(")) && attr.ends_with(')');
+    if inner {
+        return call("allow") || call("proptest_config");
+    }
+    let doc = attr == "doc" || attr.starts_with("doc=") || call("doc");
+    let panics = attr == "should_panic(expected=\"\")";
+    attr == "test" || doc || panics || ["allow", "derive", "serde"].into_iter().any(call)
+}
+
+/// Attributes a new test-dir file may not use: anything but `#[test]`, `#[allow(..)]`, docs, `#[derive(..)]`,
+/// `#[serde(..)]` and `#[should_panic(expected = "..")]`; inner attributes only `#![allow(..)]` and
+/// `#![proptest_config(..)]`. Every `#` outside literals, comments and raw identifiers must start one of them, and
+/// the file may not define any `macro_rules!` or use `include!`, `include_str!` or `include_bytes!`.
+pub fn new_test_file_violations(path: &str, text: &str) -> Vec<String> {
+    let code = match code_strict(text) {
+        Ok(code) => code,
+        Err(e) => return vec![format!("cannot be checked: {e}")],
+    };
+    let b = code.as_bytes();
+    let mut found = Vec::new();
+    // A macro can emit any attribute through its metavariables, where the `#` scan below cannot see it.
+    let squeezed: String = code.split_whitespace().collect();
+    if squeezed.contains("macro_rules!") {
+        found.push("macro_rules! is not allowed in a new test file".to_string());
+    }
+    found.extend(include_violations(path, text));
+    if std_renames(&code) {
+        found.push("a `use` or `extern crate` that renames an item of std, core or alloc is not allowed in a new test file".into());
+    }
+    for (i, _) in code.match_indices('#') {
+        let raw_ident = i > 0
+            && b[i - 1] == b'r'
+            && (i < 2 || !is_word(b[i - 2]))
+            && b.get(i + 1).is_some_and(|&c| is_word(c));
+        if raw_ident {
+            continue;
+        }
+        let rest = code[i + 1..].trim_start();
+        let (inner, rest) = match rest.strip_prefix('!') {
+            Some(r) => (true, r.trim_start()),
+            None => (false, rest),
+        };
+        let body = rest.strip_prefix('[').and_then(bracket_body);
+        let attr: Option<String> = body.map(|a| a.split_whitespace().collect());
+        if !attr.is_some_and(|a| allowed_attribute(&a, inner)) {
+            let shown: String = code[i..].chars().take(60).collect();
+            found.push(format!(
+                "attribute not allowed in a new test file: {}",
+                shown.trim_end()
+            ));
+        }
+    }
+    found
 }

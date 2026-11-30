@@ -289,7 +289,11 @@ fn file_violations(
             let squeezed: String = text.split_whitespace().collect();
             let attribute = path.to_ascii_lowercase().ends_with(".rs")
                 && tests
-                && ATTRIBUTES.iter().any(|a| squeezed.contains(a));
+                && ATTRIBUTES
+                    .iter()
+                    // In a new file the allowlist decides about should_panic (it requires `expected`).
+                    .filter(|a| !(added && **a == "#[should_panic"))
+                    .any(|a| squeezed.contains(a));
             let keyword = manifest_key_line(text) || new_arrays.contains(&new_line);
             new_line += 1;
             if pure_add_inside && tests {
@@ -303,6 +307,31 @@ fn file_violations(
         }
     }
     Ok(found)
+}
+
+/// Rule for an existing test-dir `.rs` file: it must be byte-identical in the candidate, after CRLF to LF.
+fn immutable_violation(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    path: &str,
+    status: &str,
+) -> Result<Option<String>> {
+    let rule = "existing test files are immutable; add new tests in a new file, or fold the change into the unmerged commit that introduced the file, or a reviewer may authorize it with --allow-protected-edits";
+    if status == "D" {
+        return Ok(Some(format!("{path}: deleted or renamed; {rule}")));
+    }
+    let show = |rev: &str| git_bytes(repo, &["show", &format!("{rev}:{path}")]);
+    // Raw bytes, CRLF to LF only: no lossy UTF-8 that could make two different files look equal.
+    let lf = |b: Vec<u8>| {
+        let crlf = |i: usize| b[i] == b'\r' && b.get(i + 1) == Some(&b'\n');
+        (0..b.len())
+            .filter(|&i| !crlf(i))
+            .map(|i| b[i])
+            .collect::<Vec<u8>>()
+    };
+    let (old, new) = (lf(show(parent)?), lf(show(candidate)?));
+    Ok((old != new).then(|| format!("{path}: {rule}")))
 }
 
 /// One message per violation between `parent` and `candidate`.
@@ -389,6 +418,20 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
                 "{path}: toolchain, build script or cargo config changed"
             ));
         }
+        let test_rs = in_test_dir(path) && lower.ends_with(".rs");
+        let data = super::freeze::DATA.iter().any(|e| lower.ends_with(e));
+        if in_test_dir(path) && !test_rs && !data && status != "D" {
+            found.push(format!(
+                "{path}: not a data file (only .rs tests and .json, .txt, .png, .wgsl or .csv data may sit in test directories)"
+            ));
+        }
+        let immutable = match test_rs && status != "A" {
+            true => immutable_violation(repo, parent, candidate, path, status)?,
+            false => None,
+        };
+        if test_rs && status != "A" && immutable.is_none() {
+            continue; // Only line endings changed.
+        }
         if in_test_dir(path) || is_manifest(path) {
             let spans = if status == "A" || !path.to_ascii_lowercase().ends_with(".rs") {
                 BTreeSet::new()
@@ -407,14 +450,12 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
                 &spans,
                 status == "A",
             )?);
-            if in_test_dir(path) && lower.ends_with(".rs") && status != "D" {
+            if test_rs && status != "D" {
                 let show = |rev: &str| git(repo, &["show", &format!("{rev}:{path}")]);
-                let old = if status == "A" {
-                    String::new()
-                } else {
-                    show(parent)?
+                let tests: Vec<String> = match status {
+                    "A" => super::freeze::new_test_file_violations(path, &show(candidate)?),
+                    _ => super::freeze::violations(&show(parent)?, &show(candidate)?),
                 };
-                let tests: Vec<String> = super::freeze::violations(&old, &show(candidate)?);
                 let tests: Vec<String> =
                     tests.into_iter().map(|v| format!("{path}: {v}")).collect();
                 // A file a line rule already reported gets the freeze findings appended to that message.
@@ -424,6 +465,11 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
                     }
                     _ => found.extend(tests),
                 }
+            }
+            match (immutable, found.get_mut(before)) {
+                (Some(rule), Some(first)) => first.push_str(&format!(" [also: {rule}]")),
+                (Some(rule), None) => found.push(rule),
+                (None, _) => {}
             }
         }
         // Every Rust file in the tree, wherever it lives (symlinks are rejected above).

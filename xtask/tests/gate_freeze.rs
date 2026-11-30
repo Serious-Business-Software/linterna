@@ -80,7 +80,14 @@ fn appending_a_new_test_and_reformatting_comments_are_fine() {
     assert!(violations(PARENT, &more).is_empty());
     let spaced = PARENT.replace("assert!(x > 1);", "assert!( x   > 1 ); // same");
     assert!(violations(PARENT, &spaced).is_empty());
-    assert!(through_git(&more).is_empty());
+    // F-41 rule 1 (reviewer-authorized policy reversal): appending to an existing test file is now a violation.
+    let found = through_git(&more);
+    assert!(
+        found
+            .iter()
+            .any(|v| v.contains("existing test files are immutable")),
+        "{found:?}"
+    );
 }
 
 #[test]

@@ -111,16 +111,28 @@ fn scan_token(b: &[u8], i: usize) -> Option<(usize, bool)> {
 /// The code with comments turned into a space and every literal into `""`. Fails closed: an unterminated literal or
 /// comment, or a string glued to a word or `#` that no known prefix (`b`, `r`, `br`, `c`, `cr`) explains, is an error.
 pub(crate) fn code_strict(src: &str) -> Result<String, String> {
-    strip(src, false)
+    strip(src, Keep::Nothing)
 }
 
 /// `code_strict`, but every literal (raw, byte and char literals too) becomes `"<hex of its bytes>"`: its content
 /// still counts (a changed literal changes the text) yet can never read as code or unbalance a bracket.
 pub(crate) fn code_with_literals(src: &str) -> Result<String, String> {
-    strip(src, true)
+    strip(src, Keep::Hex)
 }
 
-fn strip(src: &str, hex: bool) -> Result<String, String> {
+/// `code_strict`, but plain `"..."` string literals are kept verbatim (raw, byte and char literals still become `""`).
+pub(crate) fn code_with_strings(src: &str) -> Result<String, String> {
+    strip(src, Keep::Plain)
+}
+
+/// What `strip` does with literals.
+enum Keep {
+    Nothing,
+    Plain,
+    Hex,
+}
+
+fn strip(src: &str, keep: Keep) -> Result<String, String> {
     let (b, mut i, mut out) = (src.as_bytes(), 0, Vec::new());
     while i < b.len() {
         let Some((next, closed)) = scan_token(b, i) else {
@@ -139,12 +151,13 @@ fn strip(src: &str, hex: bool) -> Result<String, String> {
             };
             return Err(format!("{what} at byte {i}"));
         }
-        match (comment, hex) {
+        match (comment, &keep) {
             (true, _) => out.push(b' '),
-            (_, true) => {
+            (_, Keep::Hex) => {
                 let digits: String = b[i..next].iter().map(|c| format!("{c:02x}")).collect();
                 out.extend(format!("\"{digits}\"").bytes());
             }
+            (_, Keep::Plain) if b[i] == b'"' => out.extend(&b[i..next]),
             _ => out.extend(b"\"\""),
         }
         i = next;
