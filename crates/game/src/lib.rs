@@ -4,7 +4,9 @@
 pub mod ctx;
 pub mod draw;
 pub mod input;
+pub mod replay;
 pub mod serde_pos;
+pub mod session;
 
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{Color, DrawItem, DrawList, View};
