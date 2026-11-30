@@ -89,7 +89,9 @@ fn lock(main_root: &Path) -> Result<File> {
 pub fn run(args: &GateArgs) -> Result<bool> {
     let repo = PathBuf::from(git::git(Path::new("."), &["rev-parse", "--show-toplevel"])?.trim());
     let main = git::main_root(&repo)?;
+    let waited = std::time::Instant::now();
     let _lock = lock(&main)?;
+    let waited = waited.elapsed().as_secs_f64();
     disk::guard_free_disk(&main)?;
     let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
     let home = home
@@ -102,6 +104,8 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     let environment = env::check_environment(&main, &home, want.as_deref().unwrap_or("HEAD"));
     let mut used = Vec::new();
     let mut report = Report::default();
+    report.start_clock();
+    report.note_time("lock wait (not in total)", waited);
     let tier = if args.full { Tier::Full } else { Tier::Step };
     let mut names = ("unresolved".to_string(), String::new());
     let (mut parent_error, mut relation) = (None, None);
