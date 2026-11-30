@@ -2,11 +2,12 @@ use crate::gate::assertions::assertion_lines;
 use crate::gate::git::{git, git_bytes};
 use crate::gate::report::{Report, Status};
 use anyhow::{Context, Result};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-const MANIFEST_KEYS: [&str; 11] = [
+const MANIFEST_KEYS: [&str; 12] = [
     "test",
+    "doctest",
     "harness",
     "autotests",
     "autobenches",
@@ -28,6 +29,82 @@ const ATTRIBUTES: [&str; 7] = [
     "#![cfg_attr(",
 ];
 
+/// The text before each `=` outside a string (the last piece of a line is the final value, not a key), and whether the
+/// line could not be classified with confidence: an unbalanced quote, a triple quote (multi-line strings span lines) or a `\u` escape before the last `=`.
+/// Handles `"..."` with backslash escapes and `'...'` literals; a trailing `#` comment is ignored.
+fn scan_line(text: &str) -> (Vec<&str>, bool) {
+    let (mut pieces, mut start, mut open) = (Vec::new(), 0, None::<char>);
+    let (mut unicode_at, mut last_eq) = (None, 0);
+    let mut chars = text.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match (open, c) {
+            (Some('"'), '\\') if matches!(chars.next(), Some((_, 'u' | 'U'))) => {
+                unicode_at = Some(i)
+            }
+            (Some(q), _) if c == q => open = None,
+            (None, '"' | '\'') => open = Some(c),
+            (None, '#') => break,
+            (None, '=') => {
+                pieces.push(&text[start..i]);
+                (start, last_eq) = (i + 1, i);
+            }
+            _ => {}
+        }
+    }
+    let multiline = text.contains("'''") || text.contains("\"\"\"");
+    (
+        pieces,
+        multiline || open.is_some() || unicode_at.is_some_and(|u| u < last_eq),
+    )
+}
+
+/// A table header or key written with quotes or escapes, which this line check cannot read. Fails closed.
+fn obscure_key_line(text: &str) -> bool {
+    let text = text.trim_start();
+    let odd = |s: &str| s.contains(['"', '\\', '\'']);
+    if text.starts_with('[') {
+        // A literal-quoted segment is only understood after `[target.`, as in `[target.'cfg(unix)'.dependencies]`.
+        let head = text.split('#').next().unwrap_or("");
+        let target = head.replace([' ', '\t'], "").starts_with("[target.");
+        return head.contains(['"', '\\']) || (!target && head.contains('\''));
+    }
+    let (pieces, unsure) = scan_line(text);
+    let keys = pieces.into_iter();
+    unsure
+        || keys
+            .map(|p| p.rsplit(['{', ',']).next().unwrap_or(""))
+            .any(odd)
+}
+
+/// Paths in a `-z` tree listing that the filesystem could merge: any non-ASCII path (rejected outright, the disk's
+/// equivalence is not known), two entries equal after ASCII lowercasing, or a file and a directory of the same name.
+/// Every directory prefix is compared too.
+fn case_collisions(tree: &[u8]) -> Vec<String> {
+    let mut seen: BTreeMap<String, (String, bool)> = BTreeMap::new();
+    let mut found = Vec::new();
+    for raw in tree.split(|&b| b == 0).filter(|p| !p.is_empty()) {
+        let path = String::from_utf8_lossy(raw).into_owned();
+        if !raw.is_ascii() {
+            found.push(format!(
+                "{path}: non-ASCII path, cannot be checked for collisions"
+            ));
+            continue;
+        }
+        let parts: Vec<&str> = path.split('/').collect();
+        for n in 1..=parts.len() {
+            let (prefix, dir) = (parts[..n].join("/"), n < parts.len());
+            let key = prefix.to_ascii_lowercase();
+            let (first, was_dir) = seen.entry(key).or_insert_with(|| (prefix.clone(), dir));
+            if *first != prefix || *was_dir != dir {
+                found.push(format!(
+                    "{path}: collides case-insensitively or as file versus directory with {first}"
+                ));
+            }
+        }
+    }
+    found
+}
+
 /// True for a manifest line that sets a protected key anywhere (`key =`, `lib.key =`, `{ key = .. }`) or is a
 /// protected table header.
 pub(crate) fn manifest_key_line(text: &str) -> bool {
@@ -44,35 +121,75 @@ pub(crate) fn manifest_key_line(text: &str) -> bool {
         .iter()
         .any(|p| h.starts_with(p));
     }
-    // Split at every `=` outside a quoted string; the last piece is the final value, not a key.
-    let (mut pieces, mut start, mut quoted) = (Vec::new(), 0, false);
-    for (i, c) in text.char_indices() {
-        quoted ^= c == '"';
-        if c == '=' && !quoted {
-            pieces.push(&text[start..i]);
-            start = i + 1;
-        }
-    }
-    pieces.iter().any(|piece| {
-        let key = piece.rsplit(['{', ',']).next().unwrap_or("");
-        key.split(|c: char| c == '.' || c.is_whitespace())
-            .any(|seg| MANIFEST_KEYS.contains(&seg.trim_matches(['"', '\''])))
-    })
+    let (pieces, unsure) = scan_line(text);
+    unsure
+        || pieces.iter().any(|piece| {
+            let key = piece.rsplit(['{', ',']).next().unwrap_or("");
+            key.split(|c: char| c == '.' || c.is_whitespace())
+                .any(|seg| MANIFEST_KEYS.contains(&seg.trim_matches(['"', '\''])))
+        })
 }
 
-/// 1-based lines inside a multi-line array whose key is protected (`members = [` up to the closing `]`).
+/// 1-based lines inside a multi-line array whose key is protected (`members = [` up to the closing `]`), and every
+/// key line of a `[features]` table (dropping a feature from `default` silently disables tests that require it).
 fn protected_array_lines(text: &str) -> BTreeSet<usize> {
-    let (mut inside, mut open) = (BTreeSet::new(), false);
+    let (mut inside, mut open) = (feature_lines(text), false);
     for (i, line) in text.lines().enumerate() {
+        let value = line.split_once('=').map_or("", |(_, v)| v);
         if open {
             inside.insert(i + 1);
             open = !line.contains(']');
         } else if !line.trim_start().starts_with('[') && manifest_key_line(line) {
-            let value = line.split_once('=').map_or("", |(_, v)| v);
             open = value.matches('[').count() > value.matches(']').count();
         }
     }
     inside
+}
+
+/// The quoted strings in `s`.
+fn quoted(s: &str) -> Vec<String> {
+    s.split('"').skip(1).step_by(2).map(String::from).collect()
+}
+
+/// 1-based lines of a `[features]` table that dropping would change what tests run: the header, every key line and every
+/// line (continuations included) of `default` and of each feature it enables, directly or transitively.
+fn feature_lines(text: &str) -> BTreeSet<usize> {
+    let (mut lines, mut feats) = (
+        BTreeSet::new(),
+        Vec::<(String, usize, usize, Vec<String>)>::new(),
+    );
+    let (mut inside, mut open) = (false, false);
+    for (i, line) in text.lines().enumerate() {
+        let t = line.trim_start();
+        if open {
+            let last = feats.last_mut().expect("an open array has a feature");
+            (last.2, last.3) = (i + 1, [last.3.clone(), quoted(line)].concat());
+            open = !line.contains(']');
+        } else if t.starts_with('[') {
+            inside = t.replace([' ', '\t'], "").starts_with("[features]");
+            if inside {
+                lines.insert(i + 1);
+            }
+        } else if let (true, Some((name, value))) = (inside, t.split_once('=')) {
+            lines.insert(i + 1);
+            feats.push((
+                name.trim().trim_matches('"').into(),
+                i + 1,
+                i + 1,
+                quoted(value),
+            ));
+            open = value.matches('[').count() > value.matches(']').count();
+        }
+    }
+    let mut on = BTreeSet::from(["default".to_string()]);
+    while feats
+        .iter()
+        .any(|f| on.contains(&f.0) && f.3.iter().any(|e| on.insert(e.clone())))
+    {}
+    for (_, first, last, _) in feats.iter().filter(|f| on.contains(&f.0)) {
+        lines.extend(*first..=*last);
+    }
+    lines
 }
 
 /// Files whose every change is a violation: toolchain pin, build scripts, cargo, deny, clippy and rustfmt config.
@@ -128,7 +245,8 @@ fn file_violations(
             &literal,
         ],
     )?;
-    let (tests, manifest) = (in_test_dir(path), is_manifest(path) && !added);
+    let (tests, any_manifest) = (in_test_dir(path), is_manifest(path));
+    let manifest = any_manifest && !added;
     let mut found = Vec::new();
     if diff.trim().is_empty() {
         found.push(format!(
@@ -178,7 +296,8 @@ fn file_violations(
                 found.push(format!(
                     "{path}:{old_line}: line added inside an assertion: {text}"
                 ));
-            } else if attribute || (manifest && keyword) {
+            } else if attribute || (manifest && keyword) || (any_manifest && obscure_key_line(text))
+            {
                 found.push(format!("{path}: forbidden line added: {text}"));
             }
         }
@@ -216,7 +335,19 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
     };
     let frozen =
         baseline.is_some_and(|b| b.lines().any(|l| l.trim().starts_with("xtask frozen at ")));
-    let mut found = Vec::new();
+    let tree = git_bytes(repo, &["ls-tree", "-r", "-z", candidate])?;
+    let (mut found, mut paths) = (Vec::new(), Vec::new());
+    for entry in tree.split(|&b| b == 0).filter(|e| !e.is_empty()) {
+        let at = entry.iter().position(|&b| b == b'\t').unwrap_or(0);
+        let path = &entry[at + 1..];
+        if entry.starts_with(b"120000") {
+            let name = String::from_utf8_lossy(path);
+            found.push(format!("{name}: symlink in the candidate tree"));
+        }
+        paths.extend(path);
+        paths.push(0);
+    }
+    found.extend(case_collisions(&paths));
     let mut fields = names.split('\0');
     while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
         let lower = path.to_ascii_lowercase();
