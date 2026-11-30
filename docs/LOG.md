@@ -361,3 +361,47 @@ Rebuilt as `step/F-31-game-core-v2` on 8837b23 with each fix folded into its com
 ## [F-31] Fix round 2
 
 Rebuilt as `step/F-31-game-core-v3` on 087f11d (Cargo.lock regenerated, only the `game` package added; LOG conflict kept both sides). `unit` now takes the squared length computed once as `u128`, so a radius near `i32::MAX` no longer overflows `i64` (found by extending the proptest radii to the full `i32` range; it panicked with "attempt to add with overflow" before the fix). The far-apart test now uses points 60000 units apart (`Fx::from_int(30000)` fits, the 60000 unit difference does not), and fails on the original wrapping code. Test added: `huge_radii_do_not_overflow_the_normal`.
+
+## [F-28] Headless capture and full-screen frame benchmark
+
+Plan: `app capture` (`capture::capture`, `CaptureInfo::to_json`) simulates with `sim::run` to tick N, builds instances from the final world (`build_instances(w, w, 1.0)`), and renders with `render_offscreen` on a headless `Gpu`; it prints `{"tick","hash","path","alive"}` with the hash as 16 hex digits (`a` then `b` lane). `app bench-frames` (`bench_frames::{report_json, run_bench}`) reuses the runner loop through `run_with(args, Some(Bench))`: borderless full screen, uncapped present, scripted input, exit after `warmup + frames` presented frames, frame and tick times as JSON. Because the existing `tests/cli.rs` matches `Command` exhaustively and the gate protects existing test lines, the new subcommands live on a new `Tool` parser (`Subcommands`), and `Cli`/`Command` stay as the `run` command alone. Tests that failed first: `crates/app/tests/capture.rs` (E0432, no `app::capture`), `tests/tool.rs` (E0599, no `Tool`), `tests/bench.rs` (E0432 no `app::bench_frames`, E0599 no `FrameStats::with_window`, no `BenchFrames`). No test opens a window.
+
+Finding: the first benchmark attempts reported `"frames": 0`: a full-screen window starts occluded (and the display may be off or locked), `get_current_texture` returned `Occluded`, and occluded iterations were counted as frames, so the run ended before anything was presented. Fix in the same commit: in bench mode only presented frames count toward `warmup + frames`, and the run fails with `no frame could be presented for 30 s (is the display on and unlocked?)` instead of waiting forever.
+
+Real runs (release, `--frames 600 --warmup 120 --camera arena`, run back to back, then `app capture` at tick 600). Capture output (identical on two runs, so deterministic):
+
+```
+{"alive":99468,"hash":"07b82489ce378265","path":"target/captures/swarm-100k-600.png","tick":600}
+{"alive":998676,"hash":"cbe1b631ab287d1f","path":"target/captures/swarm-1m-600.png","tick":600}
+{"alive":991852,"hash":"372cedfcac11c06e","path":"target/captures/clump-1m-600.png","tick":600}
+```
+
+The swarm-100k and clump-1m PNGs show the horde (viewed). Benchmark with the fixed code: all three runs exited by themselves with exit code 1 and `Error: no frame could be presented for 30 s (is the display on and unlocked?)` (the window is created but the surface returns `Occluded`, so there is no frame time to report in this session). Before the fix, with the same occluded surface, the runs printed these lines; `frames` is 0 so `frame_ns` is meaningless, and the `tick_ns` values are the simulation tick times measured during that run, taken from this output only (CPU multi-threaded, other processes such as a gate were not controlled):
+
+```
+{"frame_ns":{"max":0,"median":0,"p99":0},"frames":0,"present_mode":"Immediate","resolution":[3024,1834],"scenario":"swarm-100k","sim":"cpu-multi","tick_ns":{"max":44715167,"median":8068250,"p99":36817958}}
+{"frame_ns":{"max":0,"median":0,"p99":0},"frames":0,"present_mode":"Immediate","resolution":[3024,1834],"scenario":"swarm-1m","sim":"cpu-multi","tick_ns":{"max":451413834,"median":63288667,"p99":207721708}}
+{"frame_ns":{"max":0,"median":0,"p99":0},"frames":0,"present_mode":"Immediate","resolution":[3024,1834],"scenario":"clump-1m","sim":"cpu-multi","tick_ns":{"max":268272000,"median":31548417,"p99":146827416}}
+```
+
+So there are no real full-screen frame-time measurements yet: they need the Mac's display awake and unlocked.
+
+Review fix round 1: the adapter and present-mode lines now go to stderr, so `bench-frames` and `capture` print only their JSON line on stdout (tests: `capture_prints_exactly_one_json_line_on_stdout`, `a_failed_benchmark_prints_nothing_on_stdout_and_exits_non_zero`); Escape or closing the window during a benchmark sets the error `benchmark aborted after N of M frames` and exits non-zero (`Runner::quit`); `capture` checks the size against `max_texture_dimension_2d` and the readback buffer size against `max_buffer_size` (`check_size`) and fails with a clear message (tests `check_size_rejects_what_the_gpu_cannot_hold`, `a_capture_above_the_texture_limit_is_an_error_not_a_panic`); `--frames` must be at least 1; the warmup and frame counting is the pure `BenchCounter` with `on_frame(presented)` (tests for warmup, skipped frames and zero warmup). Known follow-up: `Tool`/`Subcommands` duplicates `Cli`/`Command` (the old pair is kept only because the gate protects the existing exhaustive match in `tests/cli.rs`); a later step that is allowed to edit that test should delete `Cli` and `Command`. Gates after the fix round, rebased on bbabd18: see the gate section below.
+
+Gate section (fix round 1, on bbabd18): c44226f capture GATE: PASS (step tier) 781 s; 34809a0 benchmark GATE: PASS (step tier) 750 s. Report lines for 34809a0:
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 241 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: crates/app/tests/bench.rs (MissingSymbols)
+[PASS] tests: 246 passed (debug), 246 passed (release)
+[PASS] answer_key: 246 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[PASS] determinism: step tier: clump-1m 41s, swarm-100k 20s, swarm-1m 137s
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
