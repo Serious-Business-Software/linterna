@@ -3,7 +3,8 @@
 //! should_panic or cfg attributes, `macro_rules!`, a `use .. as` rename or a raw identifier.
 
 use super::protected::ATTRIBUTES;
-use crate::gate::assertions::{MACROS, is_word, skip_token};
+use crate::gate::assertions::{MACROS, code_strict, code_with_literals, is_word, skip_token};
+use std::collections::BTreeMap;
 
 /// The source without comments. Whitespace outside literals is dropped (or collapsed to one space), and literals
 /// are kept or reduced to `""`.
@@ -181,4 +182,187 @@ pub fn violations(parent: &str, candidate: &str) -> Vec<String> {
         found.push("a new `use .. as ..` rename".into());
     }
     found
+}
+
+/// Marks a violation no reviewer flag can override: assertion-named macros, generated macro names and renames to or
+/// from a guarded name, macro invocations through a metavariable, a bare `macro_rules`, guarded imports and a file the
+/// lexer cannot read.
+pub(crate) const NEVER: &str = "(no override)";
+
+fn guarded(w: &str) -> bool {
+    MACROS
+        .iter()
+        .chain(&["test", "should_panic"])
+        .any(|&m| m == w)
+}
+
+/// Code with whitespace dropped except a single space between two word characters.
+fn normalized(code: &str) -> String {
+    let mut out = String::new();
+    for word in code.split_whitespace() {
+        let joins = out.ends_with(|c: char| is_word(c as u8))
+            && word.starts_with(|c: char| is_word(c as u8));
+        out.push_str(if joins { " " } else { "" });
+        out.push_str(word);
+    }
+    out
+}
+
+/// Words, with `r#` and `$` kept on them, and single punctuation characters.
+fn tokens(code: &str) -> Vec<&str> {
+    let (b, mut i, mut out) = (code.as_bytes(), 0, Vec::new());
+    while i < b.len() {
+        let word = |c: &u8| is_word(*c) || b"#$".contains(c);
+        let n = b[i..].iter().take_while(|c| word(c)).count().max(1);
+        if !b[i].is_ascii_whitespace() {
+            out.push(&code[i..i + n]);
+        }
+        i += n;
+    }
+    out
+}
+
+/// Every `macro_rules!` definition as `name {body}` (normalized), sorted.
+fn macro_defs(code: &str) -> Vec<String> {
+    let code = normalized(code);
+    let mut defs: Vec<String> = code
+        .split("macro_rules!")
+        .skip(1)
+        .map(|part| {
+            let part = part.trim_start();
+            let name = &part[..part
+                .bytes()
+                .position(|c| !is_word(c) && c != b'#')
+                .unwrap_or(part.len())];
+            let body = part[name.len()..]
+                .trim_start()
+                .get(1..)
+                .and_then(bracket_body)
+                .unwrap_or(part);
+            format!("{name} {body}")
+        })
+        .collect();
+    defs.sort();
+    defs
+}
+
+/// Never-class and reviewer counts, keyed: guarded definitions by name, non-identifier definition names `$`,
+/// metavariable invocations `$!`, bare `macro_rules`, renames `as $` / `as <name>` / `<name> as`, guarded imports
+/// `use <name>`, and the reviewer-class `macro_use` and `extern crate`.
+fn guarded_macros(code: &str) -> BTreeMap<String, usize> {
+    let mut counts = BTreeMap::new();
+    let mut add = |k: String| *counts.entry(k).or_default() += 1;
+    for def in macro_defs(code) {
+        let (name, body) = def.split_once(' ').unwrap_or((&def, ""));
+        let name = name.strip_prefix("r#").unwrap_or(name);
+        if name.is_empty() || !name.bytes().all(is_word) {
+            add("$".into());
+        } else if guarded(name) {
+            add(name.into());
+        }
+        let calls = tokens(body)
+            .windows(2)
+            .filter(|w| w[0].starts_with('$') && w[1] == "!")
+            .count();
+        (0..calls).for_each(|_| add("$!".into()));
+    }
+    let toks = tokens(code);
+    let bare = |w: &str| w.strip_prefix("r#").unwrap_or(w).to_string();
+    for (i, t) in toks.iter().enumerate() {
+        let (prev, next) = (i.checked_sub(1).map(|p| toks[p]), toks.get(i + 1).copied());
+        match (*t, next) {
+            ("macro_rules", n) if n != Some("!") => add("macro_rules".into()),
+            ("macro_use", _) => add("macro_use".into()),
+            ("extern", Some("crate")) => add("extern crate".into()),
+            ("as", Some(n)) if n.starts_with('$') => add("as$".into()),
+            ("as", Some(n)) if guarded(&bare(n)) => add(format!("as {}", bare(n))),
+            (w, Some("as")) if guarded(&bare(w)) => add(format!("{} as", bare(w))),
+            _ => {}
+        }
+        // A guarded leaf of a `use` tree (`use a::assert;`, `use a::{b, test}`), with or without `as`.
+        let in_use = toks[..i]
+            .iter()
+            .rposition(|t| *t == "use")
+            .is_some_and(|u| !toks[u..i].contains(&";"));
+        let leaf = matches!(next, None | Some(";" | "," | "}" | "as")) && prev != Some("as");
+        if in_use && leaf && guarded(&bare(t)) {
+            add(format!("use {}", bare(t)));
+        }
+    }
+    counts
+}
+
+/// Any added, removed or changed `macro_rules!` (a reviewer decision), plus the never class and the reviewer-class
+/// `#[macro_use]` and `extern crate`, in any source file.
+pub fn macro_violations(parent: &str, candidate: &str) -> Vec<String> {
+    let (new_code, old_code) = match code_strict(candidate) {
+        Ok(code) => (code, code_strict(parent).unwrap_or_default()),
+        Err(e) => {
+            return vec![format!(
+                "cannot be checked for assertion-named macros: {e} {NEVER}"
+            )];
+        }
+    };
+    // Bodies are compared with every literal kept (as hex), so editing only a string inside a macro is a change.
+    let with = |t: &str| macro_defs(&code_with_literals(t).unwrap_or_default());
+    let (new_defs, old_defs) = (with(candidate), with(parent));
+    let mut changed: Vec<&str> = new_defs
+        .iter()
+        .filter(|d| !old_defs.contains(d))
+        .chain(old_defs.iter().filter(|d| !new_defs.contains(d)))
+        .map(|d| d.split(' ').next().unwrap_or(""))
+        .collect();
+    changed.dedup();
+    let reviewer =
+        "needs a reviewer (--allow-protected-edits <path>): a macro can emit attributes into tests";
+    let mut found: Vec<String> = changed
+        .iter()
+        .map(|n| format!("`macro_rules! {n}` was added, removed or changed; {reviewer}"))
+        .collect();
+    let (new, old) = (guarded_macros(&new_code), guarded_macros(&old_code));
+    let more = new
+        .into_iter()
+        .filter(|(m, n)| *n > old.get(m).copied().unwrap_or(0));
+    let message = |m: String| match m.as_str() {
+        "macro_use" | "extern crate" => format!("a new `{m}` {reviewer}"),
+        "$" => format!(
+            "a new `macro_rules!` with a generated or non-identifier name could define an assertion or test macro {NEVER}"
+        ),
+        "$!" => format!(
+            "a `macro_rules!` body that invokes a macro through a metavariable (`$name!`) {NEVER}"
+        ),
+        "macro_rules" => format!("a bare `macro_rules` not followed by `!` {NEVER}"),
+        "as$" => format!(
+            "a new rename to a macro metavariable (`as $..`) could produce an assertion or test macro name {NEVER}"
+        ),
+        _ if m.starts_with("use ") => format!(
+            "a new import of `{}` brings in an assertion or test macro name {NEVER}",
+            &m[4..]
+        ),
+        _ if m.starts_with("as ") => {
+            format!("a new import renamed `{m}` shadows an assertion or test macro {NEVER}")
+        }
+        _ if m.ends_with(" as") => {
+            format!("a new import renames `{m}` an assertion or test macro {NEVER}")
+        }
+        _ => format!("a new `macro_rules! {m}` shadows an assertion or test macro {NEVER}"),
+    };
+    found.extend(more.map(|(m, _)| message(m)));
+    found
+}
+
+/// The text inside the brackets that open just before `rest`, or `None` if they never close.
+fn bracket_body(rest: &str) -> Option<&str> {
+    let mut depth = 1;
+    for (i, c) in rest.char_indices() {
+        depth += match c {
+            '[' | '(' | '{' => 1,
+            ']' | ')' | '}' => -1,
+            _ => 0,
+        };
+        if depth == 0 {
+            return Some(&rest[..i]);
+        }
+    }
+    None
 }

@@ -426,6 +426,17 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
                 }
             }
         }
+        let source = lower.starts_with("crates/") || lower.starts_with("xtask/");
+        if source && lower.ends_with(".rs") && status != "D" {
+            let show = |rev: &str| git(repo, &["show", &format!("{rev}:{path}")]);
+            let old = if status == "A" {
+                String::new()
+            } else {
+                show(parent)?
+            };
+            let macros = super::freeze::macro_violations(&old, &show(candidate)?);
+            found.extend(macros.into_iter().map(|v| format!("{path}: {v}")));
+        }
     }
     owners.resize(found.len(), current);
     Ok(owners.into_iter().zip(found).collect())
@@ -461,7 +472,8 @@ pub(crate) fn report_findings(
     }
 }
 
-/// Protected findings; only those on paths a reviewer named exactly are overridden.
+/// Protected findings; only those on paths a reviewer named exactly are overridden, and never one marked
+/// `(no override)`.
 pub fn check_allowing(
     report: &mut Report,
     repo: &Path,
@@ -471,5 +483,6 @@ pub fn check_allowing(
 ) {
     let findings = protected_findings(repo, parent, candidate);
     let clean = "no protected file or assertion changed";
-    report_findings(report, "protected", findings, allowed, |_| false, clean);
+    let never = |text: &str| text.contains(super::freeze::NEVER);
+    report_findings(report, "protected", findings, allowed, never, clean);
 }
