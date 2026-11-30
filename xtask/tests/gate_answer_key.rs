@@ -48,11 +48,20 @@ fn setup(dir: &Path, a: (i32, i32, i32), b: (i32, i32, i32)) -> Vec<Exe> {
 fn an_allowed_failure_is_a_recorded_override_listed_by_name() {
     let repo = TempRepo::new();
     let exes = setup(&repo.path, (1, 0, 101), (0, 0, 0));
+    // F-41 rule 5: in the named binary every other test runs alone and must pass, so `a::alpha` passes alone here,
+    // with libtest's summary line.
+    let exact = "[ -n \"$filter\" ]; then exit 101; fi";
+    let script = std::fs::read_to_string(&exes[0].path).unwrap();
+    let alone = "[ -n \"$filter\" ]; then if [ \"$filter\" = beta ]; then exit 101; fi; echo 'test result: ok. 1 passed'; exit 0; fi";
+    std::fs::write(&exes[0].path, script.replacen(exact, alone, 1)).unwrap();
     let verdict = run_override(&exes, &allowed(&["a::beta"])).unwrap();
     assert!(
         verdict.contains("a::beta") && verdict.contains("2 test executables"),
         "{verdict}"
     );
+    // The unchanged fakes exit 0 when skipping but fail `a::alpha` alone, and are refused.
+    let silent = setup(&repo.path, (1, 0, 101), (0, 0, 0));
+    assert!(run_override(&silent, &allowed(&["a::beta"])).is_err());
 }
 
 #[test]

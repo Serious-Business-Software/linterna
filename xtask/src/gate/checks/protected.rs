@@ -426,8 +426,8 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
                 }
             }
         }
-        let source = lower.starts_with("crates/") || lower.starts_with("xtask/");
-        if source && lower.ends_with(".rs") && status != "D" {
+        // Every Rust file in the tree, wherever it lives (symlinks are rejected above).
+        if lower.ends_with(".rs") && status != "D" {
             let show = |rev: &str| git(repo, &["show", &format!("{rev}:{path}")]);
             let old = if status == "A" {
                 String::new()

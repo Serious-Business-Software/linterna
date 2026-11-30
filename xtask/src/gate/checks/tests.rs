@@ -111,9 +111,10 @@ pub fn list_count(listing: &str) -> usize {
     listing.lines().filter(|l| l.ends_with(": test")).count()
 }
 
-/// The reviewer override, decided by exit codes and `--list` line counts only. Every executable is run directly: the
-/// named binary with its allowed tests skipped by exact name, all others unfiltered, each must exit 0. Then each allowed
-/// test is run alone and must exit with libtest's failure code (101) and be the only entry of its `--list`.
+/// The reviewer override, decided by exit codes and `--list` line counts (plus libtest's summary as a second signal). Each allowed test is run alone and must
+/// exit with libtest's failure code (101) and be the only entry of its `--list`. Every other executable is run
+/// unfiltered and must exit 0; in the named binary, every other listed test is run alone with `--exact` and must exit 0
+/// and report libtest's `1 passed` summary and be the only entry of its `--list`.
 pub fn run_override(exes: &[Exe], allowed: &[String]) -> Result<String, String> {
     if exes.is_empty() {
         return Err("cargo built no test executables".into());
@@ -124,6 +125,18 @@ pub fn run_override(exes: &[Exe], allowed: &[String]) -> Result<String, String> 
         if n != 1 {
             return Err(format!(
                 "--allow-answer-key-failure {name}: `{bin}` matches {n} test executables, it must match one"
+            ));
+        }
+    }
+    for name in allowed {
+        let (bin, test) = split_name(name);
+        let exe = exes.iter().find(|e| e.name == bin).ok_or("unreachable")?;
+        let (code, _) = run_exe(exe, &["--exact", test]);
+        let (list_code, listing) = run_exe(exe, &["--exact", test, "--list"]);
+        if code != Some(101) || list_code != Some(0) || list_count(&listing) != 1 {
+            let why = format!("exit {code:?}, {} listed", list_count(&listing));
+            return Err(format!(
+                "--allow-answer-key-failure {name}: it must exist once and fail alone ({why})"
             ));
         }
     }
@@ -138,28 +151,29 @@ pub fn run_override(exes: &[Exe], allowed: &[String]) -> Result<String, String> 
             .filter(|(b, _)| *b == exe.name)
             .map(|b| b.1)
             .collect();
-        let mut args: Vec<&str> = skips.iter().flat_map(|t| ["--skip", *t]).collect();
-        args.extend(skips.first().map(|_| "--exact"));
-        let (code, _) = run_exe(exe, &args);
-        if code != Some(0) {
-            return Err(format!(
-                "{} ({} tests) exited with {code:?} with {} skipped",
-                exe.name,
-                list_count(&listing),
-                skips.len()
-            ));
+        if skips.is_empty() {
+            let (code, _) = run_exe(exe, &[]);
+            if code != Some(0) {
+                let n = list_count(&listing);
+                return Err(format!("{} ({n} tests) exited with {code:?}", exe.name));
+            }
+            continue;
         }
-    }
-    for name in allowed {
-        let (bin, test) = split_name(name);
-        let exe = exes.iter().find(|e| e.name == bin).ok_or("unreachable")?;
-        let (code, _) = run_exe(exe, &["--exact", test]);
-        let (list_code, listing) = run_exe(exe, &["--exact", test, "--list"]);
-        if code != Some(101) || list_code != Some(0) || list_count(&listing) != 1 {
-            let why = format!("exit {code:?}, {} listed", list_count(&listing));
-            return Err(format!(
-                "--allow-answer-key-failure {name}: it must exist once and fail alone ({why})"
-            ));
+        // The named binary: every other listed test runs alone and must exit 0 and list exactly once, decided by exit
+        // codes only, so printed output and an exit that depends on `--skip` in argv prove nothing.
+        let listed = listing.lines().filter_map(|l| l.strip_suffix(": test"));
+        for test in listed.filter(|t| !skips.contains(t)) {
+            let (code, out) = run_exe(exe, &["--exact", test]);
+            let (list_code, one) = run_exe(exe, &["--exact", test, "--list"]);
+            // libtest's own `1 passed` summary as well, a cheap second signal beside the exit code.
+            let summary = passed(&out);
+            if code != Some(0) || summary != 1 || list_code != Some(0) || list_count(&one) != 1 {
+                let why = format!(
+                    "exit {code:?}, {summary} passed, {} listed",
+                    list_count(&one)
+                );
+                return Err(format!("{}::{test} must pass alone ({why})", exe.name));
+            }
         }
     }
     Ok(format!(
@@ -183,6 +197,15 @@ fn cargo_stdout(dir: &Path, args: &[&str], target: &Path) -> (bool, String, Stri
             String::from_utf8_lossy(&o.stderr).into_owned(),
         ),
         Err(e) => (false, String::new(), format!("cargo: {e}")),
+    }
+}
+
+/// How many doc-tests `cargo test --doc --workspace -- --list` finds in `dir`; an error if it cannot list them.
+pub fn doc_tests(dir: &Path, target: &Path) -> Result<usize, String> {
+    let args = ["test", "--doc", "--workspace", "--", "--list"];
+    match cargo_stdout(dir, &args, target) {
+        (true, out, _) => Ok(list_count(&out)),
+        (false, _, err) => Err(format!("cannot list doc-tests:\n{}", tail(&err))),
     }
 }
 
@@ -228,6 +251,16 @@ pub fn answer_key_with(
         }
         let target = worktree(repo, candidate)?.join("target/answer");
         if !allowed.is_empty() {
+            // The override path runs test executables directly, which never includes doc-tests.
+            match doc_tests(&path, &target) {
+                Ok(0) => {}
+                Ok(n) => {
+                    return Ok(Err(format!(
+                        "the workspace has {n} doc-test(s), which the override path cannot run; --allow-answer-key-failure is refused"
+                    )));
+                }
+                Err(e) => return Ok(Err(format!("{e}; --allow-answer-key-failure is refused"))),
+            }
             let args = ["test", "--workspace", "--no-run", "--message-format=json"];
             let (built, json, stderr) = cargo_stdout(&path, &args, &target);
             if !built {
