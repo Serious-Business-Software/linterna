@@ -1,7 +1,9 @@
 //! The winit web event loop for one game: draws the game's draw list into the canvas.
 
 use crate::gfx::init_gfx;
+use app::clock::TickClock;
 use app::game_cmd::{Common, session_at};
+use app::game_keys::GameKeys;
 use app::gfx::Gfx;
 use game::session::Session;
 use game::{DrawList, Game};
@@ -10,12 +12,34 @@ use render::instance::SpriteInstance;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 use wasm_bindgen::JsCast;
+use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::PhysicalKey;
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
+
+/// What `status` reports; the browser is single threaded, so a thread-local is shared with the event loop safely.
+#[derive(Default)]
+struct Status {
+    tick: u32,
+    hash: String,
+    checkpoint: Option<String>,
+}
+
+thread_local! {
+    static STATUS: RefCell<Status> = RefCell::new(Status::default());
+}
+
+pub fn status() -> String {
+    STATUS.with(|s| {
+        let s = s.borrow();
+        crate::status_json(s.tick, &s.hash, s.checkpoint.as_deref())
+    })
+}
 
 /// Shows the fallback message when the page has an element with this id.
 const FALLBACK_ID: &str = "fallback";
@@ -36,21 +60,50 @@ struct Player<G: Game> {
     session: Session<G>,
     gfx: Rc<RefCell<Option<Gfx>>>,
     started: bool,
-    list: DrawList,
+    clock: TickClock,
+    keys: GameKeys,
+    last_frame: Instant,
+    prev: DrawList,
+    curr: DrawList,
     instances: Vec<SpriteInstance>,
 }
 
 impl<G: Game> Player<G> {
-    fn draw(&mut self) {
+    /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
+    fn frame(&mut self) {
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_frame);
+        self.last_frame = now;
+        let ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        let (ticks, frac) = self
+            .clock
+            .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
+        for _ in 0..ticks {
+            self.session.step(&self.keys.inputs());
+            std::mem::swap(&mut self.prev, &mut self.curr);
+            self.curr.clear();
+            G::draw(self.session.state(), &mut self.curr);
+            if self.session.tick_index() == crate::CHECKPOINT_TICK {
+                let hash = self.session.hash().to_hex();
+                STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
+            }
+        }
+        if ticks > 0 {
+            let (tick, hash) = (self.session.tick_index(), self.session.hash().to_hex());
+            STATUS.with(|s| {
+                let mut s = s.borrow_mut();
+                s.tick = tick;
+                s.hash = hash;
+            });
+        }
         let mut slot = self.gfx.borrow_mut();
         let Some(g) = slot.as_mut() else { return };
-        if g.is_hidden() {
-            return;
-        }
-        let camera = camera_for_view(&G::view(self.session.state()), g.aspect());
-        build_draw_list(&self.list, &self.list, 1.0, &camera, &mut self.instances);
-        if let Err(e) = g.present(&camera, &self.instances) {
-            show_fallback(&format!("drawing failed: {e:#}"));
+        if !g.is_hidden() {
+            let camera = camera_for_view(&G::view(self.session.state()), g.aspect());
+            build_draw_list(&self.prev, &self.curr, frac, &camera, &mut self.instances);
+            if let Err(e) = g.present(&camera, &self.instances) {
+                show_fallback(&format!("drawing failed: {e:#}"));
+            }
         }
         g.window.request_redraw();
     }
@@ -74,6 +127,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
             match init_gfx(window.clone()).await {
                 Ok(g) => {
                     *slot.borrow_mut() = Some(g);
+                    window.focus_window();
                     window.request_redraw();
                 }
                 Err(e) => show_fallback(&format!("{e:#}")),
@@ -88,7 +142,13 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     g.resize([s.width, s.height]);
                 }
             }
-            WindowEvent::RedrawRequested => self.draw(),
+            WindowEvent::RedrawRequested => self.frame(),
+            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::KeyboardInput { event, .. } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    self.keys.press(code, event.state == ElementState::Pressed);
+                }
+            }
             _ => {}
         }
     }
@@ -98,20 +158,34 @@ fn run<G: Game + 'static>(
     canvas: web_sys::HtmlCanvasElement,
     default_config: &str,
     seed: u32,
+    sets: Vec<String>,
 ) -> anyhow::Result<()> {
     let common = Common {
         seed,
+        sets,
         ..Common::default()
     };
     let session = session_at::<G>(default_config, &common, 0)?;
-    let mut list = DrawList::default();
-    G::draw(session.state(), &mut list);
+    let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
+    G::draw(session.state(), &mut prev);
+    G::draw(session.state(), &mut curr);
+    STATUS.with(|s| {
+        *s.borrow_mut() = Status {
+            tick: 0,
+            hash: session.hash().to_hex(),
+            checkpoint: None,
+        }
+    });
     let player = Player {
         canvas,
         session,
         gfx: Rc::new(RefCell::new(None)),
         started: false,
-        list,
+        clock: TickClock::new(G::TICK_RATE),
+        keys: GameKeys::default(),
+        last_frame: Instant::now(),
+        prev,
+        curr,
         instances: Vec::new(),
     };
     let el = EventLoop::new()?;
@@ -120,14 +194,14 @@ fn run<G: Game + 'static>(
     Ok(())
 }
 
-pub fn start(canvas_id: &str, game: &str, seed: u32) -> anyhow::Result<()> {
+pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyhow::Result<()> {
     let canvas = web_sys::window()
         .and_then(|w| w.document())
         .and_then(|d| d.get_element_by_id(canvas_id))
         .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
         .ok_or_else(|| anyhow::anyhow!("no canvas with id {canvas_id:?}"))?;
     match game {
-        "pong" => run::<pong::Pong>(canvas, include_str!("../../pong/pong.json"), seed),
+        "pong" => run::<pong::Pong>(canvas, include_str!("../../pong/pong.json"), seed, sets),
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
             crate::GAMES.join(", ")

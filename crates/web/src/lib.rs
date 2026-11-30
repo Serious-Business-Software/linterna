@@ -7,20 +7,65 @@ mod gfx;
 #[cfg(target_arch = "wasm32")]
 mod player;
 
+use app::game_cmd::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Games that can be played in the browser.
 pub const GAMES: &[&str] = &["pong"];
 
-/// Plays `game` in the canvas with the given id. Returns at once; the game runs on the browser's event loop.
+/// The tick whose state hash the demo page checks against the desktop value.
+pub const CHECKPOINT_TICK: u32 = 3600;
+
+/// Plays `game` in the canvas with the given id. `sets` are `--set`-style config overrides, the same strings as on the
+/// command line (`/p1="bot"` and `/p2="bot"` make a computer against computer match to watch). Returns at once; the
+/// game runs on the browser's event loop. One game per page: call this once.
 #[wasm_bindgen]
-pub fn start(canvas_id: &str, game: &str, seed: u32) -> Result<(), wasm_bindgen::JsValue> {
+pub fn start(
+    canvas_id: &str,
+    game: &str,
+    seed: u32,
+    sets: Vec<String>,
+) -> Result<(), wasm_bindgen::JsValue> {
     #[cfg(target_arch = "wasm32")]
-    let result = player::start(canvas_id, game, seed).map_err(|e| format!("{e:#}").into());
+    let result = player::start(canvas_id, game, seed, sets).map_err(|e| format!("{e:#}").into());
     #[cfg(not(target_arch = "wasm32"))]
     let result = {
-        let _ = (canvas_id, game, seed);
+        let _ = (canvas_id, game, seed, sets);
         Err("the browser build only runs on wasm32".into())
     };
     result
+}
+
+/// `{"tick": n, "hash": "<16 hex>", "checkpoint": null or "<16 hex>"}`: the running session's tick and state hash, and
+/// the hash it had at the moment it reached `CHECKPOINT_TICK` (kept because frames can run several ticks, so a page
+/// polling `status` may never see tick 3600 itself). Ticks are fixed-rate, so the checkpoint equals
+/// `pong_bot_hash(3600)` for a bot against bot match however the frames were paced.
+#[wasm_bindgen]
+pub fn status() -> String {
+    #[cfg(target_arch = "wasm32")]
+    let json = player::status();
+    #[cfg(not(target_arch = "wasm32"))]
+    let json = status_json(0, "", None);
+    json
+}
+
+/// The JSON text of `status`.
+pub fn status_json(tick: u32, hash: &str, checkpoint: Option<&str>) -> String {
+    let checkpoint = checkpoint.map_or("null".to_string(), |c| format!("\"{c}\""));
+    format!("{{\"tick\":{tick},\"hash\":\"{hash}\",\"checkpoint\":{checkpoint}}}")
+}
+
+/// The state hash of a Pong match between two bots after `ticks` ticks (seed 1), as 16 hex digits. This is the same
+/// computation as `linterna game-run pong --ticks N --set /p1="bot" --set /p2="bot"`, so the browser must print
+/// exactly what the desktop prints: the simulation is the same, bit for bit.
+#[wasm_bindgen]
+pub fn pong_bot_hash(ticks: u32) -> String {
+    let common = Common {
+        sets: vec!["/p1=\"bot\"".into(), "/p2=\"bot\"".into()],
+        ..Common::default()
+    };
+    match session_at::<pong::Pong>(include_str!("../../pong/pong.json"), &common, ticks) {
+        Ok(session) => session.hash().to_hex(),
+        Err(e) => format!("error: {e:#}"),
+    }
 }
