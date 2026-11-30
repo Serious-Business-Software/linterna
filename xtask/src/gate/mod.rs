@@ -1,5 +1,6 @@
 pub mod assertions;
 pub mod checks;
+pub mod disk;
 pub mod git;
 pub mod report;
 
@@ -29,6 +30,9 @@ pub struct GateArgs {
     /// Reviewer override: accept new scorecard baselines.
     #[arg(long)]
     pub rebaseline: bool,
+    /// Debugging only: leave old gate worktrees in place instead of pruning them after the run.
+    #[arg(long)]
+    pub keep_worktrees: bool,
 }
 
 #[derive(Deserialize)]
@@ -71,7 +75,10 @@ fn lock(main_root: &Path) -> Result<File> {
 
 pub fn run(args: &GateArgs) -> Result<bool> {
     let repo = PathBuf::from(git::git(Path::new("."), &["rev-parse", "--show-toplevel"])?.trim());
-    let _lock = lock(&git::main_root(&repo)?)?;
+    let main = git::main_root(&repo)?;
+    let _lock = lock(&main)?;
+    disk::guard_free_disk(&main)?;
+    let mut used = Vec::new();
     let mut report = Report::default();
     let tier = if args.full { Tier::Full } else { Tier::Step };
     let resolved = git::resolve(&repo, &args.candidate);
@@ -82,8 +89,8 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         match git::resolve(&repo, &parent) {
             Ok(parent) => {
                 // Each gets its own detached checkout (and so its own CARGO_TARGET_DIR at `<worktree>/target`), made once.
-                git::worktree(&repo, &parent)?;
-                git::worktree(&repo, candidate)?;
+                used.push(git::worktree(&repo, &parent)?);
+                used.push(git::worktree(&repo, candidate)?);
                 names = (candidate.clone(), parent);
             }
             Err(e) => {
@@ -134,5 +141,10 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     ));
     report.write(&path, tier)?;
     println!("report: {}\n{}", path.display(), report.verdict(tier));
+    if !args.keep_worktrees
+        && let Err(e) = disk::prune_gate_worktrees(&main, &used)
+    {
+        println!("pruning gate worktrees failed: {e:#}");
+    }
     Ok(!report.failed())
 }

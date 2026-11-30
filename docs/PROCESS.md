@@ -32,3 +32,7 @@ Steps that add behavior (steer, interact, culling, churn) necessarily add cost. 
 ## 6.1d Nightly for test tooling only (my call)
 
 Product code builds on stable. `cargo-fuzz` (libFuzzer) and Miri need nightly, so the gate uses one pinned nightly toolchain, recorded in `docs/BASELINE.md`, for those two checks only. No crate may require nightly to build.
+
+## 6.1e Gate disk hygiene (owner request)
+
+Every gate run builds two detached worktrees at `<main repo>/.worktrees/gate-<sha12>`, each about 1 GB with its own `target/`. The gate now cleans up after itself. Under the gate lock, after the report is written (pass or fail), it removes every worktree named exactly `gate-` plus 12 lowercase hex characters except the two this run used (so the next step can reuse the previous candidate as its parent), then runs `git worktree prune` and prints `pruned <k> gate worktree(s)`. Nothing else under `.worktrees/` is touched. `--keep-worktrees` skips the pruning and is for debugging only. Before creating any worktree the gate checks free space on the main repo's filesystem (`df -Pk`); below 10 GiB it prunes all gate worktrees first, and if it is still below 10 GiB it stops with `not enough free disk: <N> GiB free, the gate needs at least 10 GiB`.
