@@ -42,6 +42,11 @@ impl CpuSim {
             threads,
         }
     }
+
+    /// The current world, borrowed. Prefer this to `snapshot()` when only reading, since a snapshot clones everything.
+    pub fn world(&self) -> &World {
+        &self.world
+    }
 }
 
 impl Simulator for CpuSim {
