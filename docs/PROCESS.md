@@ -1,6 +1,6 @@
 # Working process
 
-These are the working rules, copied from spec Sections 6.1 to 6.1d, plus later owner rulings (6.1e, 6.1f).
+These are the working rules, copied from spec Sections 6.1 to 6.1d, plus later owner rulings (6.1e to 6.1g).
 
 ## 6.1 How work is done
 
@@ -46,3 +46,11 @@ Every gate run builds two detached worktrees at `<main repo>/.worktrees/gate-<sh
 - **`--parent` must be the candidate's first parent.** Anything else fails with "parent is not an ancestor of the candidate" unless a reviewer passes `--allow-foreign-parent`. The report's `parent` row always records the parent sha and its relationship ("first parent" or "foreign, overridden").
 - **Answer-key override backstops, decided by exit codes.** `--allow-answer-key-failure` is refused when the workspace has any doc-tests (`cargo test --doc --workspace -- --list`), since the override path never runs them. Each allowed test must fail alone with libtest's failure code. Every other executable must exit 0 unfiltered, and in the named binary every other listed test runs alone with `--exact` and must exit 0, be the only entry of its `--list` and report libtest's `1 passed` summary as a second signal.
 - **`--coverage-only <reason>`** (reviewer override) is for commits that add tests for behavior that already exists, which cannot be red on the parent. It is accepted only when the commit adds new test-dir files and changes nothing else apart from `docs/LOG.md`, with a non-empty reason and without `--no-test-reason`. Every new test file must run at least one test and pass on the parent and on the candidate, and `red_green` records `coverage-only: <reason>`.
+
+## 6.1g Gate speed (F-47)
+
+- **Scoped determinism.** The step tier skips `determinism` only when every changed path is on the safe list: `docs/**`, `*.md` at the repository root, and `crates/render`, `crates/app`, `crates/game`, `crates/pong` and `crates/web`. Any other path runs it, all of `xtask/`, `Cargo.lock`, manifests, scenarios and toolchain files included, and so does a change list that cannot be computed, is empty or has a non-ASCII or control byte. A skip records the reason and the changed paths. The full tier always runs it. To keep the safe list honest, `include_str!` and `include_bytes!` in `fixed`, `sim`, `replay` and `xtask` source must take a plain literal path inside that crate's own directory.
+- **Concurrent scenarios (step tier).** Up to three scenarios run at once, each told its thread count (`determinism --threads N`, at least four, never three). The full tier runs them one at a time on the true default pool (all cores). The report row records the schedule and thread count.
+- **Timing.** The report ends with a `## Timing` table: wall seconds per row, the lock wait (outside the total) and the total, before the verdict line.
+- **No shared target directory.** Gate checkouts keep their own `target/`: cargo judges path crates fresh by mtime and names their artifacts by workspace-relative path, so a shared target lets one commit's build satisfy another's (see the F-47 LOG entry).
+- **Git environment.** Every cargo and test child the gate starts has all `GIT_*` variables removed. Never run the tests or the gate under `git rebase --exec` or anything else that sets `GIT_DIR` or `GIT_WORK_TREE`: tests create temporary repositories, and an inherited `GIT_DIR` points them at the real one. Check each commit by checking it out.
