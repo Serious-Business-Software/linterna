@@ -8,7 +8,10 @@ pub fn git(repo: &Path, args: &[&str]) -> Result<String> {
 
 /// Raw stdout, for callers that must not accept lossy text.
 pub fn git_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
-    let out = Command::new("git")
+    let mut cmd = Command::new("git");
+    // A leaked GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would point every gate git call at another repository.
+    crate::gate::env::scrub(&mut cmd);
+    let out = cmd
         .current_dir(repo)
         .args(["-c", "core.quotepath=false"])
         .args(args)

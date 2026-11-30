@@ -23,12 +23,16 @@ const OVERRIDES: [&str; 4] = [
     "rust-toolchain.toml",
 ];
 
-/// Removes every `CARGO_*` and `__CARGO*` variable except `CARGO_HOME`, `PROPTEST_*` and the compiler selectors in `SCRUBBED`.
+/// Removes every `CARGO_*` and `__CARGO*` variable except `CARGO_HOME`, every `GIT_*` variable, `PROPTEST_*` and the
+/// compiler selectors in `SCRUBBED`.
 pub fn scrub_from(cmd: &mut Command, vars: impl Iterator<Item = OsString>) {
     for name in vars {
         let s = name.to_string_lossy();
         let cargo = (s.starts_with("CARGO_") && s != "CARGO_HOME") || s.starts_with("__CARGO");
-        if cargo || s.starts_with("PROPTEST_") || SCRUBBED.contains(&&*s) {
+        // `GIT_*` (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG*, ..) would point a test's temporary
+        // repository, or any git a child runs, at the real one.
+        let git = s.starts_with("GIT_");
+        if cargo || git || s.starts_with("PROPTEST_") || SCRUBBED.contains(&&*s) {
             cmd.env_remove(&name);
         }
     }
