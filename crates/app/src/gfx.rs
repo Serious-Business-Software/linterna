@@ -6,7 +6,8 @@ use render::instance::SpriteInstance;
 use render::pipeline::{CLEAR_COLOR, SpriteRenderer};
 use render::present::Camera;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use web_time::Instant;
 use winit::event_loop::ControlFlow;
 use winit::window::Window;
 
@@ -140,6 +141,8 @@ impl Gfx {
                 return Ok(false);
             }
             _ => {
+                // A browser cannot sleep a thread; it simply tries again on the next frame.
+                #[cfg(not(target_arch = "wasm32"))]
                 std::thread::sleep(Duration::from_millis(1));
                 return Ok(false);
             }
