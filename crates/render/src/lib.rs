@@ -3,3 +3,4 @@
 
 pub mod instance;
 pub mod present;
+pub mod sprites;
