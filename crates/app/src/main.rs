@@ -4,9 +4,6 @@ use clap::Parser;
 
 fn main() -> anyhow::Result<()> {
     match Cli::parse().command {
-        Command::Run(args) => anyhow::bail!(
-            "the window is not wired up yet: {}",
-            args.scenario.display()
-        ),
+        Command::Run(args) => app::runner::run(args),
     }
 }
