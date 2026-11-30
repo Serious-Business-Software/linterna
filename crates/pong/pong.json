@@ -1,0 +1,12 @@
+{
+  "paddle_speed": "16",
+  "ball_speed": "12",
+  "ball_speed_step": "0.75",
+  "ball_speed_max": "26",
+  "serve_delay_ticks": 45,
+  "win_score": 7,
+  "p1": "human",
+  "p2": "bot",
+  "bot_reaction_ticks": 8,
+  "bot_speed": "9"
+}
