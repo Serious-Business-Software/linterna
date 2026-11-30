@@ -15,6 +15,6 @@ fn the_title_shows_alive_frame_times_tick_and_camera() {
     let t = format_title(99_751, 8_300_000, 12_700_000, 5.84, "arena");
     assert_eq!(
         t,
-        "Horde  99751 alive  frame 8.3 / 12.7 ms  tick 5.8 ms  arena"
+        "Linterna  99751 alive  frame 8.3 / 12.7 ms  tick 5.8 ms  arena"
     );
 }

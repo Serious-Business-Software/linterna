@@ -81,7 +81,7 @@ pub fn format_title(
 ) -> String {
     let ms = |ns: u64| ns as f64 / 1e6;
     format!(
-        "Horde  {alive} alive  frame {:.1} / {:.1} ms  tick {tick_ms:.1} ms  {camera}",
+        "Linterna  {alive} alive  frame {:.1} / {:.1} ms  tick {tick_ms:.1} ms  {camera}",
         ms(median_ns),
         ms(p99_ns)
     )

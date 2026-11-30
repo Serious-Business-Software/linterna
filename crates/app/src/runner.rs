@@ -264,7 +264,7 @@ impl ApplicationHandler for Runner {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("Horde")
+            .with_title("Linterna")
             .with_inner_size(LogicalSize::new(1512.0, 982.0))
             .with_resizable(true)
             .with_fullscreen(self.bench.as_ref().map(|_| Fullscreen::Borderless(None)));
