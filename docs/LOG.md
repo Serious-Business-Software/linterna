@@ -349,3 +349,15 @@ GATE: PASS (step tier)
 GATE: PASS (step tier)
 ```
 
+
+## [F-31] [F-32] [F-33] The game crate: collision helpers, Game trait and Session
+
+Plan: three gated commits. F-31 `fixed::collide` (`Aabb`, `Contact`, `circle_vs_aabb`, `circle_vs_circle`, `reflect`) with an adaptive-shift unit normal, because `normalize_or_zero` gives length 1.41 for tiny vectors and would break the 2 raw unit-length property. F-32 new crate `game` (`Game` trait with `Config: Serialize + DeserializeOwned + JsonSchema`, `Inputs`, `TickCtx`, ordered `StateHasher`, `DrawList`, `View`, and `serde_pos` for `WorldPos`). F-33 `Session<G>` (snapshots every N ticks, seek, record, `from_json`, state JSON) and `GameReplay` with `verify`, which returns structured errors for a wrong game, version, config, hash or length. Tick convention: `seek(t)` is the state after t ticks; a divergence tick is the 0-based step index. Tests that failed first: `crates/fixed/tests/collide.rs` (E0432, no `fixed::Aabb`), `crates/game/tests/core.rs` and `crates/game/tests/session.rs` (E0432, no `game` crate, no `game::session`). Gates, all `GATE: PASS (step tier)`: `4a02b2d` docs 282s, `e532f62` 244 source lines 160 tests, `a1ccda6` 242 lines 167 tests, `90c9271` 122 lines 177 tests; determinism about 37s/19s/115s each.
+
+## [F-31] [F-32] [F-33] Fix round 1
+
+Rebuilt as `step/F-31-game-core-v2` on 8837b23 with each fix folded into its commit. F-31: circle tests reject on squared lengths in `u128` with `i64` differences, so full-range `i32` coordinates cannot wrap into phantom contacts or negative depth; tests `far_apart_shapes_never_wrap_into_phantom_contacts` and two full-range proptests failed on the old code and pass. F-32: `TickCtx::emit(kind, id, value)` and `Event { kind, id, value }`, `serde_pos` deserialize rebases, `Inputs::clamped`. F-33: replays store events as `{kind, id, value}` objects and verify compares all three; at most 64 snapshots (every other one dropped, interval doubles); `snapshots.retain` runs only after a seek; `state_json` returns a `Result`; `step` clamps axes to -1..=1 and records the clamped inputs. Gates, all `GATE: PASS (step tier)`: `831fba9` (docs), `62ba07d` (180 tests), `4e89f4d` (189 tests, red/green on crates/game/tests/core.rs).
+
+## [F-31] Fix round 2
+
+Rebuilt as `step/F-31-game-core-v3` on 087f11d (Cargo.lock regenerated, only the `game` package added; LOG conflict kept both sides). `unit` now takes the squared length computed once as `u128`, so a radius near `i32::MAX` no longer overflows `i64` (found by extending the proptest radii to the full `i32` range; it panicked with "attempt to add with overflow" before the fix). The far-apart test now uses points 60000 units apart (`Fx::from_int(30000)` fits, the 60000 unit difference does not), and fails on the original wrapping code. Test added: `huge_radii_do_not_overflow_the_normal`.
