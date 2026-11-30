@@ -306,3 +306,46 @@ Fix round 1 (review): `Keys` (new `keys` module) holds the movement keys and `Fo
 Manual run (release, 100k scenario, hidden auto-exit, no keystrokes sent to any app): `app run --scenario scenarios/swarm-100k.json --exit-after-frames 240` opened the window, picked `Fifo` with surface format `Bgra8UnormSrgb` on `Apple M4 Pro (Metal, IntegratedGpu)`, ran 240 frames and exited by itself: median 8.54 ms, p99 86.52 ms, max 132.89 ms (the tail is the first frames: shader and pipeline start-up and a burst of catch-up ticks). With `--uncapped --camera follow` it printed `present mode Immediate` and ran 240 frames with median 3.50 ms. A screenshot is not taken; the visual evidence comes from `app capture` in R6.
 
 Fix round 1 manual run: the window was occluded when re-run (acquire returned `Occluded` every frame, so no frame was presented and the frame statistics stayed empty), which exercised the skip path: 240 frames ran and the app exited by itself. The earlier 100k numbers above were taken before the round and with a visible window.
+
+## [F-27] Gates and fixes
+
+Commits after review round 1: b0a2614 (clock, stats), 3bf88ce (CLI, `CpuSim::world`), 2656899 (gfx, keys, view, title), e24a6d9 (runner). Earlier rounds: 665a286 failed `static` because `main.rs` lacked `#![forbid(unsafe_code)]` (folded into commit 1); the first gfx commit failed `cargo deny` with RUSTSEC-2026-0192 (`ttf-parser` unmaintained) arriving through winit's default `wayland-csd-adwaita` feature. Fix at the source: `winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }`; `cargo tree -p app -i ttf-parser` then finds no such package and `cargo deny check advisories` prints `advisories ok`. deny.toml was not touched. Consequence: Wayland windows have no client-side decorations.
+
+Gate times (include lock waits): b0a2614 701 s, 3bf88ce 387 s, 2656899 522 s, e24a6d9 662 s. Reports for the last two (unedited check lines):
+
+`2656899`:
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 211 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: crates/app/tests/gfx.rs (MissingSymbols), crates/app/tests/keys.rs (MissingSymbols), crates/app/tests/stats.rs (MissingSymbols), crates/app/tests/view.rs (MissingSymbols)
+[PASS] tests: 193 passed (debug), 193 passed (release)
+[PASS] answer_key: 192 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[PASS] determinism: step tier: clump-1m 46s, swarm-100k 22s, swarm-1m 115s
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+`e24a6d9`:
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 298 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: crates/app/tests/runner.rs (MissingSymbols)
+[PASS] tests: 195 passed (debug), 195 passed (release)
+[PASS] answer_key: 195 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[PASS] determinism: step tier: clump-1m 38s, swarm-100k 20s, swarm-1m 153s
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
