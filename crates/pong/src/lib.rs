@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 //! Pong on the game API: a deterministic two-player game, with a scripted bot for either side.
 
+pub mod bot;
 pub mod rules;
 
-use fixed::Fx;
-use game::{ConfigError, DrawList, Game, Inputs, StateHasher, TickCtx, View};
+use fixed::{Fx, Vec2Fx};
+use game::{Color, ConfigError, DrawItem, DrawList, Game, Inputs, StateHasher, TickCtx, View};
 use rules::Params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -161,9 +162,48 @@ impl Game for Pong {
         h.write_i32(s.serve_toward);
         h.write_u32(s.serves);
         h.write_u32(u32::from(s.ball_snap));
+        h.write_u32(s.ring_len as u32);
+        for v in s.ball_y_oldest_first() {
+            h.write_i32(v);
+        }
     }
 
-    fn draw(_state: &PongState, _out: &mut DrawList) {}
+    fn draw(s: &PongState, out: &mut DrawList) {
+        let at = rules::arena_pos;
+        let unit = |n: i32| n << 16;
+        for (i, x) in [-rules::PADDLE_X, rules::PADDLE_X].into_iter().enumerate() {
+            let half = Vec2Fx::new(Fx(rules::PADDLE_HALF[0]), Fx(rules::PADDLE_HALF[1]));
+            let rect = DrawItem::Rect {
+                center: at(x, s.paddle_y[i]),
+                half,
+                color: Color::White,
+            };
+            out.push(1 + i as u32, false, rect);
+        }
+        let ball = DrawItem::Circle {
+            center: at(s.ball[0], s.ball[1]),
+            radius: Fx(rules::BALL_R),
+            color: Color::Yellow,
+        };
+        out.push(3, s.ball_snap, ball);
+        for k in 0..9 {
+            let dash = DrawItem::Rect {
+                center: at(0, unit(2 * k - 8)),
+                half: Vec2Fx::new(Fx(unit(1) / 10), Fx(unit(1) / 2)),
+                color: Color::Gray,
+            };
+            out.push(10 + k as u32, false, dash);
+        }
+        for (i, x) in [-5, 5].into_iter().enumerate() {
+            let score = DrawItem::Number {
+                pos: at(unit(x), unit(15) / 2),
+                value: s.scores[i],
+                digit_height: Fx::from_int(2),
+                color: Color::White,
+            };
+            out.push(20 + i as u32, false, score);
+        }
+    }
 
     fn view(_state: &PongState) -> View {
         View {

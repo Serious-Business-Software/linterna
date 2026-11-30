@@ -1,5 +1,6 @@
 //! Pong's state and rules. Positions are raw Q16.16 units relative to the arena centre; y is up.
 
+use crate::bot;
 use fixed::{Aabb, Fx, Vec2Fx, WorldPos, circle_vs_aabb};
 use game::{Inputs, TickCtx, buttons};
 use serde::Serialize;
@@ -69,6 +70,11 @@ pub struct PongState {
     pub serves: u32,
     /// True for the tick after a ball reset, so the renderer does not smear it across the arena.
     pub ball_snap: bool,
+    /// A ring buffer of the ball's recent y positions for the bots' reaction delay: `bot_reaction + 1` slots, the
+    /// oldest at `ring_head`, `ring_len` of them filled.
+    pub ball_y_ring: Vec<i32>,
+    pub ring_head: usize,
+    pub ring_len: usize,
 }
 
 impl PongState {
@@ -85,8 +91,28 @@ impl PongState {
             serve_toward: 1,
             serves: 0,
             ball_snap: true,
+            ball_y_ring: vec![0; params.bot_reaction as usize + 1],
+            ring_head: 0,
+            ring_len: 0,
             params,
         }
+    }
+
+    fn push_ball_y(&mut self) {
+        let cap = self.ball_y_ring.len();
+        if self.ring_len < cap {
+            self.ball_y_ring[(self.ring_head + self.ring_len) % cap] = self.ball[1];
+            self.ring_len += 1;
+        } else {
+            self.ball_y_ring[self.ring_head] = self.ball[1];
+            self.ring_head = (self.ring_head + 1) % cap;
+        }
+    }
+
+    /// The recorded ball y values, oldest first.
+    pub fn ball_y_oldest_first(&self) -> impl Iterator<Item = i32> + '_ {
+        let cap = self.ball_y_ring.len();
+        (0..self.ring_len).map(move |i| self.ball_y_ring[(self.ring_head + i) % cap])
     }
 
     fn reset_ball(&mut self) {
@@ -123,12 +149,21 @@ pub fn step(s: &mut PongState, inputs: &Inputs, ctx: &mut TickCtx) {
         }
         Phase::Playing => move_ball(s, ctx),
     }
+    s.push_ball_y();
 }
 
 fn move_paddles(s: &mut PongState, inputs: &Inputs) {
     for i in 0..2 {
-        let axis = i32::from(inputs.players[i].axis[1].clamp(-1, 1));
-        let delta = axis.wrapping_mul(s.params.paddle_step);
+        let delta = if s.params.bot[i] {
+            bot::paddle_delta(
+                s.ball_y_oldest_first().next(),
+                s.paddle_y[i],
+                s.params.bot_step,
+            )
+        } else {
+            let axis = i32::from(inputs.players[i].axis[1].clamp(-1, 1));
+            axis.wrapping_mul(s.params.paddle_step)
+        };
         let y = s.paddle_y[i].wrapping_add(delta);
         s.paddle_y[i] = y.clamp(-PADDLE_LIMIT, PADDLE_LIMIT);
     }
