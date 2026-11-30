@@ -17,6 +17,11 @@ path = "src/main.rs"
 
 [dependencies]
 sim = { path = "../sim" }
+fixed = { path = "../fixed" }
+render = { path = "../render" }
+wgpu = "30.0"
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+pollster = "0.4"
 clap = { version = "4", features = ["derive"] }
 anyhow = "1"
 

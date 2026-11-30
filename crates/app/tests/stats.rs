@@ -36,3 +36,13 @@ fn an_empty_window_summarises_to_zero() {
         (0, 0, 0, 0)
     );
 }
+
+#[test]
+fn describe_prints_the_three_times_in_milliseconds() {
+    let mut s = FrameStats::default();
+    s.record(8_500_000);
+    assert_eq!(
+        s.summary().describe(),
+        "median 8.50 ms p99 8.50 ms max 8.50 ms"
+    );
+}

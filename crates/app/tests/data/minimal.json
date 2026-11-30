@@ -1,0 +1,26 @@
+{
+  "name": "minimal",
+  "seed": 1,
+  "ticks": 100,
+  "arena": { "origin_chunk": [0, 0], "size_chunks": [1, 1] },
+  "capacity": 8,
+  "spawn": { "kind": "uniform" },
+  "enemy": {
+    "radius": "0.5",
+    "max_speed": "2.0",
+    "accel": "0.25",
+    "separation": "1.0",
+    "max_neighbors": 8,
+    "health": 10,
+    "respawn_delay": 30
+  },
+  "player": {
+    "start": ["512.0", "512.0"],
+    "radius": "0.5",
+    "speed": "0.125",
+    "aura_radius": "4.0",
+    "aura_damage": 1,
+    "contact_damage": 1
+  },
+  "script": [{ "ticks": 50, "move": [1, 0] }, { "ticks": 50, "move": [0, 1] }]
+}

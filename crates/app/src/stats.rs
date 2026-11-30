@@ -13,6 +13,19 @@ pub struct StatsSummary {
     pub count: usize,
 }
 
+impl StatsSummary {
+    /// `median 8.50 ms p99 12.00 ms max 20.00 ms`.
+    pub fn describe(&self) -> String {
+        let ms = |ns: u64| ns as f64 / 1e6;
+        format!(
+            "median {:.2} ms p99 {:.2} ms max {:.2} ms",
+            ms(self.median_ns),
+            ms(self.p99_ns),
+            ms(self.max_ns)
+        )
+    }
+}
+
 #[derive(Default)]
 pub struct FrameStats {
     frames: VecDeque<u64>,
@@ -42,4 +55,20 @@ impl FrameStats {
             count: n,
         }
     }
+}
+
+/// The window title: alive count, frame time median and 99th percentile, last tick time and camera.
+pub fn format_title(
+    alive: usize,
+    median_ns: u64,
+    p99_ns: u64,
+    tick_ms: f64,
+    camera: &str,
+) -> String {
+    let ms = |ns: u64| ns as f64 / 1e6;
+    format!(
+        "Horde  {alive} alive  frame {:.1} / {:.1} ms  tick {tick_ms:.1} ms  {camera}",
+        ms(median_ns),
+        ms(p99_ns)
+    )
 }
