@@ -25,6 +25,8 @@ path = "src/main.rs"
 sim = { path = "../sim" }
 fixed = { path = "../fixed" }
 render = { path = "../render" }
+game = { path = "../game" }
+pong = { path = "../pong" }
 wgpu = "30.0"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 pollster = "0.4"

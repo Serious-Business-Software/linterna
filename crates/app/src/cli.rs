@@ -33,6 +33,43 @@ pub enum Subcommands {
     Capture(CaptureArgs),
     /// Run full screen with uncapped present for a fixed number of frames and print JSON timings.
     BenchFrames(BenchArgs),
+    /// Run a game headlessly for a number of ticks and print its hash (optionally recording a replay).
+    GameRun(GameRunArgs),
+    /// Run a game to a tick and print its state as JSON.
+    GameState(GameStateArgs),
+}
+
+/// Options every game command shares.
+#[derive(Args, Debug, Clone)]
+pub struct GameOpts {
+    /// A config file; the game's built-in default when omitted.
+    #[arg(long)]
+    pub config: Option<PathBuf>,
+    /// Override one config value: `<json-pointer>=<json>`, for example `--set /p2="bot"`. The pointer must exist.
+    #[arg(long = "set")]
+    pub set: Vec<String>,
+    #[arg(long, default_value_t = 1)]
+    pub seed: u32,
+}
+
+#[derive(Args, Debug)]
+pub struct GameRunArgs {
+    pub game: String,
+    #[arg(long)]
+    pub ticks: u32,
+    #[arg(long)]
+    pub record: Option<PathBuf>,
+    #[command(flatten)]
+    pub opts: GameOpts,
+}
+
+#[derive(Args, Debug)]
+pub struct GameStateArgs {
+    pub game: String,
+    #[arg(long)]
+    pub tick: u32,
+    #[command(flatten)]
+    pub opts: GameOpts,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
