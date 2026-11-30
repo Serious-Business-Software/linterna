@@ -65,7 +65,7 @@ impl Gfx {
             config.format = f;
         }
         config.present_mode = pick_present_mode(&caps.present_modes, uncapped);
-        println!(
+        eprintln!(
             "present mode {:?}, surface format {:?}",
             config.present_mode, config.format
         );
@@ -76,7 +76,7 @@ impl Gfx {
             device,
             queue,
         };
-        println!("adapter {}", gpu.adapter_summary());
+        eprintln!("adapter {}", gpu.adapter_summary());
         let mut renderer = SpriteRenderer::new(&gpu, config.format);
         renderer.target_size = [config.width, config.height];
         Ok(Gfx {

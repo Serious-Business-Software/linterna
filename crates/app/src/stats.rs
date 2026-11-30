@@ -26,14 +26,28 @@ impl StatsSummary {
     }
 }
 
-#[derive(Default)]
 pub struct FrameStats {
     frames: VecDeque<u64>,
+    window: usize,
+}
+
+impl Default for FrameStats {
+    fn default() -> FrameStats {
+        FrameStats::with_window(WINDOW)
+    }
 }
 
 impl FrameStats {
+    /// A window that keeps the last `window` frames (at least 1).
+    pub fn with_window(window: usize) -> FrameStats {
+        FrameStats {
+            frames: VecDeque::new(),
+            window: window.max(1),
+        }
+    }
+
     pub fn record(&mut self, frame_ns: u64) {
-        if self.frames.len() == WINDOW {
+        if self.frames.len() == self.window {
             self.frames.pop_front();
         }
         self.frames.push_back(frame_ns);

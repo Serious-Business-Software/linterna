@@ -31,6 +31,8 @@ pub enum Subcommands {
     Run(RunArgs),
     /// Simulate headlessly to a tick and write one PNG.
     Capture(CaptureArgs),
+    /// Run full screen with uncapped present for a fixed number of frames and print JSON timings.
+    BenchFrames(BenchArgs),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -95,6 +97,20 @@ pub struct CaptureArgs {
     pub out: PathBuf,
     #[arg(long, value_parser = parse_size, default_value = "1920x1080")]
     pub size: [u32; 2],
+    #[arg(long, value_enum, default_value = "arena")]
+    pub camera: CameraMode,
+    #[arg(long, value_enum, default_value = "multi")]
+    pub threads: ThreadMode,
+}
+
+#[derive(Args, Debug)]
+pub struct BenchArgs {
+    #[arg(long)]
+    pub scenario: PathBuf,
+    #[arg(long, default_value_t = 1200, value_parser = clap::value_parser!(u32).range(1..))]
+    pub frames: u32,
+    #[arg(long, default_value_t = 240)]
+    pub warmup: u32,
     #[arg(long, value_enum, default_value = "arena")]
     pub camera: CameraMode,
     #[arg(long, value_enum, default_value = "multi")]
