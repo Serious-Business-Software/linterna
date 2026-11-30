@@ -25,6 +25,9 @@ pub struct GateArgs {
     /// Why this step has no new test (recorded in the report).
     #[arg(long)]
     pub no_test_reason: Option<String>,
+    /// Reviewer override: this commit only adds tests for existing behavior, so they pass on the parent too (recorded).
+    #[arg(long)]
+    pub coverage_only: Option<String>,
     /// Reviewer override: turn protected-file violations on this path into a recorded pass (repeatable).
     #[arg(long)]
     pub allow_protected_edits: Vec<String>,
@@ -162,6 +165,17 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 &args.allow_new_member,
             ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
+            ("red_green", ..) if args.coverage_only.is_some() => {
+                let why = args.coverage_only.as_deref().unwrap_or_default();
+                checks::red_green::check_coverage_only(
+                    &mut report,
+                    &repo,
+                    parent,
+                    candidate,
+                    why,
+                    args.no_test_reason.as_deref(),
+                )
+            }
             ("red_green", ..) => checks::red_green::check(
                 &mut report,
                 &repo,

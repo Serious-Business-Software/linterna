@@ -90,6 +90,25 @@ pub fn changed_support_files(name_status: &str) -> Vec<(String, String)> {
     found
 }
 
+/// Why a `--coverage-only` commit is not one: every change other than an added test-dir file or an edit of
+/// `docs/LOG.md`, as `<status> <path>`.
+pub fn coverage_only_violations(name_status: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut fields = name_status.split('\0');
+    while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
+        let parts: Vec<&str> = path.split('/').collect();
+        let test_dir = matches!(
+            parts.as_slice(),
+            ["xtask", "tests", _, ..] | ["crates", _, "tests", _, ..]
+        );
+        let log = path == "docs/LOG.md" && status != "D";
+        if !(log || (status == "A" && test_dir)) {
+            found.push(format!("{status} {path}"));
+        }
+    }
+    found
+}
+
 /// Runs cargo in `dir` (optionally with its own target directory); returns success and combined output.
 pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, String) {
     let mut cmd = Command::new("cargo");
@@ -138,6 +157,19 @@ pub fn red_then_green(
     f: &TestFile,
     support: &[(String, String)],
 ) -> Result<String> {
+    run_both(repo, parent, candidate, f, support, false)
+}
+
+/// Runs the new test `f` on the parent (with the candidate's test files copied in), then on the candidate. The parent
+/// run must be red, or green when `coverage` is set; the candidate run must be green.
+fn run_both(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    f: &TestFile,
+    support: &[(String, String)],
+    coverage: bool,
+) -> Result<String> {
     let (pw, cw) = (worktree(repo, parent)?, worktree(repo, candidate)?);
     let name = package_name(&cw, &f.krate)?;
     let args = ["test", "-p", &name, "--test", &f.stem];
@@ -164,14 +196,27 @@ pub fn red_then_green(
     } else {
         RedResult::MissingSymbols
     };
-    match red {
-        RedResult::Assertion | RedResult::MissingSymbols => {}
-        other => bail!(
+    match (&red, coverage) {
+        (RedResult::Passed, true) => return green(&cw, &args, f, "passes on both", true),
+        (other, true) => bail!(
+            "{}: a coverage-only test must pass on the parent, got {other:?}",
+            f.path
+        ),
+        (RedResult::Assertion | RedResult::MissingSymbols, false) => {}
+        (other, false) => bail!(
             "{}: expected an assertion failure or missing symbols on the parent, got {other:?}",
             f.path
         ),
     }
-    let (ok, out) = cargo(&cw, &args, None);
+    green(&cw, &args, f, &format!("{red:?}"), false)
+}
+
+/// Runs the test on the candidate; it must pass, and with `needs_tests` it must also run at least one test.
+fn green(cw: &Path, args: &[&str], f: &TestFile, note: &str, needs_tests: bool) -> Result<String> {
+    let (ok, out) = cargo(cw, args, None);
+    if ok && needs_tests && super::tests::passed(&out) == 0 {
+        bail!("{}: has no tests", f.path);
+    }
     if !ok {
         bail!(
             "{}: fails on the candidate:\n{}",
@@ -179,7 +224,7 @@ pub fn red_then_green(
             out.lines().rev().take(15).collect::<Vec<_>>().join("\n")
         );
     }
-    Ok(format!("{} ({red:?})", f.path))
+    Ok(format!("{} ({note})", f.path))
 }
 
 fn package_name(root: &Path, krate: &str) -> Result<String> {
@@ -248,4 +293,59 @@ pub fn check(
         Status::Pass,
         &format!("red on parent, green on candidate: {}", done.join(", ")),
     );
+}
+
+/// `--coverage-only <why>`: the commit adds only new test-dir files (and may edit `docs/LOG.md`), and every new test
+/// file passes on the parent and on the candidate. Any other change fails.
+pub fn check_coverage_only(
+    report: &mut Report,
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    why: &str,
+    no_test_reason: Option<&str>,
+) {
+    let args = [
+        "diff",
+        "--name-status",
+        "-z",
+        "--no-renames",
+        parent,
+        candidate,
+    ];
+    let listing = match git_bytes(repo, &args) {
+        Ok(raw) => String::from_utf8_lossy(&raw).into_owned(),
+        Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
+    };
+    let (files, support) = (
+        changed_test_files(&listing),
+        changed_support_files(&listing),
+    );
+    let other = coverage_only_violations(&listing);
+    let refused = match () {
+        _ if why.trim().is_empty() => Some("--coverage-only needs a reason".to_string()),
+        _ if no_test_reason.is_some() => {
+            Some("--coverage-only cannot be combined with --no-test-reason".to_string())
+        }
+        _ if !other.is_empty() => Some(format!(
+            "--coverage-only allows only new test files and docs/LOG.md; also changed: {}",
+            other.join(", ")
+        )),
+        _ if files.is_empty() => {
+            Some("--coverage-only needs at least one new test file".to_string())
+        }
+        _ => None,
+    };
+    if let Some(msg) = refused {
+        return report.add("red_green", Status::Fail, &msg);
+    }
+    let mut done = Vec::new();
+    for f in &files {
+        match run_both(repo, parent, candidate, f, &support, true) {
+            Ok(line) => done.push(line),
+            Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
+        }
+    }
+    let msg = format!("coverage-only: {why}: {}", done.join(", "));
+    report.add("red_green", Status::Pass, &msg);
 }
