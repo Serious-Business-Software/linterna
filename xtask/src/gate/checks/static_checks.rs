@@ -94,17 +94,72 @@ pub fn float_violations(src: &str) -> Vec<usize> {
         .collect()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+fn walk(dir: &Path, krate: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    for path in entries.flatten().map(|e| e.path()) {
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
+    for entry in entries.flatten() {
+        let (path, kind) = (entry.path(), entry.file_type());
+        let name = entry.file_name();
+        if kind.as_ref().is_ok_and(|k| k.is_dir()) {
+            let top = dir == krate && (name == "tests" || name == "target");
+            if !top {
+                walk(&path, krate, out);
+            }
+        } else if let Some(ext) = path.extension().and_then(|e| e.to_str())
+            && ["rs", "wgsl"].contains(&ext.to_ascii_lowercase().as_str())
+        {
             out.push(path);
         }
     }
+}
+
+/// Every `.rs` and `.wgsl` file under each crate root (`crates/*`, `xtask`) except its `tests/` and `target/`.
+/// Symlinks are not followed (the protected check rejects them).
+pub fn source_files(root: &Path) -> Vec<PathBuf> {
+    let crates = std::fs::read_dir(root.join("crates")).into_iter().flatten();
+    let mut roots: Vec<PathBuf> = crates.flatten().map(|e| e.path()).collect();
+    roots.push(root.join("xtask"));
+    let mut files = Vec::new();
+    roots.iter().for_each(|r| walk(r, r, &mut files));
+    files
+}
+
+fn is_rust(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("rs"))
+}
+
+/// `#[path = ..]`, `cfg_attr(.., path = ..)` and `include!` pull in code from outside what the scans read.
+pub fn forbidden_constructs(src: &str) -> Vec<&'static str> {
+    let squeezed: String = code_only(src).split_whitespace().collect();
+    let mut found = Vec::new();
+    for attr in squeezed.split("#[").skip(1) {
+        let attr = attr.split(']').next().unwrap_or("");
+        if attr.starts_with("path=") || (attr.starts_with("cfg_attr(") && attr.contains("path=")) {
+            found.push("a #[path] attribute");
+        }
+    }
+    if ["include!(", "include![", "include!{"]
+        .iter()
+        .any(|p| squeezed.contains(p))
+    {
+        found.push("include!");
+    }
+    found
+}
+
+/// Held-out matches carry no file or line (that would be an oracle): one line for all of them.
+pub fn redact_held_out(found: Vec<String>) -> Vec<String> {
+    const HELD: &str = "source matches a held-out scenario identity";
+    let mut out: Vec<String> = found
+        .iter()
+        .filter(|f| !f.ends_with(HELD))
+        .cloned()
+        .collect();
+    if out.len() < found.len() {
+        out.push(HELD.into());
+    }
+    out
 }
 
 /// `src` directories: `crates/*/src` and `xtask/src`, as absolute paths under `root`.
@@ -137,16 +192,13 @@ pub fn missing_forbid_unsafe(repo: &Path) -> Vec<PathBuf> {
     missing
 }
 
-/// Source files under `crates/*/src` and `xtask/src` that contain `#[cfg(test)]`, relative to `repo`.
+/// Source files under each crate root (not `tests/`) that contain `#[cfg(test)]`, relative to `repo`.
 pub fn cfg_test_files(repo: &Path) -> Vec<PathBuf> {
-    let mut files = Vec::new();
-    source_dirs(repo)
-        .iter()
-        .for_each(|d| rust_files(d, &mut files));
+    let mut files = source_files(repo);
     files.retain(|f| {
         let text = std::fs::read_to_string(f).unwrap_or_default();
         let squeezed: String = code_only(&text).split_whitespace().collect();
-        squeezed.contains("#[cfg(test)]") || squeezed.contains("#![cfg(test)]")
+        is_rust(f) && (squeezed.contains("#[cfg(test)]") || squeezed.contains("#![cfg(test)]"))
     });
     files.iter().map(|f| relative(repo, f)).collect()
 }
@@ -296,11 +348,15 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
     ))
 }
 
-fn float_failures(root: &Path) -> Vec<String> {
-    let mut files = Vec::new();
-    for krate in ["fixed", "sim"] {
-        rust_files(&root.join("crates").join(krate).join("src"), &mut files);
-    }
+pub fn float_failures(root: &Path) -> Vec<String> {
+    let mut files = source_files(root);
+    files.retain(|f| {
+        let rel = relative(root, f);
+        is_rust(f)
+            && ["fixed", "sim"]
+                .iter()
+                .any(|k| rel.starts_with(Path::new("crates").join(k)))
+    });
     let mut found = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
@@ -345,12 +401,8 @@ fn number_token(word: &str) -> String {
 /// directory with whether it is held out; a held-out match reports only the file and line, never the value.
 pub fn scenario_violations(root: &Path, dirs: &[(PathBuf, bool)]) -> Vec<String> {
     let identities = scenario_identities(dirs);
-    let mut files = Vec::new();
-    source_dirs(root)
-        .iter()
-        .for_each(|d| rust_files(d, &mut files));
     let mut found = Vec::new();
-    for file in files {
+    for file in source_files(root) {
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         for (n, line) in text.lines().enumerate() {
             let words: Vec<String> = line
@@ -407,7 +459,16 @@ fn failures(root: &Path) -> Vec<String> {
         (root.join("scenarios"), false),
         (super::determinism::held_out_dir(), true),
     ];
-    found.extend(scenario_violations(root, &dirs));
+    found.extend(redact_held_out(scenario_violations(root, &dirs)));
+    for file in source_files(root).iter().filter(|f| is_rust(f)) {
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        for what in forbidden_constructs(&text) {
+            found.push(format!(
+                "{}: {what} in source",
+                relative(root, file).display()
+            ));
+        }
+    }
     for p in cfg_test_files(root) {
         found.push(format!(
             "{}: #[cfg(test)] in source (tests live in tests/)",
