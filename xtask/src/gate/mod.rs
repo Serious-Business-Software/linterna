@@ -28,6 +28,9 @@ pub struct GateArgs {
     /// Reviewer override: turn protected-file violations into a recorded pass.
     #[arg(long)]
     pub allow_protected_edits: bool,
+    /// Accept this new crate (only at `crates/<name>/Cargo.toml`); repeat for several.
+    #[arg(long)]
+    pub allow_new_member: Vec<String>,
     /// Reviewer override: accept new scorecard baselines.
     #[arg(long)]
     pub rebaseline: bool,
@@ -134,6 +137,14 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 parent,
                 candidate,
                 args.allow_protected_edits,
+            ),
+            ("targets", ..) => checks::targets::check(
+                &mut report,
+                &repo,
+                parent,
+                candidate,
+                args.allow_protected_edits,
+                &args.allow_new_member,
             ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
             ("red_green", ..) => checks::red_green::check(

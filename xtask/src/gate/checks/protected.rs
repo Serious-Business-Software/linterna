@@ -30,7 +30,7 @@ const ATTRIBUTES: [&str; 7] = [
 
 /// True for a manifest line that sets a protected key anywhere (`key =`, `lib.key =`, `{ key = .. }`) or is a
 /// protected table header.
-fn manifest_key_line(text: &str) -> bool {
+pub(crate) fn manifest_key_line(text: &str) -> bool {
     let text = text.trim_start();
     if text.starts_with('[') {
         let h: String = text.split_whitespace().collect();

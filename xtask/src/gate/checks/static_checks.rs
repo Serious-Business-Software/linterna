@@ -151,7 +151,7 @@ pub fn cfg_test_files(repo: &Path) -> Vec<PathBuf> {
     files.iter().map(|f| relative(repo, f)).collect()
 }
 
-fn metadata(root: &Path) -> Result<serde_json::Value> {
+pub(crate) fn metadata(root: &Path) -> Result<serde_json::Value> {
     let mut cmd = Command::new("cargo");
     crate::gate::env::scrub(&mut cmd);
     let out = cmd
