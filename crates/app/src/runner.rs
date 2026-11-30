@@ -24,7 +24,7 @@ use winit::window::{Window, WindowId};
 /// Frames between title updates.
 const TITLE_EVERY: u64 = 30;
 /// Half the visible height of the follow camera, in world units.
-const FOLLOW_HALF_HEIGHT: f32 = 60.0;
+pub const FOLLOW_HALF_HEIGHT: f32 = 60.0;
 
 pub use crate::keys::held_input;
 

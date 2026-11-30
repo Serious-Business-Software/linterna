@@ -10,10 +10,27 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// The `run` command alone; `Tool` is the full command line.
 #[derive(Subcommand)]
 pub enum Command {
     /// Open a window and run a scenario.
     Run(RunArgs),
+}
+
+/// The full command line of the `app` binary.
+#[derive(Parser)]
+#[command(name = "app", about = "The horde engine")]
+pub struct Tool {
+    #[command(subcommand)]
+    pub command: Subcommands,
+}
+
+#[derive(Subcommand)]
+pub enum Subcommands {
+    /// Open a window and run a scenario.
+    Run(RunArgs),
+    /// Simulate headlessly to a tick and write one PNG.
+    Capture(CaptureArgs),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -54,4 +71,32 @@ pub struct RunArgs {
     /// Exit by itself after this many frames (for automated checks).
     #[arg(long, hide = true)]
     pub exit_after_frames: Option<u32>,
+}
+
+/// Parses `WxH` with both sides above zero.
+fn parse_size(s: &str) -> Result<[u32; 2], String> {
+    let (w, h) = s.split_once('x').ok_or("expected WxH")?;
+    let side = |t: &str| {
+        t.parse::<u32>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or(format!("bad size {s:?}"))
+    };
+    Ok([side(w)?, side(h)?])
+}
+
+#[derive(Args, Debug)]
+pub struct CaptureArgs {
+    #[arg(long)]
+    pub scenario: PathBuf,
+    #[arg(long)]
+    pub tick: u32,
+    #[arg(long)]
+    pub out: PathBuf,
+    #[arg(long, value_parser = parse_size, default_value = "1920x1080")]
+    pub size: [u32; 2],
+    #[arg(long, value_enum, default_value = "arena")]
+    pub camera: CameraMode,
+    #[arg(long, value_enum, default_value = "multi")]
+    pub threads: ThreadMode,
 }

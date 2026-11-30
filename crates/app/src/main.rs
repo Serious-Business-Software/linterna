@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
-use app::cli::{Cli, Command};
+use app::cli::{Subcommands, Tool};
 use clap::Parser;
 
 fn main() -> anyhow::Result<()> {
-    match Cli::parse().command {
-        Command::Run(args) => app::runner::run(args),
+    match Tool::parse().command {
+        Subcommands::Run(args) => app::runner::run(args),
+        Subcommands::Capture(args) => app::capture::run_capture(args),
     }
 }

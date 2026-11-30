@@ -128,6 +128,7 @@ dependencies = [
  "pollster",
  "proptest",
  "render",
+ "serde_json",
  "sim",
  "wgpu",
  "winit",
