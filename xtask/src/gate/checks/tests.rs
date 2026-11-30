@@ -2,7 +2,8 @@ use super::red_green::cargo;
 use crate::gate::git::{git, worktree};
 use crate::gate::report::{Report, Status};
 use anyhow::Result;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 
 /// Sum of the `N passed` counts in `test result: ok.` lines.
 pub fn passed(output: &str) -> u32 {
@@ -54,8 +55,149 @@ fn is_test_path(p: &str) -> bool {
     p.starts_with("xtask/tests/") || (parts[0] == "crates" && parts.get(2) == Some(&"tests"))
 }
 
+/// `<binary>::<test>` as `(binary, test)`.
+pub fn split_name(name: &str) -> (&str, &str) {
+    name.split_once("::").unwrap_or(("", name))
+}
+
+/// A test executable cargo built, with the package directory it runs in.
+pub struct Exe {
+    pub name: String,
+    pub path: PathBuf,
+    pub dir: PathBuf,
+}
+
+/// The test executables in the stdout of `cargo test --no-run --message-format=json`: its `compiler-artifact`
+/// messages whose profile is a test profile.
+pub fn test_executables(json: &str) -> Vec<Exe> {
+    let messages = json
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok());
+    let tests =
+        messages.filter(|m| m["reason"] == "compiler-artifact" && m["profile"]["test"] == true);
+    tests
+        .filter_map(|m| {
+            let dir = Path::new(m["manifest_path"].as_str()?)
+                .parent()?
+                .to_path_buf();
+            Some(Exe {
+                name: m["target"]["name"].as_str()?.into(),
+                path: m["executable"].as_str()?.into(),
+                dir,
+            })
+        })
+        .collect()
+}
+
+/// Runs a test executable directly in its package directory; returns its exit code (None if killed by a signal) and
+/// stdout.
+fn run_exe(exe: &Exe, args: &[&str]) -> (Option<i32>, String) {
+    let mut cmd = Command::new(&exe.path);
+    crate::gate::env::scrub(&mut cmd);
+    cmd.current_dir(&exe.dir)
+        .env("CARGO_MANIFEST_DIR", &exe.dir)
+        .args(args);
+    match cmd.output() {
+        Ok(o) => (
+            o.status.code(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+        ),
+        Err(e) => (None, format!("{}: {e}", exe.path.display())),
+    }
+}
+
+/// How many tests a `--list` output names (its `name: test` lines).
+pub fn list_count(listing: &str) -> usize {
+    listing.lines().filter(|l| l.ends_with(": test")).count()
+}
+
+/// The reviewer override, decided by exit codes and `--list` line counts only. Every executable is run directly: the
+/// named binary with its allowed tests skipped by exact name, all others unfiltered, each must exit 0. Then each allowed
+/// test is run alone and must exit with libtest's failure code (101) and be the only entry of its `--list`.
+pub fn run_override(exes: &[Exe], allowed: &[String]) -> Result<String, String> {
+    if exes.is_empty() {
+        return Err("cargo built no test executables".into());
+    }
+    for name in allowed {
+        let (bin, _) = split_name(name);
+        let n = exes.iter().filter(|e| e.name == bin).count();
+        if n != 1 {
+            return Err(format!(
+                "--allow-answer-key-failure {name}: `{bin}` matches {n} test executables, it must match one"
+            ));
+        }
+    }
+    for exe in exes {
+        let (code, listing) = run_exe(exe, &["--list"]);
+        if code != Some(0) {
+            return Err(format!("{}: `--list` exited with {code:?}", exe.name));
+        }
+        let skips: Vec<&str> = allowed
+            .iter()
+            .map(|a| split_name(a))
+            .filter(|(b, _)| *b == exe.name)
+            .map(|b| b.1)
+            .collect();
+        let mut args: Vec<&str> = skips.iter().flat_map(|t| ["--skip", *t]).collect();
+        args.extend(skips.first().map(|_| "--exact"));
+        let (code, _) = run_exe(exe, &args);
+        if code != Some(0) {
+            return Err(format!(
+                "{} ({} tests) exited with {code:?} with {} skipped",
+                exe.name,
+                list_count(&listing),
+                skips.len()
+            ));
+        }
+    }
+    for name in allowed {
+        let (bin, test) = split_name(name);
+        let exe = exes.iter().find(|e| e.name == bin).ok_or("unreachable")?;
+        let (code, _) = run_exe(exe, &["--exact", test]);
+        let (list_code, listing) = run_exe(exe, &["--exact", test, "--list"]);
+        if code != Some(101) || list_code != Some(0) || list_count(&listing) != 1 {
+            let why = format!("exit {code:?}, {} listed", list_count(&listing));
+            return Err(format!(
+                "--allow-answer-key-failure {name}: it must exist once and fail alone ({why})"
+            ));
+        }
+    }
+    Ok(format!(
+        "{} test executables passed with these failing tests skipped by reviewer override: {}",
+        exes.len(),
+        allowed.join(", ")
+    ))
+}
+
+/// `cargo` with its stdout (cargo's own JSON) and stderr (shown in a failure report, never read as data).
+fn cargo_stdout(dir: &Path, args: &[&str], target: &Path) -> (bool, String, String) {
+    let mut cmd = Command::new("cargo");
+    crate::gate::env::scrub(&mut cmd);
+    cmd.current_dir(dir)
+        .args(args)
+        .env("CARGO_TARGET_DIR", target);
+    match cmd.output() {
+        Ok(o) => (
+            o.status.success(),
+            String::from_utf8_lossy(&o.stdout).into_owned(),
+            String::from_utf8_lossy(&o.stderr).into_owned(),
+        ),
+        Err(e) => (false, String::new(), format!("cargo: {e}")),
+    }
+}
+
 /// Candidate source with every test file replaced by the parent's version; every test must pass.
 pub fn answer_key(repo: &Path, parent: &str, candidate: &str) -> Result<Result<String, String>> {
+    answer_key_with(repo, parent, candidate, &[])
+}
+
+/// `answer_key`, with `allowed` failing tests recorded as reviewer overrides (see `run_override`).
+pub fn answer_key_with(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    allowed: &[String],
+) -> Result<Result<String, String>> {
     let path = crate::gate::git::main_root(repo)?
         .join(".worktrees")
         .join(format!("gate-answer-{}", &candidate[..12]));
@@ -85,7 +227,22 @@ pub fn answer_key(repo: &Path, parent: &str, candidate: &str) -> Result<Result<S
             git(&path, &args)?;
         }
         let target = worktree(repo, candidate)?.join("target/answer");
-        let (ok, out) = cargo(&path, &["test", "--workspace"], Some(&target));
+        if !allowed.is_empty() {
+            let args = ["test", "--workspace", "--no-run", "--message-format=json"];
+            let (built, json, stderr) = cargo_stdout(&path, &args, &target);
+            if !built {
+                return Ok(Err(format!(
+                    "cargo test --no-run failed in the answer-key tree:\n{}",
+                    tail(&stderr)
+                )));
+            }
+            return Ok(run_override(&test_executables(&json), allowed));
+        }
+        let (ok, out) = cargo(
+            &path,
+            &["test", "--workspace", "--no-fail-fast"],
+            Some(&target),
+        );
         Ok(if ok {
             Ok(format!(
                 "{} passed against the parent's tests",
@@ -99,13 +256,13 @@ pub fn answer_key(repo: &Path, parent: &str, candidate: &str) -> Result<Result<S
     result
 }
 
-pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str) {
+pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, allowed: &[String]) {
     match suite(repo, candidate) {
         Ok(Ok(d)) => report.add("tests", Status::Pass, &d),
         Ok(Err(d)) => report.add("tests", Status::Fail, &d),
         Err(e) => report.add("tests", Status::Fail, &format!("{e:#}")),
     }
-    match answer_key(repo, parent, candidate) {
+    match answer_key_with(repo, parent, candidate, allowed) {
         Ok(Ok(d)) => report.add("answer_key", Status::Pass, &d),
         Ok(Err(d)) => report.add("answer_key", Status::Fail, &d),
         Err(e) => report.add("answer_key", Status::Fail, &format!("{e:#}")),

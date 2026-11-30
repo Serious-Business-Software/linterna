@@ -31,6 +31,9 @@ pub struct GateArgs {
     /// Accept this new crate (only at `crates/<name>/Cargo.toml`); repeat for several.
     #[arg(long)]
     pub allow_new_member: Vec<String>,
+    /// Reviewer override: this parent test may fail in the answer-key run (repeatable); it must exist and fail.
+    #[arg(long)]
+    pub allow_answer_key_failure: Vec<String>,
     /// Reviewer override: accept new scorecard baselines.
     #[arg(long)]
     pub rebaseline: bool,
@@ -154,7 +157,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 candidate,
                 args.no_test_reason.as_deref(),
             ),
-            ("tests", ..) => checks::tests::check(&mut report, &repo, parent, candidate),
+            ("tests", ..) => checks::tests::check(
+                &mut report,
+                &repo,
+                parent,
+                candidate,
+                &args.allow_answer_key_failure,
+            ),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
             ("determinism", ..) => {
                 checks::determinism::check(&mut report, &repo, parent, candidate, tier)
