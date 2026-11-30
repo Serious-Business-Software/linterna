@@ -25,6 +25,11 @@ pub fn with_thread_count(n: usize, f: impl FnOnce() + Send) {
         .install(f);
 }
 
+/// The number of threads `Threads::Multi` work uses here: the installed pool's, or the global pool's.
+pub fn current_threads() -> usize {
+    rayon::current_num_threads()
+}
+
 pub struct CpuSim {
     world: World,
     grid: Grid,

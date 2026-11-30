@@ -24,19 +24,26 @@ enum Command {
         /// `step` or `full`.
         #[arg(long, default_value = "step")]
         tier: String,
+        /// Run every multi-threaded pass on a pool of exactly this many threads.
+        #[arg(long)]
+        threads: Option<usize>,
     },
 }
 
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
         Command::Gate(args) => gate::run(&args)?,
-        Command::Determinism { scenario, tier } => {
+        Command::Determinism {
+            scenario,
+            tier,
+            threads,
+        } => {
             let tier = if tier == "full" {
                 Tier::Full
             } else {
                 Tier::Step
             };
-            xtask::gate::checks::determinism::run_one(&scenario, tier)
+            xtask::gate::checks::determinism::run_one_on(&scenario, tier, threads)
         }
     };
     Ok(if ok {

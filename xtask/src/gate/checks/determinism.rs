@@ -6,6 +6,8 @@ use fixed::StateHash;
 use sim::seek::Timeline;
 use sim::{CpuSim, Scenario, Simulator, Threads, run};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 /// Builds a fresh simulator for the scenario; called once per run, so a test can make later instances differ.
@@ -127,17 +129,31 @@ pub(super) fn json_files(dir: &Path) -> Result<Vec<PathBuf>> {
 
 /// What the hidden `determinism` subcommand does: one scenario file, one JSON line, success flag.
 pub fn run_one(path: &Path, tier: Tier) -> bool {
-    let started = Instant::now();
+    let (started, threads) = (Instant::now(), sim::cpu::current_threads());
     let result = std::fs::read_to_string(path)
         .map_err(|e| format!("{}: {e}", path.display()))
         .and_then(|text| determinism_for(&text, tier));
     let seconds = started.elapsed().as_secs_f64();
     let line = match &result {
-        Ok(()) => serde_json::json!({ "ok": true, "seconds": seconds }),
-        Err(e) => serde_json::json!({ "ok": false, "seconds": seconds, "error": e }),
+        // The pool the multi-threaded passes ran on, so the gate records the real count.
+        Ok(()) => serde_json::json!({ "ok": true, "seconds": seconds, "threads": threads }),
+        Err(e) => {
+            serde_json::json!({ "ok": false, "seconds": seconds, "threads": threads, "error": e })
+        }
     };
     println!("{line}");
     result.is_ok()
+}
+
+/// `run_one` with every multi-threaded pass on a pool of exactly `threads` (the gate passes one, so concurrent
+/// scenarios never share the default pool's size with the machine).
+pub fn run_one_on(path: &Path, tier: Tier, threads: Option<usize>) -> bool {
+    let Some(n) = threads else {
+        return run_one(path, tier);
+    };
+    let mut ok = false;
+    sim::cpu::with_thread_count(n, || ok = run_one(path, tier));
+    ok
 }
 
 fn in_tier(path: &Path, tier: Tier) -> Result<bool> {
@@ -176,6 +192,30 @@ pub fn held_out_failure(name: &str, line: &str) -> String {
 /// Runs one scenario file: success flag and the subprocess output.
 pub type RunOne<'a> = &'a dyn Fn(&Path, &str) -> (bool, String);
 
+/// Runs one scenario file on a fixed number of threads; shared by the concurrent workers.
+pub type RunOneOn<'a> = &'a (dyn Fn(&Path, &str, usize) -> (bool, String) + Sync);
+
+/// One scenario run: success flag, output and wall seconds.
+type Ran = (bool, String, u64);
+
+/// Runs every path (with the tier argument) and returns one result per path, in the same order, and how they ran
+/// (for the report detail).
+type Exec<'a> = &'a dyn Fn(&[PathBuf], &str) -> (Vec<Ran>, String);
+
+fn timed(f: impl FnOnce() -> (bool, String)) -> Ran {
+    let started = Instant::now();
+    let (ok, out) = f();
+    (ok, out, started.elapsed().as_secs())
+}
+
+/// How many scenarios run at once and how many threads each gets on `cores`: at most three jobs of at least four
+/// threads (so the subprocess's own 3-thread pass stays distinct), never fewer than two threads.
+pub fn jobs_for(cores: usize, files: usize) -> (usize, usize) {
+    let jobs = files.min(cores / 4).clamp(1, 3);
+    let threads = (cores / jobs).max(2);
+    (jobs, if threads == 3 { 2 } else { threads })
+}
+
 /// The whole check for a candidate checkout `cw`, with the build and the per-scenario subprocess passed in so
 /// tests need no cargo. Fails closed: an unreadable required directory, an empty held-out directory once
 /// `frozen`, or no scenario running at all is a failure, as is a subprocess without an `"ok": true` line.
@@ -186,6 +226,119 @@ pub fn run_all_with(
     tier: Tier,
     build: &dyn Fn() -> (bool, String),
     run_one: RunOne,
+) -> Result<(Status, String)> {
+    let exec = |paths: &[PathBuf], tier_arg: &str| {
+        let ran = paths.iter().map(|p| timed(|| run_one(p, tier_arg)));
+        (ran.collect(), String::new())
+    };
+    run_all_core(cw, held, frozen, tier, build, &exec)
+}
+
+/// `run_all_with`, running up to `jobs` scenarios at once, each told to use exactly `threads` threads. Results are
+/// reported in file order, exactly as the sequential run reports them.
+#[allow(clippy::too_many_arguments)]
+pub fn run_all_jobs(
+    cw: &Path,
+    held: &Path,
+    frozen: bool,
+    tier: Tier,
+    build: &dyn Fn() -> (bool, String),
+    run_one: RunOneOn,
+    jobs: usize,
+    threads: usize,
+) -> Result<(Status, String)> {
+    let exec = |paths: &[PathBuf], tier_arg: &str| {
+        let how = format!(", {jobs} at a time, {threads} threads each");
+        (concurrent(paths, tier_arg, run_one, jobs, threads), how)
+    };
+    run_all_core(cw, held, frozen, tier, build, &exec)
+}
+
+/// Runs `paths` with up to `jobs` at once, each on `threads` threads; one result per path, in order.
+fn concurrent(
+    paths: &[PathBuf],
+    tier_arg: &str,
+    run_one: RunOneOn,
+    jobs: usize,
+    threads: usize,
+) -> Vec<Ran> {
+    let next = AtomicUsize::new(0);
+    let results: Mutex<Vec<Option<Ran>>> = Mutex::new(vec![None; paths.len()]);
+    std::thread::scope(|scope| {
+        for _ in 0..jobs.clamp(1, paths.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(p) = paths.get(i) else { break };
+                    let ran = timed(|| run_one(p, tier_arg, threads));
+                    results.lock().unwrap_or_else(|e| e.into_inner())[i] = Some(ran);
+                }
+            });
+        }
+    });
+    let results = results.into_inner().unwrap_or_else(|e| e.into_inner());
+    let missing = || (false, "scenario run did not finish".to_string(), 0);
+    results
+        .into_iter()
+        .map(|r| r.unwrap_or_else(missing))
+        .collect()
+}
+
+/// The `"threads"` a subprocess reported in its last JSON line.
+fn reported_threads(out: &str) -> Option<u64> {
+    let line = out.lines().rev().find(|l| l.starts_with('{'))?;
+    serde_json::from_str::<serde_json::Value>(line).ok()?["threads"].as_u64()
+}
+
+/// Runs one scenario file, on exactly this many threads or (`None`) on the default pool.
+pub type RunOneMaybe<'a> = &'a (dyn Fn(&Path, &str, Option<usize>) -> (bool, String) + Sync);
+
+/// The check as the gate schedules it on `cores`. Step tier: concurrent, `jobs_for` decides how many at once and
+/// the fixed thread count each is given. Full tier: one at a time on the true default pool (all cores, no thread
+/// count passed), so the many-thread equivalence is still proven. The report detail records which.
+pub fn run_all_scheduled(
+    cw: &Path,
+    held: &Path,
+    frozen: bool,
+    tier: Tier,
+    build: &dyn Fn() -> (bool, String),
+    run_one: RunOneMaybe,
+    cores: usize,
+) -> Result<(Status, String)> {
+    let exec = |paths: &[PathBuf], tier_arg: &str| {
+        if tier == Tier::Step {
+            let (jobs, threads) = jobs_for(cores, paths.len());
+            let on = |p: &Path, t: &str, n: usize| run_one(p, t, Some(n));
+            let how = format!(", {jobs} at a time, {threads} threads each");
+            return (concurrent(paths, tier_arg, &on, jobs, threads), how);
+        }
+        let ran: Vec<Ran> = paths
+            .iter()
+            .map(|p| timed(|| run_one(p, tier_arg, None)))
+            .collect();
+        let mut counts: Vec<String> = ran
+            .iter()
+            .filter_map(|r| reported_threads(&r.1))
+            .map(|t| t.to_string())
+            .collect();
+        counts.sort();
+        counts.dedup();
+        let pool = match counts.is_empty() {
+            true => "threads unreported".to_string(),
+            false => format!("{} threads", counts.join("/")),
+        };
+        (ran, format!(", one at a time, default pool ({pool})"))
+    };
+    run_all_core(cw, held, frozen, tier, build, &exec)
+}
+
+fn run_all_core(
+    cw: &Path,
+    held: &Path,
+    frozen: bool,
+    tier: Tier,
+    build: &dyn Fn() -> (bool, String),
+    exec: Exec,
 ) -> Result<(Status, String)> {
     let mut notes = Vec::new();
     let mut files: Vec<(PathBuf, bool)> = json_files(&cw.join("scenarios"))?
@@ -210,7 +363,7 @@ pub fn run_all_with(
     if !ok {
         return Ok((Status::Fail, format!("building xtask failed:\n{out}")));
     }
-    let (mut failures, mut ran) = (Vec::new(), 0);
+    let (mut failures, mut run) = (Vec::new(), Vec::new());
     for (path, held_out) in files {
         let name = path
             .file_stem()
@@ -218,19 +371,18 @@ pub fn run_all_with(
             .to_string_lossy()
             .into_owned();
         match in_tier(&path, tier) {
-            Ok(true) => {}
-            Ok(false) => continue,
+            Ok(true) => run.push((path, name, held_out)),
+            Ok(false) => {}
             // A held-out file's parse error would quote its contents.
             Err(_) if held_out => {
-                failures.push(format!("{name}: held-out scenario does not parse"));
-                continue;
+                failures.push(format!("{name}: held-out scenario does not parse"))
             }
             Err(e) => return Err(e),
         }
-        ran += 1;
-        let started = Instant::now();
-        let (ok, out) = run_one(&path, tier_arg);
-        let secs = started.elapsed().as_secs();
+    }
+    let paths: Vec<PathBuf> = run.iter().map(|r| r.0.clone()).collect();
+    let (results, how) = exec(&paths, tier_arg);
+    for ((_, name, held_out), (ok, out, secs)) in run.iter().zip(results) {
         let line = out
             .lines()
             .rev()
@@ -240,42 +392,61 @@ pub fn run_all_with(
             ok && serde_json::from_str::<serde_json::Value>(line).is_ok_and(|v| v["ok"] == true);
         if passed {
             notes.push(format!("{name} {secs}s"));
-        } else if held_out {
-            failures.push(held_out_failure(&name, line));
+        } else if *held_out {
+            failures.push(held_out_failure(name, line));
         } else {
             failures.push(format!("{name}: {line}"));
         }
     }
-    if ran == 0 && failures.is_empty() {
+    if run.is_empty() && failures.is_empty() {
         failures.push("no scenarios ran".to_string());
     }
     let detail = notes.join(", ");
     Ok(match failures.is_empty() {
-        true => (Status::Pass, format!("{tier_arg} tier: {detail}")),
+        true => (Status::Pass, format!("{tier_arg} tier{how}: {detail}")),
         false => (Status::Fail, format!("{}\n{detail}", failures.join("\n"))),
     })
 }
 
+/// The subprocess for one scenario: the candidate's `exe` in its checkout `cw`, with the scrubbed environment and no
+/// `CARGO_TARGET_DIR` or `RAYON_NUM_THREADS` (which would resize the "default pool"), told `threads` when given.
+pub fn determinism_command(
+    exe: &Path,
+    cw: &Path,
+    path: &Path,
+    tier_arg: &str,
+    threads: Option<usize>,
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    crate::gate::env::scrub(&mut cmd);
+    cmd.current_dir(cw)
+        .env_remove("CARGO_TARGET_DIR")
+        .env_remove("RAYON_NUM_THREADS");
+    cmd.arg("determinism").arg("--scenario").arg(path);
+    cmd.args(["--tier", tier_arg]);
+    if let Some(n) = threads {
+        cmd.args(["--threads", &n.to_string()]);
+    }
+    cmd
+}
+
+/// The candidate's own release xtask, built in its checkout, runs each scenario directly (so concurrent runs never
+/// queue on cargo's lock), scheduled by tier (`run_all_scheduled`).
 fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     let build = || cargo(cw, &["build", "--release", "-p", "xtask"], None);
-    let run_one = |path: &Path, tier_arg: &str| {
-        let path_arg = path.to_string_lossy();
-        let args = [
-            "run",
-            "--release",
-            "-q",
-            "-p",
-            "xtask",
-            "--",
-            "determinism",
-            "--scenario",
-            &path_arg,
-            "--tier",
-            tier_arg,
-        ];
-        cargo(cw, &args, None)
+    let exe = cw.join("target/release/xtask");
+    let run_one = |path: &Path, tier_arg: &str, threads: Option<usize>| {
+        let mut cmd = determinism_command(&exe, cw, path, tier_arg, threads);
+        match cmd.output() {
+            Ok(o) => (
+                o.status.success(),
+                String::from_utf8_lossy(&o.stdout).into_owned(),
+            ),
+            Err(e) => (false, format!("{}: {e}", exe.display())),
+        }
     };
-    run_all_with(cw, &held_out_dir(), frozen, tier, &build, &run_one)
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    run_all_scheduled(cw, &held_out_dir(), frozen, tier, &build, &run_one, cores)
 }
 
 /// Paths that cannot change the horde determinism check, which exercises only `fixed`, `sim` and `replay` (the game
