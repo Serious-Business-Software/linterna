@@ -1,4 +1,4 @@
-use crate::gate::assertions::{is_word, skip_token};
+use crate::gate::assertions::{code_with_strings, is_word, skip_token};
 use crate::gate::git::worktree;
 use crate::gate::report::{Report, Status};
 use anyhow::{Context, Result, bail};
@@ -433,6 +433,77 @@ pub fn scenario_name_violations(root: &Path, dirs: &[PathBuf]) -> Vec<String> {
     scenario_violations(root, &dirs)
 }
 
+/// The crates the determinism check compiles.
+const DETERMINISM_CRATES: [&str; 4] = ["crates/fixed", "crates/sim", "crates/replay", "xtask"];
+
+/// For a source file of a determinism crate (`file` relative to the repository root), every `include_str` or
+/// `include_bytes` word outside comments and literals that is not `!("<plain literal path>")` resolving inside that
+/// crate's own directory. A file the lexer cannot read is one violation (fails closed).
+pub fn include_escapes(file: &str, text: &str) -> Vec<String> {
+    let Some(krate) = DETERMINISM_CRATES
+        .iter()
+        .find(|c| file.starts_with(&format!("{c}/")))
+    else {
+        return Vec::new();
+    };
+    let Ok(kept) = code_with_strings(text) else {
+        return vec![format!(
+            "{file}: cannot be read to check include_str!/include_bytes!"
+        )];
+    };
+    let (b, mut i, mut found) = (kept.as_bytes(), 0, Vec::new());
+    while i < b.len() {
+        if let Some(next) = skip_token(b, i) {
+            i = next;
+            continue;
+        }
+        let end = i + b[i..].iter().take_while(|&&c| is_word(c)).count();
+        let word = &kept[i..end.max(i)];
+        if matches!(word, "include_str" | "include_bytes") && !inside_call(file, krate, &kept, end)
+        {
+            found.push(format!("{file}: `{word}` in a determinism crate must be `{word}!(\"<path>\")` with a literal path inside {krate}/"));
+        }
+        i = end.max(i + 1);
+    }
+    found
+}
+
+/// True when `kept[at..]` is `!("<path>")` (whitespace allowed) with a plain relative path that, resolved from the
+/// directory of `file`, stays inside `krate`.
+fn inside_call(file: &str, krate: &str, kept: &str, at: usize) -> bool {
+    let b = kept.as_bytes();
+    let ws = |k: usize| {
+        k + b[k.min(b.len())..]
+            .iter()
+            .take_while(|c| c.is_ascii_whitespace())
+            .count()
+    };
+    let (bang, open) = (ws(at), ws(ws(at) + 1));
+    let quote = ws(open + 1);
+    if b.get(bang) != Some(&b'!') || b.get(open) != Some(&b'(') || b.get(quote) != Some(&b'"') {
+        return false;
+    }
+    let Some(close) = skip_token(b, quote) else {
+        return false;
+    };
+    let arg = &kept[quote + 1..(close - 1).max(quote + 1)];
+    let plain = arg
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"_./-".contains(&c));
+    let mut dir: Vec<&str> = file.split('/').collect();
+    dir.pop();
+    for part in arg.split('/') {
+        match part {
+            ".." if dir.pop().is_none() => return false,
+            ".." | "." | "" => {}
+            p => dir.push(p),
+        }
+    }
+    let base: Vec<&str> = krate.split('/').collect();
+    let inside = dir.len() > base.len() && dir.starts_with(&base);
+    b.get(ws(close)) == Some(&b')') && plain && inside && !arg.is_empty() && !arg.starts_with('/')
+}
+
 fn failures(root: &Path) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let (fmt, clippy) = (
@@ -462,6 +533,10 @@ fn failures(root: &Path) -> Vec<String> {
     found.extend(redact_held_out(scenario_violations(root, &dirs)));
     for file in source_files(root).iter().filter(|f| is_rust(f)) {
         let text = std::fs::read_to_string(file).unwrap_or_default();
+        found.extend(include_escapes(
+            &relative(root, file).to_string_lossy(),
+            &text,
+        ));
         for what in forbidden_constructs(&text) {
             found.push(format!(
                 "{}: {what} in source",

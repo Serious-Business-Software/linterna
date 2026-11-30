@@ -19,6 +19,14 @@ pub struct Report {
     pub rows: Vec<(String, Status, String)>,
 }
 
+/// A detail as one table cell: `|`, newlines and carriage returns escaped.
+fn escape(detail: &str) -> String {
+    detail
+        .replace('|', "\\|")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+}
+
 impl Report {
     pub fn add(&mut self, check: &str, status: Status, detail: &str) {
         println!(
@@ -44,7 +52,7 @@ impl Report {
         let mut out = String::from("# Gate report\n\n| check | status | detail |\n|---|---|---|\n");
         for (check, status, detail) in &self.rows {
             let status = format!("{status:?}").to_uppercase();
-            out += &format!("| {check} | {status} | {} |\n", detail.replace('|', "\\|"));
+            out += &format!("| {check} | {status} | {} |\n", escape(detail));
         }
         out += &format!("\n{}\n", self.verdict(tier));
         std::fs::create_dir_all(path.parent().unwrap_or(Path::new(".")))?;

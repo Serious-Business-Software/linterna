@@ -278,7 +278,70 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     run_all_with(cw, &held_out_dir(), frozen, tier, &build, &run_one)
 }
 
+/// Paths that cannot change the horde determinism check, which exercises only `fixed`, `sim` and `replay` (the game
+/// crates have their own determinism tests). Everything else, all of `xtask/` included, runs it.
+const SAFE_DIRS: [&str; 6] = [
+    "docs/",
+    "crates/render/",
+    "crates/app/",
+    "crates/game/",
+    "crates/pong/",
+    "crates/web/",
+];
+
+/// Why the step tier may skip determinism, or `None` when it must run. It skips only when every changed path is on the
+/// safe list (`SAFE_DIRS` or a `*.md` file at the root, compared exactly); the full tier, a change list that cannot be
+/// computed or is empty, and any path with a non-ASCII or control byte run it. Fails closed. The `static` check keeps
+/// every `include_str!`/`include_bytes!` of the determinism crates inside their own directories, so no safe path can be
+/// a compiled input of them.
+pub fn skip_reason(repo: &Path, parent: &str, candidate: &str, tier: Tier) -> Option<String> {
+    if tier == Tier::Full {
+        return None;
+    }
+    let args = [
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-renames",
+        parent,
+        candidate,
+    ];
+    let listed = crate::gate::git::git_bytes(repo, &args).ok()?;
+    // A non-ASCII or control byte (quoting, a newline in a name) fails closed.
+    if !listed.is_ascii() || listed.iter().any(|&b| b != 0 && b.is_ascii_control()) {
+        return None;
+    }
+    let listed = String::from_utf8(listed).ok()?;
+    let paths: Vec<&str> = listed.split('\0').filter(|p| !p.is_empty()).collect();
+    let root_md = |p: &str| p.ends_with(".md") && !p.contains('/');
+    // A manifest, lockfile, toolchain file or cargo config anywhere can change the shared resolve or the compiler,
+    // even inside a safe crate (no gate cargo call uses `--locked`), so none of them is safe.
+    let build_input = |p: &str| {
+        let lower = p.to_ascii_lowercase();
+        let last = lower.rsplit('/').next().unwrap_or_default();
+        let names = [
+            "cargo.toml",
+            "cargo.lock",
+            "rust-toolchain",
+            "rust-toolchain.toml",
+        ];
+        names.contains(&last) || lower.split('/').any(|s| s == ".cargo")
+    };
+    let safe =
+        |p: &&str| !build_input(p) && (root_md(p) || SAFE_DIRS.iter().any(|d| p.starts_with(d)));
+    if paths.is_empty() || !paths.iter().all(safe) {
+        return None;
+    }
+    Some(format!(
+        "SKIP (no simulation inputs changed; every changed path is docs, root markdown or a game crate: {})",
+        paths.join(", ")
+    ))
+}
+
 pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, tier: Tier) {
+    if let Some(why) = skip_reason(repo, parent, candidate, tier) {
+        return report.add("determinism", Status::Skip, &why);
+    }
     // Whether the held-out directory is required comes from the parent, so a candidate cannot delete the baseline.
     let args = ["ls-tree", "--name-only", parent, "--", "docs/BASELINE.md"];
     let frozen = match git(repo, &args) {
