@@ -1,6 +1,7 @@
 pub mod assertions;
 pub mod checks;
 pub mod disk;
+pub mod env;
 pub mod git;
 pub mod report;
 
@@ -78,13 +79,24 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     let main = git::main_root(&repo)?;
     let _lock = lock(&main)?;
     disk::guard_free_disk(&main)?;
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home
+        .unwrap_or_else(|| Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".cargo"));
+    let resolved = git::resolve(&repo, &args.candidate);
+    let want = args
+        .parent
+        .clone()
+        .or(resolved.as_ref().ok().map(|c| format!("{c}^")));
+    let environment = env::check_environment(&main, &home, want.as_deref().unwrap_or("HEAD"));
     let mut used = Vec::new();
     let mut report = Report::default();
     let tier = if args.full { Tier::Full } else { Tier::Step };
-    let resolved = git::resolve(&repo, &args.candidate);
     let mut names = ("unresolved".to_string(), String::new());
     let mut parent_error = None;
-    if let Ok(candidate) = &resolved {
+    if let Err(e) = &environment {
+        parent_error = Some(format!("{e:#}"));
+    }
+    if let (Ok(candidate), Ok(_)) = (&resolved, &environment) {
         let parent = args.parent.clone().unwrap_or(format!("{candidate}^"));
         match git::resolve(&repo, &parent) {
             Ok(parent) => {
@@ -98,6 +110,10 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 parent_error = Some(format!("parent {parent} did not resolve: {e:#}"));
             }
         }
+    }
+    match &environment {
+        Ok(note) => report.add("env", Status::Pass, note),
+        Err(e) => report.add("env", Status::Fail, &format!("{e:#}")),
     }
     let ready = resolved.is_ok() && parent_error.is_none();
     let (candidate, parent) = &names;

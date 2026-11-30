@@ -3,7 +3,8 @@ use crate::gate::report::{Report, Status};
 use std::path::Path;
 
 pub fn check(report: &mut Report, repo: &Path, candidate: &str) {
-    let dirty = if candidate == "HEAD" {
+    let (head, cand) = (resolve(repo, "HEAD"), resolve(repo, candidate));
+    let dirty = if cand.is_ok() && cand.as_ref().ok() == head.as_ref().ok() {
         git(repo, &["status", "--porcelain"])
     } else {
         Ok(String::new())

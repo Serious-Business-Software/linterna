@@ -1,4 +1,4 @@
-use crate::gate::git::{git, git_bytes, worktree};
+use crate::gate::git::{git, git_bytes, verify_checkout, worktree};
 use crate::gate::report::{Report, Status};
 use anyhow::{Result, bail};
 use std::path::Path;
@@ -94,6 +94,7 @@ pub fn changed_support_files(name_status: &str) -> Vec<(String, String)> {
 pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, String) {
     let mut cmd = Command::new("cargo");
     cmd.current_dir(dir).args(args);
+    crate::gate::env::scrub(&mut cmd);
     // Never inherit a target directory: a gate run inside a gate (a test) must build in its own.
     match target {
         Some(t) => cmd.env("CARGO_TARGET_DIR", t),
@@ -109,6 +110,24 @@ pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, 
             (o.status.success(), text)
         }
         Err(e) => (false, format!("cargo: {e}")),
+    }
+}
+
+/// Puts the parent worktree back exactly as it was, however the red run ends (error, panic or early return).
+struct Restore<'a>(&'a Path, &'a [(String, String)]);
+
+impl Drop for Restore<'_> {
+    fn drop(&mut self) {
+        for (status, path) in self.1 {
+            let done = if status == "A" {
+                std::fs::remove_file(self.0.join(path)).map_err(anyhow::Error::from)
+            } else {
+                git(self.0, &["checkout", "--", path]).map(drop)
+            };
+            if let Err(e) = done {
+                println!("could not restore {path}: {e:#}");
+            }
+        }
     }
 }
 
@@ -131,6 +150,7 @@ pub fn red_then_green(
         let dir = format!("{manifest}/tests/");
         let mut copied = vec![(f.status.clone(), f.path.clone())];
         copied.extend(support.iter().filter(|(_, p)| p.starts_with(&dir)).cloned());
+        let restore = Restore(&pw, &copied);
         for (_, path) in &copied {
             let text = git_bytes(repo, &["show", &format!("{candidate}:{path}")])?;
             let dest = pw.join(path);
@@ -138,14 +158,8 @@ pub fn red_then_green(
             std::fs::write(dest, text)?;
         }
         let (ok, out) = cargo(&pw, &args, None);
-        // Put the parent worktree back exactly as it was.
-        for (status, path) in &copied {
-            if status == "A" {
-                std::fs::remove_file(pw.join(path))?;
-            } else {
-                git(&pw, &["checkout", "--", path])?;
-            }
-        }
+        drop(restore);
+        verify_checkout(repo, &pw, parent)?;
         classify_parent_run(&out, ok)
     } else {
         RedResult::MissingSymbols

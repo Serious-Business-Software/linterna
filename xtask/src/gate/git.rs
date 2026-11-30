@@ -39,10 +39,65 @@ pub fn main_root(repo: &Path) -> Result<PathBuf> {
     Ok(root.context("git common dir has no parent")?.into())
 }
 
+#[derive(Default)]
+pub struct Entry {
+    pub path: PathBuf,
+    pub head: String,
+    pub detached: bool,
+    pub branch: bool,
+    pub locked: bool,
+}
+
+pub fn list_worktrees(root: &Path) -> Result<Vec<Entry>> {
+    let mut out: Vec<Entry> = Vec::new();
+    for line in git(root, &["worktree", "list", "--porcelain"])?.lines() {
+        if let Some(p) = line.strip_prefix("worktree ") {
+            out.push(Entry {
+                path: p.into(),
+                ..Entry::default()
+            });
+        } else if let Some(e) = out.last_mut() {
+            match line {
+                "detached" => e.detached = true,
+                l if l.starts_with("HEAD ") => e.head = l[5..].into(),
+                l if l.starts_with("branch ") => e.branch = true,
+                l if l.starts_with("locked") => e.locked = true,
+                _ => {}
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn canon(p: &Path) -> PathBuf {
+    p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// Fails unless `path` is a registered, detached, clean checkout of `sha`. Never deletes anything.
+pub fn verify_checkout(repo: &Path, path: &Path, sha: &str) -> Result<()> {
+    let root = main_root(repo)?;
+    let sha = resolve(&root, sha)?;
+    let want = canon(path);
+    let entries = list_worktrees(&root)?;
+    let entry = entries.iter().find(|e| canon(&e.path) == want);
+    let registered = entry.is_some_and(|e| e.detached && !e.branch && e.head == sha);
+    let at_sha = git(path, &["rev-parse", "HEAD"]).is_ok_and(|h| h.trim() == sha);
+    let status = git(path, &["status", "--porcelain", "--untracked-files=all"]);
+    if registered && at_sha && status.as_ref().is_ok_and(|s| s.trim().is_empty()) {
+        return Ok(());
+    }
+    bail!(
+        "gate worktree {0} is not a clean checkout of {sha}; inspect it, then `git worktree remove --force {0}`, or `rm -rf {0}` if it is not registered",
+        path.display()
+    )
+}
+
 pub fn worktree(repo: &Path, sha: &str) -> Result<PathBuf> {
     let root = main_root(repo)?;
     let path = root.join(".worktrees").join(format!("gate-{}", &sha[..12]));
-    if !path.exists() {
+    if path.exists() {
+        verify_checkout(repo, &path, sha)?;
+    } else {
         let p = path.to_string_lossy().into_owned();
         git(&root, &["worktree", "add", "-f", "--detach", &p, sha])?;
     }

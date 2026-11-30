@@ -152,7 +152,9 @@ pub fn cfg_test_files(repo: &Path) -> Vec<PathBuf> {
 }
 
 fn metadata(root: &Path) -> Result<serde_json::Value> {
-    let out = Command::new("cargo")
+    let mut cmd = Command::new("cargo");
+    crate::gate::env::scrub(&mut cmd);
+    let out = cmd
         .current_dir(root)
         .args([
             "metadata",
@@ -270,7 +272,9 @@ pub fn missing_workspace_lints(root: &Path) -> Result<Vec<String>> {
 
 /// Runs a command in `dir`; the error is the tail of its output.
 fn run(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
-    let out = Command::new(program)
+    let mut cmd = Command::new(program);
+    crate::gate::env::scrub(&mut cmd);
+    let out = cmd
         .current_dir(dir)
         .args(args)
         .output()
