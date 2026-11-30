@@ -1,10 +1,14 @@
-//! The generic game commands: run and state, for any `Game`.
+//! The generic game commands: run, state and capture, for any `Game`.
 
-use crate::cli::{GameOpts, GameRunArgs, GameStateArgs};
+use crate::cli::{GameCaptureArgs, GameOpts, GameRunArgs, GameStateArgs};
 use crate::overrides::apply_overrides;
 use anyhow::Context;
 use game::session::Session;
-use game::{Game, Inputs};
+use game::{DrawList, Game, Inputs};
+use render::draw_list::{build_draw_list, camera_for_view};
+use render::gpu::Gpu;
+use render::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen};
+use render::readback::RgbaImage;
 use std::path::PathBuf;
 
 /// Snapshot interval for headless sessions.
@@ -44,6 +48,12 @@ pub enum GameCommand {
         ticks: u32,
         record: Option<PathBuf>,
     },
+    Capture {
+        common: Common,
+        tick: u32,
+        out: PathBuf,
+        size: [u32; 2],
+    },
     State {
         common: Common,
         tick: u32,
@@ -56,6 +66,17 @@ impl From<GameRunArgs> for GameCommand {
             common: a.opts.into(),
             ticks: a.ticks,
             record: a.record,
+        }
+    }
+}
+
+impl From<GameCaptureArgs> for GameCommand {
+    fn from(a: GameCaptureArgs) -> GameCommand {
+        GameCommand::Capture {
+            common: a.opts.into(),
+            tick: a.tick,
+            out: a.out,
+            size: a.size,
         }
     }
 }
@@ -111,6 +132,24 @@ pub fn session_at<G: Game>(
     Ok(session)
 }
 
+/// Renders the session's current state offscreen at `size`.
+pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
+    let gpu = Gpu::new_headless()?;
+    let limits = gpu.device.limits();
+    crate::capture::check_size(
+        size,
+        limits.max_texture_dimension_2d,
+        limits.max_buffer_size,
+    )?;
+    let mut list = DrawList::default();
+    G::draw(session.state(), &mut list);
+    let camera = camera_for_view(&G::view(session.state()), size[0] as f32 / size[1] as f32);
+    let mut instances = Vec::new();
+    build_draw_list(&list, &list, 1.0, &camera, &mut instances);
+    let mut renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
+    render_offscreen(&gpu, &mut renderer, size, &camera, &instances)
+}
+
 pub fn execute<G: Game>(
     default_json: &str,
     cmd: GameCommand,
@@ -128,6 +167,18 @@ pub fn execute<G: Game>(
                     .with_context(|| format!("writing {}", path.display()))?;
             }
             summary(&session)
+        }
+        GameCommand::Capture {
+            common,
+            tick,
+            out,
+            size,
+        } => {
+            let session = session_at::<G>(default_json, &common, tick)?;
+            capture_image(&session, size)?.write_png(&out)?;
+            let mut json = summary(&session);
+            json["path"] = out.display().to_string().into();
+            json
         }
         GameCommand::State { common, tick } => {
             session_at::<G>(default_json, &common, tick)?.state_json()?

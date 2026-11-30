@@ -1,6 +1,9 @@
 //! The only place game names appear: maps a name to the generic implementation for that game.
 
 use crate::game_cmd::{self, GameCommand};
+use anyhow::bail;
+use game::replay::{GameReplay, load_game_replay, verify};
+use std::path::Path;
 
 pub fn games() -> &'static [&'static str] {
     &["pong"]
@@ -21,6 +24,30 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
 pub fn dispatch(name: &str, cmd: GameCommand) -> anyhow::Result<()> {
     if let Some(json) = run_command(name, cmd)? {
         println!("{json}");
+    }
+    Ok(())
+}
+
+/// Re-runs a replay for the game it names: `{"ok": true}` or `{"ok": false, "tick", "what"}`. Unknown games, wrong
+/// versions and bad configs are errors, never panics.
+pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
+    let found = match r.game.as_str() {
+        "pong" => verify::<pong::Pong>(r)?,
+        other => return Err(unknown(other)),
+    };
+    Ok(match found {
+        None => serde_json::json!({"ok": true}),
+        Some(d) => serde_json::json!({"ok": false, "tick": d.tick, "what": d.what}),
+    })
+}
+
+/// The `game-verify` command: prints the result and fails (non-zero exit) on a divergence.
+pub fn verify_command(path: &Path) -> anyhow::Result<()> {
+    let text = std::fs::read_to_string(path)?;
+    let result = verify_replay(&load_game_replay(&text)?)?;
+    println!("{result}");
+    if result["ok"] != true {
+        bail!("replay diverged");
     }
     Ok(())
 }

@@ -35,8 +35,12 @@ pub enum Subcommands {
     BenchFrames(BenchArgs),
     /// Run a game headlessly for a number of ticks and print its hash (optionally recording a replay).
     GameRun(GameRunArgs),
+    /// Run a game to a tick and write one PNG of it.
+    GameCapture(GameCaptureArgs),
     /// Run a game to a tick and print its state as JSON.
     GameState(GameStateArgs),
+    /// Re-run a game replay and report the first tick that differs.
+    GameVerify(GameVerifyArgs),
 }
 
 /// Options every game command shares.
@@ -64,12 +68,30 @@ pub struct GameRunArgs {
 }
 
 #[derive(Args, Debug)]
+pub struct GameCaptureArgs {
+    pub game: String,
+    #[arg(long)]
+    pub tick: u32,
+    #[arg(long)]
+    pub out: PathBuf,
+    #[arg(long, value_parser = parse_size, default_value = "1280x720")]
+    pub size: [u32; 2],
+    #[command(flatten)]
+    pub opts: GameOpts,
+}
+
+#[derive(Args, Debug)]
 pub struct GameStateArgs {
     pub game: String,
     #[arg(long)]
     pub tick: u32,
     #[command(flatten)]
     pub opts: GameOpts,
+}
+
+#[derive(Args, Debug)]
+pub struct GameVerifyArgs {
+    pub replay: PathBuf,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

@@ -23,5 +23,7 @@ pub fn main_entry() -> anyhow::Result<()> {
         cli::Subcommands::BenchFrames(args) => bench_frames::run_bench(args),
         cli::Subcommands::GameRun(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameState(a) => registry::dispatch(&a.game.clone(), a.into()),
+        cli::Subcommands::GameCapture(a) => registry::dispatch(&a.game.clone(), a.into()),
+        cli::Subcommands::GameVerify(a) => registry::verify_command(&a.replay),
     }
 }
