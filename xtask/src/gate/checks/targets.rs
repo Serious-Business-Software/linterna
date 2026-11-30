@@ -1,14 +1,16 @@
 //! What cargo itself builds: parent targets must survive unweakened and nothing new may hide.
-use super::protected::manifest_key_line;
+use super::protected::{Finding, manifest_key_line, report_findings};
 use super::static_checks::metadata;
 use crate::gate::git::{git, worktree};
-use crate::gate::report::{Report, Status};
+use crate::gate::report::Report;
 use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::path::Path;
 
 struct Spec {
     rel: String,
+    /// The package manifest, relative to the workspace root.
+    manifest: String,
     test: bool,
     doctest: bool,
     edition: String,
@@ -18,7 +20,7 @@ struct Tree {
     targets: BTreeMap<String, Spec>,
     /// Package name to its manifest path relative to the workspace root.
     packages: BTreeMap<String, String>,
-    bad: Vec<String>,
+    bad: Vec<Finding>,
 }
 
 pub fn has_dot_components(path: &Path) -> bool {
@@ -55,13 +57,20 @@ fn read(root: &Path) -> Result<Tree> {
     };
     for package in packages {
         let name = package["name"].as_str().unwrap_or("?").to_string();
-        let dir = Path::new(package["manifest_path"].as_str().unwrap_or("")).parent();
+        let manifest = Path::new(package["manifest_path"].as_str().unwrap_or(""));
+        let dir = manifest.parent();
+        let rel_manifest: String = manifest
+            .strip_prefix(ws)
+            .unwrap_or(manifest)
+            .to_string_lossy()
+            .into();
         for dep in package["dependencies"].as_array().into_iter().flatten() {
             if name == "fixed" && dep["kind"].as_str() != Some("dev") {
-                tree.bad.push(format!(
+                let why = format!(
                     "`fixed` has a dependency on `{}`; it may have none",
                     dep["name"].as_str().unwrap_or("?")
-                ));
+                );
+                tree.bad.push((Some(rel_manifest.clone()), why));
             }
         }
         for t in package["targets"].as_array().into_iter().flatten() {
@@ -69,25 +78,24 @@ fn read(root: &Path) -> Result<Tree> {
             let src = Path::new(t["src_path"].as_str().unwrap_or(""));
             let key = format!("{name}:{kind}:{}", t["name"].as_str().unwrap_or("?"));
             if let Some(why) = path_problem(ws, src) {
-                tree.bad
-                    .push(format!("target {key} path {} {why}", src.display()));
+                let why = format!("target {key} path {} {why}", src.display());
+                tree.bad.push((None, why));
             }
             if t["required-features"].as_array().map_or(0, Vec::len) > 0 {
-                tree.bad
-                    .push(format!("target {key} required-features are not allowed"));
+                let why = format!("target {key} required-features are not allowed");
+                tree.bad.push((None, why));
             }
             let rel = dir.and_then(|d| src.strip_prefix(d).ok()).unwrap_or(src);
             let spec = Spec {
                 rel: rel.to_string_lossy().into(),
+                manifest: rel_manifest.clone(),
                 test: t["test"].as_bool().unwrap_or(false),
                 doctest: t["doctest"].as_bool().unwrap_or(false),
                 edition: t["edition"].as_str().unwrap_or("").into(),
             };
             tree.targets.insert(key, spec);
         }
-        let manifest = Path::new(package["manifest_path"].as_str().unwrap_or(""));
-        let rel = manifest.strip_prefix(ws).unwrap_or(manifest);
-        tree.packages.insert(name, rel.to_string_lossy().into());
+        tree.packages.insert(name, rel_manifest);
     }
     Ok(tree)
 }
@@ -112,12 +120,36 @@ pub fn target_violations(
     candidate: &str,
     members: &[String],
 ) -> Result<Vec<String>> {
+    let found = target_findings(repo, parent, candidate, members)?;
+    Ok(found.into_iter().map(|f| f.1).collect())
+}
+
+/// Every violation with the manifest of the package it is about; `None` (never overridden) for build-time targets,
+/// untrustworthy target paths, required-features and new workspace members.
+pub fn target_findings(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    members: &[String],
+) -> Result<Vec<Finding>> {
     let old = read(&worktree(repo, parent)?)?;
     let new = read(&worktree(repo, candidate)?)?;
-    let mut found = Vec::new();
+    let mut found: Vec<Finding> = Vec::new();
+    // A package whose manifest moved is never overridden, under either path.
+    let mut moved = Vec::new();
+    for (name, was) in &old.packages {
+        if let Some(now) = new.packages.get(name).filter(|now| *now != was) {
+            let why = format!("package manifest moved: `{name}` from {was} to {now}");
+            found.push((None, why));
+            moved.extend([was.clone(), now.clone()]);
+        }
+    }
     for (key, was) in &old.targets {
         let Some(now) = new.targets.get(key) else {
-            found.push(format!("target {key} ({}) no longer exists", was.rel));
+            found.push((
+                Some(was.manifest.clone()),
+                format!("target {key} ({}) no longer exists", was.rel),
+            ));
             continue;
         };
         let weaker = [
@@ -130,21 +162,23 @@ pub fn target_violations(
             weaker
                 .into_iter()
                 .flatten()
-                .map(|w| format!("target {key} {w}")),
+                .map(|w| (Some(was.manifest.clone()), format!("target {key} {w}"))),
         );
     }
-    for (key, Spec { rel, .. }) in new
+    for (key, Spec { rel, manifest, .. }) in new
         .targets
         .iter()
         .filter(|(k, _)| !old.targets.contains_key(*k))
     {
         match home(key) {
-            None => found.push(format!(
-                "new build-time target {key} ({rel}) runs code at build time"
+            None => found.push((
+                None,
+                format!("new build-time target {key} ({rel}) runs code at build time"),
             )),
-            Some(dir) if !rel.starts_with(dir) => {
-                found.push(format!("target {key} is {rel}, not under {dir}"))
-            }
+            Some(dir) if !rel.starts_with(dir) => found.push((
+                Some(manifest.clone()),
+                format!("target {key} is {rel}, not under {dir}"),
+            )),
             _ => {}
         }
     }
@@ -157,46 +191,49 @@ pub fn target_violations(
     for (name, rel) in &added {
         let allowed = members.contains(name) && **rel == format!("crates/{name}/Cargo.toml");
         if !allowed {
-            found.push(format!(
-                "new workspace member `{name}` ({rel}) needs --allow-new-member {name}"
+            found.push((
+                None,
+                format!("new workspace member `{name}` ({rel}) needs --allow-new-member {name}"),
             ));
             continue;
         }
         // The new manifest gets the protected-key rules too: no test, harness, autotests, build or links keys.
         let text = git(repo, &["show", &format!("{candidate}:{rel}")])?;
         for line in text.lines().filter(|l| manifest_key_line(l)) {
-            found.push(format!(
-                "new workspace member `{name}`: manifest line `{}` sets a protected key",
-                line.trim()
+            found.push((
+                None,
+                format!(
+                    "new workspace member `{name}`: manifest line `{}` sets a protected key",
+                    line.trim()
+                ),
             ));
         }
     }
     for name in members.iter().filter(|m| !added.iter().any(|a| a.0 == *m)) {
-        found.push(format!(
-            "new workspace member flag `{name}`: that crate is not new in this commit"
+        found.push((
+            None,
+            format!("new workspace member flag `{name}`: that crate is not new in this commit"),
         ));
+    }
+    for finding in found.iter_mut() {
+        if finding.0.as_ref().is_some_and(|m| moved.contains(m)) {
+            finding.0 = None;
+        }
     }
     Ok(found)
 }
 
-/// `allow` (`--allow-protected-edits`) overrides everything except a new workspace member, which only
-/// `--allow-new-member` accepts.
-pub fn check(
+/// Target findings on a package whose manifest a reviewer named exactly with `--allow-protected-edits <path>` are
+/// overridden; build-time targets, untrustworthy paths, required-features and new members never are.
+pub fn check_allowing(
     report: &mut Report,
     repo: &Path,
     parent: &str,
     candidate: &str,
-    allow: bool,
+    allowed: &[String],
     members: &[String],
 ) {
-    let found = target_violations(repo, parent, candidate, members).map_err(|e| format!("{e:#}"));
-    let (status, text) = match found {
-        Ok(v) if v.is_empty() => (Status::Pass, "every parent target is unchanged".into()),
-        Ok(v) if allow && !v.iter().any(|m| m.starts_with("new workspace member")) => {
-            (Status::Pass, format!("overridden: {}", v.join("; ")))
-        }
-        Ok(v) => (Status::Fail, v.join("; ")),
-        Err(e) => (Status::Fail, e),
-    };
-    report.add("targets", status, &text);
+    let findings = target_findings(repo, parent, candidate, members);
+    let clean = "every parent target is unchanged";
+    report_findings(report, "targets", findings, allowed, |_| false, clean);
 }

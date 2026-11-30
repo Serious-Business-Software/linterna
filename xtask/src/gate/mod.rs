@@ -25,15 +25,18 @@ pub struct GateArgs {
     /// Why this step has no new test (recorded in the report).
     #[arg(long)]
     pub no_test_reason: Option<String>,
-    /// Reviewer override: turn protected-file violations into a recorded pass.
+    /// Reviewer override: turn protected-file violations on this path into a recorded pass (repeatable).
     #[arg(long)]
-    pub allow_protected_edits: bool,
+    pub allow_protected_edits: Vec<String>,
     /// Accept this new crate (only at `crates/<name>/Cargo.toml`); repeat for several.
     #[arg(long)]
     pub allow_new_member: Vec<String>,
     /// Reviewer override: this parent test may fail in the answer-key run (repeatable); it must exist and fail.
     #[arg(long)]
     pub allow_answer_key_failure: Vec<String>,
+    /// Reviewer override: accept a `--parent` that is not the candidate's first parent (recorded in the report).
+    #[arg(long)]
+    pub allow_foreign_parent: bool,
     /// Reviewer override: accept new scorecard baselines.
     #[arg(long)]
     pub rebaseline: bool,
@@ -98,28 +101,37 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     let mut report = Report::default();
     let tier = if args.full { Tier::Full } else { Tier::Step };
     let mut names = ("unresolved".to_string(), String::new());
-    let mut parent_error = None;
+    let (mut parent_error, mut relation) = (None, None);
     if let Err(e) = &environment {
         parent_error = Some(format!("{e:#}"));
     }
     if let (Ok(candidate), Ok(_)) = (&resolved, &environment) {
         let parent = args.parent.clone().unwrap_or(format!("{candidate}^"));
-        match git::resolve(&repo, &parent) {
-            Ok(parent) => {
+        names.0 = candidate.clone();
+        let parent = git::resolve(&repo, &parent)
+            .map_err(|e| format!("parent {parent} did not resolve: {e:#}"))
+            .and_then(|p| {
+                git::parent_relation(&repo, &p, candidate, args.allow_foreign_parent)
+                    .map(|note| (p, note))
+            });
+        match parent {
+            Ok((parent, note)) => {
                 // Each gets its own detached checkout (and so its own CARGO_TARGET_DIR at `<worktree>/target`), made once.
                 used.push(git::worktree(&repo, &parent)?);
                 used.push(git::worktree(&repo, candidate)?);
-                names = (candidate.clone(), parent);
+                (names.1, relation) = (parent, Some(note));
             }
-            Err(e) => {
-                names.0 = candidate.clone();
-                parent_error = Some(format!("parent {parent} did not resolve: {e:#}"));
-            }
+            Err(e) => parent_error = Some(e),
         }
     }
     match &environment {
         Ok(note) => report.add("env", Status::Pass, note),
         Err(e) => report.add("env", Status::Fail, &format!("{e:#}")),
+    }
+    match (&relation, &parent_error) {
+        (Some(note), _) => report.add("parent", Status::Pass, note),
+        (None, Some(e)) => report.add("parent", Status::Fail, e),
+        (None, None) => report.add("parent", Status::Fail, "candidate did not resolve"),
     }
     let ready = resolved.is_ok() && parent_error.is_none();
     let (candidate, parent) = &names;
@@ -134,19 +146,19 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                     .unwrap_or("candidate did not resolve");
                 report.add(id, Status::Fail, why)
             }
-            ("protected", ..) => checks::protected::check(
+            ("protected", ..) => checks::protected::check_allowing(
                 &mut report,
                 &repo,
                 parent,
                 candidate,
-                args.allow_protected_edits,
+                &args.allow_protected_edits,
             ),
-            ("targets", ..) => checks::targets::check(
+            ("targets", ..) => checks::targets::check_allowing(
                 &mut report,
                 &repo,
                 parent,
                 candidate,
-                args.allow_protected_edits,
+                &args.allow_protected_edits,
                 &args.allow_new_member,
             ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),

@@ -307,6 +307,18 @@ fn file_violations(
 
 /// One message per violation between `parent` and `candidate`.
 pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Result<Vec<String>> {
+    Ok(protected_findings(repo, parent, candidate)?
+        .into_iter()
+        .map(|f| f.1)
+        .collect())
+}
+
+/// A violation and the path it is about; `None` for tree-wide findings (symlinks, colliding paths), which no reviewer
+/// flag overrides.
+pub type Finding = (Option<String>, String);
+
+/// Every violation between `parent` and `candidate`, each with the changed path it is about.
+pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<Vec<Finding>> {
     let raw = git_bytes(
         repo,
         &[
@@ -319,9 +331,8 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
         ],
     )?;
     let Ok(names) = String::from_utf8(raw) else {
-        return Ok(vec![
-            "changed path list is not valid UTF-8, cannot be checked".into(),
-        ]);
+        let why = "changed path list is not valid UTF-8, cannot be checked";
+        return Ok(vec![(None, why.into())]);
     };
     // Absent is "not frozen"; any other git failure is an error (the check fails closed).
     let listed = git(
@@ -348,8 +359,11 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
         paths.push(0);
     }
     found.extend(case_collisions(&paths));
+    // Owner of each entry of `found`, filled in as each changed path's findings are complete.
+    let (mut owners, mut current) = (Vec::new(), None::<String>);
     let mut fields = names.split('\0');
     while let (Some(status), Some(path)) = (fields.next(), fields.next()) {
+        owners.resize(found.len(), current.replace(path.to_string()));
         let lower = path.to_ascii_lowercase();
         let protected = ["scenarios/", "golden/"]
             .iter()
@@ -413,22 +427,49 @@ pub fn protected_violations(repo: &Path, parent: &str, candidate: &str) -> Resul
             }
         }
     }
-    Ok(found)
+    owners.resize(found.len(), current);
+    Ok(owners.into_iter().zip(found).collect())
 }
 
-pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, allow: bool) {
-    match protected_violations(repo, parent, candidate) {
-        Ok(v) if v.is_empty() => report.add(
-            "protected",
-            Status::Pass,
-            "no protected file or assertion changed",
-        ),
-        Ok(v) if allow => report.add(
-            "protected",
-            Status::Pass,
-            &format!("overridden by --allow-protected-edits: {}", v.join("; ")),
-        ),
-        Ok(v) => report.add("protected", Status::Fail, &v.join("; ")),
-        Err(e) => report.add("protected", Status::Fail, &format!("{e:#}")),
+/// Reports `findings` under `check`: those whose own path a reviewer named exactly with `--allow-protected-edits <path>`
+/// (and that `never` does not exclude) become a recorded pass; any other finding fails.
+pub(crate) fn report_findings(
+    report: &mut Report,
+    check: &str,
+    findings: Result<Vec<Finding>>,
+    allowed: &[String],
+    never: impl Fn(&str) -> bool,
+    clean: &str,
+) {
+    let findings = match findings {
+        Ok(f) => f,
+        Err(e) => return report.add(check, Status::Fail, &format!("{e:#}")),
+    };
+    let overridable = |(owner, text): &Finding| {
+        owner.as_ref().is_some_and(|o| allowed.contains(o)) && !never(text)
+    };
+    let (over, rest): (Vec<Finding>, Vec<Finding>) = findings.into_iter().partition(overridable);
+    let join = |f: Vec<Finding>| f.into_iter().map(|f| f.1).collect::<Vec<_>>().join("; ");
+    let over = match over.is_empty() {
+        true => String::new(),
+        false => format!("overridden by --allow-protected-edits: {}", join(over)),
+    };
+    match (rest.is_empty(), over.is_empty()) {
+        (true, true) => report.add(check, Status::Pass, clean),
+        (true, false) => report.add(check, Status::Pass, &over),
+        _ => report.add(check, Status::Fail, [join(rest), over].join(" ").trim_end()),
     }
+}
+
+/// Protected findings; only those on paths a reviewer named exactly are overridden.
+pub fn check_allowing(
+    report: &mut Report,
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    allowed: &[String],
+) {
+    let findings = protected_findings(repo, parent, candidate);
+    let clean = "no protected file or assertion changed";
+    report_findings(report, "protected", findings, allowed, |_| false, clean);
 }

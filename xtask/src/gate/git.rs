@@ -103,3 +103,26 @@ pub fn worktree(repo: &Path, sha: &str) -> Result<PathBuf> {
     }
     Ok(path)
 }
+
+/// How the resolved `parent` relates to the resolved `candidate`, for the report. Only the candidate's actual first
+/// parent is accepted (a local branch ref is movable by anyone, so it is no trust anchor); any other parent is an
+/// error unless a reviewer passed `--allow-foreign-parent`.
+pub fn parent_relation(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    allow_foreign: bool,
+) -> Result<String, String> {
+    if resolve(repo, &format!("{candidate}^1")).ok().as_deref() == Some(parent) {
+        return Ok(format!("parent {parent}: first parent"));
+    }
+    let why = format!(
+        "parent is not an ancestor of the candidate: {parent} is not the first parent of {candidate}"
+    );
+    match allow_foreign {
+        true => Ok(format!(
+            "parent {parent}: foreign, overridden by --allow-foreign-parent ({why})"
+        )),
+        false => Err(why),
+    }
+}
