@@ -6,6 +6,7 @@ pub mod capture;
 pub mod cli;
 pub mod clock;
 pub mod game_cmd;
+pub mod game_keys;
 pub mod gfx;
 pub mod keys;
 pub mod overrides;
