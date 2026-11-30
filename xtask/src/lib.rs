@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod gate;
+pub mod web;
 
 pub use gate::assertions::assertion_lines;
 pub use gate::checks::protected::protected_violations;

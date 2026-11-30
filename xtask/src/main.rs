@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use clap::{Parser, Subcommand};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use xtask::Tier;
 use xtask::gate::{self, GateArgs};
@@ -16,6 +16,8 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(GateArgs),
+    /// Build the browser version of Pong into dist/web/pong/.
+    Web,
     /// Run the determinism comparisons for one scenario file (used by the gate).
     #[command(hide = true)]
     Determinism {
@@ -33,6 +35,10 @@ enum Command {
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
         Command::Gate(args) => gate::run(&args)?,
+        Command::Web => {
+            xtask::web::build(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+            true
+        }
         Command::Determinism {
             scenario,
             tier,
