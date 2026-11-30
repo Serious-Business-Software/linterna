@@ -144,3 +144,16 @@ fn a_failed_benchmark_prints_nothing_on_stdout_and_exits_non_zero() {
     assert!(!run.status.success());
     assert!(run.stdout.is_empty());
 }
+
+#[test]
+fn is_done_is_true_only_once_the_target_frames_were_presented() {
+    use app::bench_frames::BenchCounter;
+    let mut c = BenchCounter::new(1, 2);
+    assert!(!c.is_done());
+    c.on_frame(true);
+    c.on_frame(false);
+    c.on_frame(true);
+    assert!(!c.is_done());
+    c.on_frame(true);
+    assert!(c.is_done());
+}

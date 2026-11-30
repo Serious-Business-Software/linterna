@@ -4,7 +4,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "app", about = "The horde engine")]
+#[command(name = "linterna", about = "Linterna, a game engine for AI agents")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
@@ -19,7 +19,7 @@ pub enum Command {
 
 /// The full command line of the `app` binary.
 #[derive(Parser)]
-#[command(name = "app", about = "The horde engine")]
+#[command(name = "linterna", about = "Linterna, a game engine for AI agents")]
 pub struct Tool {
     #[command(subcommand)]
     pub command: Subcommands,

@@ -77,6 +77,11 @@ impl BenchCounter {
         self.frames
     }
 
+    /// Whether all warmup and measured frames were presented.
+    pub fn is_done(&self) -> bool {
+        self.presented >= self.target()
+    }
+
     /// Warmup plus measured frames.
     pub fn target(&self) -> u32 {
         self.warmup.saturating_add(self.frames)

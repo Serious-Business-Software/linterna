@@ -156,7 +156,7 @@ impl Runner {
 
     /// Escape or closing the window: in a benchmark that is a failure, since no report was printed.
     fn quit(&mut self, el: &ActiveEventLoop) {
-        if let Some(b) = &self.bench {
+        if let Some(b) = self.bench.as_ref().filter(|b| !b.counter.is_done()) {
             let (done, target) = (b.counter.presented(), b.counter.target());
             self.error = Some(anyhow::anyhow!(
                 "benchmark aborted after {done} of {target} frames"
