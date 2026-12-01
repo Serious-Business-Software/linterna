@@ -86,3 +86,12 @@ pub fn format_title(
         ms(p99_ns)
     )
 }
+
+/// The title suffix for a time ratio below 1.0 (`  speed 0.40x`); empty at full speed.
+pub fn speed_note(ratio: f64) -> String {
+    if ratio < 1.0 {
+        format!("  speed {ratio:.2}x")
+    } else {
+        String::new()
+    }
+}

@@ -26,6 +26,14 @@ pub fn report_json(
     })
 }
 
+/// `report` with `time_ratio` added: game time per real time over the measured frames (below 1.0 when dilated).
+pub fn with_time_ratio(mut report: Value, ratio: f64) -> Value {
+    if let Some(o) = report.as_object_mut() {
+        o.insert("time_ratio".into(), json!(ratio));
+    }
+    report
+}
+
 /// What a frame means for the benchmark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BenchStep {

@@ -1,11 +1,11 @@
 //! The windowed runner: fixed simulation ticks, interpolated drawing, keyboard input and frame times in the title.
 
-use crate::bench_frames::{BenchCounter, BenchStep, report_json};
+use crate::bench_frames::{BenchCounter, BenchStep, report_json, with_time_ratio};
 use crate::cli::{CameraMode, RunArgs, ThreadMode};
-use crate::clock::{TickClock, WINDOWED_MAX_TICKS};
+use crate::clock::{TickClock, WINDOWED_MAX_TICKS, time_ratio};
 use crate::gfx::Gfx;
 use crate::keys::Keys;
-use crate::stats::{FrameStats, WINDOW, format_title};
+use crate::stats::{FrameStats, WINDOW, format_title, speed_note};
 use crate::view::{Interp, lerp_pos};
 use anyhow::Context;
 use render::from_sim::build_instances;
@@ -48,6 +48,8 @@ struct Runner {
     /// The world before the most recent tick; the drawn state interpolates from it to the simulator's world.
     interp: Interp,
     clock: TickClock,
+    /// The clock's real and dropped totals when the benchmark started measuring.
+    bench_start: (u64, u64),
     stats: FrameStats,
     gfx: Option<Gfx>,
     keys: Keys,
@@ -121,6 +123,7 @@ impl Runner {
                 BenchStep::StartMeasuring => {
                     self.stats = FrameStats::with_window(b.counter.frames() as usize);
                     self.tick_stats = FrameStats::with_window(usize::MAX);
+                    self.bench_start = (self.clock.real_ns(), self.clock.dropped_ns());
                 }
                 BenchStep::Done => {
                     self.print_bench_report();
@@ -148,7 +151,13 @@ impl Runner {
         if let (Some(b), Some(g)) = (&self.bench, &self.gfx) {
             let mode = format!("{:?}", g.config.present_mode);
             let (frame, tick) = (self.stats.summary(), self.tick_stats.summary());
+            let (real0, dropped0) = self.bench_start;
+            let ratio = time_ratio(
+                self.clock.real_ns() - real0,
+                self.clock.dropped_ns() - dropped0,
+            );
             let report = report_json(&b.label, &mode, g.size, &frame, &tick, b.sim);
+            let report = with_time_ratio(report, ratio);
             println!("{report}");
         }
     }
@@ -197,13 +206,15 @@ impl Runner {
             .filter(|&&s| s == STATE_ALIVE)
             .count();
         let s = self.stats.summary();
-        g.window.set_title(&format_title(
+        let title = format_title(
             alive,
             s.median_ns,
             s.p99_ns,
             self.last_tick_ms,
             self.camera.name(),
-        ));
+        );
+        g.window
+            .set_title(&(title + &speed_note(self.clock.ratio())));
     }
 
     fn key(&mut self, el: &ActiveEventLoop, code: KeyCode, down: bool, repeat: bool) {
@@ -307,6 +318,7 @@ pub fn run_with(args: RunArgs, bench: Option<Bench>) -> anyhow::Result<()> {
         camera: args.camera,
         interp: Interp::new(sim.world()),
         clock: TickClock::with_max_ticks(resolved.tick_rate, WINDOWED_MAX_TICKS),
+        bench_start: (0, 0),
         args,
         scenario,
         resolved,
