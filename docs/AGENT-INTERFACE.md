@@ -193,7 +193,7 @@ Ends a session and frees it. Its id is never reused.
 
 ## Errors
 
-A failed command returns an error with a `code`, a `message` that names the problem, and `valid`, the choices that would have worked (empty when none apply). The REPL answers `{"ok": false, "error": {...}}`; over MCP it is a tool result with `isError: true`, whose text is the message with the valid choices and whose structured content is the error object; the library returns `Err(AgentError)`.
+A failed command returns an error with a `code`, a `message` that names the problem, and `valid`, the choices that would have worked (empty when none apply). The REPL answers `{"ok": false, "error": {...}}`; over MCP it is a tool result with `isError: true`, whose text is the message with the valid choices and whose structured content is the error object (each tool's output schema accepts either its response or this error object, so clients that check structured content against the schema accept both); the library returns `Err(AgentError)`.
 
 ```text
 {"command": "state", "session": "s9"}

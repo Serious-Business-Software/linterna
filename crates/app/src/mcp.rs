@@ -9,7 +9,8 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, Peer, RoleServer, ServerHandler, ServiceExt};
-use serde_json::Value;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -59,12 +60,127 @@ fn variant(schema: &Value, tag: &str, name: &str) -> JsonObject {
     out
 }
 
+/// Keywords whose value is a map of subschemas, one subschema, or a list of subschemas.
+const SCHEMA_MAPS: [&str; 4] = ["properties", "patternProperties", "$defs", "definitions"];
+const SCHEMA_ONES: [&str; 11] = [
+    "items",
+    "additionalProperties",
+    "not",
+    "contains",
+    "propertyNames",
+    "if",
+    "then",
+    "else",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "additionalItems",
+];
+const SCHEMA_LISTS: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
+
+/// Rewrites every boolean subschema as an object (`true` as `{}`, `false` as `{"not": {}}`), since some clients,
+/// such as the official TypeScript SDK, accept only object schemas. Values such as `const` or `default` are kept.
+fn normalise(schema: &mut Value) {
+    if let Value::Bool(b) = schema {
+        *schema = if *b { json!({}) } else { json!({"not": {}}) };
+    }
+    let Value::Object(o) = schema else { return };
+    for (key, value) in o.iter_mut() {
+        if SCHEMA_MAPS.contains(&key.as_str()) {
+            value
+                .as_object_mut()
+                .into_iter()
+                .flatten()
+                .for_each(|(_, v)| normalise(v));
+        } else if SCHEMA_LISTS.contains(&key.as_str()) || (key == "items" && value.is_array()) {
+            value
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .for_each(normalise);
+        } else if SCHEMA_ONES.contains(&key.as_str()) {
+            normalise(value);
+        }
+    }
+}
+
+/// Adds the `$defs` names referenced anywhere in `value` to `out`.
+fn refs(value: &Value, out: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(o) => {
+            if let Some(Value::String(r)) = o.get("$ref") {
+                out.insert(r.trim_start_matches("#/$defs/").to_string());
+            }
+            o.values().for_each(|v| refs(v, out));
+        }
+        Value::Array(a) => a.iter().for_each(|v| refs(v, out)),
+        _ => {}
+    }
+}
+
+/// Keeps only the `$defs` the schema references, directly or through other definitions, and normalises it.
+fn finish(mut schema: JsonObject) -> JsonObject {
+    let defs = match schema.remove("$defs") {
+        Some(Value::Object(defs)) => defs,
+        _ => JsonObject::new(),
+    };
+    let mut used = BTreeSet::new();
+    refs(&Value::Object(schema.clone()), &mut used);
+    loop {
+        let before = used.len();
+        for name in used.clone() {
+            if let Some(def) = defs.get(&name) {
+                refs(def, &mut used);
+            }
+        }
+        if used.len() == before {
+            break;
+        }
+    }
+    let kept: JsonObject = defs.into_iter().filter(|(k, _)| used.contains(k)).collect();
+    if !kept.is_empty() {
+        schema.insert("$defs".into(), Value::Object(kept));
+    }
+    let mut value = Value::Object(schema);
+    normalise(&mut value);
+    match value {
+        Value::Object(o) => o,
+        _ => unreachable!("an object schema stays an object"),
+    }
+}
+
+/// The output schema for a tool answering with response `answer`: its properties, and either its required fields or
+/// an `AgentError`, so the structured content of a tool error conforms too.
+fn output(responses: &Value, error: &Value, answer: &str) -> JsonObject {
+    let response = variant(responses, "response", answer);
+    let mut defs = match response.get("$defs") {
+        Some(Value::Object(d)) => d.clone(),
+        _ => JsonObject::new(),
+    };
+    let mut error = error.as_object().cloned().unwrap_or_default();
+    error.remove("$schema");
+    if let Some(Value::Object(d)) = error.remove("$defs") {
+        defs.extend(d);
+    }
+    defs.insert("AgentError".into(), Value::Object(error));
+    let schema = json!({
+        "type": "object",
+        "$defs": defs,
+        "properties": response.get("properties").cloned().unwrap_or(json!({})),
+        "anyOf": [
+            {"required": response.get("required").cloned().unwrap_or(json!([]))},
+            {"$ref": "#/$defs/AgentError"},
+        ],
+    });
+    finish(schema.as_object().cloned().unwrap_or_default())
+}
+
 /// One tool per command: its description and input schema are the command's (without the `command` tag, which the
-/// tool name gives), its output schema the response it answers with.
+/// tool name gives), its output schema the response it answers with or an `AgentError`.
 fn tools() -> Vec<Tool> {
     let to_value = |s: schemars::Schema| serde_json::to_value(s).expect("a schema is JSON");
     let commands = to_value(schemars::schema_for!(Command));
     let responses = to_value(schemars::schema_for!(Response));
+    let error = to_value(schemars::schema_for!(AgentError));
     TOOLS
         .iter()
         .map(|&(name, answer)| {
@@ -78,8 +194,8 @@ fn tools() -> Vec<Tool> {
             if let Some(Value::Array(r)) = input.get_mut("required") {
                 r.retain(|f| f != "command");
             }
-            Tool::new_with_raw(name, description.map(Into::into), input)
-                .with_raw_output_schema(Arc::new(variant(&responses, "response", answer)))
+            Tool::new_with_raw(name, description.map(Into::into), finish(input))
+                .with_raw_output_schema(Arc::new(output(&responses, &error, answer)))
         })
         .collect()
 }
