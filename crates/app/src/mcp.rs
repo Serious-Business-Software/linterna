@@ -1,15 +1,18 @@
 //! `linterna mcp`: an MCP server over stdio with one tool per agent command. Stdout carries only protocol messages;
 //! logs go to stderr.
 
-use agent::{AgentError, Command, Engine, ErrorCode, NoProgress, Response, parse_command};
+use agent::{AgentError, Command, Engine, ErrorCode, Progress, Response, parse_command};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+    JsonObject, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken,
+    ServerCapabilities, ServerConfig, Tool,
 };
 use rmcp::service::RequestContext;
-use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
+use rmcp::{ErrorData, Peer, RoleServer, ServerHandler, ServiceExt};
 use serde_json::Value;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
@@ -118,6 +121,48 @@ fn tool_error(e: &AgentError) -> CallToolResult {
     result
 }
 
+/// Sends MCP progress notifications through the request's peer when it carries a progress token, and reports a
+/// cancel once the request's cancellation token fires.
+struct McpProgress {
+    cancelled: Arc<AtomicBool>,
+    notify: Option<(Peer<RoleServer>, ProgressToken, Handle)>,
+}
+
+impl McpProgress {
+    fn for_request(context: &RequestContext<RoleServer>) -> McpProgress {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (ct, flag) = (context.ct.clone(), cancelled.clone());
+        // The token also fires once the response is sent, so this task never outlives the request.
+        tokio::spawn(async move {
+            ct.cancelled().await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let notify = (context.meta.get_progress_token())
+            .map(|token| (context.peer.clone(), token, Handle::current()));
+        McpProgress { cancelled, notify }
+    }
+}
+
+impl Progress for McpProgress {
+    /// Runs on the blocking thread executing the command, so it can wait for each notification to be sent, which
+    /// keeps them in order.
+    fn report(&self, done: u32, total: u32) {
+        if let Some((peer, token, runtime)) = &self.notify {
+            let param = ProgressNotificationParam::new(token.clone(), f64::from(done))
+                .with_total(f64::from(total));
+            if let Err(e) = runtime.block_on(peer.notify_progress(param)) {
+                // The client has gone, so nobody is waiting for the rest of the command.
+                tracing::warn!("cannot send a progress notification, stopping: {e}");
+                self.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
 /// The server: one engine over every registered game, shared by all calls and locked by each.
 struct Linterna {
     engine: Arc<Mutex<Engine>>,
@@ -137,7 +182,7 @@ impl Linterna {
     async fn run(
         &self,
         request: CallToolRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
         let mut args = request.arguments.unwrap_or_default();
         args.insert("command".into(), Value::String(request.name.to_string()));
@@ -145,8 +190,9 @@ impl Linterna {
             Ok(cmd) => cmd,
             Err(e) => return Ok(tool_error(&e)),
         };
+        let progress = McpProgress::for_request(&context);
         let mut engine = self.engine.clone().lock_owned().await;
-        let result = tokio::task::spawn_blocking(move || engine.execute(cmd, &NoProgress))
+        let result = tokio::task::spawn_blocking(move || engine.execute(cmd, &progress))
             .await
             .map_err(|e| ErrorData::internal_error(format!("the command failed: {e}"), None))?;
         let answer = result.and_then(|r| structured(&r).map(|v| (summary(&r), v)));
