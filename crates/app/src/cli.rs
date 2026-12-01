@@ -52,8 +52,8 @@ pub enum Subcommands {
 /// Where the agent front ends may read and write files.
 #[derive(Args, Debug)]
 pub struct RootArgs {
-    /// Command paths resolve against this directory, and files outside it (other than the capture directory in the
-    /// temp directory) are refused.
+    /// Command paths resolve against this directory, and files outside it are refused. Captures default to
+    /// `<root>/.linterna/captures`.
     #[arg(long, default_value = ".")]
     pub root: PathBuf,
 }

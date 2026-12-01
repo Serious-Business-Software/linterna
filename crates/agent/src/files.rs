@@ -34,32 +34,43 @@ impl FileRoot {
     /// Resolves `path` against the root: its deepest existing ancestor is canonicalized (so `..` and symlinks are
     /// followed), as is the file itself if it exists, and the result must lie inside the root. A `..` below a
     /// directory that does not exist cannot be checked, so it is refused too.
+    ///
+    /// Only a part that does not exist is treated as missing; any other failure to canonicalize (a path through a
+    /// file, a symlink loop, a directory that cannot be read) refuses the path.
     pub fn resolve(&self, path: &Path) -> Result<PathBuf, AgentError> {
-        let resolved = canonical_ancestor(&self.root.join(path));
-        if let Some(p) = resolved.filter(|p| p.starts_with(&self.root)) {
-            return Ok(p);
-        }
         let root = self.root.display().to_string();
-        Err(AgentError {
+        let refuse = |why: String| AgentError {
             code: ErrorCode::Path,
-            message: format!("path {} is outside the file root {root}", path.display()),
-            valid: vec![root],
-        })
+            message: format!("path {} {why}", path.display()),
+            valid: vec![root.clone()],
+        };
+        match canonical_ancestor(&self.root.join(path)) {
+            Ok(Some(p)) if p.starts_with(&self.root) => Ok(p),
+            Ok(_) => Err(refuse(format!("is outside the file root {root}"))),
+            Err(e) => Err(refuse(format!("cannot be resolved: {e}"))),
+        }
     }
 }
 
 /// `path` with its deepest existing ancestor canonicalized and the missing rest appended, or `None` when no ancestor
-/// exists or a missing part ends in `..`.
-fn canonical_ancestor(path: &Path) -> Option<PathBuf> {
+/// exists or a missing part ends in `..`. A failure other than "not found" is returned as it is.
+fn canonical_ancestor(path: &Path) -> std::io::Result<Option<PathBuf>> {
     let mut existing = path;
     let mut rest = Vec::new();
     loop {
-        if let Ok(mut out) = existing.canonicalize() {
-            out.extend(rest.iter().rev());
-            return Some(out);
+        match existing.canonicalize() {
+            Ok(mut out) => {
+                out.extend(rest.iter().rev());
+                return Ok(Some(out));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
         }
-        rest.push(existing.file_name()?);
-        existing = existing.parent()?;
+        let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
+            return Ok(None);
+        };
+        rest.push(name);
+        existing = parent;
     }
 }
 

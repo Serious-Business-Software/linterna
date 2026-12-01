@@ -186,6 +186,11 @@ impl Linterna {
         request: CallToolRequestParams,
         context: RequestContext<RoleServer>,
     ) -> Result<CallToolResult, ErrorData> {
+        if !TOOLS.iter().any(|&(name, _)| name == request.name) {
+            let message = format!("unknown tool {:?}", request.name);
+            let names: Vec<&str> = TOOLS.iter().map(|&(name, _)| name).collect();
+            return Err(ErrorData::invalid_params(message, Some(names.into())));
+        }
         let mut args = request.arguments.unwrap_or_default();
         args.insert("command".into(), Value::String(request.name.to_string()));
         let cmd = match parse_command(&Value::Object(args).to_string()) {
@@ -194,6 +199,15 @@ impl Linterna {
         };
         let progress = McpProgress::for_request(&context);
         let mut engine = self.engine.clone().lock_owned().await;
+        // A call cancelled while it waited for the engine must not run once it gets it.
+        if context.ct.is_cancelled() {
+            let error = AgentError {
+                code: ErrorCode::Cancelled,
+                message: "cancelled before it started".into(),
+                valid: Vec::new(),
+            };
+            return Ok(tool_error(&error));
+        }
         let result = tokio::task::spawn_blocking(move || engine.execute(cmd, &progress))
             .await
             .map_err(|e| ErrorData::internal_error(format!("the command failed: {e}"), None))?;
