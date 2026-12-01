@@ -1,0 +1,12 @@
+{
+  "width": 15,
+  "height": 11,
+  "loops": 6,
+  "walk_ticks": 8,
+  "run_ticks": 4,
+  "light": 3,
+  "wanderers": 4,
+  "wander_ticks": 14,
+  "noise": 6,
+  "bot": false
+}
