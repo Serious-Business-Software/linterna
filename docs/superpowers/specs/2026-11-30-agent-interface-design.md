@@ -19,7 +19,7 @@ It comes before the survival game so that the game's bots and agent playtesters 
 ## Non-goals
 
 - Watch mode itself. This plan only exposes the session events it will consume.
-- Remote or networked access. MCP over stdio only, on the local machine.
+- Remote or networked access. MCP over stdio only for now, on the local machine; the SDK's HTTP transport can be added later for watch mode.
 - Editing game code or assets through the interface. Agents edit files with their own tools; this interface runs and inspects games.
 - Authentication or multi-user access.
 
@@ -49,9 +49,11 @@ Sessions live in memory in one process. The CLI's existing one-shot commands kee
 
 | Approach | Trade-off | Outcome |
 |---|---|---|
-| A. One command layer, with a small MCP stdio server written in-house on serde_json | No new dependencies, and the gate's approved list is unchanged. We write the MCP framing (initialize, tools/list, tools/call), which is small, and must keep up with protocol changes ourselves | **Recommended** |
-| B. The same layer, with the official Rust MCP SDK | Tracks the protocol for us, but pulls in an async runtime (tokio) and a large dependency tree, for a stdio server that handles one request at a time | Rejected for now; revisit if we need streaming or remote transport |
+| A. One command layer, with the MCP server built on the official Rust MCP SDK (`rmcp`, maintained by the MCP project, actively released) | Adds `rmcp` and an async runtime (`tokio`) to the app side only. The simulation stays synchronous and deterministic, and the web build does not include them. In return we get correct protocol handling, protocol-version negotiation, progress notifications for long `step` and `seek` calls, cancellation, structured tool output, and tool schemas from the same `schemars` types the engine already uses. The streamable HTTP transport is also available later, for a remote or browser watch viewer | **Chosen** (owner asked for the best product over the easiest) |
+| B. The same layer, with a small MCP server written in-house on serde_json | No new dependencies, but we would own protocol correctness and every spec revision, and would likely skip progress, cancellation and structured output at first. Subtle protocol bugs would make agents fail in ways that are hard to diagnose | Rejected |
 | C. CLI only, with JSON output, and agents call it through their shell | Smallest, but no stateful sessions, so every question replays from tick 0, and agents can't hold a game open between calls | Rejected |
+
+New dependencies, for owner approval: `rmcp` and `tokio` (and their transitive crates), added to the gate's approved list and used only by the `agent` crate and the app binary. They must pass `cargo deny`, and the gate's float and unsafe rules still apply to our code.
 
 ## Decisions (Claude's calls; engine plumbing)
 
@@ -61,6 +63,8 @@ Sessions live in memory in one process. The CLI's existing one-shot commands kee
 - Captures are written to a directory the caller names, defaulting to a temp folder per session. The MCP tool returns the path; it does not embed image bytes by default.
 - `step` refuses more than 1,000,000 ticks in one call, and `seek` refuses ticks beyond 10,000,000, so an agent's mistake can't hang the process; both limits are constants.
 - The MCP server logs to stderr only, so stdout carries nothing but protocol messages.
+- Long `step`, `seek` and `verify` calls send MCP progress notifications and honour cancellation, checked between ticks, so a cancelled call leaves the session at a whole tick.
+- Tool results use MCP structured output, with an output schema, plus a short text summary for clients that only read text.
 - Every command and result type derives `JsonSchema`, and the MCP tool schemas are generated from those types, so the CLI, the library and MCP can't drift apart.
 
 ## Acceptance
