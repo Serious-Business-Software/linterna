@@ -1,0 +1,13 @@
+#![forbid(unsafe_code)]
+//! The agent interface: one typed command set over any registered game.
+
+pub mod command;
+pub mod error;
+
+pub use command::{Command, GameInfo, Response, StepInputs};
+pub use error::{AgentError, ErrorCode};
+
+/// The most ticks one `step` call may run.
+pub const MAX_STEP_TICKS: u32 = 1_000_000;
+/// The highest tick `seek` accepts.
+pub const MAX_SEEK_TICK: u32 = 10_000_000;

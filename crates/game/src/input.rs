@@ -1,5 +1,6 @@
 //! Per-tick player input.
 
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Button bits for `PlayerInput::buttons`.
@@ -10,7 +11,7 @@ pub mod buttons {
 }
 
 /// One player's input for one tick: a direction on each axis in `-1..=1` and a button bitset.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct PlayerInput {
     pub axis: [i8; 2],
     pub buttons: u16,
@@ -27,7 +28,7 @@ impl PlayerInput {
 }
 
 /// The input of up to four players for one tick.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Inputs {
     pub players: [PlayerInput; 4],
 }

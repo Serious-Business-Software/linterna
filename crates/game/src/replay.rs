@@ -3,6 +3,7 @@
 use crate::session::{Session, SessionError};
 use crate::{Event, Game, Inputs};
 use fixed::StateHash;
+use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 pub const GAME_REPLAY_VERSION: u32 = 1;
@@ -19,7 +20,7 @@ pub struct GameReplay {
 }
 
 /// An `Event` as stored in a replay file.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EventRecord {
     pub kind: String,
     pub id: u32,
