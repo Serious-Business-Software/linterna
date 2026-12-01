@@ -5,9 +5,7 @@ use crate::overrides::apply_overrides;
 use anyhow::Context;
 use game::session::Session;
 use game::{DrawList, Game, Inputs};
-use render::draw_list::{build_draw_list, camera_for_view};
-use render::gpu::Gpu;
-use render::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen};
+use render::capture::capture_game;
 use render::readback::RgbaImage;
 use std::path::PathBuf;
 
@@ -147,20 +145,9 @@ pub fn session_at<G: Game>(
 
 /// Renders the session's current state offscreen at `size`.
 pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
-    let gpu = Gpu::new_headless()?;
-    let limits = gpu.device.limits();
-    crate::capture::check_size(
-        size,
-        limits.max_texture_dimension_2d,
-        limits.max_buffer_size,
-    )?;
     let mut list = DrawList::default();
     G::draw(session.state(), &mut list);
-    let camera = camera_for_view(&G::view(session.state()), size[0] as f32 / size[1] as f32);
-    let mut instances = Vec::new();
-    build_draw_list(&list, &list, 1.0, &camera, &mut instances);
-    let mut renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
-    render_offscreen(&gpu, &mut renderer, size, &camera, &instances)
+    capture_game(&list, &G::view(session.state()), size)
 }
 
 pub fn execute<G: Game>(

@@ -1,0 +1,119 @@
+//! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
+
+use crate::draw_list::{build_draw_list, camera_for_view};
+use crate::gpu::Gpu;
+use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen};
+use crate::readback::RgbaImage;
+use fixed::{CHUNK_SHIFT, Fx, WorldPos};
+use game::{DrawItem, DrawList, View};
+
+/// Bytes per pixel row of the readback buffer, padded to the copy alignment.
+const ROW_ALIGN: u64 = 256;
+
+/// Fails with a clear message when `size` is empty or more than the GPU can render or read back.
+pub fn check_size(
+    size: [u32; 2],
+    max_texture_dimension: u32,
+    max_buffer_bytes: u64,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        size.iter().all(|&n| n > 0),
+        "capture size {}x{} is empty; both sides must be at least 1",
+        size[0],
+        size[1]
+    );
+    anyhow::ensure!(
+        size.iter().all(|&n| n <= max_texture_dimension),
+        "capture size {}x{} is larger than this GPU's maximum texture size of {max_texture_dimension}",
+        size[0],
+        size[1]
+    );
+    let row = (u64::from(size[0]) * 4).div_ceil(ROW_ALIGN) * ROW_ALIGN;
+    let bytes = row * u64::from(size[1]);
+    anyhow::ensure!(
+        bytes <= max_buffer_bytes,
+        "capture size {}x{} needs a {bytes} byte readback buffer, more than this GPU's maximum of {max_buffer_bytes}",
+        size[0],
+        size[1]
+    );
+    Ok(())
+}
+
+/// Renders `draw` through the camera for `view` offscreen at `size`, on a fresh headless GPU.
+pub fn capture_game(draw: &DrawList, view: &View, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
+    let gpu = Gpu::new_headless()?;
+    let limits = gpu.device.limits();
+    check_size(
+        size,
+        limits.max_texture_dimension_2d,
+        limits.max_buffer_size,
+    )?;
+    let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
+    let mut instances = Vec::new();
+    build_draw_list(draw, draw, 1.0, &camera, &mut instances);
+    let mut renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
+    render_offscreen(&gpu, &mut renderer, size, &camera, &instances)
+}
+
+/// One axis of a world position in world units.
+fn units(pos: WorldPos, axis: usize) -> f64 {
+    let chunk_units = f64::from(1u32 << (CHUNK_SHIFT - 16));
+    f64::from(pos.chunk[axis]) * chunk_units + fx(pos.local[axis])
+}
+
+fn fx(v: Fx) -> f64 {
+    f64::from(v.0) / 65536.0
+}
+
+/// The centre and half extents of an item in world units, matching how `build_draw_list` lays it out.
+fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
+    match item {
+        DrawItem::Rect { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
+        DrawItem::Circle { center, radius, .. } => (*center, [fx(*radius), fx(*radius)]),
+        DrawItem::Number {
+            pos,
+            value,
+            digit_height,
+            ..
+        } => {
+            let h = fx(*digit_height);
+            let digits = f64::from(value.checked_ilog10().unwrap_or(0) + 1);
+            (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
+        }
+    }
+}
+
+/// A plain-text summary of a draw list: the item count, then each distinct item id with its bounds in world units,
+/// rounded to whole units, as `id 3: x -1..1, y 4..6`.
+pub fn describe(draw: &DrawList) -> String {
+    let mut bounds: Vec<(u32, [f64; 4])> = Vec::new();
+    for (id, _, item) in draw.items() {
+        let (center, half) = extent(item);
+        let (x, y) = (units(center, 0), units(center, 1));
+        let b = [x - half[0], x + half[0], y - half[1], y + half[1]];
+        match bounds.iter_mut().find(|(i, _)| i == id) {
+            Some((_, a)) => {
+                *a = [
+                    a[0].min(b[0]),
+                    a[1].max(b[1]),
+                    a[2].min(b[2]),
+                    a[3].max(b[3]),
+                ]
+            }
+            None => bounds.push((*id, b)),
+        }
+    }
+    let count = draw.items().len();
+    let mut out = format!("{count} draw item{}", if count == 1 { "" } else { "s" });
+    for (id, [x0, x1, y0, y1]) in bounds {
+        let r = |v: f64| v.round() as i64;
+        out.push_str(&format!(
+            "; id {id}: x {}..{}, y {}..{}",
+            r(x0),
+            r(x1),
+            r(y0),
+            r(y1)
+        ));
+    }
+    out
+}

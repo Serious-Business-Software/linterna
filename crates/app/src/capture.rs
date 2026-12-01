@@ -25,31 +25,7 @@ impl CaptureInfo {
     }
 }
 
-/// Bytes per pixel row of the readback buffer, padded to the copy alignment.
-const ROW_ALIGN: u64 = 256;
-
-/// Fails with a clear message when `size` is more than the GPU can render or read back.
-pub fn check_size(
-    size: [u32; 2],
-    max_texture_dimension: u32,
-    max_buffer_bytes: u64,
-) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        size.iter().all(|&n| n <= max_texture_dimension),
-        "capture size {}x{} is larger than this GPU's maximum texture size of {max_texture_dimension}",
-        size[0],
-        size[1]
-    );
-    let row = (u64::from(size[0]) * 4).div_ceil(ROW_ALIGN) * ROW_ALIGN;
-    let bytes = row * u64::from(size[1]);
-    anyhow::ensure!(
-        bytes <= max_buffer_bytes,
-        "capture size {}x{} needs a {bytes} byte readback buffer, more than this GPU's maximum of {max_buffer_bytes}",
-        size[0],
-        size[1]
-    );
-    Ok(())
-}
+pub use render::capture::check_size;
 
 /// Simulates `scenario` to `tick` and renders that state at `size`.
 pub fn capture(

@@ -1,7 +1,9 @@
 //! The engine: open sessions over registered games and run commands against them.
 
+use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay, load_game_replay};
-use std::path::Path;
+use render::capture::{capture_game, describe};
+use std::path::{Path, PathBuf};
 
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
@@ -180,8 +182,35 @@ impl Engine {
                     what: divergence.map(|d| d.what.to_string()),
                 })
             }
-            Command::Capture { .. } => Err(error(ErrorCode::Io, "not implemented yet".into())),
+            Command::Capture { session, dir, size } => self.capture(&session, dir, size),
         }
+    }
+
+    /// Renders the session's current frame to `<dir>/<session>-t<tick>.png` (`dir` defaults to
+    /// `linterna-captures` in the temp directory) and describes what was drawn.
+    fn capture(
+        &self,
+        id: &str,
+        dir: Option<PathBuf>,
+        size: [u32; 2],
+    ) -> Result<Response, AgentError> {
+        let s = self.session(id)?;
+        let mut draw = DrawList::default();
+        s.draw(&mut draw);
+        let image = capture_game(&draw, &s.view(), size)
+            .map_err(|e| error(ErrorCode::Capture, format!("{e:#}")))?;
+        let dir = dir.unwrap_or_else(|| std::env::temp_dir().join("linterna-captures"));
+        let path = dir.join(format!("{id}-t{}.png", s.tick()));
+        let path = std::path::absolute(&path).map_err(|e| io_error("resolve", &path, &e))?;
+        image.write_png(&path).map_err(|e| {
+            let message = format!("cannot write {}: {e:#}", path.display());
+            error(ErrorCode::Io, message)
+        })?;
+        Ok(Response::Captured {
+            path,
+            size,
+            description: describe(&draw),
+        })
     }
 
     /// Stores `session` under a fresh id and returns `response` with that id filled in.

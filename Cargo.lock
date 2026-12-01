@@ -15,6 +15,7 @@ dependencies = [
  "fixed",
  "game",
  "pong",
+ "render",
  "schemars",
  "serde",
  "serde_json",
