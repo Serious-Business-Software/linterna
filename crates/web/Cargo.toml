@@ -12,6 +12,7 @@ workspace = true
 app = { path = "../app" }
 game = { path = "../game" }
 pong = { path = "../pong" }
+lantern = { path = "../lantern" }
 render = { path = "../render" }
 wasm-bindgen = "0.2"
 anyhow = "1"

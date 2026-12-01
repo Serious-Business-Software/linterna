@@ -2874,6 +2874,7 @@ dependencies = [
  "anyhow",
  "app",
  "game",
+ "lantern",
  "pong",
  "render",
  "wasm-bindgen",

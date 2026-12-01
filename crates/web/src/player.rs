@@ -62,6 +62,8 @@ struct Player<G: Game> {
     started: bool,
     clock: TickClock,
     keys: GameKeys,
+    /// The tick whose hash `status` keeps as the checkpoint.
+    checkpoint: u32,
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
@@ -83,7 +85,7 @@ impl<G: Game> Player<G> {
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
-            if self.session.tick_index() == crate::CHECKPOINT_TICK {
+            if self.session.tick_index() == self.checkpoint {
                 let hash = self.session.hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
             }
@@ -156,6 +158,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
 
 fn run<G: Game + 'static>(
     canvas: web_sys::HtmlCanvasElement,
+    checkpoint: u32,
     default_config: &str,
     seed: u32,
     sets: Vec<String>,
@@ -183,6 +186,7 @@ fn run<G: Game + 'static>(
         started: false,
         clock: TickClock::new(G::TICK_RATE),
         keys: GameKeys::default(),
+        checkpoint,
         last_frame: Instant::now(),
         prev,
         curr,
@@ -200,8 +204,13 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
         .and_then(|d| d.get_element_by_id(canvas_id))
         .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
         .ok_or_else(|| anyhow::anyhow!("no canvas with id {canvas_id:?}"))?;
+    let at = crate::checkpoint_tick(game);
     match game {
-        "pong" => run::<pong::Pong>(canvas, include_str!("../../pong/pong.json"), seed, sets),
+        "pong" => run::<pong::Pong>(canvas, at, include_str!("../../pong/pong.json"), seed, sets),
+        "lantern" => {
+            let default = include_str!("../../lantern/lantern.json");
+            run::<lantern::Lantern>(canvas, at, default, seed, sets)
+        }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
             crate::GAMES.join(", ")

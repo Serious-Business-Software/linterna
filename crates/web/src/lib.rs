@@ -11,10 +11,18 @@ use app::game_cmd::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Games that can be played in the browser.
-pub const GAMES: &[&str] = &["pong"];
+pub const GAMES: &[&str] = &["pong", "lantern"];
 
 /// The tick whose state hash the demo page checks against the desktop value.
 pub const CHECKPOINT_TICK: u32 = 3600;
+
+/// The checkpoint tick for `game`: 600 for Lantern (the bot's seed 1 run is over by then), `CHECKPOINT_TICK` else.
+pub fn checkpoint_tick(game: &str) -> u32 {
+    match game {
+        "lantern" => 600,
+        _ => CHECKPOINT_TICK,
+    }
+}
 
 /// Plays `game` in the canvas with the given id. `sets` are `--set`-style config overrides, the same strings as on the
 /// command line (`/p1="bot"` and `/p2="bot"` make a computer against computer match to watch). Returns at once; the
@@ -65,6 +73,21 @@ pub fn pong_bot_hash(ticks: u32) -> String {
         ..Common::default()
     };
     match session_at::<pong::Pong>(include_str!("../../pong/pong.json"), &common, ticks) {
+        Ok(session) => session.hash().to_hex(),
+        Err(e) => format!("error: {e:#}"),
+    }
+}
+
+/// The state hash of a Lantern run played by the bot after `ticks` ticks (seed 1), as 16 hex digits: the same as
+/// `linterna game-run lantern --ticks N --set /bot=true`.
+#[wasm_bindgen]
+pub fn lantern_bot_hash(ticks: u32) -> String {
+    let common = Common {
+        sets: vec!["/bot=true".into()],
+        ..Common::default()
+    };
+    let default = include_str!("../../lantern/lantern.json");
+    match session_at::<lantern::Lantern>(default, &common, ticks) {
         Ok(session) => session.hash().to_hex(),
         Err(e) => format!("error: {e:#}"),
     }

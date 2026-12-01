@@ -16,7 +16,7 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(GateArgs),
-    /// Build the browser version of Pong into dist/web/pong/.
+    /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
     Web,
     /// Run the determinism comparisons for one scenario file (used by the gate).
     #[command(hide = true)]
