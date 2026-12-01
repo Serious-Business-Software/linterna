@@ -44,9 +44,18 @@ pub enum Subcommands {
     /// Re-run a game replay and report the first tick that differs.
     GameVerify(GameVerifyArgs),
     /// Read one JSON agent command per stdin line and print one JSON answer per line, until end of input.
-    Repl,
+    Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
-    Mcp,
+    Mcp(RootArgs),
+}
+
+/// Where the agent front ends may read and write files.
+#[derive(Args, Debug)]
+pub struct RootArgs {
+    /// Command paths resolve against this directory, and files outside it (other than the capture directory in the
+    /// temp directory) are refused.
+    #[arg(long, default_value = ".")]
+    pub root: PathBuf,
 }
 
 /// Options every game command shares.

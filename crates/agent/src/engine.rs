@@ -1,13 +1,19 @@
 //! The engine: open sessions over registered games and run commands against them.
+//!
+//! File paths: an engine from `Engine::new` reads and writes wherever its (trusted, Rust) caller says. One from
+//! `Engine::with_root`, which `linterna repl` and `linterna mcp` always use, resolves every command path against its
+//! root and refuses anything outside it or the default capture directory (`ErrorCode::Path`). For every engine, `save`
+//! writes only `.json` files, never overwrites a file that is not a game replay and writes through a temporary file
+//! and a rename; a replay that does not parse is reported by path, line and column, never by its contents.
 
 use game::DrawList;
-use game::replay::{GAME_REPLAY_VERSION, GameReplay, load_game_replay};
+use game::replay::{GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe};
 use std::path::{Path, PathBuf};
 
+use crate::files::{FileRoot, default_capture_dir, write_replay};
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
-use crate::registry::session_error;
 use crate::{
     AgentError, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK, MAX_STEP_TICKS,
     Registry, Response, StepInputs,
@@ -49,6 +55,8 @@ pub struct Engine {
     next_id: u64,
     /// The headless GPU, opened by the first capture and kept for the rest.
     capturer: Option<Capturer>,
+    /// Where command paths may point; `None` for an engine whose caller is trusted.
+    files: Option<FileRoot>,
 }
 
 impl Engine {
@@ -58,6 +66,24 @@ impl Engine {
             sessions: Vec::new(),
             next_id: 1,
             capturer: None,
+            files: None,
+        }
+    }
+
+    /// An engine whose command paths must resolve inside `root` (or the default capture directory).
+    pub fn with_root(registry: Registry, root: &Path) -> Result<Engine, AgentError> {
+        let files = FileRoot::new(root)?;
+        Ok(Engine {
+            files: Some(files),
+            ..Engine::new(registry)
+        })
+    }
+
+    /// `path` as the engine will use it: checked against the file root, or made absolute when there is none.
+    fn resolve(&self, path: &Path) -> Result<PathBuf, AgentError> {
+        match &self.files {
+            Some(files) => files.resolve(path),
+            None => std::path::absolute(path).map_err(|e| io_error("resolve", path, &e)),
         }
     }
 
@@ -173,7 +199,8 @@ impl Engine {
                 let replay = self.session(&session)?.record();
                 let json = serde_json::to_string_pretty(&replay)
                     .map_err(|e| error(ErrorCode::Replay, e.to_string()))?;
-                std::fs::write(&path, json).map_err(|e| io_error("write", &path, &e))?;
+                let path = self.resolve(&path)?;
+                write_replay(&path, &json)?;
                 Ok(Response::Saved {
                     path,
                     ticks: replay.inputs.len() as u32,
@@ -181,7 +208,7 @@ impl Engine {
             }
             Command::Load { path, tick } => self.load(&path, tick, progress),
             Command::Verify { path } => {
-                let replay = read_replay(&path)?;
+                let replay = read_replay(&self.resolve(&path)?)?;
                 let entry = self.replay_entry(&replay)?;
                 let divergence = (entry.verify)(&replay)?;
                 Ok(Response::Verified {
@@ -202,7 +229,10 @@ impl Engine {
         dir: Option<PathBuf>,
         size: [u32; 2],
     ) -> Result<Response, AgentError> {
-        let s = self.sessions[self.index_of(id)?].1.as_ref();
+        let i = self.index_of(id)?;
+        let dir = dir.unwrap_or_else(default_capture_dir);
+        let path = self.resolve(&dir.join(format!("{id}-t{}.png", self.sessions[i].1.tick())))?;
+        let s = self.sessions[i].1.as_ref();
         let mut draw = DrawList::default();
         s.draw(&mut draw);
         let capturer = match &mut self.capturer {
@@ -214,9 +244,6 @@ impl Engine {
         let image = capturer
             .capture(&draw, &s.view(), size)
             .map_err(capture_error)?;
-        let dir = dir.unwrap_or_else(|| std::env::temp_dir().join("linterna-captures"));
-        let path = dir.join(format!("{id}-t{}.png", s.tick()));
-        let path = std::path::absolute(&path).map_err(|e| io_error("resolve", &path, &e))?;
         image.write_png(&path).map_err(|e| {
             let message = format!("cannot write {}: {e:#}", path.display());
             error(ErrorCode::Io, message)
@@ -260,7 +287,7 @@ impl Engine {
         tick: Option<u32>,
         progress: &dyn Progress,
     ) -> Result<Response, AgentError> {
-        let replay = read_replay(path)?;
+        let replay = read_replay(&self.resolve(path)?)?;
         if replay.version != GAME_REPLAY_VERSION {
             let message = format!(
                 "replay version {} is not supported (this build reads version {GAME_REPLAY_VERSION})",
@@ -408,9 +435,18 @@ fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {
     )
 }
 
+/// Reads a replay file. A parse failure names the file, line and column but quotes nothing from it.
 fn read_replay(path: &Path) -> Result<GameReplay, AgentError> {
     let text = std::fs::read_to_string(path).map_err(|e| io_error("read", path, &e))?;
-    load_game_replay(&text).map_err(session_error)
+    serde_json::from_str(&text).map_err(|e| {
+        let message = format!(
+            "{} is not a valid game replay (line {}, column {})",
+            path.display(),
+            e.line(),
+            e.column()
+        );
+        error(ErrorCode::Replay, message)
+    })
 }
 
 fn default_config(entry: &GameEntry) -> Result<serde_json::Value, AgentError> {

@@ -10,6 +10,7 @@ use rmcp::model::{
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, Peer, RoleServer, ServerHandler, ServiceExt};
 use serde_json::Value;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::runtime::Handle;
@@ -170,11 +171,12 @@ struct Linterna {
 }
 
 impl Linterna {
-    fn new() -> Linterna {
-        Linterna {
-            engine: Arc::new(Mutex::new(Engine::new(crate::registry::agent_registry()))),
+    fn new(root: &Path) -> Result<Linterna, AgentError> {
+        let engine = Engine::with_root(crate::registry::agent_registry(), root)?;
+        Ok(Linterna {
+            engine: Arc::new(Mutex::new(engine)),
             tools: tools(),
-        }
+        })
     }
 
     /// Parses the call as the command its tool names and runs it on a blocking thread while holding the engine
@@ -231,8 +233,9 @@ impl ServerHandler for Linterna {
     }
 }
 
-/// Serves MCP on stdin and stdout until the client disconnects.
-pub fn run_mcp() -> anyhow::Result<()> {
+/// Serves MCP on stdin and stdout until the client disconnects, with command files kept inside `root`.
+pub fn run_mcp(root: &Path) -> anyhow::Result<()> {
+    let server = Linterna::new(root)?;
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
@@ -242,7 +245,7 @@ pub fn run_mcp() -> anyhow::Result<()> {
         .enable_all()
         .build()?;
     let result = runtime.block_on(async {
-        let service = Linterna::new()
+        let service = server
             .serve((tokio::io::stdin(), tokio::io::stdout()))
             .await?;
         service.waiting().await?;

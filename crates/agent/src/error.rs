@@ -16,6 +16,7 @@ pub enum ErrorCode {
     Capture,
     Io,
     Cancelled,
+    Path,
 }
 
 /// A failed command. `valid` lists the choices the caller could have used (empty when none apply).

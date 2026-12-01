@@ -3,6 +3,7 @@
 use agent::{AgentError, Engine, ErrorCode, NoProgress, parse_command};
 use serde_json::{Value, json};
 use std::io::{BufRead, Write};
+use std::path::Path;
 
 /// The answer to one command line: `{"ok": true, ...response}` or `{"ok": false, "error": {...}}`.
 pub fn answer(engine: &mut Engine, line: &str) -> Value {
@@ -24,11 +25,12 @@ pub fn answer(engine: &mut Engine, line: &str) -> Value {
     }
 }
 
-/// Runs commands from `input` against one engine over every registered game, answering each on `out`. Blank lines
+/// Runs commands from `input` against one engine over every registered game, with its files kept inside `root`,
+/// answering each on `out`. Blank lines
 /// are skipped. A failed command, or a line that is not UTF-8, is answered and the loop goes on; only a read or write
 /// failure ends it early.
-pub fn run_repl(mut input: impl BufRead, mut out: impl Write) -> anyhow::Result<()> {
-    let mut engine = Engine::new(crate::registry::agent_registry());
+pub fn run_repl(root: &Path, mut input: impl BufRead, mut out: impl Write) -> anyhow::Result<()> {
+    let mut engine = Engine::with_root(crate::registry::agent_registry(), root)?;
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
