@@ -1,7 +1,11 @@
 //! The engine: open sessions over registered games and run commands against them.
 
+use game::replay::{GAME_REPLAY_VERSION, GameReplay, load_game_replay};
+use std::path::Path;
+
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
+use crate::registry::session_error;
 use crate::{
     AgentError, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK, MAX_STEP_TICKS,
     Registry, Response, StepInputs,
@@ -146,12 +150,90 @@ impl Engine {
                 self.sessions.remove(i);
                 Ok(Response::Closed)
             }
-            Command::Capture { .. }
-            | Command::Fork { .. }
-            | Command::Save { .. }
-            | Command::Load { .. }
-            | Command::Verify { .. } => Err(error(ErrorCode::Io, "not implemented yet".into())),
+            Command::Fork { session } => {
+                let fork = self.session(&session)?.fork();
+                let response = Response::Opened {
+                    session: String::new(),
+                    tick: fork.tick(),
+                    hash: fork.hash().to_hex(),
+                };
+                Ok(self.adopt(fork, response))
+            }
+            Command::Save { session, path } => {
+                let replay = self.session(&session)?.record();
+                let json = serde_json::to_string_pretty(&replay)
+                    .map_err(|e| error(ErrorCode::Replay, e.to_string()))?;
+                std::fs::write(&path, json).map_err(|e| io_error("write", &path, &e))?;
+                Ok(Response::Saved {
+                    path,
+                    ticks: replay.inputs.len() as u32,
+                })
+            }
+            Command::Load { path, tick } => self.load(&path, tick),
+            Command::Verify { path } => {
+                let replay = read_replay(&path)?;
+                let entry = self.replay_entry(&replay)?;
+                let divergence = (entry.verify)(&replay)?;
+                Ok(Response::Verified {
+                    ok: divergence.is_none(),
+                    tick: divergence.map(|d| d.tick),
+                    what: divergence.map(|d| d.what.to_string()),
+                })
+            }
+            Command::Capture { .. } => Err(error(ErrorCode::Io, "not implemented yet".into())),
         }
+    }
+
+    /// Stores `session` under a fresh id and returns `response` with that id filled in.
+    fn adopt(&mut self, session: Box<dyn DynSession>, mut response: Response) -> Response {
+        let id = format!("s{}", self.next_id);
+        self.next_id += 1;
+        if let Response::Opened { session: slot, .. } = &mut response {
+            slot.clone_from(&id);
+        }
+        self.sessions.push((id, session));
+        response
+    }
+
+    /// The registered game a replay was recorded on, or `Replay` naming the games that are registered.
+    fn replay_entry(&self, replay: &GameReplay) -> Result<&GameEntry, AgentError> {
+        self.registry.get(&replay.game).map_err(|e| AgentError {
+            code: ErrorCode::Replay,
+            message: format!(
+                "the replay is for a game that is not registered: {}",
+                e.message
+            ),
+            ..e
+        })
+    }
+
+    /// Opens a session from a replay file and steps through its inputs to `tick` (the end when `None`).
+    fn load(&mut self, path: &Path, tick: Option<u32>) -> Result<Response, AgentError> {
+        let replay = read_replay(path)?;
+        if replay.version != GAME_REPLAY_VERSION {
+            let message = format!(
+                "replay version {} is not supported (this build reads version {GAME_REPLAY_VERSION})",
+                replay.version
+            );
+            return Err(error(ErrorCode::Replay, message));
+        }
+        let entry = self.replay_entry(&replay)?;
+        let total = replay.inputs.len();
+        let target = tick.map_or(total, |t| t as usize);
+        if target > total {
+            let message = format!("tick {target} is past the end of the replay at tick {total}");
+            return Err(error(ErrorCode::Replay, message));
+        }
+        let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
+        for input in &replay.inputs[..target] {
+            session.step(input);
+        }
+        let response = Response::Opened {
+            session: String::new(),
+            tick: session.tick(),
+            hash: session.hash().to_hex(),
+        };
+        Ok(self.adopt(session, response))
     }
 
     /// Opens on `config` (or the default), then applies each `--set` in turn, checking the config after each one
@@ -177,15 +259,12 @@ impl Engine {
                 ..e
             })?;
         }
-        let id = format!("s{}", self.next_id);
-        self.next_id += 1;
         let response = Response::Opened {
-            session: id.clone(),
+            session: String::new(),
             tick: session.tick(),
             hash: session.hash().to_hex(),
         };
-        self.sessions.push((id, session));
-        Ok(response)
+        Ok(self.adopt(session, response))
     }
 
     /// Runs `ticks` ticks, gathering every event. A cancel stops before the next tick, leaving the session at the
@@ -239,6 +318,18 @@ impl Engine {
             events,
         })
     }
+}
+
+fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {
+    error(
+        ErrorCode::Io,
+        format!("cannot {what} {}: {e}", path.display()),
+    )
+}
+
+fn read_replay(path: &Path) -> Result<GameReplay, AgentError> {
+    let text = std::fs::read_to_string(path).map_err(|e| io_error("read", path, &e))?;
+    load_game_replay(&text).map_err(session_error)
 }
 
 fn default_config(entry: &GameEntry) -> Result<serde_json::Value, AgentError> {

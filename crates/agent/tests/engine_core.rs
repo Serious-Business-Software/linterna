@@ -257,11 +257,15 @@ fn errors_name_the_problem_and_the_choices() {
     }
     let err = run(&mut e, Command::Schema { game: "x".into() }).unwrap_err();
     assert_eq!(err.code, ErrorCode::UnknownGame);
-    let err = run(&mut e, Command::Fork { session: s2 }).unwrap_err();
-    assert_eq!(
-        (err.code, err.message.as_str()),
-        (ErrorCode::Io, "not implemented yet")
-    );
+    let err = run(
+        &mut e,
+        Command::Fork {
+            session: "s99".into(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.code, ErrorCode::UnknownSession);
+    assert_eq!(err.valid, vec![s2, "s3".to_string()]);
 }
 
 #[test]
