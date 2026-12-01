@@ -2,7 +2,7 @@
 
 use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay, load_game_replay};
-use render::capture::{capture_game, describe};
+use render::capture::{Capturer, describe};
 use std::path::{Path, PathBuf};
 
 use crate::overrides::apply_overrides;
@@ -47,6 +47,8 @@ pub struct Engine {
     registry: Registry,
     sessions: Vec<(String, Box<dyn DynSession>)>,
     next_id: u64,
+    /// The headless GPU, opened by the first capture and kept for the rest.
+    capturer: Option<Capturer>,
 }
 
 impl Engine {
@@ -55,7 +57,13 @@ impl Engine {
             registry,
             sessions: Vec::new(),
             next_id: 1,
+            capturer: None,
         }
+    }
+
+    /// Whether a capture has opened the headless GPU yet.
+    pub fn has_gpu(&self) -> bool {
+        self.capturer.is_some()
     }
 
     /// The open session `id`, or `UnknownSession` listing the open ids.
@@ -189,16 +197,23 @@ impl Engine {
     /// Renders the session's current frame to `<dir>/<session>-t<tick>.png` (`dir` defaults to
     /// `linterna-captures` in the temp directory) and describes what was drawn.
     fn capture(
-        &self,
+        &mut self,
         id: &str,
         dir: Option<PathBuf>,
         size: [u32; 2],
     ) -> Result<Response, AgentError> {
-        let s = self.session(id)?;
+        let s = self.sessions[self.index_of(id)?].1.as_ref();
         let mut draw = DrawList::default();
         s.draw(&mut draw);
-        let image = capture_game(&draw, &s.view(), size)
-            .map_err(|e| error(ErrorCode::Capture, format!("{e:#}")))?;
+        let capturer = match &mut self.capturer {
+            Some(c) => c,
+            None => self
+                .capturer
+                .insert(Capturer::new().map_err(capture_error)?),
+        };
+        let image = capturer
+            .capture(&draw, &s.view(), size)
+            .map_err(capture_error)?;
         let dir = dir.unwrap_or_else(|| std::env::temp_dir().join("linterna-captures"));
         let path = dir.join(format!("{id}-t{}.png", s.tick()));
         let path = std::path::absolute(&path).map_err(|e| io_error("resolve", &path, &e))?;
@@ -379,6 +394,11 @@ fn run_ticks(
         progress.report(ticks, ticks);
     }
     Ok(())
+}
+
+/// A capture failure with its whole cause chain.
+fn capture_error(e: impl std::fmt::Display) -> AgentError {
+    error(ErrorCode::Capture, format!("{e:#}"))
 }
 
 fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {

@@ -25,16 +25,29 @@ pub fn answer(engine: &mut Engine, line: &str) -> Value {
 }
 
 /// Runs commands from `input` against one engine over every registered game, answering each on `out`. Blank lines
-/// are skipped. A failed command is answered and the loop goes on; only a read or write failure ends it early.
-pub fn run_repl(input: impl BufRead, mut out: impl Write) -> anyhow::Result<()> {
+/// are skipped. A failed command, or a line that is not UTF-8, is answered and the loop goes on; only a read or write
+/// failure ends it early.
+pub fn run_repl(mut input: impl BufRead, mut out: impl Write) -> anyhow::Result<()> {
     let mut engine = Engine::new(crate::registry::agent_registry());
-    for line in input.lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
+    let mut bytes = Vec::new();
+    loop {
+        bytes.clear();
+        if input.read_until(b'\n', &mut bytes)? == 0 {
+            return Ok(());
         }
-        writeln!(out, "{}", answer(&mut engine, &line))?;
+        let reply = match std::str::from_utf8(&bytes) {
+            Ok(line) if line.trim().is_empty() => continue,
+            Ok(line) => answer(&mut engine, line.trim_end_matches(['\n', '\r'])),
+            Err(e) => {
+                let error = AgentError {
+                    code: ErrorCode::BadInputs,
+                    message: format!("the command line is not valid UTF-8: {e}"),
+                    valid: Vec::new(),
+                };
+                json!({"ok": false, "error": error})
+            }
+        };
+        writeln!(out, "{reply}")?;
         out.flush()?;
     }
-    Ok(())
 }

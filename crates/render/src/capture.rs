@@ -39,20 +39,43 @@ pub fn check_size(
     Ok(())
 }
 
+/// A headless GPU and sprite renderer, opened once and kept for any number of captures.
+pub struct Capturer {
+    gpu: Gpu,
+    renderer: SpriteRenderer,
+}
+
+impl Capturer {
+    /// Opens a headless GPU and builds the offscreen renderer on it.
+    pub fn new() -> anyhow::Result<Capturer> {
+        let gpu = Gpu::new_headless()?;
+        let renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
+        Ok(Capturer { gpu, renderer })
+    }
+
+    /// Renders `draw` through the camera for `view` offscreen at `size`.
+    pub fn capture(
+        &mut self,
+        draw: &DrawList,
+        view: &View,
+        size: [u32; 2],
+    ) -> anyhow::Result<RgbaImage> {
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )?;
+        let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
+        let mut instances = Vec::new();
+        build_draw_list(draw, draw, 1.0, &camera, &mut instances);
+        render_offscreen(&self.gpu, &mut self.renderer, size, &camera, &instances)
+    }
+}
+
 /// Renders `draw` through the camera for `view` offscreen at `size`, on a fresh headless GPU.
 pub fn capture_game(draw: &DrawList, view: &View, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
-    let gpu = Gpu::new_headless()?;
-    let limits = gpu.device.limits();
-    check_size(
-        size,
-        limits.max_texture_dimension_2d,
-        limits.max_buffer_size,
-    )?;
-    let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
-    let mut instances = Vec::new();
-    build_draw_list(draw, draw, 1.0, &camera, &mut instances);
-    let mut renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
-    render_offscreen(&gpu, &mut renderer, size, &camera, &instances)
+    Capturer::new()?.capture(draw, view, size)
 }
 
 /// One axis of a world position in world units.
@@ -84,7 +107,7 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
 }
 
 /// A plain-text summary of a draw list: the item count, then each distinct item id with its bounds in world units,
-/// rounded to whole units, as `id 3: x -1..1, y 4..6`.
+/// to two decimal places, as `id 3: x -1.25..1.25, y 4.00..6.00`.
 pub fn describe(draw: &DrawList) -> String {
     let mut bounds: Vec<(u32, [f64; 4])> = Vec::new();
     for (id, _, item) in draw.items() {
@@ -106,7 +129,8 @@ pub fn describe(draw: &DrawList) -> String {
     let count = draw.items().len();
     let mut out = format!("{count} draw item{}", if count == 1 { "" } else { "s" });
     for (id, [x0, x1, y0, y1]) in bounds {
-        let r = |v: f64| v.round() as i64;
+        // Rounding to hundredths first and adding zero turns a tiny negative into "0.00", never "-0.00".
+        let r = |v: f64| format!("{:.2}", (v * 100.0).round() / 100.0 + 0.0);
         out.push_str(&format!(
             "; id {id}: x {}..{}, y {}..{}",
             r(x0),
