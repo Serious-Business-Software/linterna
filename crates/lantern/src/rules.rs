@@ -1,7 +1,7 @@
 //! Lantern's state and rules. Positions are maze cells (`y * width + x`, from the top-left).
 
-use crate::maze::Maze;
-use game::{Inputs, TickCtx};
+use crate::maze::{EAST, Maze, NORTH, SOUTH, WEST};
+use game::{Inputs, TickCtx, buttons};
 use serde::Serialize;
 
 /// Fixed ticks per second; `Lantern::TICK_RATE` is this.
@@ -10,6 +10,10 @@ pub const TICK_RATE: u32 = 60;
 pub const START_GAP: u32 = 6;
 /// Random stream for placing wanderers at generation.
 const PLACE: u32 = 3;
+/// Random stream for a wanderer's next cell when it has no target.
+const WANDER: u32 = 4;
+/// How many ticks a noise ring is shown.
+pub const RING_TICKS: u32 = 20;
 
 /// The validated config, carried in the state because `tick` sees no config.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -43,6 +47,29 @@ impl Mover {
             left: 0,
             dur: 0,
         }
+    }
+
+    /// The cells it occupies: where it is and, during a move, where it is going.
+    pub fn cells(&self) -> impl Iterator<Item = usize> {
+        std::iter::once(self.at).chain(self.next)
+    }
+
+    fn start(&mut self, to: usize, ticks: u32) {
+        self.next = Some(to);
+        self.left = ticks;
+        self.dur = ticks;
+    }
+
+    /// One tick of the current move; true when it arrives.
+    fn advance(&mut self) -> bool {
+        let Some(to) = self.next else { return false };
+        self.left = self.left.saturating_sub(1);
+        if self.left > 0 {
+            return false;
+        }
+        self.at = to;
+        self.next = None;
+        true
     }
 }
 
@@ -101,7 +128,7 @@ impl LanternState {
                 target: None,
             });
         }
-        LanternState {
+        let mut s = LanternState {
             seen: vec![false; maze.cells()],
             params,
             seed,
@@ -112,8 +139,144 @@ impl LanternState {
             phase: Phase::Playing,
             ticks: 0,
             ring: None,
+        };
+        s.remember();
+        s
+    }
+
+    fn remember(&mut self) {
+        let light = lit(self);
+        for (seen, lit) in self.seen.iter_mut().zip(light) {
+            *seen |= lit;
         }
     }
 }
 
-pub fn step(_s: &mut LanternState, _inputs: &Inputs, _ctx: &mut TickCtx) {}
+/// The cells the lantern lights: within `light` cells of maze distance of the cells the player occupies.
+pub fn lit(s: &LanternState) -> Vec<bool> {
+    let from: Vec<usize> = s.player.cells().collect();
+    let light = s.params.light;
+    s.maze
+        .distances(&from)
+        .into_iter()
+        .map(|d| d <= light)
+        .collect()
+}
+
+pub fn step(s: &mut LanternState, inputs: &Inputs, ctx: &mut TickCtx) {
+    if s.phase != Phase::Playing {
+        if inputs
+            .players
+            .iter()
+            .any(|p| p.buttons & buttons::START != 0)
+        {
+            *s = LanternState::new(s.params.clone(), s.seed);
+        }
+        return;
+    }
+    s.ticks += 1;
+    s.ring = s
+        .ring
+        .and_then(|(c, age)| (age + 1 < RING_TICKS).then_some((c, age + 1)));
+    move_player(s, inputs, ctx);
+    for i in 0..s.wanderers.len() {
+        move_wanderer(s, i, ctx);
+    }
+    s.remember();
+    let player: Vec<usize> = s.player.cells().collect();
+    let catcher = s
+        .wanderers
+        .iter()
+        .position(|w| w.mover.cells().any(|c| player.contains(&c)));
+    if let Some(by) = catcher {
+        s.phase = Phase::Caught { by: by as u32 };
+        ctx.emit("caught", by as u32, s.ticks as i32);
+    } else if s.player.at == s.exit && s.player.next.is_none() {
+        s.phase = Phase::Escaped;
+        ctx.emit("escaped", 0, s.ticks as i32);
+    }
+}
+
+/// The cell the input asks to move to: the first open side of the horizontal then the vertical direction (y up), from
+/// player 1's axes, or player 2's when player 1's are neutral, and whether the action button is held.
+fn wanted(s: &LanternState, inputs: &Inputs) -> (Option<usize>, bool) {
+    if s.params.bot {
+        return (crate::bot::next_cell(s), false);
+    }
+    let pad = &inputs.players[..2];
+    let axis = pad.iter().map(|p| p.axis).find(|a| *a != [0, 0]);
+    let [x, y] = axis.unwrap_or_default();
+    let sides = [(x > 0, EAST), (x < 0, WEST), (y > 0, NORTH), (y < 0, SOUTH)];
+    let to = sides
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .find_map(|(_, side)| s.maze.step(s.player.at, side));
+    let run = pad.iter().any(|p| p.buttons & buttons::ACTION != 0);
+    (to, run)
+}
+
+fn move_player(s: &mut LanternState, inputs: &Inputs, ctx: &mut TickCtx) {
+    if s.player.next.is_none() {
+        let (to, run) = wanted(s, inputs);
+        if let Some(to) = to {
+            let p = &s.params;
+            s.player
+                .start(to, if run { p.run_ticks } else { p.walk_ticks });
+            if run {
+                noise(s, s.player.at, ctx);
+            }
+        }
+    }
+    s.player.advance();
+}
+
+/// Every wanderer within `noise` cells of maze distance of `cell` heads for it.
+fn noise(s: &mut LanternState, cell: usize, ctx: &mut TickCtx) {
+    ctx.emit("noise", cell as u32, 0);
+    s.ring = Some((cell, 0));
+    let dist = s.maze.distances(&[cell]);
+    for (i, w) in s.wanderers.iter_mut().enumerate() {
+        if dist[w.mover.at] <= s.params.noise {
+            w.target = Some(cell);
+            ctx.emit("heard", i as u32, cell as i32);
+        }
+    }
+}
+
+/// With a target, one step along the shortest maze path to it; otherwise a random open neighbour, avoiding the cell
+/// it just left unless that is the only one.
+fn move_wanderer(s: &mut LanternState, i: usize, ctx: &TickCtx) {
+    let w = &s.wanderers[i];
+    if w.mover.next.is_none() {
+        let at = w.mover.at;
+        let to = match w.target.filter(|&t| t != at) {
+            Some(t) => {
+                let dist = s.maze.distances(&[t]);
+                s.maze.exits(at).find(|&n| dist[n] + 1 == dist[at])
+            }
+            None => {
+                let mut open: Vec<usize> = s.maze.exits(at).collect();
+                if open.len() > 1 {
+                    open.retain(|&c| Some(c) != w.came_from);
+                }
+                let r = fixed::rand_below(ctx.rand(WANDER, i as u32), open.len() as u32);
+                open.get(r as usize).copied()
+            }
+        };
+        let w = &mut s.wanderers[i];
+        if w.target == Some(at) {
+            w.target = None;
+        }
+        if let Some(to) = to {
+            w.mover.start(to, s.params.wander_ticks);
+        }
+    }
+    let w = &mut s.wanderers[i];
+    let from = w.mover.at;
+    if w.mover.advance() {
+        w.came_from = Some(from);
+        if w.target == Some(w.mover.at) {
+            w.target = None;
+        }
+    }
+}
