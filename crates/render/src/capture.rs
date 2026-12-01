@@ -2,7 +2,7 @@
 
 use crate::draw_list::{build_draw_list, camera_for_view};
 use crate::gpu::Gpu;
-use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen};
+use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen_clear};
 use crate::readback::RgbaImage;
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
 use game::{DrawItem, DrawList, View};
@@ -53,12 +53,23 @@ impl Capturer {
         Ok(Capturer { gpu, renderer })
     }
 
-    /// Renders `draw` through the camera for `view` offscreen at `size`.
+    /// Renders `draw` through the camera for `view` offscreen at `size`, on the default background.
     pub fn capture(
         &mut self,
         draw: &DrawList,
         view: &View,
         size: [u32; 2],
+    ) -> anyhow::Result<RgbaImage> {
+        self.capture_clear(draw, view, size, CLEAR_COLOR)
+    }
+
+    /// `capture` with a chosen clear colour (linear RGBA), for a game's own background.
+    pub fn capture_clear(
+        &mut self,
+        draw: &DrawList,
+        view: &View,
+        size: [u32; 2],
+        clear: [f64; 4],
     ) -> anyhow::Result<RgbaImage> {
         let limits = self.gpu.device.limits();
         check_size(
@@ -69,13 +80,30 @@ impl Capturer {
         let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
         let mut instances = Vec::new();
         build_draw_list(draw, draw, 1.0, &camera, &mut instances);
-        render_offscreen(&self.gpu, &mut self.renderer, size, &camera, &instances)
+        render_offscreen_clear(
+            &self.gpu,
+            &mut self.renderer,
+            size,
+            &camera,
+            &instances,
+            clear,
+        )
     }
 }
 
 /// Renders `draw` through the camera for `view` offscreen at `size`, on a fresh headless GPU.
 pub fn capture_game(draw: &DrawList, view: &View, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
-    Capturer::new()?.capture(draw, view, size)
+    capture_game_clear(draw, view, size, CLEAR_COLOR)
+}
+
+/// `capture_game` with a chosen clear colour (linear RGBA).
+pub fn capture_game_clear(
+    draw: &DrawList,
+    view: &View,
+    size: [u32; 2],
+    clear: [f64; 4],
+) -> anyhow::Result<RgbaImage> {
+    Capturer::new()?.capture_clear(draw, view, size, clear)
 }
 
 /// One axis of a world position in world units.

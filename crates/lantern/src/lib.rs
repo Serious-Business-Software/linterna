@@ -8,7 +8,7 @@ pub mod maze;
 pub mod rules;
 
 use fixed::{Fx, WorldPos};
-use game::{ConfigError, DrawList, Game, Inputs, StateHasher, TickCtx, View};
+use game::{Color, ConfigError, DrawList, Game, Inputs, StateHasher, TickCtx, View};
 use rules::{Mover, Params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -171,6 +171,11 @@ impl Game for Lantern {
 
     fn draw(s: &LanternState, out: &mut DrawList) {
         draw::draw(s, out);
+    }
+
+    /// The unexplored void is the darkest thing on screen.
+    fn background(_s: &LanternState) -> Option<Color> {
+        Some(Color::Black)
     }
 
     fn view(s: &LanternState) -> View {

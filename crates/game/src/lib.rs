@@ -32,4 +32,8 @@ pub trait Game: Sized {
     fn hash(state: &Self::State, h: &mut StateHasher);
     fn draw(state: &Self::State, out: &mut DrawList);
     fn view(state: &Self::State) -> View;
+    /// The colour of everything nothing is drawn on; `None` keeps the renderer's default.
+    fn background(_state: &Self::State) -> Option<Color> {
+        None
+    }
 }

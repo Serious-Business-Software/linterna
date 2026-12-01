@@ -234,6 +234,14 @@ const PALETTE_SRGB: [[u8; 3]; 16] = [
     [0, 0, 0],
 ];
 
+/// The clear colour for a game's background: `CLEAR_COLOR` for `None`, else the palette entry in linear space.
+pub fn clear_color(background: Option<game::Color>) -> [f64; 4] {
+    match background {
+        None => CLEAR_COLOR,
+        Some(c) => palette_linear()[c as usize].map(f64::from),
+    }
+}
+
 /// The sRGB value the renderer draws `color` with.
 pub fn color_srgb(color: game::Color) -> [u8; 3] {
     PALETTE_SRGB[color as usize]
@@ -269,6 +277,18 @@ pub fn render_offscreen(
     camera: &Camera,
     instances: &[SpriteInstance],
 ) -> anyhow::Result<RgbaImage> {
+    render_offscreen_clear(gpu, renderer, size, camera, instances, CLEAR_COLOR)
+}
+
+/// `render_offscreen` with a chosen clear colour (linear RGBA).
+pub fn render_offscreen_clear(
+    gpu: &Gpu,
+    renderer: &mut SpriteRenderer,
+    size: [u32; 2],
+    camera: &Camera,
+    instances: &[SpriteInstance],
+    clear: [f64; 4],
+) -> anyhow::Result<RgbaImage> {
     anyhow::ensure!(
         size[0] > 0 && size[1] > 0,
         "offscreen size must be non-zero"
@@ -290,7 +310,7 @@ pub fn render_offscreen(
     let view = texture.create_view(&Default::default());
     renderer.target_size = size;
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    renderer.draw(gpu, &mut encoder, &view, camera, instances, CLEAR_COLOR);
+    renderer.draw(gpu, &mut encoder, &view, camera, instances, clear);
     let readback = Readback::new(gpu, size);
     readback.encode_copy(&mut encoder, &texture);
     gpu.queue.submit([encoder.finish()]);

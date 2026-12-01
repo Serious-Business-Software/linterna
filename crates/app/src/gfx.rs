@@ -56,6 +56,8 @@ pub struct Gfx {
     /// Window size in pixels; a zero side means minimized, and drawing is skipped.
     pub size: [u32; 2],
     pub lost: LostStreak,
+    /// The clear colour (linear RGBA), `CLEAR_COLOR` unless a game asks for its own background.
+    pub clear: [f64; 4],
 }
 
 /// The surface format to configure and, when it is linear, the sRGB view to draw through, so the palette (linear
@@ -116,6 +118,7 @@ impl Gfx {
             renderer,
             size: [size.width, size.height],
             lost: LostStreak::default(),
+            clear: CLEAR_COLOR,
         })
     }
 
@@ -173,7 +176,7 @@ impl Gfx {
             &view,
             camera,
             instances,
-            CLEAR_COLOR,
+            self.clear,
         );
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();

@@ -5,7 +5,8 @@ use crate::overrides::apply_overrides;
 use anyhow::Context;
 use game::session::Session;
 use game::{DrawList, Game, Inputs};
-use render::capture::capture_game;
+use render::capture::capture_game_clear;
+use render::pipeline::clear_color;
 use render::readback::RgbaImage;
 use std::path::PathBuf;
 
@@ -147,7 +148,8 @@ pub fn session_at<G: Game>(
 pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
     let mut list = DrawList::default();
     G::draw(session.state(), &mut list);
-    capture_game(&list, &G::view(session.state()), size)
+    let clear = clear_color(G::background(session.state()));
+    capture_game_clear(&list, &G::view(session.state()), size, clear)
 }
 
 pub fn execute<G: Game>(

@@ -57,5 +57,6 @@ pub async fn init_gfx(window: Arc<Window>) -> anyhow::Result<Gfx> {
         renderer,
         size: [size.width, size.height],
         lost: LostStreak::default(),
+        clear: render::pipeline::CLEAR_COLOR,
     })
 }

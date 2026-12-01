@@ -103,6 +103,7 @@ impl<G: Game> Player<G> {
         if !g.is_hidden() {
             let camera = camera_for_view(&G::view(self.session.state()), g.aspect());
             build_draw_list(&self.prev, &self.curr, frac, &camera, &mut self.instances);
+            g.clear = render::pipeline::clear_color(G::background(self.session.state()));
             if let Err(e) = g.present(&camera, &self.instances) {
                 show_fallback(&format!("drawing failed: {e:#}"));
             }
