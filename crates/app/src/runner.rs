@@ -6,12 +6,12 @@ use crate::clock::{TickClock, WINDOWED_MAX_TICKS};
 use crate::gfx::Gfx;
 use crate::keys::Keys;
 use crate::stats::{FrameStats, WINDOW, format_title};
-use crate::view::{copy_world, lerp_pos};
+use crate::view::{Interp, lerp_pos};
 use anyhow::Context;
 use render::from_sim::build_instances;
 use render::instance::SpriteInstance;
 use render::present::Camera;
-use sim::{CpuSim, Resolved, STATE_ALIVE, Scenario, Simulator, Threads, World};
+use sim::{CpuSim, Resolved, STATE_ALIVE, Scenario, Simulator, Threads};
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
@@ -46,7 +46,7 @@ struct Runner {
     resolved: Resolved,
     sim: CpuSim,
     /// The world before the most recent tick; the drawn state interpolates from it to the simulator's world.
-    prev: World,
+    interp: Interp,
     clock: TickClock,
     stats: FrameStats,
     gfx: Option<Gfx>,
@@ -81,7 +81,7 @@ impl Runner {
         if !self.paused {
             for i in 0..ticks {
                 if i + 1 == ticks {
-                    copy_world(&mut self.prev, self.sim.world());
+                    self.interp.keep(self.sim.world());
                 }
                 let start = Instant::now();
                 self.sim.tick(self.input());
@@ -173,16 +173,16 @@ impl Runner {
             return Ok(false);
         }
         let aspect = g.size[0] as f32 / g.size[1] as f32;
-        let curr = self.sim.world();
+        let (prev, curr) = (self.interp.prev(), self.sim.world());
         let camera = match self.camera {
             CameraMode::Arena => Camera::fit_arena(&self.resolved, aspect),
             CameraMode::Follow => Camera::follow(
-                lerp_pos(self.prev.player.pos, curr.player.pos, t),
+                lerp_pos(prev.player.pos, curr.player.pos, t),
                 FOLLOW_HALF_HEIGHT,
                 aspect,
             ),
         };
-        build_instances(&self.prev, curr, t, &camera, &mut self.instances);
+        build_instances(prev, curr, t, &camera, &mut self.instances);
         g.present(&camera, &self.instances)
     }
 
@@ -305,7 +305,7 @@ pub fn run_with(args: RunArgs, bench: Option<Bench>) -> anyhow::Result<()> {
         bench,
         tick_stats: FrameStats::with_window(window),
         camera: args.camera,
-        prev: sim.world().clone(),
+        interp: Interp::new(sim.world()),
         clock: TickClock::with_max_ticks(resolved.tick_rate, WINDOWED_MAX_TICKS),
         args,
         scenario,
