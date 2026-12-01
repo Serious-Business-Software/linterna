@@ -3,9 +3,11 @@
 
 pub mod command;
 pub mod error;
+pub mod registry;
 
 pub use command::{Command, GameInfo, Response, StepInputs};
 pub use error::{AgentError, ErrorCode};
+pub use registry::{DynSession, GameEntry, Registry, SNAPSHOT_EVERY, entry};
 
 /// The most ticks one `step` call may run.
 pub const MAX_STEP_TICKS: u32 = 1_000_000;

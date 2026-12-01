@@ -194,3 +194,20 @@ impl<G: Game> Session<G> {
         }
     }
 }
+
+impl<G: Game> Clone for Session<G> {
+    fn clone(&self) -> Self {
+        Session {
+            config: self.config.clone(),
+            seed: self.seed,
+            every: self.every,
+            state: self.state.clone(),
+            tick: self.tick,
+            inputs: self.inputs.clone(),
+            hashes: self.hashes.clone(),
+            events_log: self.events_log.clone(),
+            snapshots: self.snapshots.clone(),
+            last_events: self.last_events.clone(),
+        }
+    }
+}

@@ -19,21 +19,18 @@ pub enum ErrorCode {
 }
 
 /// A failed command. `valid` lists the choices the caller could have used (empty when none apply).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema, thiserror::Error)]
+#[error("{message}{}", valid_suffix(.valid))]
 pub struct AgentError {
     pub code: ErrorCode,
     pub message: String,
     pub valid: Vec<String>,
 }
 
-impl std::fmt::Display for AgentError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message)?;
-        if !self.valid.is_empty() {
-            write!(f, " (valid: {})", self.valid.join(", "))?;
-        }
-        Ok(())
+fn valid_suffix(valid: &[String]) -> String {
+    if valid.is_empty() {
+        String::new()
+    } else {
+        format!(" (valid: {})", valid.join(", "))
     }
 }
-
-impl std::error::Error for AgentError {}

@@ -14,6 +14,7 @@ version = "0.1.0"
 dependencies = [
  "fixed",
  "game",
+ "pong",
  "schemars",
  "serde",
  "serde_json",

@@ -1,0 +1,146 @@
+//! A type-erased game registry: every game behind one object-safe session trait.
+
+use crate::{AgentError, ErrorCode};
+use fixed::StateHash;
+use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
+use game::session::{Session, SessionError};
+use game::{DrawList, Game, Inputs, View};
+
+/// Snapshot interval for sessions opened through the registry.
+pub const SNAPSHOT_EVERY: u32 = 60;
+
+/// A running game of any type.
+pub trait DynSession: Send {
+    fn game(&self) -> &'static str;
+    fn tick(&self) -> u32;
+    fn hash(&self) -> StateHash;
+    fn step(&mut self, inputs: &Inputs) -> StateHash;
+    fn last_events(&self) -> Vec<EventRecord>;
+    fn seek(&mut self, tick: u32) -> Result<StateHash, AgentError>;
+    fn state_json(&self) -> Result<serde_json::Value, AgentError>;
+    fn record(&self) -> GameReplay;
+    fn fork(&self) -> Box<dyn DynSession>;
+    fn draw(&self, out: &mut DrawList);
+    fn view(&self) -> View;
+}
+
+/// Maps a session failure to an agent error, keeping its message.
+pub fn session_error(e: SessionError) -> AgentError {
+    let code = match e {
+        SessionError::Config(_) => ErrorCode::BadConfig,
+        _ => ErrorCode::Replay,
+    };
+    AgentError {
+        code,
+        message: e.to_string(),
+        valid: Vec::new(),
+    }
+}
+
+impl<G: Game + 'static> DynSession for Session<G>
+where
+    G::State: Send + 'static,
+{
+    fn game(&self) -> &'static str {
+        G::NAME
+    }
+    fn tick(&self) -> u32 {
+        self.tick_index()
+    }
+    fn hash(&self) -> StateHash {
+        Session::hash(self)
+    }
+    fn step(&mut self, inputs: &Inputs) -> StateHash {
+        Session::step(self, inputs)
+    }
+    fn last_events(&self) -> Vec<EventRecord> {
+        self.events().iter().map(EventRecord::from).collect()
+    }
+    fn seek(&mut self, tick: u32) -> Result<StateHash, AgentError> {
+        Session::seek(self, tick).map_err(session_error)
+    }
+    fn state_json(&self) -> Result<serde_json::Value, AgentError> {
+        Session::state_json(self).map_err(session_error)
+    }
+    fn record(&self) -> GameReplay {
+        Session::record(self)
+    }
+    fn fork(&self) -> Box<dyn DynSession> {
+        Box::new(self.clone())
+    }
+    fn draw(&self, out: &mut DrawList) {
+        G::draw(self.state(), out);
+    }
+    fn view(&self) -> View {
+        G::view(self.state())
+    }
+}
+
+/// One registered game: plain data and function pointers, so entries are cloneable and generic-free.
+#[derive(Clone)]
+pub struct GameEntry {
+    pub name: &'static str,
+    pub tick_rate: u32,
+    pub description: &'static str,
+    pub default_config: &'static str,
+    pub schema: fn() -> serde_json::Value,
+    pub open: fn(serde_json::Value, u32) -> Result<Box<dyn DynSession>, AgentError>,
+    pub verify: fn(&GameReplay) -> Result<Option<GameDivergence>, AgentError>,
+}
+
+fn schema_of<G: Game>() -> serde_json::Value {
+    serde_json::to_value(schemars::schema_for!(G::Config)).unwrap_or(serde_json::Value::Null)
+}
+
+fn open_of<G: Game + 'static>(
+    config: serde_json::Value,
+    seed: u32,
+) -> Result<Box<dyn DynSession>, AgentError>
+where
+    G::State: Send + 'static,
+{
+    let session = Session::<G>::from_json(config, seed, SNAPSHOT_EVERY).map_err(session_error)?;
+    Ok(Box::new(session))
+}
+
+fn verify_of<G: Game>(r: &GameReplay) -> Result<Option<GameDivergence>, AgentError> {
+    verify::<G>(r).map_err(session_error)
+}
+
+/// The registry entry for game `G`.
+pub fn entry<G: Game + 'static>(
+    default_config: &'static str,
+    description: &'static str,
+) -> GameEntry
+where
+    G::State: Send + 'static,
+{
+    GameEntry {
+        name: G::NAME,
+        tick_rate: G::TICK_RATE,
+        description,
+        default_config,
+        schema: schema_of::<G>,
+        open: open_of::<G>,
+        verify: verify_of::<G>,
+    }
+}
+
+/// Every game the agent can open.
+#[derive(Clone, Default)]
+pub struct Registry {
+    pub entries: Vec<GameEntry>,
+}
+
+impl Registry {
+    pub fn get(&self, name: &str) -> Result<&GameEntry, AgentError> {
+        self.entries
+            .iter()
+            .find(|e| e.name == name)
+            .ok_or_else(|| AgentError {
+                code: ErrorCode::UnknownGame,
+                message: format!("unknown game {name:?}"),
+                valid: self.entries.iter().map(|e| e.name.to_string()).collect(),
+            })
+    }
+}

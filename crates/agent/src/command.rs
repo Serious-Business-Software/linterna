@@ -34,11 +34,13 @@ pub enum Command {
         game: String,
         seed: u32,
         config: Option<Value>,
+        #[serde(default)]
         sets: Vec<String>,
     },
     Step {
         session: String,
         ticks: u32,
+        #[serde(default)]
         inputs: StepInputs,
     },
     Seek {
