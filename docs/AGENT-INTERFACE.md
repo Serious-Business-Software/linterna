@@ -169,7 +169,7 @@ Opens a new session from a replay file, stepped through its recorded inputs to `
 
 ### verify
 
-Re-runs a replay file from tick 0 and compares every tick's hash and events with the recorded ones. `ok` is `true` when all match; otherwise `tick` is the first tick that differs and `what` is `"hash"` or `"events"`. A replay that diverges is still a successful command: it is not an error, and in the REPL its answer's `ok` is `false` with no `error`.
+Re-runs a replay file from tick 0 and compares every tick's hash and events with the recorded ones. `ok` is `true` when all match; otherwise `tick` is the first tick that differs and `what` is `"hash"` or `"events"`. A replay of more than 10,000,000 ticks is a `limit` error. A replay that diverges is still a successful command: it is not an error, and in the REPL its answer's `ok` is `false` with no `error`.
 
 ```json
 {"command": "verify", "path": "left-up.json"}
@@ -209,7 +209,7 @@ A failed command returns an error with a `code`, a `message` that names the prob
 | `bad_pointer` | The pointer misses. The message names the deepest prefix that exists; `valid` lists its keys for an object, or `"0..N"` for an array of N items (so `"0..2"` means indices 0 and 1) |
 | `bad_config` | A config or override value the game refuses, named in the message |
 | `bad_inputs` | Every malformed command: JSON that does not parse, a missing or unknown command name (`valid` lists the names), a missing or mistyped field, inputs of neither shape, or a per-tick list whose length is not `ticks` |
-| `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, or `load` past 1,000,000 ticks |
+| `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, `verify` of more than 10,000,000 ticks, or `load` past 1,000,000 ticks |
 | `replay` | A replay file that does not parse (reported by path, line and column only), has another version, names a game that is not registered, or is shorter than the `load` tick; or a `seek` past the session's recording |
 | `capture` | The headless GPU could not render the frame |
 | `io` | A file could not be read or written |
@@ -218,9 +218,10 @@ A failed command returns an error with a `code`, a `message` that names the prob
 
 ## Long calls: progress and cancellation
 
-`step` and `load` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`. `seek` and `verify` run to completion, bounded by their limits.
+`step`, `load`, `verify` and `seek` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. For `seek` the ticks counted are the ones it re-runs from the nearest snapshot; `verify` that finds a divergence ends its progress at the tick after it. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`.
 
 - A cancelled `step` keeps the session at its last whole tick. Its recorded inputs match its hashes, so `save` then `verify` still passes. The events of the ticks that ran are not in the error; they are in the session's replay (`save` writes them).
+- A cancelled `seek` changes nothing: the session stays at the tick it was at. A cancelled `verify` reports no result, only the cancel.
 - A cancelled `load` keeps its partial session open at the whole tick it reached. The error message names its id (`...; the loaded session s4 is open there`).
 - Over MCP, a cancelled call gets no result at all: the protocol forbids answering a cancelled request, so the client reports the call as cancelled, never as a result or a tool error. Send `hash` afterwards to see where the session stopped. A call cancelled while it was still waiting for another call to finish never runs.
 - In the REPL and the library, a cancelled call is an error with the code `cancelled`.

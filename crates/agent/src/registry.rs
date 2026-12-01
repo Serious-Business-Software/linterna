@@ -1,5 +1,6 @@
 //! A type-erased game registry: every game behind one object-safe session trait.
 
+use crate::engine::{Progress, REPORT_EVERY};
 use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
@@ -17,6 +18,8 @@ pub trait DynSession: Send {
     fn step(&mut self, inputs: &Inputs) -> StateHash;
     fn last_events(&self) -> Vec<EventRecord>;
     fn seek(&mut self, tick: u32) -> Result<StateHash, AgentError>;
+    /// Like `seek`, reporting the ticks it re-runs and stopping, with the session unchanged, on a cancel.
+    fn seek_with(&mut self, tick: u32, progress: &dyn Progress) -> Result<StateHash, AgentError>;
     fn state_json(&self) -> Result<serde_json::Value, AgentError>;
     fn record(&self) -> GameReplay;
     fn fork(&self) -> Box<dyn DynSession>;
@@ -62,6 +65,31 @@ where
     }
     fn seek(&mut self, tick: u32) -> Result<StateHash, AgentError> {
         Session::seek(self, tick).map_err(session_error)
+    }
+    fn seek_with(&mut self, tick: u32, progress: &dyn Progress) -> Result<StateHash, AgentError> {
+        let from = self.tick_index();
+        let mut ran = 0;
+        let hash = Session::seek_with(self, tick, |done, total| {
+            if done > 0 && done.is_multiple_of(REPORT_EVERY) {
+                progress.report(done, total);
+            }
+            ran = total;
+            !progress.cancelled()
+        })
+        .map_err(session_error)?;
+        match hash {
+            Some(hash) => {
+                progress.report(ran, ran);
+                Ok(hash)
+            }
+            None => Err(AgentError {
+                code: ErrorCode::Cancelled,
+                message: format!(
+                    "seek to tick {tick} cancelled; the session is still at tick {from}"
+                ),
+                valid: Vec::new(),
+            }),
+        }
     }
     fn state_json(&self) -> Result<serde_json::Value, AgentError> {
         Session::state_json(self).map_err(session_error)

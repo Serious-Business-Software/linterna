@@ -154,6 +154,19 @@ impl<G: Game> Session<G> {
     /// at or before it and re-running the recorded inputs. Seeking past the last recorded tick is an
     /// error and changes nothing.
     pub fn seek(&mut self, tick: u32) -> Result<StateHash, SessionError> {
+        match self.seek_with(tick, |_, _| true)? {
+            Some(hash) => Ok(hash),
+            None => Ok(self.hash()),
+        }
+    }
+
+    /// Like `seek`, calling `keep_going(done, total)` before each of the `total` ticks it re-runs; once that returns
+    /// `false` it stops, changes nothing and returns `None`.
+    pub fn seek_with(
+        &mut self,
+        tick: u32,
+        mut keep_going: impl FnMut(u32, u32) -> bool,
+    ) -> Result<Option<StateHash>, SessionError> {
         let last = self.inputs.len() as u32;
         if tick > last {
             return Err(SessionError::PastEnd { tick, last });
@@ -166,6 +179,9 @@ impl<G: Game> Session<G> {
             .ok_or(SessionError::NoSnapshot { tick })?;
         let mut state = snap.clone();
         for t in *from..tick {
+            if !keep_going(t - from, tick - from) {
+                return Ok(None);
+            }
             let mut ctx = TickCtx::new(self.seed, t);
             G::tick(&mut state, &self.inputs[t as usize], &mut ctx);
         }
@@ -175,7 +191,7 @@ impl<G: Game> Session<G> {
             0 => Vec::new(),
             t => self.events_log[t as usize - 1].clone(),
         };
-        Ok(self.hash())
+        Ok(Some(self.hash()))
     }
 
     pub fn record(&self) -> GameReplay {

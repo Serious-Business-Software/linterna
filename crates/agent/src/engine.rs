@@ -8,6 +8,7 @@
 //! game replay, new files are written through a `create_new` temporary file and a rename, and a replay that does
 //! not parse is reported by path, line and column, never by its contents.
 
+use fixed::StateHash;
 use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe};
@@ -158,7 +159,7 @@ impl Engine {
                     let message = format!("seek to tick {tick} is over the limit {MAX_SEEK_TICK}");
                     return Err(error(ErrorCode::Limit, message));
                 }
-                let hash = self.session_mut(&session)?.seek(tick)?;
+                let hash = self.session_mut(&session)?.seek_with(tick, progress)?;
                 Ok(Response::Tick {
                     tick,
                     hash: hash.to_hex(),
@@ -209,16 +210,7 @@ impl Engine {
                 })
             }
             Command::Load { path, tick } => self.load(&path, tick, progress),
-            Command::Verify { path } => {
-                let replay = read_replay(&self.resolve(&path)?)?;
-                let entry = self.replay_entry(&replay)?;
-                let divergence = (entry.verify)(&replay)?;
-                Ok(Response::Verified {
-                    ok: divergence.is_none(),
-                    tick: divergence.map(|d| d.tick),
-                    what: divergence.map(|d| d.what.to_string()),
-                })
-            }
+            Command::Verify { path } => self.verify(&path, progress),
             Command::Capture { session, dir, size } => self.capture(&session, dir, size),
         }
     }
@@ -311,6 +303,7 @@ impl Engine {
         let inputs = &replay.inputs[..target];
         let ran = run_ticks(session.as_mut(), target as u32, progress, |s, done| {
             s.step(&inputs[done as usize]);
+            true
         });
         let response = Response::Opened {
             session: String::new(),
@@ -324,6 +317,52 @@ impl Engine {
             e
         })?;
         Ok(response)
+    }
+
+    /// Re-runs a replay file from tick 0, at most `MAX_SEEK_TICK` ticks, and reports the first tick whose hash
+    /// (checked first) or events differ. It reports progress and stops on a cancel as `step` does.
+    fn verify(&self, path: &Path, progress: &dyn Progress) -> Result<Response, AgentError> {
+        let replay = read_replay(&self.resolve(path)?)?;
+        let entry = self.replay_entry(&replay)?;
+        if replay.version != GAME_REPLAY_VERSION {
+            let message = format!("unsupported replay version {}", replay.version);
+            return Err(error(ErrorCode::Replay, message));
+        }
+        let total = replay.inputs.len();
+        if replay.hashes.len() != total || replay.events.len() != total {
+            let message = "inputs, hashes and events have different lengths".to_string();
+            return Err(error(ErrorCode::Replay, message));
+        }
+        if total > MAX_SEEK_TICK as usize {
+            let message = format!("verify of {total} ticks is over the limit of {MAX_SEEK_TICK}");
+            return Err(error(ErrorCode::Limit, message));
+        }
+        let hashes = (replay.hashes.iter().enumerate())
+            .map(|(t, h)| {
+                StateHash::from_hex(h).ok_or_else(|| {
+                    error(
+                        ErrorCode::Replay,
+                        format!("hashes[{t}] is not 16 hex digits"),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
+        let mut found = None;
+        run_ticks(session.as_mut(), total as u32, progress, |s, t| {
+            let i = t as usize;
+            if s.step(&replay.inputs[i]) != hashes[i] {
+                found = Some((t, "hash"));
+            } else if s.last_events() != replay.events[i] {
+                found = Some((t, "events"));
+            }
+            found.is_none()
+        })?;
+        Ok(Response::Verified {
+            ok: found.is_none(),
+            tick: found.map(|(t, _)| t),
+            what: found.map(|(_, what)| what.to_string()),
+        })
     }
 
     /// Opens on `config` (or the default), then applies each `--set` in turn, checking the config after each one
@@ -389,6 +428,7 @@ impl Engine {
             };
             s.step(input);
             events.extend(s.last_events());
+            true
         })?;
         Ok(Response::Stepped {
             tick: s.tick(),
@@ -411,12 +451,12 @@ pub fn within_session_limit(tick: u32, ticks: u32) -> Result<(), AgentError> {
 }
 
 /// Runs `tick(session, done)` for `done` in `0..ticks`, reporting every `REPORT_EVERY` ticks and at the end. A cancel
-/// is checked before each tick and stops at the whole tick reached.
+/// is checked before each tick and stops at the whole tick reached; `tick` returning `false` ends the run early.
 fn run_ticks(
     s: &mut dyn DynSession,
     ticks: u32,
     progress: &dyn Progress,
-    mut tick: impl FnMut(&mut dyn DynSession, u32),
+    mut tick: impl FnMut(&mut dyn DynSession, u32) -> bool,
 ) -> Result<(), AgentError> {
     for done in 0..ticks {
         if progress.cancelled() {
@@ -426,9 +466,12 @@ fn run_ticks(
             );
             return Err(error(ErrorCode::Cancelled, message));
         }
-        tick(s, done);
-        if (done + 1).is_multiple_of(REPORT_EVERY) {
+        let go_on = tick(s, done);
+        if (done + 1).is_multiple_of(REPORT_EVERY) || !go_on {
             progress.report(done + 1, ticks);
+        }
+        if !go_on {
+            return Ok(());
         }
     }
     if ticks == 0 || !ticks.is_multiple_of(REPORT_EVERY) {
