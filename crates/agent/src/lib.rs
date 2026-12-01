@@ -2,6 +2,7 @@
 //! The agent interface: one typed command set over any registered game.
 
 pub mod command;
+pub mod engine;
 pub mod error;
 pub mod overrides;
 pub mod parse;
@@ -9,6 +10,7 @@ pub mod pointer;
 pub mod registry;
 
 pub use command::{Command, GameInfo, Response, StepInputs};
+pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY};
 pub use error::{AgentError, ErrorCode};
 pub use parse::parse_command;
 pub use registry::{DynSession, GameEntry, Registry, SNAPSHOT_EVERY, entry};
