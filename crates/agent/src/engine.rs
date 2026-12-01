@@ -169,7 +169,7 @@ impl Engine {
                     ticks: replay.inputs.len() as u32,
                 })
             }
-            Command::Load { path, tick } => self.load(&path, tick),
+            Command::Load { path, tick } => self.load(&path, tick, progress),
             Command::Verify { path } => {
                 let replay = read_replay(&path)?;
                 let entry = self.replay_entry(&replay)?;
@@ -207,8 +207,15 @@ impl Engine {
         })
     }
 
-    /// Opens a session from a replay file and steps through its inputs to `tick` (the end when `None`).
-    fn load(&mut self, path: &Path, tick: Option<u32>) -> Result<Response, AgentError> {
+    /// Opens a session from a replay file and steps through its inputs to `tick` (the end when `None`), at most
+    /// `MAX_STEP_TICKS` of them, reporting progress as `step` does. A cancel keeps the session open at the whole tick
+    /// reached and names it in the error.
+    fn load(
+        &mut self,
+        path: &Path,
+        tick: Option<u32>,
+        progress: &dyn Progress,
+    ) -> Result<Response, AgentError> {
         let replay = read_replay(path)?;
         if replay.version != GAME_REPLAY_VERSION {
             let message = format!(
@@ -220,20 +227,31 @@ impl Engine {
         let entry = self.replay_entry(&replay)?;
         let total = replay.inputs.len();
         let target = tick.map_or(total, |t| t as usize);
+        if target > MAX_STEP_TICKS as usize {
+            let message = format!("load to tick {target} is over the limit of {MAX_STEP_TICKS}");
+            return Err(error(ErrorCode::Limit, message));
+        }
         if target > total {
             let message = format!("tick {target} is past the end of the replay at tick {total}");
             return Err(error(ErrorCode::Replay, message));
         }
         let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
-        for input in &replay.inputs[..target] {
-            session.step(input);
-        }
+        let inputs = &replay.inputs[..target];
+        let ran = run_ticks(session.as_mut(), target as u32, progress, |s, done| {
+            s.step(&inputs[done as usize]);
+        });
         let response = Response::Opened {
             session: String::new(),
             tick: session.tick(),
             hash: session.hash().to_hex(),
         };
-        Ok(self.adopt(session, response))
+        let response = self.adopt(session, response);
+        ran.map_err(|mut e| {
+            let id = self.sessions.last().map_or("", |(id, _)| id.as_str());
+            e.message = format!("{}; the loaded session {id} is open there", e.message);
+            e
+        })?;
+        Ok(response)
     }
 
     /// Opens on `config` (or the default), then applies each `--set` in turn, checking the config after each one
@@ -291,33 +309,47 @@ impl Engine {
         }
         let s = self.session_mut(id)?;
         let mut events = Vec::new();
-        for done in 0..ticks {
-            if progress.cancelled() {
-                let message = format!(
-                    "cancelled at tick {} after {done} of {ticks} ticks",
-                    s.tick()
-                );
-                return Err(error(ErrorCode::Cancelled, message));
-            }
+        run_ticks(s, ticks, progress, |s, done| {
             let input = match inputs {
                 StepInputs::Hold(held) => held,
                 StepInputs::PerTick(list) => &list[done as usize],
             };
             s.step(input);
             events.extend(s.last_events());
-            if (done + 1).is_multiple_of(REPORT_EVERY) {
-                progress.report(done + 1, ticks);
-            }
-        }
-        if ticks == 0 || !ticks.is_multiple_of(REPORT_EVERY) {
-            progress.report(ticks, ticks);
-        }
+        })?;
         Ok(Response::Stepped {
             tick: s.tick(),
             hash: s.hash().to_hex(),
             events,
         })
     }
+}
+
+/// Runs `tick(session, done)` for `done` in `0..ticks`, reporting every `REPORT_EVERY` ticks and at the end. A cancel
+/// is checked before each tick and stops at the whole tick reached.
+fn run_ticks(
+    s: &mut dyn DynSession,
+    ticks: u32,
+    progress: &dyn Progress,
+    mut tick: impl FnMut(&mut dyn DynSession, u32),
+) -> Result<(), AgentError> {
+    for done in 0..ticks {
+        if progress.cancelled() {
+            let message = format!(
+                "cancelled at tick {} after {done} of {ticks} ticks",
+                s.tick()
+            );
+            return Err(error(ErrorCode::Cancelled, message));
+        }
+        tick(s, done);
+        if (done + 1).is_multiple_of(REPORT_EVERY) {
+            progress.report(done + 1, ticks);
+        }
+    }
+    if ticks == 0 || !ticks.is_multiple_of(REPORT_EVERY) {
+        progress.report(ticks, ticks);
+    }
+    Ok(())
 }
 
 fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {
