@@ -109,7 +109,7 @@ pub struct LanternState {
 impl LanternState {
     /// A fresh run: the maze from the seed, the player top-left, the exit bottom-right and the wanderers on random
     /// distinct cells at least `START_GAP` away from the player (fewer if not enough cells are that far).
-    pub fn new(params: Params, seed: u32) -> LanternState {
+    pub(crate) fn new(params: Params, seed: u32) -> LanternState {
         let maze = Maze::generate(params.width, params.height, params.loops, seed);
         let exit = maze.cells() - 1;
         let dist = maze.distances(&[0]);
@@ -257,24 +257,34 @@ fn noise(s: &mut LanternState, cell: usize, ctx: &mut TickCtx) {
 
 /// With a target, one step along the shortest maze path to it; otherwise a random open neighbour, avoiding the cell
 /// it just left unless that is the only one.
+/// A wanderer's next cell from `at`. With a target (other than `at`), one step along the shortest path to it, taking
+/// the first of north, east, south and west that is on one. Without, the open neighbour `r` picks, never `came_from`
+/// unless that is the only way out.
+pub fn wanderer_step(
+    maze: &Maze,
+    at: usize,
+    came_from: Option<usize>,
+    target: Option<usize>,
+    r: u32,
+) -> Option<usize> {
+    if let Some(t) = target.filter(|&t| t != at) {
+        let dist = maze.distances(&[t]);
+        return maze.exits(at).find(|&n| dist[n] + 1 == dist[at]);
+    }
+    let mut open: Vec<usize> = maze.exits(at).collect();
+    if open.len() > 1 {
+        open.retain(|&c| Some(c) != came_from);
+    }
+    open.get(fixed::rand_below(r, open.len() as u32) as usize)
+        .copied()
+}
+
 fn move_wanderer(s: &mut LanternState, i: usize, ctx: &TickCtx) {
     let w = &s.wanderers[i];
     if w.mover.next.is_none() {
         let at = w.mover.at;
-        let to = match w.target.filter(|&t| t != at) {
-            Some(t) => {
-                let dist = s.maze.distances(&[t]);
-                s.maze.exits(at).find(|&n| dist[n] + 1 == dist[at])
-            }
-            None => {
-                let mut open: Vec<usize> = s.maze.exits(at).collect();
-                if open.len() > 1 {
-                    open.retain(|&c| Some(c) != w.came_from);
-                }
-                let r = fixed::rand_below(ctx.rand(WANDER, i as u32), open.len() as u32);
-                open.get(r as usize).copied()
-            }
-        };
+        let r = ctx.rand(WANDER, i as u32);
+        let to = wanderer_step(&s.maze, at, w.came_from, w.target, r);
         let w = &mut s.wanderers[i];
         if w.target == Some(at) {
             w.target = None;

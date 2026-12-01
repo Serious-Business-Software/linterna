@@ -106,7 +106,7 @@ impl Game for Lantern {
         );
         if state.wanderers.len() < c.wanderers as usize {
             let problem = format!(
-                "only {} cells are at least {} from the start",
+                "only {} cells are at least {} from the start, and not on the exit",
                 state.wanderers.len(),
                 rules::START_GAP
             );
