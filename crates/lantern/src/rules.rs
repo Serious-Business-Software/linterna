@@ -152,6 +152,14 @@ impl LanternState {
     }
 }
 
+/// The cell nearest where a mover is drawn: `at` for the first half of a move, then `next`.
+pub fn nearest_cell(m: &Mover) -> usize {
+    match m.next {
+        Some(next) if m.dur - m.left >= m.dur / 2 => next,
+        _ => m.at,
+    }
+}
+
 /// The cells the lantern lights: within `light` cells of maze distance of the cells the player occupies.
 pub fn lit(s: &LanternState) -> Vec<bool> {
     let from: Vec<usize> = s.player.cells().collect();

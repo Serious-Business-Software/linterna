@@ -5,7 +5,7 @@
 //! (a wall or an opening) at mixed ones, and corners, always wall, at even ones. Tile (0, 0) is the top-left corner.
 
 use crate::maze::{EAST, SOUTH};
-use crate::rules::{LanternState, Mover, RING_TICKS, lit};
+use crate::rules::{LanternState, Mover, RING_TICKS, lit, nearest_cell};
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::{Color, DrawItem, DrawList};
 
@@ -121,7 +121,7 @@ pub fn draw(s: &LanternState, out: &mut DrawList) {
         }
     }
     for (i, wanderer) in s.wanderers.iter().enumerate() {
-        if wanderer.mover.cells().any(|c| light[c]) {
+        if light[nearest_cell(&wanderer.mover)] {
             let body = DrawItem::Circle {
                 center: mover_pos(s, &wanderer.mover),
                 radius: Fx(ONE * 2 / 5),
