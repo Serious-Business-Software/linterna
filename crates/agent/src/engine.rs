@@ -380,6 +380,7 @@ impl Engine {
             return Err(error(ErrorCode::BadInputs, message));
         }
         let s = self.session_mut(id)?;
+        within_session_limit(s.tick(), ticks)?;
         let mut events = Vec::new();
         run_ticks(s, ticks, progress, |s, done| {
             let input = match inputs {
@@ -395,6 +396,18 @@ impl Engine {
             events,
         })
     }
+}
+
+/// Refuses a run of `ticks` from `tick` that would take a session past `MAX_SEEK_TICK`, the furthest tick `seek`,
+/// `save` then `load`, and `verify` can reach again.
+pub fn within_session_limit(tick: u32, ticks: u32) -> Result<(), AgentError> {
+    if u64::from(tick) + u64::from(ticks) > u64::from(MAX_SEEK_TICK) {
+        let message = format!(
+            "step of {ticks} ticks from tick {tick} would pass the session limit of tick {MAX_SEEK_TICK}"
+        );
+        return Err(error(ErrorCode::Limit, message));
+    }
+    Ok(())
 }
 
 /// Runs `tick(session, done)` for `done` in `0..ticks`, reporting every `REPORT_EVERY` ticks and at the end. A cancel

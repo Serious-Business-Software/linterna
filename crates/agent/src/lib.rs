@@ -11,7 +11,7 @@ pub mod pointer;
 pub mod registry;
 
 pub use command::{Command, GameInfo, Response, StepInputs};
-pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY};
+pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY, within_session_limit};
 pub use error::{AgentError, ErrorCode};
 pub use files::FileRoot;
 pub use parse::parse_command;

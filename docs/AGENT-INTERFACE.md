@@ -62,7 +62,7 @@ Starts a session at tick 0 from a game, a seed, an optional whole `config` (the 
 
 ### step
 
-Advances a session by `ticks` (at most 1,000,000 per call). `inputs` is one `Inputs` object held for every tick, or an array with exactly one per tick; omitted, every player is idle. The answer lists every event the game emitted during the step, in order. Here the left paddle is held up for 600 ticks (ten seconds):
+Advances a session by `ticks` (at most 1,000,000 per call, and never past tick 10,000,000 in all, the furthest tick `seek` and `verify` reach; a step that would pass it is a `limit` error and changes nothing). `inputs` is one `Inputs` object held for every tick, or an array with exactly one per tick; omitted, every player is idle. The answer lists every event the game emitted during the step, in order. Here the left paddle is held up for 600 ticks (ten seconds):
 
 ```json
 {"command": "step", "session": "s1", "ticks": 600, "inputs": {"players": [{"axis": [0, 1], "buttons": 0}, {"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}]}}
@@ -209,7 +209,7 @@ A failed command returns an error with a `code`, a `message` that names the prob
 | `bad_pointer` | The pointer misses. The message names the deepest prefix that exists; `valid` lists its keys for an object, or `"0..N"` for an array of N items (so `"0..2"` means indices 0 and 1) |
 | `bad_config` | A config or override value the game refuses, named in the message |
 | `bad_inputs` | Every malformed command: JSON that does not parse, a missing or unknown command name (`valid` lists the names), a missing or mistyped field, inputs of neither shape, or a per-tick list whose length is not `ticks` |
-| `limit` | `step` over 1,000,000 ticks, `seek` past tick 10,000,000, or `load` past 1,000,000 ticks |
+| `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, or `load` past 1,000,000 ticks |
 | `replay` | A replay file that does not parse (reported by path, line and column only), has another version, names a game that is not registered, or is shorter than the `load` tick; or a `seek` past the session's recording |
 | `capture` | The headless GPU could not render the frame |
 | `io` | A file could not be read or written |
