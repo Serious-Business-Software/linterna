@@ -3,6 +3,7 @@
 //! exit to reach. Deterministic, integer only, with a simple bot.
 
 pub mod bot;
+pub mod draw;
 pub mod maze;
 pub mod rules;
 
@@ -168,7 +169,9 @@ impl Game for Lantern {
         h.write_u32(ring_age);
     }
 
-    fn draw(_s: &LanternState, _out: &mut DrawList) {}
+    fn draw(s: &LanternState, out: &mut DrawList) {
+        draw::draw(s, out);
+    }
 
     fn view(s: &LanternState) -> View {
         View {
@@ -176,7 +179,8 @@ impl Game for Lantern {
                 chunk: [0, 0],
                 local: [Fx::from_int(512), Fx::from_int(512)],
             },
-            half_height: Fx::from_int(s.params.height as i32 + 1),
+            half_height: Fx(((s.params.height as i32 + 1) << 16)
+                .max(((s.params.width as i32 + 1) << 16) / 16 * 9)),
         }
     }
 }

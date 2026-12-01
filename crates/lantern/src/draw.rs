@@ -1,0 +1,136 @@
+//! What Lantern draws: only lit and remembered tiles (the darkness is everything else), the exit once it has been
+//! seen, wanderers only while lit, the player, and a brief ring where a noise was made.
+//!
+//! The maze is drawn as a (2w+1) by (2h+1) grid of one-unit tiles: cells at odd coordinates, the sides between them
+//! (a wall or an opening) at mixed ones, and corners, always wall, at even ones. Tile (0, 0) is the top-left corner.
+
+use crate::maze::{EAST, SOUTH};
+use crate::rules::{LanternState, Mover, RING_TICKS, lit};
+use fixed::{Fx, Vec2Fx, WorldPos};
+use game::{Color, DrawItem, DrawList};
+
+pub const PLAYER_ID: u32 = 1;
+pub const EXIT_ID: u32 = 2;
+/// Wanderer `i` has id `WANDERER_ID + i`.
+pub const WANDERER_ID: u32 = 10;
+/// The ring's dots have ids from `RING_ID`.
+pub const RING_ID: u32 = 5000;
+/// Tile `ty * (2w + 1) + tx` has id `TILE_ID` plus that index.
+pub const TILE_ID: u32 = 10_000;
+const ONE: i32 = 1 << 16;
+/// cos(30 k degrees) in Q16.16 for k in 0..12; sin is the same table three places on.
+const COS30: [i32; 12] = [
+    ONE, 56756, 32768, 0, -32768, -56756, -ONE, -56756, -32768, 0, 32768, 56756,
+];
+
+/// The world position of a point `x`, `y` raw units from the maze centre (y up).
+fn at(x: i32, y: i32) -> WorldPos {
+    WorldPos {
+        chunk: [0, 0],
+        local: [Fx(Fx::from_int(512).0 + x), Fx(Fx::from_int(512).0 + y)],
+    }
+}
+
+/// The offset of tile (tx, ty) from the maze centre, raw units.
+fn tile_offset(s: &LanternState, tx: i32, ty: i32) -> (i32, i32) {
+    let (w, h) = (s.maze.width as i32, s.maze.height as i32);
+    ((tx - w) * ONE, (h - ty) * ONE)
+}
+
+fn cell_offset(s: &LanternState, c: usize) -> (i32, i32) {
+    let w = s.maze.width as usize;
+    tile_offset(s, (c % w * 2 + 1) as i32, (c / w * 2 + 1) as i32)
+}
+
+/// Where a mover is drawn: part of the way along its current move.
+fn mover_pos(s: &LanternState, m: &Mover) -> WorldPos {
+    let (x, y) = cell_offset(s, m.at);
+    let Some(next) = m.next else { return at(x, y) };
+    let (nx, ny) = cell_offset(s, next);
+    let done = i64::from(m.dur - m.left);
+    let part = |a: i32, b: i32| a + ((i64::from(b - a) * done) / i64::from(m.dur.max(1))) as i32;
+    at(part(x, nx), part(y, ny))
+}
+
+/// Whether tile (tx, ty) is floor: a cell, or a side between two cells that is open.
+fn floor(s: &LanternState, tx: usize, ty: usize) -> bool {
+    let w = s.maze.width as usize;
+    let cell = |x: usize, y: usize| y / 2 * w + x / 2;
+    match (tx % 2, ty % 2) {
+        (1, 1) => true,
+        (0, 1) => tx > 0 && tx < 2 * w && s.maze.open[cell(tx - 1, ty)] & EAST != 0,
+        (1, 0) => {
+            ty > 0 && ty < 2 * s.maze.height as usize && s.maze.open[cell(tx, ty - 1)] & SOUTH != 0
+        }
+        _ => false,
+    }
+}
+
+pub fn draw(s: &LanternState, out: &mut DrawList) {
+    let light = lit(s);
+    let (w, h) = (s.maze.width as usize, s.maze.height as usize);
+    let (tw, th) = (2 * w + 1, 2 * h + 1);
+    let half = Vec2Fx::new(Fx(ONE / 2), Fx(ONE / 2));
+    for ty in 0..th {
+        for tx in 0..tw {
+            // The cells this tile touches: one for a cell tile, two for a side, up to four for a corner.
+            let xs = (tx.saturating_sub(1) / 2)..=(tx / 2).min(w - 1);
+            let ys = (ty.saturating_sub(1) / 2)..=(ty / 2).min(h - 1);
+            let touching = || ys.clone().flat_map(|y| xs.clone().map(move |x| y * w + x));
+            let color = match (floor(s, tx, ty), touching().any(|c| light[c])) {
+                (true, true) => Color::Gray,
+                (false, true) => Color::Orange,
+                (true, false) if touching().any(|c| s.seen[c]) => Color::Black,
+                _ => continue,
+            };
+            let (x, y) = tile_offset(s, tx as i32, ty as i32);
+            let rect = DrawItem::Rect {
+                center: at(x, y),
+                half,
+                color,
+            };
+            out.push(TILE_ID + (ty * tw + tx) as u32, false, rect);
+        }
+    }
+    if light[s.exit] || s.seen[s.exit] {
+        let (x, y) = cell_offset(s, s.exit);
+        out.push(
+            EXIT_ID,
+            false,
+            DrawItem::Rect {
+                center: at(x, y),
+                half,
+                color: Color::Green,
+            },
+        );
+    }
+    if let Some((cell, age)) = s.ring {
+        let (x, y) = cell_offset(s, cell);
+        let r = Fx(ONE / 2 + (5 * ONE / 2) * age as i32 / RING_TICKS as i32);
+        for k in 0..12 {
+            let (dx, dy) = (r.mul(Fx(COS30[k])).0, r.mul(Fx(COS30[(k + 9) % 12])).0);
+            let dot = DrawItem::Circle {
+                center: at(x + dx, y + dy),
+                radius: Fx(ONE / 8),
+                color: Color::Cyan,
+            };
+            out.push(RING_ID + k as u32, false, dot);
+        }
+    }
+    for (i, wanderer) in s.wanderers.iter().enumerate() {
+        if wanderer.mover.cells().any(|c| light[c]) {
+            let body = DrawItem::Circle {
+                center: mover_pos(s, &wanderer.mover),
+                radius: Fx(ONE * 2 / 5),
+                color: Color::Red,
+            };
+            out.push(WANDERER_ID + i as u32, false, body);
+        }
+    }
+    let body = DrawItem::Circle {
+        center: mover_pos(s, &s.player),
+        radius: Fx(ONE * 2 / 5),
+        color: Color::Yellow,
+    };
+    out.push(PLAYER_ID, false, body);
+}
