@@ -1,0 +1,4324 @@
+{
+  "version": 1,
+  "game": "lantern",
+  "config": {
+    "bot": false,
+    "height": 11,
+    "light": 3,
+    "loops": 6,
+    "noise": 6,
+    "run_ticks": 4,
+    "walk_ticks": 8,
+    "wander_ticks": 14,
+    "wanderers": 4,
+    "width": 15
+  },
+  "seed": 1,
+  "inputs": [
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            1,
+            0
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            -1
+          ],
+          "buttons": 1
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    }
+  ],
+  "hashes": [
+    "af6cc5322c755aa7",
+    "219465a8426c1635",
+    "aaeb5833e4e61e41",
+    "ba3b5e75237829d6",
+    "e7c3f4fc46f58d76",
+    "535584be7c4e2dc8",
+    "ca277e5ec73ebcea",
+    "dfde6ba5b0054460",
+    "118b47d1b97676df",
+    "39adeead6479c364",
+    "ab5e7008d7367cd4",
+    "75d9ac8aeb2139ff",
+    "cea9ea97571c6dd6",
+    "18192804097c44c3",
+    "5f1ec0023e096070",
+    "f103075fdfed8d46",
+    "3166f49112776612",
+    "ac9d42a6f6f54796",
+    "187b3630b55f3508",
+    "6a496a8322c7acec",
+    "1df8dcd84f4a4bc2",
+    "b7fba54d95902e00",
+    "6f0491d8dd9ea972",
+    "d9fa26a082ba9be9",
+    "0dd1b0dee7c11474",
+    "baaec0fa025a03af",
+    "1e6a5ca8895366c7",
+    "6c567e9f2e07871b",
+    "77360c21845fcada",
+    "d81ede5260964d67",
+    "a51858fffdb54d1a",
+    "3b1c34e92dfabff6",
+    "c80246da00c16d14",
+    "91183de38702b7bf",
+    "5091a34446d5f946",
+    "a5fbec80a3c259e9",
+    "0cd447a5dd4084c6",
+    "4aeeb2d007699037",
+    "2fa44729b11bb8b2",
+    "9989f35b5fe34a22",
+    "b7f0edc53471521c",
+    "1110b26ce6b430f0",
+    "178ca1d655254f43",
+    "6782bfdb32d39f47",
+    "bf75e9d8b87729d5",
+    "a5818012c8fbbb53",
+    "2b9ae893b7b920fe",
+    "6dfa9e0e66ce2468",
+    "b8d6f147627de8eb",
+    "dd4378cc097c346b",
+    "0c75d729ff3f98a0",
+    "07e081ef638b6430",
+    "42c5892797dfab26",
+    "6be9fe53b2c9892f",
+    "a7e2eecdb1eddb28",
+    "90813b0a503b8db4",
+    "4c60d7f85932960e",
+    "17548179a0487f0d",
+    "8e4e61ab735705cb",
+    "15e41aa7048d3ee1",
+    "a4c6a70ba1efb9b0",
+    "a494864b737cc23d",
+    "b511f718f79eadeb",
+    "5d8d96c9e961be72",
+    "9c6ac8a34074574b",
+    "ad42ea6258470291",
+    "2faa7e64d67c99de",
+    "9491e2bec8b91419",
+    "04c215bd81633451",
+    "2f13e56dbb994a3d",
+    "777150cc214d807e",
+    "ea6c3bd620418b91",
+    "cab1d67cadde10c4",
+    "f152ff4d823680d1",
+    "9729b2e8cd91c75b",
+    "54840bc6c286f492",
+    "66832cee1771befd",
+    "4d4a4b9187512930",
+    "a4fdb039001214d2",
+    "25f4c7d132b79d1d",
+    "41f77eb980d3f412",
+    "9ccdbb11e9899e4b",
+    "2b13abe2697b6838",
+    "bd5f70583863bbf2",
+    "ec6a86851858c0b2",
+    "eca3daec101333cf",
+    "3ae6c30453853b58",
+    "97c8eebdaf753992",
+    "0e4c74f3e6eb0bb4",
+    "990fe1e26478065b",
+    "9f400ff619a18932",
+    "0437ad89d9aadceb",
+    "694ed361d2472db7",
+    "bee3186b383f5a43",
+    "c34e356db94e5e62",
+    "f421ce58a3891ba5",
+    "15ff1714871a30d1",
+    "92ccfe30ef8dda67",
+    "907a1b101161087e",
+    "c675fb206bc5992c",
+    "fcfa9f73ddfccf63",
+    "44fa3241395d48b8",
+    "c42f18a41c80232f",
+    "9125e5bc705c3e95",
+    "a473fd5ea016bbb0",
+    "41933f7d7b99c680",
+    "57ccc99e4513db57",
+    "85657747079037e7",
+    "bbf43411726513a4",
+    "3939ea2cc9080981",
+    "53ecb111af5ba0ca",
+    "136ad66de4a9b8d2",
+    "457374f97ab58411",
+    "53873235306eaaf0",
+    "f6eb789f83c3dbd9",
+    "d85eeceba8d7bd16",
+    "4544b6856935b4ac",
+    "7d155cbd4f936c39",
+    "9c6124e419eda2b3",
+    "ef6dc54e18766d98"
+  ],
+  "events": [
+    [
+      {
+        "kind": "noise",
+        "id": 0,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 1,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 2,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 3,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 18,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 33,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 48,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 63,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 78,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 79,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 94,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 95,
+        "value": 0
+      },
+      {
+        "kind": "heard",
+        "id": 2,
+        "value": 95
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 80,
+        "value": 0
+      },
+      {
+        "kind": "heard",
+        "id": 2,
+        "value": 80
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 81,
+        "value": 0
+      },
+      {
+        "kind": "heard",
+        "id": 2,
+        "value": 81
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 96,
+        "value": 0
+      },
+      {
+        "kind": "heard",
+        "id": 0,
+        "value": 96
+      },
+      {
+        "kind": "heard",
+        "id": 2,
+        "value": 96
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 111,
+        "value": 0
+      },
+      {
+        "kind": "heard",
+        "id": 0,
+        "value": 111
+      },
+      {
+        "kind": "heard",
+        "id": 2,
+        "value": 111
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 112,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 113,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 114,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 99,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 84,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 85,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 100,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 101,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 102,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 117,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 118,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 133,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 134,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [],
+    [
+      {
+        "kind": "noise",
+        "id": 149,
+        "value": 0
+      }
+    ],
+    [],
+    [],
+    [
+      {
+        "kind": "escaped",
+        "id": 0,
+        "value": 120
+      }
+    ]
+  ]
+}

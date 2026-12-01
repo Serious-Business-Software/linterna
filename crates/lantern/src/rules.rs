@@ -178,16 +178,20 @@ pub fn step(s: &mut LanternState, inputs: &Inputs, ctx: &mut TickCtx) {
     s.ring = s
         .ring
         .and_then(|(c, age)| (age + 1 < RING_TICKS).then_some((c, age + 1)));
+    let player_was = s.player.at;
+    let wanderers_were: Vec<usize> = s.wanderers.iter().map(|w| w.mover.at).collect();
     move_player(s, inputs, ctx);
     for i in 0..s.wanderers.len() {
         move_wanderer(s, i, ctx);
     }
     s.remember();
-    let player: Vec<usize> = s.player.cells().collect();
+    // After both have moved: a wanderer on the player's cell, or the two swapped cells this tick.
+    let p = s.player.at;
     let catcher = s
         .wanderers
         .iter()
-        .position(|w| w.mover.cells().any(|c| player.contains(&c)));
+        .zip(&wanderers_were)
+        .position(|(w, &was)| w.mover.at == p || (w.mover.at == player_was && was == p));
     if let Some(by) = catcher {
         s.phase = Phase::Caught { by: by as u32 };
         ctx.emit("caught", by as u32, s.ticks as i32);

@@ -5,7 +5,7 @@ use app::registry;
 use game::replay::load_game_replay;
 
 /// `linterna game-run lantern --ticks 600` (seed 1, nobody at the keys).
-const GOLDEN_600: &str = "0fef9aff0dd13a9d";
+const GOLDEN_600: &str = "3f9848717c6abfd4";
 /// `linterna game-run lantern --ticks 600 --set /bot=true` (seed 1).
 const GOLDEN_BOT_600: &str = "e8aecd14507a9b7f";
 
