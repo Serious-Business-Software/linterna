@@ -17,6 +17,8 @@ pub enum Color {
     Purple,
     Pink,
     Black,
+    /// A dark slate between the background and `Gray`, for things remembered but not seen now.
+    Dim,
 }
 
 #[derive(Clone, Debug, PartialEq)]

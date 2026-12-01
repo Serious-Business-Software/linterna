@@ -228,11 +228,16 @@ const PALETTE_SRGB: [[u8; 3]; 16] = [
     [160, 90, 220],
     [240, 130, 190],
     [10, 10, 12],
-    [0, 0, 0],
+    [42, 47, 58],
     [0, 0, 0],
     [0, 0, 0],
     [0, 0, 0],
 ];
+
+/// The sRGB value the renderer draws `color` with.
+pub fn color_srgb(color: game::Color) -> [u8; 3] {
+    PALETTE_SRGB[color as usize]
+}
 
 fn palette_linear() -> [[f32; 4]; 16] {
     let lin = |b: u8| {
