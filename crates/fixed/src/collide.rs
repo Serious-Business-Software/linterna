@@ -50,6 +50,7 @@ impl Aabb {
 /// guarantees by testing against a reach first). Accurate for tiny vectors too: it scales up
 /// before dividing. Zero stays zero.
 fn unit(dx: i64, dy: i64, sq: u128) -> Vec2Fx {
+    debug_assert!(sq >> 64 == 0, "squared length does not fit in u64");
     let sq = sq as u64;
     if sq == 0 {
         return Vec2Fx::ZERO;
