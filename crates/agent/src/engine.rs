@@ -111,6 +111,7 @@ impl Engine {
                 inputs,
             } => self.step(&session, ticks, &inputs, progress),
             Command::Seek { session, tick } => {
+                self.index_of(&session)?;
                 if tick > MAX_SEEK_TICK {
                     let message = format!("seek to tick {tick} is over the limit {MAX_SEEK_TICK}");
                     return Err(error(ErrorCode::Limit, message));
