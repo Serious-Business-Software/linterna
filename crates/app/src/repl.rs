@@ -5,7 +5,8 @@ use serde_json::{Value, json};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-/// The answer to one command line: `{"ok": true, ...response}` or `{"ok": false, "error": {...}}`.
+/// The answer to one command line: `{"ok": true, ...response}` or `{"ok": false, "error": {...}}`. `verify`'s answer
+/// keeps its own `ok`, so a replay that diverges is `{"ok": false, "response": "verified", ...}` with no `error`.
 pub fn answer(engine: &mut Engine, line: &str) -> Value {
     let result = parse_command(line)
         .and_then(|cmd| engine.execute(cmd, &NoProgress))
@@ -17,8 +18,12 @@ pub fn answer(engine: &mut Engine, line: &str) -> Value {
             })
         });
     match result {
+        // `verify`'s answer has its own `ok` (whether the replay verifies), which must not be overwritten; a failed
+        // command is always told apart by its `error`.
         Ok(mut value) => {
-            value["ok"] = true.into();
+            if let Some(map) = value.as_object_mut() {
+                map.entry("ok").or_insert(true.into());
+            }
             value
         }
         Err(e) => json!({"ok": false, "error": e}),

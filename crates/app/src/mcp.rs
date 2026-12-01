@@ -33,6 +33,16 @@ const TOOLS: [(&str, &str); 13] = [
     ("close", "closed"),
 ];
 
+/// What the server tells a client about itself when it connects, so an agent can start without other docs.
+const INSTRUCTIONS: &str = "Linterna runs deterministic games headlessly. Call `games` to list them and `schema` for a \
+game's config and its default. `open` starts a session (ids s1, s2, ...) at tick 0. `step` advances it: `inputs` is \
+one {\"players\": [...]} object held for every tick, or an array of them, one per tick; each of up to four players \
+has `axis` [x, y] (each -1..=1) and `buttons`. `state` reads the state, whole or at a JSON pointer such as \
+/paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. `fork` copies a \
+session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), `save` writes its \
+replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. `close` ends a \
+session. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.
 fn variant(schema: &Value, tag: &str, name: &str) -> JsonObject {
@@ -228,6 +238,7 @@ impl ServerHandler for Linterna {
         let info = Implementation::new("linterna", env!("CARGO_PKG_VERSION"));
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(info)
+            .with_instructions(INSTRUCTIONS)
     }
 
     async fn list_tools(
