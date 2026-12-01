@@ -2,16 +2,18 @@
 //!
 //! File paths: an engine from `Engine::new` reads and writes wherever its (trusted, Rust) caller says. One from
 //! `Engine::with_root`, which `linterna repl` and `linterna mcp` always use, resolves every command path against its
-//! root and refuses anything outside it or the default capture directory (`ErrorCode::Path`). For every engine, `save`
-//! writes only `.json` files, never overwrites a file that is not a game replay and writes through a temporary file
-//! and a rename; a replay that does not parse is reported by path, line and column, never by its contents.
+//! root and refuses anything outside it (`ErrorCode::Path`), captures included. For every engine, a capture with no
+//! directory goes to `.linterna/captures` (under the root, or the current directory without one), capture
+//! directories are created owner-only, `save` writes only `.json` files and never overwrites a file that is not a
+//! game replay, new files are written through a `create_new` temporary file and a rename, and a replay that does
+//! not parse is reported by path, line and column, never by its contents.
 
 use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe};
 use std::path::{Path, PathBuf};
 
-use crate::files::{FileRoot, default_capture_dir, write_replay};
+use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
 use crate::{
@@ -70,7 +72,7 @@ impl Engine {
         }
     }
 
-    /// An engine whose command paths must resolve inside `root` (or the default capture directory).
+    /// An engine whose command paths must all resolve inside `root`.
     pub fn with_root(registry: Registry, root: &Path) -> Result<Engine, AgentError> {
         let files = FileRoot::new(root)?;
         Ok(Engine {
@@ -221,8 +223,8 @@ impl Engine {
         }
     }
 
-    /// Renders the session's current frame to `<dir>/<session>-t<tick>.png` (`dir` defaults to
-    /// `linterna-captures` in the temp directory) and describes what was drawn.
+    /// Renders the session's current frame to `<dir>/<session>-t<tick>.png` (`dir` defaults to `.linterna/captures`)
+    /// and describes what was drawn.
     fn capture(
         &mut self,
         id: &str,
@@ -230,7 +232,7 @@ impl Engine {
         size: [u32; 2],
     ) -> Result<Response, AgentError> {
         let i = self.index_of(id)?;
-        let dir = dir.unwrap_or_else(default_capture_dir);
+        let dir = dir.unwrap_or_else(|| PathBuf::from(CAPTURE_DIR));
         let path = self.resolve(&dir.join(format!("{id}-t{}.png", self.sessions[i].1.tick())))?;
         let s = self.sessions[i].1.as_ref();
         let mut draw = DrawList::default();
@@ -244,10 +246,9 @@ impl Engine {
         let image = capturer
             .capture(&draw, &s.view(), size)
             .map_err(capture_error)?;
-        image.write_png(&path).map_err(|e| {
-            let message = format!("cannot write {}: {e:#}", path.display());
-            error(ErrorCode::Io, message)
-        })?;
+        let png = image.png_bytes().map_err(capture_error)?;
+        prepare_capture_dir(path.parent().unwrap_or(Path::new(".")))?;
+        write_new(&path, &png)?;
         Ok(Response::Captured {
             path,
             size,
