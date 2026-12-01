@@ -1,2 +1,5 @@
 /target
 /dist
+
+# Captures from linterna repl and mcp (the default capture directory under the root)
+.linterna/
