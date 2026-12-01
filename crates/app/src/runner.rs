@@ -2,7 +2,7 @@
 
 use crate::bench_frames::{BenchCounter, BenchStep, report_json};
 use crate::cli::{CameraMode, RunArgs, ThreadMode};
-use crate::clock::TickClock;
+use crate::clock::{TickClock, WINDOWED_MAX_TICKS};
 use crate::gfx::Gfx;
 use crate::keys::Keys;
 use crate::stats::{FrameStats, WINDOW, format_title};
@@ -306,7 +306,7 @@ pub fn run_with(args: RunArgs, bench: Option<Bench>) -> anyhow::Result<()> {
         tick_stats: FrameStats::with_window(window),
         camera: args.camera,
         prev: sim.world().clone(),
-        clock: TickClock::new(resolved.tick_rate),
+        clock: TickClock::with_max_ticks(resolved.tick_rate, WINDOWED_MAX_TICKS),
         args,
         scenario,
         resolved,
