@@ -37,9 +37,9 @@ pub async fn init_gfx(window: Arc<Window>) -> anyhow::Result<Gfx> {
     let mut config = surface
         .get_default_config(&adapter, size.width.max(1), size.height.max(1))
         .context("the canvas surface is not supported by the adapter")?;
-    if let Some(f) = caps.formats.iter().copied().find(|f| f.is_srgb()) {
-        config.format = f;
-    }
+    let (format, view) = app::gfx::canvas_formats(&caps.formats, config.format);
+    config.format = format;
+    config.view_formats = view.into_iter().collect();
     surface.configure(&device, &config);
     let gpu = Gpu {
         instance,
@@ -47,7 +47,7 @@ pub async fn init_gfx(window: Arc<Window>) -> anyhow::Result<Gfx> {
         device,
         queue,
     };
-    let mut renderer = SpriteRenderer::new(&gpu, config.format);
+    let mut renderer = SpriteRenderer::new(&gpu, view.unwrap_or(format));
     renderer.target_size = [config.width, config.height];
     Ok(Gfx {
         window,

@@ -58,6 +58,20 @@ pub struct Gfx {
     pub lost: LostStreak,
 }
 
+/// The surface format to configure and, when it is linear, the sRGB view to draw through, so the palette (linear
+/// values from the shader) is encoded for display. An sRGB format in `available` is used directly (desktop, WebGL2);
+/// a WebGPU canvas offers only linear formats but allows an sRGB view of `default`.
+pub fn canvas_formats(
+    available: &[wgpu::TextureFormat],
+    default: wgpu::TextureFormat,
+) -> (wgpu::TextureFormat, Option<wgpu::TextureFormat>) {
+    if let Some(f) = available.iter().copied().find(|f| f.is_srgb()) {
+        return (f, None);
+    }
+    let srgb = default.add_srgb_suffix();
+    (default, (srgb != default).then_some(srgb))
+}
+
 impl Gfx {
     pub fn new(window: Arc<Window>, uncapped: bool) -> anyhow::Result<Gfx> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -148,7 +162,10 @@ impl Gfx {
             }
         };
         self.lost.reset();
-        let view = frame.texture.create_view(&Default::default());
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor {
+            format: self.config.view_formats.first().copied(),
+            ..Default::default()
+        });
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
         self.renderer.draw(
             &self.gpu,
