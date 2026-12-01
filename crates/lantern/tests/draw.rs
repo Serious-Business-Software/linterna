@@ -55,18 +55,38 @@ fn only_lit_and_remembered_tiles_are_drawn_and_the_exit_and_wanderers_start_dark
 
 #[test]
 fn remembered_floor_is_dimmer_than_lit_floor_and_all_floor_shows_once_seen() {
+    // Partly explored: every cell within 8 of the start has been lit at some point, the lantern lights 3 now.
     let mut s = fresh(serde_json::json!({}));
+    let d = s.maze.distances(&[0]);
+    s.seen = d.iter().map(|&x| x <= 8).collect();
+    let items = drawn(&s);
+    let t = tiles(&items);
+    let (w, h) = (s.maze.width as usize, s.maze.height as usize);
+    let (tw, th) = (2 * w + 1, 2 * h + 1);
+    // A tile is lit whenever a cell it touches is lit, so it was ever lit exactly when it touches a seen cell.
+    let ever_lit = |i: usize| {
+        let (tx, ty) = (i % tw, i / tw);
+        let xs = (tx.saturating_sub(1) / 2)..=(tx / 2).min(w - 1);
+        let ys = (ty.saturating_sub(1) / 2)..=(ty / 2).min(h - 1);
+        ys.flat_map(|y| xs.clone().map(move |x| y * w + x))
+            .any(|c| s.seen[c])
+    };
+    for i in 0..tw * th {
+        let times = t.iter().filter(|x| x.0 as usize == i).count();
+        assert_eq!(times, usize::from(ever_lit(i)), "tile {i}");
+    }
+    assert!(t.len() < tw * th, "the maze is only partly explored");
+    let lit_floor = t.iter().find(|x| x.0 == cell_tile(&s, 0)).unwrap().1;
+    let far = (0..s.maze.cells()).find(|&c| d[c] == 7).unwrap();
+    let dim_floor = t.iter().find(|x| x.0 == cell_tile(&s, far)).unwrap().1;
+    assert_ne!(lit_floor, dim_floor);
+    // Fully explored: every floor tile shows, the exit too, and ids stay unique.
     s.seen = vec![true; s.maze.cells()];
     let items = drawn(&s);
     let t = tiles(&items);
-    let floor = s.maze.cells() + s.maze.cells() - 1 + 6;
-    assert!(t.len() > floor && t.len() < 31 * 23, "{} tiles", t.len());
     for c in 0..s.maze.cells() {
         assert!(t.iter().any(|x| x.0 == cell_tile(&s, c)), "cell {c}");
     }
-    let lit_floor = t.iter().find(|x| x.0 == cell_tile(&s, 0)).unwrap().1;
-    let dim_floor = t.iter().find(|x| x.0 == cell_tile(&s, s.exit)).unwrap().1;
-    assert_ne!(lit_floor, dim_floor);
     assert!(ids(&items).contains(&EXIT_ID));
     let mut unique = ids(&items);
     unique.sort_unstable();

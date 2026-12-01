@@ -1,4 +1,4 @@
-//! What Lantern draws: only lit and remembered tiles (the darkness is everything else), the exit once it has been
+//! What Lantern draws: only lit and remembered tiles, walls included (the darkness is everything else), the exit once it has been
 //! seen, wanderers only while lit, the player, and a brief ring where a noise was made.
 //!
 //! The maze is drawn as a (2w+1) by (2h+1) grid of one-unit tiles: cells at odd coordinates, the sides between them
@@ -71,16 +71,19 @@ pub fn draw(s: &LanternState, out: &mut DrawList) {
     let (w, h) = (s.maze.width as usize, s.maze.height as usize);
     let (tw, th) = (2 * w + 1, 2 * h + 1);
     let half = Vec2Fx::new(Fx(ONE / 2), Fx(ONE / 2));
+    let wall = Vec2Fx::new(Fx(ONE * 3 / 10), Fx(ONE * 3 / 10));
     for ty in 0..th {
         for tx in 0..tw {
             // The cells this tile touches: one for a cell tile, two for a side, up to four for a corner.
             let xs = (tx.saturating_sub(1) / 2)..=(tx / 2).min(w - 1);
             let ys = (ty.saturating_sub(1) / 2)..=(ty / 2).min(h - 1);
             let touching = || ys.clone().flat_map(|y| xs.clone().map(move |x| y * w + x));
-            let color = match (floor(s, tx, ty), touching().any(|c| light[c])) {
-                (true, true) => Color::Gray,
-                (false, true) => Color::Orange,
-                (true, false) if touching().any(|c| s.seen[c]) => Color::Black,
+            let floor = floor(s, tx, ty);
+            let (color, half) = match (floor, touching().any(|c| light[c])) {
+                (true, true) => (Color::Gray, half),
+                (false, true) => (Color::Orange, half),
+                // Remembered: floor and walls in `Dim`, walls smaller so the outline stays readable.
+                _ if touching().any(|c| s.seen[c]) => (Color::Dim, if floor { half } else { wall }),
                 _ => continue,
             };
             let (x, y) = tile_offset(s, tx as i32, ty as i32);
