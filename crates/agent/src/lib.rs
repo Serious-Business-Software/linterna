@@ -3,10 +3,14 @@
 
 pub mod command;
 pub mod error;
+pub mod overrides;
+pub mod parse;
+pub mod pointer;
 pub mod registry;
 
 pub use command::{Command, GameInfo, Response, StepInputs};
 pub use error::{AgentError, ErrorCode};
+pub use parse::parse_command;
 pub use registry::{DynSession, GameEntry, Registry, SNAPSHOT_EVERY, entry};
 
 /// The most ticks one `step` call may run.

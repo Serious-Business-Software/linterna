@@ -28,7 +28,11 @@ pub trait DynSession: Send {
 pub fn session_error(e: SessionError) -> AgentError {
     let code = match e {
         SessionError::Config(_) => ErrorCode::BadConfig,
-        _ => ErrorCode::Replay,
+        SessionError::WrongGame { .. }
+        | SessionError::Version(_)
+        | SessionError::Parse(_)
+        | SessionError::NoSnapshot { .. }
+        | SessionError::PastEnd { .. } => ErrorCode::Replay,
     };
     AgentError {
         code,
