@@ -141,6 +141,7 @@ dependencies = [
  "clap",
  "fixed",
  "game",
+ "lantern",
  "pollster",
  "pong",
  "proptest",

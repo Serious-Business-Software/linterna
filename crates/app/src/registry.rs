@@ -16,7 +16,7 @@ pub fn agent_registry() -> agent::Registry {
 }
 
 pub fn games() -> &'static [&'static str] {
-    &["pong"]
+    &["pong", "lantern"]
 }
 
 fn unknown(name: &str) -> anyhow::Error {
@@ -27,6 +27,9 @@ fn unknown(name: &str) -> anyhow::Error {
 pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_json::Value>> {
     match name {
         "pong" => game_cmd::execute::<pong::Pong>(include_str!("../../pong/pong.json"), cmd),
+        "lantern" => {
+            game_cmd::execute::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), cmd)
+        }
         other => Err(unknown(other)),
     }
 }
@@ -43,6 +46,7 @@ pub fn dispatch(name: &str, cmd: GameCommand) -> anyhow::Result<()> {
 pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
     let found = match r.game.as_str() {
         "pong" => verify::<pong::Pong>(r)?,
+        "lantern" => verify::<lantern::Lantern>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {
