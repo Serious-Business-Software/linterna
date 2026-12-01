@@ -43,6 +43,8 @@ pub enum Subcommands {
     GameState(GameStateArgs),
     /// Re-run a game replay and report the first tick that differs.
     GameVerify(GameVerifyArgs),
+    /// Read one JSON agent command per stdin line and print one JSON answer per line, until end of input.
+    Repl,
 }
 
 /// Options every game command shares.

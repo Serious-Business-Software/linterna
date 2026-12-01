@@ -5,6 +5,16 @@ use anyhow::bail;
 use game::replay::{GameReplay, load_game_replay, verify};
 use std::path::Path;
 
+/// Every game, as the agent engine sees it.
+pub fn agent_registry() -> agent::Registry {
+    agent::Registry {
+        entries: vec![agent::entry::<pong::Pong>(
+            include_str!("../../pong/pong.json"),
+            "Pong for two players; each paddle is a human or a bot",
+        )],
+    }
+}
+
 pub fn games() -> &'static [&'static str] {
     &["pong"]
 }

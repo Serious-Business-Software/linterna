@@ -12,6 +12,7 @@ pub mod gfx;
 pub mod keys;
 pub mod overrides;
 pub mod registry;
+pub mod repl;
 pub mod runner;
 pub mod stats;
 pub mod view;
@@ -28,5 +29,6 @@ pub fn main_entry() -> anyhow::Result<()> {
         cli::Subcommands::Play(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameCapture(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameVerify(a) => registry::verify_command(&a.replay),
+        cli::Subcommands::Repl => repl::run_repl(std::io::stdin().lock(), std::io::stdout().lock()),
     }
 }
