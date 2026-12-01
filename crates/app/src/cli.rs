@@ -45,6 +45,8 @@ pub enum Subcommands {
     GameVerify(GameVerifyArgs),
     /// Read one JSON agent command per stdin line and print one JSON answer per line, until end of input.
     Repl,
+    /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
+    Mcp,
 }
 
 /// Options every game command shares.

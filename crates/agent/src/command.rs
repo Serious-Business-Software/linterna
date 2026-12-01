@@ -26,10 +26,11 @@ impl Default for StepInputs {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "command", rename_all = "snake_case")]
 pub enum Command {
+    /// List the registered games.
     Games,
-    Schema {
-        game: String,
-    },
+    /// A game's config JSON schema and its default config.
+    Schema { game: String },
+    /// Open a session on a game with a seed, a config and `--set` overrides.
     Open {
         game: String,
         seed: u32,
@@ -37,45 +38,38 @@ pub enum Command {
         #[serde(default)]
         sets: Vec<String>,
     },
+    /// Run a session forward some ticks, with inputs held or given per tick.
     Step {
         session: String,
         ticks: u32,
         #[serde(default)]
         inputs: StepInputs,
     },
-    Seek {
-        session: String,
-        tick: u32,
-    },
+    /// Move a session to a tick, replaying its recorded inputs.
+    Seek { session: String, tick: u32 },
+    /// A session's state as JSON, or the part a JSON pointer names.
     State {
         session: String,
         pointer: Option<String>,
     },
+    /// Render a session's frame to a PNG and describe what was drawn.
     Capture {
         session: String,
         dir: Option<PathBuf>,
         size: [u32; 2],
     },
-    Hash {
-        session: String,
-    },
-    Fork {
-        session: String,
-    },
-    Save {
-        session: String,
-        path: PathBuf,
-    },
-    Load {
-        path: PathBuf,
-        tick: Option<u32>,
-    },
-    Verify {
-        path: PathBuf,
-    },
-    Close {
-        session: String,
-    },
+    /// A session's tick and state hash.
+    Hash { session: String },
+    /// Copy a session into a new, independent one.
+    Fork { session: String },
+    /// Write a session's replay to a file.
+    Save { session: String, path: PathBuf },
+    /// Open a session from a replay file, at a tick or at its end.
+    Load { path: PathBuf, tick: Option<u32> },
+    /// Re-run a replay file and report the first tick that differs.
+    Verify { path: PathBuf },
+    /// Close a session.
+    Close { session: String },
 }
 
 /// One registered game, as `games` lists it.

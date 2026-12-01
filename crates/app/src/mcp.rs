@@ -1,0 +1,208 @@
+//! `linterna mcp`: an MCP server over stdio with one tool per agent command. Stdout carries only protocol messages;
+//! logs go to stderr.
+
+use agent::{AgentError, Command, Engine, ErrorCode, NoProgress, Response, parse_command};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    JsonObject, ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
+use serde_json::Value;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+
+/// Each command's tool name and the response tag it answers with.
+const TOOLS: [(&str, &str); 13] = [
+    ("games", "games"),
+    ("schema", "schema"),
+    ("open", "opened"),
+    ("step", "stepped"),
+    ("seek", "tick"),
+    ("state", "state"),
+    ("capture", "captured"),
+    ("hash", "tick"),
+    ("fork", "opened"),
+    ("save", "saved"),
+    ("load", "opened"),
+    ("verify", "verified"),
+    ("close", "closed"),
+];
+
+/// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
+/// so its references resolve.
+fn variant(schema: &Value, tag: &str, name: &str) -> JsonObject {
+    let mut out = schema["oneOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|v| v["properties"][tag]["const"] == name)
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_else(|| panic!("the {tag} schema has no variant {name:?}"));
+    if let Some(defs) = schema.get("$defs") {
+        out.insert("$defs".into(), defs.clone());
+    }
+    out
+}
+
+/// One tool per command: its description and input schema are the command's (without the `command` tag, which the
+/// tool name gives), its output schema the response it answers with.
+fn tools() -> Vec<Tool> {
+    let to_value = |s: schemars::Schema| serde_json::to_value(s).expect("a schema is JSON");
+    let commands = to_value(schemars::schema_for!(Command));
+    let responses = to_value(schemars::schema_for!(Response));
+    TOOLS
+        .iter()
+        .map(|&(name, answer)| {
+            let mut input = variant(&commands, "command", name);
+            let description = input
+                .remove("description")
+                .and_then(|d| d.as_str().map(String::from));
+            if let Some(Value::Object(p)) = input.get_mut("properties") {
+                p.remove("command");
+            }
+            if let Some(Value::Array(r)) = input.get_mut("required") {
+                r.retain(|f| f != "command");
+            }
+            Tool::new_with_raw(name, description.map(Into::into), input)
+                .with_raw_output_schema(Arc::new(variant(&responses, "response", answer)))
+        })
+        .collect()
+}
+
+/// A one-line summary of a response, sent as the result's text beside the structured JSON.
+fn summary(r: &Response) -> String {
+    match r {
+        Response::Games { games } => {
+            let names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+            format!("games: {}", names.join(", "))
+        }
+        Response::Schema { .. } => "the config schema and the default config".into(),
+        Response::Opened {
+            session,
+            tick,
+            hash,
+        } => format!("{session} at tick {tick}, hash {hash}"),
+        Response::Stepped { tick, hash, events } => {
+            format!("tick {tick}, hash {hash}, {} events", events.len())
+        }
+        Response::Tick { tick, hash } => format!("tick {tick}, hash {hash}"),
+        Response::State { tick, .. } => format!("the state at tick {tick}"),
+        Response::Captured {
+            path, description, ..
+        } => {
+            format!("captured {}: {description}", path.display())
+        }
+        Response::Saved { path, ticks } => format!("saved {ticks} ticks to {}", path.display()),
+        Response::Verified { ok: true, .. } => "the replay verifies".into(),
+        Response::Verified { tick, what, .. } => format!(
+            "the replay diverges at tick {}: {}",
+            tick.unwrap_or(0),
+            what.as_deref().unwrap_or("")
+        ),
+        Response::Closed => "closed".into(),
+    }
+}
+
+fn structured(r: &Response) -> Result<Value, AgentError> {
+    serde_json::to_value(r).map_err(|e| AgentError {
+        code: ErrorCode::Io,
+        message: format!("cannot write the response as JSON: {e}"),
+        valid: Vec::new(),
+    })
+}
+
+fn tool_error(e: &AgentError) -> CallToolResult {
+    let mut result = CallToolResult::error(vec![ContentBlock::text(e.to_string())]);
+    result.structured_content = serde_json::to_value(e).ok();
+    result
+}
+
+/// The server: one engine over every registered game, shared by all calls and locked by each.
+struct Linterna {
+    engine: Arc<Mutex<Engine>>,
+    tools: Vec<Tool>,
+}
+
+impl Linterna {
+    fn new() -> Linterna {
+        Linterna {
+            engine: Arc::new(Mutex::new(Engine::new(crate::registry::agent_registry()))),
+            tools: tools(),
+        }
+    }
+
+    /// Parses the call as the command its tool names and runs it on a blocking thread while holding the engine
+    /// lock, so calls run one after another.
+    async fn run(
+        &self,
+        request: CallToolRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let mut args = request.arguments.unwrap_or_default();
+        args.insert("command".into(), Value::String(request.name.to_string()));
+        let cmd = match parse_command(&Value::Object(args).to_string()) {
+            Ok(cmd) => cmd,
+            Err(e) => return Ok(tool_error(&e)),
+        };
+        let mut engine = self.engine.clone().lock_owned().await;
+        let result = tokio::task::spawn_blocking(move || engine.execute(cmd, &NoProgress))
+            .await
+            .map_err(|e| ErrorData::internal_error(format!("the command failed: {e}"), None))?;
+        let answer = result.and_then(|r| structured(&r).map(|v| (summary(&r), v)));
+        Ok(match answer {
+            Ok((text, value)) => {
+                let mut out = CallToolResult::success(vec![ContentBlock::text(text)]);
+                out.structured_content = Some(value);
+                out
+            }
+            Err(e) => tool_error(&e),
+        })
+    }
+}
+
+impl ServerHandler for Linterna {
+    fn get_info(&self) -> ServerConfig {
+        let info = Implementation::new("linterna", env!("CARGO_PKG_VERSION"));
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(info)
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(self.tools.clone()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        self.run(request, context).await.map(CallToolResponse::from)
+    }
+}
+
+/// Serves MCP on stdin and stdout until the client disconnects.
+pub fn run_mcp() -> anyhow::Result<()> {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .init();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(async {
+        let service = Linterna::new()
+            .serve((tokio::io::stdin(), tokio::io::stdout()))
+            .await?;
+        service.waiting().await?;
+        anyhow::Ok(())
+    });
+    // A step still running on a blocking thread must not keep the process alive after the client has gone.
+    runtime.shutdown_timeout(std::time::Duration::from_millis(100));
+    result
+}
