@@ -243,8 +243,15 @@ fn structured(r: &Response) -> Result<Value, AgentError> {
     })
 }
 
+/// A tool error: the text leads with the error code (`unknown_session: ...`), since some clients show agents only the
+/// text, and the structured content is the error as JSON.
 fn tool_error(e: &AgentError) -> CallToolResult {
-    let mut result = CallToolResult::error(vec![ContentBlock::text(e.to_string())]);
+    let code = serde_json::to_value(e.code).ok();
+    let text = match code.as_ref().and_then(Value::as_str) {
+        Some(code) => format!("{code}: {e}"),
+        None => e.to_string(),
+    };
+    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
     result.structured_content = serde_json::to_value(e).ok();
     result
 }
