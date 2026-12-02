@@ -31,7 +31,7 @@ Lists the registered games.
 ```
 
 ```json
-{"response": "games", "games": [{"name": "pong", "tick_rate": 60, "description": "Pong for two players; each paddle is a human or a bot"}]}
+{"response": "games", "games": [{"name": "pong", "tick_rate": 60, "description": "Pong for two players; each paddle is a human or a bot"}, {"name": "lantern", "tick_rate": 60, "description": "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers follow noise (set /bot=true for a simple bot)"}]}
 ```
 
 ### schema

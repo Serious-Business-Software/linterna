@@ -8,10 +8,17 @@ use std::path::Path;
 /// Every game, as the agent engine sees it.
 pub fn agent_registry() -> agent::Registry {
     agent::Registry {
-        entries: vec![agent::entry::<pong::Pong>(
-            include_str!("../../pong/pong.json"),
-            "Pong for two players; each paddle is a human or a bot",
-        )],
+        entries: vec![
+            agent::entry::<pong::Pong>(
+                include_str!("../../pong/pong.json"),
+                "Pong for two players; each paddle is a human or a bot",
+            ),
+            agent::entry::<lantern::Lantern>(
+                include_str!("../../lantern/lantern.json"),
+                "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers \
+                 follow noise (set /bot=true for a simple bot)",
+            ),
+        ],
     }
 }
 
