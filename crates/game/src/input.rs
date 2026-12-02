@@ -1,7 +1,7 @@
 //! Per-tick player input.
 
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Button bits for `PlayerInput::buttons`.
 pub mod buttons {
@@ -10,8 +10,10 @@ pub mod buttons {
     pub const BACK: u16 = 4;
 }
 
-/// One player's input for one tick: a direction on each axis in `-1..=1` and a button bitset.
+/// One player's input for one tick: a direction on each axis in `-1..=1` and a button bitset. When read, a missing
+/// `axis` is `[0, 0]` and missing `buttons` are 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default)]
 pub struct PlayerInput {
     pub axis: [i8; 2],
     pub buttons: u16,
@@ -27,10 +29,25 @@ impl PlayerInput {
     }
 }
 
-/// The input of up to four players for one tick.
+/// The input of up to four players for one tick. It is always written with all four players; when read, one to four
+/// may be given and the rest are idle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Inputs {
+    #[serde(deserialize_with = "one_to_four")]
+    #[schemars(with = "Vec<PlayerInput>", length(min = 1, max = 4))]
     pub players: [PlayerInput; 4],
+}
+
+/// Reads one to four players, filling the rest with the idle input.
+fn one_to_four<'de, D: Deserializer<'de>>(d: D) -> Result<[PlayerInput; 4], D::Error> {
+    let given = Vec::<PlayerInput>::deserialize(d)?;
+    if given.is_empty() || given.len() > 4 {
+        let message = format!("{} players; there must be 1 to 4", given.len());
+        return Err(serde::de::Error::custom(message));
+    }
+    let mut players = [PlayerInput::default(); 4];
+    players[..given.len()].copy_from_slice(&given);
+    Ok(players)
 }
 
 impl Inputs {
