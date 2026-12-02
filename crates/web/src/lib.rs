@@ -7,9 +7,26 @@ mod gfx;
 #[cfg(target_arch = "wasm32")]
 mod player;
 
+use app::bindings::ActionMap;
 use app::game_cmd::{Common, session_at};
 use game::{Event, Inputs, buttons};
 use wasm_bindgen::prelude::wasm_bindgen;
+
+/// Parses a JSON bindings config into an `ActionMap`.
+pub fn parse_bindings_json(json: &str) -> Result<ActionMap, String> {
+    ActionMap::from_json(json).map_err(|e| e.to_string())
+}
+
+/// Replaces the active browser key/mouse bindings from a JSON string.
+#[wasm_bindgen]
+pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
+    let map = parse_bindings_json(json).map_err(wasm_bindgen::JsValue::from)?;
+    #[cfg(target_arch = "wasm32")]
+    player::set_bindings(map);
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = map;
+    Ok(())
+}
 
 /// Games that can be played in the browser.
 pub const GAMES: &[&str] = &["pong", "lantern"];

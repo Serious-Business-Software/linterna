@@ -1,10 +1,12 @@
 //! The winit web event loop for one game: draws the game's draw list into the canvas.
 
 use crate::gfx::init_gfx;
+use app::bindings::{ActionMap, MouseButton};
 use app::clock::TickClock;
 use app::game_cmd::{Common, session_at};
-use app::game_keys::GameKeys;
 use app::gfx::Gfx;
+use app::input_state::InputState;
+use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
 use render::draw_list::{build_draw_list, camera_for_view};
@@ -16,7 +18,7 @@ use std::time::Duration;
 use wasm_bindgen::JsCast;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
@@ -33,6 +35,24 @@ struct Status {
 
 thread_local! {
     static STATUS: RefCell<Status> = RefCell::new(Status::default());
+    static BINDINGS: RefCell<(u64, ActionMap)> = RefCell::new((0, ActionMap::default()));
+}
+
+pub fn set_bindings(map: ActionMap) {
+    BINDINGS.with(|b| {
+        let mut slot = b.borrow_mut();
+        slot.0 = slot.0.wrapping_add(1);
+        slot.1 = map;
+    });
+}
+
+fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
+    match button {
+        WinitMouseButton::Left => Some(MouseButton::Left),
+        WinitMouseButton::Right => Some(MouseButton::Right),
+        WinitMouseButton::Middle => Some(MouseButton::Middle),
+        _ => None,
+    }
 }
 
 pub fn status() -> String {
@@ -65,7 +85,9 @@ struct Player<G: Game> {
     attended: bool,
     focused: bool,
     clock: TickClock,
-    keys: GameKeys,
+    input: InputState,
+    bindings_rev: u64,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     ends: crate::EndWatch,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
@@ -78,6 +100,13 @@ struct Player<G: Game> {
 impl<G: Game> Player<G> {
     /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
     fn frame(&mut self) {
+        BINDINGS.with(|b| {
+            let slot = b.borrow();
+            if slot.0 != self.bindings_rev {
+                self.input.set_map(slot.1.clone());
+                self.bindings_rev = slot.0;
+            }
+        });
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
@@ -86,14 +115,25 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
+        let (aspect, viewport) = self
+            .gfx
+            .borrow()
+            .as_ref()
+            .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
         for _ in 0..ticks {
-            let inputs = self.keys.inputs();
+            let camera = camera_for_view(&G::view(self.session.state()), aspect);
+            let inputs = self.input.take_tick_inputs(&camera, viewport);
             self.session.step(&inputs);
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
+            if let Some(audio) = self.audio.as_mut() {
+                let lx = camera.center.chunk[0] as f32 * 1024.0
+                    + camera.center.local[0].0 as f32 / 65536.0;
+                audio.handle_events(self.session.events(), lx, camera.half_extent_units[0]);
+            }
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
@@ -168,12 +208,33 @@ impl<G: Game> ApplicationHandler for Player<G> {
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
                 if !focused {
-                    self.keys.clear();
+                    self.input.clear_focus();
                 }
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.input
+                    .set_cursor_px([position.x as f32, position.y as f32]);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                if down && let Some(audio) = self.audio.as_mut() {
+                    audio.unlock();
+                }
+                if let Some(btn) = map_mouse_button(button) {
+                    self.input.set_mouse_button(btn, down);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(_, y) => self.input.add_wheel_lines(y),
+                MouseScrollDelta::PixelDelta(p) => self.input.add_wheel_pixels(p.y as f32),
+            },
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    self.keys.press(code, event.state == ElementState::Pressed);
+                    let down = event.state == ElementState::Pressed;
+                    if down && let Some(audio) = self.audio.as_mut() {
+                        audio.unlock();
+                    }
+                    self.input.set_key(code, down);
                 }
             }
             _ => {}
@@ -187,6 +248,7 @@ fn run<G: Game + 'static>(
     default_config: &str,
     seed: u32,
     sets: Vec<String>,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
 ) -> anyhow::Result<()> {
     let attended = crate::attended(&sets);
     let common = Common {
@@ -206,6 +268,7 @@ fn run<G: Game + 'static>(
             ended: None,
         }
     });
+    let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
     let player = Player {
         canvas,
         session,
@@ -214,7 +277,9 @@ fn run<G: Game + 'static>(
         attended,
         focused: false,
         clock: TickClock::new(G::TICK_RATE),
-        keys: GameKeys::default(),
+        input: InputState::new(map),
+        bindings_rev,
+        audio,
         ends: crate::EndWatch::default(),
         checkpoint,
         last_frame: Instant::now(),
@@ -236,10 +301,20 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
         .ok_or_else(|| anyhow::anyhow!("no canvas with id {canvas_id:?}"))?;
     let at = crate::checkpoint_tick(game);
     match game {
-        "pong" => run::<pong::Pong>(canvas, at, include_str!("../../pong/pong.json"), seed, sets),
+        "pong" => {
+            let audio = app::registry::pong_audio_player(audio::open_default_backend()).ok();
+            run::<pong::Pong>(
+                canvas,
+                at,
+                include_str!("../../pong/pong.json"),
+                seed,
+                sets,
+                audio,
+            )
+        }
         "lantern" => {
             let default = include_str!("../../lantern/lantern.json");
-            run::<lantern::Lantern>(canvas, at, default, seed, sets)
+            run::<lantern::Lantern>(canvas, at, default, seed, sets, None)
         }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",

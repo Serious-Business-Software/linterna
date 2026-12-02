@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 app = { path = "../app" }
+audio = { path = "../audio" }
 game = { path = "../game" }
 pong = { path = "../pong" }
 lantern = { path = "../lantern" }
