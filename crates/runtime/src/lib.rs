@@ -3,6 +3,7 @@
 
 pub mod bindings;
 pub mod clock;
+pub mod config;
 pub mod devices;
 pub mod game_keys;
 pub mod game_runner;

@@ -4,6 +4,7 @@
 pub mod ctx;
 pub mod draw;
 pub mod input;
+pub mod overrides;
 pub mod replay;
 pub mod serde_pos;
 pub mod session;

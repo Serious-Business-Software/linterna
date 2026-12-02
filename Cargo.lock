@@ -2358,6 +2358,7 @@ dependencies = [
  "game",
  "gilrs",
  "pollster",
+ "pong",
  "render",
  "serde",
  "serde_json",

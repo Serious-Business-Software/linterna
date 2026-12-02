@@ -5,7 +5,7 @@ pub mod command;
 pub mod engine;
 pub mod error;
 pub mod files;
-pub mod overrides;
+pub use game::overrides;
 pub mod parse;
 pub mod pointer;
 pub mod registry;
