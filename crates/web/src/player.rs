@@ -130,9 +130,11 @@ impl<G: Game> Player<G> {
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
             if let Some(audio) = self.audio.as_mut() {
-                let lx = camera.center.chunk[0] as f32 * 1024.0
-                    + camera.center.local[0].0 as f32 / 65536.0;
-                audio.handle_events(self.session.events(), lx, camera.half_extent_units[0]);
+                audio.handle_events(
+                    self.session.events(),
+                    app::game_runner::listener_x(&camera),
+                    camera.half_extent_units[0],
+                );
             }
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();

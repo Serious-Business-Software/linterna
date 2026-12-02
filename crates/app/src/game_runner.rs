@@ -12,6 +12,7 @@ use game::session::Session;
 use game::{DrawList, Game};
 use render::draw_list::{build_draw_list, camera_for_view};
 use render::instance::SpriteInstance;
+use render::present::Camera;
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
@@ -39,6 +40,11 @@ fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
         WinitMouseButton::Middle => Some(MouseButton::Middle),
         _ => None,
     }
+}
+
+/// Listener X coordinate in world units at the camera centre, shared by desktop, web, and tests.
+pub fn listener_x(camera: &Camera) -> f32 {
+    camera.center.chunk[0] as f32 * 1024.0 + camera.center.local[0].0 as f32 / 65536.0
 }
 
 /// `<game>  <p1> : <p2>` when the state has `scores`, else just the game name.
@@ -87,9 +93,11 @@ impl<G: Game> GameRunner<G> {
             let inputs = self.input.take_tick_inputs(&camera, viewport);
             self.session.step(&inputs);
             if let Some(audio) = self.audio.as_mut() {
-                let lx = camera.center.chunk[0] as f32 * 1024.0
-                    + camera.center.local[0].0 as f32 / 65536.0;
-                audio.handle_events(self.session.events(), lx, camera.half_extent_units[0]);
+                audio.handle_events(
+                    self.session.events(),
+                    listener_x(&camera),
+                    camera.half_extent_units[0],
+                );
             }
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();

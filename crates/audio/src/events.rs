@@ -47,6 +47,7 @@ pub struct EventSound {
     pub bus: Bus,
     #[serde(default = "default_one")]
     pub volume: f32,
+    /// Horizontal world-unit offsets from the camera centre (listener), keyed by event id.
     #[serde(default)]
     pub pan_by_id: BTreeMap<u32, f32>,
 }
@@ -134,8 +135,14 @@ impl<B: AudioBackend> AudioPlayer<B> {
         if let Some(ev) = self.config.events.get(kind)
             && let Some(data) = self.sounds.get(&ev.sound)
         {
-            let x = pos_x.or_else(|| ev.pan_by_id.get(&id).copied());
-            let pan = x.map_or(0.0, |wx| pan_from_world_x(wx, lx, hw));
+            let pan = match pos_x {
+                Some(wx) => pan_from_world_x(wx, lx, hw),
+                None => ev
+                    .pan_by_id
+                    .get(&id)
+                    .copied()
+                    .map_or(0.0, |offset| pan_from_world_x(offset, 0.0, hw)),
+            };
             let (bus, volume, looping) = (ev.bus, ev.volume, false);
             self.backend.play_one_shot(
                 &ev.sound,
