@@ -219,7 +219,7 @@ def gate_in_container(header, bundle):
     args += ["--emit-json", str(result), "--report-dir", str(out)]
     # The judge's own HOME is root's and not writable by the gate user (it holds the gate lock file).
     child = dict(env, HOME=str(root_home), ENGINE_GATE_CHILD_UID=str(UID), ENGINE_GATE_CHILD_GID=str(UID))
-    child.update(ENGINE_GATE_HELD_UID=str(HELD), ENGINE_GATE_HELD_GID=str(HELD))
+    child.update(ENGINE_GATE_HELD_UID=str(HELD), ENGINE_GATE_HELD_GID=str(HELD), ENGINE_GATE_CHILD_HOME=str(home))
     gate = subprocess.Popen(
         [xtask, *args], cwd=repo, env=child, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
     )
@@ -228,7 +228,6 @@ def gate_in_container(header, bundle):
     code = gate.wait()
     kill_user(UID)
     kill_user(HELD)
-    wipe_shared_tmp({UID, HELD})
     if not result.is_file():
         raise RuntimeError(f"the judge exited {code} without a result")
     emitted = json.loads(result.read_text())
@@ -245,7 +244,10 @@ def gate_in_container(header, bundle):
     return json.dumps({**emitted, "xp": xp_result, "info": info})
 
 
-@app.function(image=image, cpu=16.0, memory=32768, timeout=1800, volumes={"/cache": cache})
+# retries=0 and a short startup_timeout: a container that cannot start fails the gate once, never in a loop.
+@app.function(
+    image=image, cpu=16.0, memory=32768, timeout=1800, volumes={"/cache": cache}, retries=0, startup_timeout=300
+)
 def gate(header: str, bundle: bytes) -> str:
     try:
         return gate_in_container(header, bundle)
@@ -254,6 +256,7 @@ def gate(header: str, bundle: bytes) -> str:
     finally:
         kill_user(UID)  # Before root deletes anything the gate user could write.
         kill_user(HELD)
+        wipe_shared_tmp({UID, HELD})
         shutil.rmtree(SHM_ROOT, ignore_errors=True)
 
 

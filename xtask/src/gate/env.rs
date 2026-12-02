@@ -45,6 +45,15 @@ pub fn scrub(cmd: &mut Command) {
     // `gate::run` refuses a malformed identity before any child starts, so only a valid one reaches here.
     let identity = child_identity_from_env().ok().flatten();
     scrub_as(cmd, std::env::vars_os().map(|(k, _)| k), identity);
+    if let Some(home) = child_home(identity, std::env::var_os("ENGINE_GATE_CHILD_HOME")) {
+        cmd.env("HOME", home);
+    }
+}
+
+/// The `HOME` children get (`ENGINE_GATE_CHILD_HOME`, remote only): the judge's own `HOME` is root's and holds its
+/// lock file, so the unprivileged children get a home they can write. Only with a child identity.
+pub fn child_home(identity: Option<(u32, u32)>, home: Option<OsString>) -> Option<OsString> {
+    identity.and(home)
 }
 
 /// `scrub_from`, then the child identity: every child the gate starts goes through here, so with an identity set
@@ -87,6 +96,33 @@ pub fn reap_children() {
         scrub(&mut cmd);
         let _ = cmd.uid(uid).gid(gid).args(["-c", "kill -9 -1"]).output();
     }
+}
+
+/// `reap_children`, then confirms on Linux (`/proc`) that no process of either unprivileged user is left, retrying
+/// briefly; false if one survives. Without an identity it is trivially true.
+pub fn reap_and_confirm() -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let uids: Vec<u32> = [child_identity_from_env(), held_identity_from_env()]
+        .into_iter()
+        .filter_map(|i| i.ok().flatten().map(|(u, _)| u))
+        .collect();
+    for _ in 0..50 {
+        reap_children();
+        let procs = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+        let alive = procs
+            .filter(|e| {
+                e.file_name()
+                    .to_string_lossy()
+                    .bytes()
+                    .all(|b| b.is_ascii_digit())
+            })
+            .any(|e| std::fs::metadata(e.path()).is_ok_and(|m| uids.contains(&m.uid())));
+        if !alive {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 /// After the held-out runs (remote only): every `/tmp` and `/dev/shm` entry owned by either unprivileged user is

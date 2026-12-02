@@ -305,31 +305,68 @@ pub fn run_all_scheduled(
     run_one: RunOneMaybe,
     cores: usize,
 ) -> Result<(Status, String)> {
+    let exec = |paths: &[PathBuf], tier_arg: &str| schedule(paths, tier_arg, tier, run_one, cores);
+    run_all_core(cw, held, frozen, tier, build, &exec)
+}
+
+/// `run_all_scheduled` in two strict phases (the remote gate): every tuning scenario the scheduler runs, to
+/// completion; then `between`, which must stop every process of the tuning runs' user; only then the held-out
+/// scenarios. If `between` fails, no held-out run starts and each fails.
+#[allow(clippy::too_many_arguments)]
+pub fn run_all_phased(
+    cw: &Path,
+    held: &Path,
+    frozen: bool,
+    tier: Tier,
+    build: &dyn Fn() -> (bool, String),
+    run_one: RunOneMaybe,
+    cores: usize,
+    between: &(dyn Fn() -> bool + Sync),
+) -> Result<(Status, String)> {
     let exec = |paths: &[PathBuf], tier_arg: &str| {
-        if tier == Tier::Step {
-            let (jobs, threads) = jobs_for(cores, paths.len());
-            let on = |p: &Path, t: &str, n: usize| run_one(p, t, Some(n));
-            let how = format!(", {jobs} at a time, {threads} threads each");
-            return (concurrent(paths, tier_arg, &on, jobs, threads), how);
+        let (tuning, later): (Vec<PathBuf>, Vec<PathBuf>) =
+            paths.iter().cloned().partition(|p| !p.starts_with(held));
+        let (mut ran, how) = schedule(&tuning, tier_arg, tier, run_one, cores);
+        let stopped = "the tuning runs' processes could not be stopped".to_string();
+        match between() {
+            true => ran.extend(schedule(&later, tier_arg, tier, run_one, cores).0),
+            false => ran.extend(later.iter().map(|_| (false, stopped.clone(), 0))),
         }
-        let ran: Vec<Ran> = paths
-            .iter()
-            .map(|p| timed(|| run_one(p, tier_arg, None)))
-            .collect();
-        let mut counts: Vec<String> = ran
-            .iter()
-            .filter_map(|r| reported_threads(&r.1))
-            .map(|t| t.to_string())
-            .collect();
-        counts.sort();
-        counts.dedup();
-        let pool = match counts.is_empty() {
-            true => "threads unreported".to_string(),
-            false => format!("{} threads", counts.join("/")),
-        };
-        (ran, format!(", one at a time, default pool ({pool})"))
+        (ran, how)
     };
     run_all_core(cw, held, frozen, tier, build, &exec)
+}
+
+/// Runs `paths` as the tier schedules them: one result per path, in order, and how they ran.
+fn schedule(
+    paths: &[PathBuf],
+    tier_arg: &str,
+    tier: Tier,
+    run_one: RunOneMaybe,
+    cores: usize,
+) -> (Vec<Ran>, String) {
+    if tier == Tier::Step {
+        let (jobs, threads) = jobs_for(cores, paths.len());
+        let on = |p: &Path, t: &str, n: usize| run_one(p, t, Some(n));
+        let how = format!(", {jobs} at a time, {threads} threads each");
+        return (concurrent(paths, tier_arg, &on, jobs, threads), how);
+    }
+    let ran: Vec<Ran> = paths
+        .iter()
+        .map(|p| timed(|| run_one(p, tier_arg, None)))
+        .collect();
+    let mut counts: Vec<String> = ran
+        .iter()
+        .filter_map(|r| reported_threads(&r.1))
+        .map(|t| t.to_string())
+        .collect();
+    counts.sort();
+    counts.dedup();
+    let pool = match counts.is_empty() {
+        true => "threads unreported".to_string(),
+        false => format!("{} threads", counts.join("/")),
+    };
+    (ran, format!(", one at a time, default pool ({pool})"))
 }
 
 fn run_all_core(
@@ -437,26 +474,14 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     let exe = cw.join("target/release/xtask");
     let held = held_out_dir();
     let held_id = crate::gate::env::held_identity_from_env().ok().flatten();
-    // With a held-out identity (remote), held-out runs start only once every tuning run has finished.
-    let tuning = json_files(&cw.join("scenarios")).unwrap_or_default();
-    // Only the tuning runs this tier will start (a scenario outside the tier never runs, so never counts).
-    let tuning = tuning
-        .iter()
-        .filter(|p| in_tier(p, tier).unwrap_or(false))
-        .count();
-    let tuning_done = AtomicUsize::new(0);
     let run_one = |path: &Path, tier_arg: &str, threads: Option<usize>| {
-        let is_held = path.starts_with(&held);
-        while held_id.is_some() && is_held && tuning_done.load(Ordering::SeqCst) < tuning {
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
         let mut cmd = determinism_command(&exe, cw, path, tier_arg, threads);
         // Only a held-out run may read the held-out directory (its output is reduced to a tick and a label).
         let mut private = None;
         if let (Some((uid, gid)), true) = (held_id, path.starts_with(&held)) {
             std::os::unix::process::CommandExt::uid(&mut cmd, uid);
             std::os::unix::process::CommandExt::gid(&mut cmd, gid);
-            // A private, empty TMPDIR; every held-out process is killed as soon as the run ends.
+            // A private, empty TMPDIR (every held-out process is killed once the held-out phase ends).
             let n = HELD_RUNS.fetch_add(1, Ordering::SeqCst);
             let tmp = std::env::temp_dir().join(format!("held-{}-{n}", std::process::id()));
             let made = std::fs::DirBuilder::new().create(&tmp).and_then(|()| {
@@ -467,18 +492,11 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
                 return (false, "a private TMPDIR could not be made".to_string());
             }
             cmd.env("TMPDIR", &tmp);
-            private = Some((tmp, uid, gid));
+            private = Some(tmp);
         }
         let output = cmd.output();
-        if let Some((tmp, uid, gid)) = private {
-            let mut kill = std::process::Command::new("sh");
-            std::os::unix::process::CommandExt::uid(&mut kill, uid);
-            std::os::unix::process::CommandExt::gid(&mut kill, gid);
-            let _ = kill.args(["-c", "kill -9 -1"]).output();
+        if let Some(tmp) = private {
             let _ = std::fs::remove_dir_all(tmp);
-        }
-        if !is_held {
-            tuning_done.fetch_add(1, Ordering::SeqCst);
         }
         match output {
             Ok(o) => (
@@ -489,7 +507,14 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
         }
     };
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    let result = run_all_scheduled(cw, &held, frozen, tier, &build, &run_one, cores);
+    let result = match held_id {
+        // Remote: every tuning run to completion, every unprivileged process stopped, then the held-out runs.
+        Some(_) => {
+            let between = crate::gate::env::reap_and_confirm;
+            run_all_phased(cw, &held, frozen, tier, &build, &run_one, cores, &between)
+        }
+        None => run_all_scheduled(cw, &held, frozen, tier, &build, &run_one, cores),
+    };
     crate::gate::env::reap_children();
     crate::gate::env::wipe_shared_tmp();
     result

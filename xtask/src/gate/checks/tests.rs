@@ -26,6 +26,15 @@ fn tail(out: &str) -> String {
         .join("\n")
 }
 
+/// What a failed test run shows: from libtest's first `failures:` section (the failing tests and their panics),
+/// at most 25 lines, or the last 25 lines when there is none (a build error).
+pub fn failure_detail(out: &str) -> String {
+    match out.find("\nfailures:\n") {
+        Some(i) => out[i + 1..].lines().take(25).collect::<Vec<_>>().join("\n"),
+        None => tail(out),
+    }
+}
+
 fn suite(repo: &Path, candidate: &str) -> Result<Result<String, String>> {
     let cw = worktree(repo, candidate)?;
     let mut counts = Vec::new();
@@ -39,7 +48,7 @@ fn suite(repo: &Path, candidate: &str) -> Result<Result<String, String>> {
             return Ok(Err(format!(
                 "`cargo {}` failed:\n{}",
                 args.join(" "),
-                tail(&out)
+                failure_detail(&out)
             )));
         }
         counts.push(passed(&out));
@@ -282,7 +291,7 @@ pub fn answer_key_with(
                 passed(&out)
             ))
         } else {
-            Err(tail(&out))
+            Err(failure_detail(&out))
         })
     })();
     git(&root, &["worktree", "remove", "--force", &p])?;
