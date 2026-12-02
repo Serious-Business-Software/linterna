@@ -48,6 +48,11 @@ impl WebBackend {
         })
     }
 
+    /// Returns the underlying `AudioContext` so the host can call `resume()` inside a DOM gesture.
+    pub fn context(&self) -> &AudioContext {
+        &self.ctx
+    }
+
     fn buffer_for(&mut self, name: &str, sound: &SoundData) -> Option<AudioBuffer> {
         if let Some(buf) = self.buffers.get(name) {
             return Some(buf.clone());
@@ -84,6 +89,9 @@ impl WebBackend {
 
 impl AudioBackend for WebBackend {
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams) {
+        if !crate::backend::web_allows_one_shot(self.ctx.state() == AudioContextState::Running) {
+            return;
+        }
         let Some(buf) = self.buffer_for(name, sound) else {
             return;
         };

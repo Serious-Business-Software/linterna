@@ -13,6 +13,12 @@ pub struct PlayedCommand {
     pub looping: bool,
 }
 
+/// Returns whether a Web Audio one-shot should play for the given context running state.
+/// One-shots are dropped while the `AudioContext` is suspended (or closed) so they do not pile up.
+pub fn web_allows_one_shot(is_running: bool) -> bool {
+    is_running
+}
+
 pub trait AudioBackend {
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams);
     fn play_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32);

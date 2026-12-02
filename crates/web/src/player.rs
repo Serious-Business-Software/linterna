@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
@@ -76,6 +77,49 @@ fn show_fallback(message: &str) {
     }
 }
 
+/// Direct DOM `pointerdown`/`keydown` listeners on the canvas that synchronously call `AudioContext::resume()`.
+struct GestureUnlockGuard {
+    target: web_sys::EventTarget,
+    closure: Closure<dyn FnMut(web_sys::Event)>,
+}
+
+impl GestureUnlockGuard {
+    fn attach(canvas: &web_sys::HtmlCanvasElement, ctx: web_sys::AudioContext) -> Option<Self> {
+        let target: web_sys::EventTarget = canvas.clone().into();
+        let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_ev: web_sys::Event| {
+            if ctx.state() == web_sys::AudioContextState::Suspended {
+                let _ = ctx.resume();
+            }
+        });
+        for &event_name in crate::AUDIO_UNLOCK_EVENTS {
+            if target
+                .add_event_listener_with_callback(event_name, closure.as_ref().unchecked_ref())
+                .is_err()
+            {
+                for &attached in crate::AUDIO_UNLOCK_EVENTS {
+                    let _ = target.remove_event_listener_with_callback(
+                        attached,
+                        closure.as_ref().unchecked_ref(),
+                    );
+                }
+                return None;
+            }
+        }
+        Some(Self { target, closure })
+    }
+}
+
+impl Drop for GestureUnlockGuard {
+    fn drop(&mut self) {
+        for &event_name in crate::AUDIO_UNLOCK_EVENTS {
+            let _ = self.target.remove_event_listener_with_callback(
+                event_name,
+                self.closure.as_ref().unchecked_ref(),
+            );
+        }
+    }
+}
+
 struct Player<G: Game> {
     canvas: web_sys::HtmlCanvasElement,
     session: Session<G>,
@@ -88,6 +132,7 @@ struct Player<G: Game> {
     input: InputState,
     bindings_rev: u64,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    _audio_unlock: Option<GestureUnlockGuard>,
     ends: crate::EndWatch,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
@@ -253,6 +298,7 @@ fn run<G: Game + 'static>(
     seed: u32,
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    audio_unlock: Option<GestureUnlockGuard>,
 ) -> anyhow::Result<()> {
     let attended = crate::attended(&sets);
     let common = Common {
@@ -284,6 +330,7 @@ fn run<G: Game + 'static>(
         input: InputState::new(map),
         bindings_rev,
         audio,
+        _audio_unlock: audio_unlock,
         ends: crate::EndWatch::default(),
         checkpoint,
         last_frame: Instant::now(),
@@ -306,7 +353,14 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
     let at = crate::checkpoint_tick(game);
     match game {
         "pong" => {
-            let audio = app::registry::pong_audio_player(audio::open_default_backend()).ok();
+            let (backend, unlock_guard) = match audio::WebBackend::try_new() {
+                Ok(web_backend) => {
+                    let guard = GestureUnlockGuard::attach(&canvas, web_backend.context().clone());
+                    (Box::new(web_backend) as Box<dyn AudioBackend>, guard)
+                }
+                Err(err) => (audio::backend_or_silent(Err(err)), None),
+            };
+            let audio = app::registry::pong_audio_player(backend).ok();
             run::<pong::Pong>(
                 canvas,
                 at,
@@ -314,11 +368,12 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 seed,
                 sets,
                 audio,
+                unlock_guard,
             )
         }
         "lantern" => {
             let default = include_str!("../../lantern/lantern.json");
-            run::<lantern::Lantern>(canvas, at, default, seed, sets, None)
+            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None)
         }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
