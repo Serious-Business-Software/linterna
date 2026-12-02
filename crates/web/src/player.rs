@@ -28,6 +28,7 @@ struct Status {
     tick: u32,
     hash: String,
     checkpoint: Option<String>,
+    ended: Option<crate::Ended>,
 }
 
 thread_local! {
@@ -37,7 +38,7 @@ thread_local! {
 pub fn status() -> String {
     STATUS.with(|s| {
         let s = s.borrow();
-        crate::status_json(s.tick, &s.hash, s.checkpoint.as_deref())
+        crate::status_json_with_end(s.tick, &s.hash, s.checkpoint.as_deref(), s.ended)
     })
 }
 
@@ -62,6 +63,7 @@ struct Player<G: Game> {
     started: bool,
     clock: TickClock,
     keys: GameKeys,
+    ends: crate::EndWatch,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
     last_frame: Instant,
@@ -81,7 +83,10 @@ impl<G: Game> Player<G> {
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
         for _ in 0..ticks {
-            self.session.step(&self.keys.inputs());
+            let inputs = self.keys.inputs();
+            self.session.step(&inputs);
+            let tick = self.session.tick_index();
+            self.ends.after_step(&inputs, self.session.events(), tick);
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
@@ -96,6 +101,7 @@ impl<G: Game> Player<G> {
                 let mut s = s.borrow_mut();
                 s.tick = tick;
                 s.hash = hash;
+                s.ended = self.ends.ended();
             });
         }
         let mut slot = self.gfx.borrow_mut();
@@ -178,6 +184,7 @@ fn run<G: Game + 'static>(
             tick: 0,
             hash: session.hash().to_hex(),
             checkpoint: None,
+            ended: None,
         }
     });
     let player = Player {
@@ -187,6 +194,7 @@ fn run<G: Game + 'static>(
         started: false,
         clock: TickClock::new(G::TICK_RATE),
         keys: GameKeys::default(),
+        ends: crate::EndWatch::default(),
         checkpoint,
         last_frame: Instant::now(),
         prev,

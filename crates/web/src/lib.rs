@@ -8,6 +8,7 @@ mod gfx;
 mod player;
 
 use app::game_cmd::{Common, session_at};
+use game::{Event, Inputs, buttons};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Games that can be played in the browser.
@@ -44,20 +45,82 @@ pub fn start(
     result
 }
 
-/// `{"tick": n, "hash": "<16 hex>", "checkpoint": null or "<16 hex>"}`: the running session's tick and state hash, and
-/// the hash it had at the moment it reached `CHECKPOINT_TICK` (kept because frames can run several ticks, so a page
-/// polling `status` may never see tick 3600 itself). Ticks are fixed-rate, so the checkpoint equals
-/// `pong_bot_hash(3600)` for a bot against bot match however the frames were paced.
+/// `{"tick": n, "hash": "<16 hex>", "checkpoint": null or "<16 hex>", "ended": null or {"kind", "id", "tick"}}`: the
+/// running session's tick and state hash, the hash it had at the moment it reached `CHECKPOINT_TICK` (kept because
+/// frames can run several ticks, so a page polling `status` may never see tick 3600 itself), and how the game ended, if
+/// it has (see `EndWatch`). Ticks are fixed-rate, so the checkpoint equals `pong_bot_hash(3600)` for a bot against bot
+/// match however the frames were paced.
 #[wasm_bindgen]
 pub fn status() -> String {
     #[cfg(target_arch = "wasm32")]
     let json = player::status();
     #[cfg(not(target_arch = "wasm32"))]
-    let json = status_json(0, "", None);
+    let json = status_json_with_end(0, "", None, None);
     json
 }
 
+/// The kinds of event that end a game: Lantern's `caught` and `escaped`, Pong's `win`.
+pub const END_EVENTS: &[&str] = &["caught", "escaped", "win"];
+
+/// How a game ended: the end event's kind and id, and the ticks the round took.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ended {
+    pub kind: &'static str,
+    pub id: u32,
+    pub tick: u32,
+}
+
+/// Watches the events of each step for the game's end. The games restart when Space (player 1's start button) is
+/// held after the end, so a step with start held while ended clears the end and begins a new round.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EndWatch {
+    round_start: u32,
+    ended: Option<Ended>,
+}
+
+impl EndWatch {
+    /// Call after every step with its inputs, the events it emitted and the session's tick after it.
+    pub fn after_step(&mut self, inputs: &Inputs, events: &[Event], tick: u32) {
+        let start = inputs
+            .players
+            .iter()
+            .any(|p| p.buttons & buttons::START != 0);
+        if self.ended.is_some() && start {
+            self.ended = None;
+            self.round_start = tick;
+        }
+        if let Some(e) = events.iter().find(|e| END_EVENTS.contains(&e.kind)) {
+            self.ended = Some(Ended {
+                kind: e.kind,
+                id: e.id,
+                tick: tick.wrapping_sub(self.round_start),
+            });
+        }
+    }
+
+    pub fn ended(&self) -> Option<Ended> {
+        self.ended
+    }
+}
+
 /// The JSON text of `status`.
+pub fn status_json_with_end(
+    tick: u32,
+    hash: &str,
+    checkpoint: Option<&str>,
+    ended: Option<Ended>,
+) -> String {
+    let base = status_json(tick, hash, checkpoint);
+    let ended = ended.map_or("null".to_string(), |e| {
+        format!(
+            "{{\"kind\":\"{}\",\"id\":{},\"tick\":{}}}",
+            e.kind, e.id, e.tick
+        )
+    });
+    format!("{},\"ended\":{ended}}}", base.trim_end_matches('}'))
+}
+
+/// The JSON text of `status` without the end.
 pub fn status_json(tick: u32, hash: &str, checkpoint: Option<&str>) -> String {
     let checkpoint = checkpoint.map_or("null".to_string(), |c| format!("\"{c}\""));
     format!("{{\"tick\":{tick},\"hash\":\"{hash}\",\"checkpoint\":{checkpoint}}}")
