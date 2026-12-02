@@ -19,8 +19,43 @@ pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, loa
 #[cfg(target_arch = "wasm32")]
 pub use web::WebBackend;
 
+/// Returns true when a `LINTERNA_NO_DEVICES` environment value disables opening hardware devices.
+pub fn devices_disabled_value(value: Option<&str>) -> bool {
+    value.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// Returns true when `LINTERNA_NO_DEVICES` is set to a non-empty value other than `"0"`.
+pub fn devices_disabled() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::var_os("LINTERNA_NO_DEVICES").is_some_and(|v| !v.is_empty() && v != "0")
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        false
+    }
+}
+
+/// Resolves an attempted backend open, falling back to `NullBackend::silent()` on error.
+pub fn backend_or_silent(
+    opened: Result<Box<dyn AudioBackend>, AudioError>,
+) -> Box<dyn AudioBackend> {
+    match opened {
+        Ok(backend) => backend,
+        Err(err) => {
+            eprintln!("audio device unavailable, using silent backend: {err}");
+            Box::new(NullBackend::silent())
+        }
+    }
+}
+
 /// Attempts to open the platform's real audio playback backend.
 pub fn try_open_backend() -> Result<Box<dyn AudioBackend>, AudioError> {
+    if devices_disabled() {
+        return Err(AudioError::Device(
+            "audio devices disabled by LINTERNA_NO_DEVICES".into(),
+        ));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     {
         Ok(Box::new(DesktopBackend::try_new()?))
@@ -31,13 +66,11 @@ pub fn try_open_backend() -> Result<Box<dyn AudioBackend>, AudioError> {
     }
 }
 
-/// Opens the platform audio backend, falling back cleanly to `NullBackend::silent()` if unavailable.
+/// Opens the platform audio backend, falling back cleanly to `NullBackend::silent()` if unavailable
+/// or disabled via `LINTERNA_NO_DEVICES=1`.
 pub fn open_default_backend() -> Box<dyn AudioBackend> {
-    match try_open_backend() {
-        Ok(backend) => backend,
-        Err(err) => {
-            eprintln!("audio device unavailable, using silent backend: {err}");
-            Box::new(NullBackend::silent())
-        }
+    if devices_disabled() {
+        return Box::new(NullBackend::silent());
     }
+    backend_or_silent(try_open_backend())
 }

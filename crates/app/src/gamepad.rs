@@ -76,9 +76,12 @@ pub struct GamepadPoller {
 
 #[cfg(not(target_arch = "wasm32"))]
 impl GamepadPoller {
-    pub fn try_new() -> GamepadPoller {
+    /// Builds a poller from an attempted `gilrs` open result, degrading to a silent no-op on error.
+    pub fn from_open_result<E: std::fmt::Display>(
+        opened: Result<gilrs::Gilrs, E>,
+    ) -> GamepadPoller {
         let mut slots = GamepadSlots::new();
-        let gilrs = match gilrs::Gilrs::new() {
+        let gilrs = match opened {
             Ok(g) => {
                 for (id, pad) in g.gamepads() {
                     if pad.is_connected() {
@@ -93,6 +96,16 @@ impl GamepadPoller {
             }
         };
         GamepadPoller { gilrs, slots }
+    }
+
+    pub fn try_new() -> GamepadPoller {
+        if audio::devices_disabled() {
+            return GamepadPoller {
+                gilrs: None,
+                slots: GamepadSlots::new(),
+            };
+        }
+        Self::from_open_result(gilrs::Gilrs::new())
     }
 
     pub fn is_available(&self) -> bool {

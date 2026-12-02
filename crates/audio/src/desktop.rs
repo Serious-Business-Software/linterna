@@ -60,6 +60,11 @@ pub struct DesktopBackend {
 
 impl DesktopBackend {
     pub fn try_new() -> Result<DesktopBackend, AudioError> {
+        if crate::devices_disabled() {
+            return Err(AudioError::Device(
+                "audio devices disabled by LINTERNA_NO_DEVICES".into(),
+            ));
+        }
         let host = cpal::default_host();
         let device = host
             .default_output_device()
