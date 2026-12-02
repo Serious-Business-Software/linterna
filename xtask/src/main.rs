@@ -30,6 +30,14 @@ enum Command {
         #[arg(long)]
         threads: Option<usize>,
     },
+    /// Print the candidate's cross-platform scenario hashes as one JSON line (used by the remote gate).
+    #[command(hide = true)]
+    XpHashes {
+        #[arg(long, default_value = "HEAD")]
+        candidate: String,
+        #[arg(long)]
+        full: bool,
+    },
 }
 
 fn main() -> anyhow::Result<ExitCode> {
@@ -50,6 +58,18 @@ fn main() -> anyhow::Result<ExitCode> {
                 Tier::Step
             };
             xtask::gate::checks::determinism::run_one_on(&scenario, tier, threads)
+        }
+        Command::XpHashes { candidate, full } => {
+            let tier = if full { Tier::Full } else { Tier::Step };
+            let work =
+                std::env::current_dir()?.join(format!("target/gate/xp-{}", std::process::id()));
+            let line = match xtask::gate::remote::xp_hashes(Path::new("."), &candidate, tier, &work)
+            {
+                Ok(hashes) => serde_json::json!({ "hashes": hashes }),
+                Err(e) => serde_json::json!({ "error": e }),
+            };
+            println!("{line}");
+            line.get("hashes").is_some()
         }
     };
     Ok(if ok {

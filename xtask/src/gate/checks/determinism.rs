@@ -119,7 +119,7 @@ pub fn held_out_dir() -> PathBuf {
 }
 
 /// The `.json` files in `dir`, sorted; an unreadable directory is an error (the check fails closed).
-pub(super) fn json_files(dir: &Path) -> Result<Vec<PathBuf>> {
+pub(crate) fn json_files(dir: &Path) -> Result<Vec<PathBuf>> {
     let entries = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
     let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     files.retain(|p| p.extension().is_some_and(|e| e == "json"));

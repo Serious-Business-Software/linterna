@@ -1,11 +1,14 @@
 //! Running the whole gate on Modal (F-48): the mode, the call, the returned result and the cross-platform proof.
 
-use super::report::{Report, Status};
+use super::checks::determinism::json_files;
+use super::git::git;
+use super::report::{Report, Status, Tier};
+use anyhow::Context;
 use fixed::StateHash;
 use serde_json::Value;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -380,4 +383,152 @@ pub fn invoke(call: &ModalCall) -> Result<RemoteRun, String> {
         ));
     }
     parse_result(&text.map_err(|_| "malformed remote result: modal wrote no result".to_string())?)
+}
+
+/// What is shipped on `modal`'s stdin: one JSON header line (the gate, parent and candidate shas, the gate flags and
+/// the held-out scenarios by file name), then a git bundle of everything reachable from the three commits. Temporary
+/// refs under `refs/linterna-remote/` name them for the bundle and are always deleted.
+pub fn payload(
+    repo: &Path,
+    gate: &str,
+    parent: &str,
+    candidate: &str,
+    args: &[String],
+    held: &Path,
+) -> Result<Vec<u8>, String> {
+    let mut held_out = serde_json::Map::new();
+    if held.is_dir() {
+        for file in json_files(held).map_err(|e| format!("{e:#}"))? {
+            let name = file
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            let text = std::fs::read_to_string(&file)
+                .map_err(|_| format!("held-out {name} is unreadable"))?;
+            held_out.insert(name, Value::String(text));
+        }
+    }
+    let header = serde_json::json!({
+        "gate": gate, "parent": parent, "candidate": candidate, "args": args, "held_out": held_out,
+    });
+    let id = format!("refs/linterna-remote/{}-{}", std::process::id(), nanos());
+    let file = std::env::temp_dir().join(format!(
+        "linterna-judge-{}-{}.bundle",
+        std::process::id(),
+        nanos()
+    ));
+    let refs = [("gate", gate), ("parent", parent), ("candidate", candidate)]
+        .map(|(n, sha)| (format!("{id}/{n}"), sha));
+    let made = (|| -> anyhow::Result<Vec<u8>> {
+        for (name, sha) in &refs {
+            git(repo, &["update-ref", name, sha])?;
+        }
+        let mut args = vec![
+            "bundle".to_string(),
+            "create".into(),
+            file.to_string_lossy().into_owned(),
+        ];
+        args.extend(refs.iter().map(|r| r.0.clone()));
+        git(repo, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+        Ok(std::fs::read(&file)?)
+    })();
+    for (name, _) in &refs {
+        let _ = git(repo, &["update-ref", "-d", name]);
+    }
+    let _ = std::fs::remove_file(&file);
+    let mut out = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
+    out.push(b'\n');
+    out.extend(made.map_err(|e| format!("bundling the commits: {e:#}"))?);
+    Ok(out)
+}
+
+fn nanos() -> u128 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map_or(0, |d| d.as_nanos())
+}
+
+/// The candidate's cross-platform hashes on this machine, for its smallest tuning scenario (by capacity, then name): its tree is exported (`git archive`, fresh mtimes) into
+/// `work`, the runner `xtask/modal/xp_hashes.rs` is built in release against its `sim` with its `Cargo.lock` and
+/// toolchain pin, and run single-threaded for the tier's tick count. `work` is removed afterwards.
+pub fn xp_hashes(
+    repo: &Path,
+    candidate: &str,
+    tier: Tier,
+    work: &Path,
+) -> Result<Vec<String>, String> {
+    let _ = std::fs::remove_dir_all(work);
+    let result = xp_in(repo, candidate, tier, work).map_err(|e| format!("{e:#}"));
+    let _ = std::fs::remove_dir_all(work);
+    result
+}
+
+fn xp_in(repo: &Path, candidate: &str, tier: Tier, work: &Path) -> anyhow::Result<Vec<String>> {
+    let (src, runner) = (work.join("src"), work.join("runner"));
+    std::fs::create_dir_all(runner.join("src"))?;
+    std::fs::create_dir_all(&src)?;
+    let tar = work.join("tree.tar");
+    git(
+        repo,
+        &[
+            "archive",
+            "--format=tar",
+            "-o",
+            &tar.to_string_lossy(),
+            candidate,
+        ],
+    )?;
+    run(Command::new("tar")
+        .arg("-xmf")
+        .arg(&tar)
+        .arg("-C")
+        .arg(&src))?;
+    let mut smallest: Option<(u32, PathBuf, sim::Scenario)> = None;
+    for file in json_files(&src.join("scenarios"))? {
+        let text = std::fs::read_to_string(&file)?;
+        let s =
+            sim::load_scenario(&text).map_err(|e| anyhow::anyhow!("{}: {e}", file.display()))?;
+        if smallest.as_ref().is_none_or(|b| s.capacity < b.0) {
+            smallest = Some((s.capacity, file, s));
+        }
+    }
+    let (_, scenario, parsed) = smallest.context("the candidate has no tuning scenario")?;
+    let ticks = super::checks::determinism::ticks_for(&parsed, tier);
+    let manifest = "[package]\nname = \"xp-hashes\"\nversion = \"0.0.0\"\nedition = \"2024\"\npublish = false\n\n[workspace]\n\n[dependencies]\nsim = { path = \"../src/crates/sim\" }\n";
+    std::fs::write(runner.join("Cargo.toml"), manifest)?;
+    std::fs::write(
+        runner.join("src/main.rs"),
+        include_str!("../../modal/xp_hashes.rs"),
+    )?;
+    for name in ["Cargo.lock", "rust-toolchain.toml"] {
+        std::fs::copy(src.join(name), runner.join(name))?;
+    }
+    let mut build = Command::new("cargo");
+    crate::gate::env::scrub(&mut build);
+    build
+        .current_dir(&runner)
+        .args(["build", "--release", "-q"])
+        .env("CARGO_TARGET_DIR", runner.join("target"));
+    run(&mut build)?;
+    let mut hashes = Command::new(runner.join("target/release/xp-hashes"));
+    crate::gate::env::scrub(&mut hashes);
+    hashes
+        .arg(&scenario)
+        .arg(ticks.to_string())
+        .env_remove("RAYON_NUM_THREADS");
+    Ok(run(&mut hashes)?.lines().map(String::from).collect())
+}
+
+/// Runs `cmd`; its stdout, or an error with the tail of its stderr.
+fn run(cmd: &mut Command) -> anyhow::Result<String> {
+    let out = cmd
+        .output()
+        .with_context(|| format!("running {:?}", cmd.get_program()))?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let tail: Vec<&str> = stderr.lines().rev().take(15).collect();
+    if !out.status.success() {
+        let tail: Vec<&str> = tail.into_iter().rev().collect();
+        anyhow::bail!("{:?} failed: {}", cmd.get_program(), tail.join("\n"));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
