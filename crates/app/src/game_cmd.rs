@@ -164,6 +164,36 @@ pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::R
 pub type DefaultAudioBuilder =
     fn(Box<dyn AudioBackend>) -> anyhow::Result<AudioPlayer<Box<dyn AudioBackend>>>;
 
+/// Builds the optional `AudioPlayer` for `play`, calling `open_backend` only when an audio config
+/// exists (either `--audio` or `default_audio`), parses cleanly, and `--mute` is false.
+pub fn build_play_audio(
+    audio_path: Option<&Path>,
+    default_audio: Option<DefaultAudioBuilder>,
+    mute: bool,
+    open_backend: impl FnOnce() -> Box<dyn AudioBackend>,
+) -> anyhow::Result<Option<AudioPlayer<Box<dyn AudioBackend>>>> {
+    let make_backend = || -> Box<dyn AudioBackend> {
+        if mute {
+            Box::new(NullBackend::silent())
+        } else {
+            open_backend()
+        }
+    };
+    match (audio_path, default_audio) {
+        (Some(path), _) => {
+            let cfg = AudioConfig::from_file(path)
+                .with_context(|| format!("reading audio config {}", path.display()))?;
+            let dir = path.parent().unwrap_or_else(|| Path::new("."));
+            let mut player = AudioPlayer::new(make_backend(), cfg);
+            player.load_sounds_from_dir(dir)?;
+            player.start_configured_music();
+            Ok(Some(player))
+        }
+        (None, Some(build)) => Ok(Some(build(make_backend())?)),
+        (None, None) => Ok(None),
+    }
+}
+
 pub fn execute<G: Game>(
     default_json: &str,
     cmd: GameCommand,
@@ -191,23 +221,12 @@ pub fn execute_with_audio<G: Game>(
                     .with_context(|| format!("reading bindings {}", p.display()))?,
                 None => ActionMap::default(),
             };
-            let backend: Box<dyn AudioBackend> = if mute {
-                Box::new(NullBackend::silent())
-            } else {
-                audio::open_default_backend()
-            };
-            let player = match (&audio_path, default_audio) {
-                (Some(path), _) => {
-                    let cfg = AudioConfig::from_file(path)
-                        .with_context(|| format!("reading audio config {}", path.display()))?;
-                    let mut p = AudioPlayer::new(backend, cfg);
-                    p.load_sounds_from_dir(path.parent().unwrap_or_else(|| Path::new(".")))?;
-                    p.start_configured_music();
-                    Some(p)
-                }
-                (None, Some(build)) => Some(build(backend)?),
-                (None, None) => None,
-            };
+            let player = build_play_audio(
+                audio_path.as_deref(),
+                default_audio,
+                mute,
+                audio::open_default_backend,
+            )?;
             let opts = PlayOptions {
                 exit_after_frames,
                 bindings: map,
