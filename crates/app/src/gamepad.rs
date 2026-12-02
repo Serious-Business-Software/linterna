@@ -67,105 +67,233 @@ pub fn map_gilrs_button(button: gilrs::Button) -> Option<PadButton> {
     }
 }
 
+/// Normalized gamepad event produced by a `GamepadSource`.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GamepadEvent {
+    Connected(u64),
+    Disconnected(u64),
+    Button {
+        id: u64,
+        button: PadButton,
+        down: bool,
+    },
+    LeftStick {
+        id: u64,
+        stick: [f32; 2],
+    },
+    Other,
+}
+
+/// Abstract event and stick-state source for `GamepadPoller`.
+#[cfg(not(target_arch = "wasm32"))]
+pub trait GamepadSource {
+    fn next_event(&mut self) -> Option<GamepadEvent>;
+    fn for_each_connected_stick(&self, visit: &mut dyn FnMut(u64, [f32; 2]));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl GamepadSource for gilrs::Gilrs {
+    fn next_event(&mut self) -> Option<GamepadEvent> {
+        let ev = gilrs::Gilrs::next_event(self)?;
+        let id = usize::from(ev.id) as u64;
+        let mapped = match ev.event {
+            gilrs::EventType::Connected => GamepadEvent::Connected(id),
+            gilrs::EventType::Disconnected => GamepadEvent::Disconnected(id),
+            gilrs::EventType::ButtonPressed(btn, _) => match map_gilrs_button(btn) {
+                Some(button) => GamepadEvent::Button {
+                    id,
+                    button,
+                    down: true,
+                },
+                None => GamepadEvent::Other,
+            },
+            gilrs::EventType::ButtonReleased(btn, _) => match map_gilrs_button(btn) {
+                Some(button) => GamepadEvent::Button {
+                    id,
+                    button,
+                    down: false,
+                },
+                None => GamepadEvent::Other,
+            },
+            gilrs::EventType::AxisChanged(
+                gilrs::Axis::LeftStickX | gilrs::Axis::LeftStickY,
+                _,
+                _,
+            ) => {
+                let pad = self.gamepad(ev.id);
+                GamepadEvent::LeftStick {
+                    id,
+                    stick: [
+                        pad.value(gilrs::Axis::LeftStickX),
+                        pad.value(gilrs::Axis::LeftStickY),
+                    ],
+                }
+            }
+            _ => GamepadEvent::Other,
+        };
+        Some(mapped)
+    }
+
+    fn for_each_connected_stick(&self, visit: &mut dyn FnMut(u64, [f32; 2])) {
+        for (id, pad) in self.gamepads() {
+            if pad.is_connected() {
+                visit(
+                    usize::from(id) as u64,
+                    [
+                        pad.value(gilrs::Axis::LeftStickX),
+                        pad.value(gilrs::Axis::LeftStickY),
+                    ],
+                );
+            }
+        }
+    }
+}
+
 /// Desktop gamepad poller backed by `gilrs`, degrading to a silent no-op if unavailable.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct GamepadPoller {
-    gilrs: Option<gilrs::Gilrs>,
+    source: Option<Box<dyn GamepadSource>>,
     slots: GamepadSlots,
+    was_focused: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl GamepadPoller {
+    /// Builds a poller backed by a `GamepadSource`, assigning slots to initially connected pads.
+    pub fn from_source<S: GamepadSource + 'static>(source: S) -> GamepadPoller {
+        let mut slots = GamepadSlots::new();
+        source.for_each_connected_stick(&mut |id, _| {
+            slots.connect(id);
+        });
+        GamepadPoller {
+            source: Some(Box::new(source)),
+            slots,
+            was_focused: true,
+        }
+    }
+
     /// Builds a poller from an attempted `gilrs` open result, degrading to a silent no-op on error.
     pub fn from_open_result<E: std::fmt::Display>(
         opened: Result<gilrs::Gilrs, E>,
     ) -> GamepadPoller {
-        let mut slots = GamepadSlots::new();
-        let gilrs = match opened {
-            Ok(g) => {
-                for (id, pad) in g.gamepads() {
-                    if pad.is_connected() {
-                        slots.connect(usize::from(id) as u64);
-                    }
-                }
-                Some(g)
-            }
+        match opened {
+            Ok(g) => Self::from_source(g),
             Err(err) => {
                 eprintln!("gamepad support disabled: {err}");
-                None
+                GamepadPoller {
+                    source: None,
+                    slots: GamepadSlots::new(),
+                    was_focused: true,
+                }
             }
-        };
-        GamepadPoller { gilrs, slots }
+        }
     }
 
     pub fn try_new() -> GamepadPoller {
         if audio::devices_disabled() {
             return GamepadPoller {
-                gilrs: None,
+                source: None,
                 slots: GamepadSlots::new(),
+                was_focused: true,
             };
         }
         Self::from_open_result(gilrs::Gilrs::new())
     }
 
     pub fn is_available(&self) -> bool {
-        self.gilrs.is_some()
+        self.source.is_some()
     }
 
-    /// Polls gamepads when the window is focused; clears all pad slots and skips polling otherwise.
+    /// Polls gamepads when focused; drains and discards events and clears pads while unfocused.
+    ///
+    /// On refocus, reads live left-stick positions from connected gamepads so held sticks take
+    /// effect immediately rather than reporting zero until they move.
     pub fn poll_if_focused(&mut self, focused: bool, input: &mut InputState) {
         if focused {
+            let refocused = !self.was_focused;
+            self.was_focused = true;
             self.poll(input);
+            if refocused {
+                self.sync_connected_sticks(input);
+            }
         } else {
+            self.was_focused = false;
+            self.drain_unfocused();
             input.clear_all_pads();
         }
     }
 
-    /// Drains pending controller events into `input` and clears slots on disconnect.
-    pub fn poll(&mut self, input: &mut InputState) {
-        let Some(gilrs) = self.gilrs.as_mut() else {
+    fn drain_unfocused(&mut self) {
+        let Some(source) = self.source.as_mut() else {
             return;
         };
-        while let Some(ev) = gilrs.next_event() {
-            let id = usize::from(ev.id) as u64;
-            match ev.event {
-                gilrs::EventType::Connected => {
+        while let Some(ev) = source.next_event() {
+            match ev {
+                GamepadEvent::Connected(id) => {
                     self.slots.connect(id);
                 }
-                gilrs::EventType::Disconnected => {
+                GamepadEvent::Disconnected(id) => {
+                    self.slots.disconnect(id);
+                }
+                GamepadEvent::Button { .. }
+                | GamepadEvent::LeftStick { .. }
+                | GamepadEvent::Other => {}
+            }
+        }
+    }
+
+    fn sync_connected_sticks(&mut self, input: &mut InputState) {
+        let Some(source) = self.source.as_ref() else {
+            return;
+        };
+        let slots = &mut self.slots;
+        source.for_each_connected_stick(&mut |id, stick| {
+            if let Some(slot) = slots.connect(id) {
+                input.set_pad_stick(slot, stick);
+            }
+        });
+    }
+
+    /// Drains pending controller events into `input` and clears slots on disconnect.
+    pub fn poll(&mut self, input: &mut InputState) {
+        let Some(source) = self.source.as_mut() else {
+            return;
+        };
+        while let Some(ev) = source.next_event() {
+            match ev {
+                GamepadEvent::Connected(id) => {
+                    self.slots.connect(id);
+                }
+                GamepadEvent::Disconnected(id) => {
                     if let Some(slot) = self.slots.disconnect(id) {
                         input.clear_pad(slot);
                     }
                 }
-                gilrs::EventType::ButtonPressed(btn, _) => {
-                    if let (Some(slot), Some(pb)) = (self.slots.connect(id), map_gilrs_button(btn))
-                    {
-                        input.set_pad_button(slot, pb, true);
-                    }
-                }
-                gilrs::EventType::ButtonReleased(btn, _) => {
-                    if let (Some(slot), Some(pb)) = (self.slots.slot_of(id), map_gilrs_button(btn))
-                    {
-                        input.set_pad_button(slot, pb, false);
-                    }
-                }
-                gilrs::EventType::AxisChanged(
-                    gilrs::Axis::LeftStickX | gilrs::Axis::LeftStickY,
-                    _,
-                    _,
-                ) => {
+                GamepadEvent::Button {
+                    id,
+                    button,
+                    down: true,
+                } => {
                     if let Some(slot) = self.slots.connect(id) {
-                        let pad = gilrs.gamepad(ev.id);
-                        input.set_pad_stick(
-                            slot,
-                            [
-                                pad.value(gilrs::Axis::LeftStickX),
-                                pad.value(gilrs::Axis::LeftStickY),
-                            ],
-                        );
+                        input.set_pad_button(slot, button, true);
                     }
                 }
-                _ => {}
+                GamepadEvent::Button {
+                    id,
+                    button,
+                    down: false,
+                } => {
+                    if let Some(slot) = self.slots.slot_of(id) {
+                        input.set_pad_button(slot, button, false);
+                    }
+                }
+                GamepadEvent::LeftStick { id, stick } => {
+                    if let Some(slot) = self.slots.connect(id) {
+                        input.set_pad_stick(slot, stick);
+                    }
+                }
+                GamepadEvent::Other => {}
             }
         }
     }

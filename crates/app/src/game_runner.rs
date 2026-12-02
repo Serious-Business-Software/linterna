@@ -150,6 +150,9 @@ impl<G: Game> GameRunner<G> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.focused = focused;
+            if !focused {
+                self.gamepads.poll_if_focused(false, &mut self.input);
+            }
         }
         if !focused {
             self.input.clear_focus();
