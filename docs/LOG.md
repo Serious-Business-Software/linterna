@@ -671,3 +671,11 @@ Plan: serialize changes in chunk order, validate diffs on load, and hash edits w
 Red: `cargo test -p world --test map_state` failed on unresolved diff and hash APIs and the absent serde_json dev dependency.
 
 Green: both state tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-3] Draw visible tiles with stable IDs
+
+Plan: reserve row-major tile IDs for a fixed region, then draw the requested inclusive rectangle after checking its bounds. Tests that fail first: `pan_and_repaint_keep_tile_ids` and `invalid_reservations_and_rectangles_are_rejected` in `crates/world/tests/draw_tiles.rs`.
+
+Red: `cargo test -p world --test draw_tiles` failed on unresolved draw APIs.
+
+Green: both draw tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
