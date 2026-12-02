@@ -25,6 +25,7 @@ web-sys = { version = "0.3", features = [
     "AudioDestinationNode",
     "AudioNode",
     "AudioParam",
+    "AudioScheduledSourceNode",
     "GainNode",
     "StereoPannerNode",
 ] }
