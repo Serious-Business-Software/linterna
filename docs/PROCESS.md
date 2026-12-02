@@ -12,6 +12,7 @@ These are the working rules, copied from spec Sections 6.1 to 6.1d, plus later o
 6. At milestone boundaries, `horde-foundation` goes into `develop` by pull request.
 7. Commit messages start with the task id in brackets (`[F-03] Add the Q16.16 integer square root`) and end with the attribution lines in effect.
 8. The gate report is pasted unedited into the LOG entry. Numbers are never quoted unless they are in a gate report or in command output pasted beside them. A reviewer reruns the gate; a report that does not reproduce is a failed step.
+9. Every crate with a non-empty `default` feature list must also build with its defaults off: the `static` check runs `cargo check -p <name> --no-default-features` on each one's library and binaries only (F-59b). Tests are left out because they keep running under default features, and the gate refuses `required-features`, so a test that needs a feature could never build with defaults off.
 
 ## 6.1a Bootstrapping the gate (my call)
 
