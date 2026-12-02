@@ -5,7 +5,7 @@ use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
 use game::session::{Session, SessionError};
-use game::{DrawList, Game, Inputs, View};
+use game::{Color, DrawList, Game, Inputs, View};
 
 /// Snapshot interval for sessions opened through the registry.
 pub const SNAPSHOT_EVERY: u32 = 60;
@@ -25,6 +25,10 @@ pub trait DynSession: Send {
     fn fork(&self) -> Box<dyn DynSession>;
     fn draw(&self, out: &mut DrawList);
     fn view(&self) -> View;
+    /// The colour behind everything drawn; `None` keeps the renderer's default.
+    fn background(&self) -> Option<Color> {
+        None
+    }
 }
 
 /// Maps a session failure to an agent error, keeping its message.
@@ -105,6 +109,9 @@ where
     }
     fn view(&self) -> View {
         G::view(self.state())
+    }
+    fn background(&self) -> Option<Color> {
+        G::background(self.state())
     }
 }
 

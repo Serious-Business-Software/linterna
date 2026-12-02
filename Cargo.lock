@@ -142,6 +142,7 @@ dependencies = [
  "fixed",
  "game",
  "lantern",
+ "png",
  "pollster",
  "pong",
  "proptest",

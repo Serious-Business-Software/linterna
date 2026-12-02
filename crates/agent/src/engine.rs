@@ -12,6 +12,7 @@ use fixed::StateHash;
 use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe};
+use render::pipeline::clear_color;
 use std::path::{Path, PathBuf};
 
 use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
@@ -236,7 +237,7 @@ impl Engine {
                 .insert(Capturer::new().map_err(capture_error)?),
         };
         let image = capturer
-            .capture(&draw, &s.view(), size)
+            .capture_clear(&draw, &s.view(), size, clear_color(s.background()))
             .map_err(capture_error)?;
         let png = image.png_bytes().map_err(capture_error)?;
         prepare_capture_dir(path.parent().unwrap_or(Path::new(".")))?;
