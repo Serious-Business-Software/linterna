@@ -120,16 +120,23 @@ impl InputState {
 
     pub fn add_wheel_lines(&mut self, lines: f32) {
         if lines.is_finite() {
-            self.wheel_frac += lines;
+            self.wheel_frac =
+                (self.wheel_frac + lines).clamp(f32::from(i16::MIN), f32::from(i16::MAX));
             self.mouse_seen = true;
         }
     }
 
     pub fn add_wheel_pixels(&mut self, pixels: f32) {
         if pixels.is_finite() {
-            self.wheel_frac += pixels / WHEEL_PIXELS_PER_NOTCH;
+            self.wheel_frac = (self.wheel_frac + pixels / WHEEL_PIXELS_PER_NOTCH)
+                .clamp(f32::from(i16::MIN), f32::from(i16::MAX));
             self.mouse_seen = true;
         }
+    }
+
+    /// Releases all held mouse buttons (used when the cursor leaves the window).
+    pub fn clear_mouse_buttons(&mut self) {
+        self.mouse_buttons = 0;
     }
 
     pub fn set_pad_button(&mut self, player: usize, button: PadButton, down: bool) {
@@ -159,6 +166,11 @@ impl InputState {
         if let Some(pad) = self.pads.get_mut(player) {
             *pad = PadState::default();
         }
+    }
+
+    /// Clears held buttons and stick axes for every gamepad slot.
+    pub fn clear_all_pads(&mut self) {
+        self.pads = [PadState::default(); 4];
     }
 
     /// Releases held keys, mouse buttons, and pending wheel fractions on window focus loss.

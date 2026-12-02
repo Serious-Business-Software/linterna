@@ -61,6 +61,8 @@ struct GameRunner<G: Game> {
     /// Time between ticks, used to sleep until the next one while the window is minimized.
     tick_period: Duration,
     gfx: Option<Gfx>,
+    #[cfg(not(target_arch = "wasm32"))]
+    focused: bool,
     input: InputState,
     #[cfg(not(target_arch = "wasm32"))]
     gamepads: GamepadPoller,
@@ -82,7 +84,7 @@ impl<G: Game> GameRunner<G> {
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
         #[cfg(not(target_arch = "wasm32"))]
-        self.gamepads.poll(&mut self.input);
+        self.gamepads.poll_if_focused(self.focused, &mut self.input);
         let (aspect, viewport) = self
             .gfx
             .as_ref()
@@ -144,6 +146,17 @@ impl<G: Game> GameRunner<G> {
         g.present(&camera, &self.instances)
     }
 
+    fn set_focused(&mut self, focused: bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.focused = focused;
+        }
+        if !focused {
+            self.input.clear_focus();
+            self.input.clear_all_pads();
+        }
+    }
+
     fn update_title(&self) {
         let Some(g) = &self.gfx else { return };
         let state = self.session.state_json().unwrap_or_default();
@@ -196,7 +209,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                     g.resize([s.width, s.height]);
                 }
             }
-            WindowEvent::Focused(false) => self.input.clear_focus(),
+            WindowEvent::Focused(focused) => self.set_focused(focused),
+            WindowEvent::CursorLeft { .. } => self.input.clear_mouse_buttons(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.input
                     .set_cursor_px([position.x as f32, position.y as f32]);
@@ -249,6 +263,8 @@ pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Res
         clock: TickClock::new(G::TICK_RATE),
         tick_period: Duration::from_nanos(1_000_000_000 / u64::from(G::TICK_RATE.max(1))),
         gfx: None,
+        #[cfg(not(target_arch = "wasm32"))]
+        focused: true,
         input: InputState::new(opts.bindings),
         #[cfg(not(target_arch = "wasm32"))]
         gamepads: GamepadPoller::try_new(),

@@ -112,6 +112,15 @@ impl GamepadPoller {
         self.gilrs.is_some()
     }
 
+    /// Polls gamepads when the window is focused; clears all pad slots and skips polling otherwise.
+    pub fn poll_if_focused(&mut self, focused: bool, input: &mut InputState) {
+        if focused {
+            self.poll(input);
+        } else {
+            input.clear_all_pads();
+        }
+    }
+
     /// Drains pending controller events into `input` and clears slots on disconnect.
     pub fn poll(&mut self, input: &mut InputState) {
         let Some(gilrs) = self.gilrs.as_mut() else {

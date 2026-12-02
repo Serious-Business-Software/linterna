@@ -211,8 +211,10 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 self.focused = focused;
                 if !focused {
                     self.input.clear_focus();
+                    self.input.clear_all_pads();
                 }
             }
+            WindowEvent::CursorLeft { .. } => self.input.clear_mouse_buttons(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.input
                     .set_cursor_px([position.x as f32, position.y as f32]);
