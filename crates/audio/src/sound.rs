@@ -74,7 +74,18 @@ fn finalize_pcm(rate: u32, ch: u16, samples: Vec<f32>) -> Result<SoundData, Audi
     })
 }
 
-pub fn decode_wav(bytes: &[u8]) -> Result<SoundData, AudioError> {
+/// Runs a decoder closure inside `std::panic::catch_unwind`, converting any panic into `AudioError::Decode`.
+pub fn catch_decode_panic<F>(format: &str, f: F) -> Result<SoundData, AudioError>
+where
+    F: FnOnce() -> Result<SoundData, AudioError> + std::panic::UnwindSafe,
+{
+    match std::panic::catch_unwind(f) {
+        Ok(res) => res,
+        Err(_) => Err(AudioError::Decode(format!("{format} decoder panicked"))),
+    }
+}
+
+fn decode_wav_inner(bytes: &[u8]) -> Result<SoundData, AudioError> {
     let r = hound::WavReader::new(Cursor::new(bytes)).map_err(dec_err)?;
     let spec = r.spec();
     let samples: Result<Vec<f32>, _> = match spec.sample_format {
@@ -95,7 +106,11 @@ pub fn decode_wav(bytes: &[u8]) -> Result<SoundData, AudioError> {
     finalize_pcm(spec.sample_rate, spec.channels, samples.map_err(dec_err)?)
 }
 
-pub fn decode_ogg(bytes: &[u8]) -> Result<SoundData, AudioError> {
+pub fn decode_wav(bytes: &[u8]) -> Result<SoundData, AudioError> {
+    catch_decode_panic("WAV", || decode_wav_inner(bytes))
+}
+
+fn decode_ogg_inner(bytes: &[u8]) -> Result<SoundData, AudioError> {
     let mut r = lewton::inside_ogg::OggStreamReader::new(Cursor::new(bytes)).map_err(dec_err)?;
     let mut samples = Vec::new();
     while let Some(pkt) = r.read_dec_packet_itl().map_err(dec_err)? {
@@ -106,6 +121,10 @@ pub fn decode_ogg(bytes: &[u8]) -> Result<SoundData, AudioError> {
         u16::from(r.ident_hdr.audio_channels),
         samples,
     )
+}
+
+pub fn decode_ogg(bytes: &[u8]) -> Result<SoundData, AudioError> {
+    catch_decode_panic("OGG", || decode_ogg_inner(bytes))
 }
 
 pub fn decode_bytes(bytes: &[u8]) -> Result<SoundData, AudioError> {
