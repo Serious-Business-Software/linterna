@@ -1,0 +1,134 @@
+use std::cell::{Ref, RefCell};
+use std::collections::BTreeMap;
+
+use crate::{CHUNK_SIZE, ChunkCoord, TileCoord};
+
+const CACHE_CAPACITY: usize = 64;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Tile {
+    pub id: u16,
+    pub solid: bool,
+    pub opaque: bool,
+}
+
+impl Tile {
+    pub const EMPTY: Self = Self {
+        id: 0,
+        solid: false,
+        opaque: false,
+    };
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Chunk {
+    tiles: [[Tile; CHUNK_SIZE]; CHUNK_SIZE],
+}
+
+impl Chunk {
+    pub fn filled(tile: Tile) -> Self {
+        Self {
+            tiles: [[tile; CHUNK_SIZE]; CHUNK_SIZE],
+        }
+    }
+
+    pub fn get(&self, [x, y]: [u8; 2]) -> Option<Tile> {
+        self.tiles.get(y as usize)?.get(x as usize).copied()
+    }
+
+    pub fn set(&mut self, [x, y]: [u8; 2], tile: Tile) -> Option<Tile> {
+        let cell = self.tiles.get_mut(y as usize)?.get_mut(x as usize)?;
+        Some(std::mem::replace(cell, tile))
+    }
+}
+
+/// A pure function of the world seed and the chunk coordinates.
+pub type ChunkGenerator = fn(u32, ChunkCoord) -> Chunk;
+
+pub struct TileMap {
+    seed: u32,
+    generator_id: u32,
+    generate: ChunkGenerator,
+    edits: BTreeMap<ChunkCoord, Chunk>,
+    cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
+}
+
+impl Clone for TileMap {
+    fn clone(&self) -> Self {
+        Self {
+            edits: self.edits.clone(),
+            ..Self::new(self.seed, self.generator_id, self.generate)
+        }
+    }
+}
+
+impl TileMap {
+    pub fn new(seed: u32, generator_id: u32, generate: ChunkGenerator) -> Self {
+        Self {
+            seed,
+            generator_id,
+            generate,
+            edits: BTreeMap::new(),
+            cache: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    pub fn generator_id(&self) -> u32 {
+        self.generator_id
+    }
+
+    pub fn chunk(&self, coord: ChunkCoord) -> Option<Chunk> {
+        coord.is_valid().then(|| {
+            self.edits
+                .get(&coord)
+                .cloned()
+                .unwrap_or_else(|| self.generated(coord).clone())
+        })
+    }
+
+    pub fn get(&self, coord: TileCoord) -> Tile {
+        let (chunk, local) = coord.split();
+        match self.edits.get(&chunk) {
+            Some(edited) => edited.get(local).unwrap(),
+            None => self.generated(chunk).get(local).unwrap(),
+        }
+    }
+
+    pub fn set(&mut self, coord: TileCoord, tile: Tile) -> Tile {
+        let (chunk, local) = coord.split();
+        let edited = self.edits.remove(&chunk);
+        let base = self.generated(chunk);
+        let mut edited = edited.unwrap_or_else(|| base.clone());
+        let previous = edited.set(local, tile).unwrap();
+        let changed = edited != *base;
+        drop(base);
+        if changed {
+            self.edits.insert(chunk, edited);
+        }
+        previous
+    }
+
+    pub fn chunks_near(
+        &self,
+        point: TileCoord,
+        radius: u8,
+    ) -> impl Iterator<Item = (ChunkCoord, Chunk)> + '_ {
+        point
+            .split()
+            .0
+            .nearby(radius)
+            .map(|coord| (coord, self.chunk(coord).unwrap()))
+    }
+
+    fn generated(&self, coord: ChunkCoord) -> Ref<'_, Chunk> {
+        if !self.cache.borrow().contains_key(&coord) {
+            let chunk = (self.generate)(self.seed, coord);
+            let mut cache = self.cache.borrow_mut();
+            if cache.len() == CACHE_CAPACITY {
+                cache.pop_first();
+            }
+            cache.insert(coord, chunk);
+        }
+        Ref::map(self.cache.borrow(), |cache| &cache[&coord])
+    }
+}

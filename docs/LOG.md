@@ -655,3 +655,11 @@ F-54, web feedback (browser testing found Lantern's wanderers catching a visitor
 - `ba1570a` the Lantern and Pong pages poll `status()` in play mode and show an end overlay ("A wanderer caught you. Press Space to try again.", "You escaped in X seconds. Press Space to play again.", Pong's "You win." or "The computer wins."), hidden while the click to play overlay shows. That overlay now adds "The game is paused until you do." and hides whenever the canvas gains focus. Test: `xtask/tests/web_end_overlay.rs`.
 
 Checked in Chrome on `cargo xtask web` output: after Play, tick stays 0 for 3 s; after the click, idle, the overlay shows the catch at round tick 294; Space clears it; Watch with the canvas unfocused still reports `e8aecd14507a9b7f (matches the desktop)`; Pong play stops ticking on blur.
+
+## [B-1] Add lazy chunked tile storage
+
+Plan: add world tile and chunk coordinates, lazy generation, a bounded cache, and independent edits. Tests that fail first: `negative_cells_split_and_edit_independently` and `nearby_chunks_generate_only_as_consumed` in `crates/world/tests/tiles.rs`.
+
+Red: `cargo test -p world --test tiles` failed because the world manifest did not exist.
+
+Green: both tile tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed. The controller runs the GPU suite.
