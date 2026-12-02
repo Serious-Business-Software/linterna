@@ -2354,7 +2354,9 @@ version = "0.1.0"
 dependencies = [
  "fixed",
  "game",
+ "serde",
  "sim",
+ "thiserror 2.0.21",
  "winit",
 ]
 

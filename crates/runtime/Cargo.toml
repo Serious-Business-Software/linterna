@@ -13,3 +13,5 @@ sim = { path = "../sim" }
 fixed = { path = "../fixed" }
 game = { path = "../game" }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
