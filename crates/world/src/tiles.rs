@@ -1,11 +1,13 @@
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{CHUNK_SIZE, ChunkCoord, TileCoord};
 
 const CACHE_CAPACITY: usize = 64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tile {
     pub id: u16,
     pub solid: bool,
@@ -20,9 +22,9 @@ impl Tile {
     };
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Chunk {
-    tiles: [[Tile; CHUNK_SIZE]; CHUNK_SIZE],
+    pub(crate) tiles: [[Tile; CHUNK_SIZE]; CHUNK_SIZE],
 }
 
 impl Chunk {
@@ -46,10 +48,10 @@ impl Chunk {
 pub type ChunkGenerator = fn(u32, ChunkCoord) -> Chunk;
 
 pub struct TileMap {
-    seed: u32,
-    generator_id: u32,
+    pub(crate) seed: u32,
+    pub(crate) generator_id: u32,
     generate: ChunkGenerator,
-    edits: BTreeMap<ChunkCoord, Chunk>,
+    pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
     cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
 }
 

@@ -663,3 +663,11 @@ Plan: add world tile and chunk coordinates, lazy generation, a bounded cache, an
 Red: `cargo test -p world --test tiles` failed because the world manifest did not exist.
 
 Green: both tile tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed. The controller runs the GPU suite.
+
+## [B-2] Save and hash changed chunks
+
+Plan: serialize changes in chunk order, validate diffs on load, and hash edits without including the generated cache. Tests that fail first: `reads_and_edit_order_do_not_change_saved_state` and `restore_validates_and_canonicalizes` in `crates/world/tests/map_state.rs`.
+
+Red: `cargo test -p world --test map_state` failed on unresolved diff and hash APIs and the absent serde_json dev dependency.
+
+Green: both state tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.

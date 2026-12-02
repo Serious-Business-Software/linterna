@@ -3365,6 +3365,8 @@ version = "0.1.0"
 dependencies = [
  "fixed",
  "game",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

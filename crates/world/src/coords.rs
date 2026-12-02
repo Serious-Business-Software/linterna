@@ -1,4 +1,5 @@
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
+use serde::{Deserialize, Serialize};
 
 pub const CHUNK_SIZE: usize = 16;
 const CHUNK_WIDTH: i32 = CHUNK_SIZE as i32;
@@ -13,7 +14,7 @@ pub struct TileCoord {
     pub y: i32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ChunkCoord {
     pub x: i32,
     pub y: i32,
