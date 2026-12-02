@@ -5,6 +5,12 @@ use serde::{Deserialize, Serialize, Serializer};
 
 use crate::{Chunk, ChunkCoord, ChunkGenerator, TileMap};
 
+const DIFF_VERSION: u32 = 1;
+
+fn legacy_diff_version() -> u32 {
+    1
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChunkChange {
     pub coord: ChunkCoord,
@@ -13,6 +19,8 @@ pub struct ChunkChange {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TileMapDiff {
+    #[serde(default = "legacy_diff_version")]
+    pub version: u32,
     pub seed: u32,
     pub generator_id: u32,
     pub chunks: Vec<ChunkChange>,
@@ -20,6 +28,7 @@ pub struct TileMapDiff {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiffError {
+    UnsupportedVersion(u32),
     GeneratorMismatch,
     InvalidChunk(ChunkCoord),
     DuplicateChunk(ChunkCoord),
@@ -28,6 +37,7 @@ pub enum DiffError {
 impl TileMap {
     pub fn diff(&self) -> TileMapDiff {
         TileMapDiff {
+            version: DIFF_VERSION,
             seed: self.seed,
             generator_id: self.generator_id,
             chunks: self
@@ -46,6 +56,9 @@ impl TileMap {
         generator_id: u32,
         generate: ChunkGenerator,
     ) -> Result<Self, DiffError> {
+        if diff.version != DIFF_VERSION {
+            return Err(DiffError::UnsupportedVersion(diff.version));
+        }
         if diff.generator_id != generator_id {
             return Err(DiffError::GeneratorMismatch);
         }
