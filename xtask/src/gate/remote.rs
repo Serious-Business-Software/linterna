@@ -2,7 +2,7 @@
 
 use super::GateArgs;
 use super::checks::determinism::{held_out_dir, json_files};
-use super::git::git;
+use super::git::{git, git_bytes};
 use super::report::{Report, Status, Tier};
 use anyhow::Context;
 use fixed::StateHash;
@@ -479,11 +479,14 @@ fn xp_in(repo: &Path, candidate: &str, tier: Tier, work: &Path) -> anyhow::Resul
             candidate,
         ],
     )?;
-    run(Command::new("tar")
-        .arg("-xmf")
-        .arg(&tar)
-        .arg("-C")
-        .arg(&src))?;
+    run(
+        Command::new("tar")
+            .arg("-xmf")
+            .arg(&tar)
+            .arg("-C")
+            .arg(&src),
+        "xp extract",
+    )?;
     let mut smallest: Option<(u32, PathBuf, sim::Scenario)> = None;
     for file in json_files(&src.join("scenarios"))? {
         let text = std::fs::read_to_string(&file)?;
@@ -510,26 +513,28 @@ fn xp_in(repo: &Path, candidate: &str, tier: Tier, work: &Path) -> anyhow::Resul
         .current_dir(&runner)
         .args(["build", "--release", "-q"])
         .env("CARGO_TARGET_DIR", runner.join("target"));
-    run(&mut build)?;
+    run(&mut build, "xp build")?;
     let mut hashes = Command::new(runner.join("target/release/xp-hashes"));
     crate::gate::env::scrub(&mut hashes);
     hashes
         .arg(&scenario)
         .arg(ticks.to_string())
         .env_remove("RAYON_NUM_THREADS");
-    Ok(run(&mut hashes)?.lines().map(String::from).collect())
+    Ok(run(&mut hashes, "xp runner")?
+        .lines()
+        .map(String::from)
+        .collect())
 }
 
 /// Runs `cmd`; its stdout, or an error with the tail of its stderr.
-fn run(cmd: &mut Command) -> anyhow::Result<String> {
-    let out = cmd
-        .output()
-        .with_context(|| format!("running {:?}", cmd.get_program()))?;
+/// Runs `cmd`; its stdout, or an error with the tail of its stderr.
+fn run(cmd: &mut Command, label: &str) -> anyhow::Result<String> {
+    let out = cmd.output().with_context(|| format!("running {label}"))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let tail: Vec<&str> = stderr.lines().rev().take(15).collect();
     if !out.status.success() {
         let tail: Vec<&str> = tail.into_iter().rev().collect();
-        anyhow::bail!("{:?} failed: {}", cmd.get_program(), tail.join("\n"));
+        anyhow::bail!("{label} failed: {}", tail.join("\n"));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
@@ -580,11 +585,95 @@ pub fn ship(
     report: &mut Report,
     repo: &Path,
     args: &GateArgs,
-    gate: &str,
     parent: &str,
     candidate: &str,
     checks: &[(String, bool)],
 ) {
+    let held = held_out_dir();
+    let trust = trusted_tip(repo).map(|tip| (tip, GATE_EPOCH.to_string()));
+    ship_with(
+        report, repo, args, parent, candidate, checks, &held, trust, None,
+    );
+}
+
+/// The canonical repository and branch the judge is anchored to. The URL is pinned here, never read from
+/// `.git/config`, and the tip is read with `git ls-remote` at gate time: no local ref (which any local process can
+/// move) is trusted, and the gate never fetches or moves a local ref.
+pub const TRUSTED_URL: &str = "https://github.com/Serious-Business-Software/linterna.git";
+pub const TRUSTED_REF: &str = "refs/heads/horde-foundation";
+
+/// The oldest allowed judge: the horde-foundation commit with the latest gate rules. Update it whenever the gate's
+/// rules harden (PROCESS.md 6.1h), so a candidate cannot pick an older, weaker judge.
+pub const GATE_EPOCH: &str = "fc3a54666947dce565325c2f48a4efdc3e2f3ffb";
+
+/// The sha `TRUSTED_REF` names in `git ls-remote` output; anything else is an error.
+pub fn parse_ls_remote(out: &str) -> Result<String, String> {
+    let mut lines = out.lines().filter(|l| !l.trim().is_empty());
+    match (lines.next().and_then(|l| l.split_once('\t')), lines.next()) {
+        (Some((sha, name)), None)
+            if name == TRUSTED_REF
+                && sha.len() == 40
+                && sha.bytes().all(|b| b.is_ascii_hexdigit()) =>
+        {
+            Ok(sha.to_string())
+        }
+        _ => Err(format!(
+            "git ls-remote did not name {TRUSTED_REF} exactly once"
+        )),
+    }
+}
+
+/// The trusted tip from the canonical repository (fails closed when it cannot be reached).
+pub fn trusted_tip(repo: &Path) -> Result<String, String> {
+    let out = git(repo, &["ls-remote", TRUSTED_URL, TRUSTED_REF])
+        .map_err(|e| format!("{TRUSTED_URL} is unreachable: {e:#}"))?;
+    parse_ls_remote(&out)
+}
+
+/// The judge: the merge-base of the candidate and the trusted `tip`, whose xtask has passed the gate and been
+/// pushed. Never the parent (with `--allow-foreign-parent` too) or the candidate. Fails closed when the tip is not
+/// present locally, there is no merge-base, the judge predates `epoch`, or the parent does not descend from it.
+pub fn judge(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    tip: &str,
+    epoch: &str,
+) -> Result<String, String> {
+    let spec = format!("{tip}^{{commit}}");
+    git(repo, &["cat-file", "-e", &spec])
+        .map_err(|_| format!("the trusted tip {tip} is not in this repository; fetch it"))?;
+    let base = git(repo, &["merge-base", candidate, tip])
+        .map_err(|e| format!("no merge-base with {tip}: {e:#}"))?;
+    let base = base.trim().to_string();
+    git(repo, &["merge-base", "--is-ancestor", epoch, &base]).map_err(|_| {
+        format!("rebase onto horde-foundation: the judge predates gate epoch {epoch}")
+    })?;
+    git(repo, &["merge-base", "--is-ancestor", &base, parent])
+        .map_err(|_| format!("the parent {parent} does not descend from the judge {base}"))?;
+    Ok(base)
+}
+
+/// `ship` with the held-out directory and the `PATH` for `modal` given (tests use a fake `modal`). The Modal app
+/// is the parent's `xtask/modal/gate.py` too, exported to a private directory; a parent without one fails closed.
+#[allow(clippy::too_many_arguments)]
+pub fn ship_with(
+    report: &mut Report,
+    repo: &Path,
+    args: &GateArgs,
+    parent: &str,
+    candidate: &str,
+    checks: &[(String, bool)],
+    held: &Path,
+    trust: Result<(String, String), String>,
+    path: Option<OsString>,
+) {
+    let judged =
+        trust.and_then(|(tip, epoch)| Ok((judge(repo, parent, candidate, &tip, &epoch)?, tip)));
+    let gate = judged
+        .as_ref()
+        .map_or("unresolved".to_string(), |j| j.0.clone());
+    let gate = gate.as_str();
     let tier = if args.full { Tier::Full } else { Tier::Step };
     let started = Instant::now();
     let work = repo.join(format!("target/gate/xp-{}", std::process::id()));
@@ -595,23 +684,33 @@ pub fn ship(
     });
     let lock = git(repo, &["show", &format!("{candidate}:Cargo.lock")]).unwrap_or_default();
     let bindgen = crate::web::locked_version(&lock, "wasm-bindgen").unwrap_or_default();
-    let remote = payload(
-        repo,
-        gate,
-        parent,
-        candidate,
-        &forwarded(args),
-        &held_out_dir(),
-    )
-    .and_then(|stdin| {
-        invoke(&ModalCall {
-            app: Path::new(env!("CARGO_MANIFEST_DIR")).join("modal/gate.py"),
-            stdin,
-            env: vec![("LINTERNA_WASM_BINDGEN".into(), bindgen)],
-            timeout: TIMEOUT,
-            path: None,
-        })
+    let judge_dir = repo.join(format!(
+        "target/gate/judge-{}-{}",
+        std::process::id(),
+        nanos()
+    ));
+    let app = judge_dir.join("gate.py");
+    let exported = judged.clone().map(drop).and_then(|()| {
+        git_bytes(repo, &["show", &format!("{gate}:xtask/modal/gate.py")])
+            .map_err(|e| format!("the gate source {gate} has no Modal app: {e:#}"))
+            .and_then(|text| {
+                let made =
+                    std::fs::create_dir_all(&judge_dir).and_then(|()| std::fs::write(&app, text));
+                made.map_err(|e| format!("exporting the judge's Modal app: {e}"))
+            })
     });
+    let remote = exported
+        .and_then(|()| payload(repo, gate, parent, candidate, &forwarded(args), held))
+        .and_then(|stdin| {
+            invoke(&ModalCall {
+                app,
+                stdin,
+                env: vec![("LINTERNA_WASM_BINDGEN".into(), bindgen)],
+                timeout: TIMEOUT,
+                path,
+            })
+        });
+    let _ = std::fs::remove_dir_all(&judge_dir);
     let panicked = || (Err("the local hash run panicked".to_string()), 0.0);
     let (local_xp, xp_secs) = local.join().unwrap_or_else(|_| panicked());
     let remote_secs: f64 = remote
@@ -619,6 +718,15 @@ pub fn ship(
         .map_or(0.0, |r| r.timings.iter().map(|t| t.1).sum());
     let wall = started.elapsed().as_secs_f64();
     merge(report, remote, local_xp, checks);
+    if let Some(env) = report.rows.iter_mut().find(|r| r.0 == "env") {
+        env.2 = match &judged {
+            Ok((j, t)) => format!(
+                "{}; judge {j}, the merge-base of the candidate and {TRUSTED_URL} {TRUSTED_REF} at {t} (gate epoch {GATE_EPOCH})",
+                env.2
+            ),
+            Err(e) => format!("{}; judge unresolved: {e}", env.2),
+        };
+    }
     let overhead = (wall - remote_secs).max(0.0);
     report.note_time(
         "remote overhead (upload, image, scheduling, cache)",

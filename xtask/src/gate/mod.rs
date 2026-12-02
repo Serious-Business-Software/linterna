@@ -181,13 +181,12 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         .collect();
     if shipped && ready {
         checks::clean::check(&mut report, &repo, &args.candidate);
-        let gate = git::resolve(&repo, "HEAD")?;
         match report.failed() {
             true => {
                 let why = "not shipped: a local identity check failed".to_string();
                 remote::merge(&mut report, Err(why), Ok(Vec::new()), &listed);
             }
-            false => remote::ship(&mut report, &repo, args, &gate, parent, candidate, &listed),
+            false => remote::ship(&mut report, &repo, args, parent, candidate, &listed),
         }
     }
     for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
