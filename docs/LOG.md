@@ -592,3 +592,4 @@ Controller rulings on the four items that needed an existing (immutable) test ch
 - M8 (compact `save`): deferred; it is file size only.
 - I4, load part: deferred. The guide says that `load` steps at most 1,000,000 ticks, so a longer replay loads only with a `tick` of at most that.
 The guide also records the `verify` change from `33a60ce`: every recorded hash is read before the re-run starts.
+- `ca8a8d9` after the re-review: `PlayerInput` and `Inputs` deny unknown fields, so with `axis` and `buttons` optional a misspelt field (`{"players": [{"axs": [0, 1]}]}`) is `bad_inputs` naming it, not an idle input. Replays always write both fields and still load (`replay_compat` passes). The guide notes that saves are pretty-printed JSON for now. Test: `crates/agent/tests/inputs_unknown_fields.rs`. Gate: `GATE: PASS (step tier)`, 3 lines, 572 tests in debug and release, red on the parent (Assertion).
