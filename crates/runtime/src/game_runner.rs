@@ -2,11 +2,12 @@
 
 use crate::bindings::{ActionMap, MouseButton};
 use crate::clock::TickClock;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
 use crate::gamepad::GamepadPoller;
 use crate::gfx::Gfx;
 use crate::input_state::InputState;
 use crate::stats::{FrameStats, WINDOW};
+#[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
@@ -30,6 +31,7 @@ const TITLE_EVERY: u64 = 30;
 pub struct PlayOptions {
     pub exit_after_frames: Option<u32>,
     pub bindings: ActionMap,
+    #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
 }
 
@@ -61,11 +63,12 @@ struct GameRunner<G: Game> {
     /// Time between ticks, used to sleep until the next one while the window is minimized.
     tick_period: Duration,
     gfx: Option<Gfx>,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
     focused: bool,
     input: InputState,
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
     gamepads: GamepadPoller,
+    #[cfg(feature = "audio")]
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     stats: FrameStats,
     prev: DrawList,
@@ -83,7 +86,7 @@ impl<G: Game> GameRunner<G> {
         let elapsed_ns =
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
         self.gamepads.poll_if_focused(self.focused, &mut self.input);
         let (aspect, viewport) = self
             .gfx
@@ -94,6 +97,7 @@ impl<G: Game> GameRunner<G> {
             let camera = camera_for_view(&G::view(self.session.state()), aspect);
             let inputs = self.input.take_tick_inputs(&camera, viewport);
             self.session.step(&inputs);
+            #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 audio.handle_events(
                     self.session.events(),
@@ -147,7 +151,7 @@ impl<G: Game> GameRunner<G> {
     }
 
     fn set_focused(&mut self, focused: bool) {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
         {
             self.focused = focused;
             if !focused {
@@ -220,6 +224,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
+                #[cfg(feature = "audio")]
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
                 }
@@ -234,6 +239,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let down = event.state == ElementState::Pressed;
+                    #[cfg(feature = "audio")]
                     if down && let Some(audio) = self.audio.as_mut() {
                         audio.unlock();
                     }
@@ -266,11 +272,12 @@ pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Res
         clock: TickClock::new(G::TICK_RATE),
         tick_period: Duration::from_nanos(1_000_000_000 / u64::from(G::TICK_RATE.max(1))),
         gfx: None,
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
         focused: true,
         input: InputState::new(opts.bindings),
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
         gamepads: GamepadPoller::try_new(),
+        #[cfg(feature = "audio")]
         audio: opts.audio,
         stats: FrameStats::with_window(WINDOW),
         prev,
@@ -294,6 +301,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
         PlayOptions {
             exit_after_frames,
             bindings: ActionMap::default(),
+            #[cfg(feature = "audio")]
             audio: None,
         },
     )

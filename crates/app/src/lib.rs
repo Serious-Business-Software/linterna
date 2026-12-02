@@ -2,12 +2,11 @@
 #![forbid(unsafe_code)]
 
 pub mod bench_frames;
-pub use runtime::{clock, game_keys, gamepad, gfx, input_state, keys, stats, view};
+pub use runtime::{clock, game_keys, game_runner, gamepad, gfx, input_state, keys, stats, view};
 pub mod bindings;
 pub mod capture;
 pub mod cli;
 pub mod game_cmd;
-pub mod game_runner;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod overrides;

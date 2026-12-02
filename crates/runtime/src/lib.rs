@@ -5,6 +5,7 @@ pub mod bindings;
 pub mod clock;
 pub mod devices;
 pub mod game_keys;
+pub mod game_runner;
 #[cfg(feature = "gamepad")]
 pub mod gamepad;
 pub mod gfx;
