@@ -2355,6 +2355,7 @@ dependencies = [
  "anyhow",
  "fixed",
  "game",
+ "gilrs",
  "pollster",
  "render",
  "serde",

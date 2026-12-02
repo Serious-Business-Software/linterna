@@ -3,7 +3,10 @@
 
 pub mod bindings;
 pub mod clock;
+pub mod devices;
 pub mod game_keys;
+#[cfg(feature = "gamepad")]
+pub mod gamepad;
 pub mod gfx;
 pub mod input_state;
 pub mod keys;

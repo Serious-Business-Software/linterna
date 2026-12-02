@@ -191,7 +191,7 @@ impl GamepadPoller {
     }
 
     pub fn try_new() -> GamepadPoller {
-        if audio::devices_disabled() {
+        if crate::devices::disabled() {
             return GamepadPoller {
                 source: None,
                 slots: GamepadSlots::new(),
