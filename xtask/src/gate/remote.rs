@@ -3,6 +3,12 @@
 use super::report::{Report, Status};
 use fixed::StateHash;
 use serde_json::Value;
+use std::ffi::OsString;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::PathBuf;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Where a gate runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -250,4 +256,128 @@ fn with_cross_platform(
         ),
         Err(e) => (Status::Fail, format!("{e}\n{detail}")),
     }
+}
+
+/// How long a remote gate may take, from starting `modal` to its result.
+pub const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// One `modal run` of the gate app: `stdin` is the payload, `env` extra variables for the CLI, `path` the `PATH`
+/// it is looked up and run with (`None` inherits).
+pub struct ModalCall {
+    pub app: PathBuf,
+    pub stdin: Vec<u8>,
+    pub env: Vec<(String, String)>,
+    pub timeout: Duration,
+    pub path: Option<OsString>,
+}
+
+/// Echoes each line of `from` and keeps the last 20 (for classifying a failure).
+fn tee(
+    from: impl Read + Send + 'static,
+    tail: Arc<Mutex<Vec<String>>>,
+) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        for line in BufReader::new(from).lines().map_while(Result::ok) {
+            println!("{line}");
+            let mut t = tail.lock().unwrap_or_else(|e| e.into_inner());
+            t.push(line);
+            let excess = t.len().saturating_sub(20);
+            t.drain(..excess);
+        }
+    })
+}
+
+/// Why a failed `modal` exited, from its last output lines.
+fn classify(code: Option<i32>, tail: &[String]) -> String {
+    let last = tail
+        .iter()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .map_or("", |l| l.trim());
+    let text = tail.join("\n").to_ascii_lowercase();
+    if text.contains("image build") {
+        format!("Modal image build failed: {last}")
+    } else if text.contains("token") || text.contains("authenticat") {
+        format!("modal is not authenticated (run `modal token new`): {last}")
+    } else {
+        format!(
+            "modal exited with status {}: {last}",
+            code.map_or("signal".into(), |c| c.to_string())
+        )
+    }
+}
+
+/// Runs `modal run -q -w <result> <app>::main` with the payload on stdin, echoing its output, and returns the parsed
+/// result. Fails closed: a missing CLI, missing auth, an image build failure, any other non-zero exit, the timeout
+/// (modal is interrupted, then killed) and a missing or malformed result are all errors with the reason.
+pub fn invoke(call: &ModalCall) -> Result<RemoteRun, String> {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let out =
+        std::env::temp_dir().join(format!("linterna-judge-{}-{nanos}.json", std::process::id()));
+    let mut cmd = Command::new("modal");
+    cmd.args(["run", "-q", "-w"])
+        .arg(&out)
+        .arg(format!("{}::main", call.app.display()));
+    cmd.envs(call.env.iter().map(|(k, v)| (k, v)));
+    if let Some(p) = &call.path {
+        cmd.env("PATH", p);
+    }
+    let spawned = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = match spawned {
+        Ok(c) => c,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err("the modal CLI is not installed or not on PATH".into());
+        }
+        Err(e) => return Err(format!("could not start modal: {e}")),
+    };
+    let tail = Arc::new(Mutex::new(Vec::new()));
+    let readers = [
+        child.stdout.take().map(|s| tee(s, tail.clone())),
+        child.stderr.take().map(|s| tee(s, tail.clone())),
+    ];
+    if let Some(mut stdin) = child.stdin.take() {
+        let payload = call.stdin.clone();
+        std::thread::spawn(move || drop(stdin.write_all(&payload)));
+    }
+    let deadline = Instant::now() + call.timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(s)) => break s,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) => {
+                // Interrupt first so modal stops its app, then kill this child (its own pid, never a name search).
+                let _ = Command::new("kill")
+                    .args(["-INT", &child.id().to_string()])
+                    .status();
+                let grace = Instant::now() + call.timeout.min(Duration::from_secs(20));
+                while Instant::now() < grace && matches!(child.try_wait(), Ok(None)) {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&out);
+                return Err(format!(
+                    "remote gate timed out after {} s",
+                    call.timeout.as_secs()
+                ));
+            }
+            Err(e) => return Err(format!("waiting for modal: {e}")),
+        }
+    };
+    readers.into_iter().flatten().for_each(|r| drop(r.join()));
+    let text = std::fs::read_to_string(&out);
+    let _ = std::fs::remove_file(&out);
+    if !status.success() {
+        return Err(classify(
+            status.code(),
+            &tail.lock().unwrap_or_else(|e| e.into_inner()),
+        ));
+    }
+    parse_result(&text.map_err(|_| "malformed remote result: modal wrote no result".to_string())?)
 }
