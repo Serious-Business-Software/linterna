@@ -1,0 +1,55 @@
+# Linterna
+
+Linterna is a deterministic fixed-point 2D game engine and agent workbench in Rust (edition 2024, pinned to Rust 1.95.0 in `rust-toolchain.toml`, `#![forbid(unsafe_code)]` across every crate).
+
+## Build requirements
+
+### Toolchain
+
+- Rust 1.95.0 (installed automatically from `rust-toolchain.toml`)
+- Optional for browser builds: `rustup target add wasm32-unknown-unknown`
+
+### Linux system dependencies
+
+Desktop audio output (`cpal` via ALSA) and desktop gamepad input (`gilrs` via udev) require native development headers on Linux:
+
+- `libasound2-dev` (ALSA development headers for `cpal`)
+- `libudev-dev` (udev development headers for `gilrs`)
+- `pkg-config` (used by Cargo build scripts to locate ALSA and udev)
+
+On Debian or Ubuntu:
+
+```sh
+sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+```
+
+macOS uses CoreAudio and IOKit frameworks bundled with the Xcode Command Line Tools and needs no extra packages.
+
+## Common commands
+
+Run the test suite without opening real audio or gamepad hardware:
+
+```sh
+LINTERNA_NO_DEVICES=1 cargo test --workspace
+```
+
+Run formatting, lint, browser build, and dependency checks:
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo check --target wasm32-unknown-unknown -p web
+cargo deny check
+```
+
+Play Pong in a desktop window:
+
+```sh
+cargo run --bin linterna -- play pong
+```
+
+## Documentation
+
+- `docs/AGENT-INTERFACE.md`: MCP, REPL, and library interface for driving games
+- `docs/PROCESS.md`: development workflow, gate checks, and test immutability rules
+- `docs/LOG.md`: step-by-step engineering log
