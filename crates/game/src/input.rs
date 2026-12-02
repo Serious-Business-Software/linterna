@@ -1,5 +1,6 @@
-//! Per-tick player input.
+//! Per-tick player and mouse input.
 
+use fixed::WorldPos;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -8,6 +9,38 @@ pub mod buttons {
     pub const ACTION: u16 = 1;
     pub const START: u16 = 2;
     pub const BACK: u16 = 4;
+    pub const SECONDARY: u16 = 8;
+    pub const RUN: u16 = 16;
+    pub const INTERACT: u16 = 32;
+}
+
+/// Button bits for `MouseInput::buttons`.
+pub mod mouse_buttons {
+    pub const LEFT: u8 = 1;
+    pub const RIGHT: u8 = 2;
+    pub const MIDDLE: u8 = 4;
+}
+
+/// Mouse state for one tick in world space: canonical chunk/local position, button bitset, and wheel notch delta.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct MouseInput {
+    #[serde(with = "crate::serde_pos")]
+    #[schemars(with = "crate::serde_pos::WorldPosSchema")]
+    pub pos: WorldPos,
+    pub buttons: u8,
+    pub wheel: i16,
+}
+
+impl MouseInput {
+    /// The same mouse input with `pos` rebased into canonical chunk and local coordinates.
+    pub fn clamped(self) -> MouseInput {
+        MouseInput {
+            pos: self.pos.rebase(),
+            buttons: self.buttons,
+            wheel: self.wheel,
+        }
+    }
 }
 
 /// One player's input for one tick: a direction on each axis in `-1..=1` and a button bitset. When read, a missing
@@ -29,14 +62,16 @@ impl PlayerInput {
     }
 }
 
-/// The input of up to four players for one tick. It is always written with all four players; when read, one to four
-/// may be given and the rest are idle.
+/// The input of up to four players for one tick, plus optional world-space mouse input. Players are always written
+/// with all four slots; when read, one to four may be given and the rest are idle. `mouse` is omitted when `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
     #[serde(deserialize_with = "one_to_four")]
     #[schemars(with = "Vec<PlayerInput>", length(min = 1, max = 4))]
     pub players: [PlayerInput; 4],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouse: Option<MouseInput>,
 }
 
 /// Reads one to four players, filling the rest with the idle input.
@@ -52,10 +87,11 @@ fn one_to_four<'de, D: Deserializer<'de>>(d: D) -> Result<[PlayerInput; 4], D::E
 }
 
 impl Inputs {
-    /// The same inputs with every player's axes clamped to `-1..=1`.
+    /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased.
     pub fn clamped(self) -> Inputs {
         Inputs {
             players: self.players.map(PlayerInput::clamped),
+            mouse: self.mouse.map(MouseInput::clamped),
         }
     }
 }

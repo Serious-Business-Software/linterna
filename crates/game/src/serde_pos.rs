@@ -3,9 +3,18 @@
 //! A position is written as `{ "chunk": [x, y], "local": [x, y] }` with raw `i32` locals.
 
 use fixed::{Fx, WorldPos};
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+/// JSON schema shape for `WorldPos` serialized via this module.
+#[derive(JsonSchema)]
+pub struct WorldPosSchema {
+    pub chunk: [i32; 2],
+    pub local: [i32; 2],
+}
+
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Repr {
     chunk: [i32; 2],
     local: [i32; 2],

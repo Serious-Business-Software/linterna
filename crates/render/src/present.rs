@@ -1,6 +1,6 @@
 //! Camera and position math for drawing. Floats are fine here: nothing in this module writes simulation state.
 
-use fixed::{Fx, WorldPos};
+use fixed::{Fx, Vec2Fx, WorldPos};
 use sim::scenario::Resolved;
 
 const RAW_ONE: f32 = 65536.0;
@@ -63,5 +63,34 @@ impl Camera {
     pub fn contains(&self, rel: [f32; 2], margin: f32) -> bool {
         rel[0].abs() <= self.half_extent_units[0] + margin
             && rel[1].abs() <= self.half_extent_units[1] + margin
+    }
+
+    /// Maps a physical pixel `(x, y)` (top-left origin) in a viewport of `size` `[width, height]` to a world position.
+    /// Returns `None` if either viewport side is zero or any coordinate or extent is non-finite.
+    pub fn screen_to_world(&self, pixel: [f32; 2], size: [u32; 2]) -> Option<WorldPos> {
+        if size[0] == 0 || size[1] == 0 {
+            return None;
+        }
+        if !pixel[0].is_finite()
+            || !pixel[1].is_finite()
+            || !self.half_extent_units[0].is_finite()
+            || !self.half_extent_units[1].is_finite()
+        {
+            return None;
+        }
+        let w = f64::from(size[0]);
+        let h = f64::from(size[1]);
+        let rel_x = ((f64::from(pixel[0]) / w) * 2.0 - 1.0) * f64::from(self.half_extent_units[0]);
+        let rel_y = (1.0 - (f64::from(pixel[1]) / h) * 2.0) * f64::from(self.half_extent_units[1]);
+        if !rel_x.is_finite() || !rel_y.is_finite() {
+            return None;
+        }
+        let to_fx = |v: f64| -> Fx {
+            let scaled = (v * 65536.0)
+                .round()
+                .clamp(f64::from(i32::MIN), f64::from(i32::MAX));
+            Fx(scaled as i32)
+        };
+        Some(self.center.offset(Vec2Fx::new(to_fx(rel_x), to_fx(rel_y))))
     }
 }

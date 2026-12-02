@@ -10,7 +10,7 @@ pub mod session;
 
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{Color, DrawItem, DrawList, View};
-pub use input::{Inputs, PlayerInput, buttons};
+pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
 
 /// A rejected configuration, naming the field and what is wrong with it.
 #[derive(thiserror::Error, Debug)]
