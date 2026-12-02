@@ -1,9 +1,9 @@
 //! Asynchronous GPU setup for a canvas: the browser cannot block on the adapter request.
 
 use anyhow::Context;
-use app::gfx::{Gfx, LostStreak};
 use render::gpu::Gpu;
 use render::pipeline::SpriteRenderer;
+use runtime::gfx::{Gfx, LostStreak};
 use std::sync::Arc;
 use winit::window::Window;
 
@@ -37,7 +37,7 @@ pub async fn init_gfx(window: Arc<Window>) -> anyhow::Result<Gfx> {
     let mut config = surface
         .get_default_config(&adapter, size.width.max(1), size.height.max(1))
         .context("the canvas surface is not supported by the adapter")?;
-    let (format, view) = app::gfx::canvas_formats(&caps.formats, config.format);
+    let (format, view) = runtime::gfx::canvas_formats(&caps.formats, config.format);
     config.format = format;
     config.view_formats = view.into_iter().collect();
     surface.configure(&device, &config);

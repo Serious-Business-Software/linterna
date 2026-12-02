@@ -3,6 +3,7 @@
 
 pub mod bot;
 pub mod rules;
+pub mod sounds;
 
 use fixed::{Fx, Vec2Fx};
 use game::{Color, ConfigError, DrawItem, DrawList, Game, Inputs, StateHasher, TickCtx, View};

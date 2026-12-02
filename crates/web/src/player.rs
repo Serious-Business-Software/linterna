@@ -1,16 +1,16 @@
 //! The winit web event loop for one game: draws the game's draw list into the canvas.
 
 use crate::gfx::init_gfx;
-use app::bindings::{ActionMap, MouseButton};
-use app::clock::TickClock;
-use app::game_cmd::{Common, session_at};
-use app::gfx::Gfx;
-use app::input_state::InputState;
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
 use render::draw_list::{build_draw_list, camera_for_view};
 use render::instance::SpriteInstance;
+use runtime::bindings::{ActionMap, MouseButton};
+use runtime::clock::TickClock;
+use runtime::config::{Common, session_at};
+use runtime::gfx::Gfx;
+use runtime::input_state::InputState;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -177,7 +177,7 @@ impl<G: Game> Player<G> {
             if let Some(audio) = self.audio.as_mut() {
                 audio.handle_events(
                     self.session.events(),
-                    app::game_runner::listener_x(&camera),
+                    runtime::game_runner::listener_x(&camera),
                     camera.half_extent_units[0],
                 );
             }
@@ -360,7 +360,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 }
                 Err(err) => (audio::backend_or_silent(Err(err)), None),
             };
-            let audio = app::registry::pong_audio_player(backend).ok();
+            let audio = pong::sounds::audio_player(backend).ok();
             run::<pong::Pong>(
                 canvas,
                 at,

@@ -2049,6 +2049,8 @@ checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
 name = "pong"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "audio",
  "fixed",
  "game",
  "proptest",
@@ -3175,6 +3177,7 @@ dependencies = [
  "lantern",
  "pong",
  "render",
+ "runtime",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

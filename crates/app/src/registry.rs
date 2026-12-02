@@ -30,20 +30,11 @@ fn unknown(name: &str) -> anyhow::Error {
     anyhow::anyhow!("unknown game {name:?}; valid games: {}", games().join(", "))
 }
 
-/// Builds Pong's audio player from its embedded config and WAV assets.
+/// Builds Pong's audio player from its embedded config and WAV assets (Pong owns them; see `pong::sounds`).
 pub fn pong_audio_player<B: audio::AudioBackend>(
     backend: B,
 ) -> anyhow::Result<audio::AudioPlayer<B>> {
-    let cfg = audio::AudioConfig::from_json(include_str!("../../pong/audio.json"))?;
-    let mut player = audio::AudioPlayer::new(backend, cfg);
-    player.load_sound_bytes(
-        "paddle_hit",
-        include_bytes!("../../pong/assets/paddle_hit.wav"),
-    )?;
-    player.load_sound_bytes("score", include_bytes!("../../pong/assets/score.wav"))?;
-    player.load_sound_bytes("win", include_bytes!("../../pong/assets/win.wav"))?;
-    player.start_configured_music();
-    Ok(player)
+    pong::sounds::audio_player(backend)
 }
 
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).

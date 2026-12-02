@@ -8,11 +8,17 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = ["audio"]
+audio = ["dep:audio", "dep:anyhow"]
+
 [dependencies]
 fixed = { path = "../fixed" }
 game = { path = "../game" }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
+audio = { path = "../audio", optional = true }
+anyhow = { version = "1", optional = true }
 
 [dev-dependencies]
 serde_json = "1"

@@ -26,7 +26,7 @@ sim = { path = "../sim" }
 fixed = { path = "../fixed" }
 render = { path = "../render" }
 game = { path = "../game" }
-pong = { path = "../pong" }
+pong = { path = "../pong", features = ["audio"] }
 agent = { path = "../agent" }
 lantern = { path = "../lantern" }
 audio = { path = "../audio" }

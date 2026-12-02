@@ -7,9 +7,9 @@ mod gfx;
 #[cfg(target_arch = "wasm32")]
 mod player;
 
-use app::bindings::ActionMap;
-use app::game_cmd::{Common, session_at};
 use game::{Event, Inputs, buttons};
+use runtime::bindings::ActionMap;
+use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 /// Parses a JSON bindings config into an `ActionMap`.
