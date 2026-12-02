@@ -1,0 +1,37 @@
+{
+  "volumes": {
+    "master": 1.0,
+    "music": 0.7,
+    "sfx": 0.9
+  },
+  "sounds": {
+    "paddle_hit": "assets/paddle_hit.wav",
+    "score": "assets/score.wav",
+    "win": "assets/win.wav"
+  },
+  "events": {
+    "paddle_hit": {
+      "sound": "paddle_hit",
+      "bus": "sfx",
+      "volume": 0.9,
+      "pan_by_id": {
+        "0": -15.0,
+        "1": 15.0
+      }
+    },
+    "score": {
+      "sound": "score",
+      "bus": "sfx",
+      "volume": 1.0,
+      "pan_by_id": {
+        "0": 16.0,
+        "1": -16.0
+      }
+    },
+    "win": {
+      "sound": "win",
+      "bus": "sfx",
+      "volume": 1.0
+    }
+  }
+}

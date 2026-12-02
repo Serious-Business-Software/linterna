@@ -1,14 +1,17 @@
 //! The generic game commands for any `Game`: play (windowed), run, state and capture.
 
+use crate::bindings::ActionMap;
 use crate::cli::{GameCaptureArgs, GameOpts, GameRunArgs, GameStateArgs, PlayArgs};
+use crate::game_runner::PlayOptions;
 use crate::overrides::apply_overrides;
 use anyhow::Context;
+use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
 use game::{DrawList, Game, Inputs};
 use render::capture::capture_game_clear;
 use render::pipeline::clear_color;
 use render::readback::RgbaImage;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Snapshot interval for headless sessions.
 const SNAPSHOT_EVERY: u32 = 600;
@@ -44,6 +47,9 @@ impl From<GameOpts> for Common {
 pub enum GameCommand {
     Play {
         common: Common,
+        bindings: Option<PathBuf>,
+        audio: Option<PathBuf>,
+        mute: bool,
         exit_after_frames: Option<u32>,
     },
     Run {
@@ -67,6 +73,9 @@ impl From<PlayArgs> for GameCommand {
     fn from(a: PlayArgs) -> GameCommand {
         GameCommand::Play {
             common: a.opts.into(),
+            bindings: a.bindings,
+            audio: a.audio,
+            mute: a.mute,
             exit_after_frames: a.exit_after_frames,
         }
     }
@@ -152,18 +161,59 @@ pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::R
     capture_game_clear(&list, &G::view(session.state()), size, clear)
 }
 
+pub type DefaultAudioBuilder =
+    fn(Box<dyn AudioBackend>) -> anyhow::Result<AudioPlayer<Box<dyn AudioBackend>>>;
+
 pub fn execute<G: Game>(
     default_json: &str,
     cmd: GameCommand,
+) -> anyhow::Result<Option<serde_json::Value>> {
+    execute_with_audio::<G>(default_json, cmd, None)
+}
+
+pub fn execute_with_audio<G: Game>(
+    default_json: &str,
+    cmd: GameCommand,
+    default_audio: Option<DefaultAudioBuilder>,
 ) -> anyhow::Result<Option<serde_json::Value>> {
     let summary = |s: &Session<G>| serde_json::json!({"game": G::NAME, "tick": s.tick_index(), "hash": s.hash().to_hex()});
     Ok(Some(match cmd {
         GameCommand::Play {
             common,
+            bindings,
+            audio: audio_path,
+            mute,
             exit_after_frames,
         } => {
             let session = session_at::<G>(default_json, &common, 0)?;
-            crate::game_runner::play(session, exit_after_frames)?;
+            let map = match &bindings {
+                Some(p) => ActionMap::from_file(p)
+                    .with_context(|| format!("reading bindings {}", p.display()))?,
+                None => ActionMap::default(),
+            };
+            let backend: Box<dyn AudioBackend> = if mute {
+                Box::new(NullBackend::silent())
+            } else {
+                audio::open_default_backend()
+            };
+            let player = match (&audio_path, default_audio) {
+                (Some(path), _) => {
+                    let cfg = AudioConfig::from_file(path)
+                        .with_context(|| format!("reading audio config {}", path.display()))?;
+                    let mut p = AudioPlayer::new(backend, cfg);
+                    p.load_sounds_from_dir(path.parent().unwrap_or_else(|| Path::new(".")))?;
+                    p.start_configured_music();
+                    Some(p)
+                }
+                (None, Some(build)) => Some(build(backend)?),
+                (None, None) => None,
+            };
+            let opts = PlayOptions {
+                exit_after_frames,
+                bindings: map,
+                audio: player,
+            };
+            crate::game_runner::play_with(session, opts)?;
             return Ok(None);
         }
         GameCommand::Run {

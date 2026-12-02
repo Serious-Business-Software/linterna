@@ -1,9 +1,13 @@
 //! The windowed game runner: fixed ticks, interpolated drawing of the game's draw list, keyboard input.
 
+use crate::bindings::{ActionMap, MouseButton};
 use crate::clock::TickClock;
-use crate::game_keys::GameKeys;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::gamepad::GamepadPoller;
 use crate::gfx::Gfx;
+use crate::input_state::InputState;
 use crate::stats::{FrameStats, WINDOW};
+use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
 use render::draw_list::{build_draw_list, camera_for_view};
@@ -13,13 +17,29 @@ use std::time::Duration;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, WindowEvent};
+use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 /// Frames between title updates.
 const TITLE_EVERY: u64 = 30;
+
+/// Options configuring windowed gameplay in `play_with`.
+pub struct PlayOptions {
+    pub exit_after_frames: Option<u32>,
+    pub bindings: ActionMap,
+    pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+}
+
+fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
+    match button {
+        WinitMouseButton::Left => Some(MouseButton::Left),
+        WinitMouseButton::Right => Some(MouseButton::Right),
+        WinitMouseButton::Middle => Some(MouseButton::Middle),
+        _ => None,
+    }
+}
 
 /// `<game>  <p1> : <p2>` when the state has `scores`, else just the game name.
 pub fn title_text(name: &str, state: &serde_json::Value) -> String {
@@ -35,7 +55,10 @@ struct GameRunner<G: Game> {
     /// Time between ticks, used to sleep until the next one while the window is minimized.
     tick_period: Duration,
     gfx: Option<Gfx>,
-    keys: GameKeys,
+    input: InputState,
+    #[cfg(not(target_arch = "wasm32"))]
+    gamepads: GamepadPoller,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     stats: FrameStats,
     prev: DrawList,
     curr: DrawList,
@@ -52,9 +75,22 @@ impl<G: Game> GameRunner<G> {
         let elapsed_ns =
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
+        #[cfg(not(target_arch = "wasm32"))]
+        self.gamepads.poll(&mut self.input);
+        let (aspect, viewport) = self
+            .gfx
+            .as_ref()
+            .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         for _ in 0..ticks {
-            self.session.step(&self.keys.inputs());
+            let camera = camera_for_view(&G::view(self.session.state()), aspect);
+            let inputs = self.input.take_tick_inputs(&camera, viewport);
+            self.session.step(&inputs);
+            if let Some(audio) = self.audio.as_mut() {
+                let lx = camera.center.chunk[0] as f32 * 1024.0
+                    + camera.center.local[0].0 as f32 / 65536.0;
+                audio.handle_events(self.session.events(), lx, camera.half_extent_units[0]);
+            }
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
@@ -152,14 +188,34 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                     g.resize([s.width, s.height]);
                 }
             }
-            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::Focused(false) => self.input.clear_focus(),
+            WindowEvent::CursorMoved { position, .. } => {
+                self.input
+                    .set_cursor_px([position.x as f32, position.y as f32]);
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                if down && let Some(audio) = self.audio.as_mut() {
+                    audio.unlock();
+                }
+                if let Some(btn) = map_mouse_button(button) {
+                    self.input.set_mouse_button(btn, down);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => match delta {
+                MouseScrollDelta::LineDelta(_, y) => self.input.add_wheel_lines(y),
+                MouseScrollDelta::PixelDelta(p) => self.input.add_wheel_pixels(p.y as f32),
+            },
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     let down = event.state == ElementState::Pressed;
+                    if down && let Some(audio) = self.audio.as_mut() {
+                        audio.unlock();
+                    }
                     if code == KeyCode::Escape && down {
                         el.exit();
                     } else {
-                        self.keys.press(code, down);
+                        self.input.set_key(code, down);
                     }
                 }
             }
@@ -174,8 +230,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     }
 }
 
-/// Opens a window and plays `session` until Escape or the window closes (or `exit_after_frames` frames, for checks).
-pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
+/// Opens a window and plays `session` with custom bindings, optional audio, and frame limit.
+pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<()> {
     let mut curr = DrawList::default();
     G::draw(session.state(), &mut curr);
     let mut prev = DrawList::default();
@@ -185,18 +241,33 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
         clock: TickClock::new(G::TICK_RATE),
         tick_period: Duration::from_nanos(1_000_000_000 / u64::from(G::TICK_RATE.max(1))),
         gfx: None,
-        keys: GameKeys::default(),
+        input: InputState::new(opts.bindings),
+        #[cfg(not(target_arch = "wasm32"))]
+        gamepads: GamepadPoller::try_new(),
+        audio: opts.audio,
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,
         instances: Vec::new(),
         last_frame: Instant::now(),
         frames: 0,
-        exit_after_frames,
+        exit_after_frames: opts.exit_after_frames,
         error: None,
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner.error.map_or(Ok(()), Err)
+}
+
+/// Opens a window and plays `session` until Escape or the window closes (or `exit_after_frames` frames, for checks).
+pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
+    play_with(
+        session,
+        PlayOptions {
+            exit_after_frames,
+            bindings: ActionMap::default(),
+            audio: None,
+        },
+    )
 }

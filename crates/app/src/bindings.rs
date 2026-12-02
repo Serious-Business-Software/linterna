@@ -154,7 +154,7 @@ struct ConfigFile {
 const DEFAULT_CONFIG_JSON: &str = r#"{"deadzone":0.25,"players":[
   {"move_up":["key:KeyW","pad:DPadUp"],"move_down":["key:KeyS","pad:DPadDown"],
    "move_left":["key:KeyA","pad:DPadLeft"],"move_right":["key:KeyD","pad:DPadRight"],
-   "action":["key:KeyJ","mouse:Left","pad:South"],"secondary":["mouse:Right","pad:West"],
+   "action":["key:KeyJ","key:ShiftLeft","key:ShiftRight","mouse:Left","pad:South"],"secondary":["mouse:Right","pad:West"],
    "start":["key:Space","pad:Start"],"back":["key:Backspace","pad:Select"],
    "run":["key:ShiftLeft","pad:LeftTrigger"],"interact":["key:KeyE","pad:East"]},
   {"move_up":["key:ArrowUp","pad:DPadUp"],"move_down":["key:ArrowDown","pad:DPadDown"],

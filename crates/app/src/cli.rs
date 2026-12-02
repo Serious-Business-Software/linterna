@@ -76,6 +76,15 @@ pub struct PlayArgs {
     pub game: String,
     #[command(flatten)]
     pub opts: GameOpts,
+    /// Optional JSON key/mouse/gamepad bindings file.
+    #[arg(long)]
+    pub bindings: Option<PathBuf>,
+    /// Optional JSON audio config file overriding the game's built-in audio.
+    #[arg(long)]
+    pub audio: Option<PathBuf>,
+    /// Disable audio output and use the silent backend.
+    #[arg(long)]
+    pub mute: bool,
     /// Exit by itself after this many frames (for automated checks).
     #[arg(long, hide = true)]
     pub exit_after_frames: Option<u32>,
