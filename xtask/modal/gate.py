@@ -48,7 +48,7 @@ HELD = 1001  # The only user that can read the held-out scenarios: the held-out 
 
 image = (
     modal.Image.debian_slim(python_version="3.13")
-    .apt_install("git", "curl", "ca-certificates", "build-essential", "pkg-config", "mesa-vulkan-drivers", "libvulkan1")
+    .apt_install("git", "curl", "ca-certificates", "build-essential", "pkg-config", "mesa-vulkan-drivers", "libvulkan1", "libasound2-dev", "libudev-dev")
     .run_commands(
         f"useradd -m -u {UID} -U gate",
         f"useradd -M -u {HELD} -U heldout",
