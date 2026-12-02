@@ -95,37 +95,42 @@ pub fn stereo_balance_gains(pan: f32) -> [f32; 2] {
     [1.0 - p.max(0.0), 1.0 + p.min(0.0)]
 }
 
-struct Voice(Arc<SoundData>, PlayParams, f64);
+struct Voice {
+    sound: Arc<SoundData>,
+    params: PlayParams,
+    pos: f64,
+    started_at: u64,
+}
 
 fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
-    let frames = v.0.frames();
+    let frames = v.sound.frames();
     if frames == 0 {
         return false;
     }
-    let step = f64::from(v.0.sample_rate) / f64::from(out_rate.max(1));
-    let gain = volumes.effective(v.1.bus) * clamp_unit(v.1.volume);
-    let raw_pan = if v.0.channels == 1 {
-        pan_gains(v.1.pan)
+    let step = f64::from(v.sound.sample_rate) / f64::from(out_rate.max(1));
+    let gain = volumes.effective(v.params.bus) * clamp_unit(v.params.volume);
+    let raw_pan = if v.sound.channels == 1 {
+        pan_gains(v.params.pan)
     } else {
-        stereo_balance_gains(v.1.pan)
+        stereo_balance_gains(v.params.pan)
     };
     let pan = raw_pan.map(|p| p * gain);
-    let (s, ch) = (&v.0.samples, usize::from(v.0.channels));
+    let (s, ch) = (&v.sound.samples, usize::from(v.sound.channels));
     let at = |i: usize| [s[i * ch], s[i * ch + ch - 1]];
     for chunk in out.chunks_exact_mut(2) {
-        if v.2 >= frames as f64 && !v.1.looping {
+        if v.pos >= frames as f64 && !v.params.looping {
             return false;
         }
-        v.2 %= frames as f64;
-        let (i0, frac) = (v.2 as usize, (v.2 - v.2.floor()) as f32);
-        let i1 = [(i0 + 1).min(frames - 1), (i0 + 1) % frames][usize::from(v.1.looping)];
+        v.pos %= frames as f64;
+        let (i0, frac) = (v.pos as usize, (v.pos - v.pos.floor()) as f32);
+        let i1 = [(i0 + 1).min(frames - 1), (i0 + 1) % frames][usize::from(v.params.looping)];
         let (a, b) = (at(i0), at(i1));
         for c in 0..2 {
             chunk[c] += (a[c] + (b[c] - a[c]) * frac) * pan[c];
         }
-        v.2 += step;
+        v.pos += step;
     }
-    v.1.looping || v.2 < frames as f64
+    v.params.looping || v.pos < frames as f64
 }
 
 pub struct Mixer {
@@ -133,6 +138,7 @@ pub struct Mixer {
     volumes: BusVolumes,
     voices: Vec<Voice>,
     music: Option<Voice>,
+    next_voice_seq: u64,
 }
 
 impl Default for Mixer {
@@ -148,24 +154,43 @@ impl Mixer {
             volumes: BusVolumes::default(),
             voices: Vec::with_capacity(MAX_VOICES),
             music: None,
+            next_voice_seq: 0,
         }
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
         if sound.frames() > 0 {
-            if self.voices.len() >= MAX_VOICES {
-                self.voices.swap_remove(0);
+            if self.voices.len() >= MAX_VOICES
+                && let Some((oldest_idx, _)) = self
+                    .voices
+                    .iter()
+                    .enumerate()
+                    .min_by_key(|(_, v)| v.started_at)
+            {
+                self.voices.swap_remove(oldest_idx);
             }
-            self.voices.push(Voice(sound, params, 0.0));
+            let started_at = self.next_voice_seq;
+            self.next_voice_seq = self.next_voice_seq.wrapping_add(1);
+            self.voices.push(Voice {
+                sound,
+                params,
+                pos: 0.0,
+                started_at,
+            });
         }
     }
     pub fn play_music(&mut self, sound: Arc<SoundData>, volume: f32) {
-        let p = PlayParams {
+        let params = PlayParams {
             bus: Bus::Music,
             volume: clamp_unit(volume),
             pan: 0.0,
             looping: true,
         };
-        self.music = (sound.frames() > 0).then_some(Voice(sound, p, 0.0));
+        self.music = (sound.frames() > 0).then_some(Voice {
+            sound,
+            params,
+            pos: 0.0,
+            started_at: 0,
+        });
     }
     pub fn stop_music(&mut self) {
         self.music = None;
