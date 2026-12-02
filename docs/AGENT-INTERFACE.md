@@ -18,7 +18,7 @@ A session is one running game. `open`, `fork` and `load` create one and return i
 
 Game state is integer only. Pong's positions and speeds are fixed point with 16 fractional bits, so `491520` is 7.5 units.
 
-Inputs are given per player index as `{"players": [...]}`, with one to four players (an empty list is an error); the players not given are idle. Each player has `axis` (two values, each clamped to -1..=1; `[0, 0]` when omitted) and `buttons` (a bitset: 1 action, 2 start, 4 back; 0 when omitted). Replays always store all four players with both fields. In Pong, player 0 is the left paddle and player 1 the right, `axis[1] = 1` moves a paddle up and `-1` down, and a paddle whose config says `bot` (`p1` or `p2`) ignores its input.
+Inputs are given per player index as `{"players": [...]}`, with one to four players (an empty list is an error); the players not given are idle. Each player has `axis` (two values, each clamped to -1..=1; `[0, 0]` when omitted) and `buttons` (a bitset: 1 action, 2 start, 4 back; 0 when omitted). Replays always store all four players with both fields. A field name that is not `players`, `axis` or `buttons` is a `bad_inputs` error naming it. In Pong, player 0 is the left paddle and player 1 the right, `axis[1] = 1` moves a paddle up and `-1` down, and a paddle whose config says `bot` (`p1` or `p2`) ignores its input.
 
 ## The commands
 
@@ -145,7 +145,7 @@ Per-tick inputs: the fork, now at tick 0, holds the left paddle down for one tic
 
 ### save
 
-Writes a session's replay (game, config, seed, and every tick's input, hash and events) to `path`, which must end in `.json`. It overwrites only a file that is already a game replay.
+Writes a session's replay (game, config, seed, and every tick's input, hash and events) to `path`, which must end in `.json`. It overwrites only a file that is already a game replay. Saves are pretty-printed JSON for now (about 500 bytes per tick); a compact form is deferred.
 
 ```json
 {"command": "save", "session": "s1", "path": "left-up.json"}

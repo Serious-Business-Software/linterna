@@ -13,7 +13,7 @@ pub mod buttons {
 /// One player's input for one tick: a direction on each axis in `-1..=1` and a button bitset. When read, a missing
 /// `axis` is `[0, 0]` and missing `buttons` are 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct PlayerInput {
     pub axis: [i8; 2],
     pub buttons: u16,
@@ -32,6 +32,7 @@ impl PlayerInput {
 /// The input of up to four players for one tick. It is always written with all four players; when read, one to four
 /// may be given and the rest are idle.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct Inputs {
     #[serde(deserialize_with = "one_to_four")]
     #[schemars(with = "Vec<PlayerInput>", length(min = 1, max = 4))]
