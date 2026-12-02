@@ -194,8 +194,22 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             false => remote::ship(&mut report, &repo, args, parent, candidate, &listed),
         }
     }
+    // The parent's and candidate's trees, re-read after every check: candidate code must not change them.
+    let pinned = ready
+        .then(|| git::trees(&repo, &[parent, candidate]).ok())
+        .flatten();
+    let changed = |report: &mut Report, id: &str| {
+        if ready && git::trees(&repo, &[parent, candidate]).ok() != pinned {
+            report.add(
+                id,
+                Status::Fail,
+                "the parent's or candidate's tree changed during the gate",
+            );
+        }
+    };
     for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
         env::reap_children();
+        changed(&mut report, "repository");
         match (id.as_str(), *active, ready) {
             (_, false, _) => report.add(id, Status::Skip, "SKIP (inactive)"),
             ("clean", ..) => checks::clean::check(&mut report, &repo, &args.candidate),
@@ -254,6 +268,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         }
     }
     env::reap_children();
+    changed(&mut report, "repository");
     let dir = args.report_dir.clone().unwrap_or(repo.join("target/gate"));
     let path = dir.join(format!(
         "report-{}.md",

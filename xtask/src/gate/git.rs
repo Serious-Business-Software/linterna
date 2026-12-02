@@ -11,6 +11,10 @@ pub fn git_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
     let mut cmd = Command::new("git");
     // A leaked GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would point every gate git call at another repository.
     crate::gate::env::scrub(&mut cmd);
+    // No replace objects, system or global config: what the gate reads is the object store as committed.
+    cmd.env("GIT_NO_REPLACE_OBJECTS", "1")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
     let out = cmd
         .current_dir(repo)
         .args(["-c", "core.quotepath=false"])
@@ -25,6 +29,14 @@ pub fn git_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>> {
         );
     }
     Ok(out.stdout)
+}
+
+/// The `^{tree}` of each commit, to notice a repository changed under the gate.
+pub fn trees(repo: &Path, shas: &[&str]) -> Result<Vec<String>> {
+    let spec = |s: &&str| format!("{s}^{{tree}}");
+    shas.iter()
+        .map(|s| Ok(git(repo, &["rev-parse", &spec(s)])?.trim().to_string()))
+        .collect()
 }
 
 pub fn resolve(repo: &Path, rev: &str) -> Result<String> {

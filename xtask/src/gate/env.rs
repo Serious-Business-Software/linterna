@@ -81,10 +81,37 @@ pub fn child_identity(uid: Option<&str>, gid: Option<&str>) -> Result<Option<(u3
 /// candidate started survives into the next step of the judge. Without one it does nothing: on this machine the
 /// children run as the person's own user, and `kill -1` there would take their terminal with it.
 pub fn reap_children() {
-    if let Ok(Some((uid, gid))) = child_identity_from_env() {
+    let ids = [child_identity_from_env(), held_identity_from_env()];
+    for (uid, gid) in ids.into_iter().filter_map(|i| i.ok().flatten()) {
         let mut cmd = Command::new("sh");
         scrub(&mut cmd);
         let _ = cmd.uid(uid).gid(gid).args(["-c", "kill -9 -1"]).output();
+    }
+}
+
+/// After the held-out runs (remote only): every `/tmp` and `/dev/shm` entry owned by either unprivileged user is
+/// removed (symlinks themselves, never their targets), so nothing a held-out run left can reach a later process.
+pub fn wipe_shared_tmp() {
+    use std::os::unix::fs::MetadataExt;
+    let uids: Vec<u32> = [child_identity_from_env(), held_identity_from_env()]
+        .into_iter()
+        .filter_map(|i| i.ok().flatten().map(|(u, _)| u))
+        .collect();
+    for dir in [Path::new("/tmp"), Path::new("/dev/shm")]
+        .iter()
+        .filter(|_| !uids.is_empty())
+    {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
+                continue;
+            };
+            if uids.contains(&meta.uid()) {
+                let _ = match meta.is_dir() {
+                    true => std::fs::remove_dir_all(entry.path()),
+                    false => std::fs::remove_file(entry.path()),
+                };
+            }
+        }
     }
 }
 

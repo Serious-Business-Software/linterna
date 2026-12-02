@@ -30,6 +30,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -66,7 +67,8 @@ cache = modal.Volume.from_name("linterna-judge-cache", create_if_missing=True)
 
 SHA = re.compile(r"^[0-9a-f]{40}$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*\.json$")
-WORK, CACHE, CORPUS = Path("/work"), Path("/cache"), Path("/dev/shm/corpus")
+WORK, CACHE, SHM_ROOT = Path("/work"), Path("/cache"), Path("/dev/shm/linterna-root")
+CORPUS = SHM_ROOT / "corpus"  # Root-owned parent (0711: no listing, no writing) made before any gate-user code.
 AS_GATE = {"user": UID, "group": UID, "extra_groups": []}
 
 
@@ -89,6 +91,33 @@ def verdict_agrees(code, emitted):
         return False
     failed = any(isinstance(r, list) and len(r) > 1 and r[1] == "FAIL" for r in rows)
     return code == (1 if failed else 0)
+
+
+def private_path(path, mode, owner=None, data=None):
+    """Creates `path` (a directory, or a file with `data`) that must not exist yet, checks with lstat that it is a
+    real directory or file owned by root, then sets its mode and owner without following symlinks."""
+    if data is None:
+        os.mkdir(path, mode)  # Raises if anything, a planted symlink included, is already there.
+    else:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, mode)
+        with os.fdopen(fd, "w") as f:
+            f.write(data)
+    st = os.lstat(path)
+    kind = stat.S_ISDIR(st.st_mode) if data is None else stat.S_ISREG(st.st_mode)
+    if not kind or st.st_uid != os.getuid():
+        raise RuntimeError("a private path is not what was just created")
+    os.chmod(path, mode)  # A real directory or file just made in a parent only root can write.
+    if owner is not None:
+        os.lchown(path, owner, owner)
+
+
+def wipe_shared_tmp(uids):
+    """Removes /tmp and /dev/shm entries owned by the unprivileged users (symlinks themselves, never targets)."""
+    for base in (Path("/tmp"), Path("/dev/shm")):
+        for entry in base.iterdir():
+            st = os.lstat(entry)
+            if st.st_uid in uids:
+                shutil.rmtree(entry) if stat.S_ISDIR(st.st_mode) else entry.unlink()
 
 
 def kill_user(uid):
@@ -120,6 +149,8 @@ def gate_in_container(header, bundle):
     if not all(SHA.match(s) for s in shas) or not all(isinstance(a, str) for a in head["args"]):
         raise ValueError("bad header")
     gate_sha, parent, candidate = shas
+    private_path(SHM_ROOT, 0o711)  # Before any gate-user code: nothing can be planted at the corpus path.
+    private_path(CORPUS, 0o700)
     repo, home, judge, out = WORK / "repo", WORK / "home", WORK / "judge", WORK / "out"
     judge_home, cargo_home, root_home = WORK / "judge-cargo", home / "cargo", WORK / "root-home"
     for d, mode in [(WORK, 0o755), (out, 0o700), (judge, 0o755), (judge_home, 0o700), (root_home, 0o711), (CACHE, 0o700)]:
@@ -132,11 +163,13 @@ def gate_in_container(header, bundle):
         raise RuntimeError("the cache is writable by the gate user")
     (WORK / "in.bundle").write_bytes(bundle)
     os.chmod(WORK / "in.bundle", 0o644)
-    genv = dict(os.environ, HOME=str(home))
+    genv = dict(os.environ, HOME=str(home), GIT_NO_REPLACE_OBJECTS="1", GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null")
     run("git", "init", "-q", cwd=repo, env=genv, gate=True)
     run("git", "fetch", "-q", str(WORK / "in.bundle"), "refs/*:refs/*", cwd=repo, env=genv, gate=True)
     run("git", "checkout", "-q", "--detach", parent, cwd=repo, env=genv, gate=True)
     run("sh", "-c", "echo /.worktrees/ >> .git/info/exclude", cwd=repo, gate=True)
+    trees = lambda: run("git", "rev-parse", f"{parent}^{{tree}}", f"{candidate}^{{tree}}", cwd=repo, env=genv, gate=True)
+    pinned = trees()
     with open(WORK / "judge.tar", "wb") as tar:
         run("git", "archive", gate_sha, cwd=repo, env=genv, gate=True, stdout=tar)
     run("tar", "-xf", str(WORK / "judge.tar"), "-C", str(judge))
@@ -177,11 +210,10 @@ def gate_in_container(header, bundle):
     xp_result = json.loads(lines[-1]) if lines else {"error": f"xp runner failed (exit {xp.returncode})"}
     log("Linux hashes done")
     held = CORPUS / "held-out"
-    held.mkdir(parents=True, mode=0o700)
+    private_path(held, 0o700, HELD)
     for name, text in head["held_out"].items():
-        (held / name).write_text(text)
-    for p in [CORPUS, held, *held.iterdir()]:
-        os.chown(p, HELD, HELD)
+        private_path(held / name, 0o600, HELD, text)
+    os.lchown(CORPUS, HELD, HELD)
     log(f"{len(head['held_out'])} held-out scenario(s) in tmpfs")
     args = ["gate", "--local", "--parent", parent, "--candidate", candidate, *head["args"]]
     args += ["--emit-json", str(result), "--report-dir", str(out)]
@@ -196,9 +228,12 @@ def gate_in_container(header, bundle):
     code = gate.wait()
     kill_user(UID)
     kill_user(HELD)
+    wipe_shared_tmp({UID, HELD})
     if not result.is_file():
         raise RuntimeError(f"the judge exited {code} without a result")
     emitted = json.loads(result.read_text())
+    if trees() != pinned:
+        raise RuntimeError("the parent's or candidate's tree changed during the gate")
     if not verdict_agrees(code, emitted):
         raise RuntimeError(f"the judge exited {code}, which disagrees with its rows")
     rustc = run("rustc", "--version", cwd=judge, env=renv).strip()
@@ -219,7 +254,7 @@ def gate(header: str, bundle: bytes) -> str:
     finally:
         kill_user(UID)  # Before root deletes anything the gate user could write.
         kill_user(HELD)
-        shutil.rmtree(CORPUS, ignore_errors=True)
+        shutil.rmtree(SHM_ROOT, ignore_errors=True)
 
 
 @app.local_entrypoint()

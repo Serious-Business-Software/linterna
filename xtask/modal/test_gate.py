@@ -29,3 +29,25 @@ class VerdictAgrees(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrivatePath(unittest.TestCase):
+    def test_a_planted_symlink_fails_closed(self):
+        import os
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as d:
+            target = Path(d) / "elsewhere"
+            target.mkdir()
+            corpus = Path(d) / "corpus"
+            corpus.symlink_to(target)
+            with self.assertRaises(FileExistsError):
+                gate.private_path(corpus, 0o700)
+            planted = Path(d) / "file.json"
+            planted.symlink_to(target / "x")
+            with self.assertRaises(FileExistsError):
+                gate.private_path(planted, 0o600, data="secret")
+            self.assertFalse((target / "x").exists())
+            fresh = Path(d) / "fresh"
+            gate.private_path(fresh, 0o700)
+            self.assertEqual(os.lstat(fresh).st_mode & 0o777, 0o700)

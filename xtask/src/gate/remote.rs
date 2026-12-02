@@ -636,10 +636,54 @@ pub fn parse_ls_remote(out: &str) -> Result<String, String> {
 }
 
 /// The trusted tip from the canonical repository (fails closed when it cannot be reached).
-pub fn trusted_tip(repo: &Path) -> Result<String, String> {
-    let out = git(repo, &["ls-remote", TRUSTED_URL, TRUSTED_REF])
-        .map_err(|e| format!("{TRUSTED_URL} is unreachable: {e:#}"))?;
+/// `TRUSTED_URL` after any `url.*` rewrite git would apply, asked outside every repository (no repository config).
+pub fn effective_url() -> Result<String, String> {
+    let out = git(
+        &std::env::temp_dir(),
+        &["ls-remote", "--get-url", TRUSTED_URL],
+    );
+    Ok(out.map_err(|e| format!("{e:#}"))?.trim().to_string())
+}
+
+/// The trusted tip from the canonical repository, asked outside the repository so its config cannot rewrite the
+/// URL (fails closed when the URL is rewritten or unreachable).
+pub fn trusted_tip(_repo: &Path) -> Result<String, String> {
+    match effective_url()? {
+        url if url == TRUSTED_URL => {}
+        url => return Err(format!("git rewrites {TRUSTED_URL} to {url}")),
+    }
+    let out = git(
+        &std::env::temp_dir(),
+        &["ls-remote", TRUSTED_URL, TRUSTED_REF],
+    )
+    .map_err(|e| format!("{TRUSTED_URL} is unreachable: {e:#}"))?;
     parse_ls_remote(&out)
+}
+
+/// Writes the judge's Modal app into a new private directory outside the repository (0700, the file created new)
+/// and reads it back; the directory and file, or an error when anything differs.
+pub fn write_private(bytes: &[u8]) -> Result<(PathBuf, PathBuf), String> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let dir =
+        std::env::temp_dir().join(format!("linterna-judge-{}-{}", std::process::id(), nanos()));
+    let fail = |e: std::io::Error| format!("writing the judge's Modal app: {e}");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&dir)
+        .map_err(fail)?;
+    let file = dir.join("gate.py");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&file)
+        .map_err(fail)?;
+    f.write_all(bytes).map_err(fail)?;
+    drop(f);
+    match std::fs::read(&file).map_err(fail)? == bytes {
+        true => Ok((dir, file)),
+        false => Err("the judge's Modal app changed after writing".into()),
+    }
 }
 
 /// The judge: the merge-base of the candidate and the trusted `tip`, whose xtask has passed the gate and been
@@ -652,6 +696,13 @@ pub fn judge(
     tip: &str,
     epoch: &str,
 ) -> Result<String, String> {
+    let shallow =
+        git(repo, &["rev-parse", "--is-shallow-repository"]).map_err(|e| format!("{e:#}"))?;
+    let grafts =
+        git(repo, &["rev-parse", "--git-path", "info/grafts"]).map_err(|e| format!("{e:#}"))?;
+    if shallow.trim() != "false" || repo.join(grafts.trim()).exists() {
+        return Err("the repository is shallow or grafted; the judge cannot be trusted".into());
+    }
     let spec = format!("{tip}^{{commit}}");
     git(repo, &["cat-file", "-e", &spec])
         .map_err(|_| format!("the trusted tip {tip} is not in this repository; fetch it"))?;
@@ -689,31 +740,23 @@ pub fn ship_with(
     let tier = if args.full { Tier::Full } else { Tier::Step };
     let started = Instant::now();
     let work = repo.join(format!("target/gate/xp-{}", std::process::id()));
-    let (r, c) = (repo.to_path_buf(), candidate.to_string());
-    let local = std::thread::spawn(move || {
-        let t = Instant::now();
-        (xp_hashes(&r, &c, tier, &work), t.elapsed().as_secs_f64())
-    });
     let lock = git(repo, &["show", &format!("{candidate}:Cargo.lock")]).unwrap_or_default();
     let bindgen = crate::web::locked_version(&lock, "wasm-bindgen").unwrap_or_default();
-    let judge_dir = repo.join(format!(
-        "target/gate/judge-{}-{}",
-        std::process::id(),
-        nanos()
-    ));
-    let app = judge_dir.join("gate.py");
     let exported = judged.clone().map(drop).and_then(|()| {
         git_bytes(repo, &["show", &format!("{gate}:xtask/modal/gate.py")])
             .map_err(|e| format!("the gate source {gate} has no Modal app: {e:#}"))
-            .and_then(|text| {
-                let made =
-                    std::fs::create_dir_all(&judge_dir).and_then(|()| std::fs::write(&app, text));
-                made.map_err(|e| format!("exporting the judge's Modal app: {e}"))
-            })
+            .and_then(|text| write_private(&text))
     });
+    let mut dir = None;
     let remote = exported
-        .and_then(|()| payload(repo, gate, parent, candidate, &forwarded(args), held))
-        .and_then(|stdin| {
+        .and_then(|(d, app)| {
+            dir = Some(d);
+            Ok((
+                app,
+                payload(repo, gate, parent, candidate, &forwarded(args), held)?,
+            ))
+        })
+        .and_then(|(app, stdin)| {
             invoke(&ModalCall {
                 app,
                 stdin,
@@ -722,9 +765,13 @@ pub fn ship_with(
                 path,
             })
         });
-    let _ = std::fs::remove_dir_all(&judge_dir);
-    let panicked = || (Err("the local hash run panicked".to_string()), 0.0);
-    let (local_xp, xp_secs) = local.join().unwrap_or_else(|_| panicked());
+    if let Some(d) = dir {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    // Only after the export, the bundle and the upload: the local hash run builds candidate code.
+    let t = Instant::now();
+    let local_xp = xp_hashes(repo, candidate, tier, &work);
+    let xp_secs = t.elapsed().as_secs_f64();
     let remote_secs: f64 = remote
         .as_ref()
         .map_or(0.0, |r| r.timings.iter().map(|t| t.1).sum());
@@ -739,10 +786,13 @@ pub fn ship_with(
             Err(e) => format!("{}; judge unresolved: {e}", env.2),
         };
     }
-    let overhead = (wall - remote_secs).max(0.0);
+    let overhead = (wall - remote_secs - xp_secs).max(0.0);
     report.note_time(
         "remote overhead (upload, image, scheduling, cache)",
         overhead,
     );
-    report.note_time("cross-platform hashes on this Mac (concurrent)", xp_secs);
+    report.note_time(
+        "cross-platform hashes on this Mac (after the upload)",
+        xp_secs,
+    );
 }

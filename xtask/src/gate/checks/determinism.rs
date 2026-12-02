@@ -437,14 +437,50 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     let exe = cw.join("target/release/xtask");
     let held = held_out_dir();
     let held_id = crate::gate::env::held_identity_from_env().ok().flatten();
+    // With a held-out identity (remote), held-out runs start only once every tuning run has finished.
+    let tuning = json_files(&cw.join("scenarios")).unwrap_or_default();
+    // Only the tuning runs this tier will start (a scenario outside the tier never runs, so never counts).
+    let tuning = tuning
+        .iter()
+        .filter(|p| in_tier(p, tier).unwrap_or(false))
+        .count();
+    let tuning_done = AtomicUsize::new(0);
     let run_one = |path: &Path, tier_arg: &str, threads: Option<usize>| {
+        let is_held = path.starts_with(&held);
+        while held_id.is_some() && is_held && tuning_done.load(Ordering::SeqCst) < tuning {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         let mut cmd = determinism_command(&exe, cw, path, tier_arg, threads);
         // Only a held-out run may read the held-out directory (its output is reduced to a tick and a label).
+        let mut private = None;
         if let (Some((uid, gid)), true) = (held_id, path.starts_with(&held)) {
             std::os::unix::process::CommandExt::uid(&mut cmd, uid);
             std::os::unix::process::CommandExt::gid(&mut cmd, gid);
+            // A private, empty TMPDIR; every held-out process is killed as soon as the run ends.
+            let n = HELD_RUNS.fetch_add(1, Ordering::SeqCst);
+            let tmp = std::env::temp_dir().join(format!("held-{}-{n}", std::process::id()));
+            let made = std::fs::DirBuilder::new().create(&tmp).and_then(|()| {
+                std::os::unix::fs::chown(&tmp, Some(uid), Some(gid))?;
+                std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(0o700))
+            });
+            if made.is_err() {
+                return (false, "a private TMPDIR could not be made".to_string());
+            }
+            cmd.env("TMPDIR", &tmp);
+            private = Some((tmp, uid, gid));
         }
-        match cmd.output() {
+        let output = cmd.output();
+        if let Some((tmp, uid, gid)) = private {
+            let mut kill = std::process::Command::new("sh");
+            std::os::unix::process::CommandExt::uid(&mut kill, uid);
+            std::os::unix::process::CommandExt::gid(&mut kill, gid);
+            let _ = kill.args(["-c", "kill -9 -1"]).output();
+            let _ = std::fs::remove_dir_all(tmp);
+        }
+        if !is_held {
+            tuning_done.fetch_add(1, Ordering::SeqCst);
+        }
+        match output {
             Ok(o) => (
                 o.status.success(),
                 String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -453,8 +489,13 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
         }
     };
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    run_all_scheduled(cw, &held, frozen, tier, &build, &run_one, cores)
+    let result = run_all_scheduled(cw, &held, frozen, tier, &build, &run_one, cores);
+    crate::gate::env::reap_children();
+    crate::gate::env::wipe_shared_tmp();
+    result
 }
+
+static HELD_RUNS: AtomicUsize = AtomicUsize::new(0);
 
 /// Paths that cannot change the horde determinism check, which exercises only `fixed`, `sim` and `replay` (the game
 /// crates have their own determinism tests). Everything else, all of `xtask/` included, runs it.
