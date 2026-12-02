@@ -45,6 +45,8 @@ pub fn scrub(cmd: &mut Command) {
     // `gate::run` refuses a malformed identity before any child starts, so only a valid one reaches here.
     let identity = child_identity_from_env().ok().flatten();
     scrub_as(cmd, std::env::vars_os().map(|(k, _)| k), identity);
+    // Tests never open real audio or gamepad devices: a verdict must not depend on the gate machine's hardware.
+    cmd.env("LINTERNA_NO_DEVICES", "1");
     if let Some(home) = child_home(identity, std::env::var_os("ENGINE_GATE_CHILD_HOME")) {
         cmd.env("HOME", home);
     }
