@@ -1,11 +1,12 @@
 //! Running the whole gate on Modal (F-48): the mode, the call, the returned result and the cross-platform proof.
 
-use super::checks::determinism::json_files;
+use super::GateArgs;
+use super::checks::determinism::{held_out_dir, json_files};
 use super::git::git;
 use super::report::{Report, Status, Tier};
 use anyhow::Context;
 use fixed::StateHash;
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -531,4 +532,97 @@ fn run(cmd: &mut Command) -> anyhow::Result<String> {
         anyhow::bail!("{:?} failed: {}", cmd.get_program(), tail.join("\n"));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The gate flags that decide a verdict, as the container's gate is given them (`--parent` and `--candidate` are
+/// passed resolved; `--remote`, `--local` and `--keep-worktrees` are not forwarded).
+pub fn forwarded(a: &GateArgs) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    out.extend(a.full.then(|| "--full".into()));
+    for (name, value) in [
+        ("--no-test-reason", &a.no_test_reason),
+        ("--coverage-only", &a.coverage_only),
+    ] {
+        if let Some(v) = value {
+            out.extend([name.into(), v.clone()]);
+        }
+    }
+    for (name, list) in [
+        ("--allow-protected-edits", &a.allow_protected_edits),
+        ("--allow-new-member", &a.allow_new_member),
+        ("--allow-answer-key-failure", &a.allow_answer_key_failure),
+    ] {
+        list.iter()
+            .for_each(|v| out.extend([name.into(), v.clone()]));
+    }
+    out.extend(
+        a.allow_foreign_parent
+            .then(|| "--allow-foreign-parent".into()),
+    );
+    out.extend(a.rebaseline.then(|| "--rebaseline".into()));
+    out
+}
+
+/// A report's rows and timings as the container returns them (`rows` as `[check, STATUS, detail]`).
+pub fn emit(report: &Report) -> Value {
+    let rows: Vec<Value> = report
+        .rows
+        .iter()
+        .map(|(c, s, d)| json!([c, format!("{s:?}").to_uppercase(), d]))
+        .collect();
+    let timings: Vec<Value> = report.timings.iter().map(|(n, s)| json!([n, s])).collect();
+    json!({ "rows": rows, "timings": timings })
+}
+
+/// Ships the gate to Modal and merges the result into `report`, which holds the local `env`, `parent` and `clean`
+/// rows. The smallest tuning scenario is hashed on this Mac at the same time, for the cross-platform proof.
+pub fn ship(
+    report: &mut Report,
+    repo: &Path,
+    args: &GateArgs,
+    gate: &str,
+    parent: &str,
+    candidate: &str,
+    checks: &[(String, bool)],
+) {
+    let tier = if args.full { Tier::Full } else { Tier::Step };
+    let started = Instant::now();
+    let work = repo.join(format!("target/gate/xp-{}", std::process::id()));
+    let (r, c) = (repo.to_path_buf(), candidate.to_string());
+    let local = std::thread::spawn(move || {
+        let t = Instant::now();
+        (xp_hashes(&r, &c, tier, &work), t.elapsed().as_secs_f64())
+    });
+    let lock = git(repo, &["show", &format!("{candidate}:Cargo.lock")]).unwrap_or_default();
+    let bindgen = crate::web::locked_version(&lock, "wasm-bindgen").unwrap_or_default();
+    let remote = payload(
+        repo,
+        gate,
+        parent,
+        candidate,
+        &forwarded(args),
+        &held_out_dir(),
+    )
+    .and_then(|stdin| {
+        invoke(&ModalCall {
+            app: Path::new(env!("CARGO_MANIFEST_DIR")).join("modal/gate.py"),
+            stdin,
+            env: vec![("LINTERNA_WASM_BINDGEN".into(), bindgen)],
+            timeout: TIMEOUT,
+            path: None,
+        })
+    });
+    let panicked = || (Err("the local hash run panicked".to_string()), 0.0);
+    let (local_xp, xp_secs) = local.join().unwrap_or_else(|_| panicked());
+    let remote_secs: f64 = remote
+        .as_ref()
+        .map_or(0.0, |r| r.timings.iter().map(|t| t.1).sum());
+    let wall = started.elapsed().as_secs_f64();
+    merge(report, remote, local_xp, checks);
+    let overhead = (wall - remote_secs).max(0.0);
+    report.note_time(
+        "remote overhead (upload, image, scheduling, cache)",
+        overhead,
+    );
+    report.note_time("cross-platform hashes on this Mac (concurrent)", xp_secs);
 }

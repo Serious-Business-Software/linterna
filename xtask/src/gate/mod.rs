@@ -47,6 +47,15 @@ pub struct GateArgs {
     /// Debugging only: leave old gate worktrees in place instead of pruning them after the run.
     #[arg(long)]
     pub keep_worktrees: bool,
+    /// Run the gate on Modal (the default when `xtask/gate.toml` sets `ENGINE_GATE_REMOTE = "modal"`).
+    #[arg(long)]
+    pub remote: bool,
+    /// Run the gate on this machine even when `xtask/gate.toml` selects Modal (recorded in the report).
+    #[arg(long)]
+    pub local: bool,
+    /// Also write the rows and timings as JSON here (used by the remote gate's container).
+    #[arg(long, hide = true)]
+    pub emit_json: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -87,13 +96,31 @@ fn lock(main_root: &Path) -> Result<File> {
     Ok(file)
 }
 
+/// `xtask/gate.toml` of this gate's own source, or `None` when it does not exist.
+fn config_text() -> Result<Option<String>> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("gate.toml");
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
 pub fn run(args: &GateArgs) -> Result<bool> {
+    let config = config_text()?;
+    let mode =
+        remote::mode(args.remote, args.local, config.as_deref()).map_err(anyhow::Error::msg)?;
+    // A remote gate builds nothing here but the small hash runner: no lock, no disk guard (which could prune
+    // another gate's worktrees without the lock) and no gate worktrees.
+    let shipped = mode == remote::Mode::Remote;
     let repo = PathBuf::from(git::git(Path::new("."), &["rev-parse", "--show-toplevel"])?.trim());
     let main = git::main_root(&repo)?;
     let waited = std::time::Instant::now();
-    let _lock = lock(&main)?;
+    let _lock = if shipped { None } else { Some(lock(&main)?) };
     let waited = waited.elapsed().as_secs_f64();
-    disk::guard_free_disk(&main)?;
+    if !shipped {
+        disk::guard_free_disk(&main)?;
+    }
     let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
     let home = home
         .unwrap_or_else(|| Path::new(&std::env::var_os("HOME").unwrap_or_default()).join(".cargo"));
@@ -125,16 +152,19 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         match parent {
             Ok((parent, note)) => {
                 // Each gets its own detached checkout (and so its own CARGO_TARGET_DIR at `<worktree>/target`), made once.
-                used.push(git::worktree(&repo, &parent)?);
-                used.push(git::worktree(&repo, candidate)?);
+                if !shipped {
+                    used.push(git::worktree(&repo, &parent)?);
+                    used.push(git::worktree(&repo, candidate)?);
+                }
                 (names.1, relation) = (parent, Some(note));
             }
             Err(e) => parent_error = Some(e),
         }
     }
+    let how = remote::mode_note(mode);
     match &environment {
-        Ok(note) => report.add("env", Status::Pass, note),
-        Err(e) => report.add("env", Status::Fail, &format!("{e:#}")),
+        Ok(note) => report.add("env", Status::Pass, &format!("{note}; {how}")),
+        Err(e) => report.add("env", Status::Fail, &format!("{e:#}; {how}")),
     }
     match (&relation, &parent_error) {
         (Some(note), _) => report.add("parent", Status::Pass, note),
@@ -144,7 +174,23 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     let ready = resolved.is_ok() && parent_error.is_none();
     let (candidate, parent) = &names;
     let registry: Registry = serde_json::from_str(include_str!("../../registry.json"))?;
-    for Entry { id, active } in &registry.checks {
+    let listed: Vec<(String, bool)> = registry
+        .checks
+        .iter()
+        .map(|e| (e.id.clone(), e.active))
+        .collect();
+    if shipped && ready {
+        checks::clean::check(&mut report, &repo, &args.candidate);
+        let gate = git::resolve(&repo, "HEAD")?;
+        match report.failed() {
+            true => {
+                let why = "not shipped: a local identity check failed".to_string();
+                remote::merge(&mut report, Err(why), Ok(Vec::new()), &listed);
+            }
+            false => remote::ship(&mut report, &repo, args, &gate, parent, candidate, &listed),
+        }
+    }
+    for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
         match (id.as_str(), *active, ready) {
             (_, false, _) => report.add(id, Status::Skip, "SKIP (inactive)"),
             ("clean", ..) => checks::clean::check(&mut report, &repo, &args.candidate),
@@ -207,8 +253,12 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         &candidate[..12.min(candidate.len())]
     ));
     report.write(&path, tier)?;
+    if let Some(json) = &args.emit_json {
+        std::fs::write(json, remote::emit(&report).to_string())?;
+    }
     println!("report: {}\n{}", path.display(), report.verdict(tier));
     if !args.keep_worktrees
+        && !shipped
         && let Err(e) = disk::prune_gate_worktrees(&main, &used)
     {
         println!("pruning gate worktrees failed: {e:#}");
