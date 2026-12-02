@@ -652,12 +652,24 @@ pub fn trusted_tip(_repo: &Path) -> Result<String, String> {
         url if url == TRUSTED_URL => {}
         url => return Err(format!("git rewrites {TRUSTED_URL} to {url}")),
     }
-    let out = git(
-        &std::env::temp_dir(),
-        &["ls-remote", TRUSTED_URL, TRUSTED_REF],
-    )
-    .map_err(|e| format!("{TRUSTED_URL} is unreachable: {e:#}"))?;
+    let out = git(&std::env::temp_dir(), &ls_remote_args())
+        .map_err(|e| format!("{TRUSTED_URL} is unreachable: {e:#}"))?;
     parse_ls_remote(&out)
+}
+
+/// The arguments for the trusted-tip lookup. The gate's git ignores global and system config, which also drops any
+/// credential helper, so a private canonical repository needs one named here: the list is cleared, then the GitHub
+/// CLI is the only helper. The URL stays pinned and `effective_url` still refuses a rewrite.
+pub fn ls_remote_args() -> Vec<&'static str> {
+    vec![
+        "-c",
+        "credential.helper=",
+        "-c",
+        "credential.helper=!gh auth git-credential",
+        "ls-remote",
+        TRUSTED_URL,
+        TRUSTED_REF,
+    ]
 }
 
 /// Writes the judge's Modal app into a new private directory outside the repository (0700, the file created new)
