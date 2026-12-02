@@ -12,7 +12,8 @@
   canvas { width: 100%; height: 100%; display: block; background: #0d0e14; outline: none; }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
     background: rgba(13, 14, 20, 0.72); font-size: 1.25rem; }
-  #focus { cursor: pointer; }
+  #focus { cursor: pointer; flex-direction: column; text-align: center; }
+  #ended { pointer-events: none; text-align: center; padding: 0 16px; }
   .overlay[hidden], #fallback[hidden], #watching[hidden], #keys[hidden] { display: none; }
   .small { font-size: 0.9rem; }
   a { color: #8fb4ff; }
@@ -31,7 +32,8 @@
       <button id="play" type="button">Play against the computer</button>
       <button id="watch" type="button">Watch two computers (checks the hash at tick 3600)</button>
     </div>
-    <div id="focus" class="overlay" hidden>Click to play</div>
+    <div id="focus" class="overlay" hidden>Click to play<span class="small">The game is paused until you do.</span></div>
+    <div id="ended" class="overlay" hidden></div>
   </div>
   <p id="fallback" hidden></p>
   <p class="keys" id="keys">Left paddle: W and S. Right paddle (the computer): Up and Down if you take it over. Space or Enter restarts after a win.</p>
@@ -61,6 +63,8 @@
     $("fallback").textContent = "This browser cannot run the game: it needs WebGPU or WebGL2. " + e;
     $("fallback").hidden = false;
   }
+  const endMessage = (ended) => (ended.id === 0 ? "You win." : "The computer wins.")
+    + " Press Space to play again.";
   let playing = false;
   let started = false;
   function begin(sets, watching) {
@@ -89,7 +93,12 @@
       }, 100);
     } else {
       playing = true;
-      $("focus").hidden = false;
+      $("focus").hidden = document.activeElement === $("game");
+      setInterval(() => {
+        const ended = JSON.parse(status()).ended;
+        if (ended) $("ended").textContent = endMessage(ended);
+        $("ended").hidden = !ended || !$("focus").hidden;
+      }, 100);
     }
   }
   if (ready) {
@@ -97,6 +106,7 @@
     $("watch").addEventListener("click", () => begin(['/p1="bot"', '/p2="bot"'], true));
   }
   $("focus").addEventListener("click", () => { $("focus").hidden = true; $("game").focus(); });
+  $("game").addEventListener("focus", () => { $("focus").hidden = true; });
   $("game").addEventListener("blur", () => { if (playing) $("focus").hidden = false; });
   $("instant").addEventListener("click", (e) => {
     e.preventDefault();

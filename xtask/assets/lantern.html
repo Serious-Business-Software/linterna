@@ -12,7 +12,8 @@
   canvas { width: 100%; height: 100%; display: block; background: #0d0e14; outline: none; }
   .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
     background: rgba(13, 14, 20, 0.72); font-size: 1.25rem; }
-  #focus { cursor: pointer; }
+  #focus { cursor: pointer; flex-direction: column; text-align: center; }
+  #ended { pointer-events: none; text-align: center; padding: 0 16px; }
   .overlay[hidden], #fallback[hidden], #watching[hidden], #keys[hidden] { display: none; }
   .small { font-size: 0.9rem; }
   a { color: #8fb4ff; }
@@ -31,7 +32,8 @@
       <button id="play" type="button">Play</button>
       <button id="watch" type="button">Watch the bot (checks the hash at tick 600)</button>
     </div>
-    <div id="focus" class="overlay" hidden>Click to play</div>
+    <div id="focus" class="overlay" hidden>Click to play<span class="small">The game is paused until you do.</span></div>
+    <div id="ended" class="overlay" hidden></div>
   </div>
   <p id="fallback" hidden></p>
   <p class="keys" id="keys">Find the exit in the bottom-right corner. Move with W, A, S and D or the arrow keys. Hold Shift to run: twice as fast, but every step makes a noise that draws the wanderers (red) nearby. Space restarts after the end.</p>
@@ -61,6 +63,10 @@
     $("fallback").textContent = "This browser cannot run the game: it needs WebGPU or WebGL2. " + e;
     $("fallback").hidden = false;
   }
+  // The end status counts ticks at 60 a second.
+  const endMessage = (ended) => ended.kind === "caught"
+    ? "A wanderer caught you. Press Space to try again."
+    : `You escaped in ${(ended.tick / 60).toFixed(1)} seconds. Press Space to play again.`;
   let playing = false;
   let started = false;
   function begin(sets, watching) {
@@ -89,7 +95,12 @@
       }, 100);
     } else {
       playing = true;
-      $("focus").hidden = false;
+      $("focus").hidden = document.activeElement === $("game");
+      setInterval(() => {
+        const ended = JSON.parse(status()).ended;
+        if (ended) $("ended").textContent = endMessage(ended);
+        $("ended").hidden = !ended || !$("focus").hidden;
+      }, 100);
     }
   }
   if (ready) {
@@ -97,6 +108,7 @@
     $("watch").addEventListener("click", () => begin(['/bot=true'], true));
   }
   $("focus").addEventListener("click", () => { $("focus").hidden = true; $("game").focus(); });
+  $("game").addEventListener("focus", () => { $("focus").hidden = true; });
   $("game").addEventListener("blur", () => { if (playing) $("focus").hidden = false; });
   $("instant").addEventListener("click", (e) => {
     e.preventDefault();
