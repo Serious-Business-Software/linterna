@@ -25,6 +25,25 @@ pub fn checkpoint_tick(game: &str) -> u32 {
     }
 }
 
+/// True when someone plays: unless `sets` hand every player to a bot (`/bot=true` for Lantern, `/p1="bot"` and
+/// `/p2="bot"` for Pong, the last set of each path winning). An attended game waits while the canvas is unfocused, so
+/// it never runs on before the player has clicked in; a bot match to watch runs regardless.
+pub fn attended(sets: &[String]) -> bool {
+    let last = |path: &str| {
+        sets.iter()
+            .rev()
+            .find_map(|s| s.strip_prefix(path)?.strip_prefix('=').map(str::trim))
+    };
+    let bot = |path: &str| last(path) == Some("\"bot\"");
+    last("/bot") != Some("true") && !(bot("/p1") && bot("/p2"))
+}
+
+/// Whether wall-clock time advances the simulation this frame: an attended game only while the canvas has focus.
+/// Skipping time only delays ticks; it never changes a tick's inputs, so the run stays deterministic.
+pub fn runs(attended: bool, focused: bool) -> bool {
+    !attended || focused
+}
+
 /// Plays `game` in the canvas with the given id. `sets` are `--set`-style config overrides, the same strings as on the
 /// command line (`/p1="bot"` and `/p2="bot"` make a computer against computer match to watch). Returns at once; the
 /// game runs on the browser's event loop. One game per page: call this once.

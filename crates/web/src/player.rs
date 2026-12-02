@@ -61,6 +61,9 @@ struct Player<G: Game> {
     session: Session<G>,
     gfx: Rc<RefCell<Option<Gfx>>>,
     started: bool,
+    /// See `crate::attended`.
+    attended: bool,
+    focused: bool,
     clock: TickClock,
     keys: GameKeys,
     ends: crate::EndWatch,
@@ -78,7 +81,11 @@ impl<G: Game> Player<G> {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
-        let ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        let ns = if crate::runs(self.attended, self.focused) {
+            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
+        } else {
+            0
+        };
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -126,17 +133,23 @@ impl<G: Game> ApplicationHandler for Player<G> {
         self.started = true;
         let attrs = Window::default_attributes()
             .with_canvas(Some(self.canvas.clone()))
-            .with_prevent_default(true);
+            .with_prevent_default(true)
+            .with_active(!self.attended);
         let window = match el.create_window(attrs) {
             Ok(w) => Arc::new(w),
             Err(e) => return show_fallback(&format!("could not create the window: {e}")),
         };
         let slot = self.gfx.clone();
+        // A player focuses the canvas by clicking it, which starts the game; a bot match takes focus at once. (An
+        // active window would focus the canvas as it is created, so only a bot match's is active.)
+        let take_focus = !self.attended;
         wasm_bindgen_futures::spawn_local(async move {
             match init_gfx(window.clone()).await {
                 Ok(g) => {
                     *slot.borrow_mut() = Some(g);
-                    window.focus_window();
+                    if take_focus {
+                        window.focus_window();
+                    }
                     window.request_redraw();
                 }
                 Err(e) => show_fallback(&format!("{e:#}")),
@@ -152,7 +165,12 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 }
             }
             WindowEvent::RedrawRequested => self.frame(),
-            WindowEvent::Focused(false) => self.keys.clear(),
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                if !focused {
+                    self.keys.clear();
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     self.keys.press(code, event.state == ElementState::Pressed);
@@ -170,6 +188,7 @@ fn run<G: Game + 'static>(
     seed: u32,
     sets: Vec<String>,
 ) -> anyhow::Result<()> {
+    let attended = crate::attended(&sets);
     let common = Common {
         seed,
         sets,
@@ -192,6 +211,8 @@ fn run<G: Game + 'static>(
         session,
         gfx: Rc::new(RefCell::new(None)),
         started: false,
+        attended,
+        focused: false,
         clock: TickClock::new(G::TICK_RATE),
         keys: GameKeys::default(),
         ends: crate::EndWatch::default(),
