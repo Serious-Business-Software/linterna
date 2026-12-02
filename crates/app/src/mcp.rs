@@ -79,12 +79,15 @@ const SCHEMA_ONES: [&str; 11] = [
 const SCHEMA_LISTS: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
 
 /// Rewrites every boolean subschema as an object (`true` as `{}`, `false` as `{"not": {}}`), since some clients,
-/// such as the official TypeScript SDK, accept only object schemas. Values such as `const` or `default` are kept.
+/// such as the official TypeScript SDK, accept only object schemas, and drops every `format` keyword (`uint32` and
+/// so on), which that SDK's validator does not know and warns about. Values such as `const` or `default` are kept,
+/// and so are `minimum` and `maximum`.
 fn normalise(schema: &mut Value) {
     if let Value::Bool(b) = schema {
         *schema = if *b { json!({}) } else { json!({"not": {}}) };
     }
     let Value::Object(o) = schema else { return };
+    o.remove("format");
     for (key, value) in o.iter_mut() {
         if SCHEMA_MAPS.contains(&key.as_str()) {
             value
