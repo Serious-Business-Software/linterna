@@ -9,6 +9,7 @@ pub mod clock;
 pub mod game_cmd;
 pub mod game_keys;
 pub mod game_runner;
+pub mod gamepad;
 pub mod gfx;
 pub mod input_state;
 pub mod keys;
