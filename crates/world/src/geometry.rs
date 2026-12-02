@@ -16,6 +16,7 @@ pub enum QueryError {
     BoxLimit,
     SweepLimit,
     InitialOverlap,
+    RayLimit,
 }
 
 /// A box with positive width and height, stored in wide Q16.16 world coordinates.

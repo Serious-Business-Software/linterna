@@ -695,3 +695,11 @@ Plan: find the first blocking contact with exact fractions, then sweep the remai
 Red: `cargo test -p world --test sweep` and `cargo test -p world --test sliding_golden` failed on the unresolved sweep API and error variants.
 
 Green: all three sweep tests, the sliding golden test, and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-6] Raycast grid segments and check line of sight
+
+Plan: traverse exact grid crossings, test every cell touched by the closed segment, and use the appropriate tile flag for raycasts and visibility. Tests that fail first: `ray_and_sight_use_different_flags`, `boundary_events_include_all_touched_cells`, and `ray_limits_and_outer_edges_are_explicit` in `crates/world/tests/ray.rs`.
+
+Red: `cargo test -p world --test ray` failed on unresolved ray and sight APIs and the ray limit variant.
+
+Green: all three ray tests, `cargo test -p world -p game -p fixed`, and `cargo test -p pong` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.

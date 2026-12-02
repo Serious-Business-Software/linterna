@@ -4,6 +4,7 @@
 mod coords;
 mod draw;
 mod geometry;
+mod ray;
 mod state;
 mod sweep;
 mod tiles;
@@ -11,6 +12,7 @@ mod tiles;
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
 pub use draw::{DrawError, TileDrawIds, draw_tiles};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
+pub use ray::{MAX_RAY_DELTA, RayHit, line_of_sight, raycast};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
 pub use sweep::{MAX_SWEEP_DELTA, SweepResult, sweep_aabb};
 pub use tiles::{Chunk, ChunkGenerator, Tile, TileMap};
