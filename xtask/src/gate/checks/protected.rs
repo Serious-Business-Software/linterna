@@ -397,7 +397,8 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
         let protected = ["scenarios/", "golden/"]
             .iter()
             .any(|p| lower.starts_with(p))
-            || lower == "scorecard/baseline.json";
+            || lower == "scorecard/baseline.json"
+            || lower == "xtask/gate.toml";
         let guarded = protected || (frozen && lower.starts_with("xtask/"));
         if guarded {
             found.push(format!("{path}: protected path changed"));

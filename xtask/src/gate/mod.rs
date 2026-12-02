@@ -3,6 +3,7 @@ pub mod checks;
 pub mod disk;
 pub mod env;
 pub mod git;
+pub mod remote;
 pub mod report;
 
 use anyhow::{Context, Result};
