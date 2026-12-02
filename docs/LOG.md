@@ -641,4 +641,8 @@ Plan: `cargo xtask gate --remote` (the default once `xtask/gate.toml` sets `ENGI
 
 Security review rounds (controller rulings) are folded into the chain: the judge is the trusted merge-base, never the parent or the candidate; candidate and held-out code run as separate unprivileged users; the judge writes only to a root-only directory; nothing that crosses back from the container quotes a process that could read held-out scenarios; the registry is the only cache. Deeper sandboxing (mount namespaces, a network split, local parity) is queued as the "gate sandbox" item in `security-notes-queue.md`.
 
-Results: GATE_RESULTS_PENDING
+Results: on `fc3a546` against its parent, the local gate took 1812 s wall (1303 s waiting for the repo lock, 492 s of checks) and the remote gate 374 s wall (335 s in the container), with identical verdicts on all 15 rows (572 tests). Remote runs take 9.5 to 12 minutes of container time and cost about 0.10 to 0.20 USD each; five ran at once. All 625 tests pass under lavapipe on Linux, and swarm-100k gave 300 bit-identical hashes on Linux and macOS. Commits 6 to 11 passed remotely through a harness that picks the judge by hand, because the trusted judge (`fc3a546`) had no Modal app; commits 1 to 5 and the rebased tip passed locally at step tier.
+
+## F-55: Raise the gate epoch to the F-48 merge
+
+`GATE_EPOCH` is now `651b0c2` (the F-48 merge on horde-foundation), so every remote gate is judged by code that has the Modal app and the hardened container, and a candidate cannot pick an older judge. Remote gating is live for every branch rebased onto horde-foundation at or after `651b0c2`.
