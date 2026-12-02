@@ -2355,6 +2355,7 @@ dependencies = [
  "fixed",
  "game",
  "serde",
+ "serde_json",
  "sim",
  "thiserror 2.0.21",
  "winit",
