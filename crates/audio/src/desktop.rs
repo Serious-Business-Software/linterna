@@ -6,40 +6,68 @@ use crate::sound::{AudioError, SoundData};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{Arc, Mutex};
 
+/// Computes the stereo scratch buffer length (in f32 samples) once from `config` so the audio
+/// callback never reallocates on the real-time thread.
+pub fn scratch_len_for_config(config: &cpal::StreamConfig) -> usize {
+    let frames = match config.buffer_size {
+        cpal::BufferSize::Fixed(n) => (n as usize).max(1),
+        cpal::BufferSize::Default => (config.sample_rate as usize / 20).clamp(1024, 4096),
+    };
+    frames * 2
+}
+
+/// Renders `mixer` into `data` (`channels` interleaved samples per frame) using fixed-size
+/// `scratch`. Large callbacks are rendered in chunks so `scratch` never grows on the audio thread.
+pub fn render_callback_buffer<T: cpal::SizedSample + cpal::FromSample<f32>>(
+    mixer: &Mutex<Mixer>,
+    scratch: &mut [f32],
+    channels: usize,
+    data: &mut [T],
+) {
+    let channels = channels.max(1);
+    let max_frames = scratch.len() / 2;
+    if max_frames == 0 {
+        for sample in data.iter_mut() {
+            *sample = T::from_sample(0.0);
+        }
+        return;
+    }
+    let mut guard = mixer.try_lock().ok();
+    for out_chunk in data.chunks_mut(max_frames * channels) {
+        let frames = out_chunk.len() / channels;
+        let stereo = &mut scratch[..frames * 2];
+        if let Some(m) = guard.as_deref_mut() {
+            m.render_stereo(stereo);
+        } else {
+            stereo.fill(0.0);
+        }
+        for (frame_idx, out_frame) in out_chunk.chunks_exact_mut(channels).enumerate() {
+            let (l, r) = (stereo[frame_idx * 2], stereo[frame_idx * 2 + 1]);
+            if channels == 1 {
+                out_frame[0] = T::from_sample((l + r) * 0.5);
+            } else {
+                out_frame[0] = T::from_sample(l);
+                out_frame[1] = T::from_sample(r);
+                for extra in &mut out_frame[2..] {
+                    *extra = T::from_sample(0.0);
+                }
+            }
+        }
+    }
+}
+
 fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,
     mixer: Arc<Mutex<Mixer>>,
 ) -> Result<cpal::Stream, AudioError> {
     let channels = usize::from(config.channels).max(1);
-    let mut scratch = vec![0.0f32; 2048];
+    let mut scratch = vec![0.0f32; scratch_len_for_config(&config)];
     let stream = device
         .build_output_stream(
             config,
             move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
-                let frames = data.len() / channels;
-                let need = frames * 2;
-                if scratch.len() < need {
-                    scratch.resize(need, 0.0);
-                }
-                let stereo = &mut scratch[..need];
-                if let Ok(mut m) = mixer.try_lock() {
-                    m.render_stereo(stereo);
-                } else {
-                    stereo.fill(0.0);
-                }
-                for (frame_idx, out_frame) in data.chunks_exact_mut(channels).enumerate() {
-                    let (l, r) = (stereo[frame_idx * 2], stereo[frame_idx * 2 + 1]);
-                    if channels == 1 {
-                        out_frame[0] = T::from_sample((l + r) * 0.5);
-                    } else {
-                        out_frame[0] = T::from_sample(l);
-                        out_frame[1] = T::from_sample(r);
-                        for extra in &mut out_frame[2..] {
-                            *extra = T::from_sample(0.0);
-                        }
-                    }
-                }
+                render_callback_buffer(&mixer, &mut scratch, channels, data);
             },
             |err| eprintln!("audio stream error: {err}"),
             None,

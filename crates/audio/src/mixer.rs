@@ -1,10 +1,11 @@
-//! Pure-Rust stereo bus mixer with linear resampling and equal-power world-X panning.
+//! Pure-Rust stereo bus mixer with linear resampling, mono equal-power panning, and stereo balance.
 
 use crate::sound::{SoundData, clamp_finite};
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::FRAC_PI_4, sync::Arc};
 
-const MAX_VOICES: usize = 64;
+/// Maximum number of concurrent one-shot voices kept in the mixer.
+pub const MAX_VOICES: usize = 64;
 fn clamp_unit(v: f32) -> f32 {
     clamp_finite(v, 0.0, 1.0)
 }
@@ -76,9 +77,22 @@ pub fn pan_from_world_x(sound_x: f32, listener_x: f32, half_width: f32) -> f32 {
     (d / half_width).clamp(-1.0, 1.0)
 }
 
+/// Equal-power stereo gains `[left, right]` for mono sources.
+///
+/// At the centre (`pan = 0.0`), both channels receive `1 / sqrt(2)` (about -3 dB) so the summed
+/// acoustic power (`L^2 + R^2 = 1`) stays constant as a mono source pans across the stereo field.
 pub fn pan_gains(pan: f32) -> [f32; 2] {
     let angle = (clamp_finite(pan, -1.0, 1.0) + 1.0) * FRAC_PI_4;
     [angle.cos(), angle.sin()]
+}
+
+/// Balance-law gains `[left, right]` for stereo sources.
+///
+/// At the centre (`pan = 0.0`), both channels stay at unity `[1.0, 1.0]` (0 dB) so stereo audio
+/// is not attenuated by 3 dB. Panning left attenuates the right channel toward 0 and vice versa.
+pub fn stereo_balance_gains(pan: f32) -> [f32; 2] {
+    let p = clamp_finite(pan, -1.0, 1.0);
+    [1.0 - p.max(0.0), 1.0 + p.min(0.0)]
 }
 
 struct Voice(Arc<SoundData>, PlayParams, f64);
@@ -90,7 +104,12 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
     }
     let step = f64::from(v.0.sample_rate) / f64::from(out_rate.max(1));
     let gain = volumes.effective(v.1.bus) * clamp_unit(v.1.volume);
-    let pan = pan_gains(v.1.pan).map(|p| p * gain);
+    let raw_pan = if v.0.channels == 1 {
+        pan_gains(v.1.pan)
+    } else {
+        stereo_balance_gains(v.1.pan)
+    };
+    let pan = raw_pan.map(|p| p * gain);
     let (s, ch) = (&v.0.samples, usize::from(v.0.channels));
     let at = |i: usize| [s[i * ch], s[i * ch + ch - 1]];
     for chunk in out.chunks_exact_mut(2) {
@@ -109,7 +128,6 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
     v.1.looping || v.2 < frames as f64
 }
 
-#[derive(Default)]
 pub struct Mixer {
     sample_rate: u32,
     volumes: BusVolumes,
@@ -117,17 +135,25 @@ pub struct Mixer {
     music: Option<Voice>,
 }
 
+impl Default for Mixer {
+    fn default() -> Mixer {
+        Self::new(48_000)
+    }
+}
+
 impl Mixer {
     pub fn new(sample_rate: u32) -> Mixer {
         Self {
             sample_rate: sample_rate.max(1),
-            ..Self::default()
+            volumes: BusVolumes::default(),
+            voices: Vec::with_capacity(MAX_VOICES),
+            music: None,
         }
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
         if sound.frames() > 0 {
             if self.voices.len() >= MAX_VOICES {
-                self.voices.remove(0);
+                self.voices.swap_remove(0);
             }
             self.voices.push(Voice(sound, params, 0.0));
         }
@@ -153,13 +179,23 @@ impl Mixer {
     pub fn active_voices(&self) -> usize {
         self.voices.len() + usize::from(self.music.is_some())
     }
+    pub fn voice_capacity(&self) -> usize {
+        self.voices.capacity()
+    }
     pub fn render_stereo(&mut self, out: &mut [f32]) {
         out.fill(0.0);
         let (r, v) = (self.sample_rate, self.volumes);
         if let Some(m) = &mut self.music {
             mix_voice(m, out, r, v);
         }
-        self.voices.retain_mut(|x| mix_voice(x, out, r, v));
+        let mut i = 0;
+        while i < self.voices.len() {
+            if mix_voice(&mut self.voices[i], out, r, v) {
+                i += 1;
+            } else {
+                self.voices.swap_remove(i);
+            }
+        }
         out.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
     }
 }
