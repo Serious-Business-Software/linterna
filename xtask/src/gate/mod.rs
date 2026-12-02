@@ -56,6 +56,9 @@ pub struct GateArgs {
     /// Also write the rows and timings as JSON here (used by the remote gate's container).
     #[arg(long, hide = true)]
     pub emit_json: Option<PathBuf>,
+    /// Write the report into this directory instead of `target/gate` (the remote container's root-only directory).
+    #[arg(long, hide = true)]
+    pub report_dir: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -107,6 +110,8 @@ fn config_text() -> Result<Option<String>> {
 }
 
 pub fn run(args: &GateArgs) -> Result<bool> {
+    env::child_identity_from_env().map_err(anyhow::Error::msg)?;
+    env::held_identity_from_env().map_err(anyhow::Error::msg)?;
     let config = config_text()?;
     let mode =
         remote::mode(args.remote, args.local, config.as_deref()).map_err(anyhow::Error::msg)?;
@@ -190,6 +195,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         }
     }
     for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
+        env::reap_children();
         match (id.as_str(), *active, ready) {
             (_, false, _) => report.add(id, Status::Skip, "SKIP (inactive)"),
             ("clean", ..) => checks::clean::check(&mut report, &repo, &args.candidate),
@@ -247,8 +253,10 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             _ => report.add(id, Status::Fail, "not implemented"),
         }
     }
-    let path = repo.join(format!(
-        "target/gate/report-{}.md",
+    env::reap_children();
+    let dir = args.report_dir.clone().unwrap_or(repo.join("target/gate"));
+    let path = dir.join(format!(
+        "report-{}.md",
         &candidate[..12.min(candidate.len())]
     ));
     report.write(&path, tier)?;

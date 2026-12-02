@@ -3,6 +3,7 @@
 use super::git::git_bytes;
 use anyhow::{Result, bail};
 use std::ffi::OsString;
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -32,7 +33,8 @@ pub fn scrub_from(cmd: &mut Command, vars: impl Iterator<Item = OsString>) {
         // `GIT_*` (GIT_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_CONFIG*, ..) would point a test's temporary
         // repository, or any git a child runs, at the real one.
         let git = s.starts_with("GIT_");
-        if cargo || git || s.starts_with("PROPTEST_") || SCRUBBED.contains(&&*s) {
+        let identity = s.starts_with("ENGINE_GATE_CHILD_") || s.starts_with("ENGINE_GATE_HELD_");
+        if cargo || git || identity || s.starts_with("PROPTEST_") || SCRUBBED.contains(&&*s) {
             cmd.env_remove(&name);
         }
     }
@@ -40,7 +42,66 @@ pub fn scrub_from(cmd: &mut Command, vars: impl Iterator<Item = OsString>) {
 
 /// `scrub_from` the current process environment. Set `CARGO_TARGET_DIR` after calling it, not before.
 pub fn scrub(cmd: &mut Command) {
-    scrub_from(cmd, std::env::vars_os().map(|(k, _)| k));
+    // `gate::run` refuses a malformed identity before any child starts, so only a valid one reaches here.
+    let identity = child_identity_from_env().ok().flatten();
+    scrub_as(cmd, std::env::vars_os().map(|(k, _)| k), identity);
+}
+
+/// `scrub_from`, then the child identity: every child the gate starts goes through here, so with an identity set
+/// none of them (cargo, tests, git, `sh` for file copies, the candidate's binaries) runs as the gate's own user.
+pub fn scrub_as(
+    cmd: &mut Command,
+    vars: impl Iterator<Item = OsString>,
+    identity: Option<(u32, u32)>,
+) {
+    scrub_from(cmd, vars);
+    if let Some((uid, gid)) = identity {
+        cmd.uid(uid).gid(gid);
+    }
+}
+
+/// The unprivileged user and group every scrubbed child (cargo, tests, git, the candidate's binaries) runs as, from
+/// `ENGINE_GATE_CHILD_UID` and `ENGINE_GATE_CHILD_GID`. The remote container sets both, so candidate code can never
+/// write where the gate (root) keeps its result. Both or neither; root (0) and anything but a number are errors.
+pub fn child_identity(uid: Option<&str>, gid: Option<&str>) -> Result<Option<(u32, u32)>, String> {
+    let id = |v: &str| v.parse::<u32>().ok().filter(|&n| n != 0);
+    match (uid, gid) {
+        (None, None) => Ok(None),
+        (Some(u), Some(g)) => match (id(u), id(g)) {
+            (Some(u), Some(g)) => Ok(Some((u, g))),
+            _ => Err(format!(
+                "ENGINE_GATE_CHILD_UID/GID must be non-zero numbers, got {u:?}/{g:?}"
+            )),
+        },
+        _ => Err("ENGINE_GATE_CHILD_UID and ENGINE_GATE_CHILD_GID must be set together".into()),
+    }
+}
+
+/// With a child identity set (the remote container only), SIGKILLs every process of that user, so nothing a
+/// candidate started survives into the next step of the judge. Without one it does nothing: on this machine the
+/// children run as the person's own user, and `kill -1` there would take their terminal with it.
+pub fn reap_children() {
+    if let Ok(Some((uid, gid))) = child_identity_from_env() {
+        let mut cmd = Command::new("sh");
+        scrub(&mut cmd);
+        let _ = cmd.uid(uid).gid(gid).args(["-c", "kill -9 -1"]).output();
+    }
+}
+
+/// The user and group only the held-out determinism runs use, from `ENGINE_GATE_HELD_UID` and `_GID` (the remote
+/// container sets them; the held-out directory belongs to that user alone). No other child can read held-out
+/// scenarios, so no output the gate keeps from them can quote one.
+pub fn held_identity_from_env() -> Result<Option<(u32, u32)>, String> {
+    let var = |k: &str| std::env::var(k).ok();
+    let (u, g) = (var("ENGINE_GATE_HELD_UID"), var("ENGINE_GATE_HELD_GID"));
+    child_identity(u.as_deref(), g.as_deref())
+}
+
+/// `child_identity` from this process's environment.
+pub fn child_identity_from_env() -> Result<Option<(u32, u32)>, String> {
+    let var = |k: &str| std::env::var(k).ok();
+    let (u, g) = (var("ENGINE_GATE_CHILD_UID"), var("ENGINE_GATE_CHILD_GID"));
+    child_identity(u.as_deref(), g.as_deref())
 }
 
 /// Fails if cargo, run in `<main_root>/.worktrees/*`, would read a config or toolchain override from an ancestor

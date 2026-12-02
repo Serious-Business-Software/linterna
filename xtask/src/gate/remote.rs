@@ -100,7 +100,7 @@ pub fn parse_result(text: &str) -> Result<RemoteRun, String> {
     if let Some(e) = v.get("error") {
         return Err(format!(
             "remote gate failed: {}",
-            e.as_str().unwrap_or("unknown error")
+            sanitize(e.as_str().unwrap_or("unknown error"))
         ));
     }
     let list = |key: &str| {
@@ -144,7 +144,7 @@ pub fn parse_result(text: &str) -> Result<RemoteRun, String> {
                 _ => return Err(malformed("xp hashes")),
             }
         }
-        (None, Some(e)) => Err(e.to_string()),
+        (None, Some(e)) => Err(sanitize(e)),
         _ => return Err(malformed("xp")),
     };
     let info = v
@@ -459,7 +459,7 @@ pub fn xp_hashes(
     work: &Path,
 ) -> Result<Vec<String>, String> {
     let _ = std::fs::remove_dir_all(work);
-    let result = xp_in(repo, candidate, tier, work).map_err(|e| format!("{e:#}"));
+    let result = xp_in(repo, candidate, tier, work).map_err(|e| sanitize(&format!("{e:#}")));
     let _ = std::fs::remove_dir_all(work);
     result
 }
@@ -527,16 +527,28 @@ fn xp_in(repo: &Path, candidate: &str, tier: Tier, work: &Path) -> anyhow::Resul
 }
 
 /// Runs `cmd`; its stdout, or an error with the tail of its stderr.
-/// Runs `cmd`; its stdout, or an error with the tail of its stderr.
+/// Its stdout, or the fixed `<label> failed (exit N)`: the container runs this next to the held-out scenarios, so
+/// no stderr or stdout of a failed step ever leaves it.
 fn run(cmd: &mut Command, label: &str) -> anyhow::Result<String> {
-    let out = cmd.output().with_context(|| format!("running {label}"))?;
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    let tail: Vec<&str> = stderr.lines().rev().take(15).collect();
+    let out = cmd
+        .output()
+        .map_err(|_| anyhow::anyhow!("{label} could not start"))?;
     if !out.status.success() {
-        let tail: Vec<&str> = tail.into_iter().rev().collect();
-        anyhow::bail!("{label} failed: {}", tail.join("\n"));
+        let code = out.status.code().map_or("signal".into(), |c| c.to_string());
+        anyhow::bail!("{label} failed (exit {code})");
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// An error string from the remote side, reduced to its label and exit code: the first line up to its first `: `,
+/// only letters, digits, spaces and `._()/-`, at most 160 characters. Held-out text can never come through.
+pub fn sanitize(error: &str) -> String {
+    let line = error.lines().next().unwrap_or_default();
+    let label = line.split(": ").next().unwrap_or_default();
+    let kept = label
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || " ._()/-".contains(*c));
+    kept.take(160).collect::<String>().trim().to_string()
 }
 
 /// The gate flags that decide a verdict, as the container's gate is given them (`--parent` and `--candidate` are

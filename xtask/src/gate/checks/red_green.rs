@@ -132,6 +132,24 @@ pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, 
     }
 }
 
+/// Runs `sh -c script sh args..` in `dir` as a scrubbed child, so file changes in a checkout are made with the
+/// children's identity and never by the gate process itself.
+fn in_child(dir: &Path, script: &str, args: &[&str]) -> Result<()> {
+    let mut cmd = Command::new("sh");
+    crate::gate::env::scrub(&mut cmd);
+    let out = cmd
+        .current_dir(dir)
+        .arg("-c")
+        .arg(script)
+        .arg("sh")
+        .args(args)
+        .output()?;
+    if !out.status.success() {
+        bail!("{script}: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
 /// Puts the parent worktree back exactly as it was, however the red run ends (error, panic or early return).
 struct Restore<'a>(&'a Path, &'a [(String, String)]);
 
@@ -139,7 +157,7 @@ impl Drop for Restore<'_> {
     fn drop(&mut self) {
         for (status, path) in self.1 {
             let done = if status == "A" {
-                std::fs::remove_file(self.0.join(path)).map_err(anyhow::Error::from)
+                in_child(self.0, "rm -f -- \"$1\"", &[path])
             } else {
                 git(self.0, &["checkout", "--", path]).map(drop)
             };
@@ -184,10 +202,10 @@ fn run_both(
         copied.extend(support.iter().filter(|(_, p)| p.starts_with(&dir)).cloned());
         let restore = Restore(&pw, &copied);
         for (_, path) in &copied {
-            let text = git_bytes(repo, &["show", &format!("{candidate}:{path}")])?;
-            let dest = pw.join(path);
-            std::fs::create_dir_all(dest.parent().unwrap_or(&pw))?;
-            std::fs::write(dest, text)?;
+            // A child (the unprivileged user in the remote container) writes it, never the gate itself.
+            let spec = format!("{candidate}:{path}");
+            let script = "mkdir -p -- \"$(dirname -- \"$1\")\" && git show \"$2\" > \"$1\"";
+            in_child(&pw, script, &[path, &spec])?;
         }
         let (ok, out) = cargo(&pw, &args, None);
         drop(restore);

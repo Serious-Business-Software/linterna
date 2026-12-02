@@ -435,8 +435,15 @@ pub fn determinism_command(
 fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
     let build = || cargo(cw, &["build", "--release", "-p", "xtask"], None);
     let exe = cw.join("target/release/xtask");
+    let held = held_out_dir();
+    let held_id = crate::gate::env::held_identity_from_env().ok().flatten();
     let run_one = |path: &Path, tier_arg: &str, threads: Option<usize>| {
         let mut cmd = determinism_command(&exe, cw, path, tier_arg, threads);
+        // Only a held-out run may read the held-out directory (its output is reduced to a tick and a label).
+        if let (Some((uid, gid)), true) = (held_id, path.starts_with(&held)) {
+            std::os::unix::process::CommandExt::uid(&mut cmd, uid);
+            std::os::unix::process::CommandExt::gid(&mut cmd, gid);
+        }
         match cmd.output() {
             Ok(o) => (
                 o.status.success(),
@@ -446,7 +453,7 @@ fn run_all(cw: &Path, frozen: bool, tier: Tier) -> Result<(Status, String)> {
         }
     };
     let cores = std::thread::available_parallelism().map_or(1, usize::from);
-    run_all_scheduled(cw, &held_out_dir(), frozen, tier, &build, &run_one, cores)
+    run_all_scheduled(cw, &held, frozen, tier, &build, &run_one, cores)
 }
 
 /// Paths that cannot change the horde determinism check, which exercises only `fixed`, `sim` and `replay` (the game
