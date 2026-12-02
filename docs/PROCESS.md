@@ -53,6 +53,7 @@ Every gate run builds two detached worktrees at `<main repo>/.worktrees/gate-<sh
 - **Concurrent scenarios (step tier).** Up to three scenarios run at once, each told its thread count (`determinism --threads N`, at least four, never three). The full tier runs them one at a time on the true default pool (all cores). The report row records the schedule and thread count.
 - **Timing.** The report ends with a `## Timing` table: wall seconds per row, the lock wait (outside the total) and the total, before the verdict line.
 - **No shared target directory.** Gate checkouts keep their own `target/`: cargo judges path crates fresh by mtime and names their artifacts by workspace-relative path, so a shared target lets one commit's build satisfy another's (see the F-47 LOG entry).
+- **Moves count their edits (F-59a).** The size count diffs with rename detection (`git diff -M`): a source file moved between two source paths counts only its changed lines (0 for an identical move), and a move where only one side is counted source, such as into or out of a test directory, counts that side in full.
 - **Git environment.** Every cargo and test child the gate starts has all `GIT_*` variables removed. Never run the tests or the gate under `git rebase --exec` or anything else that sets `GIT_DIR` or `GIT_WORK_TREE`: tests create temporary repositories, and an inherited `GIT_DIR` points them at the real one. Check each commit by checking it out.
 
 ## 6.1h Remote gate (F-48, owner-approved Modal)
