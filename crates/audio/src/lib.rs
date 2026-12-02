@@ -31,11 +31,13 @@ pub fn devices_disabled_value(value: Option<&str>) -> bool {
 pub fn devices_disabled() -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::var_os("LINTERNA_NO_DEVICES").is_some_and(|v| !v.is_empty() && v != "0")
+        let raw = std::env::var_os("LINTERNA_NO_DEVICES");
+        let text = raw.as_deref().map(std::ffi::OsStr::to_string_lossy);
+        devices_disabled_value(text.as_deref())
     }
     #[cfg(target_arch = "wasm32")]
     {
-        false
+        devices_disabled_value(None)
     }
 }
 
