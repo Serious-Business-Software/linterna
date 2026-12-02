@@ -14,7 +14,6 @@ pub struct WorldPosSchema {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Repr {
     chunk: [i32; 2],
     local: [i32; 2],
