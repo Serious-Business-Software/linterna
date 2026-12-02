@@ -646,3 +646,12 @@ Results: on `fc3a546` against its parent, the local gate took 1812 s wall (1303 
 ## F-55: Raise the gate epoch to the F-48 merge
 
 `GATE_EPOCH` is now `651b0c2` (the F-48 merge on horde-foundation), so every remote gate is judged by code that has the Modal app and the hardened container, and a candidate cannot pick an older judge. Remote gating is live for every branch rebased onto horde-foundation at or after `651b0c2`.
+
+Results: GATE_RESULTS_PENDING
+
+F-54, web feedback (browser testing found Lantern's wanderers catching a visitor who had not clicked in yet, and no word when a run ended). Three commits, not yet gated:
+- `0cff5dd` `status()` gains `"ended"`: `null`, or `{"kind","id","tick"}` from the first end event a step emits (`web::END_EVENTS`: Lantern's `caught` and `escaped`, Pong's `win`), where `tick` counts the round's own ticks (for Lantern it equals the event's value). `web::EndWatch` clears it on the first step with a start button held after the end, which is when both games restart. The frozen `status_json` is unchanged; `status_json_with_end` appends the field. Test: `crates/web/tests/ended.rs`.
+- `8f89215` play mode waits: `web::attended(sets)` is false only when the `--set` overrides hand every player to a bot (`/bot=true`, or `/p1="bot"` and `/p2="bot"`, last set wins). An attended game advances no wall-clock time while the canvas is unfocused, and its window is created inactive so winit does not focus the canvas itself. Watch mode runs regardless. Pausing only delays ticks, so hashes do not move: `e8aecd14507a9b7f` (Lantern bot, 600) and `125a5681757a3348` (Pong bots, 3600). Test: `crates/web/tests/attended.rs`.
+- `ba1570a` the Lantern and Pong pages poll `status()` in play mode and show an end overlay ("A wanderer caught you. Press Space to try again.", "You escaped in X seconds. Press Space to play again.", Pong's "You win." or "The computer wins."), hidden while the click to play overlay shows. That overlay now adds "The game is paused until you do." and hides whenever the canvas gains focus. Test: `xtask/tests/web_end_overlay.rs`.
+
+Checked in Chrome on `cargo xtask web` output: after Play, tick stays 0 for 3 s; after the click, idle, the overlay shows the catch at round tick 294; Space clears it; Watch with the canvas unfocused still reports `e8aecd14507a9b7f (matches the desktop)`; Pong play stops ticking on blur.
