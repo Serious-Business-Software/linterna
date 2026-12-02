@@ -348,6 +348,47 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
     ))
 }
 
+/// For each workspace member with a non-empty `default` feature list, `cargo check -p <name> --no-default-features`
+/// on its library and binaries (tests run under defaults): one message per crate that fails, with the tail of the error. Unreadable metadata is one failure.
+pub fn minimal_feature_failures(root: &Path) -> Vec<String> {
+    let meta = match metadata(root) {
+        Ok(m) => m,
+        Err(e) => return vec![format!("{e:#}")],
+    };
+    let packages = meta["packages"].as_array().cloned().unwrap_or_default();
+    let mut found = Vec::new();
+    for package in packages {
+        let defaults = package["features"]["default"].as_array();
+        let Some(name) = package["name"].as_str() else {
+            continue;
+        };
+        if defaults.is_some_and(|d| !d.is_empty()) {
+            // Shipped code only: `--lib` errors on a package without a library, so each flag needs its target kind.
+            let kinds: Vec<&str> = package["targets"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|t| t["kind"].as_array().into_iter().flatten())
+                .filter_map(|k| k.as_str())
+                .collect();
+            const LIBS: [&str; 6] = ["lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"];
+            let mut args = vec!["check", "-p", name, "--no-default-features"];
+            if kinds.iter().any(|k| LIBS.contains(k)) {
+                args.push("--lib");
+            }
+            if kinds.contains(&"bin") {
+                args.push("--bins");
+            }
+            if let Err(e) = run(root, "cargo", &args) {
+                found.push(format!(
+                    "{name} does not build with its default features off: {e}"
+                ));
+            }
+        }
+    }
+    found
+}
+
 pub fn float_failures(root: &Path) -> Vec<String> {
     let mut files = source_files(root);
     files.retain(|f| {
@@ -523,6 +564,7 @@ fn failures(root: &Path) -> Vec<String> {
     );
     found.extend([fmt, clippy].into_iter().filter_map(Result::err));
     found.extend(float_failures(root));
+    found.extend(minimal_feature_failures(root));
     for p in missing_forbid_unsafe(root) {
         found.push(format!("{}: missing #![forbid(unsafe_code)]", p.display()));
     }
@@ -570,7 +612,7 @@ pub fn check(report: &mut Report, repo: &Path, candidate: &str) {
         Ok(f) if f.is_empty() => report.add(
             "static",
             Status::Pass,
-            "fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny",
+            "fmt, clippy, minimal features, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny",
         ),
         Ok(f) => report.add("static", Status::Fail, &f.join("\n")),
         Err(e) => report.add("static", Status::Fail, &format!("{e:#}")),
