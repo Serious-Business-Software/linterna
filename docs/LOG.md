@@ -687,3 +687,11 @@ Plan: normalize world bounds in wide raw units, count contact between boxes, and
 Red: `cargo test -p world --test overlap` failed on unresolved box and overlap APIs.
 
 Green: both overlap tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-5] Sweep boxes and slide along walls
+
+Plan: find the first blocking contact with exact fractions, then sweep the remaining motion along the unblocked axis. Tests that fail first: `full_speed_does_not_tunnel`, `touches_corners_and_second_walls`, and `invalid_sweeps_return_errors` in `crates/world/tests/sweep.rs`, and `box_slides_past_the_wall` in `crates/world/tests/sliding_golden.rs`.
+
+Red: `cargo test -p world --test sweep` and `cargo test -p world --test sliding_golden` failed on the unresolved sweep API and error variants.
+
+Green: all three sweep tests, the sliding golden test, and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.

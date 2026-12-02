@@ -1,3 +1,5 @@
+use std::cmp::Ordering;
+
 use fixed::{Fx, WorldPos};
 
 use crate::coords::{UNIT, raw_pos, world_pos};
@@ -12,6 +14,8 @@ pub enum QueryError {
     InvalidBounds,
     OutOfRange,
     BoxLimit,
+    SweepLimit,
+    InitialOverlap,
 }
 
 /// A box with positive width and height, stored in wide Q16.16 world coordinates.
@@ -74,4 +78,22 @@ pub fn overlaps_solid(map: &TileMap, bounds: WorldAabb) -> Result<bool, QueryErr
         }
     }
     Ok(false)
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Fraction {
+    pub(crate) numerator: i64,
+    pub(crate) denominator: i64,
+}
+
+impl Fraction {
+    pub(crate) const ZERO: Self = Self {
+        numerator: 0,
+        denominator: 1,
+    };
+
+    pub(crate) fn cmp(self, other: Self) -> Ordering {
+        (i128::from(self.numerator) * i128::from(other.denominator))
+            .cmp(&(i128::from(other.numerator) * i128::from(self.denominator)))
+    }
 }
