@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bench_frames;
+pub mod bindings;
 pub mod capture;
 pub mod cli;
 pub mod clock;
