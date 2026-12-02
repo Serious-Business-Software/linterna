@@ -6,7 +6,7 @@ const CHUNK_WIDTH: i32 = CHUNK_SIZE as i32;
 const MIN_CHUNK: i32 = i32::MIN / CHUNK_WIDTH;
 const MAX_CHUNK: i32 = i32::MAX / CHUNK_WIDTH;
 const POS_CHUNK: i64 = 1 << CHUNK_SHIFT;
-const UNIT: i64 = Fx::ONE.raw() as i64;
+pub(crate) const UNIT: i64 = Fx::ONE.raw() as i64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TileCoord {
@@ -57,13 +57,13 @@ impl ChunkCoord {
     }
 }
 
-fn raw_pos(pos: WorldPos) -> [i64; 2] {
+pub(crate) fn raw_pos(pos: WorldPos) -> [i64; 2] {
     std::array::from_fn(|axis| {
         i64::from(pos.chunk[axis]) * POS_CHUNK + i64::from(pos.local[axis].raw())
     })
 }
 
-fn world_pos(raw: [i64; 2]) -> WorldPos {
+pub(crate) fn world_pos(raw: [i64; 2]) -> WorldPos {
     WorldPos {
         chunk: raw.map(|v| v.div_euclid(POS_CHUNK) as i32),
         local: raw.map(|v| Fx(v.rem_euclid(POS_CHUNK) as i32)),

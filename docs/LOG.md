@@ -679,3 +679,11 @@ Plan: reserve row-major tile IDs for a fixed region, then draw the requested inc
 Red: `cargo test -p world --test draw_tiles` failed on unresolved draw APIs.
 
 Green: both draw tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-4] Add world AABB overlap queries
+
+Plan: normalize world bounds in wide raw units, count contact between boxes, and require positive area for overlap with solid tiles. Tests that fail first: `box_overlap_includes_touching_at_far_coordinates` and `tile_overlap_requires_area_and_solidity` in `crates/world/tests/overlap.rs`.
+
+Red: `cargo test -p world --test overlap` failed on unresolved box and overlap APIs.
+
+Green: both overlap tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
