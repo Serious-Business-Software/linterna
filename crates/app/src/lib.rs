@@ -2,25 +2,21 @@
 #![forbid(unsafe_code)]
 
 pub mod bench_frames;
+pub use runtime::{clock, game_keys, keys, stats, view};
 pub mod bindings;
 pub mod capture;
 pub mod cli;
-pub mod clock;
 pub mod game_cmd;
-pub mod game_keys;
 pub mod game_runner;
 pub mod gamepad;
 pub mod gfx;
 pub mod input_state;
-pub mod keys;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod overrides;
 pub mod registry;
 pub mod repl;
 pub mod runner;
-pub mod stats;
-pub mod view;
 
 /// The shared entry point of the `linterna` binary and its `app` alias.
 pub fn main_entry() -> anyhow::Result<()> {
