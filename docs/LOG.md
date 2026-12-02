@@ -741,3 +741,14 @@ Commits (each test-first in new test files; zero edits to existing test files):
 
 Verification across the branch: `LINTERNA_NO_DEVICES=1 cargo test --workspace` (628 passed, 0 failed), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo check --target wasm32-unknown-unknown -p web`, `cargo clippy --target wasm32-unknown-unknown -p audio -p web -- -D warnings`, and `cargo deny check` all pass.
 
+
+## F-59: The runtime split and optional features
+
+Owner-approved design (2026-12-02): games ship only what they use. Plan: `docs/superpowers/plans/2026-12-02-runtime-split.md`.
+
+- **New `runtime` crate.** It holds the game loop and its helpers: clock, frame stats, view, keys, bindings, input state, graphics, gamepads, config loading and session setup. `app` is now the `linterna` tool (CLI, repl, MCP server, benchmarks) and re-exports every moved module under its old path, so the frozen tests compile unchanged. `agent::overrides` moved down into `game` (re-exported by `agent`) so the runtime does not depend on the agent crate.
+- **Features.** `runtime`: `default = ["audio", "gamepad"]`, `audio = ["dep:audio"]`, `gamepad = ["dep:gilrs"]`. `pong`: `default = ["audio"]`, with its sounds in `pong::sounds::audio_player`; `app::registry::pong_audio_player` delegates to it. Defaults stay on, so `cargo test --workspace` runs everything; the gate also builds every crate's lib and bins with defaults off (F-59b).
+- **Ruling: no `agent` feature yet.** Nothing in the runtime uses the agent crate; a game leaves agent support out by depending on `runtime` instead of `app`.
+- **Web.** `web` builds on `runtime` and `pong` (with `audio`); with dev-dependencies excluded, `cargo tree` lists no `app`, `clap`, `rmcp`, `tokio`, `agent` or `gilrs`. The wasm barely changed (3,341,267 to 3,338,783 bytes) because unused `app` code was already stripped at link time; the gain is in dependencies and build inputs, not download size.
+- **Size counting (F-59a).** The gate counts a moved file by its real edits. `crates/app/src/bindings.rs` had to stay as a 3-line re-export because a frozen test reads it from disk, so that move could not be seen as a rename and went in as four commits.
+- **Checks.** All 10 commits passed the remote gate. Pong 3600 `125a5681757a3348` and Lantern 600 `e8aecd14507a9b7f` are unchanged. In a browser (Playwright, because Claude in Chrome was not connected), Pong's page creates a running AudioContext after the click with no page errors, and Lantern moves with Shift and an arrow held.
