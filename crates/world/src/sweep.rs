@@ -66,6 +66,7 @@ fn translate(bounds: WorldAabb, delta: [i64; 2]) -> WorldAabb {
 struct Impact {
     time: Fraction,
     blocked: [bool; 2],
+    has_face: bool,
 }
 
 fn first_impact(map: &TileMap, bounds: WorldAabb, delta: [i64; 2]) -> Option<Impact> {
@@ -91,7 +92,13 @@ fn first_impact(map: &TileMap, bounds: WorldAabb, delta: [i64; 2]) -> Option<Imp
             };
             match &mut first {
                 None => first = Some(hit),
-                Some(earliest) => match hit.time.cmp(earliest.time) {
+                // Prefer face contacts at the same time so corners along a wall
+                // do not block a slide. Keep all tied face axes.
+                Some(earliest) => match hit
+                    .time
+                    .cmp(earliest.time)
+                    .then_with(|| earliest.has_face.cmp(&hit.has_face))
+                {
                     Ordering::Less => *earliest = hit,
                     Ordering::Equal => {
                         for (blocked, new) in earliest.blocked.iter_mut().zip(hit.blocked) {
@@ -157,5 +164,6 @@ fn tile_impact(bounds: WorldAabb, delta: [i64; 2], tile_min: [i64; 2]) -> Option
     Some(Impact {
         time: entry,
         blocked,
+        has_face: blocked[0] != blocked[1],
     })
 }
