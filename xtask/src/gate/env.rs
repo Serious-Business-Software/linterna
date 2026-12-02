@@ -101,28 +101,54 @@ pub fn reap_children() {
 /// `reap_children`, then confirms on Linux (`/proc`) that no process of either unprivileged user is left, retrying
 /// briefly; false if one survives. Without an identity it is trivially true.
 pub fn reap_and_confirm() -> bool {
-    use std::os::unix::fs::MetadataExt;
     let uids: Vec<u32> = [child_identity_from_env(), held_identity_from_env()]
         .into_iter()
         .filter_map(|i| i.ok().flatten().map(|(u, _)| u))
         .collect();
+    if uids.is_empty() {
+        return true;
+    }
     for _ in 0..50 {
         reap_children();
-        let procs = std::fs::read_dir("/proc").into_iter().flatten().flatten();
-        let alive = procs
-            .filter(|e| {
-                e.file_name()
-                    .to_string_lossy()
-                    .bytes()
-                    .all(|b| b.is_ascii_digit())
-            })
-            .any(|e| std::fs::metadata(e.path()).is_ok_and(|m| uids.contains(&m.uid())));
+        let Ok(procs) = std::fs::read_dir("/proc") else {
+            return false; // No way to confirm: fail closed.
+        };
+        let alive = procs.flatten().any(|e| {
+            let pid = e
+                .file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|b| b.is_ascii_digit());
+            match std::fs::read_to_string(e.path().join("status")) {
+                _ if !pid => false,
+                Ok(text) => status_alive(Some(&text), &uids),
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+                Err(_) => status_alive(None, &uids),
+            }
+        });
         if !alive {
             return true;
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     false
+}
+
+/// Whether a `/proc/<pid>/status` belongs to one of `uids`: any of the `Uid:` line's real, effective, saved and
+/// filesystem ids (the directory's owner turns to root for a non-dumpable process, so it is not used). An unreadable
+/// status (`None`), a missing `Uid:` line or a malformed one counts as alive: the barrier fails closed.
+pub fn status_alive(status: Option<&str>, uids: &[u32]) -> bool {
+    let Some(line) = status.and_then(|s| s.lines().find(|l| l.starts_with("Uid:"))) else {
+        return true;
+    };
+    let ids: Vec<Option<u32>> = line["Uid:".len()..]
+        .split_whitespace()
+        .map(|f| f.parse().ok())
+        .collect();
+    if ids.len() != 4 || ids.iter().any(Option::is_none) {
+        return true;
+    }
+    ids.into_iter().flatten().any(|id| uids.contains(&id))
 }
 
 /// After the held-out runs (remote only): every `/tmp` and `/dev/shm` entry owned by either unprivileged user is

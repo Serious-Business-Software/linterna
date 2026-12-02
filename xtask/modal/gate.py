@@ -129,7 +129,7 @@ def kill_user(uid):
                 fields = dict(l.split(":", 1) for l in status.read_text().splitlines() if ":" in l)
             except OSError:
                 continue
-            if fields.get("Uid", "").split()[:1] == [str(uid)]:
+            if str(uid) in fields.get("Uid", "").split():  # Real, effective, saved or filesystem uid.
                 pids.append(int(status.parent.name))
         if not pids:
             return
