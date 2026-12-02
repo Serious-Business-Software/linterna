@@ -1,5 +1,6 @@
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
+use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,16 @@ pub struct TileMap {
     generate: ChunkGenerator,
     pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
     cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
+}
+
+impl fmt::Debug for TileMap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TileMap")
+            .field("seed", &self.seed)
+            .field("generator_id", &self.generator_id)
+            .field("edit_keys", &self.edits.keys())
+            .finish()
+    }
 }
 
 impl Clone for TileMap {

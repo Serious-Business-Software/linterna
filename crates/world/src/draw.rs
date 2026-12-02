@@ -4,6 +4,7 @@ use game::{Color, DrawItem, DrawList};
 use crate::{Tile, TileCoord, TileMap};
 
 /// A contiguous draw ID reservation for a fixed rectangle of tiles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileDrawIds {
     min: TileCoord,
     size: [u32; 2],
