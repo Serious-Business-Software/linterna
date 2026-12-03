@@ -1574,3 +1574,13 @@ Run the named fixture cases through explicit factory registration. Exercise
 replay, seek, rollback, discrete outputs and query/debug invariance.
 Use capability declarations for the numerical quality scenes. The first
 red target is `crates/physics/tests/conformance.rs`.
+
+## [P-0] Freeze legacy game and horde baselines
+
+Check frozen replay v1 records, long-running bot hashes, and the horde
+simulator's independent snapshot path. The first red test is
+`legacy_games_keep_their_recorded_hashes` in
+`crates/app/tests/legacy_physics_baseline.rs`. The red run lacked the two
+recorded fixtures. Once the gate overlays the new data on the parent,
+the legacy behavior is already present, so this slice uses
+`--coverage-only "Freeze existing game and horde behavior"`.
