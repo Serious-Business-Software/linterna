@@ -800,3 +800,67 @@ Gates (step tier, through the pilot wrapper, remote):
 - `2a4f628` previous-horde view, scheduler and sim thread: `GATE: PASS (step tier)`, 188 changed source lines, red on parent (`sim_thread.rs`, MissingSymbols), 864 tests in debug and release, determinism PASS (clump-1m, swarm-100k, swarm-1m at step tier; 300 hashes bit-identical on Linux and macOS).
 
 Gate, second commit `4c8fc07` (the runner switch): `GATE: PASS (step tier)`, 866 tests in debug and release; determinism skipped itself because no simulation input changed. Review (controller): ownership of the simulator moves to the sim thread through a channel and back, with no shared mutable state and a sim-thread panic surfaced on collect; while a batch runs the frame repeats the last instances, so at 1M the window stays responsive but the horde moves at the simulation's own rate. Follow-up for PERF-2: at 100k the time ratio fell from 1.0 to 0.96 because a tick near the frame budget can miss its dispatch.
+
+## [A4] Add immediate-mode UI widgets
+
+The plan adds fixed-point buttons and sliders first, then lists, with a three-ID `Ui` state, edge detection from the current and previous recorded inputs, and screen-space drawing. Test first in `crates/game/tests/ui.rs`: click and confirm activation, focus wrapping, hover, slider steps and dragging, and replay consistency. Then add opt-in screen-space mouse recording in the desktop and web runners, starting with the letterbox and cursor tests in `crates/app/tests/screen_mouse_input.rs`.
+
+The widget test file failed on the parent with E0432 for `game::Ui` and `game::UiRect`. Widgets use player 1's START button, a fresh directional input for navigation, and left-button release for clicks. Games supply the previous recorded input to keep the serialized UI state to three IDs.
+
+The branch starts after A3 changed Pong's scores to text. Its frozen test `determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores` still expects two number items.
+
+<details>
+<summary>GPU-dependent tests skipped in the headless workspace runs</summary>
+
+- `engine_capture::capture_writes_a_png_and_describes_it`
+- `engine_capture::capture_rejects_a_zero_size`
+- `engine_gpu_reuse::the_gpu_is_opened_on_the_first_capture_and_kept`
+- `engine_paths_hardening::a_default_capture_lands_owner_only_inside_the_root`
+- `engine_paths_hardening::capture_never_follows_a_planted_temporary_file`
+- `engine_paths_hardening::a_capture_into_the_root_writes_the_png_by_rename`
+- `agent_acceptance::an_agent_plays_pong_branches_and_verifies_over_mcp`
+- `agent_capture_background::an_agent_capture_of_lantern_has_a_black_corner_and_pong_does_not`
+- `capture::capturing_twice_gives_identical_pixels_and_the_simulators_hash`
+- `capture::a_capture_larger_than_any_window_succeeds`
+- `capture::the_json_line_has_tick_hash_path_and_alive`
+- `capture::a_capture_above_the_texture_limit_is_an_error_not_a_panic`
+- `capture_dir_mode::the_default_capture_directory_is_owner_only_inside_the_root`
+- `front_end_parity::the_guide_examples_answer_the_same_through_every_front_end`
+- `game_background::lantern_has_a_black_void_and_pong_keeps_the_default`
+- `game_capture::a_capture_shows_paddles_ball_and_scores`
+- `game_capture::the_capture_command_writes_a_png_and_prints_the_hash`
+- `mcp_output_conformance::every_tool_success_and_error_conforms_to_its_output_schema`
+- `mcp_review::every_tool_answers_with_its_declared_response`
+- `tool::capture_prints_exactly_one_json_line_on_stdout`
+- `atlas_pages::uploads_make_an_array_of_at_least_two_layers`
+- `capture_review::one_capturer_renders_several_captures`
+- `clear_color::an_offscreen_frame_is_cleared_to_the_chosen_background`
+- `draw_list::a_green_rect_fills_its_half_size_and_no_more`
+- `draw_list::a_number_lights_both_digit_cells_and_leaves_the_gap_clear`
+- `draw_list::snap_draws_at_the_current_position_and_otherwise_interpolates`
+- `draw_list::items_are_culled_ordered_and_clear_items_are_skipped`
+- `frame_draw::shapes_draw_the_same_pixels_through_frames`
+- `frame_draw::screen_items_stay_in_the_letterbox_when_the_camera_moves`
+- `offscreen::an_enemy_draws_red_at_the_centre_over_the_clear_colour`
+- `offscreen::an_empty_list_renders_only_the_clear_colour`
+- `offscreen::only_a_player_instance_draws_a_player_coloured_centre`
+- `offscreen::the_same_input_renders_identically_and_the_grown_buffer_is_reused`
+- `offscreen::a_png_round_trips_the_size`
+- `offscreen::write_the_sample_scene`
+- `readback::readback_removes_row_padding_and_writes_png`
+- `sprite_draw::half_alpha_blends_over_what_is_below`
+- `sprite_draw::flip_x_mirrors_the_image`
+- `sprite_draw::the_higher_layer_wins_even_when_listed_first_and_tint_multiplies`
+- `sprite_draw::the_sprite_scene_matches_the_golden_capture`
+- `text_draw::text_draws_tinted_glyphs_and_leaves_gaps_clear`
+- `text_draw::the_text_scene_matches_the_golden_capture`
+- `unset_size::an_unset_target_size_draws_a_small_sprite_and_keeps_the_corner_clear`
+
+</details>
+
+The headless workspace run reached every test binary. The frozen Pong test above was the only failure. Workspace Clippy, rustfmt, the Wasm web check, and the runtime build with default features disabled passed. Both release runs printed their expected hashes.
+
+```text
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
