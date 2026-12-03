@@ -1503,3 +1503,11 @@ The in-memory store exercises queued edits, persistence, per-entry fallback, fai
 The first red run of `input_settings::legacy_bindings_keep_default_stick_and_empty_actions` failed because the legacy bindings document was missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check rumble isolation and recorded aim
+
+The output and replay cases compare supported, unsupported and disabled rumble, then verify and seek recorded rebinding, gestures and optional aim.
+
+The first red run of `input_recording_output::aim_stick_round_trips_and_stays_optional` failed because the aim replay input fixture was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
