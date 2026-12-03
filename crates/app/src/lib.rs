@@ -37,11 +37,14 @@ pub fn main_entry() -> anyhow::Result<()> {
         cli::Subcommands::Play(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameCapture(a) => registry::dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameVerify(a) => registry::verify_command(&a.replay),
-        cli::Subcommands::Repl(a) => {
-            repl::run_repl(&a.root, std::io::stdin().lock(), std::io::stdout().lock())
-        }
+        cli::Subcommands::Repl(a) => repl::run_repl_with_registry(
+            &a.root,
+            std::io::stdin().lock(),
+            std::io::stdout().lock(),
+            a.agent_registry(),
+        ),
         #[cfg(not(target_arch = "wasm32"))]
-        cli::Subcommands::Mcp(a) => mcp::run_mcp(&a.root),
+        cli::Subcommands::Mcp(a) => mcp::run_mcp_with_registry(&a.root, a.agent_registry()),
         #[cfg(target_arch = "wasm32")]
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
     }

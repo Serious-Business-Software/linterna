@@ -100,6 +100,12 @@ The session's tick and hash, without changing anything.
 
 Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file.
 
+For the survival map preview, start the agent front end with `linterna repl --previews`
+or `linterna mcp --previews`. Then open `survival` at the desired seed with
+`"/layout_overlay=true"` in `sets`, then capture at tick zero. Doors are orange,
+windows are cyan, containers are yellow, and the spawn perimeter is red. The
+standalone command is `cargo run -p app -- game-capture survival --tick 0 --out map.png --set /layout_overlay=true`.
+
 ```json
 {"command": "capture", "session": "s1", "size": [640, 360]}
 ```

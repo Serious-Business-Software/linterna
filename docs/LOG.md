@@ -1185,3 +1185,29 @@ The device-free workspace suite passed with the GPU and gate-invocation tests
 filtered. The existing test files are byte-identical to the parent and there
 are no answer-key failures. Workspace Clippy, formatting, the web wasm check
 and the runtime check without default features passed.
+
+## [G1] Register the survival map preview
+
+Draw the generated street and house geometry at tick zero. The optional
+layout overlay marks loot containers and edge spawn tiles for agent captures.
+The first red files are `crates/survival/tests/preview.rs` for the draw list
+and `crates/app/tests/survival_preview.rs` for registration and replay.
+
+The draw-list test first failed to compile with E0432 and E0433 for the
+missing preview types and game dependency. The initial registry tests failed
+with `unknown game "survival"`. The opt-in registry test then failed with E0425
+for `agent_registry_with_previews`. The ordinary gate suite runs independently
+of answer-key overrides, and the frozen catalog test expects exactly Pong and
+Lantern. The REPL and MCP opt into Survival with `--previews`, keeping the
+default catalog and its guide example intact.
+
+The device-free workspace suite passed with the same GPU and gate-invocation
+filters as the generator commit. The existing parent tests pass and no answer-key
+or protected-edit flags are needed. Workspace Clippy, formatting, the web wasm
+check and the runtime check without default features passed. The pinned headless
+release runs printed these results for both commits.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```

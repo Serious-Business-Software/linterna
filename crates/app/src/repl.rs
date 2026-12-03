@@ -34,8 +34,17 @@ pub fn answer(engine: &mut Engine, line: &str) -> Value {
 /// answering each on `out`. Blank lines
 /// are skipped. A failed command, or a line that is not UTF-8, is answered and the loop goes on; only a read or write
 /// failure ends it early.
-pub fn run_repl(root: &Path, mut input: impl BufRead, mut out: impl Write) -> anyhow::Result<()> {
-    let mut engine = Engine::with_root(crate::registry::agent_registry(), root)?;
+pub fn run_repl(root: &Path, input: impl BufRead, out: impl Write) -> anyhow::Result<()> {
+    run_repl_with_registry(root, input, out, crate::registry::agent_registry())
+}
+
+pub(crate) fn run_repl_with_registry(
+    root: &Path,
+    mut input: impl BufRead,
+    mut out: impl Write,
+    registry: agent::Registry,
+) -> anyhow::Result<()> {
+    let mut engine = Engine::with_root(registry, root)?;
     let mut bytes = Vec::new();
     loop {
         bytes.clear();

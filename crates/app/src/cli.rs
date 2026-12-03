@@ -69,6 +69,19 @@ pub struct RootArgs {
     /// `<root>/.linterna/captures`.
     #[arg(long, default_value = ".")]
     pub root: PathBuf,
+    /// Include in-development game previews in agent sessions.
+    #[arg(long)]
+    pub previews: bool,
+}
+
+impl RootArgs {
+    pub(crate) fn agent_registry(&self) -> agent::Registry {
+        if self.previews {
+            crate::registry::agent_registry_with_previews()
+        } else {
+            crate::registry::agent_registry()
+        }
+    }
 }
 
 /// Options every game command shares.

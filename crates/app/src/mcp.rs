@@ -308,8 +308,8 @@ struct Linterna {
 }
 
 impl Linterna {
-    fn new(root: &Path) -> Result<Linterna, AgentError> {
-        let engine = Engine::with_root(crate::registry::agent_registry(), root)?;
+    fn new(root: &Path, registry: agent::Registry) -> Result<Linterna, AgentError> {
+        let engine = Engine::with_root(registry, root)?;
         Ok(Linterna {
             engine: Arc::new(Mutex::new(engine)),
             tools: tools(),
@@ -387,7 +387,11 @@ impl ServerHandler for Linterna {
 
 /// Serves MCP on stdin and stdout until the client disconnects, with command files kept inside `root`.
 pub fn run_mcp(root: &Path) -> anyhow::Result<()> {
-    let server = Linterna::new(root)?;
+    run_mcp_with_registry(root, crate::registry::agent_registry())
+}
+
+pub(crate) fn run_mcp_with_registry(root: &Path, registry: agent::Registry) -> anyhow::Result<()> {
+    let server = Linterna::new(root, registry)?;
     tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)

@@ -177,6 +177,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim",
+ "survival",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2722,6 +2723,9 @@ name = "survival"
 version = "0.1.0"
 dependencies = [
  "fixed",
+ "game",
+ "schemars",
+ "serde",
  "world",
 ]
 

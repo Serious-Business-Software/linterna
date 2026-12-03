@@ -29,6 +29,7 @@ game = { path = "../game" }
 pong = { path = "../pong", features = ["audio"] }
 agent = { path = "../agent" }
 lantern = { path = "../lantern" }
+survival = { path = "../survival" }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }
 wgpu = "30.0"
