@@ -27,7 +27,7 @@ pub fn agent_registry() -> agent::Registry {
 /// The agent catalog with the in-development map preview enabled.
 pub fn agent_registry_with_previews() -> agent::Registry {
     let mut registry = agent_registry();
-    registry.entries.push(agent::entry::<survival::Survival>(
+    registry.entries.push(agent::entry::<survival::SurvivalRun>(
         SURVIVAL_CONFIG,
         "Survival neighbourhood preview. Set /layout_overlay=true before capture.",
     ));
@@ -60,7 +60,7 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
         "lantern" => {
             game_cmd::execute::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), cmd)
         }
-        "survival" => game_cmd::execute::<survival::Survival>(SURVIVAL_CONFIG, cmd),
+        "survival" => game_cmd::execute::<survival::SurvivalRun>(SURVIVAL_CONFIG, cmd),
         other => Err(unknown(other)),
     }
 }
@@ -78,7 +78,7 @@ pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
     let found = match r.game.as_str() {
         "pong" => verify::<pong::Pong>(r)?,
         "lantern" => verify::<lantern::Lantern>(r)?,
-        "survival" => verify::<survival::Survival>(r)?,
+        "survival" => verify::<survival::SurvivalRun>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {

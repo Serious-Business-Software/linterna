@@ -1221,3 +1221,32 @@ Workspace Clippy, rustfmt, the Wasm web build check and the runtime check withou
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
 ```
+
+## [G2] Add the survival player and run state
+
+Plan: initialize a seeded run with configurable movement rates and zombie cap,
+a player, full needs, an elapsed clock, opening states, and empty zombie and item
+collections. Move the player through the neighbourhood with fixed-point sweeps
+and aim with the recorded world mouse. Preserve the in-development preview
+option and the original preview config with default run settings.
+
+`crates/survival/tests/player_run.rs` first failed with E0432 for the missing
+`RunConfig` and `SurvivalRun`. The five tests passed after implementation. They
+cover wall collision, walk and run speeds, world-space aim, replay and seek
+hashes, and invalid rates.
+
+The device-free workspace suite passed 963 tests with the 43 GPU and capture
+tests listed under A4 filtered. The run also excluded the two tests that invoke
+the gate CLI, `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and
+`gate_size::unresolvable_parent_still_writes_a_failing_report`. The parent test
+files were byte-identical, and the Survival neighbourhood, preview and app
+registry tests were rerun directly. No answer-key or protected-edit flags are
+needed.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+Workspace Clippy, rustfmt, the web Wasm check and the runtime check without
+default features passed.
