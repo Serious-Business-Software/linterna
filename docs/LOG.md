@@ -868,3 +868,14 @@ The headless workspace run reached every test binary. The frozen Pong test above
 The screen mouse tests failed first with E0599 for the missing input snapshot method, cursor-exit method, and game hook. The opt-in uses the renderer's 1280x720 letterbox on desktop and web. It records button transitions through the letterbox bars and clears the screen pointer on cursor exit. Games use world-space mouse input by default.
 
 The second workspace run had the same inherited Pong failure with the same GPU exclusions. Clippy, rustfmt, the Wasm web check, and the runtime build with default features disabled passed again. Both release hashes matched the outputs above.
+
+## [A5] Add the opt-in game shell
+
+The first slice adds Title, Playing, Paused and Settings with screen-space widgets and an independent
+gameplay tick counter. The red tests in `crates/game/tests/shell_phases.rs` cover start, pause, resume,
+quit, title drawing, mouse interaction, and matching the wrapped game's hashes and events.
+
+The phase test file failed first with E0432 for `Shell` and `ShellPhase`, then passed.
+The workspace run used the A4 GPU exclusions and reached every test binary. The only failure was
+the inherited `determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores` from the parent
+test file. Workspace Clippy, rustfmt, the Wasm web check, and the runtime without default features passed.

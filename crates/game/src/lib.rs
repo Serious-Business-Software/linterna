@@ -8,6 +8,7 @@ pub mod overrides;
 pub mod replay;
 pub mod serde_pos;
 pub mod session;
+pub mod shell;
 pub mod text;
 pub mod ui;
 
@@ -16,6 +17,7 @@ pub use draw::{
     Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, Space, SpriteId, View,
 };
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
+pub use shell::{Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
 /// A rejected configuration, naming the field and what is wrong with it.
