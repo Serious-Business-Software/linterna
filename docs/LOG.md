@@ -1463,3 +1463,11 @@ A reference resolver and handwritten slot expectations exercise separate manifes
 The first red run of `input_named_bindings::named_bindings_resolve_to_declared_slots` failed because the resolver and its golden slot fixture were missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check quantization and mouse projection
+
+The fixture tick driver and reference state exercise exact deadzones, non-finite reports, wheel saturation, and camera and letterbox projection.
+
+The first red run of `input_projection::quantization_has_fixed_boundaries` failed because the quantized input fixture was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
