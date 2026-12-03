@@ -1,6 +1,7 @@
 //! The window surface and the GPU objects that draw to it.
 
 use anyhow::Context;
+use render::frame::Frame;
 use render::gpu::Gpu;
 use render::instance::SpriteInstance;
 use render::pipeline::{CLEAR_COLOR, SpriteRenderer};
@@ -136,12 +137,34 @@ impl Gfx {
         idle_control_flow(self.is_hidden(), now, tick_period)
     }
 
-    /// Draws `instances` to the window and presents. Returns whether a frame was presented: false for a minimized
-    /// window or a surface that was outdated, lost (it is recreated, and errors after repeated losses) or busy.
+    /// Draws `instances` to the window and presents; see `present_frame`.
     pub fn present(
         &mut self,
         camera: &Camera,
         instances: &[SpriteInstance],
+    ) -> anyhow::Result<bool> {
+        self.present_with(|r, gpu, encoder, view, clear| {
+            r.draw(gpu, encoder, view, camera, instances, clear)
+        })
+    }
+
+    /// Draws `frame` to the window and presents. Returns whether a frame was presented: false for a minimized
+    /// window or a surface that was outdated, lost (it is recreated, and errors after repeated losses) or busy.
+    pub fn present_frame(&mut self, camera: &Camera, frame: &Frame) -> anyhow::Result<bool> {
+        self.present_with(|r, gpu, encoder, view, clear| {
+            r.draw_frame(gpu, encoder, view, camera, frame, clear)
+        })
+    }
+
+    fn present_with(
+        &mut self,
+        draw: impl FnOnce(
+            &mut SpriteRenderer,
+            &Gpu,
+            &mut wgpu::CommandEncoder,
+            &wgpu::TextureView,
+            [f64; 4],
+        ),
     ) -> anyhow::Result<bool> {
         if self.is_hidden() {
             return Ok(false);
@@ -170,12 +193,11 @@ impl Gfx {
             ..Default::default()
         });
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
-        self.renderer.draw(
+        draw(
+            &mut self.renderer,
             &self.gpu,
             &mut encoder,
             &view,
-            camera,
-            instances,
             self.clear,
         );
         self.gpu.queue.submit([encoder.finish()]);

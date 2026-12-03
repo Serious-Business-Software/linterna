@@ -4,11 +4,12 @@ use crate::gfx::init_gfx;
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
-use render::draw_list::{build_draw_list, camera_for_view};
-use render::instance::SpriteInstance;
+use render::draw_list::camera_for_view;
+use render::frame::Frame;
 use runtime::bindings::{ActionMap, MouseButton};
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
+use runtime::game_runner::build_view_frame;
 use runtime::gfx::Gfx;
 use runtime::input_state::InputState;
 use std::cell::RefCell;
@@ -139,7 +140,7 @@ struct Player<G: Game> {
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
-    instances: Vec<SpriteInstance>,
+    frame: Frame,
 }
 
 impl<G: Game> Player<G> {
@@ -201,10 +202,11 @@ impl<G: Game> Player<G> {
         let mut slot = self.gfx.borrow_mut();
         let Some(g) = slot.as_mut() else { return };
         if !g.is_hidden() {
-            let camera = camera_for_view(&G::view(self.session.state()), g.aspect());
-            build_draw_list(&self.prev, &self.curr, frac, &camera, &mut self.instances);
+            let view = G::view(self.session.state());
+            let (prev, curr) = (&self.prev, &self.curr);
+            let camera = build_view_frame(&view, prev, curr, frac, g.aspect(), &mut self.frame);
             g.clear = render::pipeline::clear_color(G::background(self.session.state()));
-            if let Err(e) = g.present(&camera, &self.instances) {
+            if let Err(e) = g.present_frame(&camera, &self.frame) {
                 show_fallback(&format!("drawing failed: {e:#}"));
             }
         }
@@ -336,7 +338,7 @@ fn run<G: Game + 'static>(
         last_frame: Instant::now(),
         prev,
         curr,
-        instances: Vec::new(),
+        frame: Frame::default(),
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);

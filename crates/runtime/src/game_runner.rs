@@ -10,9 +10,9 @@ use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
-use game::{DrawList, Game};
-use render::draw_list::{build_draw_list, camera_for_view};
-use render::instance::SpriteInstance;
+use game::{DrawList, Game, View};
+use render::draw_list::camera_for_view;
+use render::frame::{Frame, build_frame};
 use render::present::Camera;
 use std::sync::Arc;
 use std::time::Duration;
@@ -49,6 +49,21 @@ pub fn listener_x(camera: &Camera) -> f32 {
     camera.center.chunk[0] as f32 * 1024.0 + camera.center.local[0].0 as f32 / 65536.0
 }
 
+/// Fills `out` with what a player draws for a game's `view` at `aspect`, `t` of the way from the `prev` tick's draw
+/// list to `curr`'s, and returns the camera. The desktop and web players both draw through this.
+pub fn build_view_frame(
+    view: &View,
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
+    aspect: f32,
+    out: &mut Frame,
+) -> Camera {
+    let camera = camera_for_view(view, aspect);
+    build_frame(prev, curr, t, &camera, out);
+    camera
+}
+
 /// `<game>  <p1> : <p2>` when the state has `scores`, else just the game name.
 pub fn title_text(name: &str, state: &serde_json::Value) -> String {
     match state["scores"].as_array().map(|s| s.as_slice()) {
@@ -73,7 +88,7 @@ struct GameRunner<G: Game> {
     stats: FrameStats,
     prev: DrawList,
     curr: DrawList,
-    instances: Vec<SpriteInstance>,
+    frame: Frame,
     last_frame: Instant,
     frames: u64,
     exit_after_frames: Option<u32>,
@@ -144,10 +159,17 @@ impl<G: Game> GameRunner<G> {
         if g.is_hidden() {
             return Ok(false);
         }
-        let camera = camera_for_view(&G::view(self.session.state()), g.aspect());
-        build_draw_list(&self.prev, &self.curr, t, &camera, &mut self.instances);
+        let view = G::view(self.session.state());
+        let camera = build_view_frame(
+            &view,
+            &self.prev,
+            &self.curr,
+            t,
+            g.aspect(),
+            &mut self.frame,
+        );
         g.clear = render::pipeline::clear_color(G::background(self.session.state()));
-        g.present(&camera, &self.instances)
+        g.present_frame(&camera, &self.frame)
     }
 
     fn set_focused(&mut self, focused: bool) {
@@ -282,7 +304,7 @@ pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Res
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,
-        instances: Vec::new(),
+        frame: Frame::default(),
         last_frame: Instant::now(),
         frames: 0,
         exit_after_frames: opts.exit_after_frames,
