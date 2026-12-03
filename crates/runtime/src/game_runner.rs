@@ -139,9 +139,10 @@ impl<G: Game> GameRunner<G> {
                 {
                     apply_shell_settings(audio, next);
                 }
-                audio.handle_events(
+                audio.handle_events_at(
                     self.session.events(),
-                    listener_x(&camera),
+                    self.session.event_positions(),
+                    camera.center,
                     camera.half_extent_units[0],
                 );
             }

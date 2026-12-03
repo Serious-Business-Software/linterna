@@ -1,5 +1,19 @@
 #![forbid(unsafe_code)]
 //! Presentation-only audio decoding, bus mixing, stereo panning, and backends.
+//!
+//! For positional audio, emit a sound event with `game::TickCtx::emit_at(kind, id, value, position)`
+//! and add `"falloff": {"inner": 4, "outer": 16}` to the event mapping in the audio JSON.
+//! Radii are nonnegative whole world units with `inner <= outer`. The configured volume is
+//! multiplied by a linear gain over the 2D distance from the camera centre when the event plays.
+//! Gain is full through the inner radius. At or beyond the outer radius, no voice starts.
+//! Equal radii make the outer radius a hard cutoff.
+//! Pan follows the horizontal offset and reaches full left or right at the camera's half width.
+//! When falloff or the position is absent, the configured volume and `pan_by_id` still apply.
+//!
+//! The desktop and web players pass `Session::event_positions()` alongside the tick's events.
+//! Replay files store positions by tick and event index in the optional `event_positions` map.
+//! Use `AudioPlayer::handle_event_records_at` with that tick's positions (or an empty map)
+//! and the playback camera centre to hear positional sounds from a recording.
 
 pub mod backend;
 #[cfg(not(target_arch = "wasm32"))]
@@ -7,6 +21,7 @@ pub mod desktop;
 pub mod events;
 pub mod mixer;
 pub mod sound;
+mod spatial;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
@@ -19,6 +34,7 @@ pub use mixer::{
     stereo_balance_gains,
 };
 pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, load_file};
+pub use spatial::Falloff;
 #[cfg(target_arch = "wasm32")]
 pub use web::WebBackend;
 

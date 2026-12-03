@@ -1275,3 +1275,33 @@ directly with no failures. No answer-key or protected-edit flags are needed.
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
 ```
+
+## [Q4] Add opt-in positional event audio
+
+The plan adds `TickCtx::emit_at` and records positions by event index so
+ordinary event literals and old replay records still work. Desktop and web
+use the camera centre to apply linear distance falloff and horizontal pan to
+configured events. The new `positional_audio` integration test first exercises
+`positioned_events_use_distance_and_pan_relative_to_the_listener` and covers
+configuration, legacy playback and replay round-tripping.
+
+The new audio test file first failed to compile with E0432, E0599 and E0609
+for the missing position APIs and replay field. All five tests passed after
+implementation.
+
+The device-free workspace run passed 963 tests. It skipped the 43 GPU and
+capture cases listed under A4 and D1, plus
+`gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and
+`gate_size::unresolvable_parent_still_writes_a_failing_report`, which invoke
+the gate CLI. All 268 parent Rust test files were byte-identical. The parent
+tests exercised against the candidate passed. No answer-key or protected-edit
+flags are needed.
+
+Workspace Clippy with warnings denied, rustfmt, the Wasm web check, and the
+runtime check without default features passed. The headless release runs
+printed:
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```

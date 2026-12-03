@@ -1,5 +1,6 @@
 //! The per-tick context and the ordered state hasher.
 
+use crate::{EventPosition, EventPositions};
 use fixed::{Fx, StateHash, WorldPos, mix32};
 
 /// A notable thing that happened during a tick: what (`kind`), who or where (`id`) and a number.
@@ -10,12 +11,18 @@ pub struct Event {
     pub value: i32,
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct TickEvents {
+    pub events: Vec<Event>,
+    pub positions: EventPositions,
+}
+
 /// What a game may use besides its own state during a tick: the tick number, stateless random
 /// numbers and an event log.
 pub struct TickCtx {
     seed: u32,
     tick: u32,
-    events: Vec<Event>,
+    output: TickEvents,
 }
 
 impl TickCtx {
@@ -23,17 +30,25 @@ impl TickCtx {
         TickCtx {
             seed,
             tick,
-            events: Vec::new(),
+            output: TickEvents::default(),
         }
     }
 
     pub(crate) fn at_tick(&mut self, tick: u32, run: impl FnOnce(&mut Self)) {
         let mut inner = Self::new(self.seed, tick);
         run(&mut inner);
-        if self.events.is_empty() {
-            self.events = inner.events;
+        if self.output.events.is_empty() {
+            self.output = inner.output;
         } else {
-            self.events.append(&mut inner.events);
+            let offset = self.output.events.len();
+            self.output.events.append(&mut inner.output.events);
+            self.output.positions.extend(
+                inner
+                    .output
+                    .positions
+                    .into_iter()
+                    .map(|(i, position)| (offset + i, position)),
+            );
         }
     }
 
@@ -47,11 +62,28 @@ impl TickCtx {
     }
 
     pub fn emit(&mut self, kind: &'static str, id: u32, value: i32) {
-        self.events.push(Event { kind, id, value });
+        self.output.events.push(Event { kind, id, value });
+    }
+
+    /// Emits an event with a world position for presentation, such as positional audio.
+    pub fn emit_at(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos) {
+        let index = self.output.events.len();
+        self.emit(kind, id, value);
+        self.output
+            .positions
+            .insert(index, EventPosition(position.rebase()));
     }
 
     pub fn events(&self) -> &[Event] {
-        &self.events
+        &self.output.events
+    }
+
+    pub fn event_positions(&self) -> &EventPositions {
+        &self.output.positions
+    }
+
+    pub(crate) fn into_output(self) -> TickEvents {
+        self.output
     }
 }
 

@@ -3,7 +3,8 @@
 use crate::backend::AudioBackend;
 use crate::mixer::{Bus, PlayParams, pan_from_world_x};
 use crate::sound::{AudioError, SoundData, decode_bytes, load_file};
-use game::{Event, replay::EventRecord};
+use crate::spatial::Falloff;
+use game::{Event, EventPosition, EventPositions, Fx, WorldPos, replay::EventRecord};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path, sync::Arc};
 
@@ -50,6 +51,36 @@ pub struct EventSound {
     /// Horizontal world-unit offsets from the camera centre (listener), keyed by event id.
     #[serde(default)]
     pub pan_by_id: BTreeMap<u32, f32>,
+    /// Opts into distance and pan based on the event's world position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub falloff: Option<Falloff>,
+}
+
+impl EventSound {
+    fn legacy_pan(&self, id: u32, half_width: f32) -> f32 {
+        self.pan_by_id
+            .get(&id)
+            .copied()
+            .map_or(0.0, |offset| pan_from_world_x(offset, 0.0, half_width))
+    }
+
+    fn spatial_gain_pan(
+        &self,
+        id: u32,
+        position: Option<&EventPosition>,
+        listener: WorldPos,
+        half_width: f32,
+    ) -> Option<(f32, f32)> {
+        let (Some(falloff), Some(position)) = (self.falloff, position) else {
+            return Some((1.0, self.legacy_pan(id, half_width)));
+        };
+        let offset = position.offset_from(listener);
+        let gain = falloff.gain(offset)?;
+        // Convert to the mixer's units after calculating the world offset and gain.
+        let raw_one = Fx::ONE.raw() as f32;
+        let pan = pan_from_world_x(offset[0] as f32 / raw_one, 0.0, half_width);
+        Some((gain.raw() as f32 / raw_one, pan))
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -83,6 +114,14 @@ impl AudioConfig {
             check_sound(&cfg.sounds, &ev.sound, kind)?;
             if ev.pan_by_id.values().any(|x| !x.is_finite()) {
                 return Err(AudioError::Config(format!("{kind}: non-finite pan_by_id")));
+            }
+            if ev
+                .falloff
+                .is_some_and(|falloff| falloff.inner > falloff.outer)
+            {
+                return Err(AudioError::Config(format!(
+                    "{kind}: falloff.inner must be at most falloff.outer"
+                )));
             }
         }
         Ok(cfg)
@@ -131,27 +170,19 @@ impl<B: AudioBackend> AudioPlayer<B> {
     pub fn stop_music(&mut self) {
         self.backend.stop_music();
     }
-    fn trigger(&mut self, kind: &str, id: u32, lx: f32, hw: f32, pos_x: Option<f32>) {
+    fn trigger(&mut self, kind: &str, gain_pan: impl FnOnce(&EventSound) -> Option<(f32, f32)>) {
         if let Some(ev) = self.config.events.get(kind)
             && let Some(data) = self.sounds.get(&ev.sound)
+            && let Some((gain, pan)) = gain_pan(ev)
         {
-            let pan = match pos_x {
-                Some(wx) => pan_from_world_x(wx, lx, hw),
-                None => ev
-                    .pan_by_id
-                    .get(&id)
-                    .copied()
-                    .map_or(0.0, |offset| pan_from_world_x(offset, 0.0, hw)),
-            };
-            let (bus, volume, looping) = (ev.bus, ev.volume, false);
             self.backend.play_one_shot(
                 &ev.sound,
                 data,
                 PlayParams {
-                    bus,
-                    volume,
+                    bus: ev.bus,
+                    volume: ev.volume * gain,
                     pan,
-                    looping,
+                    looping: false,
                 },
             );
         }
@@ -167,12 +198,49 @@ impl<B: AudioBackend> AudioPlayer<B> {
         f: impl Fn(&Event) -> Option<f32>,
     ) {
         for ev in evs {
-            self.trigger(ev.kind, ev.id, lx, hw, f(ev));
+            let pos_x = f(ev);
+            self.trigger(ev.kind, |sound| {
+                let pan = match pos_x {
+                    Some(x) => pan_from_world_x(x, lx, hw),
+                    None => sound.legacy_pan(ev.id, hw),
+                };
+                Some((1.0, pan))
+            });
         }
     }
-    pub fn handle_event_records(&mut self, events: &[EventRecord], lx: f32, hw: f32) {
+    pub fn handle_event_records(&mut self, events: &[EventRecord], _lx: f32, hw: f32) {
         for ev in events {
-            self.trigger(&ev.kind, ev.id, lx, hw, None);
+            self.trigger(&ev.kind, |sound| Some((1.0, sound.legacy_pan(ev.id, hw))));
+        }
+    }
+
+    /// Plays live events with the positions emitted alongside them and the current camera centre.
+    pub fn handle_events_at(
+        &mut self,
+        events: &[Event],
+        positions: &EventPositions,
+        listener: WorldPos,
+        half_width: f32,
+    ) {
+        for (i, ev) in events.iter().enumerate() {
+            self.trigger(ev.kind, |sound| {
+                sound.spatial_gain_pan(ev.id, positions.get(&i), listener, half_width)
+            });
+        }
+    }
+
+    /// Plays one replay tick using its recorded positions and the listener at playback.
+    pub fn handle_event_records_at(
+        &mut self,
+        events: &[EventRecord],
+        positions: &EventPositions,
+        listener: WorldPos,
+        half_width: f32,
+    ) {
+        for (i, ev) in events.iter().enumerate() {
+            self.trigger(&ev.kind, |sound| {
+                sound.spatial_gain_pan(ev.id, positions.get(&i), listener, half_width)
+            });
         }
     }
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {

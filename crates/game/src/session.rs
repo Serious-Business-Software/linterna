@@ -1,7 +1,8 @@
 //! A running game with its recorded inputs, periodic snapshots and seek.
 
+use crate::ctx::TickEvents;
 use crate::replay::{EventRecord, GAME_REPLAY_VERSION, GameReplay};
-use crate::{ConfigError, Event, Game, Inputs, StateHasher, TickCtx};
+use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx};
 use fixed::StateHash;
 
 /// Why a session or replay operation failed.
@@ -31,9 +32,8 @@ pub struct Session<G: Game> {
     tick: u32,
     inputs: Vec<Inputs>,
     hashes: Vec<StateHash>,
-    events_log: Vec<Vec<Event>>,
+    events_log: Vec<TickEvents>,
     snapshots: Vec<(u32, G::State)>,
-    last_events: Vec<Event>,
 }
 
 /// Snapshots kept at most; past this every other one is dropped and the interval doubles.
@@ -83,7 +83,6 @@ impl<G: Game> Session<G> {
             inputs: Vec::new(),
             hashes: Vec::new(),
             events_log: Vec::new(),
-            last_events: Vec::new(),
         })
     }
 
@@ -105,8 +104,7 @@ impl<G: Game> Session<G> {
         let hash = self.hash();
         self.inputs.push(*inputs);
         self.hashes.push(hash);
-        self.last_events = ctx.events().to_vec();
-        self.events_log.push(self.last_events.clone());
+        self.events_log.push(ctx.into_output());
         if self.tick.is_multiple_of(self.every) {
             self.snapshots.push((self.tick, self.state.clone()));
             if self.snapshots.len() > MAX_SNAPSHOTS {
@@ -141,7 +139,19 @@ impl<G: Game> Session<G> {
 
     /// The events of the last tick run (or, after a seek, of the tick seeked to).
     pub fn events(&self) -> &[Event] {
-        &self.last_events
+        self.current_events().map_or(&[], |tick| &tick.events)
+    }
+
+    /// Positions attached to the events returned by `events()`.
+    pub fn event_positions(&self) -> &EventPositions {
+        static EMPTY: EventPositions = EventPositions::new();
+        self.current_events().map_or(&EMPTY, |tick| &tick.positions)
+    }
+
+    fn current_events(&self) -> Option<&TickEvents> {
+        self.tick
+            .checked_sub(1)
+            .and_then(|index| self.events_log.get(index as usize))
     }
 
     /// The state as JSON. Fails if the game's state cannot be represented (for example a non-string map key).
@@ -191,10 +201,6 @@ impl<G: Game> Session<G> {
         }
         self.state = state;
         self.tick = tick;
-        self.last_events = match tick {
-            0 => Vec::new(),
-            t => self.events_log[t as usize - 1].clone(),
-        };
         Ok(Some(self.hash()))
     }
 
@@ -209,7 +215,14 @@ impl<G: Game> Session<G> {
             events: self
                 .events_log
                 .iter()
-                .map(|e| e.iter().map(EventRecord::from).collect())
+                .map(|tick| tick.events.iter().map(EventRecord::from).collect())
+                .collect(),
+            event_positions: self
+                .events_log
+                .iter()
+                .enumerate()
+                .filter(|(_, tick)| !tick.positions.is_empty())
+                .map(|(index, tick)| (index as u32, tick.positions.clone()))
                 .collect(),
         }
     }
@@ -227,7 +240,6 @@ impl<G: Game> Clone for Session<G> {
             hashes: self.hashes.clone(),
             events_log: self.events_log.clone(),
             snapshots: self.snapshots.clone(),
-            last_events: self.last_events.clone(),
         }
     }
 }

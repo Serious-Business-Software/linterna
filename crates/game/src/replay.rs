@@ -1,10 +1,11 @@
 //! Game replays: a config, a seed and the inputs, with the hash and events of every tick.
 
 use crate::session::{Session, SessionError};
-use crate::{Event, Game, Inputs};
+use crate::{Event, EventPositions, Game, Inputs};
 use fixed::StateHash;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const GAME_REPLAY_VERSION: u32 = 1;
 
@@ -17,6 +18,9 @@ pub struct GameReplay {
     pub inputs: Vec<Inputs>,
     pub hashes: Vec<String>,
     pub events: Vec<Vec<EventRecord>>,
+    /// Optional presentation positions keyed by the zero-based input tick.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub event_positions: BTreeMap<u32, EventPositions>,
 }
 
 /// An `Event` as stored in a replay file.

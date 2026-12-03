@@ -3,6 +3,7 @@
 
 pub mod ctx;
 pub mod draw;
+pub mod event_position;
 pub mod input;
 pub mod overrides;
 pub mod replay;
@@ -16,6 +17,8 @@ pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, Space, SpriteId, View,
 };
+pub use event_position::{EventPosition, EventPositions};
+pub use fixed::{Fx, WorldPos};
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
 pub use shell::{SaveSlot, Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
