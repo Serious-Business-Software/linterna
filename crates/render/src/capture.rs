@@ -73,6 +73,18 @@ impl Capturer {
         size: [u32; 2],
         clear: [f64; 4],
     ) -> anyhow::Result<RgbaImage> {
+        self.capture_with_ambient(draw, view, size, clear, 255)
+    }
+
+    /// Captures a game with its chosen clear colour (linear RGBA) and ambient light level.
+    pub fn capture_with_ambient(
+        &mut self,
+        draw: &DrawList,
+        view: &View,
+        size: [u32; 2],
+        clear: [f64; 4],
+        ambient: u8,
+    ) -> anyhow::Result<RgbaImage> {
         let limits = self.gpu.device.limits();
         check_size(
             size,
@@ -82,6 +94,7 @@ impl Capturer {
         let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
         let mut frame = Frame::default();
         build_frame(draw, draw, 1.0, &camera, &mut frame);
+        frame.ambient = ambient;
         let (gpu, renderer) = (&self.gpu, &mut self.renderer);
         render_frame_offscreen(gpu, renderer, size, &camera, &frame, clear)
     }
@@ -184,7 +197,9 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
         DrawItem::Rect { center, half, .. } | DrawItem::Sprite { center, half, .. } => {
             (*center, [fx(half.x), fx(half.y)])
         }
-        DrawItem::Circle { center, radius, .. } => (*center, [fx(*radius), fx(*radius)]),
+        DrawItem::Circle { center, radius, .. } | DrawItem::Light { center, radius, .. } => {
+            (*center, [fx(*radius), fx(*radius)])
+        }
         DrawItem::Number {
             pos,
             value,

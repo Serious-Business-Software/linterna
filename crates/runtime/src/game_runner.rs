@@ -64,7 +64,7 @@ pub fn listener_x(camera: &Camera) -> f32 {
 }
 
 /// Fills `out` with what a player draws for a game's `view` at `aspect`, `t` of the way from the `prev` tick's draw
-/// list to `curr`'s, and returns the camera. The desktop and web players both draw through this.
+/// list to `curr`'s in full daylight, and returns the camera.
 pub fn build_view_frame(
     view: &View,
     prev: &DrawList,
@@ -75,6 +75,21 @@ pub fn build_view_frame(
 ) -> Camera {
     let camera = camera_for_view(view, aspect);
     build_frame(prev, curr, t, &camera, out);
+    camera
+}
+
+/// Builds a frame for the desktop or web player with the game's ambient light level.
+pub fn build_view_frame_with_ambient(
+    view: &View,
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
+    aspect: f32,
+    ambient: u8,
+    out: &mut Frame,
+) -> Camera {
+    let camera = build_view_frame(view, prev, curr, t, aspect, out);
+    out.ambient = ambient;
     camera
 }
 
@@ -185,16 +200,17 @@ impl<G: Game> GameRunner<G> {
         if g.is_hidden() {
             return Ok(false);
         }
-        let view = G::view(self.session.state());
-        let camera = build_view_frame(
-            &view,
+        let state = self.session.state();
+        let camera = build_view_frame_with_ambient(
+            &G::view(state),
             &self.prev,
             &self.curr,
             t,
             g.aspect(),
+            G::ambient(state),
             &mut self.frame,
         );
-        g.clear = render::pipeline::clear_color(G::background(self.session.state()));
+        g.clear = render::pipeline::clear_color(G::background(state));
         g.present_frame(&camera, &self.frame)
     }
 

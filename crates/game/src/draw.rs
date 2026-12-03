@@ -67,6 +67,14 @@ pub enum DrawItem {
         max_width: Option<Fx>,
         layer: i8,
     },
+    /// A world light that adds `color` at `intensity` (255 is full) at `center`, fading smoothly to nothing
+    /// at `radius`. Lights add up to full daylight and are ignored in screen space.
+    Light {
+        center: WorldPos,
+        radius: Fx,
+        color: Color,
+        intensity: u8,
+    },
 }
 
 /// Where a draw list entry is placed.

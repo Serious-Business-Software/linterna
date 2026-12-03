@@ -1,5 +1,5 @@
 //! A frame to draw: shape and atlas sprite instances in batches that share a pipeline and a camera, ordered by space
-//! (world, then screen), then layer, then list order.
+//! (world, then screen), then layer, then list order, plus the world lights and the ambient level they add to.
 
 use crate::draw_list::{fx_units, place, push_shape, visible};
 use crate::instance::SpriteInstance;
@@ -25,6 +25,18 @@ pub struct AtlasInstance {
     pub packed: u32,
 }
 
+/// One world light for the GPU's light buffer.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
+pub struct LightInstance {
+    /// Centre relative to the camera, in units.
+    pub pos: [f32; 2],
+    /// Reach in units.
+    pub radius: f32,
+    /// `color | intensity << 8`.
+    pub packed: u32,
+}
+
 /// Set in `AtlasInstance::packed` for a text glyph.
 pub const GLYPH_PAGE_BIT: u32 = 1 << 17;
 
@@ -45,7 +57,6 @@ pub struct Batch {
     pub range: Range<u32>,
 }
 
-#[derive(Default)]
 pub struct Frame {
     pub shapes: Vec<SpriteInstance>,
     pub sprites: Vec<AtlasInstance>,
@@ -54,7 +65,26 @@ pub struct Frame {
     pub atlas: Option<&'static Atlas>,
     /// The font of the first text item. Text in any other font is skipped.
     pub font: Option<FontId>,
+    /// The world lights, drawn into the light buffer that multiplies the world batches when `ambient` is below 255.
+    pub lights: Vec<LightInstance>,
+    /// The game's ambient level (see `game::Game::ambient`), reset to 255 by `clear`.
+    pub ambient: u8,
     order: Vec<(Space, i8, usize)>,
+}
+
+impl Default for Frame {
+    fn default() -> Frame {
+        Frame {
+            shapes: Vec::new(),
+            sprites: Vec::new(),
+            batches: Vec::new(),
+            atlas: None,
+            font: None,
+            lights: Vec::new(),
+            ambient: 255,
+            order: Vec::new(),
+        }
+    }
 }
 
 impl Frame {
@@ -64,6 +94,8 @@ impl Frame {
         self.batches.clear();
         self.atlas = None;
         self.font = None;
+        self.lights.clear();
+        self.ambient = 255;
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -139,6 +171,12 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
             rel[1] = -rel[1];
         }
         let item = &curr.items()[i].2;
+        if let DrawItem::Light { .. } = item {
+            if space == Space::World {
+                push_light(cam, out, rel, item);
+            }
+            continue;
+        }
         let pipe = match item {
             DrawItem::Sprite { .. } | DrawItem::Text { .. } => Pipe::Atlas,
             _ => Pipe::Shapes,
@@ -163,6 +201,27 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
         }
     }
     out.order = order;
+}
+
+fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
+    let DrawItem::Light {
+        radius,
+        color,
+        intensity,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let r = fx_units(*radius);
+    if *color == Color::Clear || *intensity == 0 || r <= 0.0 || !visible(camera, rel, [r, r]) {
+        return;
+    }
+    out.lights.push(LightInstance {
+        pos: rel,
+        radius: r,
+        packed: *color as u32 | u32::from(*intensity) << 8,
+    });
 }
 
 fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {

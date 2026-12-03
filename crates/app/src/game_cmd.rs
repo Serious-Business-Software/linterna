@@ -7,7 +7,7 @@ use anyhow::Context;
 use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
 use game::{DrawList, Game, Settings, Shell};
-use render::capture::capture_game_clear;
+use render::capture::Capturer;
 use render::pipeline::clear_color;
 use render::readback::RgbaImage;
 use runtime::config::SNAPSHOT_EVERY;
@@ -98,10 +98,11 @@ impl From<GameStateArgs> for GameCommand {
 
 /// Renders the session's current state offscreen at `size`.
 pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
+    let state = session.state();
     let mut list = DrawList::default();
-    G::draw(session.state(), &mut list);
-    let clear = clear_color(G::background(session.state()));
-    capture_game_clear(&list, &G::view(session.state()), size, clear)
+    G::draw(state, &mut list);
+    let clear = clear_color(G::background(state));
+    Capturer::new()?.capture_with_ambient(&list, &G::view(state), size, clear, G::ambient(state))
 }
 
 pub type DefaultAudioBuilder =

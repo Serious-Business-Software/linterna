@@ -38,7 +38,8 @@ fn item_pos(item: &DrawItem) -> WorldPos {
     match item {
         DrawItem::Rect { center, .. }
         | DrawItem::Circle { center, .. }
-        | DrawItem::Sprite { center, .. } => *center,
+        | DrawItem::Sprite { center, .. }
+        | DrawItem::Light { center, .. } => *center,
         DrawItem::Number { pos, .. } | DrawItem::Text { pos, .. } => *pos,
     }
 }
@@ -82,7 +83,7 @@ pub fn build_draw_list(
     out.extend_from_slice(&frame.shapes);
 }
 
-/// Pushes the instances of a shape item drawn at `rel`; a sprite pushes nothing.
+/// Pushes the instances of a shape item drawn at `rel`; a sprite, text or light pushes nothing.
 pub(crate) fn push_shape(
     camera: &Camera,
     out: &mut Vec<SpriteInstance>,
@@ -115,7 +116,7 @@ pub(crate) fn push_shape(
                 push(camera, out, at, [h * 0.3, h * 0.5], kind, *color);
             }
         }
-        DrawItem::Sprite { .. } | DrawItem::Text { .. } => {}
+        DrawItem::Sprite { .. } | DrawItem::Text { .. } | DrawItem::Light { .. } => {}
     }
 }
 

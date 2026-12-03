@@ -65,4 +65,9 @@ pub trait Game: Sized {
     fn background(_state: &Self::State) -> Option<Color> {
         None
     }
+    /// The world's base light level, from 0 (dark) to 255 (daylight).
+    /// World lights add to this level. Screen items keep their original colours.
+    fn ambient(_state: &Self::State) -> u8 {
+        255
+    }
 }

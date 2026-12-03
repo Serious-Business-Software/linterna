@@ -306,4 +306,12 @@ impl<G: Game> Game for Shell<G> {
             Some(Color::Black)
         }
     }
+
+    fn ambient(state: &Self) -> u8 {
+        if state.phase == ShellPhase::Playing {
+            G::ambient(&state.inner)
+        } else {
+            255
+        }
+    }
 }

@@ -1351,3 +1351,15 @@ passed with the implementation, as did the unchanged parent files
 The filtered headless workspace suite, Clippy, formatting, web wasm check
 and runtime check without default features passed. No answer-key or
 protected-edit flags are needed.
+
+## [E3V2] Carry lights and the ambient level into the frame
+
+Keep the camera API and its `View` literals compatible. Give games a daylight
+default through `Game::ambient` and pass that level to desktop, web, and capture
+frames. Build world lights using the existing draw-list interpolation. The
+first red tests are `render::light_frame` and `runtime::runtime_view_ambient`.
+
+The first runs failed with missing light, ambient and frame-building symbols
+(E0432, E0599 and E0609). The required cloud checks passed, including the GPU
+tests and both simulation hashes. The cloud scratch copy compiled and passed
+all 1044 tests from ab1df57. No answer-key or protected-edit flags are needed.
