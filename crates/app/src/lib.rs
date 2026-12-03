@@ -18,7 +18,17 @@ pub mod sim_thread;
 /// The shared entry point of the `linterna` binary and its `app` alias.
 pub fn main_entry() -> anyhow::Result<()> {
     use clap::Parser;
-    match cli::Tool::parse().command {
+    let executable = std::env::current_exe().ok();
+    let tool = match executable.as_deref().and_then(cli::bundled_game) {
+        Some(game) => cli::Tool::parse_from(
+            ["linterna", "play", game]
+                .map(std::ffi::OsString::from)
+                .into_iter()
+                .chain(std::env::args_os().skip(1)),
+        ),
+        None => cli::Tool::parse(),
+    };
+    match tool.command {
         cli::Subcommands::Run(args) => runner::run(args),
         cli::Subcommands::Capture(args) => capture::run_capture(args),
         cli::Subcommands::BenchFrames(args) => bench_frames::run_bench(args),

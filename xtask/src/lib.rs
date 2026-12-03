@@ -3,6 +3,7 @@
 pub mod fonts;
 
 pub mod assets;
+pub mod bundle;
 pub mod gate;
 pub mod web;
 

@@ -4,6 +4,7 @@ use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use xtask::Tier;
+use xtask::bundle::{Game, Target};
 use xtask::gate::{self, GateArgs};
 
 #[derive(Parser)]
@@ -18,6 +19,12 @@ enum Command {
     Gate(GateArgs),
     /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
     Web,
+    /// Package one game for macOS or the web.
+    Bundle {
+        game: Game,
+        #[arg(long, value_enum)]
+        target: Target,
+    },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
         /// Write nothing; fail if any committed output differs from a fresh pack.
@@ -57,6 +64,11 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Gate(args) => gate::run(&args)?,
         Command::Web => {
             xtask::web::build(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+            true
+        }
+        Command::Bundle { game, target } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::bundle::build(root, game, target)?;
             true
         }
         Command::Fonts { check } => {

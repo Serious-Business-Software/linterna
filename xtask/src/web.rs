@@ -10,6 +10,8 @@ const LANTERN_PAGE: &str = include_str!("../assets/lantern.html");
 const TARGET: &str = "wasm32-unknown-unknown";
 /// The name of the generated module files: `linterna_web.js` and `linterna_web_bg.wasm`.
 const OUT_NAME: &str = "linterna_web";
+pub(crate) const OUTPUT_FILES: [&str; 3] =
+    ["index.html", "linterna_web.js", "linterna_web_bg.wasm"];
 
 pub fn page() -> &'static str {
     PAGE
@@ -112,16 +114,17 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
         .arg(&out_dir)
         .arg(root.join(format!("target/{TARGET}/release/web.wasm")));
     run(&mut bindgen, "wasm-bindgen")?;
-    std::fs::write(out_dir.join("index.html"), PAGE)?;
+    let [index, js, wasm] = OUTPUT_FILES;
+    std::fs::write(out_dir.join(index), PAGE)?;
     // The same module serves both pages: one game per page, picked by `start`.
     let lantern_dir = root.join("dist/web/lantern");
     std::fs::create_dir_all(&lantern_dir)?;
-    for file in [format!("{OUT_NAME}.js"), format!("{OUT_NAME}_bg.wasm")] {
-        std::fs::copy(out_dir.join(&file), lantern_dir.join(&file))?;
+    for file in [js, wasm] {
+        std::fs::copy(out_dir.join(file), lantern_dir.join(file))?;
     }
-    std::fs::write(lantern_dir.join("index.html"), LANTERN_PAGE)?;
+    std::fs::write(lantern_dir.join(index), LANTERN_PAGE)?;
     println!("wrote {}", lantern_dir.display());
-    let wasm = out_dir.join(format!("{OUT_NAME}_bg.wasm"));
+    let wasm = out_dir.join(wasm);
     let raw = std::fs::metadata(&wasm)?.len();
     let gzip = compressed_size("gzip", &["-9", "-c"], &wasm);
     let brotli = compressed_size("brotli", &["-q", "11", "-c"], &wasm);

@@ -1,7 +1,20 @@
 //! Command line arguments.
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// Selects the game for an executable installed under an app bundle's `Contents/MacOS`.
+pub fn bundled_game(executable: &Path) -> Option<&str> {
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    let game = executable.file_name()?.to_str()?;
+    (macos.ends_with("MacOS")
+        && contents.ends_with("Contents")
+        && bundle.extension().is_some_and(|ext| ext == "app")
+        && crate::registry::games().contains(&game))
+    .then_some(game)
+}
 
 #[derive(Parser)]
 #[command(name = "linterna", about = "Linterna, a game engine for AI agents")]

@@ -931,3 +931,61 @@ tests listed under A4. The sole failure was the unchanged parent test
 `determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores`. Its answer-key
 override is inherited by all four A5 commits. Clippy, rustfmt, the Wasm web check,
 and the runtime without default features passed for every commit.
+
+## [D1] Package games for macOS and the web
+
+The plan shares the release version through the workspace manifest. The macOS command builds the host release of `linterna` and copies it into the selected app, where its executable path selects the game. The web command packages the existing browser output with instructions for serving wasm. `xtask/tests/bundle.rs` covers plist fields and escaping, identifier formatting, file layouts and unknown games. `crates/app/tests/bundled_play.rs` covers launch routing without opening a window.
+
+Both new test files first failed to compile with `E0432` for the missing bundle APIs. All six tests passed after implementation. The release runs printed Pong `125a5681757a3348` at 3600 ticks and Lantern `e8aecd14507a9b7f` at 600 ticks.
+
+The macOS build keeps release stripping disabled because the macOS 27 loader rejected a stripped procedural macro with a misaligned LINKEDIT string pool. Both assembled plists passed `plutil -lint`. The installed binaries declared a deployment target of 13.0 and selected the `play` command when invoked with `--help`.
+
+The workspace test run excluded the following GPU and capture tests.
+
+```text
+agent_acceptance::an_agent_plays_pong_branches_and_verifies_over_mcp
+agent_capture_background::an_agent_capture_of_lantern_has_a_black_corner_and_pong_does_not
+atlas_pages::uploads_make_an_array_of_at_least_two_layers
+capture::a_capture_above_the_texture_limit_is_an_error_not_a_panic
+capture::a_capture_larger_than_any_window_succeeds
+capture::capturing_twice_gives_identical_pixels_and_the_simulators_hash
+capture::the_json_line_has_tick_hash_path_and_alive
+capture_dir_mode::the_default_capture_directory_is_owner_only_inside_the_root
+capture_review::one_capturer_renders_several_captures
+clear_color::an_offscreen_frame_is_cleared_to_the_chosen_background
+draw_list::a_green_rect_fills_its_half_size_and_no_more
+draw_list::a_number_lights_both_digit_cells_and_leaves_the_gap_clear
+draw_list::items_are_culled_ordered_and_clear_items_are_skipped
+draw_list::snap_draws_at_the_current_position_and_otherwise_interpolates
+engine_capture::capture_rejects_a_zero_size
+engine_capture::capture_writes_a_png_and_describes_it
+engine_gpu_reuse::the_gpu_is_opened_on_the_first_capture_and_kept
+engine_paths_hardening::a_capture_into_the_root_writes_the_png_by_rename
+engine_paths_hardening::a_default_capture_lands_owner_only_inside_the_root
+engine_paths_hardening::capture_never_follows_a_planted_temporary_file
+frame_draw::screen_items_stay_in_the_letterbox_when_the_camera_moves
+frame_draw::shapes_draw_the_same_pixels_through_frames
+front_end_parity::the_guide_examples_answer_the_same_through_every_front_end
+game_background::lantern_has_a_black_void_and_pong_keeps_the_default
+game_capture::a_capture_shows_paddles_ball_and_scores
+game_capture::the_capture_command_writes_a_png_and_prints_the_hash
+mcp_output_conformance::every_tool_success_and_error_conforms_to_its_output_schema
+mcp_review::every_tool_answers_with_its_declared_response
+offscreen::a_png_round_trips_the_size
+offscreen::an_empty_list_renders_only_the_clear_colour
+offscreen::an_enemy_draws_red_at_the_centre_over_the_clear_colour
+offscreen::only_a_player_instance_draws_a_player_coloured_centre
+offscreen::the_same_input_renders_identically_and_the_grown_buffer_is_reused
+offscreen::write_the_sample_scene
+readback::readback_removes_row_padding_and_writes_png
+sprite_draw::flip_x_mirrors_the_image
+sprite_draw::half_alpha_blends_over_what_is_below
+sprite_draw::the_higher_layer_wins_even_when_listed_first_and_tint_multiplies
+sprite_draw::the_sprite_scene_matches_the_golden_capture
+tool::capture_prints_exactly_one_json_line_on_stdout
+unset_size::an_unset_target_size_draws_a_small_sprite_and_keeps_the_corner_clear
+```
+
+The run also excluded `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report` because they invoke the gate CLI. The parent test files were byte-identical in the candidate.
+
+The headless workspace suite, workspace Clippy with warnings denied, formatting check, wasm check, and runtime check without default features passed. Both web bundles contained copies of their game page, generated JavaScript and wasm, plus a README specifying `application/wasm`.

@@ -48,6 +48,18 @@ Play Pong in a desktop window:
 cargo run --bin linterna -- play pong
 ```
 
+Use `cargo xtask bundle` to package Pong or Lantern for distribution.
+
+```sh
+cargo xtask bundle pong --target mac
+cargo xtask bundle lantern --target web
+```
+
+The macOS command runs on a Mac and writes a host-native app under `dist/mac/`.
+Opening the app starts the selected game. The build leaves distribution signing and notarization to the owner.
+The web command requires the wasm target and the version of `wasm-bindgen-cli` pinned in `Cargo.lock`.
+It writes a static site under `dist/web-bundle/<game>/` with HTTP serving instructions.
+
 ## Documentation
 
 - `docs/AGENT-INTERFACE.md`: MCP, REPL, and library interface for driving games
