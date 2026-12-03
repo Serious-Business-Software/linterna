@@ -6,6 +6,7 @@ use crate::instance::SpriteInstance;
 use crate::present::Camera;
 use bytemuck::{Pod, Zeroable};
 use fixed::{Fx, WorldPos};
+use game::text::{Align, FontId};
 use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space};
 use std::ops::Range;
 
@@ -19,9 +20,13 @@ pub struct AtlasInstance {
     pub half: [f32; 2],
     /// The frame's rectangle on its page in pixels: `x | y << 16`, then `w | h << 16`.
     pub rect: [u32; 2],
-    /// `page | tint << 8 | flip_x << 16`.
+    /// `page | tint << 8 | flip_x << 16`, plus `GLYPH_PAGE_BIT` for a glyph, which samples the glyph page (the last
+    /// layer) instead of `page`.
     pub packed: u32,
 }
+
+/// Set in `AtlasInstance::packed` for a text glyph.
+pub const GLYPH_PAGE_BIT: u32 = 1 << 17;
 
 /// Which pipeline draws a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +52,8 @@ pub struct Frame {
     pub batches: Vec<Batch>,
     /// The atlas of the first sprite in the list. Sprites from any other atlas are skipped.
     pub atlas: Option<&'static Atlas>,
+    /// The font of the first text item. Text in any other font is skipped.
+    pub font: Option<FontId>,
     order: Vec<(Space, i8, usize)>,
 }
 
@@ -56,6 +63,7 @@ impl Frame {
         self.sprites.clear();
         self.batches.clear();
         self.atlas = None;
+        self.font = None;
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -105,7 +113,7 @@ pub fn letterbox(size: [u32; 2]) -> [u32; 4] {
 
 fn layer(item: &DrawItem) -> i8 {
     match item {
-        DrawItem::Sprite { layer, .. } => *layer,
+        DrawItem::Sprite { layer, .. } | DrawItem::Text { layer, .. } => *layer,
         _ => 0,
     }
 }
@@ -132,13 +140,14 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
         }
         let item = &curr.items()[i].2;
         let pipe = match item {
-            DrawItem::Sprite { .. } => Pipe::Atlas,
+            DrawItem::Sprite { .. } | DrawItem::Text { .. } => Pipe::Atlas,
             _ => Pipe::Shapes,
         };
         let start = out.len(pipe);
-        match pipe {
-            Pipe::Atlas => push_sprite(cam, out, rel, item),
-            Pipe::Shapes => push_shape(cam, &mut out.shapes, rel, item),
+        match item {
+            DrawItem::Sprite { .. } => push_sprite(cam, out, rel, item),
+            DrawItem::Text { .. } => push_text(cam, out, rel, space == Space::Screen, item),
+            _ => push_shape(cam, &mut out.shapes, rel, item),
         }
         let end = out.len(pipe);
         if end == start {
@@ -186,4 +195,50 @@ fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem)
         rect: [pair(r.x, r.y), pair(r.w, r.h)],
         packed: u32::from(r.page) | (*tint as u32) << 8 | u32::from(*flip_x) << 16,
     });
+}
+
+/// Pushes one glyph instance per placed glyph of a text item whose text box anchor is at `rel` (y up). On screen,
+/// glyph corners round to whole virtual pixels so the 1:1 glyph bitmaps stay sharp.
+fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: &DrawItem) {
+    let DrawItem::Text {
+        text,
+        font,
+        px,
+        color,
+        align,
+        max_width,
+        ..
+    } = item
+    else {
+        return;
+    };
+    if *color == Color::Clear || *out.font.get_or_insert(*font) != *font {
+        return;
+    }
+    let Some(laid) = font.layout(*px, text, *max_width, *align) else {
+        return;
+    };
+    let room = fx_units(max_width.unwrap_or(laid.width));
+    let left = rel[0]
+        - match align {
+            Align::Left => 0.0,
+            Align::Center => room / 2.0,
+            Align::Right => room,
+        };
+    let round = |v: f32| if snap { v.round() } else { v };
+    for g in &laid.glyphs {
+        let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
+        let corner = [round(left + fx_units(g.x)), round(rel[1] - fx_units(g.y))];
+        let center = [corner[0] + half[0], corner[1] - half[1]];
+        if !visible(camera, center, half) {
+            continue;
+        }
+        let pair = |a: u32, b: u32| (a & 0xffff) | (b & 0xffff) << 16;
+        out.sprites.push(AtlasInstance {
+            pos: center,
+            half,
+            rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
+            packed: (*color as u32) << 8 | GLYPH_PAGE_BIT,
+        });
+    }
 }

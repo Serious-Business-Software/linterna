@@ -10,6 +10,7 @@ use crate::instance::SpriteInstance;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
+use game::text::FontId;
 use game::{Atlas, Space};
 use wgpu::util::DeviceExt;
 
@@ -62,6 +63,8 @@ pub struct SpriteRenderer {
     atlas_groups: [wgpu::BindGroup; 2],
     /// The atlas whose pages are uploaded, kept until a frame names another.
     atlas: Option<&'static Atlas>,
+    /// The font whose glyph atlas is uploaded as the last layer, kept likewise.
+    font: Option<FontId>,
     shape_instances: Instances,
     atlas_instances: Instances,
     /// Pixel size of the target being drawn to; `render_offscreen` sets it and a window sets it on resize. `[0, 0]`
@@ -185,6 +188,7 @@ impl SpriteRenderer {
             shape_groups,
             atlas_groups,
             atlas: None,
+            font: None,
             shape_instances: Instances::new(device, INSTANCE_BYTES),
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
             target_size: [0, 0],
@@ -217,14 +221,16 @@ impl SpriteRenderer {
         frame: &Frame,
         clear: [f64; 4],
     ) {
-        if let Some(a) = frame
+        let new_atlas = frame
             .atlas
-            .filter(|a| !self.atlas.is_some_and(|b| std::ptr::eq(*a, b)))
-        {
-            let view = atlas::upload(gpu, Some(a));
+            .filter(|a| !self.atlas.is_some_and(|b| std::ptr::eq(*a, b)));
+        let new_font = frame.font.filter(|f| self.font != Some(*f));
+        if new_atlas.is_some() || new_font.is_some() {
+            let (a, f) = (new_atlas.or(self.atlas), new_font.or(self.font));
+            let view = atlas::upload_with_font(gpu, a, f);
             let (device, layout) = (&gpu.device, &self.layout);
             self.atlas_groups = bind_groups(device, layout, &self.uniforms, &view, &self.sampler);
-            self.atlas = Some(a);
+            (self.atlas, self.font) = (a, f);
         }
         self.shape_instances
             .upload(gpu, bytemuck::cast_slice(&frame.shapes));

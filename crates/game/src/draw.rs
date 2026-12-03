@@ -1,5 +1,6 @@
 //! What a game asks the renderer to draw, and where to look.
 
+use crate::text::{Align, FontId};
 use fixed::{Fx, Vec2Fx, WorldPos};
 
 /// A named palette entry. The renderer owns the actual RGB values.
@@ -50,6 +51,20 @@ pub enum DrawItem {
         frame: u16,
         flip_x: bool,
         tint: Color,
+        layer: i8,
+    },
+    /// `text` in `font` at `px` pixels, laid out by `game::text::layout` (wrapped at `max_width` when given). `pos`
+    /// is the top of the text box and, by `align`, its left edge, centre or right edge; the box is `max_width` wide,
+    /// or as wide as the widest line. One layout pixel is one unit in either space. Glyphs are never interpolated:
+    /// only `pos` moves between ticks, and on screen every glyph lands on whole virtual pixels.
+    Text {
+        pos: WorldPos,
+        text: String,
+        font: FontId,
+        px: u16,
+        color: Color,
+        align: Align,
+        max_width: Option<Fx>,
         layer: i8,
     },
 }

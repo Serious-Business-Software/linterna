@@ -128,6 +128,7 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             let digits = f64::from(value.checked_ilog10().unwrap_or(0) + 1);
             (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
         }
+        DrawItem::Text { .. } => (WorldPos::default(), [0.0; 2]),
     }
 }
 

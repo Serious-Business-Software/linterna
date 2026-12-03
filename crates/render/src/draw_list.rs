@@ -39,7 +39,7 @@ fn item_pos(item: &DrawItem) -> WorldPos {
         DrawItem::Rect { center, .. }
         | DrawItem::Circle { center, .. }
         | DrawItem::Sprite { center, .. } => *center,
-        DrawItem::Number { pos, .. } => *pos,
+        DrawItem::Number { pos, .. } | DrawItem::Text { pos, .. } => *pos,
     }
 }
 
@@ -115,7 +115,7 @@ pub(crate) fn push_shape(
                 push(camera, out, at, [h * 0.3, h * 0.5], kind, *color);
             }
         }
-        DrawItem::Sprite { .. } => {}
+        DrawItem::Sprite { .. } | DrawItem::Text { .. } => {}
     }
 }
 

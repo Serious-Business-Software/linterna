@@ -30,7 +30,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1)
     var o: VOut;
     o.pos = vec4((ipos + corner * half_size) * u.scale, 0.0, 1.0);
     o.uv = (xy + t * wh) / vec2<f32>(textureDimensions(pages));
-    o.page = packed & 0xffu;
+    // A glyph samples the glyph page, always the last layer.
+    o.page = select(packed & 0xffu, textureNumLayers(pages) - 1u, ((packed >> 17u) & 1u) == 1u);
     o.tint = (packed >> 8u) & 0xffu;
     return o;
 }

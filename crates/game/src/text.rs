@@ -2,6 +2,7 @@
 //! logic and `state` can measure and lay out text deterministically. The atlas pixels are the renderer's concern.
 
 use fixed::Fx;
+use std::sync::OnceLock;
 
 mod layout;
 pub use layout::{Align, Line, PlacedGlyph, TextLayout, layout, measure};
@@ -176,4 +177,73 @@ impl Font {
 /// The engine's default font, parsed from [`DEFAULT_FONT_JSON`].
 pub fn default_font() -> Font {
     Font::from_json(DEFAULT_FONT_JSON).expect("the committed default font metrics parse")
+}
+
+/// A packed font as embedded in a program: its metrics table and its coverage atlas PNG, parsed once on first use.
+pub struct FontAsset {
+    pub json: &'static str,
+    pub atlas: &'static [u8],
+    parsed: OnceLock<Font>,
+}
+
+impl FontAsset {
+    pub const fn new(json: &'static str, atlas: &'static [u8]) -> FontAsset {
+        FontAsset {
+            json,
+            atlas,
+            parsed: OnceLock::new(),
+        }
+    }
+}
+
+/// The engine's default font.
+pub static DEFAULT_FONT: FontAsset = FontAsset::new(DEFAULT_FONT_JSON, DEFAULT_FONT_ATLAS);
+
+/// A font a text item draws with. Two ids are equal when they name the same asset.
+#[derive(Clone, Copy)]
+pub struct FontId(&'static FontAsset);
+
+impl FontId {
+    pub const DEFAULT: FontId = FontId(&DEFAULT_FONT);
+
+    pub const fn new(asset: &'static FontAsset) -> FontId {
+        FontId(asset)
+    }
+
+    pub fn asset(self) -> &'static FontAsset {
+        self.0
+    }
+
+    /// The parsed font. Panics if the asset's metrics do not parse, which the packer and its tests rule out.
+    pub fn font(self) -> &'static Font {
+        let asset = self.0;
+        asset
+            .parsed
+            .get_or_init(|| Font::from_json(asset.json).expect("packed font metrics parse"))
+    }
+
+    /// [`layout`] at `px`, or `None` when the font was not packed at that size.
+    pub fn layout(
+        self,
+        px: u16,
+        text: &str,
+        max_width: Option<Fx>,
+        align: Align,
+    ) -> Option<TextLayout> {
+        Some(layout(self.font().size(px)?, text, max_width, align))
+    }
+}
+
+impl PartialEq for FontId {
+    fn eq(&self, other: &FontId) -> bool {
+        std::ptr::eq(self.0, other.0)
+    }
+}
+
+impl Eq for FontId {}
+
+impl std::fmt::Debug for FontId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "FontId({:?})", self.font().name)
+    }
 }
