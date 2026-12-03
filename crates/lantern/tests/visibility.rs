@@ -7,7 +7,9 @@ use lantern::rules::{Mover, nearest_cell};
 use lantern::{Lantern, LanternConfig, LanternState, Wanderer};
 
 fn fresh(extra: serde_json::Value) -> LanternState {
-    let c: LanternConfig = serde_json::from_value(extra).unwrap();
+    let mut c: LanternConfig = serde_json::from_value(extra).unwrap();
+    // The plain look: these tests pin the shapes; tests/art.rs checks the sprite look draws the same tiles.
+    c.art = false;
     Lantern::init(&c, 1).unwrap()
 }
 

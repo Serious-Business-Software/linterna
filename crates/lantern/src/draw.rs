@@ -1,13 +1,17 @@
 //! What Lantern draws: only lit and remembered tiles, walls included (the darkness is everything else), the exit once it has been
 //! seen, wanderers only while lit, the player, and a brief ring where a noise was made.
 //!
+//! With `art` on, the same items are sprites from `assets.json`: floor and wall tiles (remembered ones tinted
+//! gray), the exit above them, then wanderers, then the player, who faces and animates its move.
+//!
 //! The maze is drawn as a (2w+1) by (2h+1) grid of one-unit tiles: cells at odd coordinates, the sides between them
 //! (a wall or an opening) at mixed ones, and corners, always wall, at even ones. Tile (0, 0) is the top-left corner.
 
 use crate::maze::{EAST, SOUTH};
 use crate::rules::{LanternState, Mover, RING_TICKS, lit, nearest_cell};
+use crate::sprites::{EXIT, FLOOR, PLAYER, WALL, WANDERER};
 use fixed::{Fx, Vec2Fx, WorldPos};
-use game::{Color, DrawItem, DrawList};
+use game::{Color, DrawItem, DrawList, SpriteId};
 
 pub const PLAYER_ID: u32 = 1;
 pub const EXIT_ID: u32 = 2;
@@ -66,6 +70,32 @@ fn floor(s: &LanternState, tx: usize, ty: usize) -> bool {
     }
 }
 
+/// A sprite drawn in place of a shape: `sprite` filling `half`, facing left when `west`.
+fn art(center: WorldPos, half: Vec2Fx, sprite: SpriteId, frame: u16, west: bool) -> DrawItem {
+    let layer = [(EXIT, 1), (WANDERER, 2), (PLAYER, 3)];
+    DrawItem::Sprite {
+        center,
+        half,
+        sprite,
+        frame,
+        flip_x: west,
+        tint: Color::White,
+        layer: layer.iter().find(|l| l.0 == sprite).map_or(0, |l| l.1),
+    }
+}
+
+/// A mover's sprite: a two-frame step cycle of `period` ticks per frame while it moves, facing its move.
+fn mover_art(s: &LanternState, m: &Mover, sprite: SpriteId, period: u32) -> DrawItem {
+    let frame = if m.next.is_some() {
+        s.ticks / period % 2
+    } else {
+        0
+    };
+    let west = m.next.is_some_and(|n| n + 1 == m.at);
+    let half = Vec2Fx::new(Fx(ONE / 2), Fx(ONE / 2));
+    art(mover_pos(s, m), half, sprite, frame as u16, west)
+}
+
 pub fn draw(s: &LanternState, out: &mut DrawList) {
     let light = lit(s);
     let (w, h) = (s.maze.width as usize, s.maze.height as usize);
@@ -87,25 +117,35 @@ pub fn draw(s: &LanternState, out: &mut DrawList) {
                 _ => continue,
             };
             let (x, y) = tile_offset(s, tx as i32, ty as i32);
-            let rect = DrawItem::Rect {
-                center: at(x, y),
-                half,
-                color,
+            let rect = if s.params.art {
+                let sprite = if floor { FLOOR } else { WALL };
+                let mut tile = art(at(x, y), half, sprite, 0, false);
+                if let (DrawItem::Sprite { tint, .. }, Color::Dim) = (&mut tile, color) {
+                    *tint = Color::Gray;
+                }
+                tile
+            } else {
+                DrawItem::Rect {
+                    center: at(x, y),
+                    half,
+                    color,
+                }
             };
             out.push(TILE_ID + (ty * tw + tx) as u32, false, rect);
         }
     }
     if light[s.exit] || s.seen[s.exit] {
         let (x, y) = cell_offset(s, s.exit);
-        out.push(
-            EXIT_ID,
-            false,
+        let exit = if s.params.art {
+            art(at(x, y), half, EXIT, 0, false)
+        } else {
             DrawItem::Rect {
                 center: at(x, y),
                 half,
                 color: Color::Green,
-            },
-        );
+            }
+        };
+        out.push(EXIT_ID, false, exit);
     }
     if let Some((cell, age)) = s.ring {
         let (x, y) = cell_offset(s, cell);
@@ -121,7 +161,10 @@ pub fn draw(s: &LanternState, out: &mut DrawList) {
         }
     }
     for (i, wanderer) in s.wanderers.iter().enumerate() {
-        if light[nearest_cell(&wanderer.mover)] {
+        if light[nearest_cell(&wanderer.mover)] && s.params.art {
+            let body = mover_art(s, &wanderer.mover, WANDERER, 8);
+            out.push(WANDERER_ID + i as u32, false, body);
+        } else if light[nearest_cell(&wanderer.mover)] {
             let body = DrawItem::Circle {
                 center: mover_pos(s, &wanderer.mover),
                 radius: Fx(ONE * 2 / 5),
@@ -130,10 +173,14 @@ pub fn draw(s: &LanternState, out: &mut DrawList) {
             out.push(WANDERER_ID + i as u32, false, body);
         }
     }
-    let body = DrawItem::Circle {
-        center: mover_pos(s, &s.player),
-        radius: Fx(ONE * 2 / 5),
-        color: Color::Yellow,
+    let body = if s.params.art {
+        mover_art(s, &s.player, PLAYER, 4)
+    } else {
+        DrawItem::Circle {
+            center: mover_pos(s, &s.player),
+            radius: Fx(ONE * 2 / 5),
+            color: Color::Yellow,
+        }
     };
     out.push(PLAYER_ID, false, body);
 }

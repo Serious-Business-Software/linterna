@@ -28,6 +28,8 @@ pub struct Params {
     pub wander_ticks: u32,
     pub noise: u32,
     pub bot: bool,
+    /// Drawing only; see `LanternConfig::art`.
+    pub art: bool,
 }
 
 /// Something that moves one cell at a time: it is at `at` until a move to `next` finishes, `left` of `dur` ticks on.

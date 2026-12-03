@@ -8,5 +8,6 @@
   "wanderers": 4,
   "wander_ticks": 14,
   "noise": 6,
-  "bot": false
+  "bot": false,
+  "art": true
 }

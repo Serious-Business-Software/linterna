@@ -4,7 +4,9 @@ use lantern::rules::lit;
 use lantern::{Lantern, LanternConfig, LanternState};
 
 fn fresh() -> LanternState {
-    let c: LanternConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+    let mut c: LanternConfig = serde_json::from_value(serde_json::json!({})).unwrap();
+    // The plain look: these tests pin the shapes; tests/art.rs checks the sprite look draws the same tiles.
+    c.art = false;
     Lantern::init(&c, 1).unwrap()
 }
 

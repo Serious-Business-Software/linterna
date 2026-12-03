@@ -6,6 +6,7 @@ pub mod bot;
 pub mod draw;
 pub mod maze;
 pub mod rules;
+pub mod sprites;
 
 use fixed::{Fx, WorldPos};
 use game::{Color, ConfigError, DrawList, Game, Inputs, StateHasher, TickCtx, View};
@@ -32,6 +33,9 @@ pub struct LanternConfig {
     pub noise: u32,
     /// The player is a simple bot that walks the shortest path to the exit.
     pub bot: bool,
+    /// Draw with the packed sprites (`assets.json`); false draws plain shapes. Only drawing reads it: it is not
+    /// hashed and never changes the simulation.
+    pub art: bool,
 }
 
 impl Default for LanternConfig {
@@ -47,6 +51,7 @@ impl Default for LanternConfig {
             wander_ticks: 14,
             noise: 6,
             bot: false,
+            art: true,
         }
     }
 }
@@ -101,6 +106,7 @@ impl Game for Lantern {
                 wander_ticks: c.wander_ticks,
                 noise: c.noise,
                 bot: c.bot,
+                art: c.art,
             },
             seed,
         );
