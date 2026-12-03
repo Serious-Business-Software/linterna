@@ -1517,3 +1517,12 @@ The five required cloud checks and the archived ab1df57 test compilation passed.
 Controller review of the I-0 lane. Mouse-direction aim is dropped from the contract: the coordinator never sees the player's position (it lives in game state), so mouse aiming stays in the recorded mouse position and games derive the direction. `Inputs::clamped` now canonicalizes aim before recording (`-32768` to `-32767`, `[0, 0]` to `None`) so equal intent has one recorded form. `SignedAxis` rejects unknown fields like the other binding types, and the MCP instructions document `aim`. New tests: `input_legacy_buttons.rs` (bound keys, a pad button and a second player through the legacy import, compared against the old `InputState`, with non-vacuity checks) and `input_aim_rounding.rs` (round to nearest, per-component clamp, canonical form). The one edit to an earlier I-0 test file swaps its `MouseDirection` source for the right stick (`--allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`).
 
 Parked for later lanes, recorded here so they are not lost: rumble routing and its stop-on-blur and clear-on-disconnect rules have no `LiveInput` API yet, so `rumble_is_output_only` only checks slot lookup until the runner cutover lane adds routing and a new test; refreshing a stick held through blur is an adapter duty (the backend re-reports live axes on refocus) and gets its test in the desktop and web device lanes; the `LiveInputState` and `GestureRecognizer` seams are scaffolding the cutover lane seals (spec, Owner decisions).
+
+## [P-0] Add the opt-in physics contract types
+
+Add the workspace member and its engine-owned fixed-point commands, query
+types, and results. The first red test is
+`common_value_rules_are_fixed_and_directional` in
+`crates/physics/tests/contract.rs`. The empty crate failed on unresolved
+physics types. The member uses the existing workspace glob and requires
+`--allow-new-member physics`.

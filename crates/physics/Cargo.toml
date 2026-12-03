@@ -1,0 +1,15 @@
+[package]
+name = "physics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+world = { path = "../world" }
+serde = { version = "1", features = ["derive"] }

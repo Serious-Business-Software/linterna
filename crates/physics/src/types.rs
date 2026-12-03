@@ -1,0 +1,254 @@
+use crate::{Fx, TileCoord, TileRect, Vec2Fx, WorldPos};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BodyId(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ColliderId(pub u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct JointId(pub u64);
+
+/// One turn is the full unsigned range. Positive rotation is counterclockwise.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Angle(pub u32);
+
+impl Angle {
+    pub const fn wrapping_add(self, other: Self) -> Self {
+        Self(self.0.wrapping_add(other.0))
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pose {
+    pub position: WorldPos,
+    pub rotation: Angle,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LocalPose {
+    pub offset: Vec2Fx,
+    pub rotation: Angle,
+}
+
+/// World units and turns per second, with positive Y up.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Velocity {
+    pub linear: Vec2Fx,
+    pub angular: Fx,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyKind {
+    Dynamic {
+        mass: Fx,
+        inertia: Fx,
+        ccd: bool,
+        can_sleep: bool,
+    },
+    Kinematic,
+    Static,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyDef {
+    pub kind: BodyKind,
+    pub pose: Pose,
+    pub velocity: Velocity,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyState {
+    pub pose: Pose,
+    pub velocity: Velocity,
+    pub sleeping: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConvexShape {
+    Circle {
+        radius: Fx,
+    },
+    /// World-aligned axes and center offset even when the owner rotates.
+    Aabb {
+        half_extents: Vec2Fx,
+    },
+    Box {
+        half_extents: Vec2Fx,
+    },
+    Polygon {
+        vertices: Vec<Vec2Fx>,
+    },
+    Capsule {
+        half_segment: Fx,
+        radius: Fx,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColliderShape {
+    Convex(ConvexShape),
+    TileMap {
+        bounds: TileRect,
+        solid: Vec<TileCoord>,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CollisionFilter {
+    pub layers: u32,
+    pub mask: u32,
+}
+
+impl CollisionFilter {
+    pub const ALL: Self = Self {
+        layers: u32::MAX,
+        mask: u32::MAX,
+    };
+
+    pub const fn allows(self, other: Self) -> bool {
+        self.layers & other.mask != 0 && other.layers & self.mask != 0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Material {
+    pub friction: Fx,
+    pub restitution: Fx,
+}
+
+impl Material {
+    pub fn mix(self, other: Self) -> Self {
+        Self {
+            friction: self.friction.min(other.friction),
+            restitution: self.restitution.max(other.restitution),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColliderKind {
+    Solid,
+    Sensor,
+    OneWay { local_normal: Vec2Fx },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColliderDef {
+    pub body: BodyId,
+    pub local_pose: LocalPose,
+    pub shape: ColliderShape,
+    pub filter: CollisionFilter,
+    pub material: Material,
+    pub kind: ColliderKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JointDef {
+    pub bodies: [BodyId; 2],
+    pub anchors: [Vec2Fx; 2],
+    pub collide_connected: bool,
+    pub kind: JointKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JointKind {
+    Distance {
+        length: Fx,
+    },
+    Revolute,
+    Prismatic {
+        local_axis_a: Vec2Fx,
+        reference_angle: Angle,
+        travel: Option<[Fx; 2]>,
+    },
+    Weld {
+        reference_angle: Angle,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileEdit {
+    pub at: TileCoord,
+    pub solid: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PhysicsCommand {
+    InsertBody(BodyId, BodyDef),
+    InsertCollider(ColliderId, ColliderDef),
+    InsertJoint(JointId, JointDef),
+    RemoveBody(BodyId),
+    RemoveCollider(ColliderId),
+    RemoveJoint(JointId),
+    SetFilter(ColliderId, CollisionFilter),
+    EditTiles(ColliderId, Vec<TileEdit>),
+    SetVelocity(BodyId, Velocity),
+    ApplyImpulse {
+        body: BodyId,
+        linear: Vec2Fx,
+        angular: Fx,
+    },
+    SetKinematicTarget(BodyId, Pose),
+    MoveCharacter(CharacterMove),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CharacterMove {
+    pub collider: ColliderId,
+    pub delta: Vec2Fx,
+    pub skin: Fx,
+    pub min_ground_dot: Fx,
+    pub max_step_height: Fx,
+    pub min_step_depth: Fx,
+    pub snap_down: Fx,
+    pub drop_through: Option<ColliderId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CharacterResult {
+    pub collider: ColliderId,
+    pub moved: Vec2Fx,
+    pub ground: Option<GroundHit>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroundHit {
+    pub collider: ColliderId,
+    pub normal: Vec2Fx,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SensorEdge {
+    Enter,
+    Exit,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SensorEvent {
+    pub pair: [ColliderId; 2],
+    pub edge: SensorEdge,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TickResult {
+    pub tick: u64,
+    pub sensors: Vec<SensorEvent>,
+    pub characters: Vec<CharacterResult>,
+    pub ccd_clamped: Vec<BodyId>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct QueryFilter {
+    pub collision: CollisionFilter,
+    pub exclude_body: Option<BodyId>,
+    pub include_sensors: bool,
+    pub include_one_way: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hit {
+    /// Fraction of the supplied displacement in Q16.16.
+    pub toi: Fx,
+    pub collider: ColliderId,
+    pub tile: Option<TileCoord>,
+    pub normal: Option<Vec2Fx>,
+}
