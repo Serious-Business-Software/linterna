@@ -1389,3 +1389,10 @@ Plan: store fixed-point positions and tile waypoints. Investigators share a
 distance field by destination and wanderers use counter-based random movement.
 Clear fields when an opening changes. The first red file is
 `crates/survival/tests/zombie_movement.rs`.
+
+## [G3] Give zombies hearing, sight and attacks
+
+Plan: propagate positioned noise once per tick, check short-range tile
+visibility with a smaller radius at night, and let hunting zombies draw
+others. Track the last sighting and apply contact damage. The first red file
+is `crates/survival/tests/zombie_senses.rs`.
