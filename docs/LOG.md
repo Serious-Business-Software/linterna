@@ -1447,3 +1447,11 @@ The coordinator holds the viewport and map, delegates host state and gestures, a
 The first red run of `input_coordinator_contract::coordinator_delivers_viewport_and_map_and_packs_canonical_input` failed because the coordinator and gesture API imports were missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Freeze pre-cutover replays and Shell saves
+
+The Pong and Lantern fixtures capture the replay writer, one-to-four-player reader, Shell history, and baseline state hashes.
+
+The first red run of `input_contract_legacy::legacy_replay_and_shell_save_verify` failed because the frozen replay file was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
