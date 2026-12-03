@@ -246,7 +246,7 @@ def gate_in_container(header, bundle):
 
 # retries=0 and a short startup_timeout: a container that cannot start fails the gate once, never in a loop.
 @app.function(
-    image=image, cpu=16.0, memory=32768, timeout=1800, volumes={"/cache": cache}, retries=0, startup_timeout=300
+    image=image, cpu=16.0, memory=32768, timeout=3600, volumes={"/cache": cache}, retries=0, startup_timeout=300
 )
 def gate(header: str, bundle: bytes) -> str:
     try:

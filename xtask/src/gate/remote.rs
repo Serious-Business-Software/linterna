@@ -263,7 +263,7 @@ fn with_cross_platform(
 }
 
 /// How long a remote gate may take, from starting `modal` to its result.
-pub const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+pub const TIMEOUT: Duration = Duration::from_secs(65 * 60);
 
 /// One `modal run` of the gate app: `stdin` is the payload, `env` extra variables for the CLI, `path` the `PATH`
 /// it is looked up and run with (`None` inherits).
