@@ -24,6 +24,12 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Pack every game's images (`crates/<game>/assets.json`) into `packed/` pages and a `src/sprites.rs` table.
+    Assets {
+        /// Only report packed files that do not match their inputs; fail if any.
+        #[arg(long)]
+        check: bool,
+    },
     /// Run the determinism comparisons for one scenario file (used by the gate).
     #[command(hide = true)]
     Determinism {
@@ -68,6 +74,10 @@ fn main() -> anyhow::Result<ExitCode> {
                 true
             }
         }
+        Command::Assets { check } => xtask::assets::run(
+            Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+            check,
+        )?,
         Command::Determinism {
             scenario,
             tier,
