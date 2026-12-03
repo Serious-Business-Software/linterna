@@ -5,8 +5,11 @@ pub mod bot;
 pub mod rules;
 pub mod sounds;
 
-use fixed::{Fx, Vec2Fx};
-use game::{Color, ConfigError, DrawItem, DrawList, Game, Inputs, StateHasher, TickCtx, View};
+use fixed::{Fx, Vec2Fx, WorldPos};
+use game::text::{Align, FontId};
+use game::{
+    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Space, StateHasher, TickCtx, View,
+};
 use rules::Params;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -195,14 +198,19 @@ impl Game for Pong {
             };
             out.push(10 + k as u32, false, dash);
         }
-        for (i, x) in [-5, 5].into_iter().enumerate() {
-            let score = DrawItem::Number {
-                pos: at(unit(x), unit(15) / 2),
-                value: s.scores[i],
-                digit_height: Fx::from_int(2),
+        // The scores, over the middle of each half on the virtual screen.
+        for (i, x) in [440, 840].into_iter().enumerate() {
+            let score = DrawItem::Text {
+                pos: WorldPos::from_units(Fx::from_int(x), Fx::from_int(32)),
+                text: s.scores[i].to_string(),
+                font: FontId::DEFAULT,
+                px: 48,
                 color: Color::White,
+                align: Align::Center,
+                max_width: None,
+                layer: 0,
             };
-            out.push(20 + i as u32, false, score);
+            out.push_in(Space::Screen, 20 + i as u32, false, score);
         }
     }
 

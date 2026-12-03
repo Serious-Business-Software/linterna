@@ -80,7 +80,7 @@ fn the_draw_list_has_paddles_ball_dashes_and_both_scores() {
     let numbers = list
         .items()
         .iter()
-        .filter(|(_, _, i)| matches!(i, DrawItem::Number { .. }))
+        .filter(|(_, _, i)| matches!(i, DrawItem::Text { .. }))
         .count();
     assert!(rects >= 3 + 5, "{rects}");
     assert_eq!(numbers, 2);

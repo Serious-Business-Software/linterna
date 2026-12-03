@@ -8,10 +8,11 @@
 //! (a wall or an opening) at mixed ones, and corners, always wall, at even ones. Tile (0, 0) is the top-left corner.
 
 use crate::maze::{EAST, SOUTH};
-use crate::rules::{LanternState, Mover, RING_TICKS, lit, nearest_cell};
+use crate::rules::{LanternState, Mover, Phase, RING_TICKS, TICK_RATE, lit, nearest_cell};
 use crate::sprites::{EXIT, FLOOR, PLAYER, WALL, WANDERER};
 use fixed::{Fx, Vec2Fx, WorldPos};
-use game::{Color, DrawItem, DrawList, SpriteId};
+use game::text::{Align, FontId};
+use game::{Color, DrawItem, DrawList, SCREEN_SIZE, Space, SpriteId};
 
 pub const PLAYER_ID: u32 = 1;
 pub const EXIT_ID: u32 = 2;
@@ -19,6 +20,9 @@ pub const EXIT_ID: u32 = 2;
 pub const WANDERER_ID: u32 = 10;
 /// The ring's dots have ids from `RING_ID`.
 pub const RING_ID: u32 = 5000;
+/// The end message's dark band and its text, both on the virtual screen.
+pub const MESSAGE_BAND_ID: u32 = 3;
+pub const MESSAGE_ID: u32 = 4;
 /// Tile `ty * (2w + 1) + tx` has id `TILE_ID` plus that index.
 pub const TILE_ID: u32 = 10_000;
 const ONE: i32 = 1 << 16;
@@ -183,4 +187,53 @@ pub fn draw(s: &LanternState, out: &mut DrawList) {
         }
     };
     out.push(PLAYER_ID, false, body);
+    if let Some(text) = end_message(s) {
+        message(text, out);
+    }
+}
+
+/// What the game says once a run is over: caught, or escaped with the time in seconds to one decimal (rounded half
+/// up, in integer tenths so it is exact).
+pub fn end_message(s: &LanternState) -> Option<String> {
+    match s.phase {
+        Phase::Playing => None,
+        Phase::Caught { .. } => {
+            Some("A wanderer caught you. Press Space to try again.".to_string())
+        }
+        Phase::Escaped => {
+            let rate = u64::from(TICK_RATE);
+            let tenths = (u64::from(s.ticks) * 10 + rate / 2) / rate;
+            let secs = format!("{}.{}", tenths / 10, tenths % 10);
+            Some(format!(
+                "You escaped in {secs} seconds. Press Space to play again."
+            ))
+        }
+    }
+}
+
+/// `text` centred on the virtual screen at 24 px, over a black band as wide as the screen.
+fn message(text: String, out: &mut DrawList) {
+    let [w, h] = SCREEN_SIZE;
+    let line = FontId::DEFAULT
+        .font()
+        .size(24)
+        .map_or(Fx::from_int(30), |f| f.line_height);
+    let band = DrawItem::Rect {
+        center: WorldPos::from_units(Fx::from_int(w / 2), Fx::from_int(h / 2)),
+        half: Vec2Fx::new(Fx::from_int(w / 2), line),
+        color: Color::Black,
+    };
+    out.push_in(Space::Screen, MESSAGE_BAND_ID, false, band);
+    let top = Fx::from_int(h / 2).sub(line.div(Fx::from_int(2)));
+    let item = DrawItem::Text {
+        pos: WorldPos::from_units(Fx::from_int(w / 2), top),
+        text,
+        font: FontId::DEFAULT,
+        px: 24,
+        color: Color::White,
+        align: Align::Center,
+        max_width: None,
+        layer: 0,
+    };
+    out.push_in(Space::Screen, MESSAGE_ID, false, item);
 }
