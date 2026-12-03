@@ -1380,3 +1380,12 @@ from the first commit compiled and passed in the cloud scratch copy
 The Lantern PNG fingerprint varied across cloud runs. Rendering both
 versions on one cloud worker produced byte-identical daylight PNGs for
 Pong and Lantern, with a repeat capture of the parent as a control.
+
+
+
+## [G3] Add zombie states and shared movement fields
+
+Plan: store fixed-point positions and tile waypoints. Investigators share a
+distance field by destination and wanderers use counter-based random movement.
+Clear fields when an opening changes. The first red file is
+`crates/survival/tests/zombie_movement.rs`.
