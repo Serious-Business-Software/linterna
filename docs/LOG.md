@@ -1593,3 +1593,7 @@ wasm entry, with host execution and cross-target checkpoint exchange tracked
 for Snapshot and game wiring. The first red test is
 `same_profile_hashes_match_native_and_wasm` in
 `crates/physics/tests/trace_contract.rs`.
+
+## [P-0] Review fixes: satisfiable debug fixture, height-scaled stack bound, explicit capabilities, rollback under load
+
+Controller review of the P-0 lane. The tick-1 debug fixture no longer demands Contact and Sleeping segments, which a correct solver cannot have yet (sleep needs 30 ticks at rest). The stack scene's vertical bound now grows by the penetration bound per contact below each box, so a solver resting at its allowed slop passes. `PhysicsFactory::supports` has no default (the scripted factory declares none), `verify_registered` takes the capabilities a profile must ship with, and it now also runs `verify_rollback_under_load`: a five-box stack checkpointed mid-settle under gravity must match tick for tick through the sleep window. Edits to earlier P-0 fixture files: `--allow-protected-edits crates/physics/tests/fixtures/mod.rs crates/physics/tests/fixtures/quality.rs crates/physics/tests/fixtures/rollback.rs`. Remaining notes for later lanes are in the spec's review notes.

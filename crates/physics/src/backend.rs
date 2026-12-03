@@ -150,9 +150,9 @@ pub enum Capability {
 }
 
 pub trait PhysicsFactory {
-    fn supports(&self, _capability: Capability) -> bool {
-        false
-    }
+    /// Whether this factory runs the given quality scene with real motion. There is no default, so every
+    /// backend states its capabilities and a production profile cannot skip the quality fixtures by omission.
+    fn supports(&self, capability: Capability) -> bool;
 
     fn create(
         &self,

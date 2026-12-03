@@ -40,7 +40,7 @@ pub fn stack() -> Case {
     case
 }
 
-fn stack_setup(height: u64) -> Vec<PhysicsCommand> {
+pub(super) fn stack_setup(height: u64) -> Vec<PhysicsCommand> {
     let mut setup = vec![
         body(1, BodyKind::Static, pose(0, -1)),
         attach(
@@ -79,7 +79,9 @@ fn verify_stack_quality(registry: &Registry<'_>, id: &BackendId) {
             let [x, y] = config.relative_raw(state.pose.position).unwrap();
             assert!(state.sleeping);
             assert!(x.abs() <= STACK_DRIFT);
-            assert!((y - (body as i64 - 2) * 65_536).abs() <= STACK_DRIFT);
+            // Each contact below this box may rest up to the penetration bound deep.
+            let sink = (body as i64 - 1) * STACK_PENETRATION;
+            assert!((y - (body as i64 - 2) * 65_536).abs() <= STACK_DRIFT + sink);
             assert!(y - previous_y >= 65_536 - STACK_PENETRATION);
             assert!(state.velocity.linear.length_sq_raw() <= STACK_SPEED_SQUARED);
             assert!(state.velocity.angular.raw().abs() <= 128);

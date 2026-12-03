@@ -91,11 +91,11 @@ pub fn debug() -> Case {
         Some(hit(1, Fx::ZERO, None)),
     )];
     for kind in [
+        // Contact and Sleeping segments depend on solver state a correct backend need not have at tick 1
+        // (sleep needs `consecutive_ticks` at rest); the stack scene covers them once a solver lands.
         DebugKind::Shape,
         DebugKind::Bounds,
-        DebugKind::Contact,
         DebugKind::Joint,
-        DebugKind::Sleeping,
     ] {
         tick.frame.debug.push(DebugSegment {
             start: pose(0, 0).position,
@@ -260,5 +260,34 @@ pub fn verify_rollback(registry: &Registry<'_>, config: &PhysicsConfig) {
         assert_eq!(fresh_branch.snapshot(), restored.snapshot());
         assert_ne!(restored.state_hash(), uninterrupted.state_hash());
         assert_eq!(restored.body(BodyId(5)), fresh_branch.body(BodyId(5)));
+    }
+}
+
+/// Checkpoints a loaded stack mid-settle under gravity and requires the restored world to match the original on
+/// every tick through the sleep window, so contact, warm-start and sleep state must all be in the checkpoint.
+pub fn verify_rollback_under_load(registry: &Registry<'_>) {
+    let config = PhysicsConfig::default();
+    let window = config.sleep.consecutive_ticks + 10;
+    for id in registry.ids() {
+        if !registry
+            .find(id)
+            .unwrap()
+            .supports(Capability::StackStability)
+        {
+            continue;
+        }
+        let mut original = registry.create(id, &config).unwrap();
+        original.step(&super::quality::stack_setup(5)).unwrap();
+        for _ in 0..10 {
+            original.step(&[]).unwrap();
+        }
+        let checkpoint = original.snapshot();
+        let mut restored = registry.create(id, &config).unwrap();
+        restored.restore(&checkpoint).unwrap();
+        for _ in 0..window {
+            assert_eq!(original.step(&[]).unwrap(), restored.step(&[]).unwrap());
+            assert_eq!(original.snapshot(), restored.snapshot());
+        }
+        assert!(original.body(BodyId(6)).unwrap().sleeping);
     }
 }

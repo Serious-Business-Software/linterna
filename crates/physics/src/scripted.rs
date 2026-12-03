@@ -70,6 +70,11 @@ impl ScriptedFactory {
 }
 
 impl PhysicsFactory for ScriptedFactory {
+    /// The scripted profile replays recorded frames and runs no solver, so it supports no quality scene.
+    fn supports(&self, _capability: Capability) -> bool {
+        false
+    }
+
     fn create(
         &self,
         id: &BackendId,
