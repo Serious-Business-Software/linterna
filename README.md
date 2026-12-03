@@ -53,3 +53,7 @@ cargo run --bin linterna -- play pong
 - `docs/AGENT-INTERFACE.md`: MCP, REPL, and library interface for driving games
 - `docs/PROCESS.md`: development workflow, gate checks, and test immutability rules
 - `docs/LOG.md`: step-by-step engineering log
+
+## Third-party assets
+
+- `assets/fonts/AtkinsonHyperlegible-Regular.ttf`: Atkinson Hyperlegible by the Braille Institute, under the SIL Open Font License 1.1 (`assets/fonts/AtkinsonHyperlegible-OFL.txt`).
