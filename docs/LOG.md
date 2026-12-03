@@ -989,3 +989,60 @@ unset_size::an_unset_target_size_draws_a_small_sprite_and_keeps_the_corner_clear
 The run also excluded `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report` because they invoke the gate CLI. The parent test files were byte-identical in the candidate.
 
 The headless workspace suite, workspace Clippy with warnings denied, formatting check, wasm check, and runtime check without default features passed. Both web bundles contained copies of their game page, generated JavaScript and wasm, plus a README specifying `application/wasm`.
+
+## [PERF-2] Steer in grid-cell order
+
+Plan: retain the grid's cell and slot key order, gather live positions and velocities at the end of the grid build, steer over the sorted prefix, and write results to slots using the inverse permutation. Compare squared speed against the first integer speed above the cap. The hypothesis is that contiguous neighbor reads and nearby cells reusing cache lines will make steering 3x to 4x faster at 1M, with the squared comparison saving one square root per live entity.
+
+Failing-first file: `crates/sim/tests/sorted_steering.rs` will compare slot-order and sorted-order results across randomized ticks, including dead slots and respawn, and check the integer speed cap boundary. Then compare headless release timings and hashes against the parent, run the local determinism comparisons, and verify the workspace.
+
+Red: `cargo test -p sim --test sorted_steering` produced E0432 for `sim::steer::SortedSteering` on the parent. Both tests pass on the candidate. Steering keeps the pinned cell and neighbor order, gathers the live prefix of the grid keys, and writes each result to its original slot. The parallel gather publishes the rank for each live slot with a relaxed atomic store, then joins before results are read.
+
+The parent has no `cargo xtask bench` subcommand. A local release harness called `CpuSim::tick` for 20 scripted ticks per run, with the parent and candidate paired in each thread mode. Median and minimum are whole-tick wall times. Output from the paired runs on the arm64 Mac:
+
+```text
+scenario    threads  variant    median_ms   min_ms   1-min load before -> after
+swarm-1m         14  parent        44.706   37.315   14.33 -> 14.33
+swarm-1m         14  candidate     26.943   22.597   14.33 -> 14.95
+swarm-1m          1  parent       525.404  483.145   14.95 -> 13.72
+swarm-1m          1  candidate    143.997  133.900   13.72 -> 13.72
+swarm-100k       14  parent         3.505    2.636   13.72 -> 13.72
+swarm-100k       14  candidate      3.262    2.159   13.72 -> 13.72
+swarm-100k        1  parent        13.987   12.670   13.72 -> 13.72
+swarm-100k        1  candidate     10.208    9.918   13.72 -> 13.72
+```
+
+The parent and candidate matched every checked tick in both thread modes. Headless parity output:
+
+```text
+swarm-100k: 300 identical hashes, final 0b4938c746f549f3
+clump-1m: 60 identical hashes, final 9b4e4d97e38882a9
+swarm-1m: 60 identical hashes, final 8f454e536e74350e
+swarm-10m: 3 identical hashes, final a9003dee32bea748
+```
+
+Local step-tier determinism passed on swarm-100k, clump-1m, and swarm-1m, including replay verification and seeks. The 10M scenario is outside the step tier and passed the same comparisons in a three-tick smoke test.
+
+A separate instrumented release run timed steering and slot writeback from the end of grid build and gather through the last slot write. The 20-tick runs used a 1-minute load average of 10.11 to 11.39. Phase output:
+
+```text
+multi parent: steer + writeback median 37.778 ms, min 30.906 ms
+multi candidate: steer + writeback median 11.032 ms, min 8.902 ms
+single parent: steer + writeback median 478.204 ms, min 452.429 ms
+single candidate: steer + writeback median 87.936 ms, min 82.870 ms
+```
+
+PERF-1 recorded a windowed swarm-100k ratio of 0.959. A headless check used the candidate's sim thread, tick clock, and scheduler with 60 Hz frame deadlines and zero rendering time. The 1-minute load was 10.11 to 10.13. This measures the scheduler without rendering or present overhead.
+
+```json
+{"scenario":"swarm-100k","frames":600,"warmup":120,"time_ratio":1.000000,"dropped_ns":0}
+```
+
+Workspace verification passed with 887 tests and 40 GPU-dependent tests filtered. Two GPU cases initially surfaced through capture helpers and failed for lack of an adapter: `front_end_parity::the_guide_examples_answer_the_same_through_every_front_end` and `game_background::lantern_has_a_black_void_and_pong_keeps_the_default`. Clippy, formatting, the web wasm check, the runtime no-default-features check, and the sim and replay release tests all passed. All 241 existing Rust test files match their parent bytes, with no headless answer-key failures and no protected edits. The controller owns the step-tier gate run.
+
+Headless game-run output:
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
