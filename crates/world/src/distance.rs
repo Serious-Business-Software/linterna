@@ -12,7 +12,7 @@ pub struct TileRect {
 }
 
 impl TileRect {
-    fn contains(self, at: TileCoord) -> bool {
+    pub(crate) fn contains(self, at: TileCoord) -> bool {
         at.x >= self.min.x
             && at.y >= self.min.y
             && self.min.x.abs_diff(at.x) < self.size[0]

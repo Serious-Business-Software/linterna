@@ -1107,6 +1107,16 @@ The device-free workspace run used byte-identical copies of all 270 parent test 
 
 Workspace Clippy with warnings denied, rustfmt, the web WASM check, the runtime check without default features, and the release sim and replay suites passed. The headless release game commands printed:
 
+## [E1] Add the deterministic tile noise field
+
+The plan adds a multi-source noise field to `world`. It shares the existing straight and diagonal step costs with pathfinding and subtracts material damping when sound crosses solid tiles. Each tile keeps its strongest audible source, breaking ties by coordinate.
+
+The first test file is `crates/world/tests/noise_field.rs`. Its first test, `open_field_loses_ten_straight_and_fourteen_diagonally`, checks falloff and source attribution. The other tests cover walls, detours, competing sources, rectangle bounds, silence and determinism.
+
+The new tests first failed with E0432 for `world::NoiseEvent` and `world::noise_field`. All nine passed after implementation. The 14 parent world test files matched the parent byte-for-byte and passed all 48 tests against the candidate code. The diff needs no answer-key or protected-edit flags.
+
+The device-free workspace run passed 946 tests. It filtered the 43 GPU and capture tests listed under A4, plus `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report`, which invoke the gate CLI. Workspace Clippy, rustfmt, the Wasm web check, and the runtime check without default features passed.
+
 ```json
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
@@ -1157,3 +1167,4 @@ clump-1m    1 candidate   43.120 ms median   38.890 ms min
 20 identical hashes, final 91ed510db31774a0
 9:40  5 users, load averages: 20.96 32.82 37.82
 ```
+

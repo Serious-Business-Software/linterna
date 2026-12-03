@@ -111,18 +111,36 @@ pub(crate) fn open_neighbors<'a>(
     at: TileCoord,
     in_bounds: impl Fn(TileCoord) -> bool + 'a,
 ) -> impl Iterator<Item = (TileCoord, u32)> + 'a {
+    neighbor_steps(at).filter_map(move |step| {
+        if !in_bounds(step.to) || map.get(step.to).solid {
+            return None;
+        }
+        let clear = step.sides.is_none_or(|[horizontal, vertical]| {
+            !map.get(horizontal).solid && !map.get(vertical).solid
+        });
+        clear.then_some((step.to, step.cost))
+    })
+}
+
+pub(crate) struct NeighborStep {
+    pub to: TileCoord,
+    pub cost: u32,
+    pub sides: Option<[TileCoord; 2]>,
+}
+
+pub(crate) fn neighbor_steps(at: TileCoord) -> impl Iterator<Item = NeighborStep> {
     OFFSETS.into_iter().filter_map(move |(dx, dy)| {
         let x = at.x.checked_add(dx)?;
         let y = at.y.checked_add(dy)?;
-        let next = TileCoord { x, y };
-        if !in_bounds(next) || map.get(next).solid {
-            return None;
-        }
-        if dx == 0 || dy == 0 {
-            return Some((next, STRAIGHT_COST));
-        }
-        let horizontal = TileCoord { x, y: at.y };
-        let vertical = TileCoord { x: at.x, y };
-        (!map.get(horizontal).solid && !map.get(vertical).solid).then_some((next, DIAGONAL_COST))
+        let diagonal = dx != 0 && dy != 0;
+        Some(NeighborStep {
+            to: TileCoord { x, y },
+            cost: if diagonal {
+                DIAGONAL_COST
+            } else {
+                STRAIGHT_COST
+            },
+            sides: diagonal.then_some([TileCoord { x, y: at.y }, TileCoord { x: at.x, y }]),
+        })
     })
 }
