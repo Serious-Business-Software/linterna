@@ -879,3 +879,13 @@ The phase test file failed first with E0432 for `Shell` and `ShellPhase`, then p
 The workspace run used the A4 GPU exclusions and reached every test binary. The only failure was
 the inherited `determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores` from the parent
 test file. Workspace Clippy, rustfmt, the Wasm web check, and the runtime without default features passed.
+
+The settings slice adds three volume sliders and applies changes to the audio buses in the players.
+The red tests are `crates/game/tests/shell_settings.rs` for the slider controls and hash isolation,
+and `crates/runtime/tests/runtime_shell_audio.rs` for bus routing.
+
+Both settings test files failed on missing symbols (E0432 and E0599), then passed.
+The settings values stay outside the shell hash. The desktop and web players apply the
+current volume when audio starts and apply changes before processing tick events.
+The second workspace run had the same inherited Pong failure and GPU exclusions.
+Clippy, rustfmt, Wasm, and the runtime without default features passed again.

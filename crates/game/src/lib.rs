@@ -17,7 +17,7 @@ pub use draw::{
     Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, Space, SpriteId, View,
 };
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
-pub use shell::{Shell, ShellPhase};
+pub use shell::{Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
 /// A rejected configuration, naming the field and what is wrong with it.
@@ -44,6 +44,10 @@ pub trait Game: Sized {
     /// [`Space::Screen`] for virtual pixel coordinates.
     fn mouse_space(_state: &Self::State) -> Space {
         Space::World
+    }
+    /// Optional audio volumes for the player to apply outside the game simulation.
+    fn audio_settings(_state: &Self::State) -> Option<Settings> {
+        None
     }
     /// The colour of everything nothing is drawn on; `None` keeps the renderer's default.
     fn background(_state: &Self::State) -> Option<Color> {

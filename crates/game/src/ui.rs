@@ -246,7 +246,7 @@ impl UiDraw<'_> {
         }
     }
 
-    fn label(&mut self, rect: UiRect, text: &str) {
+    pub fn label(&mut self, rect: UiRect, text: &str) {
         let font = FontId::DEFAULT;
         let px = 16;
         let size = font.font().size(px).expect("default UI font size");

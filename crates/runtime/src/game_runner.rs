@@ -8,7 +8,9 @@ use crate::gfx::Gfx;
 use crate::input_state::InputState;
 use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
-use audio::{AudioBackend, AudioPlayer};
+use audio::{AudioBackend, AudioPlayer, Bus};
+#[cfg(feature = "audio")]
+use game::Settings;
 use game::session::Session;
 use game::{DrawList, Game, View};
 use render::draw_list::camera_for_view;
@@ -41,6 +43,18 @@ fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
         WinitMouseButton::Right => Some(MouseButton::Right),
         WinitMouseButton::Middle => Some(MouseButton::Middle),
         _ => None,
+    }
+}
+
+/// Applies the shell's percentages to the corresponding audio buses.
+#[cfg(feature = "audio")]
+pub fn apply_shell_settings<B: AudioBackend>(audio: &mut AudioPlayer<B>, settings: Settings) {
+    for (bus, percent) in [
+        (Bus::Master, settings.master),
+        (Bus::Music, settings.music),
+        (Bus::Sfx, settings.effects),
+    ] {
+        audio.set_volume(bus, f32::from(percent.min(100)) / 100.0);
     }
 }
 
@@ -114,9 +128,16 @@ impl<G: Game> GameRunner<G> {
             let inputs = self
                 .input
                 .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
+            #[cfg(feature = "audio")]
+            let settings = G::audio_settings(state);
             self.session.step(&inputs);
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
+                if let Some(next) =
+                    G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
+                {
+                    apply_shell_settings(audio, next);
+                }
                 audio.handle_events(
                     self.session.events(),
                     listener_x(&camera),
@@ -292,6 +313,13 @@ pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Res
     G::draw(session.state(), &mut curr);
     let mut prev = DrawList::default();
     G::draw(session.state(), &mut prev);
+    #[cfg(feature = "audio")]
+    let audio = opts.audio.map(|mut audio| {
+        if let Some(settings) = G::audio_settings(session.state()) {
+            apply_shell_settings(&mut audio, settings);
+        }
+        audio
+    });
     let mut runner = GameRunner {
         session,
         clock: TickClock::new(G::TICK_RATE),
@@ -303,7 +331,7 @@ pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Res
         #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
         gamepads: GamepadPoller::try_new(),
         #[cfg(feature = "audio")]
-        audio: opts.audio,
+        audio,
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,

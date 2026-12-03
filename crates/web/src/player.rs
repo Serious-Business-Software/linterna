@@ -9,7 +9,7 @@ use render::frame::Frame;
 use runtime::bindings::{ActionMap, MouseButton};
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
-use runtime::game_runner::build_view_frame;
+use runtime::game_runner::{apply_shell_settings, build_view_frame};
 use runtime::gfx::Gfx;
 use runtime::input_state::InputState;
 use std::cell::RefCell;
@@ -175,10 +175,16 @@ impl<G: Game> Player<G> {
             let inputs = self
                 .input
                 .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
+            let settings = G::audio_settings(state);
             self.session.step(&inputs);
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
             if let Some(audio) = self.audio.as_mut() {
+                if let Some(next) =
+                    G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
+                {
+                    apply_shell_settings(audio, next);
+                }
                 audio.handle_events(
                     self.session.events(),
                     runtime::game_runner::listener_x(&camera),
@@ -324,6 +330,12 @@ fn run<G: Game + 'static>(
         }
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
+    let audio = audio.map(|mut audio| {
+        if let Some(settings) = G::audio_settings(session.state()) {
+            apply_shell_settings(&mut audio, settings);
+        }
+        audio
+    });
     let player = Player {
         canvas,
         session,

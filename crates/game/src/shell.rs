@@ -2,8 +2,8 @@
 
 use crate::text::{Align, FontId};
 use crate::{
-    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Space, StateHasher, TickCtx, Ui, UiRect,
-    View, buttons, mouse_buttons,
+    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Space, StateHasher, TickCtx, Ui, UiDraw,
+    UiRect, View, buttons, mouse_buttons,
 };
 use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
@@ -14,6 +14,24 @@ pub enum ShellPhase {
     Playing,
     Paused,
     Settings,
+}
+
+/// The shell's audio bus volumes as percentages. They are excluded from the state hash.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct Settings {
+    pub master: u8,
+    pub music: u8,
+    pub effects: u8,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            master: 100,
+            music: 100,
+            effects: 100,
+        }
+    }
 }
 
 /// A game with a title screen and pause controls. Its config is the wrapped game's config.
@@ -27,6 +45,7 @@ pub struct Shell<G: Game> {
     inner_tick: u32,
     phase: ShellPhase,
     settings_from: ShellPhase,
+    settings: Settings,
     ui: Ui,
     previous: Inputs,
 }
@@ -39,6 +58,7 @@ impl<G: Game> Clone for Shell<G> {
             inner_tick: self.inner_tick,
             phase: self.phase,
             settings_from: self.settings_from,
+            settings: self.settings,
             ui: self.ui.clone(),
             previous: self.previous,
         }
@@ -47,14 +67,16 @@ impl<G: Game> Clone for Shell<G> {
 
 const TITLE: [(u32, &str); 2] = [(1, "Play"), (2, "Settings")];
 const PAUSED: [(u32, &str); 3] = [(1, "Resume"), (2, "Settings"), (3, "Quit to title")];
-const SETTINGS: [(u32, &str); 1] = [(4, "Back")];
+const SETTINGS_ORDER: [u32; 4] = [4, 5, 6, 7];
+const MAX_VOLUME: Fx = Fx::from_int(100);
+const VOLUME_STEP: Fx = Fx::from_int(10);
 
-fn row(index: usize) -> UiRect {
+fn row(index: usize, offset: i32, height: i32) -> UiRect {
     UiRect::new(
         Fx::from_int(480),
-        Fx::from_int(280 + index as i32 * 60),
+        Fx::from_int(280 + index as i32 * 60 + offset),
         Fx::from_int(320),
-        Fx::from_int(44),
+        Fx::from_int(height),
     )
 }
 
@@ -73,11 +95,15 @@ impl<G: Game> Shell<G> {
         h.finish()
     }
 
+    pub fn settings(&self) -> Settings {
+        self.settings
+    }
+
     fn menu(&self) -> (&'static str, &'static [(u32, &'static str)]) {
         match self.phase {
             ShellPhase::Title => (G::NAME, &TITLE),
             ShellPhase::Paused => ("Paused", &PAUSED),
-            ShellPhase::Settings => ("Settings", &SETTINGS),
+            ShellPhase::Settings => ("Settings", &[]),
             ShellPhase::Playing => ("", &[]),
         }
     }
@@ -97,7 +123,7 @@ impl<G: Game> Shell<G> {
         let chosen = items
             .iter()
             .enumerate()
-            .find_map(|(i, &(id, label))| ui.button(id, row(i), label).then_some(id));
+            .find_map(|(i, &(id, label))| ui.button(id, row(i, 0, 44), label).then_some(id));
         match chosen {
             Some(1) => self.set_phase(ShellPhase::Playing),
             Some(2) => {
@@ -109,9 +135,50 @@ impl<G: Game> Shell<G> {
                 self.inner_tick = 0;
                 self.set_phase(ShellPhase::Title);
             }
-            Some(4) => self.set_phase(self.settings_from),
             _ => {}
         }
+    }
+
+    fn tick_settings(&mut self, inputs: &Inputs) {
+        let mut ui = self.ui.tick(inputs, &self.previous, &SETTINGS_ORDER);
+        let volumes = [
+            &mut self.settings.master,
+            &mut self.settings.music,
+            &mut self.settings.effects,
+        ];
+        for (i, value) in volumes.into_iter().enumerate() {
+            let next = ui.slider(
+                SETTINGS_ORDER[i],
+                row(i, 0, 26),
+                Fx::from_int(i32::from(*value)),
+                Fx::ZERO,
+                MAX_VOLUME,
+                VOLUME_STEP,
+            );
+            *value = (next.raw() / Fx::ONE.raw()) as u8;
+        }
+        if ui.button(SETTINGS_ORDER[3], row(3, 0, 44), "Back") {
+            self.set_phase(self.settings_from);
+        }
+    }
+
+    fn draw_settings(&self, ui: &mut UiDraw<'_>) {
+        let volumes = [
+            ("Master", self.settings.master),
+            ("Music", self.settings.music),
+            ("Effects", self.settings.effects),
+        ];
+        for (i, (label, value)) in volumes.into_iter().enumerate() {
+            ui.label(row(i, -24, 24), &format!("{label} {value}%"));
+            ui.slider(
+                SETTINGS_ORDER[i],
+                row(i, 0, 26),
+                Fx::from_int(i32::from(value)),
+                Fx::ZERO,
+                MAX_VOLUME,
+            );
+        }
+        ui.button(SETTINGS_ORDER[3], row(3, 0, 44), "Back");
     }
 }
 
@@ -129,6 +196,7 @@ impl<G: Game> Game for Shell<G> {
             inner_tick: 0,
             phase: ShellPhase::Title,
             settings_from: ShellPhase::Title,
+            settings: Settings::default(),
             ui: Ui::default(),
             previous: Inputs::default(),
         })
@@ -149,6 +217,7 @@ impl<G: Game> Game for Shell<G> {
             }
             ShellPhase::Paused if back => state.set_phase(ShellPhase::Playing),
             ShellPhase::Settings if back => state.set_phase(state.settings_from),
+            ShellPhase::Settings => state.tick_settings(inputs),
             _ => state.tick_menu(inputs),
         }
         state.previous = *inputs;
@@ -194,8 +263,12 @@ impl<G: Game> Game for Shell<G> {
             },
         );
         let mut ui = state.ui.draw(out, 1);
-        for (i, &(id, label)) in items.iter().enumerate() {
-            ui.button(id, row(i), label);
+        if state.phase == ShellPhase::Settings {
+            state.draw_settings(&mut ui);
+        } else {
+            for (i, &(id, label)) in items.iter().enumerate() {
+                ui.button(id, row(i, 0, 44), label);
+            }
         }
     }
 
@@ -209,6 +282,10 @@ impl<G: Game> Game for Shell<G> {
         } else {
             Space::Screen
         }
+    }
+
+    fn audio_settings(state: &Self) -> Option<Settings> {
+        Some(state.settings)
     }
 
     fn background(state: &Self) -> Option<Color> {
