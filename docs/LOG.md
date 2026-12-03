@@ -1487,3 +1487,11 @@ The pad cases cover stable slots, FIFO promotion, disconnected reports, and held
 The first red run of `input_slots::two_pads_drive_two_players` failed because the complete input for the two-pad fixture was missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check touch gestures and focused text
+
+A test-only gesture recognizer and scripted touch and text sources cover capture, CSS scaling, blur, cancellation, and sampled impulses.
+
+The first red run of `input_touch_text::catch_up_keeps_levels_and_drains_impulses_once` failed because the catch-up golden trace was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
