@@ -10,3 +10,4 @@ pub mod pipeline;
 pub mod present;
 pub mod readback;
 pub mod sprites;
+pub mod text;
