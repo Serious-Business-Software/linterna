@@ -1405,3 +1405,11 @@ resolve hits against the same map for that tick. Windows take fewer hits.
 The first red file is `crates/survival/tests/zombie_doors.rs`. Review added
 `crates/survival/tests/zombie_escape.rs`, which first failed when a pursuit
 stalled inside a sealed house.
+
+## [G3] Spawn deterministic zombie waves at the edge
+
+Plan: spend integer spawn credit at rates for daylight, night, and sleep.
+Spawn on the perimeter within the configured cap.
+Delay a spawn when every edge tile is occupied. Measure 2,000 hunting
+zombies in a headless run. The first red file is
+`crates/survival/tests/zombie_waves.rs`.
