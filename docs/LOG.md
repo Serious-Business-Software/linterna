@@ -1431,3 +1431,11 @@ Plan: add the host event, physical key and rumble ABI while retaining the existi
 First failing test: `input_host_contract::backends_exchange_platform_independent_events_in_delivery_order` (E0432 for the missing input module).
 
 Cloud checks passed, including the archived ab1df57 test compilation on a scratch copy.
+
+## [I-0] Freeze the binding interface
+
+Plan: type named targets, profiles and source kinds, and validate the manifest and effective bindings.
+
+First failing test: `input_binding_contract::profiles_validate_targets_and_replace_whole_bindings` (E0432 for the missing binding types).
+
+Cloud checks passed, including the archived ab1df57 test compilation on a scratch copy.

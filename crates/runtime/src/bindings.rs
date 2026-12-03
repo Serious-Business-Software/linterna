@@ -24,7 +24,7 @@ pub enum Action {
 }
 
 /// Platform-independent mouse button identifiers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum MouseButton {
     Left,
     Right,
@@ -32,7 +32,7 @@ pub enum MouseButton {
 }
 
 /// Platform-independent standard gamepad button identifiers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum PadButton {
     South,
     East,
