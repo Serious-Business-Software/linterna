@@ -1423,3 +1423,11 @@ First failing test: `crates/game/tests/recorded_aim.rs` (`optional_aim_preserves
 Red on the cloud runner: E0599 for the missing accessor and E0609 for the missing field.
 
 Cloud checks passed: workspace tests with devices disabled, Clippy, formatting, wasm web, runtime without default features, and the archived ab1df57 workspace tests.
+
+## [I-0] Freeze the host and output interface
+
+Plan: add the host event, physical key and rumble ABI while retaining the existing device wiring.
+
+First failing test: `input_host_contract::backends_exchange_platform_independent_events_in_delivery_order` (E0432 for the missing input module).
+
+Cloud checks passed, including the archived ab1df57 test compilation on a scratch copy.

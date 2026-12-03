@@ -10,6 +10,7 @@ pub mod game_runner;
 #[cfg(feature = "gamepad")]
 pub mod gamepad;
 pub mod gfx;
+pub mod input;
 pub mod input_state;
 pub mod keys;
 pub mod saves;
