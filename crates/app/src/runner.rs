@@ -5,10 +5,12 @@ use crate::cli::{CameraMode, RunArgs, ThreadMode};
 use crate::clock::{TickClock, WINDOWED_MAX_TICKS, time_ratio};
 use crate::gfx::Gfx;
 use crate::keys::Keys;
+use crate::sim_thread::{Draw, SimThread, TickScheduler, batch_inputs};
 use crate::stats::{FrameStats, WINDOW, format_title, speed_note};
-use crate::view::{Interp, lerp_pos};
+use crate::view::lerp_pos;
 use anyhow::Context;
-use render::from_sim::build_instances;
+use fixed::WorldPos;
+use render::from_sim::build_instances_from;
 use render::instance::SpriteInstance;
 use render::present::Camera;
 use sim::{CpuSim, Resolved, STATE_ALIVE, Scenario, Simulator, Threads};
@@ -44,12 +46,20 @@ struct Runner {
     args: RunArgs,
     scenario: Scenario,
     resolved: Resolved,
-    sim: CpuSim,
-    /// The world before the most recent tick; the drawn state interpolates from it to the simulator's world.
-    interp: Interp,
+    /// The simulator while it is home; `None` while a batch runs on the sim thread.
+    sim: Option<CpuSim>,
+    thread: SimThread,
+    sched: TickScheduler,
+    /// The player position before the most recent tick; the horde's is `CpuSim::prev_horde()`.
+    prev_player: WorldPos,
+    /// The camera of the last built instances, used again while a batch runs.
+    last_camera: Option<Camera>,
+    alive: usize,
     clock: TickClock,
-    /// The clock's real and dropped totals when the benchmark started measuring.
+    /// The real and dropped totals when the benchmark started measuring.
     bench_start: (u64, u64),
+    /// The real and dropped totals at the start of the title's speed window, and the last speed measured.
+    speed: (u64, u64, f64),
     stats: FrameStats,
     gfx: Option<Gfx>,
     keys: Keys,
@@ -66,11 +76,34 @@ struct Runner {
 }
 
 impl Runner {
-    fn input(&self) -> [i8; 2] {
-        match self.keys.override_input() {
-            Some(held) if !self.args.scripted => held,
-            _ => self.scenario.input_at(self.sim.tick_index()),
+    /// The inputs for the next `n` ticks of `sim`.
+    fn inputs(&self, sim: &CpuSim, n: u32) -> Vec<[i8; 2]> {
+        let held = self.keys.override_input().filter(|_| !self.args.scripted);
+        batch_inputs(&self.scenario, held, sim.tick_index(), n)
+    }
+
+    /// Wall time dropped so far, by the clock's cap and by the scheduler's.
+    fn dropped_ns(&self) -> u64 {
+        let step = u64::try_from(self.tick_period.as_nanos()).unwrap_or(u64::MAX);
+        let sched = u64::from(self.sched.dropped()).saturating_mul(step);
+        self.clock.dropped_ns().saturating_add(sched)
+    }
+
+    /// Takes back the simulator if its batch is done, recording the batch's tick times.
+    fn collect(&mut self) {
+        if self.sim.is_some() {
+            return;
         }
+        let Some(done) = self.thread.try_collect() else {
+            return;
+        };
+        for &(_, spent) in &done.ticks {
+            self.tick_stats
+                .record(u64::try_from(spent.as_nanos()).unwrap_or(u64::MAX));
+            self.last_tick_ms = spent.as_secs_f64() * 1e3;
+        }
+        self.prev_player = done.prev_player;
+        self.sim = Some(done.sim);
     }
 
     /// Runs the ticks that are due and draws one frame.
@@ -80,21 +113,17 @@ impl Runner {
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
         let (ticks, frac) = self.clock.advance(elapsed_ns);
-        if !self.paused {
-            for i in 0..ticks {
-                if i + 1 == ticks {
-                    self.interp.keep(self.sim.world());
-                }
-                let start = Instant::now();
-                self.sim.tick(self.input());
-                let spent = start.elapsed();
-                self.tick_stats
-                    .record(u64::try_from(spent.as_nanos()).unwrap_or(u64::MAX));
-                self.last_tick_ms = spent.as_secs_f64() * 1e3;
-            }
-        }
+        self.collect();
+        let plan = self.sched.plan(ticks, self.paused, self.sim.is_some());
         let t = if self.paused { 1.0 } else { frac };
-        let presented = match self.draw(t) {
+        let drawn = self.draw(plan.draw, t);
+        if plan.dispatch > 0
+            && let Some(sim) = self.sim.take()
+        {
+            let inputs = self.inputs(&sim, plan.dispatch);
+            self.thread.dispatch(sim, inputs);
+        }
+        let presented = match drawn {
             Ok(p) => p,
             Err(e) => {
                 self.error = Some(e);
@@ -123,7 +152,7 @@ impl Runner {
                 BenchStep::StartMeasuring => {
                     self.stats = FrameStats::with_window(b.counter.frames() as usize);
                     self.tick_stats = FrameStats::with_window(usize::MAX);
-                    self.bench_start = (self.clock.real_ns(), self.clock.dropped_ns());
+                    self.bench_start = (self.clock.real_ns(), self.dropped_ns());
                 }
                 BenchStep::Done => {
                     self.print_bench_report();
@@ -152,10 +181,7 @@ impl Runner {
             let mode = format!("{:?}", g.config.present_mode);
             let (frame, tick) = (self.stats.summary(), self.tick_stats.summary());
             let (real0, dropped0) = self.bench_start;
-            let ratio = time_ratio(
-                self.clock.real_ns() - real0,
-                self.clock.dropped_ns() - dropped0,
-            );
+            let ratio = time_ratio(self.clock.real_ns() - real0, self.dropped_ns() - dropped0);
             let report = report_json(&b.label, &mode, g.size, &frame, &tick, b.sim);
             let report = with_time_ratio(report, ratio);
             println!("{report}");
@@ -173,38 +199,58 @@ impl Runner {
         el.exit();
     }
 
-    /// Draws one frame; returns whether a frame was presented.
-    fn draw(&mut self, t: f32) -> anyhow::Result<bool> {
+    /// Draws one frame, building new instances only for `Draw::Rebuild` with the simulator home; returns whether a
+    /// frame was presented.
+    fn draw(&mut self, draw: Draw, t: f32) -> anyhow::Result<bool> {
         let Some(g) = self.gfx.as_mut() else {
             return Ok(false);
         };
         if g.size.contains(&0) {
             return Ok(false);
         }
-        let aspect = g.size[0] as f32 / g.size[1] as f32;
-        let (prev, curr) = (self.interp.prev(), self.sim.world());
-        let camera = match self.camera {
-            CameraMode::Arena => Camera::fit_arena(&self.resolved, aspect),
-            CameraMode::Follow => Camera::follow(
-                lerp_pos(prev.player.pos, curr.player.pos, t),
-                FOLLOW_HALF_HEIGHT,
-                aspect,
-            ),
-        };
-        build_instances(prev, curr, t, &camera, &mut self.instances);
-        g.present(&camera, &self.instances)
+        if let (Draw::Rebuild, Some(sim)) = (draw, self.sim.as_ref()) {
+            let aspect = g.size[0] as f32 / g.size[1] as f32;
+            let curr = sim.world();
+            let camera = match self.camera {
+                CameraMode::Arena => Camera::fit_arena(&self.resolved, aspect),
+                CameraMode::Follow => Camera::follow(
+                    lerp_pos(self.prev_player, curr.player.pos, t),
+                    FOLLOW_HALF_HEIGHT,
+                    aspect,
+                ),
+            };
+            let prev = sim.prev_horde();
+            build_instances_from(
+                prev,
+                self.prev_player,
+                curr,
+                t,
+                &camera,
+                &mut self.instances,
+            );
+            self.last_camera = Some(camera);
+        }
+        match &self.last_camera {
+            Some(camera) => g.present(camera, &self.instances),
+            None => Ok(false),
+        }
     }
 
-    fn update_title(&self) {
+    fn update_title(&mut self) {
+        if let Some(sim) = &self.sim {
+            let state = &sim.world().horde.state;
+            self.alive = state.iter().filter(|&&s| s == STATE_ALIVE).count();
+        }
+        let (real, dropped) = (self.clock.real_ns(), self.dropped_ns());
+        if real - self.speed.0 >= 1_000_000_000 {
+            self.speed = (
+                real,
+                dropped,
+                time_ratio(real - self.speed.0, dropped - self.speed.1),
+            );
+        }
         let Some(g) = &self.gfx else { return };
-        let alive = self
-            .sim
-            .world()
-            .horde
-            .state
-            .iter()
-            .filter(|&&s| s == STATE_ALIVE)
-            .count();
+        let alive = self.alive;
         let s = self.stats.summary();
         let title = format_title(
             alive,
@@ -213,8 +259,7 @@ impl Runner {
             self.last_tick_ms,
             self.camera.name(),
         );
-        g.window
-            .set_title(&(title + &speed_note(self.clock.ratio())));
+        g.window.set_title(&(title + &speed_note(self.speed.2)));
     }
 
     fn key(&mut self, el: &ActiveEventLoop, code: KeyCode, down: bool, repeat: bool) {
@@ -316,13 +361,18 @@ pub fn run_with(args: RunArgs, bench: Option<Bench>) -> anyhow::Result<()> {
         bench,
         tick_stats: FrameStats::with_window(window),
         camera: args.camera,
-        interp: Interp::new(sim.world()),
+        prev_player: sim.world().player.pos,
+        thread: SimThread::spawn(),
+        sched: TickScheduler::new(WINDOWED_MAX_TICKS),
+        last_camera: None,
+        alive: 0,
+        speed: (0, 0, 1.0),
         clock: TickClock::with_max_ticks(resolved.tick_rate, WINDOWED_MAX_TICKS),
         bench_start: (0, 0),
         args,
         scenario,
         resolved,
-        sim,
+        sim: Some(sim),
         stats: FrameStats::with_window(window),
         gfx: None,
         keys: Keys::default(),

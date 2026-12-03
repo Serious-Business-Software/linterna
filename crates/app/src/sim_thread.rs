@@ -7,7 +7,7 @@
 //! the inline loop would run, so state hashes do not change.
 
 use fixed::{StateHash, WorldPos};
-use sim::{CpuSim, Simulator};
+use sim::{CpuSim, Scenario, Simulator};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -77,6 +77,19 @@ impl TickScheduler {
     pub fn dropped(&self) -> u32 {
         self.dropped
     }
+}
+
+/// The inputs for `n` ticks starting at tick `start`: `held` for each when the keys override the script, else the
+/// scenario's input at each tick, exactly what running the ticks one by one would feed.
+pub fn batch_inputs(
+    scenario: &Scenario,
+    held: Option<[i8; 2]>,
+    start: u32,
+    n: u32,
+) -> Vec<[i8; 2]> {
+    (0..n)
+        .map(|i| held.unwrap_or_else(|| scenario.input_at(start.wrapping_add(i))))
+        .collect()
 }
 
 /// A finished batch: the simulator back, the player position before its last tick, and each tick's hash and time.

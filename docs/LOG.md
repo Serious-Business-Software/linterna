@@ -772,3 +772,29 @@ First failing test file is `crates/world/tests/distance_field.rs`, starting with
 `cargo test -p world --test distance_field` failed before implementation with E0432 for the missing field API.
 
 The headless `world` tests, `world` all-targets clippy with warnings denied, and workspace format check passed.
+
+## [PERF-1] The simulation runs on its own thread, and the renderer reads the previous horde without copying it
+
+Plan (brief `.superpowers/pilot/briefs/PERF-1.md`): two gated commits. Hypothesis: at 1M entities a frame is bounded by up to two sim ticks (each up to about 541 ms under load), so frame p99 and max are 0.9 to 1.0 s, and the runner copies 20 MB of positions per ticking frame (`Interp::keep`). Running ticks on a dedicated sim thread, with the renderer reading `CpuSim::prev_horde()`, should take the tick out of the frame: frame p99 and max at 1M fall to roughly the render cost (well under 100 ms), the copy is gone, and hashes are unchanged.
+
+1. `CpuSim::prev_horde()` borrows the horde before the last tick (the tick's swap leaves it in the write buffer untouched; before the first tick it equals the current horde, after a `restore` it is stale until the next tick). `render::from_sim::build_instances_from` takes that horde and the previous player position; `build_instances` delegates to it unchanged. `app::sim_thread` adds `TickScheduler`, the pure per-frame rule (ticks that come due wait in `pending`, at most `WINDOWED_MAX_TICKS`, extras are counted in `dropped`; a busy simulator gives `Draw::Repeat` and dispatches nothing, so no plan ever waits), and `SimThread`, a std thread that takes the `CpuSim` by channel, runs one tick per input and sends it back with each tick's hash and time. Test that failed first: `crates/app/tests/sim_thread.rs` (E0432 and E0599: no `app::sim_thread`, no `prev_horde`): prev_horde equals the horde before each tick, ticks on the sim thread give the same hashes as inline ticks, and a fake clock with 541 ms ticks and 5 ms frames shows every busy frame repeats without waiting.
+2. The horde runner (`crates/app/src/runner.rs`) holds the simulator as `Option<CpuSim>`: each frame it takes back a finished batch, asks the scheduler, draws (building instances from `prev_horde()` and `world()` when home, presenting the last instances and camera again while a batch runs), then sends the due ticks. `Interp` and its 20 MB per ticking frame copy are gone from the runner. The bench `time_ratio` and the title's speed note count the scheduler's dropped ticks too; the title's alive count is refreshed while the simulator is home. `sim_thread::batch_inputs` gives a batch the same inputs the inline loop fed. Test that failed first: `crates/app/tests/sim_thread_inputs.rs` (E0432, no `batch_inputs`).
+
+Hashes: the tick sequence and inputs are unchanged, so no simulation hash moves (the gate's determinism and the Pong and Lantern checks below).
+
+Measured with `linterna bench-frames`, borderless full screen 3024x1898, Immediate present, cpu-multi, release builds of `4f919af` (before) and the final candidate code (after), on this Mac shared with other sessions (load average 14 to 31):
+
+| run | load average (1 min) | frame median | frame p99 | frame max | tick median | tick max | time_ratio |
+|---|---|---|---|---|---|---|---|
+| swarm-1m before (120 frames, 30 warmup; also 30 and 5) | 14 to 31 | failed: `no frame could be presented for 30 s` (5 of 5 attempts) | | | | | n/a |
+| swarm-1m after (120, 30) | 17 | 5.84 ms | 22.12 ms | 35.63 ms | 98.35 ms | 316.94 ms | 0.176 |
+| swarm-1m after (120, 30), repeat 1 | 25 | 5.42 ms | 15.16 ms | 39.28 ms | 74.55 ms | 92.86 ms | 0.189 |
+| swarm-1m after (120, 30), repeat 2 | 25 | 5.26 ms | 56.10 ms | 143.72 ms | 67.32 ms | 121.31 ms | 0.147 |
+| swarm-1m after (400, 30) | 20 | 5.50 ms | 13.93 ms | 28.88 ms | 85.37 ms | 230.12 ms | 0.182 |
+| swarm-100k before (600, 120) | 29 | 6.96 ms | 18.35 ms | 34.35 ms | 5.51 ms | 17.21 ms | 1.0 |
+| swarm-100k after (600, 120) | 29 | 2.01 ms | 22.90 ms | 45.14 ms | 6.61 ms | 17.65 ms | 0.959 |
+
+At 1M the frame no longer contains a tick: p99 is 14 to 56 ms and max 29 to 144 ms while ticks take 67 to 317 ms, against the F-52 after numbers of 893 ms p99 and 1000 ms max. The 1M before runs did not produce a report on this shared machine. One 1200-frame after run also stalled for 30 s; an instrumented build showed `get_current_texture` returning occluded for about 5 s at a time while other windows covered the full-screen one, so the stall is the window being covered, not the runner (three 1200-frame instrumented runs completed with frame p99 12 to 17 ms). At 100k the median frame fell (no tick in the frame) and the ratio is 0.96: with one batch in flight, a tick near the 16.7 ms period sometimes misses its slot and the tick is dropped (time dilation), where the inline loop would have run two in one frame. Midway, the coordinator stopped all windowed runs because they covered the owner's work; a clean 1M before/after pair on an idle machine needs a run the owner schedules.
+
+Gates (step tier, through the pilot wrapper, remote):
+- `2a4f628` previous-horde view, scheduler and sim thread: `GATE: PASS (step tier)`, 188 changed source lines, red on parent (`sim_thread.rs`, MissingSymbols), 864 tests in debug and release, determinism PASS (clump-1m, swarm-100k, swarm-1m at step tier; 300 hashes bit-identical on Linux and macOS).
