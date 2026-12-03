@@ -1396,3 +1396,12 @@ Plan: propagate positioned noise once per tick, check short-range tile
 visibility with a smaller radius at night, and let hunting zombies draw
 others. Track the last sighting and apply contact damage. The first red file
 is `crates/survival/tests/zombie_senses.rs`.
+
+## [G3] Let zombies break blocked openings
+
+Plan: prefer reachable routes to the place a zombie is pursuing. If a
+building is sealed, approach an opening from the reachable side and
+resolve hits against the same map for that tick. Windows take fewer hits.
+The first red file is `crates/survival/tests/zombie_doors.rs`. Review added
+`crates/survival/tests/zombie_escape.rs`, which first failed when a pursuit
+stalled inside a sealed house.
