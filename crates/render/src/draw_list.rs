@@ -35,7 +35,9 @@ fn q4(units: f32) -> u16 {
 
 fn item_pos(item: &DrawItem) -> WorldPos {
     match item {
-        DrawItem::Rect { center, .. } | DrawItem::Circle { center, .. } => *center,
+        DrawItem::Rect { center, .. }
+        | DrawItem::Circle { center, .. }
+        | DrawItem::Sprite { center, .. } => *center,
         DrawItem::Number { pos, .. } => *pos,
     }
 }
@@ -91,6 +93,8 @@ pub fn build_draw_list(
                     push(camera, out, at, [h * 0.3, h * 0.5], kind, *color);
                 }
             }
+            // Drawn by the atlas pipeline, not as a shape.
+            DrawItem::Sprite { .. } => {}
         }
     }
 }

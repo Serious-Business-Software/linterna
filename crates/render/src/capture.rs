@@ -119,7 +119,9 @@ fn fx(v: Fx) -> f64 {
 /// The centre and half extents of an item in world units, matching how `build_draw_list` lays it out.
 fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
     match item {
-        DrawItem::Rect { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
+        DrawItem::Rect { center, half, .. } | DrawItem::Sprite { center, half, .. } => {
+            (*center, [fx(half.x), fx(half.y)])
+        }
         DrawItem::Circle { center, radius, .. } => (*center, [fx(*radius), fx(*radius)]),
         DrawItem::Number {
             pos,
