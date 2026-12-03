@@ -1250,3 +1250,28 @@ needed.
 
 Workspace Clippy, rustfmt, the web Wasm check and the runtime check without
 default features passed.
+
+## [G2] Wire survival door interaction and player drawing
+
+Plan: a fresh interact press toggles the aimed-at door within reach if there is
+a clear path to the opening. An open door cannot close on the player's body.
+Keep the collision map and the preview in sync with the opening state. Draw the
+player and the recorded aim so they can be inspected in the map preview.
+
+First red file: `crates/survival/tests/door_interaction.rs`. It exercises reach,
+press edges, collision, the preview draw list, and replay and seek across edits.
+
+All three tests failed on the parent. Two observed a still-closed door after an
+interact press, and the draw-list test found no player marker. All three passed
+with interaction and drawing in place.
+
+The device-free workspace suite passed 966 tests with the same GPU, capture
+and gate CLI filters as the first G2 commit. Workspace Clippy, rustfmt, the web
+Wasm check and the runtime check without default features passed. The parent
+neighbourhood, preview, player run and app registry tests were also rerun
+directly with no failures. No answer-key or protected-edit flags are needed.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
