@@ -16,3 +16,6 @@ serde_json = "1"
 fixed = { path = "../crates/fixed" }
 sim = { path = "../crates/sim" }
 replay = { path = "../crates/replay" }
+# Scalar path only (no `simd`), so the glyph atlas is the same bytes on every CPU.
+fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }
+png = "0.17"
