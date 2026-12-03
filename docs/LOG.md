@@ -864,3 +864,7 @@ The headless workspace run reached every test binary. The frozen Pong test above
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
 ```
+
+The screen mouse tests failed first with E0599 for the missing input snapshot method, cursor-exit method, and game hook. The opt-in uses the renderer's 1280x720 letterbox on desktop and web. It records button transitions through the letterbox bars and clears the screen pointer on cursor exit. Games use world-space mouse input by default.
+
+The second workspace run had the same inherited Pong failure with the same GPU exclusions. Clippy, rustfmt, the Wasm web check, and the runtime build with default features disabled passed again. Both release hashes matched the outputs above.

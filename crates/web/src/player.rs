@@ -170,8 +170,11 @@ impl<G: Game> Player<G> {
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
         for _ in 0..ticks {
-            let camera = camera_for_view(&G::view(self.session.state()), aspect);
-            let inputs = self.input.take_tick_inputs(&camera, viewport);
+            let state = self.session.state();
+            let camera = camera_for_view(&G::view(state), aspect);
+            let inputs = self
+                .input
+                .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
             self.session.step(&inputs);
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
@@ -261,7 +264,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     self.input.clear_all_pads();
                 }
             }
-            WindowEvent::CursorLeft { .. } => self.input.clear_mouse_buttons(),
+            WindowEvent::CursorLeft { .. } => self.input.cursor_left(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.input
                     .set_cursor_px([position.x as f32, position.y as f32]);

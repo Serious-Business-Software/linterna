@@ -109,8 +109,11 @@ impl<G: Game> GameRunner<G> {
             .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         for _ in 0..ticks {
-            let camera = camera_for_view(&G::view(self.session.state()), aspect);
-            let inputs = self.input.take_tick_inputs(&camera, viewport);
+            let state = self.session.state();
+            let camera = camera_for_view(&G::view(state), aspect);
+            let inputs = self
+                .input
+                .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
             self.session.step(&inputs);
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
@@ -239,7 +242,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 }
             }
             WindowEvent::Focused(focused) => self.set_focused(focused),
-            WindowEvent::CursorLeft { .. } => self.input.clear_mouse_buttons(),
+            WindowEvent::CursorLeft { .. } => self.input.cursor_left(),
             WindowEvent::CursorMoved { position, .. } => {
                 self.input
                     .set_cursor_px([position.x as f32, position.y as f32]);

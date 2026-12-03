@@ -78,7 +78,8 @@ impl Ui {
     /// Starts one tick. Supply the visible widget IDs in focus order and declare each once.
     /// Player 1 uses positive Y for up, negative Y for down, and [`buttons::START`] for confirm
     /// (Space or gamepad Start with the default bindings). A held direction or confirm fires once.
-    /// Mouse positions in `inputs` use [`Space::Screen`]. Overlaps give the first widget the pointer.
+    /// Mouse positions in `inputs` use [`Space::Screen`]. Set [`crate::Game::mouse_space`] to
+    /// that space for live play. Overlaps give the first widget the pointer.
     pub fn tick(&mut self, inputs: &Inputs, previous: &Inputs, order: &[u32]) -> UiTick<'_> {
         let player = inputs.players[0];
         let prior = previous.players[0];

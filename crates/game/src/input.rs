@@ -21,7 +21,8 @@ pub mod mouse_buttons {
     pub const MIDDLE: u8 = 4;
 }
 
-/// Mouse state for one tick in world space: canonical chunk/local position, button bitset, and wheel notch delta.
+/// Mouse state for one tick: canonical chunk/local position, button bitset, and wheel notch delta.
+/// Live input uses [`crate::Game::mouse_space`], which defaults to world space.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct MouseInput {
@@ -62,7 +63,7 @@ impl PlayerInput {
     }
 }
 
-/// The input of up to four players for one tick, plus optional world-space mouse input. Players are always written
+/// The input of up to four players for one tick, plus optional mouse input. Players are always written
 /// with all four slots; when read, one to four may be given and the rest are idle. `mouse` is omitted when `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
