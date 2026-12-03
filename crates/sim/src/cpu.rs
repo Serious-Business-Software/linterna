@@ -52,6 +52,13 @@ impl CpuSim {
     pub fn world(&self) -> &World {
         &self.world
     }
+
+    /// The horde before the most recent tick, borrowed: the tick's swap leaves it in the write buffer untouched, so
+    /// drawing can interpolate from it without a copy. Before the first tick it equals the current horde; after a
+    /// `restore` it is stale until the next tick.
+    pub fn prev_horde(&self) -> &Horde {
+        &self.next
+    }
 }
 
 impl Simulator for CpuSim {

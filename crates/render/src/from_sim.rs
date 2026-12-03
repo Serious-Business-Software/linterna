@@ -3,9 +3,9 @@
 use crate::instance::SpriteInstance;
 use crate::present::{Camera, lerp2, relative_units};
 use crate::sprites::{SPRITE_FRAMES, SpriteKind};
-use fixed::Fx;
+use fixed::{Fx, WorldPos};
 use rayon::prelude::*;
-use sim::World;
+use sim::{Horde, World};
 
 /// Slots handled by one parallel task.
 const BLOCK: usize = 4096;
@@ -28,6 +28,19 @@ pub fn build_instances(
     camera: &Camera,
     out: &mut Vec<SpriteInstance>,
 ) {
+    build_instances_from(&prev.horde, prev.player.pos, curr, t, camera, out);
+}
+
+/// `build_instances` with the earlier endpoint given as just its horde and player position, so a caller can pass
+/// `CpuSim::prev_horde()` instead of copying a whole world.
+pub fn build_instances_from(
+    prev_horde: &Horde,
+    prev_player: WorldPos,
+    curr: &World,
+    t: f32,
+    camera: &Camera,
+    out: &mut Vec<SpriteInstance>,
+) {
     out.clear();
     let scale = scale_q4(curr.params.enemy.radius);
     let radius_units = f32::from(scale) / 16.0;
@@ -41,9 +54,9 @@ pub fn build_instances(
                     continue;
                 }
                 let now = relative_units(curr.horde.pos(i), camera.center);
-                let was_alive = i < prev.horde.state.len() && prev.horde.alive(i);
+                let was_alive = i < prev_horde.state.len() && prev_horde.alive(i);
                 let rel = if was_alive {
-                    lerp2(relative_units(prev.horde.pos(i), camera.center), now, t)
+                    lerp2(relative_units(prev_horde.pos(i), camera.center), now, t)
                 } else {
                     now
                 };
@@ -64,7 +77,7 @@ pub fn build_instances(
         out.extend(block);
     }
     let rel = lerp2(
-        relative_units(prev.player.pos, camera.center),
+        relative_units(prev_player, camera.center),
         relative_units(curr.player.pos, camera.center),
         t,
     );

@@ -13,6 +13,7 @@ pub mod overrides;
 pub mod registry;
 pub mod repl;
 pub mod runner;
+pub mod sim_thread;
 
 /// The shared entry point of the `linterna` binary and its `app` alias.
 pub fn main_entry() -> anyhow::Result<()> {
