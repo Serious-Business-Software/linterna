@@ -798,3 +798,5 @@ At 1M the frame no longer contains a tick: p99 is 14 to 56 ms and max 29 to 144 
 
 Gates (step tier, through the pilot wrapper, remote):
 - `2a4f628` previous-horde view, scheduler and sim thread: `GATE: PASS (step tier)`, 188 changed source lines, red on parent (`sim_thread.rs`, MissingSymbols), 864 tests in debug and release, determinism PASS (clump-1m, swarm-100k, swarm-1m at step tier; 300 hashes bit-identical on Linux and macOS).
+
+Gate, second commit `4c8fc07` (the runner switch): `GATE: PASS (step tier)`, 866 tests in debug and release; determinism skipped itself because no simulation input changed. Review (controller): ownership of the simulator moves to the sim thread through a channel and back, with no shared mutable state and a sim-thread panic surfaced on collect; while a batch runs the frame repeats the last instances, so at 1M the window stays responsive but the horde moves at the simulation's own rate. Follow-up for PERF-2: at 100k the time ratio fell from 1.0 to 0.96 because a tick near the frame budget can miss its dispatch.
