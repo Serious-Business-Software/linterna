@@ -1046,3 +1046,42 @@ Headless game-run output:
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
 ```
+
+## [PERF-3] Build the grid with stable counting sort
+
+This step replaces the CPU tick's comparison sort, serial range scan, and separate gather with a stable row count and scatter in 16K-slot chunks, followed by a stable column sort and gather per row. The hypothesis is that doing linear passes over the keys and writing ranges and gather data in the column pass will roughly halve the grid phase at 1M slots. The comparison builder serves as the reference.
+
+The first test in `crates/sim/tests/counting_grid.rs` compares the new builder's keys and ranges against `build_grid_with` in repeated builds with varying sizes, including empty, one slot, tied keys, and dead slots. Verification compares 20 headless release ticks per thread mode against the parent and checks the game hashes and the workspace.
+
+The new test produced E0432 for `sim::grid::CountingGrid` on the parent and passed after implementation. The row prefix assigns each chunk a disjoint span in each row in slot order. The column pass preserves that order while writing each row's keys, half-open ranges, positions, velocities, and slot ranks. Dead slots keep their original order in the final bucket. Empty cells retain zero starts and ends.
+
+A local arm64 release harness called parent and candidate `CpuSim::tick` directly, alternating their order over 20 scripted swarm-1m ticks per thread mode. The one-thread run used `Threads::Single`. Both builds timed the grid phase through the last gather write.
+
+```text
+arm64
+swarm-1m, 20 alternating parent/candidate ticks per thread mode
+ 8:59  5 users, load averages: 37.85 30.40 28.76
+threads  variant    phase         median_ms     min_ms
+     14  parent     grid+gather      15.338     12.254
+     14  parent     whole tick       49.310     34.498
+     14  candidate  grid+gather       8.235      6.121
+     14  candidate  whole tick       38.962     23.221
+20 identical per-tick hashes, final 2933244e4bf7568c
+ 8:59  5 users, load averages: 36.90 30.33 28.74
+threads  variant    phase         median_ms     min_ms
+      1  parent     grid+gather      35.540     32.075
+      1  parent     whole tick      152.767    142.009
+      1  candidate  grid+gather      25.801     21.948
+      1  candidate  whole tick      140.118    129.135
+20 identical per-tick hashes, final 2933244e4bf7568c
+ 8:59  5 users, load averages: 34.83 30.00 28.63
+```
+
+The device-free workspace run passed 937 tests. It filtered the 43 GPU and capture cases listed under A4, plus `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report`, which invoke the gate CLI. All 262 parent Rust test files were byte-identical in the candidate. The headless answer-key run found zero failures, and the diff needs no protected-edit flags.
+
+Workspace Clippy, rustfmt, the wasm web check, and the runtime check without default features passed. The two headless release game runs printed these matches for the pinned hashes.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```

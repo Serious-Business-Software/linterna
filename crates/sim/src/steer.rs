@@ -1,10 +1,10 @@
 //! Steering and integration: seek the player, separate from capped neighbors, then move.
 
-use crate::grid::{Grid, build_grid_with, cell_of};
+use crate::grid::{CountingGrid, Grid, cell_of};
 use crate::world::{Horde, World};
 use fixed::{Fx, Vec2Fx, WorldPos};
 use rayon::prelude::*;
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::Ordering::Relaxed;
 
 /// Visits neighbors in the pinned order (3x3 cells, dy then dx, ascending sorted index), skipping
 /// self and stopping at `cap`. Returns how many were visited.
@@ -169,52 +169,17 @@ fn write_slots_par(w: &World, next: &mut Horde, motion: impl Fn(usize) -> Motion
 /// Reusable grid and scratch storage for cell-ordered steering.
 #[derive(Default)]
 pub struct SortedSteering {
-    grid: Grid,
-    positions: Vec<WorldPos>,
-    velocities: Vec<Vec2Fx>,
-    rank: Vec<AtomicU32>,
+    counting: CountingGrid,
     results: Vec<Motion>,
 }
 
 impl SortedSteering {
-    fn build(&mut self, w: &World, par: bool) {
-        build_grid_with(w, &mut self.grid, par);
-        let keys = &self.grid.keys;
-        let alive = keys.partition_point(|key| key >> 32 != u64::from(u32::MAX));
-        let keys = &keys[..alive];
-        let h = &w.horde;
-        self.rank.resize_with(h.state.len(), AtomicU32::default);
-        let rank = &self.rank;
-        let gather = |(k, &key): (usize, &u64)| {
-            let i = slot(key);
-            // Each live slot appears once. The join completes all writes before scatter starts.
-            rank[i].store(k as u32, Relaxed);
-            (h.pos(i), velocity(h, i))
-        };
-        if par {
-            keys.par_iter()
-                .with_min_len(1024)
-                .enumerate()
-                .map(gather)
-                .unzip_into_vecs(&mut self.positions, &mut self.velocities);
-        } else {
-            self.positions.clear();
-            self.velocities.clear();
-            self.positions.reserve(alive);
-            self.velocities.reserve(alive);
-            for (pos, vel) in keys.iter().enumerate().map(gather) {
-                self.positions.push(pos);
-                self.velocities.push(vel);
-            }
-        }
-    }
-
     /// Rebuilds the grid from `w`, steers live entities in cell order, then writes `next` in slot order.
     pub fn integrate(&mut self, w: &World, next: &mut Horde, par: bool) {
-        self.build(w, par);
-        let positions = &self.positions;
-        let velocities = &self.velocities;
-        let grid = &self.grid;
+        self.counting.build(w, par);
+        let positions = &self.counting.positions;
+        let velocities = &self.counting.velocities;
+        let grid = &self.counting.grid;
         let sorted_motion = |(k, (&pos, &vel))| {
             steer(
                 w,
@@ -246,7 +211,7 @@ impl SortedSteering {
         }
         let slot_motion = |i: usize| {
             if w.horde.alive(i) {
-                self.results[self.rank[i].load(Relaxed) as usize]
+                self.results[self.counting.rank[i].load(Relaxed) as usize]
             } else {
                 (w.horde.pos(i), velocity(&w.horde, i))
             }
