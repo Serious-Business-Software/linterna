@@ -8,6 +8,7 @@ pub mod overrides;
 pub mod replay;
 pub mod serde_pos;
 pub mod session;
+pub mod text;
 
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{Color, DrawItem, DrawList, View};
