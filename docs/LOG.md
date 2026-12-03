@@ -1207,6 +1207,16 @@ or protected-edit flags are needed. Workspace Clippy, formatting, the web wasm
 check and the runtime check without default features passed. The pinned headless
 release runs printed these results for both commits.
 
+## [E2] Add symmetric tile visibility
+
+The plan adds integer symmetric shadowcasting to `world` across eight octants. It takes a caller-supplied opacity predicate and returns a set in ascending tile coordinate order. The radius is an inclusive Euclidean distance between tile centers.
+
+The first test file is `crates/world/tests/visibility_field.rs`. Its first test, `an_open_room_reveals_every_tile_in_the_circle`, checks the full radius in all directions. Other tests check shadows, doorways, reciprocity on seeded maps, deterministic ordering, zero radius and coordinate limits.
+
+The first run failed with E0432 for `world::VisibilitySet` and `world::visible_tiles`. All eight new tests passed after implementation. All 265 parent Rust test files matched byte-for-byte. The headless workspace run passed 956 tests against the candidate, with the 43 GPU and capture tests listed under A4 and the two gate CLI tests listed under E1 filtered out. No answer-key or protected-edit flags are needed.
+
+Workspace Clippy, rustfmt, the Wasm web build check and the runtime check without default features passed.
+
 ```json
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}

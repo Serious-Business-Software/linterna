@@ -11,6 +11,7 @@ mod ray;
 mod state;
 mod sweep;
 mod tiles;
+mod visibility;
 
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
 pub use distance::{DistanceField, TileRect, distance_field};
@@ -22,3 +23,4 @@ pub use ray::{MAX_RAY_DELTA, RayHit, line_of_sight, raycast};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
 pub use sweep::{MAX_SWEEP_DELTA, SweepResult, sweep_aabb};
 pub use tiles::{Chunk, ChunkGenerator, Tile, TileMap};
+pub use visibility::{VisibilitySet, visible_tiles};
