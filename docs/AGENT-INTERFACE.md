@@ -243,3 +243,11 @@ A library engine from `Engine::new` has no root: it trusts its Rust caller's pat
 All sessions on a server live in one engine, and calls on one server never interleave: each runs to the end (or to its cancel) before the next starts, even on different sessions. Calls sent without waiting for the previous answer (pipelined) may run in either order, so wait for an answer before sending a call that depends on it. Separate servers share nothing.
 
 When the MCP client disconnects, the server exits, and its sessions are gone; `save` anything worth keeping.
+
+## Motion helpers for game code
+
+- `fixed::ease(Ease, t)` shapes an `Fx` progress value in `0..=1`. The
+  quadratic and cubic families support ease-in, ease-out and both together.
+  `Ease::OutBack` can overshoot. Use `Tween::value_at(tick)` to sample a
+  transition between two fixed-point values and `Tween::done(tick)` to check
+  completion. A zero-duration tween jumps on its start tick.

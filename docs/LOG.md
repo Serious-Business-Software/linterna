@@ -1305,3 +1305,17 @@ printed:
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
 ```
+
+## [Q1] Add deterministic easing and tweens
+
+Add fixed-point easing and absolute-tick interpolation in `fixed`.
+The first red test file is `crates/fixed/tests/easing.rs`, beginning with
+`easing_clamps_to_exact_endpoints`.
+
+The first run failed with E0432 for `Ease`, `Tween` and `ease`. All six
+tests passed with the implementation.
+
+The filtered headless workspace suite, Clippy, formatting, web wasm
+check and runtime check without default features passed. Two capture cases
+hit the unavailable GPU adapter before the GPU filter was complete.
+No answer-key or protected-edit flags are needed.

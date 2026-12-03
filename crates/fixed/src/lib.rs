@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod collide;
+pub mod ease;
 pub mod fx;
 pub mod hash;
 pub mod ops;
@@ -9,6 +10,7 @@ pub mod vec2;
 pub mod world;
 
 pub use collide::{Aabb, Contact, circle_vs_aabb, circle_vs_circle, reflect};
+pub use ease::{Ease, Tween, ease};
 pub use fx::{Fx, ParseFxError};
 pub use hash::{StateHash, mix32, rand, rand_below};
 pub use sqrt::isqrt_u64;
