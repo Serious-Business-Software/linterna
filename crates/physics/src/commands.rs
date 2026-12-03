@@ -111,13 +111,7 @@ impl CommandState {
         use PhysicsCommand::*;
         match command {
             InsertBody(id, def) => {
-                def.pose = config.validate_pose(def.pose)?;
-                config.validate_velocity(def.velocity.linear, def.velocity.angular)?;
-                if let BodyKind::Dynamic { mass, inertia, .. } = def.kind
-                    && (mass <= Fx::ZERO || inertia <= Fx::ZERO)
-                {
-                    return Err(PhysicsError::InvalidValue("dynamic mass or inertia"));
-                }
+                *def = config.validate_body(*def)?;
                 reserve(
                     &mut self.high_water[0],
                     id.0,
@@ -127,11 +121,10 @@ impl CommandState {
                 self.bodies.insert(*id, *def);
             }
             InsertCollider(id, def) => {
-                self.body(def.body)
+                let owner = self
+                    .body(def.body)
                     .ok_or(PhysicsError::MissingBody(def.body))?;
-                if let ColliderShape::Convex(shape) = &def.shape {
-                    config.validate_shape(shape)?;
-                }
+                config.validate_collider(def, *owner)?;
                 reserve(
                     &mut self.high_water[1],
                     id.0,
@@ -144,7 +137,7 @@ impl CommandState {
                 for body in def.bodies {
                     self.body(body).ok_or(PhysicsError::MissingBody(body))?;
                 }
-                invalid_if(def.bodies[0] == def.bodies[1], "joint with one body")?;
+                config.validate_joint(def)?;
                 reserve(
                     &mut self.high_water[2],
                     id.0,
@@ -191,7 +184,18 @@ impl CommandState {
                 self.require_dynamic(*id)?;
                 config.validate_velocity(velocity.linear, velocity.angular)?;
             }
-            ApplyImpulse { body, .. } => self.require_dynamic(*body)?,
+            ApplyImpulse {
+                body,
+                linear,
+                angular,
+            } => {
+                let kind = self
+                    .body(*body)
+                    .ok_or(PhysicsError::MissingBody(*body))?
+                    .kind;
+                config.validate_impulse(kind, *linear, *angular)?;
+            }
+
             SetKinematicTarget(id, target) => {
                 let body = self.body(*id).ok_or(PhysicsError::MissingBody(*id))?;
                 invalid_if(
@@ -233,7 +237,7 @@ impl CommandState {
         let solid_count = self
             .colliders
             .values()
-            .filter(|def| def.body == owner && def.kind == ColliderKind::Solid)
+            .filter(|def| def.body == owner && def.kind != ColliderKind::Sensor)
             .count();
         invalid_if(
             mover.kind != ColliderKind::Solid
@@ -252,6 +256,19 @@ impl CommandState {
         require(
             within_length(request.delta, i64::from(config.limits.max_motion.raw())),
             "character motion",
+        )?;
+        let max = config.limits.max_motion;
+        invalid_if(
+            !(Fx::ZERO..=Fx::ONE).contains(&request.min_ground_dot)
+                || !(Fx(1)..=max).contains(&request.skin)
+                || [
+                    request.max_step_height,
+                    request.min_step_depth,
+                    request.snap_down,
+                ]
+                .into_iter()
+                .any(|v| !(Fx::ZERO..=max).contains(&v)),
+            "character settings",
         )?;
         Ok(owner)
     }

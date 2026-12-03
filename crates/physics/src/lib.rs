@@ -8,6 +8,7 @@ mod backend;
 mod checkpoint;
 mod commands;
 mod config;
+mod definitions;
 pub mod scripted;
 mod types;
 

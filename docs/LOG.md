@@ -1560,3 +1560,10 @@ Drive a world from explicit input transitions and committed output frames.
 Restore through the branch tape into a temporary world. The first red test
 is `scripted_factory_rejects_unlisted_batches_and_restores_either_branch`
 in `crates/physics/tests/script.rs`.
+
+## [P-0] Validate collider, joint, and command definitions
+
+Reject invalid body, collider, and joint definitions before publication,
+including transformed or unordered tile occupancy. The first red test is
+`rejects_zero_mass_unsorted_tiles_and_transformed_static_grids` in
+`crates/physics/tests/definitions.rs`.
