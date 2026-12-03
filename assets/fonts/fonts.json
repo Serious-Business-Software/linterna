@@ -1,0 +1,8 @@
+{
+  "default": {
+    "ttf": "assets/fonts/AtkinsonHyperlegible-Regular.ttf",
+    "sizes": [16, 24, 48],
+    "replacement": "?",
+    "out": "crates/game/fonts/default"
+  }
+}

@@ -4,6 +4,8 @@
 
 use anyhow::{Context, Result, bail};
 use fontdue::{Font, FontSettings};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 /// The atlas width in pixels. The height is whatever the packed rows need.
 pub const ATLAS_WIDTH: u32 = 1024;
@@ -212,4 +214,94 @@ pub fn metrics_json(font: &PackedFont) -> String {
         };
     }
     out + "]\n}\n"
+}
+
+/// Where the engine declares its fonts, relative to the repository root.
+pub const MANIFEST: &str = "assets/fonts/fonts.json";
+
+/// One font declared in the manifest. Paths are relative to the repository root; `out` gets `.png` (the atlas)
+/// and `.json` (the metrics) appended. `chars` defaults to [`default_chars`].
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FontEntry {
+    #[serde(skip)]
+    pub name: String,
+    pub ttf: PathBuf,
+    pub sizes: Vec<u16>,
+    #[serde(default)]
+    pub chars: Option<String>,
+    pub replacement: char,
+    pub out: PathBuf,
+}
+
+/// The manifest's fonts, sorted by name.
+pub fn load_manifest(repo: &Path) -> Result<Vec<FontEntry>> {
+    let path = repo.join(MANIFEST);
+    let text = std::fs::read_to_string(&path).with_context(|| format!("reading {MANIFEST}"))?;
+    let map: BTreeMap<String, FontEntry> =
+        serde_json::from_str(&text).with_context(|| format!("parsing {MANIFEST}"))?;
+    Ok(map
+        .into_iter()
+        .map(|(name, entry)| FontEntry { name, ..entry })
+        .collect())
+}
+
+/// Packs one manifest entry, returning the atlas PNG and the metrics JSON.
+pub fn pack_entry(repo: &Path, entry: &FontEntry) -> Result<(Vec<u8>, String)> {
+    let ttf = std::fs::read(repo.join(&entry.ttf))
+        .with_context(|| format!("reading {}", entry.ttf.display()))?;
+    let spec = FontSpec {
+        name: entry.name.clone(),
+        ttf,
+        sizes: entry.sizes.clone(),
+        chars: entry
+            .chars
+            .as_ref()
+            .map_or_else(default_chars, |c| c.chars().collect()),
+        replacement: entry.replacement,
+    };
+    let font = pack(&spec)?;
+    Ok((atlas_png(&font)?, metrics_json(&font)))
+}
+
+/// Every output file with the bytes a fresh pack gives it, as (path relative to the repository, bytes).
+fn outputs(repo: &Path) -> Result<Vec<(PathBuf, Vec<u8>)>> {
+    let mut out = Vec::new();
+    for entry in load_manifest(repo)? {
+        let (png, json) = pack_entry(repo, &entry)?;
+        let base = entry.out.as_os_str().to_owned();
+        let with = |ext: &str| {
+            let mut p = base.clone();
+            p.push(ext);
+            PathBuf::from(p)
+        };
+        out.push((with(".png"), png));
+        out.push((with(".json"), json.into_bytes()));
+    }
+    Ok(out)
+}
+
+/// `cargo xtask fonts`: packs every declared font and writes its outputs. Returns the paths written.
+pub fn write_all(repo: &Path) -> Result<Vec<PathBuf>> {
+    let mut written = Vec::new();
+    for (path, bytes) in outputs(repo)? {
+        let full = repo.join(&path);
+        if let Some(dir) = full.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&full, bytes).with_context(|| format!("writing {}", path.display()))?;
+        written.push(path);
+    }
+    Ok(written)
+}
+
+/// The outputs that are missing or differ from a fresh pack (`cargo xtask fonts --check`).
+pub fn stale(repo: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for (path, bytes) in outputs(repo)? {
+        if std::fs::read(repo.join(&path)).ok().as_deref() != Some(bytes.as_slice()) {
+            found.push(path);
+        }
+    }
+    Ok(found)
 }

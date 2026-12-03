@@ -18,6 +18,12 @@ enum Command {
     Gate(GateArgs),
     /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
     Web,
+    /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
+    Fonts {
+        /// Write nothing; fail if any committed output differs from a fresh pack.
+        #[arg(long)]
+        check: bool,
+    },
     /// Run the determinism comparisons for one scenario file (used by the gate).
     #[command(hide = true)]
     Determinism {
@@ -46,6 +52,21 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Web => {
             xtask::web::build(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
             true
+        }
+        Command::Fonts { check } => {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            if check {
+                let stale = xtask::fonts::stale(repo)?;
+                for path in &stale {
+                    eprintln!("stale: {} (run `cargo xtask fonts`)", path.display());
+                }
+                stale.is_empty()
+            } else {
+                for path in xtask::fonts::write_all(repo)? {
+                    println!("wrote {}", path.display());
+                }
+                true
+            }
         }
         Command::Determinism {
             scenario,
