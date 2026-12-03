@@ -1319,3 +1319,18 @@ The filtered headless workspace suite, Clippy, formatting, web wasm
 check and runtime check without default features passed. Two capture cases
 hit the unavailable GPU adapter before the GPU filter was complete.
 No answer-key or protected-edit flags are needed.
+
+## [Q2] Add a deterministic 2D camera
+
+Add a fixed-point camera that follows a chunked world position, fits its view
+within optional bounds, eases zoom and applies seeded shake. The first red
+test file is `crates/game/tests/camera.rs`, beginning with
+`following_stays_still_inside_the_deadzone`.
+
+The first run failed with E0432 for `game::Camera`. All seven tests passed
+with the camera, including bounds across chunks and at different viewport
+aspects, an interrupted zoom, and repeated shake samples with the same seed.
+
+The filtered headless workspace suite, Clippy, formatting, web wasm check
+and runtime check without default features passed. No answer-key or
+protected-edit flags are needed.

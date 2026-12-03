@@ -251,3 +251,11 @@ When the MCP client disconnects, the server exits, and its sessions are gone; `s
   `Ease::OutBack` can overshoot. Use `Tween::value_at(tick)` to sample a
   transition between two fixed-point values and `Tween::done(tick)` to check
   completion. A zero-duration tween jumps on its start tick.
+- `game::Camera` produces a `View`. Call `follow(target)` to update the
+  tracked position, `tick(tick)` once per simulation tick, and `view()`
+  when drawing. Use `set_follow` for the deadzone and rate, `set_zoom`
+  for an eased half-height transition, and `set_shake` with a replayable
+  seed before adding trauma. For bounded views, pass opposite world corners
+  to `set_bounds` and the render dimensions to `set_viewport` (16:9 by
+  default). Camera state can be cloned with game state and omitted from its
+  JSON with `#[serde(skip)]` when it is used only for drawing.
