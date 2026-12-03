@@ -752,3 +752,13 @@ Owner-approved design (2026-12-02): games ship only what they use. Plan: `docs/s
 - **Web.** `web` builds on `runtime` and `pong` (with `audio`); with dev-dependencies excluded, `cargo tree` lists no `app`, `clap`, `rmcp`, `tokio`, `agent` or `gilrs`. The wasm barely changed (3,341,267 to 3,338,783 bytes) because unused `app` code was already stripped at link time; the gain is in dependencies and build inputs, not download size.
 - **Size counting (F-59a).** The gate counts a moved file by its real edits. `crates/app/src/bindings.rs` had to stay as a 3-line re-export because a frozen test reads it from disk, so that move could not be seen as a rename and went in as four commits.
 - **Checks.** All 10 commits passed the remote gate. Pong 3600 `125a5681757a3348` and Lantern 600 `e8aecd14507a9b7f` are unchanged. In a browser (Playwright, because Claude in Chrome was not connected), Pong's page creates a running AudioContext after the click with no page errors, and Lantern moves with Shift and an arrow held.
+
+## [W-1] Find shortest tile paths with A*
+
+Use bounded A* with integer movement costs, an octile heuristic, and a fixed heap order. Check both orthogonal tiles before moving diagonally, and count each settled tile once against the search budget.
+
+First failing test file is `crates/world/tests/tile_paths.rs`, starting with `straight_path_includes_both_endpoints`.
+
+`cargo test -p world --test tile_paths` failed before implementation with E0432 for the missing path API.
+
+The headless `world` tests, `world` all-targets clippy with warnings denied, and workspace format check passed.
