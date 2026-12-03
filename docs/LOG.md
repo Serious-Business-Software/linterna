@@ -889,3 +889,13 @@ The settings values stay outside the shell hash. The desktop and web players app
 current volume when audio starts and apply changes before processing tick events.
 The second workspace run had the same inherited Pong failure and GPU exclusions.
 Clippy, rustfmt, Wasm, and the runtime without default features passed again.
+
+The save slice records replay inputs in chunks, verifies the final hash on load, and writes
+named desktop slots next to a supplied config path. The failing-first tests are
+`crates/game/tests/shell_saves.rs` and `crates/runtime/tests/desktop_saves.rs`.
+
+The save tests failed on the missing slot type and methods (E0432 and E0599), then passed.
+Desktop writes serialize before replacing the previous slot and use a temporary file in the
+same directory. Settings are restored by replaying menu inputs. Web persistence is out of scope.
+The third workspace run had the same inherited Pong failure and GPU exclusions, with all
+other checks passing.

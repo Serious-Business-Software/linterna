@@ -8,6 +8,10 @@ use crate::{
 use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
 
+mod save;
+use save::SaveHistory;
+pub use save::SaveSlot;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ShellPhase {
     Title,
@@ -48,6 +52,8 @@ pub struct Shell<G: Game> {
     settings: Settings,
     ui: Ui,
     previous: Inputs,
+    #[serde(skip)]
+    history: SaveHistory,
 }
 
 impl<G: Game> Clone for Shell<G> {
@@ -61,6 +67,7 @@ impl<G: Game> Clone for Shell<G> {
             settings: self.settings,
             ui: self.ui.clone(),
             previous: self.previous,
+            history: self.history.clone(),
         }
     }
 }
@@ -199,6 +206,7 @@ impl<G: Game> Game for Shell<G> {
             settings: Settings::default(),
             ui: Ui::default(),
             previous: Inputs::default(),
+            history: SaveHistory::new::<G>(config, seed)?,
         })
     }
 
@@ -221,6 +229,7 @@ impl<G: Game> Game for Shell<G> {
             _ => state.tick_menu(inputs),
         }
         state.previous = *inputs;
+        state.history.push(*inputs);
     }
 
     fn hash(state: &Self, h: &mut StateHasher) {

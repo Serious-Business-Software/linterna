@@ -129,6 +129,10 @@ impl<G: Game> Session<G> {
         &self.state
     }
 
+    pub(crate) fn into_state(self) -> G::State {
+        self.state
+    }
+
     pub fn hash(&self) -> StateHash {
         let mut h = StateHasher::new();
         G::hash(&self.state, &mut h);

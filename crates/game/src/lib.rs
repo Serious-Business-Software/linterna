@@ -17,7 +17,7 @@ pub use draw::{
     Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, Space, SpriteId, View,
 };
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
-pub use shell::{Settings, Shell, ShellPhase};
+pub use shell::{SaveSlot, Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
 /// A rejected configuration, naming the field and what is wrong with it.

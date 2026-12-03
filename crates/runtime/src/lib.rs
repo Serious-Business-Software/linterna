@@ -12,5 +12,6 @@ pub mod gamepad;
 pub mod gfx;
 pub mod input_state;
 pub mod keys;
+pub mod saves;
 pub mod stats;
 pub mod view;
