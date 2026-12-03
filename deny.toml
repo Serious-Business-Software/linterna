@@ -3,6 +3,12 @@ all-features = true
 
 [advisories]
 version = 2
+# RUSTSEC-2026-0192: ttf-parser is unmaintained. It reaches the workspace only through fontdue in xtask, which
+# rasterizes the engine's own bundled fonts at pack time; nothing that ships (runtime, games, web) parses fonts.
+# Revoke this ignore and move to skrifa before any font is parsed at runtime or from untrusted input.
+ignore = [
+    { id = "RUSTSEC-2026-0192", reason = "pack-time only (xtask), trusted bundled fonts; see the comment above" },
+]
 
 [licenses]
 version = 2
