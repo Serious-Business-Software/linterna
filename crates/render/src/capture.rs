@@ -6,6 +6,7 @@ use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_frame_offscreen};
 use crate::readback::RgbaImage;
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
+use game::text::Align;
 use game::{DrawItem, DrawList, Space, View};
 
 /// Bytes per pixel row of the readback buffer, padded to the copy alignment.
@@ -111,6 +112,72 @@ fn fx(v: Fx) -> f64 {
     f64::from(v.0) / 65536.0
 }
 
+/// The text box of a text item as `[x0, x1, y0, y1]` (a point at `pos` when it does not lay out): `pos` is its top,
+/// and y grows down on screen and up in the world.
+fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
+    let DrawItem::Text {
+        pos,
+        text,
+        font,
+        px,
+        align,
+        max_width,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    let (x, y) = (units(*pos, 0), units(*pos, 1));
+    let Some(laid) = font.layout(*px, text, *max_width, *align) else {
+        return Some([x, x, y, y]);
+    };
+    let room = fx(max_width.unwrap_or(laid.width));
+    let x0 = x - room
+        * match align {
+            Align::Left => 0.0,
+            Align::Center => 0.5,
+            Align::Right => 1.0,
+        };
+    let h = fx(laid.height);
+    let (y0, y1) = if space == Space::Screen {
+        (y, y + h)
+    } else {
+        (y - h, y)
+    };
+    Some([x0, x0 + room, y0, y1])
+}
+
+/// `; text id 3 (screen): 16 px, "the text" in 2 lines: "the" 21.50, "text" 30.00`, the widths in layout pixels.
+fn describe_text(id: u32, tag: &str, item: &DrawItem, r: &dyn Fn(f64) -> String) -> String {
+    let DrawItem::Text {
+        text,
+        font,
+        px,
+        align,
+        max_width,
+        ..
+    } = item
+    else {
+        return String::new();
+    };
+    let head = format!("; text id {id}{tag}: {px} px, {text:?}");
+    let Some(laid) = font.layout(*px, text, *max_width, *align) else {
+        return format!("{head} not drawn: the font has no {px} px size");
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let lines: Vec<String> = laid
+        .lines
+        .iter()
+        .map(|l| {
+            let line: String = chars[l.start..l.end].iter().collect();
+            format!("{line:?} {}", r(fx(l.width)))
+        })
+        .collect();
+    let n = lines.len();
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{head} in {n} line{plural}: {}", lines.join(", "))
+}
+
 /// The centre and half extents of an item in world units, matching how `build_draw_list` lays it out.
 fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
     match item {
@@ -128,20 +195,22 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             let digits = f64::from(value.checked_ilog10().unwrap_or(0) + 1);
             (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
         }
-        DrawItem::Text { .. } => (WorldPos::default(), [0.0; 2]),
+        DrawItem::Text { pos, .. } => (*pos, [0.0; 2]),
     }
 }
 
 /// A plain-text summary of a draw list: the item count, then each distinct item id with its bounds in world units,
 /// to two decimal places, as `id 3: x -1.25..1.25, y 4.00..6.00`. Screen items are in virtual screen pixels and
-/// marked `id 3 (screen): ..`.
+/// marked `id 3 (screen): ..`. A text item's bounds are its text box; after the bounds, each text item is listed
+/// in list order with its pixel size, text and laid-out lines (see `describe_text`).
 pub fn describe(draw: &DrawList) -> String {
     let mut bounds: Vec<(u32, Space, [f64; 4])> = Vec::new();
     for (index, (id, _, item)) in draw.items().iter().enumerate() {
         let space = draw.space(index);
         let (center, half) = extent(item);
         let (x, y) = (units(center, 0), units(center, 1));
-        let b = [x - half[0], x + half[0], y - half[1], y + half[1]];
+        let b =
+            text_box(item, space).unwrap_or([x - half[0], x + half[0], y - half[1], y + half[1]]);
         match bounds.iter_mut().find(|(i, s, _)| i == id && *s == space) {
             Some((_, _, a)) => {
                 *a = [
@@ -156,14 +225,17 @@ pub fn describe(draw: &DrawList) -> String {
     }
     let count = draw.items().len();
     let mut out = format!("{count} draw item{}", if count == 1 { "" } else { "s" });
-    for (id, space, [x0, x1, y0, y1]) in bounds {
-        let tag = if space == Space::Screen {
+    let tag = |space: Space| {
+        if space == Space::Screen {
             " (screen)"
         } else {
             ""
-        };
-        // Rounding to hundredths first and adding zero turns a tiny negative into "0.00", never "-0.00".
-        let r = |v: f64| format!("{:.2}", (v * 100.0).round() / 100.0 + 0.0);
+        }
+    };
+    // Rounding to hundredths first and adding zero turns a tiny negative into "0.00", never "-0.00".
+    let r = |v: f64| format!("{:.2}", (v * 100.0).round() / 100.0 + 0.0);
+    for (id, space, [x0, x1, y0, y1]) in bounds {
+        let tag = tag(space);
         out.push_str(&format!(
             "; id {id}{tag}: x {}..{}, y {}..{}",
             r(x0),
@@ -171,6 +243,9 @@ pub fn describe(draw: &DrawList) -> String {
             r(y0),
             r(y1)
         ));
+    }
+    for (index, (id, _, item)) in draw.items().iter().enumerate() {
+        out.push_str(&describe_text(*id, tag(draw.space(index)), item, &r));
     }
     out
 }
