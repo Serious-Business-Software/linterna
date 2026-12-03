@@ -5,7 +5,7 @@ use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen_clear};
 use crate::readback::RgbaImage;
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
-use game::{DrawItem, DrawList, View};
+use game::{DrawItem, DrawList, Space, View};
 
 /// Bytes per pixel row of the readback buffer, padded to the copy alignment.
 const ROW_ALIGN: u64 = 256;
@@ -137,15 +137,17 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
 }
 
 /// A plain-text summary of a draw list: the item count, then each distinct item id with its bounds in world units,
-/// to two decimal places, as `id 3: x -1.25..1.25, y 4.00..6.00`.
+/// to two decimal places, as `id 3: x -1.25..1.25, y 4.00..6.00`. Screen items are in virtual screen pixels and
+/// marked `id 3 (screen): ..`.
 pub fn describe(draw: &DrawList) -> String {
-    let mut bounds: Vec<(u32, [f64; 4])> = Vec::new();
-    for (id, _, item) in draw.items() {
+    let mut bounds: Vec<(u32, Space, [f64; 4])> = Vec::new();
+    for (index, (id, _, item)) in draw.items().iter().enumerate() {
+        let space = draw.space(index);
         let (center, half) = extent(item);
         let (x, y) = (units(center, 0), units(center, 1));
         let b = [x - half[0], x + half[0], y - half[1], y + half[1]];
-        match bounds.iter_mut().find(|(i, _)| i == id) {
-            Some((_, a)) => {
+        match bounds.iter_mut().find(|(i, s, _)| i == id && *s == space) {
+            Some((_, _, a)) => {
                 *a = [
                     a[0].min(b[0]),
                     a[1].max(b[1]),
@@ -153,16 +155,21 @@ pub fn describe(draw: &DrawList) -> String {
                     a[3].max(b[3]),
                 ]
             }
-            None => bounds.push((*id, b)),
+            None => bounds.push((*id, space, b)),
         }
     }
     let count = draw.items().len();
     let mut out = format!("{count} draw item{}", if count == 1 { "" } else { "s" });
-    for (id, [x0, x1, y0, y1]) in bounds {
+    for (id, space, [x0, x1, y0, y1]) in bounds {
+        let tag = if space == Space::Screen {
+            " (screen)"
+        } else {
+            ""
+        };
         // Rounding to hundredths first and adding zero turns a tiny negative into "0.00", never "-0.00".
         let r = |v: f64| format!("{:.2}", (v * 100.0).round() / 100.0 + 0.0);
         out.push_str(&format!(
-            "; id {id}: x {}..{}, y {}..{}",
+            "; id {id}{tag}: x {}..{}, y {}..{}",
             r(x0),
             r(x1),
             r(y0),
