@@ -139,7 +139,21 @@ pub trait PhysicsBackend {
     fn debug_draw(&self, flags: DebugFlags, sink: &mut dyn DebugSink);
 }
 
+/// Solver quality scenes a factory can execute with real motion and constraints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capability {
+    StackStability,
+    JointLoad,
+    CcdMotion,
+    CharacterTraversal,
+    TileContacts,
+}
+
 pub trait PhysicsFactory {
+    fn supports(&self, _capability: Capability) -> bool {
+        false
+    }
+
     fn create(
         &self,
         id: &BackendId,

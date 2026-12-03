@@ -1567,3 +1567,10 @@ Reject invalid body, collider, and joint definitions before publication,
 including transformed or unordered tile occupancy. The first red test is
 `rejects_zero_mass_unsorted_tiles_and_transformed_static_grids` in
 `crates/physics/tests/definitions.rs`.
+
+## [P-0] Freeze the scripted physics conformance fixtures
+
+Run the named fixture cases through explicit factory registration. Exercise
+replay, seek, rollback, discrete outputs and query/debug invariance.
+Use capability declarations for the numerical quality scenes. The first
+red target is `crates/physics/tests/conformance.rs`.
