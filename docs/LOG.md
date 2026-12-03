@@ -1584,3 +1584,12 @@ simulator's independent snapshot path. The first red test is
 recorded fixtures. Once the gate overlays the new data on the parent,
 the legacy behavior is already present, so this slice uses
 `--coverage-only "Freeze existing game and horde behavior"`.
+
+## [P-0] Run the portable physics trace headlessly
+
+Print the scripted profile's frozen tick hashes, sensor edges, and checkpoint
+bytes. Accept a mid-run checkpoint for continuation. Compile the portable
+wasm entry, with host execution and cross-target checkpoint exchange tracked
+for Snapshot and game wiring. The first red test is
+`same_profile_hashes_match_native_and_wasm` in
+`crates/physics/tests/trace_contract.rs`.

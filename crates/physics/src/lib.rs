@@ -10,6 +10,7 @@ mod commands;
 mod config;
 mod definitions;
 pub mod scripted;
+pub mod trace;
 mod types;
 
 pub use backend::*;
