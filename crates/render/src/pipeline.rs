@@ -7,6 +7,7 @@ use crate::atlas;
 use crate::frame::{AtlasInstance, Batch, Frame, Pipe, letterbox, screen_camera};
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
+use crate::light::{Lighting, begin};
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
@@ -25,14 +26,14 @@ pub const CLEAR_COLOR: [f64; 4] = [0.05, 0.05, 0.08, 1.0];
 const MIN_QUAD_PIXELS: f32 = 2.0;
 
 /// A vertex buffer of instances that grows to the next power of two when a frame needs more.
-struct Instances {
-    buffer: wgpu::Buffer,
+pub(crate) struct Instances {
+    pub(crate) buffer: wgpu::Buffer,
     capacity: u64,
     stride: u64,
 }
 
 impl Instances {
-    fn new(device: &wgpu::Device, stride: u64) -> Instances {
+    pub(crate) fn new(device: &wgpu::Device, stride: u64) -> Instances {
         Instances {
             buffer: instance_buffer(device, INITIAL_CAPACITY * stride),
             capacity: INITIAL_CAPACITY,
@@ -40,7 +41,7 @@ impl Instances {
         }
     }
 
-    fn upload(&mut self, gpu: &Gpu, bytes: &[u8]) {
+    pub(crate) fn upload(&mut self, gpu: &Gpu, bytes: &[u8]) {
         let count = bytes.len() as u64 / self.stride;
         if count > self.capacity {
             self.capacity = count.next_power_of_two();
@@ -67,6 +68,7 @@ pub struct SpriteRenderer {
     font: Option<FontId>,
     shape_instances: Instances,
     atlas_instances: Instances,
+    lighting: Lighting,
     /// Pixel size of the target being drawn to; `render_offscreen` sets it and a window sets it on resize. `[0, 0]`
     /// (the default) turns the minimum quad size and the screen letterbox off.
     pub target_size: [u32; 2],
@@ -176,6 +178,7 @@ impl SpriteRenderer {
                 write_mask: wgpu::ColorWrites::ALL,
             },
         );
+        let lighting = Lighting::new(device, &pipeline_layout, target_format);
         let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
         let atlas_view = atlas::upload(gpu, None);
         let atlas_groups = bind_groups(device, &layout, &uniforms, &atlas_view, &sampler);
@@ -191,6 +194,7 @@ impl SpriteRenderer {
             font: None,
             shape_instances: Instances::new(device, INSTANCE_BYTES),
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
+            lighting,
             target_size: [0, 0],
         }
     }
@@ -250,26 +254,35 @@ impl SpriteRenderer {
             gpu.queue
                 .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&uniform));
         }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("sprites"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color {
-                        r: clear[0],
-                        g: clear[1],
-                        b: clear[2],
-                        a: clear[3],
-                    }),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..Default::default()
+        let clear = wgpu::LoadOp::Clear(wgpu::Color {
+            r: clear[0],
+            g: clear[1],
+            b: clear[2],
+            a: clear[3],
         });
+        // Below full daylight the world batches go first, then the light pass multiplies them, then the screen
+        // batches. Lighting needs the target size, so a renderer that does not know it draws in daylight.
+        if frame.ambient == 255 || !known {
+            let mut pass = begin(encoder, target, clear, "sprites");
+            self.record_batches(&mut pass, &frame.batches, boxed);
+            return;
+        }
+        let split = frame.batches.iter().position(|b| b.space == Space::Screen);
+        let (world, screen) = frame.batches.split_at(split.unwrap_or(frame.batches.len()));
+        self.record_batches(&mut begin(encoder, target, clear, "sprites"), world, boxed);
+        let group = &self.shape_groups[0];
+        self.lighting
+            .record(gpu, encoder, target, size, frame, group);
+        let load = wgpu::LoadOp::Load;
+        self.record_batches(&mut begin(encoder, target, load, "screen"), screen, boxed);
+    }
+
+    /// Records `batches` in order into `pass`, switching to the letterbox `boxed` (all zero when the target size is
+    /// unknown) at the first screen batch.
+    fn record_batches(&self, pass: &mut wgpu::RenderPass<'_>, batches: &[Batch], boxed: [u32; 4]) {
+        let known = self.target_size[0] > 0 && self.target_size[1] > 0;
         let mut in_screen = false;
-        for Batch { space, pipe, range } in &frame.batches {
+        for Batch { space, pipe, range } in batches {
             let s = usize::from(*space == Space::Screen);
             if s == 1 && !in_screen && known {
                 // Screen batches come last; a target too small for any letterbox shows none of them.
@@ -321,7 +334,8 @@ fn bind_groups(
     })
 }
 
-fn make_pipeline(
+/// A pipeline drawing `vs` and `fs` of `shader`, one instance of `stride` bytes per draw instance (none when 0).
+pub(crate) fn make_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
@@ -336,7 +350,7 @@ fn make_pipeline(
             module: shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
+            buffers: &[(stride > 0).then_some(wgpu::VertexBufferLayout {
                 array_stride: stride,
                 step_mode: wgpu::VertexStepMode::Instance,
                 attributes,

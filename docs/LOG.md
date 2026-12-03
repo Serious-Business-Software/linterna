@@ -1363,3 +1363,20 @@ The first runs failed with missing light, ambient and frame-building symbols
 (E0432, E0599 and E0609). The required cloud checks passed, including the GPU
 tests and both simulation hashes. The cloud scratch copy compiled and passed
 all 1044 tests from ab1df57. No answer-key or protected-edit flags are needed.
+
+## [E3V2] Draw lights through an offscreen light buffer
+
+Reuse the reviewed light shaders and composite pass. Below full daylight,
+add world lights over ambient and multiply the world by that buffer before
+drawing the HUD. The first red tests are `render::light_draw` and
+`app::game_daylight`, including the goldens and the capture of a dark room.
+
+Before the light pass, both golden tests and the dark room capture failed
+as expected. The required cloud checks passed, including both goldens and
+the simulation hashes. The restored ab1df57 suite and the two test files
+from the first commit compiled and passed in the cloud scratch copy
+(1052 tests). No answer-key or protected-edit flags are needed.
+
+The Lantern PNG fingerprint varied across cloud runs. Rendering both
+versions on one cloud worker produced byte-identical daylight PNGs for
+Pong and Lantern, with a repeat capture of the parent as a control.

@@ -8,6 +8,7 @@ pub mod frame;
 pub mod from_sim;
 pub mod gpu;
 pub mod instance;
+mod light;
 pub mod pipeline;
 pub mod present;
 pub mod readback;
