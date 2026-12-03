@@ -1,0 +1,294 @@
+use crate::config::{require, within_length};
+use crate::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Backend-independent topology at a committed boundary.
+#[derive(Clone, Debug, Default)]
+pub struct CommandState {
+    tick: u64,
+    high_water: [u64; 3],
+    bodies: BTreeMap<BodyId, BodyDef>,
+    colliders: BTreeMap<ColliderId, ColliderDef>,
+    joints: BTreeMap<JointId, JointDef>,
+}
+
+pub struct PreparedBatch {
+    pub state: CommandState,
+    pub regular: Vec<PhysicsCommand>,
+    pub characters: Vec<CharacterMove>,
+}
+
+impl CommandState {
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    /// Body, collider, and joint high-water marks, in that order.
+    pub fn high_water(&self) -> [u64; 3] {
+        self.high_water
+    }
+
+    pub fn body(&self, id: BodyId) -> Option<&BodyDef> {
+        self.bodies.get(&id)
+    }
+
+    pub fn collider(&self, id: ColliderId) -> Option<&ColliderDef> {
+        self.colliders.get(&id)
+    }
+
+    pub fn joint(&self, id: JointId) -> Option<&JointDef> {
+        self.joints.get(&id)
+    }
+
+    /// A backend publishes the staged topology only after its entire tick succeeds.
+    pub fn stage(
+        &self,
+        config: &PhysicsConfig,
+        commands: &[PhysicsCommand],
+    ) -> Result<PreparedBatch, PhysicsError> {
+        let config = &config.validate()?;
+        require(
+            commands.len() <= config.limits.max_commands as usize,
+            "commands per tick",
+        )?;
+        let mut staged = self.clone();
+        let mut regular = Vec::with_capacity(commands.len());
+        let mut characters = Vec::new();
+        let mut targets = BTreeSet::new();
+        for command in commands {
+            match command {
+                PhysicsCommand::MoveCharacter(request) => characters.push(*request),
+                other => {
+                    let mut canonical = other.clone();
+                    staged.apply(config, &mut canonical)?;
+                    if let PhysicsCommand::SetKinematicTarget(id, _) = canonical {
+                        targets.insert(id);
+                    }
+                    regular.push(canonical);
+                }
+            }
+        }
+        characters.sort_unstable_by_key(|request| request.collider);
+        for request in &characters {
+            let owner = staged.validate_character(config, request)?;
+            if !targets.insert(owner) {
+                return Err(PhysicsError::InvalidCommand(
+                    "conflicting kinematic targets",
+                ));
+            }
+        }
+        staged.tick = self
+            .tick
+            .checked_add(1)
+            .ok_or(PhysicsError::LimitExceeded("tick"))?;
+        Ok(PreparedBatch {
+            state: staged,
+            regular,
+            characters,
+        })
+    }
+
+    fn apply(
+        &mut self,
+        config: &PhysicsConfig,
+        command: &mut PhysicsCommand,
+    ) -> Result<(), PhysicsError> {
+        use PhysicsCommand::*;
+        match command {
+            InsertBody(id, def) => {
+                def.pose = config.validate_pose(def.pose)?;
+                config.validate_velocity(def.velocity.linear, def.velocity.angular)?;
+                if let BodyKind::Dynamic { mass, inertia, .. } = def.kind
+                    && (mass <= Fx::ZERO || inertia <= Fx::ZERO)
+                {
+                    return Err(PhysicsError::InvalidValue("dynamic mass or inertia"));
+                }
+                reserve(
+                    &mut self.high_water[0],
+                    id.0,
+                    self.bodies.len(),
+                    config.limits.max_bodies,
+                )?;
+                self.bodies.insert(*id, *def);
+            }
+            InsertCollider(id, def) => {
+                self.body(def.body)
+                    .ok_or(PhysicsError::MissingBody(def.body))?;
+                if let ColliderShape::Convex(shape) = &def.shape {
+                    config.validate_shape(shape)?;
+                }
+                reserve(
+                    &mut self.high_water[1],
+                    id.0,
+                    self.colliders.len(),
+                    config.limits.max_colliders,
+                )?;
+                self.colliders.insert(*id, def.clone());
+            }
+            InsertJoint(id, def) => {
+                for body in def.bodies {
+                    self.body(body).ok_or(PhysicsError::MissingBody(body))?;
+                }
+                invalid_if(def.bodies[0] == def.bodies[1], "joint with one body")?;
+                reserve(
+                    &mut self.high_water[2],
+                    id.0,
+                    self.joints.len(),
+                    config.limits.max_joints,
+                )?;
+                self.joints.insert(*id, *def);
+            }
+            RemoveBody(id) => {
+                self.bodies
+                    .remove(id)
+                    .ok_or(PhysicsError::MissingBody(*id))?;
+                self.colliders.retain(|_, def| def.body != *id);
+                self.joints.retain(|_, def| !def.bodies.contains(id));
+            }
+            RemoveCollider(id) => {
+                self.colliders
+                    .remove(id)
+                    .ok_or(PhysicsError::MissingCollider(*id))?;
+            }
+            RemoveJoint(id) => {
+                self.joints
+                    .remove(id)
+                    .ok_or(PhysicsError::MissingJoint(*id))?;
+            }
+            SetFilter(id, filter) => {
+                self.colliders
+                    .get_mut(id)
+                    .ok_or(PhysicsError::MissingCollider(*id))?
+                    .filter = *filter;
+            }
+            EditTiles(id, edits) => {
+                let collider = self
+                    .colliders
+                    .get_mut(id)
+                    .ok_or(PhysicsError::MissingCollider(*id))?;
+                if let ColliderShape::TileMap { bounds, solid } = &mut collider.shape {
+                    edit_tiles(config, *bounds, solid, edits)?;
+                } else {
+                    return Err(PhysicsError::InvalidCommand("edit non-tile collider"));
+                }
+            }
+            SetVelocity(id, velocity) => {
+                self.require_dynamic(*id)?;
+                config.validate_velocity(velocity.linear, velocity.angular)?;
+            }
+            ApplyImpulse { body, .. } => self.require_dynamic(*body)?,
+            SetKinematicTarget(id, target) => {
+                let body = self.body(*id).ok_or(PhysicsError::MissingBody(*id))?;
+                invalid_if(
+                    body.kind != BodyKind::Kinematic,
+                    "target on non-kinematic body",
+                )?;
+                *target = config.validate_pose(*target)?;
+                let start = config.relative_raw(body.pose.position)?;
+                let end = config.relative_raw(target.position)?;
+                let square = |v: i64| i128::from(v) * i128::from(v);
+                require(
+                    square(end[0] - start[0]) + square(end[1] - start[1])
+                        <= square(i64::from(config.limits.max_motion.raw())),
+                    "kinematic target motion",
+                )?;
+            }
+            MoveCharacter(_) => unreachable!("character commands are staged separately"),
+        }
+        Ok(())
+    }
+
+    fn require_dynamic(&self, id: BodyId) -> Result<(), PhysicsError> {
+        let kind = self.body(id).ok_or(PhysicsError::MissingBody(id))?.kind;
+        invalid_if(
+            !matches!(kind, BodyKind::Dynamic { .. }),
+            "motion command on non-dynamic body",
+        )
+    }
+
+    fn validate_character(
+        &self,
+        config: &PhysicsConfig,
+        request: &CharacterMove,
+    ) -> Result<BodyId, PhysicsError> {
+        let mover = self
+            .collider(request.collider)
+            .ok_or(PhysicsError::MissingCollider(request.collider))?;
+        let owner = mover.body;
+        let solid_count = self
+            .colliders
+            .values()
+            .filter(|def| def.body == owner && def.kind == ColliderKind::Solid)
+            .count();
+        invalid_if(
+            mover.kind != ColliderKind::Solid
+                || !matches!(mover.shape, ColliderShape::Convex(_))
+                || self.bodies[&owner].kind != BodyKind::Kinematic
+                || solid_count != 1,
+            "character needs one solid convex mover on a kinematic body",
+        )?;
+        if let Some(id) = request.drop_through {
+            let collider = self.collider(id).ok_or(PhysicsError::MissingCollider(id))?;
+            invalid_if(
+                !matches!(collider.kind, ColliderKind::OneWay { .. }),
+                "drop-through target is not one-way",
+            )?;
+        }
+        require(
+            within_length(request.delta, i64::from(config.limits.max_motion.raw())),
+            "character motion",
+        )?;
+        Ok(owner)
+    }
+}
+
+fn reserve(high: &mut u64, new: u64, len: usize, limit: u32) -> Result<(), PhysicsError> {
+    invalid_if(new <= *high, "stale or zero ID")?;
+    require(len < limit as usize, "object count")?;
+    *high = new;
+    Ok(())
+}
+
+pub(crate) fn invalid_if(condition: bool, rule: &'static str) -> Result<(), PhysicsError> {
+    if condition {
+        Err(PhysicsError::InvalidCommand(rule))
+    } else {
+        Ok(())
+    }
+}
+
+pub(crate) fn contains_tile(bounds: TileRect, tile: TileCoord) -> bool {
+    let dx = i64::from(tile.x) - i64::from(bounds.min.x);
+    let dy = i64::from(tile.y) - i64::from(bounds.min.y);
+    (0..i64::from(bounds.size[0])).contains(&dx) && (0..i64::from(bounds.size[1])).contains(&dy)
+}
+
+fn edit_tiles(
+    config: &PhysicsConfig,
+    bounds: TileRect,
+    solid: &mut Vec<TileCoord>,
+    edits: &[TileEdit],
+) -> Result<(), PhysicsError> {
+    require(
+        edits.len() <= config.limits.max_tile_cells as usize,
+        "tile edits",
+    )?;
+    invalid_if(
+        edits.windows(2).any(|pair| pair[0].at >= pair[1].at),
+        "tile edit order",
+    )?;
+    for edit in edits {
+        invalid_if(!contains_tile(bounds, edit.at), "tile edit outside bounds")?;
+        match (solid.binary_search(&edit.at), edit.solid) {
+            (Ok(index), false) => {
+                solid.remove(index);
+            }
+            (Err(index), true) => solid.insert(index, edit.at),
+            _ => (),
+        }
+    }
+    require(
+        solid.len() <= config.limits.max_tile_cells as usize,
+        "solid tile count",
+    )
+}

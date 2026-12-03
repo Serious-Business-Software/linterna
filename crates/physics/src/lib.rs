@@ -5,9 +5,11 @@ pub use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
 pub use world::{TileCoord, TileRect};
 
 mod backend;
+mod commands;
 mod config;
 mod types;
 
 pub use backend::*;
+pub use commands::*;
 pub use config::checked_rebase;
 pub use types::*;

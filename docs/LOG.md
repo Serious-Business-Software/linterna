@@ -1539,3 +1539,10 @@ only explicitly registered exact identities. The first red test is
 Validate the profile envelope, checked rebasing, casts, and canonical convex
 geometry. The first red test is `validates_profile_limits_and_rebases_with_checked_arithmetic`
 in `crates/physics/tests/config.rs`.
+
+## [P-0] Stage ordered physics command batches
+
+Stage topology and command changes with persistent high-water marks, then
+validate and sort the characters against the staged world. The first red
+test is `stages_regular_commands_before_sorted_characters_and_rejects_conflicts`
+in `crates/physics/tests/ordering.rs`.
