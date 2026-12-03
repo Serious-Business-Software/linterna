@@ -58,6 +58,23 @@ impl Frame {
         self.atlas = None;
     }
 
+    /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
+    pub fn from_shapes(instances: &[SpriteInstance]) -> Frame {
+        let range = 0..instances.len() as u32;
+        Frame {
+            shapes: instances.to_vec(),
+            batches: (!range.is_empty())
+                .then_some(Batch {
+                    space: Space::World,
+                    pipe: Pipe::Shapes,
+                    range,
+                })
+                .into_iter()
+                .collect(),
+            ..Frame::default()
+        }
+    }
+
     fn len(&self, pipe: Pipe) -> u32 {
         match pipe {
             Pipe::Shapes => self.shapes.len() as u32,

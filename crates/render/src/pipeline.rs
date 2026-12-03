@@ -1,10 +1,14 @@
-//! The instanced sprite pipeline: one draw of six vertices per instance, sprites sampled from a texture array.
+//! The instanced sprite pipeline: one draw of six vertices per instance, sprites sampled from a texture array. A
+//! frame's batches draw in order, world batches through the game's camera and screen batches through the fixed
+//! virtual screen in a letterboxed viewport.
 
+use crate::frame::{Batch, Frame, Pipe, letterbox, screen_camera};
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
+use game::Space;
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
@@ -17,13 +21,14 @@ pub const CLEAR_COLOR: [f64; 4] = [0.05, 0.05, 0.08, 1.0];
 const MIN_QUAD_PIXELS: f32 = 2.0;
 
 pub struct SpriteRenderer {
-    pipeline: wgpu::RenderPipeline,
-    bind_group: wgpu::BindGroup,
-    uniforms: wgpu::Buffer,
+    shapes: wgpu::RenderPipeline,
+    /// Camera and palette uniforms, world then screen.
+    uniforms: [wgpu::Buffer; 2],
+    shape_groups: [wgpu::BindGroup; 2],
     instances: wgpu::Buffer,
     capacity: u64,
     /// Pixel size of the target being drawn to; `render_offscreen` sets it and a window sets it on resize. `[0, 0]`
-    /// (the default) turns the minimum quad size off.
+    /// (the default) turns the minimum quad size and the screen letterbox off.
     pub target_size: [u32; 2],
 }
 
@@ -60,20 +65,23 @@ impl SpriteRenderer {
             min_filter: wgpu::FilterMode::Nearest,
             ..Default::default()
         });
-        let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("camera"),
-            size: 16 + 16 * 16,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let uniforms = [0, 1].map(|_| {
+            let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("camera"),
+                size: 16 + 16 * 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            gpu.queue
+                .write_buffer(&buffer, 16, bytemuck::cast_slice(&palette_linear()));
+            buffer
         });
-        gpu.queue
-            .write_buffer(&uniforms, 16, bytemuck::cast_slice(&palette_linear()));
         let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
             binding,
-            visibility: if binding == 0 {
-                wgpu::ShaderStages::VERTEX_FRAGMENT
-            } else {
+            visibility: if binding == 2 {
                 wgpu::ShaderStages::FRAGMENT
+            } else {
+                wgpu::ShaderStages::VERTEX_FRAGMENT
             },
             ty,
             count: None,
@@ -103,66 +111,32 @@ impl SpriteRenderer {
                 ),
             ],
         });
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: uniforms.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
-                },
-            ],
-        });
-        let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/sprite.wgsl"));
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("sprites"),
-            layout: Some(&pipeline_layout),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: INSTANCE_BYTES,
-                    step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
-                })],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(target_format.into())],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let shapes = make_pipeline(
+            device,
+            &pipeline_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/sprite.wgsl")),
+            INSTANCE_BYTES,
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
+            target_format.into(),
+        );
+        let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
         SpriteRenderer {
-            pipeline,
-            bind_group,
+            shapes,
             uniforms,
+            shape_groups,
             instances: instance_buffer(device, INITIAL_CAPACITY),
             capacity: INITIAL_CAPACITY,
             target_size: [0, 0],
         }
     }
 
-    /// Records one clear and one instanced draw into `encoder`. Uploads through the queue, so submit the encoder after.
+    /// Records one clear and one instanced draw of shape instances into `encoder`. Uploads through the queue, so
+    /// submit the encoder after.
     pub fn draw(
         &mut self,
         gpu: &Gpu,
@@ -172,6 +146,22 @@ impl SpriteRenderer {
         instances: &[SpriteInstance],
         clear: [f64; 4],
     ) {
+        let frame = Frame::from_shapes(instances);
+        self.draw_frame(gpu, encoder, target, camera, &frame, clear);
+    }
+
+    /// Records one clear and the frame's batches, in order, into `encoder`. Uploads through the queue, so submit the
+    /// encoder after.
+    pub fn draw_frame(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        camera: &Camera,
+        frame: &Frame,
+        clear: [f64; 4],
+    ) {
+        let instances = &frame.shapes;
         if instances.len() as u64 > self.capacity {
             self.capacity = (instances.len() as u64).next_power_of_two();
             self.instances = instance_buffer(&gpu.device, self.capacity);
@@ -180,13 +170,20 @@ impl SpriteRenderer {
             gpu.queue
                 .write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
         }
-        let [hx, hy] = camera.half_extent_units;
-        let [w, h] = self
-            .target_size
-            .map(|n| MIN_QUAD_PIXELS * f32::from(n > 0) / n.max(1) as f32);
-        let uniform = [1.0 / hx, 1.0 / hy, w * hx, h * hy];
-        gpu.queue
-            .write_buffer(&self.uniforms, 0, bytemuck::bytes_of(&uniform));
+        let size = self.target_size;
+        let known = size[0] > 0 && size[1] > 0;
+        let boxed = if known { letterbox(size) } else { [0; 4] };
+        let screen = screen_camera();
+        for (i, (cam, [w, h])) in [(camera, size), (&screen, [boxed[2], boxed[3]])]
+            .into_iter()
+            .enumerate()
+        {
+            let [hx, hy] = cam.half_extent_units;
+            let [mx, my] = [w, h].map(|n| MIN_QUAD_PIXELS * f32::from(n > 0) / n.max(1) as f32);
+            let uniform = [1.0 / hx, 1.0 / hy, mx * hx, my * hy];
+            gpu.queue
+                .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&uniform));
+        }
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("sprites"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -205,13 +202,92 @@ impl SpriteRenderer {
             })],
             ..Default::default()
         });
-        if !instances.is_empty() {
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &self.bind_group, &[]);
+        let mut in_screen = false;
+        for Batch { space, pipe, range } in &frame.batches {
+            let s = usize::from(*space == Space::Screen);
+            if s == 1 && !in_screen && known {
+                // Screen batches come last; a target too small for any letterbox shows none of them.
+                if boxed[2] == 0 || boxed[3] == 0 {
+                    break;
+                }
+                let [x, y, w, h] = boxed.map(|n| n as f32);
+                pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                in_screen = true;
+            }
+            // Atlas sprites get their own pipeline in the next step.
+            if *pipe == Pipe::Atlas {
+                continue;
+            }
+            pass.set_pipeline(&self.shapes);
+            pass.set_bind_group(0, &self.shape_groups[s], &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));
-            pass.draw(0..6, 0..instances.len() as u32);
+            pass.draw(0..6, range.clone());
         }
     }
+}
+
+fn bind_groups(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    uniforms: &[wgpu::Buffer; 2],
+    view: &wgpu::TextureView,
+    sampler: &wgpu::Sampler,
+) -> [wgpu::BindGroup; 2] {
+    uniforms.each_ref().map(|u| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: u.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        })
+    })
+}
+
+fn make_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    stride: u64,
+    attributes: &[wgpu::VertexAttribute],
+    target: wgpu::ColorTargetState,
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("sprites"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: stride,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes,
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(target)],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// The 16 sRGB palette colours, in `game::Color` order (entry 0 is `Clear`, never drawn), as linear RGBA.
@@ -289,6 +365,20 @@ pub fn render_offscreen_clear(
     instances: &[SpriteInstance],
     clear: [f64; 4],
 ) -> anyhow::Result<RgbaImage> {
+    let frame = Frame::from_shapes(instances);
+    render_frame_offscreen(gpu, renderer, size, camera, &frame, clear)
+}
+
+/// Renders `frame` into a fresh `Rgba8UnormSrgb` texture of `size` and reads it back. The renderer must have been
+/// created with `OFFSCREEN_FORMAT`.
+pub fn render_frame_offscreen(
+    gpu: &Gpu,
+    renderer: &mut SpriteRenderer,
+    size: [u32; 2],
+    camera: &Camera,
+    frame: &Frame,
+    clear: [f64; 4],
+) -> anyhow::Result<RgbaImage> {
     anyhow::ensure!(
         size[0] > 0 && size[1] > 0,
         "offscreen size must be non-zero"
@@ -310,7 +400,7 @@ pub fn render_offscreen_clear(
     let view = texture.create_view(&Default::default());
     renderer.target_size = size;
     let mut encoder = gpu.device.create_command_encoder(&Default::default());
-    renderer.draw(gpu, &mut encoder, &view, camera, instances, clear);
+    renderer.draw_frame(gpu, &mut encoder, &view, camera, frame, clear);
     let readback = Readback::new(gpu, size);
     readback.encode_copy(&mut encoder, &texture);
     gpu.queue.submit([encoder.finish()]);

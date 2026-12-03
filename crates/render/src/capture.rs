@@ -1,8 +1,9 @@
 //! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
 
-use crate::draw_list::{build_draw_list, camera_for_view};
+use crate::draw_list::camera_for_view;
+use crate::frame::{Frame, build_frame};
 use crate::gpu::Gpu;
-use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_offscreen_clear};
+use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_frame_offscreen};
 use crate::readback::RgbaImage;
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
 use game::{DrawItem, DrawList, Space, View};
@@ -78,16 +79,10 @@ impl Capturer {
             limits.max_buffer_size,
         )?;
         let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
-        let mut instances = Vec::new();
-        build_draw_list(draw, draw, 1.0, &camera, &mut instances);
-        render_offscreen_clear(
-            &self.gpu,
-            &mut self.renderer,
-            size,
-            &camera,
-            &instances,
-            clear,
-        )
+        let mut frame = Frame::default();
+        build_frame(draw, draw, 1.0, &camera, &mut frame);
+        let (gpu, renderer) = (&self.gpu, &mut self.renderer);
+        render_frame_offscreen(gpu, renderer, size, &camera, &frame, clear)
     }
 }
 
