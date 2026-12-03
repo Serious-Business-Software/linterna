@@ -1,5 +1,6 @@
 //! Turns a game's draw list into sprite instances, interpolated between two ticks.
 
+use crate::frame::{Frame, build_frame};
 use crate::instance::SpriteInstance;
 use crate::present::{Camera, lerp2, relative_units};
 use crate::sprites::SpriteKind;
@@ -25,7 +26,7 @@ pub fn camera_for_view(view: &View, aspect: f32) -> Camera {
     }
 }
 
-fn fx_units(v: Fx) -> f32 {
+pub(crate) fn fx_units(v: Fx) -> f32 {
     v.0 as f32 / 65536.0
 }
 
@@ -42,9 +43,32 @@ fn item_pos(item: &DrawItem) -> WorldPos {
     }
 }
 
-/// Clears `out` and fills it, in list order, with the visible items of `curr`. An item moves from the position of
-/// the item in `prev` with the same id and the same kind, by `t`, unless it is marked `snap` or has no such item.
-/// `Color::Clear` items are not drawn.
+/// Where item `i` of `curr` draws relative to `camera`: moved by `t` from the item in `prev` with the same id, kind
+/// and space, unless it is marked `snap` or has no such item.
+pub(crate) fn place(
+    prev: &DrawList,
+    curr: &DrawList,
+    i: usize,
+    t: f32,
+    camera: &Camera,
+) -> [f32; 2] {
+    let (id, snap, item) = &curr.items()[i];
+    let now = relative_units(item_pos(item), camera.center);
+    let same = |j: usize| {
+        prev.items().get(j).filter(|e| {
+            e.0 == *id && discriminant(&e.2) == discriminant(item) && prev.space(j) == curr.space(i)
+        })
+    };
+    // Lists usually keep their order, so try the same index first and scan only on a miss.
+    let before = same(i).or_else(|| (0..prev.items().len()).find_map(same));
+    match before {
+        Some((_, _, p)) if !snap => lerp2(relative_units(item_pos(p), camera.center), now, t),
+        _ => now,
+    }
+}
+
+/// Clears `out` and fills it with the shape instances of `curr` (sprites are left out; see `build_frame`), ordered
+/// and interpolated as `build_frame` does. `Color::Clear` items are not drawn.
 pub fn build_draw_list(
     prev: &DrawList,
     curr: &DrawList,
@@ -52,50 +76,46 @@ pub fn build_draw_list(
     camera: &Camera,
     out: &mut Vec<SpriteInstance>,
 ) {
+    let mut frame = Frame::default();
+    build_frame(prev, curr, t, camera, &mut frame);
     out.clear();
-    for (i, (id, snap, item)) in curr.items().iter().enumerate() {
-        let now = relative_units(item_pos(item), camera.center);
-        let same =
-            |e: &&(u32, bool, DrawItem)| e.0 == *id && discriminant(&e.2) == discriminant(item);
-        // Lists usually keep their order, so try the same index first and scan only on a miss.
-        let before = prev
-            .items()
-            .get(i)
-            .filter(same)
-            .or_else(|| prev.items().iter().find(same));
-        let rel = match before {
-            Some((_, _, p)) if !snap => lerp2(relative_units(item_pos(p), camera.center), now, t),
-            _ => now,
-        };
-        match item {
-            DrawItem::Rect { half, color, .. } => {
-                let h = [fx_units(half.x), fx_units(half.y)];
-                push(camera, out, rel, h, SpriteKind::Square as u8, *color);
-            }
-            DrawItem::Circle { radius, color, .. } => {
-                // The disc sprite has radius 15 px in a 32 px quad, so it draws at 15/16 of `radius`.
-                let r = fx_units(*radius);
-                push(camera, out, rel, [r, r], SpriteKind::Disc as u8, *color);
-            }
-            DrawItem::Number {
-                value,
-                digit_height,
-                color,
-                ..
-            } => {
-                let h = fx_units(*digit_height);
-                let (digits, n) = decimal_digits(*value);
-                let step = h * 0.8;
-                let first = -step * (n - 1) as f32 / 2.0;
-                for (i, d) in digits[..n].iter().enumerate() {
-                    let at = [rel[0] + first + step * i as f32, rel[1]];
-                    let kind = SpriteKind::Digit0 as u8 + d;
-                    push(camera, out, at, [h * 0.3, h * 0.5], kind, *color);
-                }
-            }
-            // Drawn by the atlas pipeline, not as a shape.
-            DrawItem::Sprite { .. } => {}
+    out.extend_from_slice(&frame.shapes);
+}
+
+/// Pushes the instances of a shape item drawn at `rel`; a sprite pushes nothing.
+pub(crate) fn push_shape(
+    camera: &Camera,
+    out: &mut Vec<SpriteInstance>,
+    rel: [f32; 2],
+    item: &DrawItem,
+) {
+    match item {
+        DrawItem::Rect { half, color, .. } => {
+            let h = [fx_units(half.x), fx_units(half.y)];
+            push(camera, out, rel, h, SpriteKind::Square as u8, *color);
         }
+        DrawItem::Circle { radius, color, .. } => {
+            // The disc sprite has radius 15 px in a 32 px quad, so it draws at 15/16 of `radius`.
+            let r = fx_units(*radius);
+            push(camera, out, rel, [r, r], SpriteKind::Disc as u8, *color);
+        }
+        DrawItem::Number {
+            value,
+            digit_height,
+            color,
+            ..
+        } => {
+            let h = fx_units(*digit_height);
+            let (digits, n) = decimal_digits(*value);
+            let step = h * 0.8;
+            let first = -step * (n - 1) as f32 / 2.0;
+            for (i, d) in digits[..n].iter().enumerate() {
+                let at = [rel[0] + first + step * i as f32, rel[1]];
+                let kind = SpriteKind::Digit0 as u8 + d;
+                push(camera, out, at, [h * 0.3, h * 0.5], kind, *color);
+            }
+        }
+        DrawItem::Sprite { .. } => {}
     }
 }
 
@@ -126,10 +146,7 @@ fn push(
     kind: u8,
     color: Color,
 ) {
-    if color == Color::Clear
-        || rel[0].abs() > camera.half_extent_units[0] + half[0]
-        || rel[1].abs() > camera.half_extent_units[1] + half[1]
-    {
+    if color == Color::Clear || !visible(camera, rel, half) {
         return;
     }
     out.push(SpriteInstance::with_half(
@@ -138,4 +155,10 @@ fn push(
         color as u8,
         [q4(half[0]), q4(half[1])],
     ));
+}
+
+/// Whether a quad at `rel` with `half` extents overlaps the camera's view.
+pub(crate) fn visible(camera: &Camera, rel: [f32; 2], half: [f32; 2]) -> bool {
+    rel[0].abs() <= camera.half_extent_units[0] + half[0]
+        && rel[1].abs() <= camera.half_extent_units[1] + half[1]
 }

@@ -3,6 +3,7 @@
 
 pub mod capture;
 pub mod draw_list;
+pub mod frame;
 pub mod from_sim;
 pub mod gpu;
 pub mod instance;
