@@ -1334,3 +1334,20 @@ aspects, an interrupted zoom, and repeated shake samples with the same seed.
 The filtered headless workspace suite, Clippy, formatting, web wasm check
 and runtime check without default features passed. No answer-key or
 protected-edit flags are needed.
+
+## [Q3] Add tick-driven sprite animation clips
+
+Add tick-indexed sprite playback and frame-change events. Accept optional
+clips in the asset manifest and generate constructors from validated image
+names. The first red test files are `crates/game/tests/anim.rs` and
+`xtask/tests/asset_clips.rs`.
+
+The animation tests first failed with E0432 for `Clip` and `Playback`. The
+asset tests failed because the old manifest rejected `clips`. Both files
+passed with the implementation, as did the unchanged parent files
+`xtask/tests/assets_pack.rs` and `xtask/tests/assets_fresh.rs`.
+`cargo xtask assets --check` confirmed the committed asset tables are current.
+
+The filtered headless workspace suite, Clippy, formatting, web wasm check
+and runtime check without default features passed. No answer-key or
+protected-edit flags are needed.

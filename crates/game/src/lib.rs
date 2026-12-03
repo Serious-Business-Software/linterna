@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! The game API: a deterministic `Game` trait, its inputs, tick context, state hasher and draw list.
 
+pub mod anim;
 pub mod camera;
 pub mod ctx;
 pub mod draw;
@@ -14,6 +15,7 @@ pub mod shell;
 pub mod text;
 pub mod ui;
 
+pub use anim::{Clip, Playback};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{

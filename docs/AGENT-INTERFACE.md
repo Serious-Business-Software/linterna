@@ -259,3 +259,15 @@ When the MCP client disconnects, the server exits, and its sessions are gone; `s
   to `set_bounds` and the render dimensions to `set_viewport` (16:9 by
   default). Camera state can be cloned with game state and omitted from its
   JSON with `#[serde(skip)]` when it is used only for drawing.
+- `game::Clip::new(frames, ticks_per_frame, playback)` builds an animation
+  from a nonempty list of `SpriteId` values and a positive frame duration.
+  Use `frame_at(elapsed_ticks)` to choose a sprite, and compare consecutive
+  ticks with `frame_index_changed` to trigger events on zero-based indices.
+  `Playback::Once` holds the last frame and reports completion after its
+  full duration. `Loop` wraps and `PingPong` reverses without repeating either end.
+- In `assets.json`, an optional `clips` object maps clip names to
+  `frames` (an ordered list of image names), `ticks_per_frame`, and
+  `playback` (`loop`, `once`, or `ping_pong`). A clip named `walk`
+  gets a `sprites::clip_walk()` constructor when you run `cargo xtask assets`.
+  Each frame selects a named image. To play a strip inside a single image,
+  use the atlas frame index on the sprite draw item.
