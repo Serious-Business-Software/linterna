@@ -1168,3 +1168,20 @@ clump-1m    1 candidate   43.120 ms median   38.890 ms min
 9:40  5 users, load averages: 20.96 32.82 37.82
 ```
 
+## [G1] Generate a seeded survival neighbourhood
+
+The generator varies ten houses within fixed street blocks, generates their
+chunks from the seed, and exposes rooms, openings, containers and perimeter spawn
+tiles as layout data. The first red run covers
+`neighbourhood::same_seed_reconstructs_layout_and_tiles` and the connectivity
+and opening-state tests in the same new file.
+
+With an empty library scaffold, `cargo test -p survival --test neighbourhood`
+failed with E0432 for `DoorState`, `layout` and `neighbourhood`. All four tests
+passed with the generator. The workspace glob picks up the new crate, which
+needs `--allow-new-member survival`.
+
+The device-free workspace suite passed with the GPU and gate-invocation tests
+filtered. The existing test files are byte-identical to the parent and there
+are no answer-key failures. Workspace Clippy, formatting, the web wasm check
+and the runtime check without default features passed.
