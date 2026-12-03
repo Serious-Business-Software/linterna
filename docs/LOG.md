@@ -1439,3 +1439,11 @@ Plan: type named targets, profiles and source kinds, and validate the manifest a
 First failing test: `input_binding_contract::profiles_validate_targets_and_replace_whole_bindings` (E0432 for the missing binding types).
 
 Cloud checks passed, including the archived ab1df57 test compilation on a scratch copy.
+
+## [I-0] Define the fixed input coordinator interfaces
+
+The coordinator holds the viewport and map, delegates host state and gestures, and packs canonical inputs. It uses the renderer's tick projection camera.
+
+The first red run of `input_coordinator_contract::coordinator_delivers_viewport_and_map_and_packs_canonical_input` failed because the coordinator and gesture API imports were missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.

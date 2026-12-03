@@ -136,6 +136,7 @@ trait BindingResolver {
 }
 
 /// Fixed coordinator used by both runners. Owns the current viewport and map.
+/// Uses the render projection Camera for pre-tick mouse mapping.
 struct LiveInput { /* private */ }
 
 impl LiveInput {
@@ -224,5 +225,5 @@ The six feature lanes work against the gate's fixtures in parallel. Keep desktop
 ## Owner decisions (2026-12-03)
 
 1. Add an aim stick now. Each `PlayerInput` gains an optional analog `aim: Option<[i16; 2]>` (Q15-style signed components, positive right/up, `None` when no aim source is bound or active). It serializes only when present, so existing replay v1 files, agent JSON and Shell saves read and write unchanged, and old games that never read it are unaffected. Bindings gain an `Aim` target fed by a pad stick (`AxisSource::Pad`) or mouse direction from the player; quantization clamps, applies the deadzone radially, and rounds to `i16` deterministically. Add the conformance test `aim_stick_round_trips_and_stays_optional`, covering deadzone, clamping, absent aim in legacy fixtures, and replay/seek of recorded aim. The survival game uses it for gamepad aiming.
-   Compatibility representation for I-0: frozen tests construct `PlayerInput` with complete struct literals. Every existing `Inputs` literal uses struct update syntax, so `Inputs::aim(player)` reads one slot from an additive `Inputs::aim: [Option<[i16; 2]>; 4]` array. In JSON the top-level `aim` array is omitted when all four slots are empty.
+   Compatibility representation for I-0: frozen tests construct `PlayerInput` with complete struct literals. Every existing test literal for `Inputs` uses struct update syntax, so `Inputs::aim(player)` reads one slot from an additive `Inputs::aim: [Option<[i16; 2]>; 4]` array. In JSON the top-level `aim` array is omitted when all four slots are empty. `Binding::Aim` accepts a matching pad axis pair or mouse direction. `Controls::aim` exposes a sampled source, and `BindingResolver::resolve_aim` supplies the optional recorded slots.
 2. Keep lowest-free-slot pad assignment for the first release. Manual reassignment in the Controls panel is a later, additive feature and does not change this contract.
