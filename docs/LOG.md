@@ -1533,3 +1533,9 @@ Define the factory and backend traits, identity, and debug output. Resolve
 only explicitly registered exact identities. The first red test is
 `registry_selects_an_exact_backend_identity` in
 `crates/physics/tests/registry.rs`.
+
+## [P-0] Validate physics profiles and fixed-point geometry
+
+Validate the profile envelope, checked rebasing, casts, and canonical convex
+geometry. The first red test is `validates_profile_limits_and_rebases_with_checked_arithmetic`
+in `crates/physics/tests/config.rs`.

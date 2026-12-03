@@ -1,3 +1,4 @@
+use crate::config::{raw_fx, raw_pos, raw_vec};
 use crate::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -33,21 +34,29 @@ impl BackendId {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PhysicsConfig {
     pub tick_hz: u32,
+    #[serde(with = "raw_pos")]
     pub origin: WorldPos,
+    #[serde(with = "raw_vec")]
     pub gravity: Vec2Fx,
     pub limits: PhysicsLimits,
     pub solver: SolverSettings,
     pub sleep: SleepSettings,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PhysicsLimits {
+    #[serde(with = "raw_fx")]
     pub scene_extent: Fx,
+    #[serde(with = "raw_fx")]
     pub max_motion: Fx,
+    #[serde(with = "raw_fx")]
     pub max_query: Fx,
+    #[serde(with = "raw_fx")]
     pub max_shape_extent: Fx,
     pub max_bodies: u32,
     pub max_colliders: u32,
@@ -58,16 +67,21 @@ pub struct PhysicsLimits {
     pub max_checkpoint_bytes: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SolverSettings {
     pub iterations: u32,
     pub ccd_budget: u32,
+    #[serde(with = "raw_fx")]
     pub contact_slop: Fx,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SleepSettings {
+    #[serde(with = "raw_fx")]
     pub linear_threshold: Fx,
+    #[serde(with = "raw_fx")]
     pub angular_threshold: Fx,
     pub consecutive_ticks: u32,
 }
@@ -169,7 +183,7 @@ impl<'a> Registry<'a> {
         id: &BackendId,
         config: &PhysicsConfig,
     ) -> Result<Box<dyn PhysicsBackend>, PhysicsError> {
-        let backend = self.find(id)?.create(id, config)?;
+        let backend = self.find(id)?.create(id, &config.validate()?)?;
         if backend.id() != id {
             return Err(PhysicsError::UnsupportedBackend(id.clone()));
         }
