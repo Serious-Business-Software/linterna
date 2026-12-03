@@ -1471,3 +1471,11 @@ The fixture tick driver and reference state exercise exact deadzones, non-finite
 The first red run of `input_projection::quantization_has_fixed_boundaries` failed because the quantized input fixture was missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Compare scripted native and browser input batches
+
+Scripted queues and a browser snapshot source deliver equivalent native and web traces to the fixed coordinator.
+
+The first red run of `input_batches::same_batches_yield_same_inputs` failed because the complete tick inputs were missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
