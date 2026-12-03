@@ -40,6 +40,21 @@ impl CommandState {
         self.joints.get(&id)
     }
 
+    /// Record the pose that actually committed, including any shortened path.
+    pub fn commit_pose(
+        &mut self,
+        config: &PhysicsConfig,
+        id: BodyId,
+        pose: Pose,
+    ) -> Result<(), PhysicsError> {
+        let canonical = config.validate_pose(pose)?;
+        self.bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?
+            .pose = canonical;
+        Ok(())
+    }
+
     /// A backend publishes the staged topology only after its entire tick succeeds.
     pub fn stage(
         &self,

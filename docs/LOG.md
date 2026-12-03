@@ -1553,3 +1553,10 @@ Encode the pinned backend and config, tick, and length-delimited solver bytes
 in little endian. The first red test is
 `checkpoint_is_little_endian_and_hashes_identity_config_tick_and_state` in
 `crates/physics/tests/checkpoint.rs`.
+
+## [P-0] Add a branchable scripted physics backend
+
+Drive a world from explicit input transitions and committed output frames.
+Restore through the branch tape into a temporary world. The first red test
+is `scripted_factory_rejects_unlisted_batches_and_restores_either_branch`
+in `crates/physics/tests/script.rs`.

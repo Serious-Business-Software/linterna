@@ -8,6 +8,7 @@ mod backend;
 mod checkpoint;
 mod commands;
 mod config;
+pub mod scripted;
 mod types;
 
 pub use backend::*;
