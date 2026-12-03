@@ -4,7 +4,7 @@ use crate::interact::{interact_one, interact_par};
 use crate::player::move_player;
 use crate::scenario::Resolved;
 use crate::simulator::{Simulator, Snapshot};
-use crate::steer::SortedSteering;
+use crate::steer::CellSteering;
 use crate::world::{Horde, World, spawn_world};
 use fixed::StateHash;
 
@@ -31,7 +31,7 @@ pub fn current_threads() -> usize {
 
 pub struct CpuSim {
     world: World,
-    steering: SortedSteering,
+    steering: CellSteering,
     next: Horde,
     threads: Threads,
 }
@@ -42,7 +42,7 @@ impl CpuSim {
         CpuSim {
             next: world.horde.clone(),
             world,
-            steering: SortedSteering::default(),
+            steering: CellSteering::default(),
             threads,
         }
     }

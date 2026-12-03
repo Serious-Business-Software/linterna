@@ -71,39 +71,39 @@ fn velocity(h: &Horde, i: usize) -> Vec2Fx {
 /// New position and velocity of alive slot `i`, read from the previous state only.
 pub fn steer_one(w: &World, grid: &Grid, i: usize) -> (WorldPos, Vec2Fx) {
     let me = w.horde.pos(i);
-    steer(
-        w,
+    let mut push = Vec2Fx::ZERO;
+    let radius_sq = separation_radius_sq(w);
+    scan(
         grid,
         cell_of(&w.params, me),
-        (me, velocity(&w.horde, i)),
+        w.params.enemy.max_neighbors,
         &grid.keys,
         |_, key| slot(*key) == i,
-        |key| w.horde.pos(slot(*key)),
-    )
+        |key| push = separate(push, me, w.horde.pos(slot(*key)), radius_sq),
+    );
+    finish_motion(w, (me, velocity(&w.horde, i)), push)
 }
 
-fn steer<T>(
-    w: &World,
-    grid: &Grid,
-    cell: u32,
-    (me, mut v): Motion,
-    items: &[T],
-    is_self: impl Fn(usize, &T) -> bool,
-    position: impl Fn(&T) -> WorldPos,
-) -> Motion {
+fn separation_radius_sq(w: &World) -> u64 {
+    let diameter = u64::from(w.params.enemy.radius.0.wrapping_mul(2) as u32);
+    diameter * diameter
+}
+
+fn separate(push: Vec2Fx, me: WorldPos, neighbor: WorldPos, radius_sq: u64) -> Vec2Fx {
+    let d = neighbor.delta_to(me);
+    if d.length_sq_raw() < radius_sq {
+        push.add(d)
+    } else {
+        push
+    }
+}
+
+fn finish_motion(w: &World, (me, mut v): Motion, push: Vec2Fx) -> Motion {
     let e = &w.params.enemy;
-    let r2 = u64::from(e.radius.0.wrapping_mul(2) as u32);
     let seek = me
         .delta_to(w.player.pos)
         .normalize_or_zero()
         .scale(e.max_speed);
-    let mut push = Vec2Fx::ZERO;
-    scan(grid, cell, e.max_neighbors, items, is_self, |item| {
-        let d = position(item).delta_to(me);
-        if d.length_sq_raw() < r2 * r2 {
-            push = push.add(d);
-        }
-    });
     let desired = seek.add(push.scale(e.separation));
     v = v.add(desired.sub(v).scale(e.accel));
     // The integer square root floors, so the first clamped length is max_speed + 1.
@@ -166,49 +166,31 @@ fn write_slots_par(w: &World, next: &mut Horde, motion: impl Fn(usize) -> Motion
         });
 }
 
-/// Reusable grid and scratch storage for cell-ordered steering.
+/// Reusable grid and scratch storage for steering with shared candidates per cell.
 #[derive(Default)]
-pub struct SortedSteering {
+pub struct CellSteering {
     counting: CountingGrid,
     results: Vec<Motion>,
 }
 
-impl SortedSteering {
+/// The original name for the cell-ordered steering pass.
+pub type SortedSteering = CellSteering;
+
+impl CellSteering {
     /// Rebuilds the grid from `w`, steers live entities in cell order, then writes `next` in slot order.
     pub fn integrate(&mut self, w: &World, next: &mut Horde, par: bool) {
         self.counting.build(w, par);
-        let positions = &self.counting.positions;
-        let velocities = &self.counting.velocities;
-        let grid = &self.counting.grid;
-        let sorted_motion = |(k, (&pos, &vel))| {
-            steer(
-                w,
-                grid,
-                (grid.keys[k] >> 32) as u32,
-                (pos, vel),
-                positions,
-                |j, _| j == k,
-                |p| *p,
-            )
-        };
-        if par {
-            positions
-                .par_iter()
-                .zip(velocities)
-                .with_min_len(1024)
-                .enumerate()
-                .map(sorted_motion)
-                .collect_into_vec(&mut self.results);
-        } else {
-            self.results.clear();
-            self.results.extend(
-                positions
-                    .iter()
-                    .zip(velocities)
-                    .enumerate()
-                    .map(sorted_motion),
-            );
+        self.results.resize(
+            self.counting.positions.len(),
+            (WorldPos::default(), Vec2Fx::ZERO),
+        );
+        CellPass {
+            world: w,
+            counting: &self.counting,
+            cap: w.params.enemy.max_neighbors as usize,
+            radius_sq: separation_radius_sq(w),
         }
+        .write(0, &mut self.results, par);
         let slot_motion = |i: usize| {
             if w.horde.alive(i) {
                 self.results[self.counting.rank[i].load(Relaxed) as usize]
@@ -220,6 +202,96 @@ impl SortedSteering {
             write_slots_par(w, next, slot_motion);
         } else {
             write_slots(w, next, slot_motion);
+        }
+    }
+}
+
+const MOTION_CHUNK: usize = 2_048;
+
+struct CellPass<'a> {
+    world: &'a World,
+    counting: &'a CountingGrid,
+    cap: usize,
+    radius_sq: u64,
+}
+
+impl CellPass<'_> {
+    fn cell(&self, index: usize) -> u32 {
+        (self.counting.grid.keys[index] >> 32) as u32
+    }
+
+    fn write(&self, start: usize, results: &mut [Motion], par: bool) {
+        let grid = &self.counting.grid;
+        let end = start + results.len();
+        if par && results.len() > MOTION_CHUNK {
+            // Split only between cells so each occupied cell builds its list once.
+            let middle_cell = self.cell(start + results.len() / 2) as usize;
+            let mut split = grid.cell_start[middle_cell] as usize;
+            if split == start {
+                split = grid.cell_end[middle_cell] as usize;
+            }
+            if split < end {
+                let (left, right) = results.split_at_mut(split - start);
+                rayon::join(
+                    || self.write(start, left, par),
+                    || self.write(split, right, par),
+                );
+                return;
+            }
+        }
+
+        // One extra candidate leaves room to skip self without shortening the prefix.
+        let limit = self.cap.saturating_add(1);
+        let mut candidates = Vec::new();
+        let mut first = start;
+        while first < end {
+            let cell = self.cell(first);
+            let last = grid.cell_end[cell as usize] as usize;
+            candidates.clear();
+            let mut own_offset = None;
+            for range in grid.adjacent_ranges(cell) {
+                if range.contains(&first) {
+                    own_offset = Some(candidates.len() + (first - range.start));
+                }
+                let remaining = limit - candidates.len();
+                candidates.extend_from_slice(
+                    &self.counting.positions[range.start..range.start + remaining.min(range.len())],
+                );
+                if candidates.len() == limit {
+                    break;
+                }
+            }
+
+            let capped = &candidates[..self.cap.min(candidates.len())];
+            let steer = |(offset, result): (usize, &mut Motion)| {
+                let k = first + offset;
+                let me = self.counting.positions[k];
+                let own_index = own_offset.map_or(usize::MAX, |base| base + offset);
+                // If self is in the first K, consume the extra candidate when one exists.
+                let (before, after) = if own_index < capped.len() {
+                    (&capped[..own_index], &candidates[own_index + 1..])
+                } else {
+                    (capped, &[][..])
+                };
+                let mut push = Vec2Fx::ZERO;
+                for list in [before, after] {
+                    for &neighbor in list {
+                        push = separate(push, me, neighbor, self.radius_sq);
+                    }
+                }
+                *result = finish_motion(self.world, (me, self.counting.velocities[k]), push);
+            };
+            let out = &mut results[first - start..last - start];
+            if par && out.len() > MOTION_CHUNK {
+                // A single large cell can share its already gathered list across workers.
+                out.par_iter_mut()
+                    .with_min_len(MOTION_CHUNK / 2)
+                    .enumerate()
+                    .for_each(steer);
+            } else {
+                out.iter_mut().enumerate().for_each(steer);
+            }
+            first = last;
         }
     }
 }

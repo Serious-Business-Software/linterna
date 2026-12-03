@@ -4,6 +4,7 @@ use crate::scenario::Resolved;
 use crate::world::World;
 use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
 use rayon::prelude::*;
+use std::ops::Range;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// A cell is `1 << 17` raw units, which is 2 world units.
@@ -18,6 +19,24 @@ pub struct Grid {
     pub keys: Vec<u64>,
     pub cell_start: Vec<u32>,
     pub cell_end: Vec<u32>,
+}
+
+impl Grid {
+    /// Coalesced sorted ranges for the rows of the clipped 3x3 neighborhood.
+    pub(crate) fn adjacent_ranges(&self, cell: u32) -> impl Iterator<Item = Range<usize>> + '_ {
+        let (x, y) = (cell % self.width, cell / self.width);
+        let left = x.saturating_sub(1);
+        let right = (x + 1).min(self.width - 1);
+        (y.saturating_sub(1)..=(y + 1).min(self.height - 1)).filter_map(move |row| {
+            let base = row * self.width;
+            let first = (base + left) as usize;
+            let ends = &self.cell_end[first..=(base + right) as usize];
+            // Occupied cells in the same row are consecutive in the sorted arrays.
+            let start = self.cell_start[first + ends.iter().position(|&end| end != 0)?];
+            let end = ends.iter().copied().rfind(|&end| end != 0)?;
+            Some(start as usize..end as usize)
+        })
+    }
 }
 
 /// Arena-relative cell of `p` (`y * width + x`), clamped to the grid.

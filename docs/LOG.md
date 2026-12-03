@@ -1085,3 +1085,75 @@ Workspace Clippy, rustfmt, the wasm web check, and the runtime check without def
 {"game":"pong","hash":"125a5681757a3348","tick":3600}
 {"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
 ```
+
+## [PERF-4] Share steering candidates per cell
+
+The CPU steering pass will gather the first K+1 candidates once per occupied cell in dy, dx, and sorted slot order. Each entity will skip its own index and take at most K candidates. The hypothesis is a 1.5x to 3x speedup in steering, with the largest gain in clump-1m, because entities in crowded cells reuse the same ordered positions.
+
+The first tests in `crates/sim/tests/cell_steering.rs` call `CellSteering::integrate` and compare its output with per-entity steering over multiple ticks. They exercise randomized worlds and a clump at the arena edge, including sparse cells, dead slots, and the full supported cap. Then both builds will run the same headless release tick harness on swarm-1m and clump-1m with 14 threads and one thread.
+
+The red run produced E0432 for `sim::steer::CellSteering`. The new tests passed with the shared path. The grid gathers up to three contiguous row spans, preserving cell and slot order. Parallel work splits at cell boundaries, and a large cell can use several workers after gathering its prefix.
+
+A separate parent/candidate run matched every tick for both thread modes over the step tier's 60-tick length for 1M scenarios. Output from each thread mode:
+
+```text
+swarm-1m
+60 identical hashes, final 8f454e536e74350e
+clump-1m
+60 identical hashes, final 9b4e4d97e38882a9
+```
+
+The device-free workspace run used byte-identical copies of all 270 parent test files. All 937 executed parent tests and both new tests passed. The run excluded the 43 GPU and capture tests listed under A4, plus `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report`, which launch the gate CLI. No answer-key or protected-edit flags were identified.
+
+Workspace Clippy with warnings denied, rustfmt, the web WASM check, the runtime check without default features, and the release sim and replay suites passed. The headless release game commands printed:
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+The headless release harness called `CpuSim::tick` directly on the two builds, alternating which build went first on each scripted tick. The 14-thread case used a dedicated Rayon pool. The one-thread case used `Threads::Single`. The timing includes the first tick and excludes world creation and I/O.
+
+```text
+arm64, 20 paired release CpuSim::tick calls, first tick included
+9:39  5 users, load averages: 24.04 34.36 38.50
+swarm-1m   14 parent      45.652 ms median   30.232 ms min
+swarm-1m   14 candidate   38.779 ms median   29.493 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 24.04 34.36 38.50
+swarm-1m    1 parent     153.836 ms median  143.802 ms min
+swarm-1m    1 candidate  134.163 ms median  125.245 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 23.39 34.06 38.37
+clump-1m   14 parent      36.968 ms median   26.000 ms min
+clump-1m   14 candidate   35.003 ms median   19.984 ms min
+20 identical hashes, final 91ed510db31774a0
+9:39  5 users, load averages: 23.20 33.84 38.27
+clump-1m    1 parent     124.454 ms median  117.221 ms min
+clump-1m    1 candidate   88.269 ms median   84.246 ms min
+20 identical hashes, final 91ed510db31774a0
+9:39  5 users, load averages: 22.38 33.50 38.12
+```
+
+A separate run with identical instrumentation in both builds timed from the end of the grid build through slot writeback.
+
+```text
+arm64, 20 paired release steering+writeback measurements inside CpuSim::tick, first tick included
+9:39  5 users, load averages: 22.38 33.50 38.12
+swarm-1m   14 parent      25.459 ms median   18.852 ms min
+swarm-1m   14 candidate   22.461 ms median   13.272 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 22.38 33.50 38.12
+swarm-1m    1 parent      97.461 ms median   89.634 ms min
+swarm-1m    1 candidate   76.281 ms median   71.043 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 21.39 33.11 37.95
+clump-1m   14 parent      20.184 ms median   13.560 ms min
+clump-1m   14 candidate   13.926 ms median    7.944 ms min
+20 identical hashes, final 91ed510db31774a0
+9:39  5 users, load averages: 21.39 33.11 37.95
+clump-1m    1 parent      80.312 ms median   73.300 ms min
+clump-1m    1 candidate   43.120 ms median   38.890 ms min
+20 identical hashes, final 91ed510db31774a0
+9:40  5 users, load averages: 20.96 32.82 37.82
+```
