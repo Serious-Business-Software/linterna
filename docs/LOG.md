@@ -1546,3 +1546,10 @@ Stage topology and command changes with persistent high-water marks, then
 validate and sort the characters against the staged world. The first red
 test is `stages_regular_commands_before_sorted_characters_and_rejects_conflicts`
 in `crates/physics/tests/ordering.rs`.
+
+## [P-0] Encode and hash versioned physics checkpoints
+
+Encode the pinned backend and config, tick, and length-delimited solver bytes
+in little endian. The first red test is
+`checkpoint_is_little_endian_and_hashes_identity_config_tick_and_state` in
+`crates/physics/tests/checkpoint.rs`.
