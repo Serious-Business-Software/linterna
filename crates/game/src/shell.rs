@@ -214,7 +214,9 @@ impl<G: Game> Game for Shell<G> {
         let pressed = inputs.players[0].buttons & !state.previous.players[0].buttons;
         let back = pressed & buttons::BACK != 0;
         match state.phase {
-            ShellPhase::Playing if pressed & (buttons::START | buttons::BACK) != 0 => {
+            ShellPhase::Playing
+                if back || (pressed & buttons::START != 0 && !G::reserves_start(&state.inner)) =>
+            {
                 state.set_phase(ShellPhase::Paused);
             }
             ShellPhase::Playing => {

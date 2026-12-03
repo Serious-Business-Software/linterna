@@ -172,6 +172,10 @@ impl Game for Pong {
         }
     }
 
+    fn reserves_start(state: &PongState) -> bool {
+        matches!(state.phase, Phase::Won { .. })
+    }
+
     fn draw(s: &PongState, out: &mut DrawList) {
         let at = rules::arena_pos;
         let unit = |n: i32| n << 16;

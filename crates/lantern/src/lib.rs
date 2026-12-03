@@ -179,6 +179,10 @@ impl Game for Lantern {
         draw::draw(s, out);
     }
 
+    fn reserves_start(state: &LanternState) -> bool {
+        state.phase != Phase::Playing
+    }
+
     /// The unexplored void is the darkest thing on screen.
     fn background(_s: &LanternState) -> Option<Color> {
         Some(Color::Black)

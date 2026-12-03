@@ -2,15 +2,17 @@
 
 use crate::bindings::ActionMap;
 use crate::cli::{GameCaptureArgs, GameOpts, GameRunArgs, GameStateArgs, PlayArgs};
-use crate::game_runner::PlayOptions;
+use crate::game_runner::{PlayOptions, apply_shell_settings};
 use anyhow::Context;
 use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
-use game::{DrawList, Game};
+use game::{DrawList, Game, Settings, Shell};
 use render::capture::capture_game_clear;
 use render::pipeline::clear_color;
 use render::readback::RgbaImage;
+use runtime::config::SNAPSHOT_EVERY;
 pub use runtime::config::{Common, load_config, session_at};
+use runtime::saves::SaveSlots;
 use std::path::{Path, PathBuf};
 
 impl From<GameOpts> for Common {
@@ -29,6 +31,8 @@ pub enum GameCommand {
         bindings: Option<PathBuf>,
         audio: Option<PathBuf>,
         mute: bool,
+        shell: bool,
+        save_slot: Option<String>,
         exit_after_frames: Option<u32>,
     },
     Run {
@@ -55,6 +59,8 @@ impl From<PlayArgs> for GameCommand {
             bindings: a.bindings,
             audio: a.audio,
             mute: a.mute,
+            shell: a.shell,
+            save_slot: a.save_slot,
             exit_after_frames: a.exit_after_frames,
         }
     }
@@ -109,6 +115,17 @@ pub fn build_play_audio(
     mute: bool,
     open_backend: impl FnOnce() -> Box<dyn AudioBackend>,
 ) -> anyhow::Result<Option<AudioPlayer<Box<dyn AudioBackend>>>> {
+    build_play_audio_with_settings(audio_path, default_audio, mute, None, open_backend)
+}
+
+/// If a shell supplies volumes, applies them before starting music from an explicit audio config.
+pub fn build_play_audio_with_settings(
+    audio_path: Option<&Path>,
+    default_audio: Option<DefaultAudioBuilder>,
+    mute: bool,
+    settings: Option<Settings>,
+    open_backend: impl FnOnce() -> Box<dyn AudioBackend>,
+) -> anyhow::Result<Option<AudioPlayer<Box<dyn AudioBackend>>>> {
     let make_backend = || -> Box<dyn AudioBackend> {
         if mute {
             Box::new(NullBackend::silent())
@@ -123,6 +140,9 @@ pub fn build_play_audio(
             let dir = path.parent().unwrap_or_else(|| Path::new("."));
             let mut player = AudioPlayer::new(make_backend(), cfg);
             player.load_sounds_from_dir(dir)?;
+            if let Some(settings) = settings {
+                apply_shell_settings(&mut player, settings);
+            }
             player.start_configured_music();
             Ok(Some(player))
         }
@@ -150,26 +170,48 @@ pub fn execute_with_audio<G: Game>(
             bindings,
             audio: audio_path,
             mute,
+            shell,
+            save_slot,
             exit_after_frames,
         } => {
-            let session = session_at::<G>(default_json, &common, 0)?;
-            let map = match &bindings {
-                Some(p) => ActionMap::from_file(p)
-                    .with_context(|| format!("reading bindings {}", p.display()))?,
-                None => ActionMap::default(),
+            let play_options = |settings| -> anyhow::Result<PlayOptions> {
+                let map = match &bindings {
+                    Some(p) => ActionMap::from_file(p)
+                        .with_context(|| format!("reading bindings {}", p.display()))?,
+                    None => ActionMap::default(),
+                };
+                let player = build_play_audio_with_settings(
+                    audio_path.as_deref(),
+                    default_audio,
+                    mute,
+                    settings,
+                    audio::open_default_backend,
+                )?;
+                Ok(PlayOptions {
+                    exit_after_frames,
+                    bindings: map,
+                    audio: player,
+                })
             };
-            let player = build_play_audio(
-                audio_path.as_deref(),
-                default_audio,
-                mute,
-                audio::open_default_backend,
-            )?;
-            let opts = PlayOptions {
-                exit_after_frames,
-                bindings: map,
-                audio: player,
-            };
-            crate::game_runner::play_with(session, opts)?;
+            if shell {
+                let slots = SaveSlots::next_to_config(common.config.as_deref());
+                let saved = match save_slot.as_deref() {
+                    Some(name) => slots.read(name)?,
+                    None => None,
+                };
+                let session = match saved {
+                    Some(slot) => Shell::<G>::load_session(slot, SNAPSHOT_EVERY)?,
+                    None => session_at::<Shell<G>>(default_json, &common, 0)?,
+                };
+                let opts = play_options(Some(session.state().settings()))?;
+                let session = crate::game_runner::play_shell(session, opts)?;
+                if let Some(name) = save_slot {
+                    slots.write(&name, &session.state().save())?;
+                }
+            } else {
+                let session = session_at::<G>(default_json, &common, 0)?;
+                crate::game_runner::play_with(session, play_options(None)?)?;
+            }
             return Ok(None);
         }
         GameCommand::Run {

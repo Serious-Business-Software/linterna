@@ -45,6 +45,11 @@ pub trait Game: Sized {
     fn mouse_space(_state: &Self::State) -> Space {
         Space::World
     }
+    /// Whether the game needs Start for its own action at this point, such as restarting
+    /// a finished match. The shell can still pause on Back.
+    fn reserves_start(_state: &Self::State) -> bool {
+        false
+    }
     /// Optional audio volumes for the player to apply outside the game simulation.
     fn audio_settings(_state: &Self::State) -> Option<Settings> {
         None

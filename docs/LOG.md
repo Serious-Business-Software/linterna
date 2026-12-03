@@ -899,3 +899,35 @@ Desktop writes serialize before replacing the previous slot and use a temporary 
 same directory. Settings are restored by replaying menu inputs. Web persistence is out of scope.
 The third workspace run had the same inherited Pong failure and GPU exclusions, with all
 other checks passing.
+
+The play slice adds the opt-in flag and connects desktop keyboard, gamepad and slot handling.
+Test first in `crates/app/tests/play_shell_cli.rs`, `crates/app/tests/shell_restart.rs` and
+`crates/runtime/tests/runtime_shell_keyboard.rs`. The restart tests check that the games keep
+their end-screen Start action, with Escape and gamepad Select still available to pause.
+
+The read-only review found that an explicit soundtrack could start before applying restored
+volume settings. `crates/app/tests/play_shell_audio.rs` failed first with E0432 for the audio
+builder that accepts the saved volumes.
+
+The CLI and keyboard tests failed first on missing fields and helpers (E0609 and E0432).
+Both restart tests failed first because Start paused instead of restarting the game. The
+headless tests now pass for keyboard and gamepad controls, restart, and restored audio volume
+before music playback.
+
+`linterna play lantern --shell` opens the title menu. Start confirms and pauses during play.
+Escape and gamepad Select are mapped to Back. A game's end screen keeps its Start action.
+With `--save-slot <name>`, the runtime loads an existing slot and saves on normal close.
+Slots live in `saves/` beside `--config` or in the current directory with the embedded config.
+
+The final headless release runs printed:
+
+```text
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+The final device-free workspace run passed 900 tests and skipped the same 43 GPU-dependent
+tests listed under A4. The sole failure was the unchanged parent test
+`determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores`. Its answer-key
+override is inherited by all four A5 commits. Clippy, rustfmt, the Wasm web check,
+and the runtime without default features passed for every commit.

@@ -1,6 +1,6 @@
 //! The windowed game runner: fixed ticks, interpolated drawing of the game's draw list, keyboard input.
 
-use crate::bindings::{ActionMap, MouseButton};
+use crate::bindings::{Action, ActionMap, BindingsError, InputSource, MouseButton};
 use crate::clock::TickClock;
 #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
 use crate::gamepad::GamepadPoller;
@@ -12,7 +12,7 @@ use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
 use game::session::Session;
-use game::{DrawList, Game, View};
+use game::{DrawList, Game, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
 use render::present::Camera;
@@ -106,6 +106,7 @@ struct GameRunner<G: Game> {
     last_frame: Instant,
     frames: u64,
     exit_after_frames: Option<u32>,
+    escape_quits: bool,
     error: Option<anyhow::Error>,
 }
 
@@ -289,7 +290,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                     if down && let Some(audio) = self.audio.as_mut() {
                         audio.unlock();
                     }
-                    if code == KeyCode::Escape && down {
+                    if code == KeyCode::Escape && down && self.escape_quits {
                         el.exit();
                     } else {
                         self.input.set_key(code, down);
@@ -309,6 +310,34 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
 
 /// Opens a window and plays `session` with custom bindings, optional audio, and frame limit.
 pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<()> {
+    play_configured(session, opts, true).map(|_| ())
+}
+
+/// Adds Escape to player 1's Back action, preserving the configured keyboard and pad sources.
+pub fn shell_bindings(mut map: ActionMap) -> Result<ActionMap, BindingsError> {
+    let escape = InputSource::Key(KeyCode::Escape);
+    let mut back = map.sources(0, Action::Back).to_vec();
+    if !back.contains(&escape) {
+        back.push(escape);
+        map.rebind(0, Action::Back, back)?;
+    }
+    Ok(map)
+}
+
+/// Plays a shell and returns its final session for saving after the window closes.
+pub fn play_shell<G: Game>(
+    session: Session<Shell<G>>,
+    mut opts: PlayOptions,
+) -> anyhow::Result<Session<Shell<G>>> {
+    opts.bindings = shell_bindings(opts.bindings)?;
+    play_configured(session, opts, false)
+}
+
+fn play_configured<G: Game>(
+    session: Session<G>,
+    opts: PlayOptions,
+    escape_quits: bool,
+) -> anyhow::Result<Session<G>> {
     let mut curr = DrawList::default();
     G::draw(session.state(), &mut curr);
     let mut prev = DrawList::default();
@@ -339,12 +368,13 @@ pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Res
         last_frame: Instant::now(),
         frames: 0,
         exit_after_frames: opts.exit_after_frames,
+        escape_quits,
         error: None,
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
-    runner.error.map_or(Ok(()), Err)
+    runner.error.map_or(Ok(runner.session), Err)
 }
 
 /// Opens a window and plays `session` until Escape or the window closes (or `exit_after_frames` frames, for checks).

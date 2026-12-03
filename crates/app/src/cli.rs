@@ -33,7 +33,7 @@ pub enum Subcommands {
     Capture(CaptureArgs),
     /// Run full screen with uncapped present for a fixed number of frames and print JSON timings.
     BenchFrames(BenchArgs),
-    /// Open a window and play a game (W/S and Space for player 1, Up/Down and Enter for player 2, Escape quits).
+    /// Play a game with W/S and Space for player 1, or Up/Down and Enter for player 2.
     Play(PlayArgs),
     /// Run a game headlessly for a number of ticks and print its hash (optionally recording a replay).
     GameRun(GameRunArgs),
@@ -85,6 +85,12 @@ pub struct PlayArgs {
     /// Disable audio output and use the silent backend.
     #[arg(long)]
     pub mute: bool,
+    /// Open the title and pause menus. Escape pauses play.
+    #[arg(long)]
+    pub shell: bool,
+    /// Load this shell save slot if present and save to it on close.
+    #[arg(long, requires = "shell")]
+    pub save_slot: Option<String>,
     /// Exit by itself after this many frames (for automated checks).
     #[arg(long, hide = true)]
     pub exit_after_frames: Option<u32>,

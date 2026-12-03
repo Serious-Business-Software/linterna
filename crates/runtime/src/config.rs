@@ -7,8 +7,8 @@ use game::session::Session;
 use game::{Game, Inputs};
 use std::path::PathBuf;
 
-/// Snapshot interval for headless sessions.
-const SNAPSHOT_EVERY: u32 = 600;
+/// Default snapshot interval for runtime sessions.
+pub const SNAPSHOT_EVERY: u32 = 600;
 
 #[derive(Clone, Debug)]
 pub struct Common {
