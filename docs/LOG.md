@@ -1526,3 +1526,10 @@ types, and results. The first red test is
 `crates/physics/tests/contract.rs`. The empty crate failed on unresolved
 physics types. The member uses the existing workspace glob and requires
 `--allow-new-member physics`.
+
+## [P-0] Register exact physics backend profiles
+
+Define the factory and backend traits, identity, and debug output. Resolve
+only explicitly registered exact identities. The first red test is
+`registry_selects_an_exact_backend_identity` in
+`crates/physics/tests/registry.rs`.
