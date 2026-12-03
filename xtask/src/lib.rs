@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 
 pub mod fonts;
+
+pub mod assets;
 pub mod gate;
 pub mod web;
 
