@@ -1495,3 +1495,11 @@ A test-only gesture recognizer and scripted touch and text sources cover capture
 The first red run of `input_touch_text::catch_up_keeps_levels_and_drains_impulses_once` failed because the catch-up golden trace was missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check settings edits and legacy binding imports
+
+The in-memory store exercises queued edits, persistence, per-entry fallback, failed writes and legacy full-map imports.
+
+The first red run of `input_settings::legacy_bindings_keep_default_stick_and_empty_actions` failed because the legacy bindings document was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
