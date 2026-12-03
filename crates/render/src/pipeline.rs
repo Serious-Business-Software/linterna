@@ -1,17 +1,20 @@
-//! The instanced sprite pipeline: one draw of six vertices per instance, sprites sampled from a texture array. A
-//! frame's batches draw in order, world batches through the game's camera and screen batches through the fixed
-//! virtual screen in a letterboxed viewport.
+//! The instanced sprite pipelines: one draw of six vertices per instance. Generated shapes are sampled from a texture
+//! array and alpha tested; a game's atlas sprites are sampled from its atlas pages and blended with premultiplied
+//! alpha. A frame's batches draw in order, world batches through the game's camera and screen batches through the
+//! fixed virtual screen in a letterboxed viewport.
 
-use crate::frame::{Batch, Frame, Pipe, letterbox, screen_camera};
+use crate::atlas;
+use crate::frame::{AtlasInstance, Batch, Frame, Pipe, letterbox, screen_camera};
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
-use game::Space;
+use game::{Atlas, Space};
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
+const ATLAS_INSTANCE_BYTES: u64 = std::mem::size_of::<AtlasInstance>() as u64;
 const INITIAL_CAPACITY: u64 = 1024;
 /// Offscreen render target format.
 pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -20,13 +23,47 @@ pub const CLEAR_COLOR: [f64; 4] = [0.05, 0.05, 0.08, 1.0];
 /// A sprite is never drawn smaller than this many pixels per side, so distant enemies do not vanish.
 const MIN_QUAD_PIXELS: f32 = 2.0;
 
+/// A vertex buffer of instances that grows to the next power of two when a frame needs more.
+struct Instances {
+    buffer: wgpu::Buffer,
+    capacity: u64,
+    stride: u64,
+}
+
+impl Instances {
+    fn new(device: &wgpu::Device, stride: u64) -> Instances {
+        Instances {
+            buffer: instance_buffer(device, INITIAL_CAPACITY * stride),
+            capacity: INITIAL_CAPACITY,
+            stride,
+        }
+    }
+
+    fn upload(&mut self, gpu: &Gpu, bytes: &[u8]) {
+        let count = bytes.len() as u64 / self.stride;
+        if count > self.capacity {
+            self.capacity = count.next_power_of_two();
+            self.buffer = instance_buffer(&gpu.device, self.capacity * self.stride);
+        }
+        if !bytes.is_empty() {
+            gpu.queue.write_buffer(&self.buffer, 0, bytes);
+        }
+    }
+}
+
 pub struct SpriteRenderer {
     shapes: wgpu::RenderPipeline,
+    sprites: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     /// Camera and palette uniforms, world then screen.
     uniforms: [wgpu::Buffer; 2],
     shape_groups: [wgpu::BindGroup; 2],
-    instances: wgpu::Buffer,
-    capacity: u64,
+    atlas_groups: [wgpu::BindGroup; 2],
+    /// The atlas whose pages are uploaded, kept until a frame names another.
+    atlas: Option<&'static Atlas>,
+    shape_instances: Instances,
+    atlas_instances: Instances,
     /// Pixel size of the target being drawn to; `render_offscreen` sets it and a window sets it on resize. `[0, 0]`
     /// (the default) turns the minimum quad size and the screen letterbox off.
     pub target_size: [u32; 2],
@@ -124,13 +161,32 @@ impl SpriteRenderer {
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
             target_format.into(),
         );
+        let sprites = make_pipeline(
+            device,
+            &pipeline_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/atlas.wgsl")),
+            ATLAS_INSTANCE_BYTES,
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
+            wgpu::ColorTargetState {
+                format: target_format,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            },
+        );
         let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
+        let atlas_view = atlas::upload(gpu, None);
+        let atlas_groups = bind_groups(device, &layout, &uniforms, &atlas_view, &sampler);
         SpriteRenderer {
             shapes,
+            sprites,
+            layout,
+            sampler,
             uniforms,
             shape_groups,
-            instances: instance_buffer(device, INITIAL_CAPACITY),
-            capacity: INITIAL_CAPACITY,
+            atlas_groups,
+            atlas: None,
+            shape_instances: Instances::new(device, INSTANCE_BYTES),
+            atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
             target_size: [0, 0],
         }
     }
@@ -161,15 +217,19 @@ impl SpriteRenderer {
         frame: &Frame,
         clear: [f64; 4],
     ) {
-        let instances = &frame.shapes;
-        if instances.len() as u64 > self.capacity {
-            self.capacity = (instances.len() as u64).next_power_of_two();
-            self.instances = instance_buffer(&gpu.device, self.capacity);
+        if let Some(a) = frame
+            .atlas
+            .filter(|a| !self.atlas.is_some_and(|b| std::ptr::eq(*a, b)))
+        {
+            let view = atlas::upload(gpu, Some(a));
+            let (device, layout) = (&gpu.device, &self.layout);
+            self.atlas_groups = bind_groups(device, layout, &self.uniforms, &view, &self.sampler);
+            self.atlas = Some(a);
         }
-        if !instances.is_empty() {
-            gpu.queue
-                .write_buffer(&self.instances, 0, bytemuck::cast_slice(instances));
-        }
+        self.shape_instances
+            .upload(gpu, bytemuck::cast_slice(&frame.shapes));
+        self.atlas_instances
+            .upload(gpu, bytemuck::cast_slice(&frame.sprites));
         let size = self.target_size;
         let known = size[0] > 0 && size[1] > 0;
         let boxed = if known { letterbox(size) } else { [0; 4] };
@@ -214,13 +274,13 @@ impl SpriteRenderer {
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 in_screen = true;
             }
-            // Atlas sprites get their own pipeline in the next step.
-            if *pipe == Pipe::Atlas {
-                continue;
-            }
-            pass.set_pipeline(&self.shapes);
-            pass.set_bind_group(0, &self.shape_groups[s], &[]);
-            pass.set_vertex_buffer(0, self.instances.slice(..));
+            let (pipeline, group, buffer) = match pipe {
+                Pipe::Shapes => (&self.shapes, &self.shape_groups[s], &self.shape_instances),
+                Pipe::Atlas => (&self.sprites, &self.atlas_groups[s], &self.atlas_instances),
+            };
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, group, &[]);
+            pass.set_vertex_buffer(0, buffer.buffer.slice(..));
             pass.draw(0..6, range.clone());
         }
     }
@@ -335,10 +395,10 @@ fn palette_linear() -> [[f32; 4]; 16] {
     PALETTE_SRGB.map(|[r, g, b]| [lin(r), lin(g), lin(b), 1.0])
 }
 
-fn instance_buffer(device: &wgpu::Device, capacity: u64) -> wgpu::Buffer {
+fn instance_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("instances"),
-        size: capacity * INSTANCE_BYTES,
+        size: bytes,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
