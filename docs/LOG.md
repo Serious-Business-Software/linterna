@@ -1479,3 +1479,11 @@ Scripted queues and a browser snapshot source deliver equivalent native and web 
 The first red run of `input_batches::same_batches_yield_same_inputs` failed because the complete tick inputs were missing.
 
 The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check pad assignment and focus transitions
+
+The pad cases cover stable slots, FIFO promotion, disconnected reports, and held inputs across blur and refocus.
+
+The first red run of `input_slots::two_pads_drive_two_players` failed because the complete input for the two-pad fixture was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
