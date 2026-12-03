@@ -1413,3 +1413,13 @@ Spawn on the perimeter within the configured cap.
 Delay a spawn when every edge tile is occupied. Measure 2,000 hunting
 zombies in a headless run. The first red file is
 `crates/survival/tests/zombie_waves.rs`.
+
+## [I-0] Add optional recorded aim
+
+Plan: keep existing player and mouse literals valid by adding per-slot aim to `Inputs`. Preserve the aim-free writer shape and canonicalization.
+
+First failing test: `crates/game/tests/recorded_aim.rs` (`optional_aim_preserves_the_legacy_input_shape`).
+
+Red on the cloud runner: E0599 for the missing accessor and E0609 for the missing field.
+
+Cloud checks passed: workspace tests with devices disabled, Clippy, formatting, wasm web, runtime without default features, and the archived ab1df57 workspace tests.

@@ -73,6 +73,13 @@ pub struct Inputs {
     pub players: [PlayerInput; 4],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mouse: Option<MouseInput>,
+    /// Optional Q15-style aim per player, with positive components pointing right and up.
+    #[serde(default, skip_serializing_if = "no_aim")]
+    pub aim: [Option<[i16; 2]>; 4],
+}
+
+fn no_aim(aim: &[Option<[i16; 2]>; 4]) -> bool {
+    aim.iter().all(Option::is_none)
 }
 
 /// Reads one to four players, filling the rest with the idle input.
@@ -88,11 +95,17 @@ fn one_to_four<'de, D: Deserializer<'de>>(d: D) -> Result<[PlayerInput; 4], D::E
 }
 
 impl Inputs {
+    /// The recorded aim for a player slot, if present.
+    pub fn aim(&self, player: usize) -> Option<[i16; 2]> {
+        self.aim.get(player).copied().flatten()
+    }
+
     /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased.
     pub fn clamped(self) -> Inputs {
         Inputs {
             players: self.players.map(PlayerInput::clamped),
             mouse: self.mouse.map(MouseInput::clamped),
+            aim: self.aim,
         }
     }
 }

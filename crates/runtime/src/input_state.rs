@@ -285,7 +285,11 @@ impl InputState {
             None
         };
 
-        Inputs { players, mouse }
+        Inputs {
+            players,
+            mouse,
+            ..Inputs::default()
+        }
     }
 }
 
