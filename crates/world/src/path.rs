@@ -86,7 +86,7 @@ pub fn find_path(
             return Ok(path);
         }
 
-        for (next, step_cost) in open_neighbors(map, at) {
+        for (next, step_cost) in open_neighbors(map, at, |_| true) {
             let cost = cost + u64::from(step_cost);
             if tiles.get(&next).is_none_or(|tile| cost < tile.cost) {
                 tiles.insert(next, SearchTile { cost, previous: at });
@@ -106,12 +106,16 @@ fn octile_distance(from: TileCoord, to: TileCoord) -> u64 {
     diagonal * u64::from(DIAGONAL_COST) + straight * u64::from(STRAIGHT_COST)
 }
 
-fn open_neighbors(map: &TileMap, at: TileCoord) -> impl Iterator<Item = (TileCoord, u32)> + '_ {
+pub(crate) fn open_neighbors<'a>(
+    map: &'a TileMap,
+    at: TileCoord,
+    in_bounds: impl Fn(TileCoord) -> bool + 'a,
+) -> impl Iterator<Item = (TileCoord, u32)> + 'a {
     OFFSETS.into_iter().filter_map(move |(dx, dy)| {
         let x = at.x.checked_add(dx)?;
         let y = at.y.checked_add(dy)?;
         let next = TileCoord { x, y };
-        if map.get(next).solid {
+        if !in_bounds(next) || map.get(next).solid {
             return None;
         }
         if dx == 0 || dy == 0 {

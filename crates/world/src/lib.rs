@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod coords;
+mod distance;
 mod draw;
 mod geometry;
 mod path;
@@ -11,6 +12,7 @@ mod sweep;
 mod tiles;
 
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
+pub use distance::{DistanceField, TileRect, distance_field};
 pub use draw::{DrawError, TileDrawIds, draw_tiles};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use path::{PathError, PathLimits, find_path};

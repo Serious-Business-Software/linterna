@@ -762,3 +762,13 @@ First failing test file is `crates/world/tests/tile_paths.rs`, starting with `st
 `cargo test -p world --test tile_paths` failed before implementation with E0432 for the missing path API.
 
 The headless `world` tests, `world` all-targets clippy with warnings denied, and workspace format check passed.
+
+## [W-1] Build a distance field toward targets for hordes
+
+Run multi-source Dijkstra inside a tile rectangle and reuse the A* movement rules. Store each reached tile's distance and its lowest-cost legal downhill step, breaking ties by `x` then `y`.
+
+First failing test file is `crates/world/tests/distance_field.rs`, starting with `open_grid_uses_straight_and_diagonal_costs`.
+
+`cargo test -p world --test distance_field` failed before implementation with E0432 for the missing field API.
+
+The headless `world` tests, `world` all-targets clippy with warnings denied, and workspace format check passed.
