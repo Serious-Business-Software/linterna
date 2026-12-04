@@ -1719,3 +1719,12 @@ rejected. Semantic checks against a profile stay with the caller, matching the
 checkpoint envelope. Joint records decode in the follow-up slice. The first
 red file is `crates/physics/tests/topology_decode.rs`, which failed on
 unresolved `decode_command_state` and `CommandState::decode`.
+
+## [P-2] Decode joint topology
+
+Plan: decode joint records in the same canonical format: ascending joint IDs
+bounded by the joint high-water mark, both body IDs present and distinct, the
+anchors, the connected-contact flag, and every kind with its travel flag. A
+broken record fails with `InvalidCheckpoint` and no state is returned. The
+first red file is `crates/physics/tests/topology_joints.rs`, which failed
+because the decoder still rejected joint records.

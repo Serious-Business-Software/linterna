@@ -247,8 +247,8 @@ impl CommandState {
     /// Decode canonical bytes produced by [`CommandState::encode`].
     ///
     /// Structural invariants are checked here: one format version, ascending
-    /// positive IDs inside their high-water mark, attached colliders that name
-    /// existing bodies, sorted tiles inside their bounds, and no
+    /// positive IDs inside their high-water mark, attached colliders and joints
+    /// that name existing bodies, sorted tiles inside their bounds, and no
     /// trailing bytes. Semantic validation against a profile stays with the
     /// caller, as it does for the checkpoint envelope.
     pub fn decode(bytes: &[u8]) -> Result<Self, PhysicsError> {
@@ -287,9 +287,20 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
         }
         colliders.insert(ColliderId(id), def);
     }
-    // Joint records arrive with the next slice of the same format version.
+    let mut joints = BTreeMap::new();
     let joint_count = reader.count(JOINT_MIN_BYTES)?;
-    if joint_count != 0 || !reader.is_empty() {
+    previous = 0;
+    for _ in 0..joint_count {
+        let id = next_id(&mut reader, &mut previous, high_water[2])?;
+        let def = read_joint(&mut reader)?;
+        if def.bodies[0] == def.bodies[1]
+            || def.bodies.iter().any(|body| !bodies.contains_key(body))
+        {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        joints.insert(JointId(id), def);
+    }
+    if !reader.is_empty() {
         return Err(PhysicsError::InvalidCheckpoint);
     }
     Ok(CommandState {
@@ -297,7 +308,7 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
         high_water,
         bodies,
         colliders,
-        joints: BTreeMap::new(),
+        joints,
     })
 }
 
@@ -523,4 +534,35 @@ fn read_convex(reader: &mut Reader<'_>) -> Result<ConvexShape, PhysicsError> {
         }),
         _ => Err(PhysicsError::InvalidCheckpoint),
     }
+}
+
+fn read_joint(reader: &mut Reader<'_>) -> Result<JointDef, PhysicsError> {
+    let bodies = [BodyId(reader.long()?), BodyId(reader.long()?)];
+    let anchors = [reader.vector()?, reader.vector()?];
+    let collide_connected = reader.flag()?;
+    let kind = match reader.byte()? {
+        0 => JointKind::Distance {
+            length: reader.fx()?,
+        },
+        1 => JointKind::Revolute,
+        2 => JointKind::Prismatic {
+            local_axis_a: reader.vector()?,
+            reference_angle: Angle(reader.word()?),
+            travel: if reader.flag()? {
+                Some([reader.fx()?, reader.fx()?])
+            } else {
+                None
+            },
+        },
+        3 => JointKind::Weld {
+            reference_angle: Angle(reader.word()?),
+        },
+        _ => return Err(PhysicsError::InvalidCheckpoint),
+    };
+    Ok(JointDef {
+        bodies,
+        anchors,
+        collide_connected,
+        kind,
+    })
 }
