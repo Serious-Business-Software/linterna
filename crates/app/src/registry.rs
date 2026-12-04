@@ -6,6 +6,7 @@ use game::replay::{GameReplay, load_game_replay, verify};
 use std::path::Path;
 
 const SURVIVAL_CONFIG: &str = include_str!("../../survival/survival.json");
+const PARTICLES_CONFIG: &str = include_str!("../particles.json");
 
 /// The default catalog for agent sessions.
 pub fn agent_registry() -> agent::Registry {
@@ -32,10 +33,16 @@ pub fn agent_registry_with_previews() -> agent::Registry {
         "Survival slice (WASD move, Shift run, E interact/barricade, Click attack, Z sleep/wake). Set /layout_overlay=true before capture.",
     ));
     registry
+        .entries
+        .push(agent::entry::<crate::particles_preview::Particles>(
+            PARTICLES_CONFIG,
+            "Particle fountains preview. Set /count to 1..6 before capture.",
+        ));
+    registry
 }
 
 pub fn games() -> &'static [&'static str] {
-    &["pong", "lantern", "survival"]
+    &["pong", "lantern", "survival", "particles"]
 }
 
 fn unknown(name: &str) -> anyhow::Error {
@@ -61,6 +68,9 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
             game_cmd::execute::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), cmd)
         }
         "survival" => game_cmd::execute::<survival::SurvivalRun>(SURVIVAL_CONFIG, cmd),
+        "particles" => {
+            game_cmd::execute::<crate::particles_preview::Particles>(PARTICLES_CONFIG, cmd)
+        }
         other => Err(unknown(other)),
     }
 }
@@ -79,6 +89,7 @@ pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
         "pong" => verify::<pong::Pong>(r)?,
         "lantern" => verify::<lantern::Lantern>(r)?,
         "survival" => verify::<survival::SurvivalRun>(r)?,
+        "particles" => verify::<crate::particles_preview::Particles>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {

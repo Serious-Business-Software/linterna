@@ -10,6 +10,7 @@ pub mod game_cmd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod overrides;
+pub mod particles_preview;
 pub mod registry;
 pub mod repl;
 pub mod runner;

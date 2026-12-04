@@ -6,7 +6,7 @@ use fixed::{Fx, Vec2Fx, WorldPos, rand, rand_below};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, ConfigError, SpriteId, StateHasher};
+use crate::{Color, ConfigError, DrawItem, DrawList, SpriteId, StateHasher};
 
 const STREAM_LIFETIME: u32 = 0;
 const STREAM_SPEED: u32 = 1;
@@ -134,7 +134,10 @@ impl EmitterConfig {
             gravity,
             drag,
             size,
+            colors: self.colors.clone(),
             cap: self.cap,
+            sprite_ticks: self.sprite_ticks,
+            sprite: self.sprite,
         })
     }
 }
@@ -181,7 +184,10 @@ struct Params {
     gravity: Vec2Fx,
     drag: Fx,
     size: [Fx; 2],
+    colors: Vec<Color>,
     cap: u32,
+    sprite_ticks: u32,
+    sprite: Option<SpriteId>,
 }
 
 /// A fixed-slot particle source. Slots are stable, so draw ids are `id_base + slot`.
@@ -372,6 +378,68 @@ impl Emitter {
                 h.write_fx(v);
             }
         }
+    }
+
+    /// Pushes one circle or sprite per live particle with ids `id_base + slot`.
+    /// Newly spawned particles snap so a reused slot never interpolates from its old particle.
+    pub fn draw(&self, out: &mut DrawList, id_base: u32) {
+        let sprite = self.params.sprite;
+        for (slot, particle) in self.particles() {
+            let color = self.color_for(particle);
+            let size = self.size_for(particle);
+            let id = id_base.wrapping_add(slot);
+            let snap = particle.age == 0;
+            if let Some(sprite) = sprite {
+                let frames = sprite.frames();
+                let frame = if frames == 0 {
+                    0
+                } else {
+                    ((particle.age / self.params.sprite_ticks.max(1)) % u32::from(frames)) as u16
+                };
+                let half = Vec2Fx::new(size, size);
+                out.push(
+                    id,
+                    snap,
+                    DrawItem::Sprite {
+                        center: particle.position,
+                        half,
+                        sprite,
+                        frame,
+                        flip_x: false,
+                        tint: color,
+                        layer: 0,
+                    },
+                );
+            } else {
+                out.push(
+                    id,
+                    snap,
+                    DrawItem::Circle {
+                        center: particle.position,
+                        radius: size,
+                        color,
+                    },
+                );
+            }
+        }
+    }
+
+    fn color_for(&self, particle: &Particle) -> Color {
+        let count = self.params.colors.len() as u64;
+        let index = (u64::from(particle.age) * count / u64::from(particle.lifetime.max(1)))
+            .min(count.saturating_sub(1));
+        self.params.colors[index as usize]
+    }
+
+    fn size_for(&self, particle: &Particle) -> Fx {
+        let fraction = if particle.lifetime <= 1 {
+            Fx::ZERO
+        } else {
+            Fx(((u64::from(particle.age) << 16) / u64::from(particle.lifetime - 1).max(1)) as i32)
+        };
+        let start = i64::from(particle.size[0].raw());
+        let end = i64::from(particle.size[1].raw());
+        Fx((start + (((end - start) * i64::from(fraction.raw())) >> 16)) as i32)
     }
 
     fn advance(&mut self) {
