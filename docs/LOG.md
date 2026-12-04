@@ -2686,3 +2686,15 @@ on unresolved `CommandState::tile_collider`.
 Results: edits change contacts and casts on commit, invalid batches leave the state byte for
 byte unchanged, and the precision envelope and `max_tile_cells` limit reject oversized
 occupancy. No simulation hash changes.
+
+## [P-3] Name the tile-map helpers and read contacts transparently
+
+Plan: add bounded `tile_map_contacts`, `tile_map_overlaps`, `tile_map_cast`, and
+`cast_solid_tiles` helpers plus `TileMapView` and `TileCollider` aliases for the borrowed view,
+and let `TileContact` and `TileCastHit` dereference to their convex `Contact` and `CastHit` so a
+caller can read `tile`, `toi`, `normal`, `depth`, and `point` in one place. The first red file is
+`crates/physics/tests/tile_adapter_api.rs`, which failed on unresolved `tile_map_contacts`,
+`TileMapView`, `tile_map_overlaps`, and the direct fields.
+
+Results: the named helpers match the borrowed view, and contact and cast fields are readable
+through the convex results. Workspace checks pass and no simulation hash changes.

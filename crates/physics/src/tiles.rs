@@ -6,6 +6,7 @@
 //! opaque-only tiles are not solid.
 
 use crate::*;
+use std::ops::Deref;
 
 /// A contact between a moving convex shape and one solid tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,6 +15,14 @@ pub struct TileContact {
     pub tile: TileCoord,
     /// Contact whose normal points from the tile toward the moving shape.
     pub contact: Contact,
+}
+
+impl Deref for TileContact {
+    type Target = Contact;
+
+    fn deref(&self) -> &Self::Target {
+        &self.contact
+    }
 }
 
 /// A cast hit against one solid tile. The time is a fraction of the supplied displacement.
@@ -27,6 +36,14 @@ pub struct TileCastHit {
 
 /// Alias for [`TileCastHit`].
 pub type TileHit = TileCastHit;
+
+impl Deref for TileCastHit {
+    type Target = CastHit;
+
+    fn deref(&self) -> &Self::Target {
+        &self.hit
+    }
+}
 
 /// Casts `moving` along `delta` against the solid tiles.
 ///
@@ -51,6 +68,26 @@ pub fn cast_tiles(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option
 /// Alias for [`cast_tiles`].
 pub fn tile_cast(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option<TileCastHit> {
     cast_tiles(moving, solid, delta)
+}
+
+/// Alias for [`cast_tile_map`].
+pub fn tile_map_cast(
+    moving: &Convex,
+    bounds: TileRect,
+    solid: &[TileCoord],
+    delta: Vec2Fx,
+) -> Option<TileCastHit> {
+    cast_tile_map(moving, bounds, solid, delta)
+}
+
+/// Alias for [`cast_tile_map`].
+pub fn cast_solid_tiles(
+    moving: &Convex,
+    bounds: TileRect,
+    solid: &[TileCoord],
+    delta: Vec2Fx,
+) -> Option<TileCastHit> {
+    cast_tile_map(moving, bounds, solid, delta)
 }
 
 /// Casts against the occupied tiles inside caller-supplied bounds.
@@ -136,9 +173,39 @@ pub fn contacts_with_tiles(shape: &Convex, solid: &[TileCoord]) -> Vec<TileConta
     tile_contacts(shape, solid)
 }
 
+/// Contacts against the solid cells inside `bounds`, ordered by tile coordinate.
+pub fn tile_map_contacts(
+    shape: &Convex,
+    bounds: TileRect,
+    solid: &[TileCoord],
+) -> Vec<TileContact> {
+    let occupied: Vec<TileCoord> = solid
+        .iter()
+        .copied()
+        .filter(|&at| tile_in_bounds(bounds, at))
+        .collect();
+    tile_contacts(shape, &occupied)
+}
+
+/// Alias for [`tile_map_contacts`].
+pub fn contacts_in_tiles(
+    shape: &Convex,
+    bounds: TileRect,
+    solid: &[TileCoord],
+) -> Vec<TileContact> {
+    tile_map_contacts(shape, bounds, solid)
+}
+
 /// Whether `shape` overlaps any solid tile with positive area.
 pub fn tile_overlaps_solid(shape: &Convex, solid: &[TileCoord]) -> bool {
     tile_contacts(shape, solid)
+        .iter()
+        .any(|entry| entry.contact.depth > Fx::ZERO)
+}
+
+/// Whether `shape` overlaps any solid cell inside `bounds` with positive area.
+pub fn tile_map_overlaps(shape: &Convex, bounds: TileRect, solid: &[TileCoord]) -> bool {
+    tile_map_contacts(shape, bounds, solid)
         .iter()
         .any(|entry| entry.contact.depth > Fx::ZERO)
 }
@@ -154,6 +221,12 @@ pub struct TileMapCollider<'a> {
     pub bounds: TileRect,
     pub solid: &'a [TileCoord],
 }
+
+/// Alias for [`TileMapCollider`].
+pub type TileMapView<'a> = TileMapCollider<'a>;
+
+/// Alias for [`TileMapCollider`].
+pub type TileCollider<'a> = TileMapCollider<'a>;
 
 impl<'a> TileMapCollider<'a> {
     pub const fn new(bounds: TileRect, solid: &'a [TileCoord]) -> Self {
