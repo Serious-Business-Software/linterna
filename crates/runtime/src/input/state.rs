@@ -1,0 +1,234 @@
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use game::{MouseInput, Space};
+use render::present::Camera;
+
+use crate::input_state::InputState;
+
+use super::{
+    AimSource, AxisSource, Capture, ControlSnapshot, Controls, DeviceEvent, DigitalSource,
+    Gestures, HostEvent, LiveInputState, PadAxis, PadId, TextEvent,
+};
+
+/// The production shared state. It owns assignment, held controls, capture, text, gestures,
+/// and the canonical mouse projection sampled once per due tick.
+pub struct LiveState {
+    pads: [Option<PadId>; 4],
+    waiting: VecDeque<PadId>,
+    pad_buttons: [HashSet<DigitalSource>; 4],
+    pad_axes: [HashMap<PadAxis, f32>; 4],
+    keys: HashSet<DigitalSource>,
+    mouse_buttons: HashSet<DigitalSource>,
+    mouse: InputState,
+    gestures: Gestures,
+    capture: Capture,
+    focused: bool,
+    text: Vec<TextEvent>,
+}
+
+impl LiveState {
+    pub fn new(viewport: [u32; 2]) -> Self {
+        Self::with_gestures(viewport, Gestures::new(viewport))
+    }
+
+    pub fn with_gestures(viewport: [u32; 2], gestures: Gestures) -> Self {
+        let mut gestures = gestures;
+        gestures.reset(viewport);
+        Self {
+            pads: [None; 4],
+            waiting: VecDeque::new(),
+            pad_buttons: Default::default(),
+            pad_axes: Default::default(),
+            keys: HashSet::new(),
+            mouse_buttons: HashSet::new(),
+            mouse: InputState::new(Default::default()),
+            gestures,
+            capture: Capture::Play,
+            focused: true,
+            text: Vec::new(),
+        }
+    }
+
+    fn slot(&self, id: PadId) -> Option<usize> {
+        self.pads.iter().position(|&pad| pad == Some(id))
+    }
+
+    fn connect(&mut self, id: PadId) {
+        if self.slot(id).is_some() || self.waiting.contains(&id) {
+            return;
+        }
+        if let Some(slot) = self.pads.iter_mut().find(|slot| slot.is_none()) {
+            *slot = Some(id);
+        } else {
+            self.waiting.push_back(id);
+        }
+    }
+
+    fn disconnect(&mut self, id: PadId) {
+        if let Some(slot) = self.slot(id) {
+            self.pad_buttons[slot].clear();
+            self.pad_axes[slot].clear();
+            self.pads[slot] = self.waiting.pop_front();
+        } else {
+            self.waiting.retain(|&pad| pad != id);
+        }
+    }
+
+    fn clear(&mut self, viewport: [u32; 2]) {
+        self.keys.clear();
+        self.mouse_buttons.clear();
+        self.mouse.clear_focus();
+        self.gestures.reset(viewport);
+        self.text.clear();
+        for (buttons, axes) in self.pad_buttons.iter_mut().zip(&mut self.pad_axes) {
+            buttons.clear();
+            axes.clear();
+        }
+    }
+
+    fn device(&mut self, event: &DeviceEvent) {
+        use DeviceEvent as D;
+        match *event {
+            D::Key(key, down) if self.capture == Capture::Play => {
+                level(&mut self.keys, DigitalSource::Key(key), down);
+            }
+            D::Pointer(px) => self.mouse.set_cursor_px(px),
+            D::PointerLeft => {
+                self.mouse.cursor_left();
+                self.mouse_buttons.clear();
+            }
+            D::MouseButton(button, down) => {
+                self.mouse.set_mouse_button(button, down);
+                level(&mut self.mouse_buttons, DigitalSource::Mouse(button), down);
+            }
+            D::WheelLines(lines) => self.mouse.add_wheel_lines(lines),
+            D::WheelPixels(pixels) => self.mouse.add_wheel_pixels(pixels),
+            D::PadButton(id, button, down) => {
+                if let Some(slot) = self.slot(id) {
+                    level(
+                        &mut self.pad_buttons[slot],
+                        DigitalSource::Pad(button),
+                        down,
+                    );
+                }
+            }
+            D::PadAxis(id, axis, value) => {
+                if let Some(slot) = self.slot(id) {
+                    let value = if value.is_finite() {
+                        value.clamp(-1., 1.)
+                    } else {
+                        0.
+                    };
+                    self.pad_axes[slot].insert(axis, value);
+                }
+            }
+            D::Touch { id, phase, px } => self.gestures.contact(id, phase, px),
+            _ => {}
+        }
+    }
+}
+
+fn level(held: &mut HashSet<DigitalSource>, source: DigitalSource, down: bool) {
+    if down {
+        held.insert(source);
+    } else {
+        held.remove(&source);
+    }
+}
+
+fn direction(value: f32, deadzone: f32) -> i8 {
+    i8::from(value > deadzone) - i8::from(value < -deadzone)
+}
+
+impl LiveInputState for LiveState {
+    fn ingest(&mut self, event: &HostEvent, viewport: [u32; 2]) {
+        use DeviceEvent as D;
+        match event {
+            HostEvent::Viewport(_) => self.gestures.reset(viewport),
+            HostEvent::Capture(capture) if *capture != self.capture => {
+                self.keys.clear();
+                if *capture == Capture::Rebind {
+                    self.clear(viewport);
+                }
+                self.capture = *capture;
+            }
+            HostEvent::Text(text) if self.focused && self.capture == Capture::TextField => {
+                self.text.push(text.clone());
+            }
+            HostEvent::Device(D::Focus(focused)) => {
+                self.focused = *focused;
+                if !focused {
+                    self.clear(viewport);
+                }
+            }
+            HostEvent::Device(D::PadConnected(id)) => self.connect(*id),
+            HostEvent::Device(D::PadDisconnected(id)) => self.disconnect(*id),
+            HostEvent::Device(device) if self.focused && self.capture != Capture::Rebind => {
+                self.device(device)
+            }
+            _ => {}
+        }
+    }
+
+    fn take_text(&mut self, out: &mut Vec<TextEvent>) {
+        out.append(&mut self.text);
+    }
+
+    fn pad_for_player(&self, player: usize) -> Option<PadId> {
+        self.pads.get(player).copied().flatten()
+    }
+
+    fn sample(
+        &mut self,
+        viewport: [u32; 2],
+        camera: &Camera,
+        space: Space,
+        deadzone: f32,
+    ) -> (Controls, Option<MouseInput>) {
+        let touch = self.gestures.sample();
+        let players = std::array::from_fn(|slot| {
+            let mut sources = ControlSnapshot::default();
+            sources.down.extend(
+                self.keys
+                    .iter()
+                    .chain(&self.mouse_buttons)
+                    .chain(&self.pad_buttons[slot])
+                    .copied(),
+            );
+            if touch.tap {
+                sources.down.insert(DigitalSource::Tap);
+            }
+            for (&axis, &raw) in &self.pad_axes[slot] {
+                sources
+                    .directions
+                    .insert(AxisSource::Pad(axis), direction(raw, deadzone));
+            }
+            sources.directions.extend([
+                (AxisSource::DragX, touch.drag[0]),
+                (AxisSource::DragY, touch.drag[1]),
+                (AxisSource::Pinch, touch.pinch),
+            ]);
+            for axes in [
+                [PadAxis::LeftX, PadAxis::LeftY],
+                [PadAxis::RightX, PadAxis::RightY],
+            ] {
+                let [x, y] = axes.map(|axis| self.pad_axes[slot].get(&axis).copied().unwrap_or(0.));
+                if x.hypot(y) > deadzone {
+                    sources.aim.insert(
+                        AimSource::Pad(axes),
+                        [x, y].map(|value| (value * f32::from(i16::MAX)).round() as i16),
+                    );
+                }
+            }
+            sources
+        });
+        let mouse = self
+            .mouse
+            .take_tick_inputs_in(camera, viewport, space)
+            .mouse;
+        (Controls::from_players(players), mouse)
+    }
+}
+
+/// A descriptive alias for [`LiveState`].
+pub type SharedState = LiveState;

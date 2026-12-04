@@ -67,25 +67,6 @@ pub trait LiveInputState {
     ) -> (Controls, Option<MouseInput>);
 }
 
-struct InertState;
-
-impl LiveInputState for InertState {
-    fn ingest(&mut self, _event: &HostEvent, _viewport: [u32; 2]) {}
-    fn take_text(&mut self, _out: &mut Vec<TextEvent>) {}
-    fn pad_for_player(&self, _player: usize) -> Option<PadId> {
-        None
-    }
-    fn sample(
-        &mut self,
-        _viewport: [u32; 2],
-        _camera: &Camera,
-        _space: Space,
-        _deadzone: f32,
-    ) -> (Controls, Option<MouseInput>) {
-        (Controls::default(), None)
-    }
-}
-
 /// Fixed coordinator for both runners. Owns event order, viewport, map, and packing.
 pub struct LiveInput {
     map: ActionMap,
@@ -94,9 +75,9 @@ pub struct LiveInput {
 }
 
 impl LiveInput {
-    /// The gate starts with inert state. The shared state lane supplies the live implementation.
+    /// The production coordinator uses the shared live state and inert gestures until the touch lane lands.
     pub fn new(map: ActionMap, viewport: [u32; 2]) -> Self {
-        Self::with_state(map, viewport, InertState)
+        Self::with_state(map, viewport, super::LiveState::new(viewport))
     }
 
     pub fn with_state(

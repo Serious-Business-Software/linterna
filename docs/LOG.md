@@ -1655,3 +1655,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_default_resolver.rs` (missing `DefaultResolver`).
 
 Results: all three resolver cases pass; workspace tests, clippy, formatting, wasm web and runtime without default features pass.
+
+## [I-1] Add the shared live input state
+
+Plan: provide the production `LiveState` behind `LiveInput::new`: ordered device ingestion, pad slot assignment with FIFO promotion, focus and capture clearing, text routing, held keys/mouse/pad buttons, deadzoned stick directions and radial aim, gesture sampling through the existing seam, and canonical mouse projection.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_live_state.rs` (missing `LiveState` and live `LiveInput::new`).
+
+Results: the five state cases pass for held controls, assignment, focus, capture, text, and mouse projection; `LiveInput::new` now uses the shared state.
