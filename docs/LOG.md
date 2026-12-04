@@ -2478,3 +2478,14 @@ three runs): median 262/261/262 us, p99 593/556/584 us, max 810/811/810 us, hash
 in the zombie loop: the field build costs about 140 us, and the rest is the first
 pass over the newly built field and the sight work that the moved player tile
 invalidates.
+
+Fifth commit: `DistanceFieldCache` keeps up to 16 fields for 64 ticks after
+their last use, keyed by target tile, so a field that is not used for a tick is
+not dropped and rebuilt; `Navigation` is now just that cache. The new test
+`crates/world/tests/distance_field_cache.rs` checks reuse across an unused tick,
+eviction after the retention window, the field limit, the build counter and that
+`invalidate` makes the next build see a map edit. Measured after this commit
+(release, three runs): median 262/263/263 us, p99 482/463/463 us, max 831/808/811
+us, hash `9177f6d6217042d2`. Only the first build of a new target tile remains
+above the median; the alternating bench target now builds two fields in 300
+ticks instead of twenty.

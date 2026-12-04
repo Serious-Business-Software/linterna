@@ -1,5 +1,7 @@
 use std::cmp::Reverse;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BinaryHeap};
+use std::sync::Arc;
 
 use crate::path::open_neighbors;
 use crate::{TileCoord, TileMap};
@@ -108,6 +110,96 @@ pub struct DistanceScratch {
     buckets: Vec<Vec<TileCoord>>,
     solid: Vec<u8>,
     snapshot: Option<SnapshotKey>,
+}
+
+/// How many ticks an unused field stays in the cache.
+pub const FIELD_RETENTION_TICKS: u64 = 64;
+/// The most fields a cache keeps, bounding its memory.
+pub const MAX_CACHED_FIELDS: usize = 16;
+
+/// A bounded cache of distance fields keyed by their target tile. Fields do not
+/// change while the map does not, so the cache keeps them across ticks until they
+/// are evicted or the caller invalidates it.
+#[derive(Clone, Debug, Default)]
+pub struct DistanceFieldCache {
+    fields: BTreeMap<TileCoord, CachedField>,
+    scratch: DistanceScratch,
+    clock: u64,
+    built: u64,
+}
+
+#[derive(Clone, Debug)]
+struct CachedField {
+    field: Arc<DistanceField>,
+    used_at: u64,
+}
+
+impl DistanceFieldCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Returns the field for `target`, building it on first use, and marks it used this
+    /// tick. The caller must call `invalidate` whenever the map changes.
+    pub fn field(&mut self, map: &TileMap, area: TileRect, target: TileCoord) -> &DistanceField {
+        let Self {
+            fields,
+            scratch,
+            clock,
+            built,
+        } = self;
+        let used_at = *clock;
+        match fields.entry(target) {
+            Entry::Occupied(entry) => {
+                let cached = entry.into_mut();
+                cached.used_at = used_at;
+                cached.field.as_ref()
+            }
+            Entry::Vacant(entry) => {
+                let field = Arc::new(distance_field_with(scratch, map, &[target], area, u32::MAX));
+                *built = built.wrapping_add(1);
+                entry.insert(CachedField { field, used_at }).field.as_ref()
+            }
+        }
+    }
+
+    /// Advances the cache one tick and drops fields that have gone unused for too long or
+    /// that no longer fit under the limit.
+    pub fn finish_tick(&mut self) {
+        self.clock = self.clock.wrapping_add(1);
+        let clock = self.clock;
+        self.fields
+            .retain(|_, cached| clock.wrapping_sub(cached.used_at) <= FIELD_RETENTION_TICKS);
+        while self.fields.len() > MAX_CACHED_FIELDS {
+            let oldest = self
+                .fields
+                .iter()
+                .min_by_key(|(_, cached)| cached.used_at)
+                .map(|(&at, _)| at);
+            let Some(at) = oldest else { break };
+            self.fields.remove(&at);
+        }
+    }
+
+    /// Drops every field, which is required after the map changes.
+    pub fn invalidate(&mut self) {
+        self.fields.clear();
+    }
+
+    /// The number of fields currently cached.
+    pub fn len(&self) -> usize {
+        self.fields.len()
+    }
+
+    /// Whether the cache holds no fields.
+    pub fn is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
+
+    /// How many fields the cache has built since it was created.
+    pub fn builds(&self) -> u64 {
+        self.built
+    }
 }
 
 /// Computes distances to open targets inside `area`, up to and including `max_cost`.
