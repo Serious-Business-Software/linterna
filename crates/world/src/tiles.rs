@@ -54,6 +54,7 @@ pub struct TileMap {
     generate: ChunkGenerator,
     pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
     cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
+    revision: u64,
 }
 
 impl fmt::Debug for TileMap {
@@ -70,6 +71,7 @@ impl Clone for TileMap {
     fn clone(&self) -> Self {
         Self {
             edits: self.edits.clone(),
+            revision: self.revision,
             ..Self::new(self.seed, self.generator_id, self.generate)
         }
     }
@@ -83,11 +85,17 @@ impl TileMap {
             generate,
             edits: BTreeMap::new(),
             cache: RefCell::new(BTreeMap::new()),
+            revision: 0,
         }
     }
 
     pub fn generator_id(&self) -> u32 {
         self.generator_id
+    }
+
+    /// A counter that changes on every edit, so caches keyed on the map can notice them.
+    pub fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub fn chunk(&self, coord: ChunkCoord) -> Option<Chunk> {
@@ -108,6 +116,7 @@ impl TileMap {
     }
 
     pub fn set(&mut self, coord: TileCoord, tile: Tile) -> Tile {
+        self.revision = self.revision.wrapping_add(1);
         let (chunk, local) = coord.split();
         let edited = self.edits.remove(&chunk);
         let base = self.generated(chunk);

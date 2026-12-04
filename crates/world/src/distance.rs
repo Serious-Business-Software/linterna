@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use crate::path::{neighbor_steps, open_neighbors};
+use crate::path::open_neighbors;
 use crate::{TileCoord, TileMap};
 
 /// A half-open tile rectangle with an inclusive minimum and `[width, height]`.
@@ -22,6 +22,8 @@ impl TileRect {
 
 /// The largest cost of a single open step, which bounds the span of the bucket queue.
 const MAX_STEP: u32 = 14;
+/// One bucket per possible step cost, so the circular queue never aliases a pending entry.
+const SPAN: usize = MAX_STEP as usize + 1;
 /// The cost stored for a tile the field never reached.
 const UNREACHED: u32 = u32::MAX;
 /// Areas with more cells than this are searched sparsely, so an extreme rectangle cannot
@@ -89,12 +91,23 @@ fn tile_index(origin: TileCoord, size: [u32; 2], at: TileCoord) -> Option<usize>
     (x < size[0] && y < size[1]).then(|| y as usize * size[0] as usize + x as usize)
 }
 
+/// What a solidity snapshot was built from, so the scratch can tell when it is stale.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SnapshotKey {
+    seed: u32,
+    generator: u32,
+    revision: u64,
+    origin: TileCoord,
+    size: [u32; 2],
+}
+
 /// Reusable storage for repeated distance-field builds, so the bucket queue and the
 /// solidity snapshot are not allocated again for every field.
 #[derive(Clone, Debug, Default)]
 pub struct DistanceScratch {
     buckets: Vec<Vec<TileCoord>>,
     solid: Vec<u8>,
+    snapshot: Option<SnapshotKey>,
 }
 
 /// Computes distances to open targets inside `area`, up to and including `max_cost`.
@@ -146,27 +159,35 @@ pub fn distance_field_with(
         return field;
     }
 
-    // One map lookup per cell instead of one per neighbor relaxation.
-    scratch.solid.clear();
-    scratch.solid.resize(cells as usize, 0);
-    for y in 0..size[1] as usize {
-        for x in 0..width {
-            let at = TileCoord {
-                x: origin.x.wrapping_add(x as i32),
-                y: origin.y.wrapping_add(y as i32),
-            };
-            scratch.solid[y * width + x] = u8::from(map.get(at).solid);
+    // One map lookup per cell, kept between builds until the map or the area changes.
+    let key = SnapshotKey {
+        seed: map.seed,
+        generator: map.generator_id(),
+        revision: map.revision(),
+        origin,
+        size,
+    };
+    if scratch.snapshot != Some(key) {
+        scratch.solid.clear();
+        scratch.solid.resize(cells as usize, 0);
+        for y in 0..size[1] as usize {
+            for x in 0..width {
+                let at = TileCoord {
+                    x: origin.x.wrapping_add(x as i32),
+                    y: origin.y.wrapping_add(y as i32),
+                };
+                scratch.solid[y * width + x] = u8::from(map.get(at).solid);
+            }
         }
+        scratch.snapshot = Some(key);
     }
-    let solid = &scratch.solid;
+    let DistanceScratch { buckets, solid, .. } = scratch;
     let solid_at = |at: TileCoord| match tile_index(origin, size, at) {
         Some(index) => solid[index] != 0,
-        None => map.get(at).solid,
+        None => true,
     };
 
-    let span = MAX_STEP as usize + 1;
-    let buckets = &mut scratch.buckets;
-    buckets.resize_with(span, Vec::new);
+    buckets.resize_with(SPAN, Vec::new);
     for bucket in buckets.iter_mut() {
         bucket.clear();
     }
@@ -191,7 +212,7 @@ pub fn distance_field_with(
     // of the cursor, so one bucket per step is enough.
     let mut cursor = 0u32;
     while pending > 0 {
-        let Some(at) = buckets[(cursor as usize) % span].pop() else {
+        let Some(at) = buckets[(cursor as usize) % SPAN].pop() else {
             cursor = cursor.saturating_add(1);
             continue;
         };
@@ -204,28 +225,38 @@ pub fn distance_field_with(
         if cost != cursor {
             continue;
         }
+        let column = at.x.abs_diff(origin.x) as usize;
+        let row = at.y.abs_diff(origin.y) as usize;
         let mut best_step = None;
-        for step in neighbor_steps(at) {
-            let next = step.to;
-            if !area.contains(next) || solid_at(next) {
+        for (dx, dy, step_cost) in STEPS {
+            let (Some(nx), Some(ny)) = (at.x.checked_add(dx), at.y.checked_add(dy)) else {
+                continue;
+            };
+            let Some(x) = inside(nx, origin.x, size[0]) else {
+                continue;
+            };
+            let Some(y) = inside(ny, origin.y, size[1]) else {
+                continue;
+            };
+            let next_index = y * width + x;
+            if solid[next_index] != 0 {
                 continue;
             }
-            let clear = step
-                .sides
-                .is_none_or(|[horizontal, vertical]| !solid_at(horizontal) && !solid_at(vertical));
-            if !clear {
+            // A diagonal step needs both side tiles open, which are always inside the area.
+            if dx != 0 && dy != 0 && (solid[row * width + x] != 0 || solid[y * width + column] != 0)
+            {
                 continue;
             }
-            let next_index = tile_index(origin, size, next).expect("neighbors stay inside");
+            let next = TileCoord { x: nx, y: ny };
             let neighbor_cost = tiles[next_index].cost;
             // Lower-cost neighbors have already settled, so these costs are final.
             if neighbor_cost < cost {
                 // Rank by the route through this neighbour, so every step stays on a shortest route.
-                let candidate = (neighbor_cost + step.cost, next);
+                let candidate = (neighbor_cost + step_cost, next);
                 best_step = Some(best_step.map_or(candidate, |best| candidate.min(best)));
                 continue;
             }
-            let Some(next_cost) = cost.checked_add(step.cost) else {
+            let Some(next_cost) = cost.checked_add(step_cost) else {
                 continue;
             };
             if next_cost != UNREACHED && next_cost <= max_cost && next_cost < neighbor_cost {
@@ -233,7 +264,7 @@ pub fn distance_field_with(
                     cost: next_cost,
                     next: None,
                 };
-                buckets[(next_cost as usize) % span].push(next);
+                buckets[(next_cost as usize) % SPAN].push(next);
                 pending += 1;
             }
         }
@@ -243,6 +274,27 @@ pub fn distance_field_with(
         field.reached = tiles.iter().filter(|tile| tile.cost != UNREACHED).count();
     }
     field
+}
+
+/// The eight open steps, with the same costs as the shared path rules.
+const STEPS: [(i32, i32, u32); 8] = [
+    (-1, -1, 14),
+    (-1, 0, 10),
+    (-1, 1, 14),
+    (0, -1, 10),
+    (0, 1, 10),
+    (1, -1, 14),
+    (1, 0, 10),
+    (1, 1, 14),
+];
+
+/// Returns the offset of `value` from `origin` when it is below `size`.
+fn inside(value: i32, origin: i32, size: u32) -> Option<usize> {
+    if value < origin {
+        return None;
+    }
+    let offset = value.abs_diff(origin);
+    (offset < size).then_some(offset as usize)
 }
 
 /// The sparse search for rectangles too large to store one tile per cell.

@@ -2465,3 +2465,16 @@ region. Measured after this commit (release, three runs, same machine): median
 `9177f6d6217042d2`. The spike is now about 450 us above the median instead of
 2.4 ms; a temporary timing showed a field build still costs 75 us for the
 solidity snapshot and 208 us for the search.
+
+Fourth commit: `TileMap::revision` counts edits, so `DistanceScratch` keeps its
+solidity snapshot between builds and rebuilds it only when the seed, generator,
+revision or area changes; the dense search also walks a fixed step table instead
+of the generic neighbor iterator. The new test
+`crates/world/tests/distance_field_snapshot.rs` checks the revision counter, that
+a wall added between builds is seen through the same scratch, and that a scratch
+does not reuse a snapshot from another map. Measured after this commit (release,
+three runs): median 262/261/262 us, p99 593/556/584 us, max 810/811/810 us, hash
+`9177f6d6217042d2`. A temporary per-tick timing put the remaining slow-step extra
+in the zombie loop: the field build costs about 140 us, and the rest is the first
+pass over the newly built field and the sight work that the moved player tile
+invalidates.
