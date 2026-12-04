@@ -2771,3 +2771,21 @@ Results: the legacy map's buttons, axes, mouse, sleep, run, and second player re
 identically through the old `InputState` and the new `LiveInput` with the default
 resolver, with and without Shell bindings. Workspace tests, clippy, formatting, the wasm
 web check and the runtime no-default-features check pass.
+
+## [I-8] Cut the web player over to shared live input
+
+Plan: replace the player's legacy `InputState` with `LiveInput` and the default resolver,
+and queue every browser report through `WebInput` before one ingest per frame. Window
+events use the I-3 translation, polled Gamepad API snapshots use `WebGamepads`, canvas
+touches use `CanvasTouch`, and an optional DOM field uses `FieldListeners`, so pads,
+touch, text, and rumble share the device lane's implementations. The player no longer
+imports the legacy input module.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_cutover_web.rs` (the player source still used
+`InputState` and did not name the shared coordinator or the device adapters).
+
+Results: the cutover test passes; the wasm web check compiles the player with all four
+adapters. Workspace tests, clippy, formatting, and the runtime no-default-features check
+pass.

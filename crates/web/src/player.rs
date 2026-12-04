@@ -1,19 +1,24 @@
 //! The winit web event loop for one game: draws the game's draw list into the canvas.
 
 use crate::gfx::init_gfx;
+use crate::input::{
+    WebGamepads, WebInput, cursor_event, key_event, mouse_button_event, wheel_event,
+};
+use crate::text::{FieldListeners, FieldQueue};
+use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
 use render::draw_list::camera_for_view;
 use render::frame::Frame;
-use runtime::bindings::{ActionMap, MouseButton};
+use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
 use runtime::game_runner::{
-    apply_shell_settings, build_view_frame_with_ambient, frame_tick_budget, shell_bindings,
+    apply_shell_settings, build_view_frame_with_ambient, frame_tick_budget,
 };
 use runtime::gfx::Gfx;
-use runtime::input_state::InputState;
+use runtime::input::{DefaultResolver, InputBackend, LiveInput};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -22,9 +27,8 @@ use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::PhysicalKey;
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
 
@@ -49,15 +53,6 @@ pub fn set_bindings(map: ActionMap) {
         slot.0 = slot.0.wrapping_add(1);
         slot.1 = map;
     });
-}
-
-fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
-    match button {
-        WinitMouseButton::Left => Some(MouseButton::Left),
-        WinitMouseButton::Right => Some(MouseButton::Right),
-        WinitMouseButton::Middle => Some(MouseButton::Middle),
-        _ => None,
-    }
 }
 
 pub fn status() -> String {
@@ -139,7 +134,12 @@ struct Player<G: Game> {
     attended: bool,
     focused: bool,
     clock: TickClock,
-    input: InputState,
+    input: LiveInput,
+    host: WebInput,
+    gamepads: Option<WebGamepads>,
+    touch: Option<CanvasTouch>,
+    _text: Option<FieldListeners>,
+    text_queue: FieldQueue,
     use_shell_bindings: bool,
     bindings_rev: u64,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
@@ -154,20 +154,46 @@ struct Player<G: Game> {
 }
 
 impl<G: Game> Player<G> {
+    /// Moves polled pads, canvas touches, and text field reports into the ordered host queue.
+    fn collect_devices(&mut self) {
+        if let Some(gamepads) = self.gamepads.as_mut() {
+            let mut events = Vec::new();
+            gamepads.drain(&mut events);
+            for event in events {
+                self.host.push(event);
+            }
+        }
+        if let Some(touch) = self.touch.as_ref() {
+            let mut events = Vec::new();
+            touch.drain(&mut events);
+            for event in events {
+                self.host.push(event);
+            }
+        }
+        let mut text = self.text_queue.borrow_mut();
+        for event in text.drain(..) {
+            self.host.push(event);
+        }
+    }
+
     /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
     fn frame(&mut self) {
         BINDINGS.with(|b| {
             let slot = b.borrow();
             if slot.0 != self.bindings_rev {
-                let map = if self.use_shell_bindings {
-                    shell_bindings(slot.1.clone()).unwrap_or_else(|_| slot.1.clone())
-                } else {
-                    slot.1.clone()
-                };
+                let map =
+                    crate::live_bindings(&slot.1, self.use_shell_bindings).unwrap_or_else(|_| {
+                        crate::live_bindings(&ActionMap::default(), false)
+                            .expect("built-in bindings import")
+                    });
                 self.input.set_map(map);
                 self.bindings_rev = slot.0;
             }
         });
+        self.collect_devices();
+        let mut events = Vec::new();
+        self.host.drain(&mut events);
+        self.input.ingest(&events);
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
@@ -176,11 +202,11 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
-        let (aspect, viewport) = self
+        let aspect = self
             .gfx
             .borrow()
             .as_ref()
-            .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
+            .map_or(16.0 / 9.0, |g| g.aspect());
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -191,7 +217,7 @@ impl<G: Game> Player<G> {
             let camera = camera_for_view(&G::view(state), aspect);
             let inputs = self
                 .input
-                .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
+                .sample(&DefaultResolver, &camera, G::mouse_space(state));
             let settings = G::audio_settings(state);
             self.session.step(&inputs);
             ran += 1;
@@ -292,45 +318,58 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 if let Some(g) = self.gfx.borrow_mut().as_mut() {
                     g.resize([s.width, s.height]);
                 }
+                self.host.viewport([s.width, s.height]);
             }
             WindowEvent::RedrawRequested => self.frame(),
             WindowEvent::Focused(focused) => {
                 self.focused = focused;
-                if !focused {
-                    self.input.clear_focus();
-                    self.input.clear_all_pads();
+                self.host.focus(focused);
+                if !focused && let Some(touch) = self.touch.as_ref() {
+                    touch.cancel();
                 }
             }
-            WindowEvent::CursorLeft { .. } => self.input.cursor_left(),
+            WindowEvent::CursorLeft { .. } => self.host.pointer_left(),
             WindowEvent::CursorMoved { position, .. } => {
-                self.input
-                    .set_cursor_px([position.x as f32, position.y as f32]);
+                if let Some(event) = cursor_event(position.x, position.y) {
+                    self.host.device(event);
+                }
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 let down = state == ElementState::Pressed;
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
                 }
-                if let Some(btn) = map_mouse_button(button) {
-                    self.input.set_mouse_button(btn, down);
+                if let Some(event) = mouse_button_event(button, state) {
+                    self.host.device(event);
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => match delta {
-                MouseScrollDelta::LineDelta(_, y) => self.input.add_wheel_lines(y),
-                MouseScrollDelta::PixelDelta(p) => self.input.add_wheel_pixels(p.y as f32),
-            },
+            WindowEvent::MouseWheel { delta, .. } => {
+                if let Some(event) = wheel_event(&delta) {
+                    self.host.device(event);
+                }
+            }
             WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    let down = event.state == ElementState::Pressed;
-                    if down && let Some(audio) = self.audio.as_mut() {
-                        audio.unlock();
-                    }
-                    self.input.set_key(code, down);
+                let down = event.state == ElementState::Pressed;
+                if down && let Some(audio) = self.audio.as_mut() {
+                    audio.unlock();
+                }
+                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
+                    self.host.device(event);
                 }
             }
             _ => {}
         }
     }
+}
+
+/// The optional DOM field that receives browser text and composition reports.
+const TEXT_FIELD_ID: &str = "linterna-text";
+
+fn text_field() -> Option<web_sys::HtmlInputElement> {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(TEXT_FIELD_ID))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -364,11 +403,11 @@ fn run<G: Game + 'static>(
         }
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
-    let map = if use_shell_bindings {
-        shell_bindings(map)?
-    } else {
-        map
-    };
+    let map = crate::live_bindings(&map, use_shell_bindings)?;
+    let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
+    let text =
+        text_field().and_then(|field| FieldListeners::attach(&field, Rc::clone(&text_queue)).ok());
+    let touch = CanvasTouch::attach(&canvas).ok();
     let audio = audio.map(|mut audio| {
         if let Some(settings) = G::audio_settings(session.state()) {
             apply_shell_settings(&mut audio, settings);
@@ -383,7 +422,12 @@ fn run<G: Game + 'static>(
         attended,
         focused: false,
         clock: TickClock::new(G::TICK_RATE),
-        input: InputState::new(map),
+        input: LiveInput::new(map, [1280, 720]),
+        host: WebInput::new(),
+        gamepads: WebGamepads::new().ok(),
+        touch,
+        _text: text,
+        text_queue,
         use_shell_bindings,
         bindings_rev,
         audio,
