@@ -1,6 +1,8 @@
 //! Deterministic survival playtest bots driven through `agent::Engine`.
 
 pub mod actions;
+pub mod careless;
+pub mod greedy;
 pub mod grid;
 pub mod sneaky;
 
@@ -10,19 +12,50 @@ use agent::{Command, Engine, NoProgress, Response, StepInputs};
 use anyhow::{anyhow, bail};
 use serde::Serialize;
 
+use crate::cli::{BotChoice, SurvivalBotsArgs};
 use grid::{NavGrid, Obs};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BotKind {
     Sneaky,
+    Careless,
+    Greedy,
 }
 
 impl BotKind {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Sneaky => "sneaky",
+            Self::Careless => "careless",
+            Self::Greedy => "greedy",
         }
     }
+}
+
+pub fn run_cli(args: SurvivalBotsArgs) -> anyhow::Result<()> {
+    let kinds: &[BotKind] = match args.bot {
+        BotChoice::Sneaky => &[BotKind::Sneaky],
+        BotChoice::Careless => &[BotKind::Careless],
+        BotChoice::Greedy => &[BotKind::Greedy],
+        BotChoice::All => &[BotKind::Sneaky, BotKind::Careless, BotKind::Greedy],
+    };
+    let cfg = BotRunConfig {
+        seeds: args.seeds,
+        days: args.days,
+        sets: args.set,
+    };
+    let mut reports = Vec::with_capacity(kinds.len());
+    for &kind in kinds {
+        reports.push(run_bot(kind, &cfg)?);
+    }
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&reports)?);
+    } else {
+        for report in &reports {
+            print!("{}", format_table(report));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Debug)]
@@ -105,6 +138,7 @@ fn run_seed(kind: BotKind, seed: u32, cfg: &BotRunConfig) -> anyhow::Result<Seed
     };
     let mut grid = NavGrid::from_seed(seed);
     let mut sneaky_mem = sneaky::SneakyMem::default();
+    let mut greedy_mem = greedy::GreedyMem::default();
     let (mut gunshots, mut run_steps, mut barricades) = (0u32, 0u32, 0u32);
     loop {
         let obs = match engine.execute(
@@ -137,6 +171,8 @@ fn run_seed(kind: BotKind, seed: u32, cfg: &BotRunConfig) -> anyhow::Result<Seed
         grid.sync_doors(&obs.doors);
         let mut act = match kind {
             BotKind::Sneaky => sneaky::decide(&grid, &obs, &mut sneaky_mem, false),
+            BotKind::Careless => careless::decide(&grid, &obs),
+            BotKind::Greedy => greedy::decide(&grid, &obs, &mut greedy_mem),
         };
         let rem = limit - obs.clock;
         if act.ticks > rem {

@@ -60,6 +60,30 @@ pub enum Subcommands {
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
     Mcp(RootArgs),
+    /// Run deterministic survival playtest bots through the agent interface and print a summary table.
+    SurvivalBots(SurvivalBotsArgs),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum BotChoice {
+    Sneaky,
+    Careless,
+    Greedy,
+    All,
+}
+
+#[derive(Args, Debug)]
+pub struct SurvivalBotsArgs {
+    #[arg(long, value_enum, default_value = "all")]
+    pub bot: BotChoice,
+    #[arg(long, default_value_t = 20)]
+    pub seeds: u32,
+    #[arg(long, default_value_t = 3)]
+    pub days: u32,
+    #[arg(long = "set")]
+    pub set: Vec<String>,
+    #[arg(long)]
+    pub json: bool,
 }
 
 /// Where the agent front ends may read and write files.

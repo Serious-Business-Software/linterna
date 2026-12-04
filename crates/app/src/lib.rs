@@ -49,5 +49,6 @@ pub fn main_entry() -> anyhow::Result<()> {
         cli::Subcommands::Mcp(a) => mcp::run_mcp_with_registry(&a.root, a.agent_registry()),
         #[cfg(target_arch = "wasm32")]
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
+        cli::Subcommands::SurvivalBots(a) => survival_bots::run_cli(a),
     }
 }
