@@ -12,6 +12,7 @@ pub mod buttons {
     pub const SECONDARY: u16 = 8;
     pub const RUN: u16 = 16;
     pub const INTERACT: u16 = 32;
+    pub const SLEEP: u16 = 64;
 }
 
 /// Button bits for `MouseInput::buttons`.

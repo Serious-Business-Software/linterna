@@ -314,4 +314,12 @@ impl<G: Game> Game for Shell<G> {
             255
         }
     }
+
+    fn tick_scale(state: &Self) -> u32 {
+        if state.phase == ShellPhase::Playing {
+            G::tick_scale(&state.inner)
+        } else {
+            1
+        }
+    }
 }

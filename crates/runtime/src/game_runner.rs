@@ -78,6 +78,18 @@ pub fn build_view_frame(
     camera
 }
 
+/// Number of fixed simulation ticks to run this frame given the clock's due ticks and the game's
+/// `tick_scale` (1 normally; greater than 1 for fast-forward such as sleep).
+pub fn frame_tick_budget(due_ticks: u32, scale: u32) -> u32 {
+    if due_ticks == 0 {
+        0
+    } else if scale <= 1 {
+        due_ticks
+    } else {
+        due_ticks.saturating_mul(scale).min(scale)
+    }
+}
+
 /// Builds a frame for the desktop or web player with the game's ambient light level.
 pub fn build_view_frame_with_ambient(
     view: &View,
@@ -138,7 +150,8 @@ impl<G: Game> GameRunner<G> {
             .as_ref()
             .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
         let (ticks, frac) = self.clock.advance(elapsed_ns);
-        for _ in 0..ticks {
+        let scale = G::tick_scale(self.session.state()).max(1);
+        for _ in 0..frame_tick_budget(ticks, scale) {
             let state = self.session.state();
             let camera = camera_for_view(&G::view(state), aspect);
             let inputs = self
@@ -164,6 +177,9 @@ impl<G: Game> GameRunner<G> {
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
+            if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
+                break;
+            }
         }
         match self.draw(frac) {
             Ok(true) => self.stats.record(elapsed_ns),

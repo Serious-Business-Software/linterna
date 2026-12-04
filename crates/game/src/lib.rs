@@ -70,4 +70,9 @@ pub trait Game: Sized {
     fn ambient(_state: &Self::State) -> u8 {
         255
     }
+    /// Simulation ticks to run per wall-clock tick slot (1 normally; greater than 1 for fast-forward).
+    /// Runners step the same fixed tick length multiple times so hashes and replays stay identical.
+    fn tick_scale(_state: &Self::State) -> u32 {
+        1
+    }
 }

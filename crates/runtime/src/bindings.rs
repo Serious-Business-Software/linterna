@@ -21,6 +21,7 @@ pub enum Action {
     Secondary,
     Run,
     Interact,
+    Sleep,
 }
 
 /// Platform-independent mouse button identifiers.
@@ -245,18 +246,18 @@ const DEFAULT_CONFIG_JSON: &str = r#"{"deadzone":0.25,"players":[
    "move_left":["key:KeyA","pad:DPadLeft"],"move_right":["key:KeyD","pad:DPadRight"],
    "action":["key:KeyJ","key:ShiftLeft","key:ShiftRight","mouse:Left","pad:South"],"secondary":["mouse:Right","pad:West"],
    "start":["key:Space","pad:Start"],"back":["key:Backspace","pad:Select"],
-   "run":["key:ShiftLeft","pad:LeftTrigger"],"interact":["key:KeyE","pad:East"]},
+   "run":["key:ShiftLeft","pad:LeftTrigger"],"interact":["key:KeyE","pad:East"],"sleep":["key:KeyZ","pad:North"]},
   {"move_up":["key:ArrowUp","pad:DPadUp"],"move_down":["key:ArrowDown","pad:DPadDown"],
    "move_left":["key:ArrowLeft","pad:DPadLeft"],"move_right":["key:ArrowRight","pad:DPadRight"],
    "action":["key:Slash","pad:South"],"secondary":["pad:West"],
    "start":["key:Enter","key:NumpadEnter","pad:Start"],"back":["pad:Select"],
-   "run":["pad:LeftTrigger"],"interact":["pad:East"]},
+   "run":["pad:LeftTrigger"],"interact":["pad:East"],"sleep":["pad:North"]},
   {"move_up":["pad:DPadUp"],"move_down":["pad:DPadDown"],"move_left":["pad:DPadLeft"],
    "move_right":["pad:DPadRight"],"action":["pad:South"],"secondary":["pad:West"],
-   "start":["pad:Start"],"back":["pad:Select"],"run":["pad:LeftTrigger"],"interact":["pad:East"]},
+   "start":["pad:Start"],"back":["pad:Select"],"run":["pad:LeftTrigger"],"interact":["pad:East"],"sleep":["pad:North"]},
   {"move_up":["pad:DPadUp"],"move_down":["pad:DPadDown"],"move_left":["pad:DPadLeft"],
    "move_right":["pad:DPadRight"],"action":["pad:South"],"secondary":["pad:West"],
-   "start":["pad:Start"],"back":["pad:Select"],"run":["pad:LeftTrigger"],"interact":["pad:East"]}
+   "start":["pad:Start"],"back":["pad:Select"],"run":["pad:LeftTrigger"],"interact":["pad:East"],"sleep":["pad:North"]}
 ]}"#;
 
 /// Per-player mapping from logical `Action`s to physical `InputSource`s, plus stick deadzone.
