@@ -2177,3 +2177,23 @@ Results: replacement, clearing, unsaved-game edits and reset behave as specified
 wrong-kind binding, a clear of an unknown action name, an unknown action, out-of-range player
 indices and a wrong-kind edit for another game all fail without touching the document.
 Existing tests that could see this change: none (new methods only).
+
+## [I-6] Store controls settings in memory and on disk
+
+Plan: add `crates/runtime/src/input/store.rs` with the `ControlsStore` trait (`load` returns
+the document plus decode diagnostics, `save` replaces it), `StoreError`, an in-memory
+`MemoryStore` (starting from saved text, with a failed-write switch for fixtures) and a
+`FileStore` that reads a missing file as empty settings and replaces the file through a
+sibling `.tmp` plus a rename, creating parent directories, so a reader always sees one whole
+document and a failed save leaves the previous one in place.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_settings_stores.rs` (missing `ControlsStore`,
+`MemoryStore` and `FileStore`).
+
+Results: both stores share the codec, a missing file reads as empty settings without creating
+anything, saves leave no temporary file behind, a corrupt file reports one diagnostic and then
+reads clean after the next save, and a save whose temporary path is blocked fails while the
+previous document stays readable. Existing tests that could see this change: none (new module
+only).

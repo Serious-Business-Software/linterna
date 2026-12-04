@@ -12,6 +12,7 @@ mod profile;
 mod resolver;
 mod settings;
 mod state;
+mod store;
 mod text;
 mod touch;
 
@@ -24,5 +25,6 @@ pub use profile::*;
 pub use resolver::*;
 pub use settings::*;
 pub use state::*;
+pub use store::*;
 pub use text::*;
 pub use touch::*;
