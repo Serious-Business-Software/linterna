@@ -4,6 +4,9 @@
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+const SOLVER_MAGIC: [u8; 4] = *b"LNFS";
+const SOLVER_VERSION: u32 = 1;
+
 #[derive(Clone, Debug)]
 struct FixedBody {
     pose: Pose,
@@ -193,6 +196,102 @@ impl FixedWorld {
         }
         Ok(())
     }
+
+    fn encode_state(&self) -> Result<Vec<u8>, PhysicsError> {
+        let topology = self.topology.encode()?;
+        let mut bytes = Vec::new();
+        bytes.extend(SOLVER_MAGIC);
+        put_u32(&mut bytes, SOLVER_VERSION);
+        put_u32(&mut bytes, topology.len() as u32);
+        bytes.extend(topology);
+        put_u32(&mut bytes, self.bodies.len() as u32);
+        for (&id, body) in &self.bodies {
+            put_u64(&mut bytes, id.0);
+            put_pose(&mut bytes, body.pose)?;
+            put_vec(&mut bytes, body.velocity.linear);
+            put_fx(&mut bytes, body.velocity.angular);
+            bytes.push(body.sleeping as u8);
+            put_u32(&mut bytes, body.still);
+        }
+        Ok(bytes)
+    }
+
+    fn decode_state(
+        id: &BackendId,
+        config: &PhysicsConfig,
+        bytes: &[u8],
+    ) -> Result<(CommandState, BTreeMap<BodyId, FixedBody>), PhysicsError> {
+        let mut reader = Reader::new(bytes);
+        if reader.take(MAGIC_LEN)? != SOLVER_MAGIC || reader.word()? != SOLVER_VERSION {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let topology_len = reader.word()? as usize;
+        let topology = CommandState::decode(reader.take(topology_len)?)
+            .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        let count = reader.word()? as usize;
+        if count != topology.bodies.len() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let mut bodies = BTreeMap::new();
+        for _ in 0..count {
+            let body_id = BodyId(reader.long()?);
+            if !topology.bodies.contains_key(&body_id) || bodies.contains_key(&body_id) {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let body = FixedBody {
+                pose: reader.pose()?,
+                velocity: Velocity {
+                    linear: reader.vector()?,
+                    angular: reader.fx()?,
+                },
+                sleeping: reader.flag()?,
+                still: reader.word()?,
+            };
+            bodies.insert(body_id, body);
+        }
+        if !reader.is_empty() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        for (&body_id, def) in &topology.bodies {
+            config
+                .validate_body(*def)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+            let body = bodies
+                .get(&body_id)
+                .ok_or(PhysicsError::InvalidCheckpoint)?;
+            config
+                .validate_pose(body.pose)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+            match def.kind {
+                BodyKind::Dynamic { .. } | BodyKind::Kinematic => {
+                    config
+                        .validate_velocity(body.velocity.linear, body.velocity.angular)
+                        .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+                }
+                BodyKind::Static if body.velocity != Velocity::default() => {
+                    return Err(PhysicsError::InvalidCheckpoint);
+                }
+                BodyKind::Static => (),
+            }
+        }
+        for def in topology.colliders.values() {
+            let owner = topology
+                .body(def.body)
+                .ok_or(PhysicsError::InvalidCheckpoint)?;
+            config
+                .validate_collider(def, *owner)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        }
+        for def in topology.joints.values() {
+            config
+                .validate_joint(def)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        }
+        if id.validate().is_err() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        Ok((topology, bodies))
+    }
 }
 
 impl PhysicsBackend for FixedWorld {
@@ -252,13 +351,26 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn snapshot(&self) -> Vec<u8> {
-        let state = self.topology.encode().expect("validated topology encodes");
+        let state = self
+            .encode_state()
+            .expect("validated solver state fits its checkpoint budget");
         encode_checkpoint(&self.id, &self.config, self.topology.tick(), &state)
             .expect("validated solver envelope fits its checkpoint budget")
     }
 
-    fn restore(&mut self, _bytes: &[u8]) -> Result<(), PhysicsError> {
-        Err(PhysicsError::InvalidCheckpoint)
+    fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
+        let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
+        let (topology, bodies) = Self::decode_state(&self.id, &self.config, checkpoint.state)?;
+        if topology.tick() != checkpoint.tick {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        *self = Self {
+            id: self.id.clone(),
+            config: self.config.clone(),
+            topology,
+            bodies,
+        };
+        Ok(())
     }
 
     fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}
@@ -291,4 +403,107 @@ fn advance(
         axis(y + i64::from(delta.y.raw()))?,
     ));
     config.validate_pose(Pose { position, rotation })
+}
+
+const MAGIC_LEN: usize = 4;
+
+fn put_u32(bytes: &mut Vec<u8>, value: u32) {
+    bytes.extend(value.to_le_bytes());
+}
+
+fn put_u64(bytes: &mut Vec<u8>, value: u64) {
+    bytes.extend(value.to_le_bytes());
+}
+
+fn put_fx(bytes: &mut Vec<u8>, value: Fx) {
+    put_u32(bytes, value.raw() as u32);
+}
+
+fn put_vec(bytes: &mut Vec<u8>, value: Vec2Fx) {
+    put_fx(bytes, value.x);
+    put_fx(bytes, value.y);
+}
+
+fn put_pose(bytes: &mut Vec<u8>, pose: Pose) -> Result<(), PhysicsError> {
+    let position = checked_rebase(pose.position)?;
+    for chunk in position.chunk {
+        put_u32(bytes, chunk as u32);
+    }
+    for local in position.local {
+        put_fx(bytes, local);
+    }
+    put_u32(bytes, pose.rotation.0);
+    Ok(())
+}
+
+struct Reader<'a> {
+    input: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn new(input: &'a [u8]) -> Self {
+        Self { input }
+    }
+
+    fn take(&mut self, len: usize) -> Result<&'a [u8], PhysicsError> {
+        let (head, tail) = self
+            .input
+            .split_at_checked(len)
+            .ok_or(PhysicsError::InvalidCheckpoint)?;
+        self.input = tail;
+        Ok(head)
+    }
+
+    fn word(&mut self) -> Result<u32, PhysicsError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("word is four bytes"),
+        ))
+    }
+
+    fn long(&mut self) -> Result<u64, PhysicsError> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("long is eight bytes"),
+        ))
+    }
+
+    fn fx(&mut self) -> Result<Fx, PhysicsError> {
+        Ok(Fx(self.signed()?))
+    }
+
+    fn signed(&mut self) -> Result<i32, PhysicsError> {
+        Ok(i32::from_le_bytes(
+            self.take(4)?.try_into().expect("signed is four bytes"),
+        ))
+    }
+
+    fn vector(&mut self) -> Result<Vec2Fx, PhysicsError> {
+        Ok(Vec2Fx::new(self.fx()?, self.fx()?))
+    }
+
+    fn flag(&mut self) -> Result<bool, PhysicsError> {
+        match self.take(1)?[0] {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(PhysicsError::InvalidCheckpoint),
+        }
+    }
+
+    fn pose(&mut self) -> Result<Pose, PhysicsError> {
+        let position = WorldPos {
+            chunk: [self.signed()?, self.signed()?],
+            local: [self.fx()?, self.fx()?],
+        };
+        let canonical = checked_rebase(position).map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        if canonical != position {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        Ok(Pose {
+            position,
+            rotation: Angle(self.word()?),
+        })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.input.is_empty()
+    }
 }

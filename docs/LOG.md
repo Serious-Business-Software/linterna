@@ -2561,3 +2561,11 @@ Plan: add the first fixed-point solver backend with one canonical profile. Dynam
 Hypothesis: none (not a performance change).
 
 Results: the new tests pass for integration, kinematic hold, atomic envelope rejection, and a snapshot that stays byte-identical after rejection. Workspace checks are listed in the commit gate.
+
+## [P-4] Restore fixed solver state through the versioned checkpoint
+
+Plan: extend the fixed solver snapshot payload with the canonical command topology followed by every committed body record: pose, linear and angular velocity, sleeping flag, and the consecutive still-tick counter. Restore decodes the envelope and payload, validates the topology and body semantics, and installs the decoded world only after the whole payload passes. The first red file is `crates/physics/tests/fixed_checkpoint.rs`, which failed because the snapshot carried topology bytes only and restore rejected every checkpoint.
+
+Hypothesis: none (not a performance change).
+
+Results: snapshot payload and hash cover committed body state, restore reproduces the next tick and full continuation, and a truncated or changed payload leaves the original world and bytes untouched.
