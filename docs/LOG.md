@@ -1665,3 +1665,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_live_state.rs` (missing `LiveState` and live `LiveInput::new`).
 
 Results: the five state cases pass for held controls, assignment, focus, capture, text, and mouse projection; `LiveInput::new` now uses the shared state.
+
+## [I-1] Import legacy full-map bindings
+
+Plan: expose `import_legacy` from the shared input module. It maps the six legacy button actions and the two movement axes, keeps the legacy deadzone and bound keys, mouse and pad buttons, adds the formerly implicit left stick, and leaves omitted actions unbound.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_legacy_import.rs` (missing `import_legacy`).
+
+Results: desktop and web legacy imports match the old aggregated inputs for two players and add the left stick; omitted actions stay unbound.
