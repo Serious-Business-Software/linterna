@@ -15,6 +15,7 @@ mod config;
 mod debug;
 mod definitions;
 mod filter;
+pub mod fixture;
 mod game_world;
 mod math;
 pub mod scripted;

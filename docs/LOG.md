@@ -2276,3 +2276,20 @@ which failed on unresolved `PhysicsWorld` and `PhysicsCheckpoint`.
 Results: the five seam cases pass (round trip, clone, hash fold, serde save,
 rejected restore), and the existing physics suite, clippy, formatting, the
 wasm web check and the runtime no-default-features check pass.
+
+## [P-6] Add the four physics fixture scene configs
+
+Plan: add `crates/physics/src/fixture/scenes.rs` with the contract's four
+quality-bar scenes as complete configs: a 20-box stack settling within 180
+ticks, a 10-link revolute chain carrying a load, 2-unit-per-tick bullets
+against 1-unit tile walls, and a character scene with a 45 degree slope, a
+0.5-unit step and a one-way platform. Each config pins its scripted backend
+name, revision and numeric profile, names the solver capability it waits for,
+and carries a clear `TODO(solver)` instead of pretending the tape is a solver
+result. The scene tape is one empty transition per tick plus a self-loop so
+longer runs still commit. The first red file is
+`crates/physics/tests/fixture_scenes.rs`, which failed on the missing fixture
+module.
+
+Results: the four config cases pass; later slices fill in each scene's setup
+and recorded outputs.
