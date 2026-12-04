@@ -1837,3 +1837,40 @@ than 64 conservative steps returned `None` on the parent while the moving shape 
 the target within the displacement.
 
 Results: the new test passes with the workspace checks below.
+## [G7] 2026-12-04 Survival bots, headless 2,000-zombie bench, and balance tuning
+
+Added deterministic cause-of-death recording (`DeathCause::Zombie` and
+`DeathCause::Unknown` on `SurvivalState::death_cause` and the `"died"` event;
+hunger and thirst at zero only slow stamina regen and never deal health damage),
+three deterministic agent-driven playtest bots (`linterna survival-bots` for
+`sneaky`, `careless`, `greedy`), and a headless horde benchmark
+(`linterna survival-bench`).
+
+Tuned `RunConfig` defaults (and `crates/survival/survival.json`) by adding a
+simultaneous attacker cap `max_attackers: 3` (capping stacked zombie damage at
+15 per 30-tick beat instead of uncapped instant burst kills) and setting
+`wave_interval: 210` (up from 180). No existing tests were broken.
+
+### 20-seed default config (`day_ticks = 36000`, 3 days)
+
+Before tuning (`wave_interval = 180`, no attacker cap):
+
+| Bot | Seeds | Survived night 1 | Died before day 3 | Days survived (median / min / max) | Causes of death |
+|---|---:|---:|---:|---|---|
+| sneaky | 20 | 18/20 | 2/20 | 3.00 / 0.63 / 3.00 | zombie:2 |
+| greedy | 20 | 17/20 | 3/20 | 3.00 / 0.33 / 3.00 | zombie:3 |
+| careless | 20 | 0/20 | 20/20 | 0.07 / 0.05 / 0.09 | zombie:20 |
+
+After tuning (`wave_interval = 210`, `max_attackers = 3`, greedy stays unbarricaded to keep looting after dark):
+
+| Bot | Seeds | Survived night 1 | Died before day 3 | Days survived (median / min / max) | Causes of death |
+|---|---:|---:|---:|---|---|
+| sneaky | 20 | 17/20 | 5/20 | 3.00 / 0.42 / 3.00 | zombie:5 |
+| greedy | 20 | 15/20 | 20/20 | 1.33 / 0.12 / 1.84 | zombie:20 |
+| careless | 20 | 0/20 | 20/20 | 0.07 / 0.06 / 0.09 | zombie:20 |
+
+### Headless performance (release build on Modal 16-core Linux cloud runner)
+
+`linterna survival-bench --zombies 2000 --ticks 300`:
+- `zombies=2000 hunting=2000 ticks=300 median=278us p99=2824us max=3139us hash=9177f6d6217042d2` (well within the 8,000 us sim budget for 60 fps).
+

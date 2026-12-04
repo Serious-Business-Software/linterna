@@ -79,7 +79,7 @@ pub fn decide(grid: &NavGrid, obs: &Obs, mem: &mut SneakyMem, loot_until_full: b
             move_to(grid, obs, inside_door, false, &[])
         };
     }
-    if !matches!(door_state, DoorState::Barricaded(_)) {
+    if !loot_until_full && !matches!(door_state, DoorState::Barricaded(_)) {
         if let Some(slot) = find_slot(obs, |i| i == BotItem::Furniture) {
             if obs.selected != slot {
                 return act_select(obs.selected, slot);
