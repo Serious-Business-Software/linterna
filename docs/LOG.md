@@ -2451,3 +2451,17 @@ cached fields. No behaviour changes. The new test
 `crates/world/tests/distance_field_scratch.rs` compares every cost and every next
 step with the direct build, including scratch reuse across different targets, cost
 limits and area sizes.
+
+Third commit: the dense search replaces the per-tile `BTreeMap` and `BinaryHeap`
+with one `FieldTile` per cell in the rectangle, a circular bucket queue (every
+pending cost stays within the 14-cost maximum step of the cursor) and one
+solidity snapshot of the area per build, with the old sparse search kept as the
+fallback for rectangles over 2^20 cells so an extreme area cannot force a huge
+allocation. `DistanceField::reached` counts the reached tiles. The new test
+`crates/world/tests/distance_field_reached.rs` checks the count, and checks that
+the dense and sparse searches agree on every cost and next step in a shared
+region. Measured after this commit (release, three runs, same machine): median
+263/262/265 us, p99 765/744/717 us, max 1101/965/958 us, hash
+`9177f6d6217042d2`. The spike is now about 450 us above the median instead of
+2.4 ms; a temporary timing showed a field build still costs 75 us for the
+solidity snapshot and 208 us for the search.

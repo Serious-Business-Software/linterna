@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
 
-use crate::path::open_neighbors;
+use crate::path::{neighbor_steps, open_neighbors};
 use crate::{TileCoord, TileMap};
 
 /// A half-open tile rectangle with an inclusive minimum and `[width, height]`.
@@ -20,9 +20,27 @@ impl TileRect {
     }
 }
 
+/// The largest cost of a single open step, which bounds the span of the bucket queue.
+const MAX_STEP: u32 = 14;
+/// The cost stored for a tile the field never reached.
+const UNREACHED: u32 = u32::MAX;
+/// Areas with more cells than this are searched sparsely, so an extreme rectangle cannot
+/// force a huge allocation.
+const MAX_DENSE_CELLS: u64 = 1 << 20;
+
+/// A distance field over the tiles of one rectangle.
 #[derive(Clone, Debug)]
 pub struct DistanceField {
-    tiles: BTreeMap<TileCoord, FieldTile>,
+    origin: TileCoord,
+    size: [u32; 2],
+    tiles: FieldTiles,
+    reached: usize,
+}
+
+#[derive(Clone, Debug)]
+enum FieldTiles {
+    Dense(Vec<FieldTile>),
+    Sparse(BTreeMap<TileCoord, FieldTile>),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -34,21 +52,49 @@ struct FieldTile {
 impl DistanceField {
     /// Returns the shortest cost to any target for a tile reached by the field.
     pub fn cost(&self, at: TileCoord) -> Option<u32> {
-        self.tiles.get(&at).map(|tile| tile.cost)
+        match &self.tiles {
+            FieldTiles::Dense(tiles) => self
+                .index(at)
+                .map(|i| tiles[i].cost)
+                .filter(|&cost| cost != UNREACHED),
+            FieldTiles::Sparse(tiles) => tiles.get(&at).map(|tile| tile.cost),
+        }
     }
 
     /// Chooses the legal neighbor on a shortest route: the lowest neighbor cost plus step cost. Ties
     /// prefer lower `x`, then lower `y`. Targets and unreached tiles return `None`.
     pub fn next_step(&self, at: TileCoord) -> Option<TileCoord> {
-        self.tiles.get(&at)?.next
+        match &self.tiles {
+            FieldTiles::Dense(tiles) => self.index(at).and_then(|i| tiles[i].next),
+            FieldTiles::Sparse(tiles) => tiles.get(&at).and_then(|tile| tile.next),
+        }
+    }
+
+    /// Returns how many tiles the field reached, which is the number of tiles with a cost.
+    pub fn reached(&self) -> usize {
+        self.reached
+    }
+
+    fn index(&self, at: TileCoord) -> Option<usize> {
+        tile_index(self.origin, self.size, at)
     }
 }
 
-/// Reusable storage for repeated distance-field builds, so the search frontier is not
-/// allocated again for every field.
+fn tile_index(origin: TileCoord, size: [u32; 2], at: TileCoord) -> Option<usize> {
+    if at.x < origin.x || at.y < origin.y {
+        return None;
+    }
+    let x = at.x.abs_diff(origin.x);
+    let y = at.y.abs_diff(origin.y);
+    (x < size[0] && y < size[1]).then(|| y as usize * size[0] as usize + x as usize)
+}
+
+/// Reusable storage for repeated distance-field builds, so the bucket queue and the
+/// solidity snapshot are not allocated again for every field.
 #[derive(Clone, Debug, Default)]
 pub struct DistanceScratch {
-    frontier: BinaryHeap<Reverse<(u32, TileCoord)>>,
+    buckets: Vec<Vec<TileCoord>>,
+    solid: Vec<u8>,
 }
 
 /// Computes distances to open targets inside `area`, up to and including `max_cost`.
@@ -68,8 +114,8 @@ pub fn distance_field(
     )
 }
 
-/// Computes a distance field using `scratch` for its search frontier. The returned field
-/// owns its tiles, so it stays valid when the scratch is used again.
+/// Computes a distance field using `scratch` for its bucket queue and solidity snapshot.
+/// The returned field owns its tiles, so it stays valid when the scratch is used again.
 pub fn distance_field_with(
     scratch: &mut DistanceScratch,
     map: &TileMap,
@@ -77,9 +123,137 @@ pub fn distance_field_with(
     area: TileRect,
     max_cost: u32,
 ) -> DistanceField {
-    let mut frontier = std::mem::take(&mut scratch.frontier);
-    frontier.clear();
+    let width = area.size[0] as usize;
+    let cells = u64::from(area.size[0]) * u64::from(area.size[1]);
+    if cells > MAX_DENSE_CELLS {
+        return sparse_field(map, targets, area, max_cost);
+    }
+    let origin = area.min;
+    let size = area.size;
+    let mut field = DistanceField {
+        origin,
+        size,
+        tiles: FieldTiles::Dense(vec![
+            FieldTile {
+                cost: UNREACHED,
+                next: None,
+            };
+            cells as usize
+        ]),
+        reached: 0,
+    };
+    if cells == 0 {
+        return field;
+    }
+
+    // One map lookup per cell instead of one per neighbor relaxation.
+    scratch.solid.clear();
+    scratch.solid.resize(cells as usize, 0);
+    for y in 0..size[1] as usize {
+        for x in 0..width {
+            let at = TileCoord {
+                x: origin.x.wrapping_add(x as i32),
+                y: origin.y.wrapping_add(y as i32),
+            };
+            scratch.solid[y * width + x] = u8::from(map.get(at).solid);
+        }
+    }
+    let solid = &scratch.solid;
+    let solid_at = |at: TileCoord| match tile_index(origin, size, at) {
+        Some(index) => solid[index] != 0,
+        None => map.get(at).solid,
+    };
+
+    let span = MAX_STEP as usize + 1;
+    let buckets = &mut scratch.buckets;
+    buckets.resize_with(span, Vec::new);
+    for bucket in buckets.iter_mut() {
+        bucket.clear();
+    }
+    let mut pending = 0usize;
+    for &target in targets {
+        if !area.contains(target) || solid_at(target) {
+            continue;
+        }
+        let index = tile_index(origin, size, target).expect("targets inside the area index");
+        let FieldTiles::Dense(tiles) = &mut field.tiles else {
+            unreachable!("a dense field was just built");
+        };
+        if tiles[index].cost == 0 {
+            continue;
+        }
+        tiles[index].cost = 0;
+        buckets[0].push(target);
+        pending += 1;
+    }
+
+    // Dijkstra over a circular bucket queue: every pending cost stays within `MAX_STEP`
+    // of the cursor, so one bucket per step is enough.
+    let mut cursor = 0u32;
+    while pending > 0 {
+        let Some(at) = buckets[(cursor as usize) % span].pop() else {
+            cursor = cursor.saturating_add(1);
+            continue;
+        };
+        pending -= 1;
+        let index = tile_index(origin, size, at).expect("queued tiles are inside the area");
+        let FieldTiles::Dense(tiles) = &mut field.tiles else {
+            unreachable!("a dense field was just built");
+        };
+        let cost = tiles[index].cost;
+        if cost != cursor {
+            continue;
+        }
+        let mut best_step = None;
+        for step in neighbor_steps(at) {
+            let next = step.to;
+            if !area.contains(next) || solid_at(next) {
+                continue;
+            }
+            let clear = step
+                .sides
+                .is_none_or(|[horizontal, vertical]| !solid_at(horizontal) && !solid_at(vertical));
+            if !clear {
+                continue;
+            }
+            let next_index = tile_index(origin, size, next).expect("neighbors stay inside");
+            let neighbor_cost = tiles[next_index].cost;
+            // Lower-cost neighbors have already settled, so these costs are final.
+            if neighbor_cost < cost {
+                // Rank by the route through this neighbour, so every step stays on a shortest route.
+                let candidate = (neighbor_cost + step.cost, next);
+                best_step = Some(best_step.map_or(candidate, |best| candidate.min(best)));
+                continue;
+            }
+            let Some(next_cost) = cost.checked_add(step.cost) else {
+                continue;
+            };
+            if next_cost != UNREACHED && next_cost <= max_cost && next_cost < neighbor_cost {
+                tiles[next_index] = FieldTile {
+                    cost: next_cost,
+                    next: None,
+                };
+                buckets[(next_cost as usize) % span].push(next);
+                pending += 1;
+            }
+        }
+        tiles[index].next = best_step.map(|(_, next)| next);
+    }
+    if let FieldTiles::Dense(tiles) = &field.tiles {
+        field.reached = tiles.iter().filter(|tile| tile.cost != UNREACHED).count();
+    }
+    field
+}
+
+/// The sparse search for rectangles too large to store one tile per cell.
+fn sparse_field(
+    map: &TileMap,
+    targets: &[TileCoord],
+    area: TileRect,
+    max_cost: u32,
+) -> DistanceField {
     let mut tiles = BTreeMap::new();
+    let mut frontier = BinaryHeap::new();
     for &target in targets {
         if area.contains(target) && !map.get(target).solid && !tiles.contains_key(&target) {
             tiles.insert(
@@ -100,11 +274,9 @@ pub fn distance_field_with(
         let mut best_step = None;
         for (next, step_cost) in open_neighbors(map, at, |next| area.contains(next)) {
             let neighbor_cost = tiles.get(&next).map(|tile| tile.cost);
-            // Lower-cost neighbors have already settled, so these costs are final.
             if let Some(neighbor_cost) = neighbor_cost
                 && neighbor_cost < cost
             {
-                // Rank by the route through this neighbour, so every step stays on a shortest route.
                 let candidate = (neighbor_cost + step_cost, next);
                 best_step = Some(best_step.map_or(candidate, |best| candidate.min(best)));
                 continue;
@@ -125,6 +297,10 @@ pub fn distance_field_with(
         }
         tiles.get_mut(&at).unwrap().next = best_step.map(|(_, next)| next);
     }
-    scratch.frontier = frontier;
-    DistanceField { tiles }
+    DistanceField {
+        origin: area.min,
+        size: area.size,
+        reached: tiles.len(),
+        tiles: FieldTiles::Sparse(tiles),
+    }
 }
