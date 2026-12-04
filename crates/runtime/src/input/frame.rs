@@ -100,6 +100,18 @@ impl RunnerInput {
         }
     }
 
+    pub fn from_adapters(
+        map: ActionMap,
+        viewport: [u32; 2],
+        adapters: impl IntoIterator<Item = Box<dyn InputBackend>>,
+    ) -> Self {
+        let mut input = Self::new(map, viewport);
+        for adapter in adapters {
+            input.adapters.push_boxed(adapter);
+        }
+        input
+    }
+
     /// Registers one platform adapter. Every adapter drains once per `begin_frame`.
     pub fn add_adapter(&mut self, adapter: impl InputBackend + 'static) {
         self.adapters.push(adapter);

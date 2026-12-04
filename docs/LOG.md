@@ -2848,3 +2848,18 @@ Results: the I-2 key and mouse mappings, the imported session map, the Shell's E
 and a real shared desktop backend feeding the runner seam all pass. Existing tests that could
 see this change: the full workspace suite passes, including the runner and Shell keyboard
 tests.
+
+## [I-7] Verify the desktop cutover against the cross-platform fixtures
+
+Plan: add `RunnerInput::from_adapters` for a fixed adapter list, then check the desktop queue
+and a scripted adapter against `fixtures/input-contract/same-batches.json`. The same test file
+also verifies both frozen game replays and Shell saves through the imported runner map, and a
+new runtime file drives I-2's desktop pad lifecycle through the frame adapters. The first red
+files are `crates/app/tests/input_desktop_cutover.rs` and
+`crates/runtime/tests/input_desktop_cutover_pads.rs`, which failed on unresolved
+`RunnerInput::from_adapters`.
+
+Results: both cross-platform batches match the golden inputs, the pong and lantern replay and
+Shell hashes still verify, and the sorted pad snapshot assigns and samples two players through
+the adapters. Existing tests that could see this change: none (one additive constructor and
+new test files).
