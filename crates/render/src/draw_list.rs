@@ -4,7 +4,7 @@ use crate::frame::{Frame, build_frame};
 use crate::instance::SpriteInstance;
 use crate::present::{Camera, lerp2, relative_units};
 use crate::sprites::SpriteKind;
-use fixed::{Fx, WorldPos};
+use fixed::{Angle, Fx, WorldPos};
 use game::{Color, DrawItem, DrawList, View};
 use std::mem::discriminant;
 
@@ -30,7 +30,7 @@ pub(crate) fn fx_units(v: Fx) -> f32 {
     v.0 as f32 / 65536.0
 }
 
-fn q4(units: f32) -> u16 {
+pub(crate) fn q4(units: f32) -> u16 {
     (units * 16.0).round().clamp(1.0, 65535.0) as u16
 }
 
@@ -47,6 +47,20 @@ fn item_pos(item: &DrawItem) -> WorldPos {
     }
 }
 
+/// The item in `prev` with the same id, kind and space as item `i` of `curr`, if any.
+fn previous<'a>(prev: &'a DrawList, curr: &DrawList, i: usize) -> Option<&'a DrawItem> {
+    let (id, _, item) = &curr.items()[i];
+    let same = |j: usize| {
+        prev.items().get(j).filter(|e| {
+            e.0 == *id && discriminant(&e.2) == discriminant(item) && prev.space(j) == curr.space(i)
+        })
+    };
+    // Lists usually keep their order, so try the same index first and scan only on a miss.
+    same(i)
+        .or_else(|| (0..prev.items().len()).find_map(same))
+        .map(|e| &e.2)
+}
+
 /// Where item `i` of `curr` draws relative to `camera`: moved by `t` from the item in `prev` with the same id, kind
 /// and space, unless it is marked `snap` or has no such item.
 pub(crate) fn place(
@@ -56,19 +70,36 @@ pub(crate) fn place(
     t: f32,
     camera: &Camera,
 ) -> [f32; 2] {
-    let (id, snap, item) = &curr.items()[i];
+    let (_, snap, item) = &curr.items()[i];
     let now = relative_units(item_pos(item), camera.center);
-    let same = |j: usize| {
-        prev.items().get(j).filter(|e| {
-            e.0 == *id && discriminant(&e.2) == discriminant(item) && prev.space(j) == curr.space(i)
-        })
-    };
-    // Lists usually keep their order, so try the same index first and scan only on a miss.
-    let before = same(i).or_else(|| (0..prev.items().len()).find_map(same));
-    match before {
-        Some((_, _, p)) if !snap => lerp2(relative_units(item_pos(p), camera.center), now, t),
+    match previous(prev, curr, i) {
+        Some(p) if !snap => lerp2(relative_units(item_pos(p), camera.center), now, t),
         _ => now,
     }
+}
+
+fn angle_of(item: &DrawItem) -> Option<Angle> {
+    match item {
+        DrawItem::RectEx { angle, .. } | DrawItem::SpriteEx { angle, .. } => Some(*angle),
+        _ => None,
+    }
+}
+
+/// The angle of item `i` of `curr` at `t`, taking the shortest arc from the matching item in `prev`.
+pub(crate) fn place_angle(prev: &DrawList, curr: &DrawList, i: usize, t: f32) -> Option<Angle> {
+    let (_, snap, item) = &curr.items()[i];
+    let now = angle_of(item)?;
+    let before = previous(prev, curr, i).and_then(angle_of);
+    match before {
+        Some(a) if !*snap => Some(lerp_angle(a, now, t)),
+        _ => Some(now),
+    }
+}
+
+/// Interpolates angles along the shorter arc. A half turn keeps the clockwise tie of `shortest_delta`.
+pub(crate) fn lerp_angle(a: Angle, b: Angle, t: f32) -> Angle {
+    let bits = f64::from(a.bits()) + a.shortest_delta(b) as f64 * f64::from(t);
+    Angle((bits.round() as i64).rem_euclid(1 << 32) as u32)
 }
 
 /// Clears `out` and fills it with the shape instances of `curr` (sprites are left out; see `build_frame`), ordered
