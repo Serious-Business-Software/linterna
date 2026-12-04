@@ -195,8 +195,10 @@ fn describe_text(id: u32, tag: &str, item: &DrawItem, r: &dyn Fn(f64) -> String)
 fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
     match item {
         DrawItem::Rect { center, half, .. }
+        | DrawItem::RectEx { center, half, .. }
         | DrawItem::Sprite { center, half, .. }
-        | DrawItem::SpriteRect { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
+        | DrawItem::SpriteRect { center, half, .. }
+        | DrawItem::SpriteEx { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
         DrawItem::Circle { center, radius, .. } | DrawItem::Light { center, radius, .. } => {
             (*center, [fx(*radius), fx(*radius)])
         }

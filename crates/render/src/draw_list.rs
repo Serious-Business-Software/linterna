@@ -37,9 +37,11 @@ fn q4(units: f32) -> u16 {
 fn item_pos(item: &DrawItem) -> WorldPos {
     match item {
         DrawItem::Rect { center, .. }
+        | DrawItem::RectEx { center, .. }
         | DrawItem::Circle { center, .. }
         | DrawItem::Sprite { center, .. }
         | DrawItem::SpriteRect { center, .. }
+        | DrawItem::SpriteEx { center, .. }
         | DrawItem::Light { center, .. } => *center,
         DrawItem::Number { pos, .. } | DrawItem::Text { pos, .. } => *pos,
     }
@@ -119,6 +121,8 @@ pub(crate) fn push_shape(
         }
         DrawItem::Sprite { .. }
         | DrawItem::SpriteRect { .. }
+        | DrawItem::SpriteEx { .. }
+        | DrawItem::RectEx { .. }
         | DrawItem::Text { .. }
         | DrawItem::Light { .. } => {}
     }

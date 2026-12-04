@@ -26,7 +26,7 @@ pub use draw::{
     SpriteId, View,
 };
 pub use event_position::{EventPosition, EventPositions};
-pub use fixed::{Fx, WorldPos};
+pub use fixed::{Angle, Fx, WorldPos};
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;

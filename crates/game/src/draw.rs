@@ -1,7 +1,7 @@
 //! What a game asks the renderer to draw, and where to look.
 
 use crate::text::{Align, FontId};
-use fixed::{Fx, Vec2Fx, WorldPos};
+use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,15 @@ pub enum DrawItem {
         radius: Fx,
         color: Color,
     },
+    /// A rect turned by `angle` and stretched by `scale` on each axis before the turn. `half` is
+    /// the untransformed half extent.
+    RectEx {
+        center: WorldPos,
+        half: Vec2Fx,
+        angle: Angle,
+        scale: Vec2Fx,
+        color: Color,
+    },
     /// `pos` is the centre of the digit run.
     Number {
         pos: WorldPos,
@@ -64,6 +73,20 @@ pub enum DrawItem {
         frame: u16,
         source: SourceRect,
         flip_x: bool,
+        tint: Color,
+        layer: i8,
+    },
+    /// Like `Sprite`, but turned by `angle` and stretched by `scale` on each axis before the turn.
+    /// `half` is the untransformed half extent; both flips are applied after scale.
+    SpriteEx {
+        center: WorldPos,
+        half: Vec2Fx,
+        angle: Angle,
+        scale: Vec2Fx,
+        sprite: SpriteId,
+        frame: u16,
+        flip_x: bool,
+        flip_y: bool,
         tint: Color,
         layer: i8,
     },
