@@ -2754,3 +2754,20 @@ First failing test: `crates/web/tests/input_adapter_web.rs` (E0432, missing `Web
 Results: the three adapter cases pass; the queue preserves delivery order, drains once,
 and reports unsupported rumble. Workspace tests, clippy, formatting, the wasm web check
 and the runtime no-default-features check pass.
+
+## [I-8] Import legacy sleep and expose live bindings
+
+Plan: add the legacy `sleep` action to `runtime::input::import_legacy`, so a browser
+full-map import keeps the sleep binding the old `InputState` already resolved. Add
+`web::live_bindings`, which optionally applies the Shell Escape fallback and then imports
+the legacy map into the shared live map, giving the web player one conversion path.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_live_bindings_web.rs` (E0425, missing
+`web::live_bindings`).
+
+Results: the legacy map's buttons, axes, mouse, sleep, run, and second player resolve
+identically through the old `InputState` and the new `LiveInput` with the default
+resolver, with and without Shell bindings. Workspace tests, clippy, formatting, the wasm
+web check and the runtime no-default-features check pass.

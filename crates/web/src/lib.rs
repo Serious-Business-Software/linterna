@@ -21,6 +21,19 @@ pub fn parse_bindings_json(json: &str) -> Result<ActionMap, String> {
     ActionMap::from_json(json).map_err(|e| e.to_string())
 }
 
+/// Converts a legacy full-map import into the shared live map, optionally adding Shell Escape.
+pub fn live_bindings(
+    legacy: &ActionMap,
+    shell: bool,
+) -> Result<runtime::input::ActionMap, runtime::bindings::BindingsError> {
+    let map = if shell {
+        runtime::game_runner::shell_bindings(legacy.clone())?
+    } else {
+        legacy.clone()
+    };
+    runtime::input::import_legacy(&map)
+}
+
 /// Replaces the active browser key/mouse bindings from a JSON string.
 #[wasm_bindgen]
 pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {

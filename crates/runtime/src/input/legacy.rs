@@ -41,6 +41,7 @@ pub fn import_legacy(legacy: &LegacyMap) -> Result<ActionMap, BindingsError> {
         ("secondary", LegacyAction::Secondary),
         ("run", LegacyAction::Run),
         ("interact", LegacyAction::Interact),
+        ("sleep", LegacyAction::Sleep),
     ];
     let axes = [
         (
