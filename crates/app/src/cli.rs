@@ -62,6 +62,8 @@ pub enum Subcommands {
     Mcp(RootArgs),
     /// Run deterministic survival playtest bots through the agent interface and print a summary table.
     SurvivalBots(SurvivalBotsArgs),
+    /// Benchmark headless survival simulation tick time with hunting zombies.
+    SurvivalBench(SurvivalBenchArgs),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -82,6 +84,18 @@ pub struct SurvivalBotsArgs {
     pub days: u32,
     #[arg(long = "set")]
     pub set: Vec<String>,
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SurvivalBenchArgs {
+    #[arg(long, default_value_t = 2000)]
+    pub zombies: u32,
+    #[arg(long, default_value_t = 300)]
+    pub ticks: u32,
+    #[arg(long, default_value_t = 42)]
+    pub seed: u32,
     #[arg(long)]
     pub json: bool,
 }

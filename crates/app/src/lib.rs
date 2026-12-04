@@ -15,6 +15,7 @@ pub mod registry;
 pub mod repl;
 pub mod runner;
 pub mod sim_thread;
+pub mod survival_bench;
 pub mod survival_bots;
 
 /// The shared entry point of the `linterna` binary and its `app` alias.
@@ -50,5 +51,6 @@ pub fn main_entry() -> anyhow::Result<()> {
         #[cfg(target_arch = "wasm32")]
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
         cli::Subcommands::SurvivalBots(a) => survival_bots::run_cli(a),
+        cli::Subcommands::SurvivalBench(a) => survival_bench::run_cli(a),
     }
 }
