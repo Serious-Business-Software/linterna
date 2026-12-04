@@ -2118,3 +2118,22 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/web/tests/input_text_web.rs` (`focus_and_composition_enter_the_text_interface_in_order`); failed with E0432 for the missing `web::text` module.
 
 Results: the eight web text cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
+
+## [I-6] Add the versioned controls profile codec
+
+Plan: the "Controls settings" lane of the input contract. This first slice adds
+`crates/runtime/src/input/profile.rs` with `PROFILE_VERSION = 1`,
+`BindingProfile::default()` (an empty profile at the current version),
+`BindingProfile::encode` (compact JSON in the existing writer shape, `version` plus four
+`overrides` maps) and `BindingProfile::decode`, which rejects corrupt JSON, unknown or
+repeated fields, wrong array shapes and any other version through `ProfileError`. Saved
+overrides are stored as physical binding tokens only, so the profile needs no device IDs.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_profile_codec.rs` (missing
+`BindingProfile::decode`, `encode`, `Default`, `PROFILE_VERSION` and `ProfileError`).
+
+Results: round-trip, stable re-encode, empty-profile text, twelve corrupt inputs and three
+foreign versions behave as specified. Existing tests that could see this change: none
+(new module only).
