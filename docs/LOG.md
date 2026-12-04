@@ -2715,3 +2715,24 @@ removed aliases now use the canonical names, with every checked behavior unchang
 
 Results: the canonical helpers, bounded views and plain wrapper fields pass with the workspace
 checks below. No simulation hash changes.
+
+## [P-3] Range-search solid tiles in casts and contacts
+
+Plan: restrict `cast_tiles` and `tile_contacts` to the solid tiles that can affect the query
+instead of testing every entry. Contacts use the shape bounding box, casts use the union of the
+start and end bounding boxes, and both get a one-tile skin before the inclusive cell range is
+formed. Larger occupancy is the canonical ascending `TileCoord` list: rows use binary search
+when the covered x width is small relative to the candidates, otherwise the x-range entries are
+scanned with a y filter. Lists of 64 or fewer entries keep the whole scan, so small caller-order
+lists and their results do not change. The bounded `cast_tile_map` and `tile_map_contacts`
+variants and the borrowed view share the same restricted scan.
+
+Hypothesis: on a 256 by 256 map with 23835 solid tiles, each small query pays one convex test
+per solid tile because both functions loop over the full list; restricting the loop to the
+covered rectangle should cut the visited cells to that rectangle and leave results identical.
+The new test is `crates/physics/tests/tile_large_map_queries.rs`, which compares both functions
+against a brute-force scan over every tile for many shapes and displacements. It passes on the
+parent too, because this coverage-only change must not alter any answer.
+
+Results: the large-map equality test passes, as do the existing tile, sensor and edit suites,
+with the workspace checks below. No simulation hash changes.

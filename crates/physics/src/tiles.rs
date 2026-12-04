@@ -30,19 +30,9 @@ pub struct TileCastHit {
 /// The nearest hit wins; equal reported times pick the lower grid coordinate by x then y, so
 /// neighboring tiles along a seam never depend on list order. A start inside a tile reports time
 /// zero without a normal, and the endpoint and touching-start rules are the convex cast rules.
+/// Only tiles in the swept bounding box, plus a one-tile skin, are tested.
 pub fn cast_tiles(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option<TileCastHit> {
-    let mut best: Option<TileCastHit> = None;
-    for &tile in solid {
-        let Some(hit) = cast(moving, &tile_shape(tile), delta) else {
-            continue;
-        };
-        let candidate = TileCastHit { tile, hit };
-        let key = |value: &TileCastHit| (value.hit.toi, value.tile.x, value.tile.y);
-        if best.is_none_or(|known| key(&candidate) < key(&known)) {
-            best = Some(candidate);
-        }
-    }
-    best
+    cast_solid_range(moving, solid, delta, None)
 }
 
 /// Casts against the occupied tiles inside caller-supplied bounds.
@@ -52,12 +42,35 @@ pub fn cast_tile_map(
     solid: &[TileCoord],
     delta: Vec2Fx,
 ) -> Option<TileCastHit> {
-    let occupied: Vec<TileCoord> = solid
-        .iter()
-        .copied()
-        .filter(|&at| tile_in_bounds(bounds, at))
-        .collect();
-    cast_tiles(moving, &occupied, delta)
+    cast_solid_range(moving, solid, delta, Some(bounds))
+}
+
+fn cast_solid_range(
+    moving: &Convex,
+    solid: &[TileCoord],
+    delta: Vec2Fx,
+    bounds: Option<TileRect>,
+) -> Option<TileCastHit> {
+    let (start_min, start_max) = moving.bounds();
+    let (end_min, end_max) = moving.translate(delta).bounds();
+    let min = Vec2Fx::new(start_min.x.min(end_min.x), start_min.y.min(end_min.y));
+    let max = Vec2Fx::new(start_max.x.max(end_max.x), start_max.y.max(end_max.y));
+    let (first, last) = tile_query_range(min, max);
+    let mut best: Option<TileCastHit> = None;
+    for_each_solid_in(solid, first, last, |tile| {
+        if bounds.is_some_and(|area| !tile_in_bounds(area, tile)) {
+            return;
+        }
+        let Some(hit) = cast(moving, &tile_shape(tile), delta) else {
+            return;
+        };
+        let candidate = TileCastHit { tile, hit };
+        let key = |value: &TileCastHit| (value.hit.toi, value.tile.x, value.tile.y);
+        if best.is_none_or(|known| key(&candidate) < key(&known)) {
+            best = Some(candidate);
+        }
+    });
+    best
 }
 
 /// A convex view of one unit tile in the origin-relative frame.
@@ -101,16 +114,83 @@ pub fn tile_in_bounds(bounds: TileRect, at: TileCoord) -> bool {
     (0..i64::from(bounds.size[0])).contains(&dx) && (0..i64::from(bounds.size[1])).contains(&dy)
 }
 
-/// All contacts between `shape` and the solid tiles, ordered by tile coordinate.
-pub fn tile_contacts(shape: &Convex, solid: &[TileCoord]) -> Vec<TileContact> {
-    let mut contacts = Vec::new();
-    for &tile in solid {
-        if let Some(contact) = contact(shape, &tile_shape(tile)) {
-            contacts.push(TileContact { tile, contact });
+fn clamp_coord(value: i64) -> i32 {
+    match i32::try_from(value) {
+        Ok(coord) => coord,
+        Err(_) if value < 0 => i32::MIN,
+        Err(_) => i32::MAX,
+    }
+}
+
+/// Inclusive cell range that can touch a box, with a one-tile skin on each side.
+fn tile_query_range(min: Vec2Fx, max: Vec2Fx) -> (TileCoord, TileCoord) {
+    let unit = i64::from(Fx::ONE.raw());
+    let low = |value: Fx| clamp_coord((i64::from(value.raw()) - unit).div_euclid(unit));
+    let high = |value: Fx| clamp_coord((i64::from(value.raw()) + unit).div_euclid(unit));
+    (
+        TileCoord {
+            x: low(min.x),
+            y: low(min.y),
+        },
+        TileCoord {
+            x: high(max.x),
+            y: high(max.y),
+        },
+    )
+}
+
+/// The largest solid list that is cheaper to scan whole than to range-search.
+const LINEAR_TILE_SCAN: usize = 64;
+
+/// Visits the solid tiles that can affect an inclusive cell range.
+///
+/// Small lists are scanned whole. Larger occupancy is the canonical ascending `TileCoord` list:
+/// rows are found with binary search when there are fewer rows than solid entries, and otherwise
+/// the entries in the x range are scanned once with a y filter.
+fn for_each_solid_in(
+    solid: &[TileCoord],
+    min: TileCoord,
+    max: TileCoord,
+    mut visit: impl FnMut(TileCoord),
+) {
+    if min.x > max.x || min.y > max.y {
+        return;
+    }
+    if solid.len() <= LINEAR_TILE_SCAN {
+        for &at in solid {
+            visit(at);
+        }
+        return;
+    }
+    let first = solid.partition_point(|at| at.x < min.x);
+    let end = solid.partition_point(|at| at.x <= max.x);
+    let rows = &solid[first..end];
+    let width = i64::from(max.x) - i64::from(min.x) + 1;
+    if width <= rows.len() as i64 / 8 {
+        let mut x = min.x;
+        loop {
+            let low = rows.partition_point(|at| (at.x, at.y) < (x, min.y));
+            let high = rows.partition_point(|at| (at.x, at.y) <= (x, max.y));
+            for &at in &rows[low..high] {
+                visit(at);
+            }
+            if x == max.x {
+                break;
+            }
+            x += 1;
+        }
+    } else {
+        for &at in rows {
+            if at.y >= min.y && at.y <= max.y {
+                visit(at);
+            }
         }
     }
-    contacts.sort_unstable_by_key(|entry| (entry.tile.x, entry.tile.y));
-    contacts
+}
+
+/// All contacts between `shape` and the solid tiles, ordered by tile coordinate.
+pub fn tile_contacts(shape: &Convex, solid: &[TileCoord]) -> Vec<TileContact> {
+    contact_solid_range(shape, solid, None)
 }
 
 /// Contacts against the solid cells inside `bounds`, ordered by tile coordinate.
@@ -119,12 +199,27 @@ pub fn tile_map_contacts(
     bounds: TileRect,
     solid: &[TileCoord],
 ) -> Vec<TileContact> {
-    let occupied: Vec<TileCoord> = solid
-        .iter()
-        .copied()
-        .filter(|&at| tile_in_bounds(bounds, at))
-        .collect();
-    tile_contacts(shape, &occupied)
+    contact_solid_range(shape, solid, Some(bounds))
+}
+
+fn contact_solid_range(
+    shape: &Convex,
+    solid: &[TileCoord],
+    bounds: Option<TileRect>,
+) -> Vec<TileContact> {
+    let (min, max) = shape.bounds();
+    let (first, last) = tile_query_range(min, max);
+    let mut contacts = Vec::new();
+    for_each_solid_in(solid, first, last, |tile| {
+        if bounds.is_some_and(|area| !tile_in_bounds(area, tile)) {
+            return;
+        }
+        if let Some(contact) = contact(shape, &tile_shape(tile)) {
+            contacts.push(TileContact { tile, contact });
+        }
+    });
+    contacts.sort_unstable_by_key(|entry| (entry.tile.x, entry.tile.y));
+    contacts
 }
 
 /// Whether `shape` overlaps any solid tile with positive area.
@@ -167,13 +262,7 @@ impl<'a> TileMapCollider<'a> {
 
     /// Contacts against the occupied tiles inside these bounds.
     pub fn contacts(self, shape: &Convex) -> Vec<TileContact> {
-        let solid: Vec<TileCoord> = self
-            .solid
-            .iter()
-            .copied()
-            .filter(|&at| self.contains(at))
-            .collect();
-        tile_contacts(shape, &solid)
+        tile_map_contacts(shape, self.bounds, self.solid)
     }
 
     /// The deepest contact, with the lowest tile coordinate breaking ties.
@@ -193,9 +282,7 @@ impl<'a> TileMapCollider<'a> {
 
     /// Whether the shape overlaps any occupied tile with positive area.
     pub fn overlaps(self, shape: &Convex) -> bool {
-        self.contacts(shape)
-            .iter()
-            .any(|entry| entry.contact.depth > Fx::ZERO)
+        tile_map_overlaps(shape, self.bounds, self.solid)
     }
 }
 
