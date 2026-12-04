@@ -1776,3 +1776,13 @@ first red file is `crates/physics/tests/contact_box.rs`, which saw box pairs rep
 contact before this slice.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-1] Cast circle and box shapes to their first impact
+
+Plan: add `crates/physics/src/cast.rs` with a translation-only conservative advancement
+cast that reports the time of impact as a Q16.16 fraction quantized toward the start and
+the outward target normal, includes endpoint hits, treats a touching start by its travel
+direction, and reports an initial interior overlap without a normal. The first red file is
+`crates/physics/tests/cast_shapes.rs`, which failed on unresolved `CastHit` and `cast`.
+
+Results: the new test passes with the workspace checks below.

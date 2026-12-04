@@ -231,11 +231,11 @@ fn orient(contact: Contact, flipped: bool) -> Contact {
     }
 }
 
-fn radii(first: &Convex, second: &Convex) -> i64 {
+pub(crate) fn radii(first: &Convex, second: &Convex) -> i64 {
     i64::from(first.radius.0) + i64::from(second.radius.0)
 }
 
-fn length(distance_sq: u128) -> u32 {
+pub(crate) fn length(distance_sq: u128) -> u32 {
     isqrt_u64(distance_sq.min(u128::from(u64::MAX)) as u64)
 }
 
@@ -266,7 +266,7 @@ fn nearest_face(point: Vec2Fx, polygon: &[Vec2Fx]) -> (Vec2Fx, Fx, Vec2Fx) {
 }
 
 /// The closest pair of points between two cores, as `(on_first, on_second, squared distance)`.
-fn closest_features(first: &[Vec2Fx], second: &[Vec2Fx]) -> (Vec2Fx, Vec2Fx, u128) {
+pub(crate) fn closest_features(first: &[Vec2Fx], second: &[Vec2Fx]) -> (Vec2Fx, Vec2Fx, u128) {
     let mut best = (first[0], second[0], u128::MAX);
     for &a in first {
         for &b in second {
@@ -320,11 +320,11 @@ fn midpoint(a: Vec2Fx, b: Vec2Fx) -> Vec2Fx {
     Vec2Fx::new(mean(a.x, b.x), mean(a.y, b.y))
 }
 
-fn unit(vector: Vec2Fx) -> Vec2Fx {
+pub(crate) fn unit(vector: Vec2Fx) -> Vec2Fx {
     vector.normalize_or_zero()
 }
 
-fn dot_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
+pub(crate) fn dot_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
     i128::from(a.x.0) * i128::from(b.x.0) + i128::from(a.y.0) * i128::from(b.y.0)
 }
 
@@ -365,7 +365,7 @@ fn project(core: &[Vec2Fx], axis: Vec2Fx) -> (i128, i128) {
     (min, max)
 }
 
-fn cores_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
+pub(crate) fn cores_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
     if (first.len() >= 3 && second.iter().any(|&p| contains(first, p)))
         || (second.len() >= 3 && first.iter().any(|&p| contains(second, p)))
     {

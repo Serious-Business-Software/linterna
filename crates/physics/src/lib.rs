@@ -5,6 +5,7 @@ pub use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
 pub use world::{TileCoord, TileRect};
 
 mod backend;
+mod cast;
 mod checkpoint;
 mod collide;
 mod commands;
@@ -17,6 +18,7 @@ pub mod trace;
 mod types;
 
 pub use backend::*;
+pub use cast::*;
 pub use checkpoint::*;
 pub use collide::*;
 pub use commands::*;
