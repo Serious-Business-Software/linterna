@@ -188,6 +188,7 @@ def dependency_cache(judge, renv, lock):
     if (final / "READY").is_file():
         log(f"dependency cache hit for {key}")
         return final, True
+    sweep_stale_dep_builds()
     build = WORK / "depbuild"
     shutil.rmtree(build, ignore_errors=True)
     target = build / "target"
@@ -199,7 +200,31 @@ def dependency_cache(judge, renv, lock):
     run("cargo", "clean", "-q", "--workspace", cwd=judge, env=env)
     tmp = CACHE / f".deps-{key}.{os.getpid()}-{time.time_ns()}"
     tmp.mkdir(mode=0o755)
-    os.rename(target, tmp / "target")
+    try:
+        return publish_dep_cache(tmp, final, target, build, key, lock, rustc)
+    except BaseException:
+        # A failed publish must not leave a half-built copy on the Volume.
+        shutil.rmtree(tmp, ignore_errors=True)
+        cache.commit()
+        raise
+
+
+def sweep_stale_dep_builds():
+    """Removes temporary cache copies that a killed or failed container left on the Volume over an hour ago."""
+    cutoff = time.time() - 3600
+    for stale in CACHE.glob(".deps-*"):
+        try:
+            if stale.stat().st_mtime < cutoff:
+                shutil.rmtree(stale, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def publish_dep_cache(tmp, final, target, build, key, lock, rustc):
+    """Copies the built third-party target into `tmp` on the Volume, seals it read-only and renames it to `final`."""
+    # /work is the container's disk and /cache is the Volume, so a rename here fails with EXDEV: copy across.
+    (tmp / "target").mkdir(mode=0o755)
+    run("cp", "-a", f"{target}/.", str(tmp / "target"))
     for name, text in [("Cargo.lock", lock), ("rustc-version", rustc), ("builder", DEP_BUILDER), ("READY", "ready\n")]:
         (tmp / name).write_text(text)
         os.chmod(tmp / name, 0o444)
