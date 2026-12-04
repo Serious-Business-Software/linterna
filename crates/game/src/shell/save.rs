@@ -20,15 +20,71 @@ pub struct SaveSlot {
     pub hash: String,
 }
 
+impl SaveSlot {
+    /// Parses a replay-based save slot from JSON text.
+    pub fn from_json(json: &str) -> Result<Self, SessionError> {
+        serde_json::from_str(json).map_err(|e| SessionError::Parse(e.to_string()))
+    }
+
+    /// Serializes this save slot to JSON text.
+    pub fn to_json(&self) -> Result<String, SessionError> {
+        serde_json::to_string(self).map_err(|e| SessionError::Parse(e.to_string()))
+    }
+}
+
 const CHUNK_TICKS: usize = 256;
+
+/// Chunked input buffer so cloning shell snapshots shares completed chunks.
+#[derive(Clone, Default)]
+pub(super) struct InputLog {
+    chunks: Vec<Arc<[Inputs]>>,
+    pending: Vec<Inputs>,
+}
+
+impl InputLog {
+    pub(super) fn push(&mut self, inputs: Inputs) {
+        self.pending.push(inputs);
+        if self.pending.len() == CHUNK_TICKS {
+            self.chunks.push(std::mem::take(&mut self.pending).into());
+        }
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.chunks.clear();
+        self.pending.clear();
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.chunks.len() * CHUNK_TICKS + self.pending.len()
+    }
+
+    pub(super) fn get(&self, index: u32) -> Option<Inputs> {
+        let index = index as usize;
+        let chunk = index / CHUNK_TICKS;
+        let offset = index % CHUNK_TICKS;
+        if chunk < self.chunks.len() {
+            Some(self.chunks[chunk][offset])
+        } else {
+            self.pending.get(offset).copied()
+        }
+    }
+
+    pub(super) fn to_vec(&self) -> Vec<Inputs> {
+        let mut inputs = Vec::with_capacity(self.len());
+        for chunk in &self.chunks {
+            inputs.extend_from_slice(chunk);
+        }
+        inputs.extend_from_slice(&self.pending);
+        inputs
+    }
+}
 
 /// Session snapshots share completed chunks and copy only the current input buffer.
 #[derive(Clone)]
 pub(super) struct SaveHistory {
     seed: u32,
     config: Arc<Value>,
-    chunks: Vec<Arc<[Inputs]>>,
-    pending: Vec<Inputs>,
+    log: InputLog,
 }
 
 impl SaveHistory {
@@ -40,25 +96,20 @@ impl SaveHistory {
         Ok(Self {
             seed,
             config: Arc::new(config),
-            chunks: Vec::new(),
-            pending: Vec::new(),
+            log: InputLog::default(),
         })
     }
 
+    pub(super) fn config_value(&self) -> &Value {
+        &self.config
+    }
+
     pub(super) fn push(&mut self, inputs: Inputs) {
-        self.pending.push(inputs);
-        if self.pending.len() == CHUNK_TICKS {
-            self.chunks.push(std::mem::take(&mut self.pending).into());
-        }
+        self.log.push(inputs);
     }
 
     fn inputs(&self) -> Vec<Inputs> {
-        let mut inputs = Vec::with_capacity(self.chunks.len() * CHUNK_TICKS + self.pending.len());
-        for chunk in &self.chunks {
-            inputs.extend_from_slice(chunk);
-        }
-        inputs.extend_from_slice(&self.pending);
-        inputs
+        self.log.to_vec()
     }
 }
 

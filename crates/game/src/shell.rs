@@ -9,8 +9,15 @@ use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
 
 mod save;
-use save::SaveHistory;
 pub use save::SaveSlot;
+use save::{InputLog, SaveHistory};
+
+/// Summary shown by [`Shell`] when a run ends (for example, player death).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RunEnd {
+    pub title: String,
+    pub details: Vec<String>,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum ShellPhase {
@@ -18,6 +25,8 @@ pub enum ShellPhase {
     Playing,
     Paused,
     Settings,
+    Ended,
+    Replaying,
 }
 
 /// The shell's audio bus volumes as percentages. They are excluded from the state hash.
@@ -47,11 +56,17 @@ pub struct Shell<G: Game> {
     #[serde(skip)]
     initial: G::State,
     inner_tick: u32,
+    run_seed: u32,
+    run_number: u32,
     phase: ShellPhase,
     settings_from: ShellPhase,
     settings: Settings,
+    run_end: Option<RunEnd>,
+    replay_index: u32,
     ui: Ui,
     previous: Inputs,
+    #[serde(skip)]
+    run_inputs: InputLog,
     #[serde(skip)]
     history: SaveHistory,
 }
@@ -62,11 +77,16 @@ impl<G: Game> Clone for Shell<G> {
             inner: self.inner.clone(),
             initial: self.initial.clone(),
             inner_tick: self.inner_tick,
+            run_seed: self.run_seed,
+            run_number: self.run_number,
             phase: self.phase,
             settings_from: self.settings_from,
             settings: self.settings,
+            run_end: self.run_end.clone(),
+            replay_index: self.replay_index,
             ui: self.ui.clone(),
             previous: self.previous,
+            run_inputs: self.run_inputs.clone(),
             history: self.history.clone(),
         }
     }
@@ -74,9 +94,36 @@ impl<G: Game> Clone for Shell<G> {
 
 const TITLE: [(u32, &str); 2] = [(1, "Play"), (2, "Settings")];
 const PAUSED: [(u32, &str); 3] = [(1, "Resume"), (2, "Settings"), (3, "Quit to title")];
+const ENDED: [(u32, &str); 2] = [(1, "Replay this run"), (2, "New run")];
 const SETTINGS_ORDER: [u32; 4] = [4, 5, 6, 7];
 const MAX_VOLUME: Fx = Fx::from_int(100);
 const VOLUME_STEP: Fx = Fx::from_int(10);
+
+fn push_text(
+    out: &mut DrawList,
+    id: u32,
+    pos: [i32; 2],
+    px: u16,
+    color: Color,
+    align: Align,
+    text: String,
+) {
+    out.push_in(
+        Space::Screen,
+        id,
+        true,
+        DrawItem::Text {
+            pos: WorldPos::from_units(Fx::from_int(pos[0]), Fx::from_int(pos[1])),
+            text,
+            font: FontId::DEFAULT,
+            px,
+            color,
+            align,
+            max_width: None,
+            layer: 0,
+        },
+    );
+}
 
 fn row(index: usize, offset: i32, height: i32) -> UiRect {
     UiRect::new(
@@ -106,12 +153,21 @@ impl<G: Game> Shell<G> {
         self.settings
     }
 
+    pub fn run_seed(&self) -> u32 {
+        self.run_seed
+    }
+
+    pub fn run_end(&self) -> Option<&RunEnd> {
+        self.run_end.as_ref()
+    }
+
     fn menu(&self) -> (&'static str, &'static [(u32, &'static str)]) {
         match self.phase {
             ShellPhase::Title => (G::NAME, &TITLE),
             ShellPhase::Paused => ("Paused", &PAUSED),
             ShellPhase::Settings => ("Settings", &[]),
-            ShellPhase::Playing => ("", &[]),
+            ShellPhase::Ended => ("Run ended", &ENDED),
+            ShellPhase::Playing | ShellPhase::Replaying => ("", &[]),
         }
     }
 
@@ -140,10 +196,52 @@ impl<G: Game> Shell<G> {
             Some(3) => {
                 self.inner = self.initial.clone();
                 self.inner_tick = 0;
+                self.replay_index = 0;
+                self.run_inputs.clear();
+                self.run_end = None;
                 self.set_phase(ShellPhase::Title);
             }
             _ => {}
         }
+    }
+
+    fn tick_ended(&mut self, inputs: &Inputs) {
+        let order = [ENDED[0].0, ENDED[1].0];
+        let mut ui = self.ui.tick(inputs, &self.previous, &order);
+        let chosen = ENDED
+            .iter()
+            .enumerate()
+            .find_map(|(i, &(id, label))| ui.button(id, row(i, 60, 44), label).then_some(id));
+        match chosen {
+            Some(1) => {
+                self.inner = self.initial.clone();
+                self.inner_tick = 0;
+                self.replay_index = 0;
+                self.set_phase(ShellPhase::Replaying);
+            }
+            Some(2) => self.start_new_run(),
+            _ => {}
+        }
+    }
+
+    fn start_new_run(&mut self) {
+        let next_seed = self.run_seed.wrapping_add(1);
+        let Ok(config) = serde_json::from_value::<G::Config>(self.history.config_value().clone())
+        else {
+            return;
+        };
+        let Ok(fresh) = G::init(&config, next_seed) else {
+            return;
+        };
+        self.run_seed = next_seed;
+        self.run_number = self.run_number.saturating_add(1);
+        self.initial = fresh.clone();
+        self.inner = fresh;
+        self.inner_tick = 0;
+        self.replay_index = 0;
+        self.run_inputs.clear();
+        self.run_end = None;
+        self.set_phase(ShellPhase::Playing);
     }
 
     fn tick_settings(&mut self, inputs: &Inputs) {
@@ -201,11 +299,16 @@ impl<G: Game> Game for Shell<G> {
             initial: inner.clone(),
             inner,
             inner_tick: 0,
+            run_seed: seed,
+            run_number: 0,
             phase: ShellPhase::Title,
             settings_from: ShellPhase::Title,
             settings: Settings::default(),
+            run_end: None,
+            replay_index: 0,
             ui: Ui::default(),
             previous: Inputs::default(),
+            run_inputs: InputLog::default(),
             history: SaveHistory::new::<G>(config, seed)?,
         })
     }
@@ -220,11 +323,34 @@ impl<G: Game> Game for Shell<G> {
                 state.set_phase(ShellPhase::Paused);
             }
             ShellPhase::Playing => {
-                ctx.at_tick(state.inner_tick, |ctx| {
+                ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
                     G::tick(&mut state.inner, inputs, ctx)
                 });
+                state.run_inputs.push(*inputs);
                 state.inner_tick += 1;
+                if let Some(end) = G::run_end(&state.inner) {
+                    state.run_end = Some(end);
+                    state.set_phase(ShellPhase::Ended);
+                }
             }
+            ShellPhase::Replaying if back => state.set_phase(ShellPhase::Ended),
+            ShellPhase::Replaying => {
+                if let Some(recorded) = state.run_inputs.get(state.replay_index) {
+                    ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
+                        G::tick(&mut state.inner, &recorded, ctx)
+                    });
+                    state.inner_tick += 1;
+                    state.replay_index += 1;
+                    if state.replay_index as usize >= state.run_inputs.len()
+                        || G::run_end(&state.inner).is_some()
+                    {
+                        state.set_phase(ShellPhase::Ended);
+                    }
+                } else {
+                    state.set_phase(ShellPhase::Ended);
+                }
+            }
+            ShellPhase::Ended => state.tick_ended(inputs),
             ShellPhase::Paused if back => state.set_phase(ShellPhase::Playing),
             ShellPhase::Settings if back => state.set_phase(state.settings_from),
             ShellPhase::Settings => state.tick_settings(inputs),
@@ -239,6 +365,14 @@ impl<G: Game> Game for Shell<G> {
         h.write_u32(state.inner_tick);
         if state.phase == ShellPhase::Settings {
             h.write_u32(state.settings_from as u32);
+        }
+        if state.phase == ShellPhase::Replaying {
+            h.write_u32(state.replay_index);
+            h.write_u32(state.run_inputs.len() as u32);
+        }
+        if state.run_number > 0 {
+            h.write_u32(state.run_number);
+            h.write_u32(state.run_seed);
         }
         state.ui.hash_into(h);
         let previous = state.previous.players[0];
@@ -255,6 +389,50 @@ impl<G: Game> Game for Shell<G> {
     fn draw(state: &Self, out: &mut DrawList) {
         if state.phase == ShellPhase::Playing {
             G::draw(&state.inner, out);
+            return;
+        }
+        if state.phase == ShellPhase::Replaying {
+            G::draw(&state.inner, out);
+            push_text(
+                out,
+                u32::MAX - 10,
+                [24, 20],
+                24,
+                Color::Yellow,
+                Align::Left,
+                "REPLAY".into(),
+            );
+            return;
+        }
+        if state.phase == ShellPhase::Ended {
+            let (title, details) = match &state.run_end {
+                Some(end) => (end.title.as_str(), end.details.as_slice()),
+                None => ("Run ended", &[][..]),
+            };
+            push_text(
+                out,
+                0,
+                [640, 160],
+                48,
+                Color::White,
+                Align::Center,
+                title.into(),
+            );
+            for (i, line) in details.iter().enumerate() {
+                push_text(
+                    out,
+                    1 + i as u32,
+                    [640, 232 + i as i32 * 32],
+                    24,
+                    Color::White,
+                    Align::Center,
+                    line.clone(),
+                );
+            }
+            let mut ui = state.ui.draw(out, 100);
+            for (i, &(id, label)) in ENDED.iter().enumerate() {
+                ui.button(id, row(i, 60, 44), label);
+            }
             return;
         }
         let (heading, items) = state.menu();
@@ -288,7 +466,7 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn mouse_space(state: &Self) -> Space {
-        if state.phase == ShellPhase::Playing {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::mouse_space(&state.inner)
         } else {
             Space::Screen
@@ -300,7 +478,7 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn background(state: &Self) -> Option<Color> {
-        if state.phase == ShellPhase::Playing {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::background(&state.inner)
         } else {
             Some(Color::Black)
@@ -308,7 +486,7 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn ambient(state: &Self) -> u8 {
-        if state.phase == ShellPhase::Playing {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::ambient(&state.inner)
         } else {
             255
@@ -316,7 +494,7 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn tick_scale(state: &Self) -> u32 {
-        if state.phase == ShellPhase::Playing {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::tick_scale(&state.inner)
         } else {
             1

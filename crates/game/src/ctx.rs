@@ -34,8 +34,8 @@ impl TickCtx {
         }
     }
 
-    pub(crate) fn at_tick(&mut self, tick: u32, run: impl FnOnce(&mut Self)) {
-        let mut inner = Self::new(self.seed, tick);
+    pub(crate) fn at_seed_tick(&mut self, seed: u32, tick: u32, run: impl FnOnce(&mut Self)) {
+        let mut inner = Self::new(seed, tick);
         run(&mut inner);
         if self.output.events.is_empty() {
             self.output = inner.output;

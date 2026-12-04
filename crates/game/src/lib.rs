@@ -24,7 +24,7 @@ pub use draw::{
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Fx, WorldPos};
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
-pub use shell::{SaveSlot, Settings, Shell, ShellPhase};
+pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
 /// A rejected configuration, naming the field and what is wrong with it.
@@ -74,5 +74,9 @@ pub trait Game: Sized {
     /// Runners step the same fixed tick length multiple times so hashes and replays stay identical.
     fn tick_scale(_state: &Self::State) -> u32 {
         1
+    }
+    /// When a run ends (for example, player death), returns the summary for the shell's end screen.
+    fn run_end(_state: &Self::State) -> Option<RunEnd> {
+        None
     }
 }
