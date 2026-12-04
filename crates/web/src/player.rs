@@ -9,7 +9,9 @@ use render::frame::Frame;
 use runtime::bindings::{ActionMap, MouseButton};
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
-use runtime::game_runner::{apply_shell_settings, build_view_frame_with_ambient};
+use runtime::game_runner::{
+    apply_shell_settings, build_view_frame_with_ambient, frame_tick_budget, shell_bindings,
+};
 use runtime::gfx::Gfx;
 use runtime::input_state::InputState;
 use std::cell::RefCell;
@@ -33,6 +35,7 @@ struct Status {
     hash: String,
     checkpoint: Option<String>,
     ended: Option<crate::Ended>,
+    sleeping: bool,
 }
 
 thread_local! {
@@ -60,7 +63,13 @@ fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
 pub fn status() -> String {
     STATUS.with(|s| {
         let s = s.borrow();
-        crate::status_json_with_end(s.tick, &s.hash, s.checkpoint.as_deref(), s.ended)
+        crate::status_json_with_sleep(
+            s.tick,
+            &s.hash,
+            s.checkpoint.as_deref(),
+            s.ended,
+            s.sleeping,
+        )
     })
 }
 
@@ -131,6 +140,7 @@ struct Player<G: Game> {
     focused: bool,
     clock: TickClock,
     input: InputState,
+    use_shell_bindings: bool,
     bindings_rev: u64,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     _audio_unlock: Option<GestureUnlockGuard>,
@@ -149,7 +159,12 @@ impl<G: Game> Player<G> {
         BINDINGS.with(|b| {
             let slot = b.borrow();
             if slot.0 != self.bindings_rev {
-                self.input.set_map(slot.1.clone());
+                let map = if self.use_shell_bindings {
+                    shell_bindings(slot.1.clone()).unwrap_or_else(|_| slot.1.clone())
+                } else {
+                    slot.1.clone()
+                };
+                self.input.set_map(map);
                 self.bindings_rev = slot.0;
             }
         });
@@ -169,7 +184,9 @@ impl<G: Game> Player<G> {
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
-        for _ in 0..ticks {
+        let scale = G::tick_scale(self.session.state()).max(1);
+        let mut ran = 0u32;
+        for _ in 0..frame_tick_budget(ticks, scale) {
             let state = self.session.state();
             let camera = camera_for_view(&G::view(state), aspect);
             let inputs = self
@@ -177,6 +194,7 @@ impl<G: Game> Player<G> {
                 .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
             let settings = G::audio_settings(state);
             self.session.step(&inputs);
+            ran += 1;
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
             if let Some(audio) = self.audio.as_mut() {
@@ -199,14 +217,19 @@ impl<G: Game> Player<G> {
                 let hash = self.session.hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
             }
+            if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
+                break;
+            }
         }
-        if ticks > 0 {
+        if ran > 0 {
             let (tick, hash) = (self.session.tick_index(), self.session.hash().to_hex());
+            let sleeping = G::tick_scale(self.session.state()) > 1;
             STATUS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.tick = tick;
                 s.hash = hash;
                 s.ended = self.ends.ended();
+                s.sleeping = sleeping;
             });
         }
         let mut slot = self.gfx.borrow_mut();
@@ -310,6 +333,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn run<G: Game + 'static>(
     canvas: web_sys::HtmlCanvasElement,
     checkpoint: u32,
@@ -318,6 +342,7 @@ fn run<G: Game + 'static>(
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     audio_unlock: Option<GestureUnlockGuard>,
+    use_shell_bindings: bool,
 ) -> anyhow::Result<()> {
     let attended = crate::attended(&sets);
     let common = Common {
@@ -335,9 +360,15 @@ fn run<G: Game + 'static>(
             hash: session.hash().to_hex(),
             checkpoint: None,
             ended: None,
+            sleeping: G::tick_scale(session.state()) > 1,
         }
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
+    let map = if use_shell_bindings {
+        shell_bindings(map)?
+    } else {
+        map
+    };
     let audio = audio.map(|mut audio| {
         if let Some(settings) = G::audio_settings(session.state()) {
             apply_shell_settings(&mut audio, settings);
@@ -353,6 +384,7 @@ fn run<G: Game + 'static>(
         focused: false,
         clock: TickClock::new(G::TICK_RATE),
         input: InputState::new(map),
+        use_shell_bindings,
         bindings_rev,
         audio,
         _audio_unlock: audio_unlock,
@@ -394,15 +426,18 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 sets,
                 audio,
                 unlock_guard,
+                false,
             )
         }
         "lantern" => {
             let default = include_str!("../../lantern/lantern.json");
-            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None)
+            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false)
         }
         "survival" => {
             let default = include_str!("../../survival/survival.json");
-            run::<survival::SurvivalRun>(canvas, at, default, seed, sets, None, None)
+            run::<game::Shell<survival::SurvivalRun>>(
+                canvas, at, default, seed, sets, None, None, true,
+            )
         }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",

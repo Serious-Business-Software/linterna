@@ -94,12 +94,12 @@ pub fn status() -> String {
     #[cfg(target_arch = "wasm32")]
     let json = player::status();
     #[cfg(not(target_arch = "wasm32"))]
-    let json = status_json_with_end(0, "", None, None);
+    let json = status_json_with_sleep(0, "", None, None, false);
     json
 }
 
-/// The kinds of event that end a game: Lantern's `caught` and `escaped`, Pong's `win`.
-pub const END_EVENTS: &[&str] = &["caught", "escaped", "win"];
+/// The kinds of event that end a game: Lantern's `caught` and `escaped`, Pong's `win`, Survival's `died`.
+pub const END_EVENTS: &[&str] = &["caught", "escaped", "win", "died"];
 
 /// How a game ended: the end event's kind and id, and the ticks the round took.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -159,6 +159,19 @@ pub fn status_json_with_end(
     format!("{},\"ended\":{ended}}}", base.trim_end_matches('}'))
 }
 
+/// The JSON text of `status`, including whether sleep fast-forward is active.
+pub fn status_json_with_sleep(
+    tick: u32,
+    hash: &str,
+    checkpoint: Option<&str>,
+    ended: Option<Ended>,
+    sleeping: bool,
+) -> String {
+    let base = status_json_with_end(tick, hash, checkpoint, ended);
+    let prefix = base.strip_suffix('}').unwrap_or(&base);
+    format!("{prefix},\"sleeping\":{sleeping}}}")
+}
+
 /// The JSON text of `status` without the end.
 pub fn status_json(tick: u32, hash: &str, checkpoint: Option<&str>) -> String {
     let checkpoint = checkpoint.map_or("null".to_string(), |c| format!("\"{c}\""));
@@ -192,5 +205,44 @@ pub fn lantern_bot_hash(ticks: u32) -> String {
     match session_at::<lantern::Lantern>(default, &common, ticks) {
         Ok(session) => session.hash().to_hex(),
         Err(e) => format!("error: {e:#}"),
+    }
+}
+
+/// Verifies a bare `SurvivalRun` replay and returns its final state hash as 16 hex digits.
+pub fn verify_survival_replay(replay: &game::replay::GameReplay) -> Result<String, String> {
+    match game::replay::verify::<survival::SurvivalRun>(replay) {
+        Ok(None) => Ok(replay.hashes.last().cloned().unwrap_or_default()),
+        Ok(Some(d)) => Err(format!("diverged at tick {}: {}", d.tick, d.what)),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Verifies a `SurvivalRun` replay JSON string in the browser build and returns its final hash.
+#[wasm_bindgen]
+pub fn survival_replay_hash(replay_json: &str) -> String {
+    let replay = match game::replay::load_game_replay(replay_json) {
+        Ok(replay) => replay,
+        Err(e) => return format!("error: {e}"),
+    };
+    match verify_survival_replay(&replay) {
+        Ok(hash) => hash,
+        Err(e) => format!("error: {e}"),
+    }
+}
+
+/// Replays a `Shell<SurvivalRun>` `SaveSlot` JSON string in the browser build and returns its verified hash.
+#[wasm_bindgen]
+pub fn survival_save_hash(save_json: &str) -> String {
+    let slot = match game::SaveSlot::from_json(save_json) {
+        Ok(slot) => slot,
+        Err(e) => return format!("error: {e}"),
+    };
+    match game::Shell::<survival::SurvivalRun>::load(slot) {
+        Ok(shell) => {
+            let mut hasher = game::StateHasher::new();
+            <game::Shell<survival::SurvivalRun> as game::Game>::hash(&shell, &mut hasher);
+            hasher.finish().to_hex()
+        }
+        Err(e) => format!("error: {e}"),
     }
 }
