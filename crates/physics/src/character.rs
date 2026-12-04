@@ -18,6 +18,8 @@ pub struct StagedCollider {
     pub shape: Convex,
     /// The owner's origin-relative position the shape was placed from.
     pub position: Vec2Fx,
+    /// The one-way front normal in the world frame, when this is a one-way platform.
+    pub one_way: Option<Vec2Fx>,
 }
 
 /// The kinematic mover a character request controls.
@@ -52,6 +54,13 @@ pub fn staged_solids(
             continue;
         };
         let position = relative(config, owner.pose.position)?;
+        let one_way = match def.kind {
+            ColliderKind::OneWay { local_normal } => {
+                let (sin, cos) = sin_cos(owner.pose.rotation);
+                Some(rotate(local_normal, sin, cos))
+            }
+            _ => None,
+        };
         solids.push(StagedCollider {
             id,
             body: def.body,
@@ -59,6 +68,7 @@ pub fn staged_solids(
             kind: def.kind,
             shape: place_shape(shape, position, owner.pose.rotation, def.local_pose),
             position,
+            one_way,
         });
     }
     Ok(solids)
@@ -314,6 +324,22 @@ pub fn walkable(normal: Vec2Fx, min_ground_dot: Fx) -> bool {
     i64::from(normal.y.0) >= i64::from(min_ground_dot.raw())
 }
 
+/// The furthest point of a shape along `normal`, in the origin-relative frame.
+fn support(shape: &Convex, normal: Vec2Fx) -> Fx {
+    let highest = shape
+        .core()
+        .iter()
+        .map(|&point| dot_raw(point, normal) >> 16)
+        .max()
+        .unwrap_or_default();
+    Fx(highest as i32).add(shape.radius())
+}
+
+/// Whether a one-way platform is far enough behind its front plane to be ignored.
+fn one_way_passed(solid: &StagedCollider, normal: Vec2Fx, mover: &Convex, skin: Fx) -> bool {
+    support(mover, normal).sub(support(&solid.shape, normal)) < skin.neg()
+}
+
 fn eligible(solid: &StagedCollider, mover: &CharacterMover, request: &CharacterMove) -> bool {
     if Some(solid.id) == request.drop_through || solid.body == mover.body {
         return false;
@@ -333,6 +359,11 @@ fn sweep(
     let mut best: Option<SweepHit> = None;
     for solid in solids {
         if !eligible(solid, mover, request) {
+            continue;
+        }
+        if let Some(normal) = solid.one_way
+            && one_way_passed(solid, normal, placed, request.skin)
+        {
             continue;
         }
         let Some(hit) = cast(placed, &solid.shape, delta) else {
@@ -381,6 +412,11 @@ fn probe_direction(
     let mut best: Option<(SweepHit, Vec2Fx)> = None;
     for solid in solids {
         if !eligible(solid, mover, request) {
+            continue;
+        }
+        if let Some(normal) = solid.one_way
+            && one_way_passed(solid, normal, placed, request.skin)
+        {
             continue;
         }
         let Some(hit) = cast(placed, &solid.shape, delta) else {

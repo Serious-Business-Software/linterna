@@ -1928,3 +1928,14 @@ policy. The first red file is `crates/physics/tests/character_steps.rs`: a 0.5 u
 entered but not crossed, and a step narrower than the minimum depth was accepted.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-5] Block one-way platforms only from their front plane
+
+Plan: place each one-way collider's configured normal into the world frame and give the
+character policy the contract's front plane rule. A sweep or support probe ignores a one-way
+collider when the mover's support point starts more than the skin behind the plane, and the
+drop-through collider is skipped for the whole request. The first red file is
+`crates/physics/tests/character_one_way.rs`: a mover far below the platform was stopped
+instead of passing through on the way up.
+
+Results: the new test passes with the workspace checks below.
