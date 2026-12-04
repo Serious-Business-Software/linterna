@@ -1802,3 +1802,14 @@ polygon and capsule placement, so this slice's code is the corrected penetration
 conformance proof for both shapes.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-1] Order broad-phase candidates by ascending collider ID
+
+Plan: add `Convex::bounds` and `crates/physics/src/broad.rs`, a sweep over collider bounds
+sorted by minimum x with the collider ID as the tie key, emitting conservative overlapping
+pairs with the smaller ID first and sorting the result ascending, so insertion order and
+bounds order never leak into solve or event order. The first red file is
+`crates/physics/tests/broad_phase_order.rs`, which failed on unresolved `BroadPhase` and
+`Convex::bounds`.
+
+Results: the new test passes with the workspace checks below.

@@ -53,6 +53,21 @@ impl Convex {
         Vec2Fx::new(Fx((sum.0 / count) as i32), Fx((sum.1 / count) as i32))
     }
 
+    /// Conservative axis-aligned bounds: the core's extent expanded by the radius.
+    pub fn bounds(&self) -> (Vec2Fx, Vec2Fx) {
+        let mut min = self.core[0];
+        let mut max = self.core[0];
+        for &vertex in &self.core {
+            min = Vec2Fx::new(min.x.min(vertex.x), min.y.min(vertex.y));
+            max = Vec2Fx::new(max.x.max(vertex.x), max.y.max(vertex.y));
+        }
+        let radius = self.radius;
+        (
+            Vec2Fx::new(min.x.sub(radius), min.y.sub(radius)),
+            Vec2Fx::new(max.x.add(radius), max.y.add(radius)),
+        )
+    }
+
     /// The same shape moved by `delta`.
     pub fn translate(&self, delta: Vec2Fx) -> Self {
         Self {
