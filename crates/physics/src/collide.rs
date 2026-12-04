@@ -113,15 +113,69 @@ fn rectangle(center: Vec2Fx, half: Vec2Fx, sin: Fx, cos: Fx) -> Vec<Vec2Fx> {
 /// Generates one contact for two placed shapes.
 ///
 /// Returns `None` when the shapes are apart, and a contact with depth zero when they only touch.
-/// A circle core contacts any other core here; pairs of polygonal cores are added next.
 pub fn contact(first: &Convex, second: &Convex) -> Option<Contact> {
     if first.core.len() == 1 {
         point_contact(first, second, false)
     } else if second.core.len() == 1 {
         point_contact(second, first, true)
     } else {
-        None
+        polygon_contact(first, second)
     }
+}
+
+fn polygon_contact(first: &Convex, second: &Convex) -> Option<Contact> {
+    let reach = radii(first, second);
+    if cores_meet(&first.core, &second.core) {
+        return sat_contact(first, second, reach);
+    }
+    let (deep, closest, distance) = closest_features(&first.core, &second.core);
+    if distance > (reach as u128) * (reach as u128) {
+        return None;
+    }
+    let gap = length(distance) as i64;
+    let normal = unit(deep.sub(closest));
+    Some(Contact {
+        point: midpoint(
+            deep.sub(normal.scale(first.radius)),
+            closest.add(normal.scale(second.radius)),
+        ),
+        normal,
+        depth: Fx((reach - gap) as i32),
+    })
+}
+
+/// Separating-axis contact for cores that overlap or touch. The chosen axis has the smallest
+/// overlap, and ties go to the earlier axis in feature order.
+fn sat_contact(first: &Convex, second: &Convex, reach: i64) -> Option<Contact> {
+    let mut best: Option<(i128, Vec2Fx)> = None;
+    for axis in axes(&first.core).into_iter().chain(axes(&second.core)) {
+        let (a_min, a_max) = project(&first.core, axis);
+        let (b_min, b_max) = project(&second.core, axis);
+        let overlap = a_max.min(b_max) - a_min.max(b_min);
+        if overlap < 0 {
+            return None;
+        }
+        if best.is_none_or(|(depth, _)| overlap < depth) {
+            best = Some((overlap, axis));
+        }
+    }
+    let Some((overlap, axis)) = best else {
+        return Some(coincident(first, second));
+    };
+    let direction = first.center().sub(second.center());
+    let normal = if dot_raw(direction, axis) < 0 {
+        Vec2Fx::new(axis.x.neg(), axis.y.neg())
+    } else {
+        axis
+    };
+    Some(Contact {
+        point: midpoint(
+            extreme(&first.core, Vec2Fx::new(normal.x.neg(), normal.y.neg())),
+            extreme(&second.core, normal),
+        ),
+        normal,
+        depth: Fx((((overlap + i128::from(reach) * i128::from(Fx::ONE.0)) >> 16) as i32).max(0)),
+    })
 }
 
 /// A single-vertex core against any other core. `flipped` turns the result around so the caller
@@ -282,4 +336,88 @@ fn distance_sq(a: Vec2Fx, b: Vec2Fx) -> u128 {
     let dx = i128::from(a.x.0) - i128::from(b.x.0);
     let dy = i128::from(a.y.0) - i128::from(b.y.0);
     (dx * dx + dy * dy) as u128
+}
+
+fn axes(core: &[Vec2Fx]) -> Vec<Vec2Fx> {
+    let mut out = Vec::new();
+    if core.len() < 2 {
+        return out;
+    }
+    let count = if core.len() == 2 { 1 } else { core.len() };
+    for i in 0..count {
+        let edge = core[(i + 1) % core.len()].sub(core[i]);
+        let normal = unit(Vec2Fx::new(edge.y, edge.x.neg()));
+        if normal != Vec2Fx::ZERO {
+            out.push(normal);
+        }
+    }
+    out
+}
+
+fn project(core: &[Vec2Fx], axis: Vec2Fx) -> (i128, i128) {
+    let mut min = i128::MAX;
+    let mut max = i128::MIN;
+    for &vertex in core {
+        let value = dot_raw(vertex, axis);
+        min = min.min(value);
+        max = max.max(value);
+    }
+    (min, max)
+}
+
+fn cores_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
+    if (first.len() >= 3 && second.iter().any(|&p| contains(first, p)))
+        || (second.len() >= 3 && first.iter().any(|&p| contains(second, p)))
+    {
+        return true;
+    }
+    if first.len() < 2 || second.len() < 2 {
+        return false;
+    }
+    (0..first.len()).any(|i| {
+        let edge = (first[i], first[(i + 1) % first.len()]);
+        (0..second.len())
+            .any(|j| segments_meet(edge.0, edge.1, second[j], second[(j + 1) % second.len()]))
+    })
+}
+
+fn segments_meet(p1: Vec2Fx, p2: Vec2Fx, p3: Vec2Fx, p4: Vec2Fx) -> bool {
+    let d1 = cross_raw(p4.sub(p3), p1.sub(p3));
+    let d2 = cross_raw(p4.sub(p3), p2.sub(p3));
+    let d3 = cross_raw(p2.sub(p1), p3.sub(p1));
+    let d4 = cross_raw(p2.sub(p1), p4.sub(p1));
+    if ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0)) {
+        return true;
+    }
+    (d1 == 0 && within(p3, p4, p1))
+        || (d2 == 0 && within(p3, p4, p2))
+        || (d3 == 0 && within(p1, p2, p3))
+        || (d4 == 0 && within(p1, p2, p4))
+}
+
+fn within(a: Vec2Fx, b: Vec2Fx, point: Vec2Fx) -> bool {
+    point.x.0 >= a.x.0.min(b.x.0)
+        && point.x.0 <= a.x.0.max(b.x.0)
+        && point.y.0 >= a.y.0.min(b.y.0)
+        && point.y.0 <= a.y.0.max(b.y.0)
+}
+
+/// Average of the core vertices that are furthest along `direction`.
+fn extreme(core: &[Vec2Fx], direction: Vec2Fx) -> Vec2Fx {
+    let mut best = i128::MIN;
+    let mut sum = (0i128, 0i128);
+    let mut count = 0i128;
+    for &vertex in core {
+        let value = dot_raw(vertex, direction);
+        if value > best {
+            best = value;
+            sum = (i128::from(vertex.x.0), i128::from(vertex.y.0));
+            count = 1;
+        } else if value == best {
+            sum.0 += i128::from(vertex.x.0);
+            sum.1 += i128::from(vertex.y.0);
+            count += 1;
+        }
+    }
+    Vec2Fx::new(Fx((sum.0 / count) as i32), Fx((sum.1 / count) as i32))
 }

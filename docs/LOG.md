@@ -1767,3 +1767,12 @@ inside, and a coincident-centre fallback. The first red file is
 `crates/physics/tests/contact_circle.rs`, which failed on unresolved `contact`.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-1] Generate box contacts with a separating axis
+
+Plan: add the separating-axis contact for pairs of polygonal cores, using the smallest
+overlap with ties broken by feature order, and support points for the contact point. The
+first red file is `crates/physics/tests/contact_box.rs`, which saw box pairs report no
+contact before this slice.
+
+Results: the new test passes with the workspace checks below.
