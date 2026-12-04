@@ -54,17 +54,6 @@ impl BroadPhase {
         self.entries.insert(id, Entry { body, boxes });
     }
 
-    /// Alias for [`BroadPhase::insert_tiles`].
-    pub fn insert_tile_map(
-        &mut self,
-        id: ColliderId,
-        body: BodyId,
-        bounds: TileRect,
-        solid: &[TileCoord],
-    ) {
-        self.insert_tiles(id, body, bounds, solid);
-    }
-
     /// Inserts a tile map collider shape. Returns false for a convex shape.
     pub fn insert_tile_shape(
         &mut self,

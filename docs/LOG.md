@@ -2698,3 +2698,20 @@ caller can read `tile`, `toi`, `normal`, `depth`, and `point` in one place. The 
 
 Results: the named helpers match the borrowed view, and contact and cast fields are readable
 through the convex results. Workspace checks pass and no simulation hash changes.
+
+## [P-3] Remove tile helper aliases and transparent wrappers
+
+Plan: keep one name per tile operation. `cast_tiles`, `cast_tile_map`, `tile_shape`,
+`tile_contacts`, `tile_map_contacts`, `tile_overlaps_solid`, `tile_map_overlaps`, the
+`TileMapCollider` view and `tile_map_shape` stay; `tile_cast`, `tile_map_cast`,
+`cast_solid_tiles`, `tile_box`, `tile_convex`, `contacts_with_tiles`, `contacts_in_tiles`,
+`overlaps_solid_tiles`, `TileHit`, `TileMapView`, `TileCollider`, `tile_occupancy`,
+`BroadPhase::insert_tile_map`, `TileCandidate` and `SensorSet::gather_tiles` go. `TileContact`
+and `TileCastHit` become plain structs without `Deref`, so callers read `entry.contact` and
+`hit.hit` directly. The new canonical API test is `crates/physics/tests/tile_canonical_api.rs`;
+it first failed on a wrong contact expectation, and after that correction it passes on both the
+parent and the candidate because this change removes no behavior. The P-3 tests that used the
+removed aliases now use the canonical names, with every checked behavior unchanged.
+
+Results: the canonical helpers, bounded views and plain wrapper fields pass with the workspace
+checks below. No simulation hash changes.

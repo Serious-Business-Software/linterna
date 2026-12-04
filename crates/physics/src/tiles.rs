@@ -6,7 +6,6 @@
 //! opaque-only tiles are not solid.
 
 use crate::*;
-use std::ops::Deref;
 
 /// A contact between a moving convex shape and one solid tile.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -17,14 +16,6 @@ pub struct TileContact {
     pub contact: Contact,
 }
 
-impl Deref for TileContact {
-    type Target = Contact;
-
-    fn deref(&self) -> &Self::Target {
-        &self.contact
-    }
-}
-
 /// A cast hit against one solid tile. The time is a fraction of the supplied displacement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileCastHit {
@@ -32,17 +23,6 @@ pub struct TileCastHit {
     pub tile: TileCoord,
     /// The convex cast result against that tile.
     pub hit: CastHit,
-}
-
-/// Alias for [`TileCastHit`].
-pub type TileHit = TileCastHit;
-
-impl Deref for TileCastHit {
-    type Target = CastHit;
-
-    fn deref(&self) -> &Self::Target {
-        &self.hit
-    }
 }
 
 /// Casts `moving` along `delta` against the solid tiles.
@@ -63,31 +43,6 @@ pub fn cast_tiles(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option
         }
     }
     best
-}
-
-/// Alias for [`cast_tiles`].
-pub fn tile_cast(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option<TileCastHit> {
-    cast_tiles(moving, solid, delta)
-}
-
-/// Alias for [`cast_tile_map`].
-pub fn tile_map_cast(
-    moving: &Convex,
-    bounds: TileRect,
-    solid: &[TileCoord],
-    delta: Vec2Fx,
-) -> Option<TileCastHit> {
-    cast_tile_map(moving, bounds, solid, delta)
-}
-
-/// Alias for [`cast_tile_map`].
-pub fn cast_solid_tiles(
-    moving: &Convex,
-    bounds: TileRect,
-    solid: &[TileCoord],
-    delta: Vec2Fx,
-) -> Option<TileCastHit> {
-    cast_tile_map(moving, bounds, solid, delta)
 }
 
 /// Casts against the occupied tiles inside caller-supplied bounds.
@@ -116,16 +71,6 @@ pub fn tile_shape(at: TileCoord) -> Convex {
         Angle(0),
         LocalPose::default(),
     )
-}
-
-/// Alias for [`tile_shape`], named for callers that think of the tile as a box.
-pub fn tile_box(at: TileCoord) -> Convex {
-    tile_shape(at)
-}
-
-/// Alias for [`tile_shape`], named for the convex kernel.
-pub fn tile_convex(at: TileCoord) -> Convex {
-    tile_shape(at)
 }
 
 /// Lower-left corner of a tile in the origin-relative frame.
@@ -168,11 +113,6 @@ pub fn tile_contacts(shape: &Convex, solid: &[TileCoord]) -> Vec<TileContact> {
     contacts
 }
 
-/// Alias for [`tile_contacts`].
-pub fn contacts_with_tiles(shape: &Convex, solid: &[TileCoord]) -> Vec<TileContact> {
-    tile_contacts(shape, solid)
-}
-
 /// Contacts against the solid cells inside `bounds`, ordered by tile coordinate.
 pub fn tile_map_contacts(
     shape: &Convex,
@@ -185,15 +125,6 @@ pub fn tile_map_contacts(
         .filter(|&at| tile_in_bounds(bounds, at))
         .collect();
     tile_contacts(shape, &occupied)
-}
-
-/// Alias for [`tile_map_contacts`].
-pub fn contacts_in_tiles(
-    shape: &Convex,
-    bounds: TileRect,
-    solid: &[TileCoord],
-) -> Vec<TileContact> {
-    tile_map_contacts(shape, bounds, solid)
 }
 
 /// Whether `shape` overlaps any solid tile with positive area.
@@ -210,23 +141,12 @@ pub fn tile_map_overlaps(shape: &Convex, bounds: TileRect, solid: &[TileCoord]) 
         .any(|entry| entry.contact.depth > Fx::ZERO)
 }
 
-/// Alias for [`tile_overlaps_solid`].
-pub fn overlaps_solid_tiles(shape: &Convex, solid: &[TileCoord]) -> bool {
-    tile_overlaps_solid(shape, solid)
-}
-
 /// A borrowed bounded tile occupancy, the collision view of `ColliderShape::TileMap`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TileMapCollider<'a> {
     pub bounds: TileRect,
     pub solid: &'a [TileCoord],
 }
-
-/// Alias for [`TileMapCollider`].
-pub type TileMapView<'a> = TileMapCollider<'a>;
-
-/// Alias for [`TileMapCollider`].
-pub type TileCollider<'a> = TileMapCollider<'a>;
 
 impl<'a> TileMapCollider<'a> {
     pub const fn new(bounds: TileRect, solid: &'a [TileCoord]) -> Self {
@@ -313,9 +233,4 @@ pub fn tile_map_shape(map: &world::TileMap, bounds: TileRect) -> ColliderShape {
         bounds,
         solid: read_tile_map(map, bounds),
     }
-}
-
-/// Alias for [`tile_map_shape`].
-pub fn tile_occupancy(map: &world::TileMap, bounds: TileRect) -> ColliderShape {
-    tile_map_shape(map, bounds)
 }

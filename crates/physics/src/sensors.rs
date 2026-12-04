@@ -37,9 +37,6 @@ impl<'a> TileSensorCandidate<'a> {
     }
 }
 
-/// Alias for [`TileSensorCandidate`].
-pub type TileCandidate<'a> = TileSensorCandidate<'a>;
-
 /// Sensor pairs at a committed tick, in ascending collider-ID order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SensorSet {
@@ -93,14 +90,6 @@ impl SensorSet {
             }
         }
         Self { pairs }
-    }
-
-    /// Alias for [`SensorSet::gather_with_tiles`].
-    pub fn gather_tiles(
-        candidates: &[SensorCandidate<'_>],
-        tiles: &[TileSensorCandidate<'_>],
-    ) -> Self {
-        Self::gather_with_tiles(candidates, tiles)
     }
 
     /// Enter for pairs added since `previous`, Exit for pairs removed, sorted by pair.

@@ -54,7 +54,7 @@ fn tile_candidates_use_each_solid_cell_not_the_whole_rectangle() {
     assert_eq!(broad.pairs(), vec![pair(1, 2), pair(1, 4)]);
 
     let mut empty = BroadPhase::new();
-    empty.insert_tile_map(ColliderId(5), BodyId(5), bounds(tile(0, 0), [4, 1]), &[]);
+    empty.insert_tiles(ColliderId(5), BodyId(5), bounds(tile(0, 0), [4, 1]), &[]);
     empty.insert(
         ColliderId(6),
         BodyId(6),
@@ -101,7 +101,7 @@ fn tile_candidates_cover_negative_cells_and_ignore_insertion_order() {
     let mut backward = BroadPhase::new();
     backward.insert(ColliderId(3), BodyId(3), &second);
     backward.insert(ColliderId(2), BodyId(2), &first);
-    backward.insert_tile_map(
+    backward.insert_tiles(
         ColliderId(1),
         BodyId(1),
         bounds(tile(-1, -1), [2, 2]),

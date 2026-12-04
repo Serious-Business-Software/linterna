@@ -42,30 +42,30 @@ fn named_tile_map_helpers_match_the_borrowed_view() {
     );
     assert!(tile_map_overlaps(&moving, area, &solid));
     assert_eq!(
-        tile_map_cast(&moving, area, &solid, v(2, 0)),
-        cast_tile_map(&moving, area, &solid, v(2, 0))
+        cast_tile_map(&moving, area, &solid, v(2, 0)),
+        cast_tiles(&moving, &solid, v(2, 0))
     );
 
-    let view: TileMapView<'_> = TileCollider::new(area, &solid);
+    let view = TileMapCollider::new(area, &solid);
     assert_eq!(view.contacts(&moving), tile_contacts(&moving, &solid));
     assert_eq!(
         view.cast(&moving, v(2, 0)),
-        tile_map_cast(&moving, area, &solid, v(2, 0))
+        cast_tile_map(&moving, area, &solid, v(2, 0))
     );
 }
 
 #[test]
-fn tile_contacts_and_cast_hits_read_through_to_their_convex_result() {
+fn tile_contacts_and_cast_hits_expose_their_convex_result() {
     let solid = vec![tile(0, 0)];
     let inside = circle(Vec2Fx::new(quarter(), half()), quarter());
     let entry = tile_contacts(&inside, &solid)[0];
     assert_eq!(entry.tile, tile(0, 0));
-    assert_eq!(entry.normal, v(-1, 0));
-    assert_eq!(entry.depth, half());
+    assert_eq!(entry.contact.normal, v(-1, 0));
+    assert_eq!(entry.contact.depth, half());
 
     let clear = circle(Vec2Fx::new(half().neg(), half()), quarter());
     let hit = cast_tiles(&clear, &solid, v(2, 0)).expect("wall");
     assert_eq!(hit.tile, tile(0, 0));
-    assert_eq!(hit.toi, Fx(8_192));
-    assert_eq!(hit.normal, Some(v(-1, 0)));
+    assert_eq!(hit.hit.toi, Fx(8_192));
+    assert_eq!(hit.hit.normal, Some(v(-1, 0)));
 }
