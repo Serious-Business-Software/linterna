@@ -2044,3 +2044,20 @@ cases fail on assertions).
 Results: the five gesture cases pass; the fixture-driven touch and recording cases still
 pass with the live recognizer, which keeps their frozen goldens unchanged. Workspace
 tests, clippy, formatting, wasm web and runtime without default features pass.
+
+## [I-4] Scale and cancel browser touch reports
+
+Plan: add `runtime::input::touch` with `CanvasMetrics` (scales a canvas-local CSS point to
+drawable pixels and rejects non-finite, negative, or empty sizes), `TouchReport`, and
+`TouchCapture`. The capture tracks live contacts, queues `DeviceEvent::Touch` in delivery
+order, cancels every live contact on a cancel phase or an explicit `cancel`, turns an
+invalid move or end into a cancel for its own contact, ignores late reports, and reports
+which mouse reports are touch duplicates.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_touch_capture.rs` (unresolved
+`CanvasMetrics`, `TouchReport` and `TouchCapture`).
+
+Results: the five capture cases pass; workspace tests, clippy, formatting, wasm web and
+runtime without default features pass, and both simulation hashes are unchanged.
