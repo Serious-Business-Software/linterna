@@ -2061,3 +2061,22 @@ First failing test: `crates/runtime/tests/input_touch_capture.rs` (unresolved
 
 Results: the five capture cases pass; workspace tests, clippy, formatting, wasm web and
 runtime without default features pass, and both simulation hashes are unchanged.
+
+## [I-4] Capture canvas touches for the web player
+
+Plan: add `web::touch`, a canvas touch path that stays natively testable. `event_phase`
+maps the four DOM touch event names, `reports` turns changed touches into canvas-local
+reports (subtracting the canvas origin and dropping negative identifiers), and
+`TouchQueue` keeps the canvas metrics current, scales every report to drawable pixels
+through `TouchCapture`, cancels live contacts, and drops pointer reports of type touch or
+compatibility mouse reports for the rest of a tick that saw a touch. On wasm targets
+`CanvasTouch::attach` binds the four listeners, reads the canvas rect and drawable size,
+and removes its listeners on drop. The player itself is not rewired; canvas touch has no
+DOM glue until cutover.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/touch_capture.rs` (unresolved `web::touch`).
+
+Results: the five capture cases pass; workspace tests, clippy, formatting, wasm web and
+runtime without default features pass, and both simulation hashes are unchanged.
