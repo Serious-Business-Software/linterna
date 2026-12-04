@@ -10,6 +10,7 @@ mod live;
 mod map;
 mod resolver;
 mod state;
+mod text;
 mod touch;
 
 pub use gestures::*;
@@ -19,4 +20,5 @@ pub use live::*;
 pub use map::*;
 pub use resolver::*;
 pub use state::*;
+pub use text::*;
 pub use touch::*;

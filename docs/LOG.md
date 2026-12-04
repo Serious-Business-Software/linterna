@@ -2080,3 +2080,13 @@ First failing test: `crates/web/tests/touch_capture.rs` (unresolved `web::touch`
 
 Results: the five capture cases pass; workspace tests, clippy, formatting, wasm web and
 runtime without default features pass, and both simulation hashes are unchanged.
+
+## [I-5] Translate desktop text commits and deduplicate IME repeats
+
+Plan: add `runtime::input::DesktopText` and `TextReport` so a desktop adapter can turn physical key text and winit IME commits into the contract's ordered `TextEvent` stream. Platform key text waits in a small buffer, an IME commit that repeats it becomes one event, and `flush` emits text no commit repeated.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_text_desktop_commit.rs` (`platform_key_text_and_the_matching_ime_commit_are_one_event`); failed with E0432 for the missing `DesktopText` and `TextReport`.
+
+Results: the five desktop commit cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
