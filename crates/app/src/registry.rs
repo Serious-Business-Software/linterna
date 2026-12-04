@@ -29,7 +29,7 @@ pub fn agent_registry_with_previews() -> agent::Registry {
     let mut registry = agent_registry();
     registry.entries.push(agent::entry::<survival::SurvivalRun>(
         SURVIVAL_CONFIG,
-        "Survival neighbourhood preview. Set /layout_overlay=true before capture.",
+        "Survival slice (WASD move, Shift run, E interact/barricade, Click attack, Z sleep/wake). Set /layout_overlay=true before capture.",
     ));
     registry
 }
