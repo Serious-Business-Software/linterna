@@ -75,7 +75,7 @@ pub struct LiveInput {
 }
 
 impl LiveInput {
-    /// The production coordinator uses the shared live state and inert gestures until the touch lane lands.
+    /// The production coordinator: the shared live state with the contact gesture recognizer.
     pub fn new(map: ActionMap, viewport: [u32; 2]) -> Self {
         Self::with_state(map, viewport, super::LiveState::new(viewport))
     }

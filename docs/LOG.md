@@ -2026,3 +2026,21 @@ the snapshot tracker or the device stream. The first red file is
 
 Results: the five rumble cases pass; workspace tests, clippy, formatting, the
 wasm web check and the runtime no-default-features check pass.
+
+## [I-4] Add the shared contact gesture recognizer
+
+Plan: make `Gestures::new` use a production `ContactGestures` recognizer instead of the
+inert one. It projects drawable pixels through the Q16 letterbox into virtual screen
+pixels, emits one tap for a contact that lifts within 12 sampled ticks and stays within
+8 pixels of its origin, latches drag at 8 pixels with positive up components, hands a
+second contact over to pinch until both lift, and clears everything on cancel or reset.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_gestures.rs` (inert recognizer, so
+`tap_needs_a_short_contact_inside_the_letterbox` and the drag, pinch, and extra-contact
+cases fail on assertions).
+
+Results: the five gesture cases pass; the fixture-driven touch and recording cases still
+pass with the live recognizer, which keeps their frozen goldens unchanged. Workspace
+tests, clippy, formatting, wasm web and runtime without default features pass.
