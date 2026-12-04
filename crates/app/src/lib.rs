@@ -15,6 +15,7 @@ pub mod registry;
 pub mod repl;
 pub mod runner;
 pub mod sim_thread;
+pub mod survival_bots;
 
 /// The shared entry point of the `linterna` binary and its `app` alias.
 pub fn main_entry() -> anyhow::Result<()> {
