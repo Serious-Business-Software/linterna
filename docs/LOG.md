@@ -1743,3 +1743,17 @@ filters, and the next continuation. The first red file is
 ## [F-62] Count a missing struct literal (E0422) as missing symbols
 
 The red check treats a new test's compile failure on the parent as a valid red only when every error code means "the code does not exist yet". E0422 ("cannot find struct, variant or union type") was missing from that list, so a new test that builds a struct literal of a type the parent lacks (P-1's `cast_shapes.rs` and `filter_sensors.rs`) failed red_green with `OtherCompileError(["E0422"])` although it was red for the right reason. Added E0422 to `MISSING` in `xtask/src/gate/checks/red_green.rs`. Test that failed first: `xtask/tests/gate_red_missing_struct.rs` (two cases asserted MissingSymbols and got `OtherCompileError(["E0422"])`); a real type error next to E0422 is still reported.
+## [P-1] Place convex shapes with fixed-point rotation
+
+Plan: add `crates/physics/src/math.rs` with integer sine and cosine over the
+`Angle` turn (fifth-order series, exact quarter turns) and `rotate`, then place
+every `ConvexShape` in the collision kernel's origin-relative frame as a convex
+core polygon plus radius. The AABB keeps world axes and an unrotated offset;
+box, polygon, capsule and circle rotate offset and axes with the owner. No
+float appears in the crate. The first red file is
+`crates/physics/tests/shape_placement.rs`, which failed on unresolved `Convex`
+and `place_shape`.
+
+Results: the new test passes; `LINTERNA_NO_DEVICES=1 cargo test --workspace`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all
+--check`, the wasm web check and the runtime no-default-features check pass.

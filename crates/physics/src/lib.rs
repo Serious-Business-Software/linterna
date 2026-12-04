@@ -6,9 +6,11 @@ pub use world::{TileCoord, TileRect};
 
 mod backend;
 mod checkpoint;
+mod collide;
 mod commands;
 mod config;
 mod definitions;
+mod math;
 pub mod scripted;
 pub mod topology;
 pub mod trace;
@@ -16,7 +18,9 @@ mod types;
 
 pub use backend::*;
 pub use checkpoint::*;
+pub use collide::*;
 pub use commands::*;
 pub use config::checked_rebase;
+pub use math::*;
 pub use topology::*;
 pub use types::*;
