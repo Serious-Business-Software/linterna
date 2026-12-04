@@ -38,8 +38,8 @@ pub fn cos(angle: Angle) -> Fx {
     }
 }
 
-/// `sin(rem / QUARTER_TURN * pi / 2)` for `rem` in `0..=QUARTER_TURN`, from the fifth-order
-/// Taylor series. The largest observed error against exact values is one raw unit.
+/// `sin(rem / QUARTER_TURN * pi / 2)` for `rem` in `0..=QUARTER_TURN`, from the Taylor series
+/// through `x^9` (ninth order). The largest observed error against exact values is one raw unit.
 fn quarter_sin(rem: u32) -> Fx {
     if rem == 0 {
         return Fx::ZERO;

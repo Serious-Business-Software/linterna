@@ -1825,3 +1825,15 @@ case on the kernel. The first red file is `crates/physics/tests/filter_sensors.r
 failed on unresolved `ColliderView` and `SensorSet`.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-1] Hold the mover when a cast exhausts its step budget
+
+Plan: make `cast` report a conservative hit at the last verified time and normal when
+`CAST_STEP_BUDGET` runs out, instead of a miss, matching fixed rule 5 of the physics
+contract. Name the budget so frozen limits can later own it, document exhaustion on
+`CastHit` and `cast`, and correct the `quarter_sin` comment to ninth order. The first red
+file is `crates/physics/tests/cast_budget.rs`: a shallow grazing approach that needs more
+than 64 conservative steps returned `None` on the parent while the moving shape reaches
+the target within the displacement.
+
+Results: the new test passes with the workspace checks below.
