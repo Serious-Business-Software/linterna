@@ -10,6 +10,9 @@ pub use pads::*;
 pub use rumble::*;
 pub use window::*;
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use super::{DeviceEvent, HostEvent, InputBackend, PadId, Rumble, RumbleError};
 
 /// The desktop backend queue: translated window reports, polled pads, and best-effort rumble.
@@ -88,6 +91,32 @@ impl DesktopBackend {
             }
             None => false,
         }
+    }
+}
+
+/// A cloneable handle to one desktop backend. The runner pushes window reports through the
+/// handle while the frame seam drains it as one registered adapter.
+#[derive(Clone)]
+pub struct SharedDesktop(Rc<RefCell<DesktopBackend>>);
+
+impl SharedDesktop {
+    pub fn new(backend: DesktopBackend) -> Self {
+        Self(Rc::new(RefCell::new(backend)))
+    }
+
+    /// Translate one recorded window report and queue the host events it produces.
+    pub fn push(&self, input: WindowInput) -> bool {
+        self.0.borrow_mut().push(input)
+    }
+}
+
+impl InputBackend for SharedDesktop {
+    fn drain(&mut self, out: &mut Vec<HostEvent>) {
+        self.0.borrow_mut().drain(out);
+    }
+
+    fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
+        self.0.borrow_mut().rumble(pad, effect)
     }
 }
 

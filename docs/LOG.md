@@ -2833,3 +2833,18 @@ explicit empty source list is still an unbind. The first red file is
 Results: the sleep target, default manifest parity, the filtered omitted button and the retained
 deadzone all pass. Existing tests that could see this change: the full workspace suite passes,
 including the legacy import, settings parity, sleep controls and frozen fixture tests.
+
+## [I-7] Cut the desktop runner over to the shared input seam
+
+Plan: re-export `runner_input_map` and `shell_input_map`, add a cloneable `SharedDesktop`
+handle for I-2's desktop backend, and replace the runner's `InputState` and `GamepadPoller`
+fields with one `RunnerInput`. Window reports now go through I-2's `window_input` and desktop
+translation, the backend is registered as a frame adapter, and the runner samples the shared
+live state once per due tick. The duplicated key and mouse translation functions are removed.
+The first red file is `crates/runtime/tests/input_desktop_cutover_window.rs`, which failed on
+unresolved `runner_input_map`, `shell_input_map` and `SharedDesktop`.
+
+Results: the I-2 key and mouse mappings, the imported session map, the Shell's Escape addition
+and a real shared desktop backend feeding the runner seam all pass. Existing tests that could
+see this change: the full workspace suite passes, including the runner and Shell keyboard
+tests.

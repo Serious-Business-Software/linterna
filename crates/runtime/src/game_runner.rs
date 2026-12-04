@@ -1,11 +1,11 @@
 //! The windowed game runner: fixed ticks, interpolated drawing of the game's draw list, keyboard input.
 
-use crate::bindings::{Action, ActionMap, BindingsError, InputSource, MouseButton};
+use crate::bindings::{Action, ActionMap, BindingsError, InputSource};
 use crate::clock::TickClock;
-#[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-use crate::gamepad::GamepadPoller;
 use crate::gfx::Gfx;
-use crate::input_state::InputState;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
+use crate::input::{self, RunnerInput};
 use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer, Bus};
@@ -21,9 +21,9 @@ use std::time::Duration;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::keyboard::KeyCode;
 use winit::window::{Window, WindowId};
 
 /// Frames between title updates.
@@ -35,15 +35,6 @@ pub struct PlayOptions {
     pub bindings: ActionMap,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
-}
-
-fn map_mouse_button(button: WinitMouseButton) -> Option<MouseButton> {
-    match button {
-        WinitMouseButton::Left => Some(MouseButton::Left),
-        WinitMouseButton::Right => Some(MouseButton::Right),
-        WinitMouseButton::Middle => Some(MouseButton::Middle),
-        _ => None,
-    }
 }
 
 /// Applies the shell's percentages to the corresponding audio buses.
@@ -119,11 +110,9 @@ struct GameRunner<G: Game> {
     /// Time between ticks, used to sleep until the next one while the window is minimized.
     tick_period: Duration,
     gfx: Option<Gfx>,
-    #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-    focused: bool,
-    input: InputState,
-    #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-    gamepads: GamepadPoller,
+    #[cfg(not(target_arch = "wasm32"))]
+    desktop: SharedDesktop,
+    input: RunnerInput,
     #[cfg(feature = "audio")]
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     stats: FrameStats,
@@ -143,20 +132,18 @@ impl<G: Game> GameRunner<G> {
         let elapsed_ns =
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
-        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-        self.gamepads.poll_if_focused(self.focused, &mut self.input);
         let (aspect, viewport) = self
             .gfx
             .as_ref()
             .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
+        self.input.set_viewport(viewport);
+        self.input.begin_frame();
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.session.state()).max(1);
         for _ in 0..frame_tick_budget(ticks, scale) {
             let state = self.session.state();
             let camera = camera_for_view(&G::view(state), aspect);
-            let inputs = self
-                .input
-                .take_tick_inputs_in(&camera, viewport, G::mouse_space(state));
+            let inputs = self.input.take_tick_inputs(&camera, G::mouse_space(state));
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
             self.session.step(&inputs);
@@ -230,18 +217,36 @@ impl<G: Game> GameRunner<G> {
         g.present_frame(&camera, &self.frame)
     }
 
-    fn set_focused(&mut self, focused: bool) {
-        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn push_desktop_event(&mut self, el: &ActiveEventLoop, event: &WindowEvent) {
+        let Some(report) = window_input(event) else {
+            return;
+        };
+        #[cfg(feature = "audio")]
+        if let Some(audio) = self.audio.as_mut()
+            && matches!(
+                report,
+                WindowInput::Key {
+                    down: true,
+                    repeat: false,
+                    ..
+                } | WindowInput::MouseButton { down: true, .. }
+            )
         {
-            self.focused = focused;
-            if !focused {
-                self.gamepads.poll_if_focused(false, &mut self.input);
-            }
+            audio.unlock();
         }
-        if !focused {
-            self.input.clear_focus();
-            self.input.clear_all_pads();
+        if let WindowInput::Key {
+            code,
+            down: true,
+            repeat: false,
+        } = report
+            && code == KeyCode::Escape
+            && self.escape_quits
+        {
+            el.exit();
+            return;
         }
+        self.desktop.push(report);
     }
 
     fn update_title(&self) {
@@ -289,49 +294,24 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        match event {
-            WindowEvent::CloseRequested => el.exit(),
+        match &event {
+            WindowEvent::CloseRequested => {
+                el.exit();
+                return;
+            }
             WindowEvent::Resized(s) => {
                 if let Some(g) = self.gfx.as_mut() {
                     g.resize([s.width, s.height]);
                 }
-            }
-            WindowEvent::Focused(focused) => self.set_focused(focused),
-            WindowEvent::CursorLeft { .. } => self.input.cursor_left(),
-            WindowEvent::CursorMoved { position, .. } => {
-                self.input
-                    .set_cursor_px([position.x as f32, position.y as f32]);
-            }
-            WindowEvent::MouseInput { state, button, .. } => {
-                let down = state == ElementState::Pressed;
-                #[cfg(feature = "audio")]
-                if down && let Some(audio) = self.audio.as_mut() {
-                    audio.unlock();
-                }
-                if let Some(btn) = map_mouse_button(button) {
-                    self.input.set_mouse_button(btn, down);
-                }
-            }
-            WindowEvent::MouseWheel { delta, .. } => match delta {
-                MouseScrollDelta::LineDelta(_, y) => self.input.add_wheel_lines(y),
-                MouseScrollDelta::PixelDelta(p) => self.input.add_wheel_pixels(p.y as f32),
-            },
-            WindowEvent::KeyboardInput { event, .. } => {
-                if let PhysicalKey::Code(code) = event.physical_key {
-                    let down = event.state == ElementState::Pressed;
-                    #[cfg(feature = "audio")]
-                    if down && let Some(audio) = self.audio.as_mut() {
-                        audio.unlock();
-                    }
-                    if code == KeyCode::Escape && down && self.escape_quits {
-                        el.exit();
-                    } else {
-                        self.input.set_key(code, down);
-                    }
-                }
+                self.input.set_viewport([s.width, s.height]);
+                return;
             }
             _ => {}
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        self.push_desktop_event(el, &event);
+        #[cfg(target_arch = "wasm32")]
+        let _ = (&event, self.escape_quits);
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -355,6 +335,16 @@ pub fn shell_bindings(mut map: ActionMap) -> Result<ActionMap, BindingsError> {
         map.rebind(0, Action::Back, back)?;
     }
     Ok(map)
+}
+
+/// Adds Escape to player 1's Back action in the shared desktop map.
+pub fn shell_input_map(map: ActionMap) -> Result<input::ActionMap, BindingsError> {
+    runner_input_map(&shell_bindings(map)?)
+}
+
+/// Imports a legacy desktop session map into the shared runner map.
+pub fn runner_input_map(map: &ActionMap) -> Result<input::ActionMap, BindingsError> {
+    input::import_legacy(map)
 }
 
 /// Plays a shell and returns its final session for saving after the window closes.
@@ -382,16 +372,27 @@ fn play_configured<G: Game>(
         }
         audio
     });
+    #[cfg(not(target_arch = "wasm32"))]
+    let desktop = {
+        #[cfg(feature = "gamepad")]
+        let backend = crate::input::desktop::DesktopBackend::with_gilrs();
+        #[cfg(not(feature = "gamepad"))]
+        let backend = crate::input::desktop::DesktopBackend::new();
+        SharedDesktop::new(backend)
+    };
+    let mut input = RunnerInput::new(runner_input_map(&opts.bindings)?, [1280, 720]);
+    #[cfg(not(target_arch = "wasm32"))]
+    input.add_adapter(desktop.clone());
+    #[cfg(target_arch = "wasm32")]
+    let _ = &mut input;
     let mut runner = GameRunner {
         session,
         clock: TickClock::new(G::TICK_RATE),
         tick_period: Duration::from_nanos(1_000_000_000 / u64::from(G::TICK_RATE.max(1))),
         gfx: None,
-        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-        focused: true,
-        input: InputState::new(opts.bindings),
-        #[cfg(all(feature = "gamepad", not(target_arch = "wasm32")))]
-        gamepads: GamepadPoller::try_new(),
+        #[cfg(not(target_arch = "wasm32"))]
+        desktop,
+        input,
         #[cfg(feature = "audio")]
         audio,
         stats: FrameStats::with_window(WINDOW),
