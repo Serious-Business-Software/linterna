@@ -2585,3 +2585,21 @@ Plan: form dynamic islands from the ordered manifolds, let every dynamic body in
 Hypothesis: none (not a performance change).
 
 Results: the 20-box stack sleeps within 180 ticks, two fresh runs produce the same snapshot and hash, a sleeping island restores and continues identically, an impulse wakes every box in the island, a moving kinematic support wakes its sleeper, and a body with `can_sleep = false` keeps its island awake.
+
+## [P-4] Convert angular velocity from Fx turns to Angle units
+
+Plan: `integrate` cast the raw Fx turn amount straight into `Angle`, treating one
+`Fx::ONE.raw()` as a full turn instead of `2^32`. Convert the exact rational turn per tick
+with i64 arithmetic (`angular.raw * Fx::ONE.raw() / tick_hz`) and wrapping to u32, so a
+negative spin wraps to the corresponding unsigned angle. The only other angular state path
+is impulse and contact torque accumulation, which stays in `Velocity::angular` Fx turns per
+second and feeds integration, not a second Angle conversion. The first red file is
+`crates/physics/tests/fixed_rotation.rs`: one turn per second reached only 16,380 Angle
+units after a quarter second instead of a quarter turn.
+
+Hypothesis: none (not a performance change).
+
+Results: the new tests pass. A quarter second at one turn per second is within one Angle
+unit per tick of a quarter turn, the negative spin lands three quarters the other way
+within the same bound, and two equal runs produce identical body state. Existing physics
+tests still pass.

@@ -183,10 +183,12 @@ impl FixedWorld {
                 Some(BodyKind::Dynamic { .. }) if !body.sleeping => {
                     body.velocity.linear = body.velocity.linear.add(self.config.gravity.scale(dt));
                     let delta = body.velocity.linear.scale(dt);
-                    let rotation = body
-                        .pose
-                        .rotation
-                        .wrapping_add(Angle(body.velocity.angular.mul(dt).0 as u32));
+                    // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
+                    // as 2^32. Dividing by the tick rate keeps the exact rational
+                    // turn per tick; the low 32 bits then wrap the signed turn.
+                    let turn = i64::from(body.velocity.angular.raw()) * i64::from(Fx::ONE.raw())
+                        / i64::from(self.config.tick_hz);
+                    let rotation = body.pose.rotation.wrapping_add(Angle(turn as u32));
                     body.pose = advance(&self.config, body.pose, delta, rotation)?;
                 }
                 Some(BodyKind::Kinematic) if !moving.contains(&id) => {
