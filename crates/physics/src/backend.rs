@@ -116,7 +116,7 @@ impl fmt::Display for PhysicsError {
 impl std::error::Error for PhysicsError {}
 
 /// All reads observe the committed tick. A rejected step or restore leaves it intact.
-pub trait PhysicsBackend {
+pub trait PhysicsBackend: Send + Sync {
     fn id(&self) -> &BackendId;
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError>;
     fn body(&self, id: BodyId) -> Option<BodyState>;
@@ -154,7 +154,7 @@ pub enum Capability {
     TileContacts,
 }
 
-pub trait PhysicsFactory {
+pub trait PhysicsFactory: Send + Sync {
     /// Whether this factory runs the given quality scene with real motion. There is no default, so every
     /// backend states its capabilities and a production profile cannot skip the quality fixtures by omission.
     fn supports(&self, capability: Capability) -> bool;

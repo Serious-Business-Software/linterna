@@ -166,6 +166,7 @@ dependencies = [
  "game",
  "gilrs",
  "lantern",
+ "physics",
  "png",
  "pollster",
  "pong",

@@ -2361,3 +2361,20 @@ unresolved `PhysicsFixture` and `FixtureConfig`.
 Results: replay round trip and seek across all four scenes, a seek-and-fork
 branch against a fresh run, saved state inspection, restore continuation
 parity, and the unavailable-backend error all pass.
+
+## [P-6] Register the physics fixture as an off-by-default preview
+
+Plan: add `physics` to the app and register `PhysicsFixture` the same way as
+the other games: a preview agent entry, a `game-run` arm and a
+`game-verify` arm, with its own `physics-fixture.json` pinning the stack scene
+and scripted backend. The default agent catalog and `games()` list stay
+exactly pong and lantern, so nothing about the legacy games changes. Agent
+entries require thread-safe game states, so `PhysicsBackend` and
+`PhysicsFactory` gain `Send + Sync` supertraits; the scripted backend already
+satisfies them and no method signature changes. The first red file is
+`crates/app/tests/physics_fixture_game.rs`, which failed because the registry
+did not know the game.
+
+Results: the legacy catalog assertion, the registry run and replay verify, and
+the unavailable-backend error case pass; the existing agent and survival
+preview tests still pass.

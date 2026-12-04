@@ -7,6 +7,7 @@ use std::path::Path;
 
 const SURVIVAL_CONFIG: &str = include_str!("../../survival/survival.json");
 const PARTICLES_CONFIG: &str = include_str!("../particles.json");
+const PHYSICS_FIXTURE_CONFIG: &str = include_str!("../../physics/physics-fixture.json");
 
 /// The default catalog for agent sessions.
 pub fn agent_registry() -> agent::Registry {
@@ -38,6 +39,10 @@ pub fn agent_registry_with_previews() -> agent::Registry {
             PARTICLES_CONFIG,
             "Particle fountains preview. Set /count to 1..6 before capture.",
         ));
+    registry.entries.push(agent::entry::<physics::fixture::PhysicsFixture>(
+        PHYSICS_FIXTURE_CONFIG,
+        "Physics fixture preview: stack, joints, bullets or character scene. Set /scene, and pin the matching scripted backend fields.",
+    ));
     registry
 }
 
@@ -71,6 +76,9 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
         "particles" => {
             game_cmd::execute::<crate::particles_preview::Particles>(PARTICLES_CONFIG, cmd)
         }
+        "physics-fixture" => {
+            game_cmd::execute::<physics::fixture::PhysicsFixture>(PHYSICS_FIXTURE_CONFIG, cmd)
+        }
         other => Err(unknown(other)),
     }
 }
@@ -90,6 +98,7 @@ pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
         "lantern" => verify::<lantern::Lantern>(r)?,
         "survival" => verify::<survival::SurvivalRun>(r)?,
         "particles" => verify::<crate::particles_preview::Particles>(r)?,
+        "physics-fixture" => verify::<physics::fixture::PhysicsFixture>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {
