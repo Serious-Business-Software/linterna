@@ -2624,3 +2624,14 @@ Results: both new tests pass. The large impulse returns `LimitExceeded("impulse 
 with the snapshot, body and tick unchanged, and the accumulating batch is rejected at the
 first addition that would leave i32, also leaving no partial state. Existing physics tests
 still pass.
+
+## [P-3] Bound tile occupancy contacts and read the world adapter
+
+Plan: add `crates/physics/src/tiles.rs` with unit-tile geometry in the origin-relative
+frame, canonical contact generation against a sorted solid occupancy, positive-area
+overlap, a borrowed `TileMapCollider` view, and a world-map adapter that reads only solid
+tiles inside a half-open `TileRect` in ascending x then y order. Opaque-only tiles never
+become solids. The first red file is `crates/physics/tests/tile_contacts.rs`, which failed
+on unresolved `tile_contacts`, `TileMapCollider`, and `tile_map_shape`.
+
+Results: the new test passes with the workspace checks below. No simulation hash changes.
