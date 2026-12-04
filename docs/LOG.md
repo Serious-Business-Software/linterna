@@ -1757,3 +1757,13 @@ and `place_shape`.
 Results: the new test passes; `LINTERNA_NO_DEVICES=1 cargo test --workspace`,
 `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all
 --check`, the wasm web check and the runtime no-default-features check pass.
+
+## [P-1] Generate circle contacts against any convex core
+
+Plan: define the contact convention (unit normal from the second shape toward the first,
+non-negative depth, contact point in the overlap) and generate one contact for a circle
+against any placed core: closest feature when outside, nearest face when the centre is
+inside, and a coincident-centre fallback. The first red file is
+`crates/physics/tests/contact_circle.rs`, which failed on unresolved `contact`.
+
+Results: the new test passes with the workspace checks below.

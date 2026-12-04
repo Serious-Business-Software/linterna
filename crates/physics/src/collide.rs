@@ -6,6 +6,7 @@
 
 use crate::math::{rotate, sin_cos};
 use crate::*;
+use fixed::isqrt_u64;
 
 /// A contact between two placed convex shapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,4 +108,178 @@ fn rectangle(center: Vec2Fx, half: Vec2Fx, sin: Fx, cos: Fx) -> Vec<Vec2Fx> {
     .iter()
     .map(|&corner| center.add(rotate(corner, sin, cos)))
     .collect()
+}
+
+/// Generates one contact for two placed shapes.
+///
+/// Returns `None` when the shapes are apart, and a contact with depth zero when they only touch.
+/// A circle core contacts any other core here; pairs of polygonal cores are added next.
+pub fn contact(first: &Convex, second: &Convex) -> Option<Contact> {
+    if first.core.len() == 1 {
+        point_contact(first, second, false)
+    } else if second.core.len() == 1 {
+        point_contact(second, first, true)
+    } else {
+        None
+    }
+}
+
+/// A single-vertex core against any other core. `flipped` turns the result around so the caller
+/// always receives a normal pointing from its second argument toward its first.
+fn point_contact(point: &Convex, other: &Convex, flipped: bool) -> Option<Contact> {
+    let reach = radii(point, other);
+    let center = point.core[0];
+    let hit = if other.core.len() >= 3 && contains(other.core(), center) {
+        let (normal, distance, surface) = nearest_face(center, other.core());
+        Contact {
+            point: midpoint(center, surface),
+            normal,
+            depth: Fx((i64::from(distance.0) + reach) as i32),
+        }
+    } else {
+        let (deep, closest, distance) = closest_features(&point.core, other.core());
+        if distance == 0 {
+            return Some(orient(coincident(point, other), flipped));
+        }
+        if distance > (reach as u128) * (reach as u128) {
+            return None;
+        }
+        let gap = length(distance) as i64;
+        let normal = unit(deep.sub(closest));
+        Contact {
+            point: midpoint(
+                deep.sub(normal.scale(point.radius)),
+                closest.add(normal.scale(other.radius)),
+            ),
+            normal,
+            depth: Fx((reach - gap) as i32),
+        }
+    };
+    Some(orient(hit, flipped))
+}
+
+fn coincident(first: &Convex, second: &Convex) -> Contact {
+    Contact {
+        point: first.center(),
+        normal: Vec2Fx::new(Fx::ONE, Fx::ZERO),
+        depth: Fx(radii(first, second) as i32),
+    }
+}
+
+fn orient(contact: Contact, flipped: bool) -> Contact {
+    if flipped {
+        Contact {
+            normal: Vec2Fx::new(contact.normal.x.neg(), contact.normal.y.neg()),
+            ..contact
+        }
+    } else {
+        contact
+    }
+}
+
+fn radii(first: &Convex, second: &Convex) -> i64 {
+    i64::from(first.radius.0) + i64::from(second.radius.0)
+}
+
+fn length(distance_sq: u128) -> u32 {
+    isqrt_u64(distance_sq.min(u128::from(u64::MAX)) as u64)
+}
+
+fn contains(polygon: &[Vec2Fx], point: Vec2Fx) -> bool {
+    (0..polygon.len()).all(|i| {
+        let a = polygon[i];
+        cross_raw(polygon[(i + 1) % polygon.len()].sub(a), point.sub(a)) >= 0
+    })
+}
+
+/// The outward normal of the nearest face, its distance, and its closest point, for a point inside.
+fn nearest_face(point: Vec2Fx, polygon: &[Vec2Fx]) -> (Vec2Fx, Fx, Vec2Fx) {
+    let mut best: Option<(i128, Vec2Fx, Fx, Vec2Fx)> = None;
+    for i in 0..polygon.len() {
+        let a = polygon[i];
+        let b = polygon[(i + 1) % polygon.len()];
+        let edge = b.sub(a);
+        let divisor = i128::from(edge.length_raw().max(1));
+        let distance = cross_raw(edge, point.sub(a)) / divisor;
+        if best.is_none_or(|(known, _, _, _)| distance < known) {
+            let normal = unit(Vec2Fx::new(edge.y, edge.x.neg()));
+            let surface = closest_on_segment(point, a, b);
+            best = Some((distance, normal, Fx(distance as i32), surface));
+        }
+    }
+    best.map(|(_, normal, distance, surface)| (normal, distance, surface))
+        .unwrap_or((Vec2Fx::new(Fx::ONE, Fx::ZERO), Fx::ZERO, point))
+}
+
+/// The closest pair of points between two cores, as `(on_first, on_second, squared distance)`.
+fn closest_features(first: &[Vec2Fx], second: &[Vec2Fx]) -> (Vec2Fx, Vec2Fx, u128) {
+    let mut best = (first[0], second[0], u128::MAX);
+    for &a in first {
+        for &b in second {
+            consider(&mut best, a, b);
+        }
+    }
+    if first.len() >= 2 {
+        for &b in second {
+            for i in 0..first.len() {
+                let a = closest_on_segment(b, first[i], first[(i + 1) % first.len()]);
+                consider(&mut best, a, b);
+            }
+        }
+    }
+    if second.len() >= 2 {
+        for &a in first {
+            for i in 0..second.len() {
+                let b = closest_on_segment(a, second[i], second[(i + 1) % second.len()]);
+                consider(&mut best, a, b);
+            }
+        }
+    }
+    best
+}
+
+fn consider(best: &mut (Vec2Fx, Vec2Fx, u128), a: Vec2Fx, b: Vec2Fx) {
+    let distance = distance_sq(a, b);
+    if distance < best.2 {
+        *best = (a, b, distance);
+    }
+}
+
+fn closest_on_segment(point: Vec2Fx, a: Vec2Fx, b: Vec2Fx) -> Vec2Fx {
+    let edge = b.sub(a);
+    let extent = i128::from(edge.length_sq_raw());
+    if extent == 0 {
+        return a;
+    }
+    let projection = dot_raw(point.sub(a), edge);
+    if projection <= 0 {
+        return a;
+    }
+    if projection >= extent {
+        return b;
+    }
+    a.add(edge.scale(Fx(((projection << 16) / extent) as i32)))
+}
+
+fn midpoint(a: Vec2Fx, b: Vec2Fx) -> Vec2Fx {
+    let mean = |p: Fx, q: Fx| Fx(((i64::from(p.0) + i64::from(q.0)) / 2) as i32);
+    Vec2Fx::new(mean(a.x, b.x), mean(a.y, b.y))
+}
+
+fn unit(vector: Vec2Fx) -> Vec2Fx {
+    vector.normalize_or_zero()
+}
+
+fn dot_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
+    i128::from(a.x.0) * i128::from(b.x.0) + i128::from(a.y.0) * i128::from(b.y.0)
+}
+
+fn cross_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
+    i128::from(a.x.0) * i128::from(b.y.0) - i128::from(a.y.0) * i128::from(b.x.0)
+}
+
+fn distance_sq(a: Vec2Fx, b: Vec2Fx) -> u128 {
+    let dx = i128::from(a.x.0) - i128::from(b.x.0);
+    let dy = i128::from(a.y.0) - i128::from(b.y.0);
+    (dx * dx + dy * dy) as u128
 }
