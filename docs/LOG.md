@@ -2216,3 +2216,26 @@ Results: an empty browser reads defaults without writing, a save writes exactly 
 reads back, other entries and a damaged controls entry are handled as specified, and blocked
 reads or writes are reported while the saved document survives. The wasm target check builds
 the `localStorage` adapter. Existing tests that could see this change: none (new module only).
+
+## [I-6] Capture the next input for a controls panel slot
+
+Plan: add `crates/runtime/src/input/panel.rs` with `ControlsPanel` and `PanelEdit`. The panel is
+built on `game::Ui`: one button row per target in name order (a window of eight rows follows
+the selection), plus `Player`, `Reset` and `Back` buttons on a fixed screen rectangle. A confirm
+on a row starts a capture; the capture consumes the first fresh digital press from the host's
+`pressed` list, which the host observes before game filtering, and turns it into a full
+replacement binding: one source for a button target, that source on the positive side for an
+axis target, and nothing for an aim target, which waits because digital sources cannot feed
+analog aim. The tick that starts a capture never binds a press from the same tick, so entering
+capture needs another press. The panel owns no bindings: it reports `Bind`, `Reset` or `Close`
+and the host saves them at the next tick boundary.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_panel_capture.rs` (missing `ControlsPanel` and
+`PanelEdit`).
+
+Results: confirming a row captures and binds the next press once, the starting press is never
+bound, an axis row binds the positive side, an aim row keeps waiting for a usable input, the
+player button cycles without an edit, and reset, close and capture cancellation are reported.
+Existing tests that could see this change: none (new module only).
