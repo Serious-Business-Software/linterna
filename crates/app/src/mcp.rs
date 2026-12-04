@@ -39,7 +39,8 @@ const INSTRUCTIONS: &str = "Linterna runs deterministic games headlessly. Call `
 game's config and its default. `open` starts a session (ids s1, s2, ...) at tick 0. `step` advances it: `inputs` is \
 one {\"players\": [...]} object held for every tick, or an array of them, one per tick; `players` lists one to \
 four players (the rest are idle), each with optional `axis` [x, y] (each -1..=1, default [0, 0]) and `buttons` \
-(default 0), and an optional `mouse` object (`pos`, `buttons`, `wheel`). `state` reads the state, whole or at a JSON \
+(default 0), an optional `mouse` object (`pos`, `buttons`, `wheel`), and an optional `aim` array of four \
+slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick aim; [0, 0] records as null). `state` reads the state, whole or at a JSON \
 pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. \
 `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
 `save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \

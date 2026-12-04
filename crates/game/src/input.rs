@@ -78,6 +78,13 @@ pub struct Inputs {
     pub aim: [Option<[i16; 2]>; 4],
 }
 
+/// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
+/// stick (`[0, 0]`) is recorded as no aim.
+fn canonical_aim(aim: Option<[i16; 2]>) -> Option<[i16; 2]> {
+    aim.map(|a| a.map(|v| v.max(-i16::MAX)))
+        .filter(|a| *a != [0, 0])
+}
+
 fn no_aim(aim: &[Option<[i16; 2]>; 4]) -> bool {
     aim.iter().all(Option::is_none)
 }
@@ -105,7 +112,7 @@ impl Inputs {
         Inputs {
             players: self.players.map(PlayerInput::clamped),
             mouse: self.mouse.map(MouseInput::clamped),
-            aim: self.aim,
+            aim: self.aim.map(canonical_aim),
         }
     }
 }
