@@ -1675,3 +1675,10 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_legacy_import.rs` (missing `import_legacy`).
 
 Results: desktop and web legacy imports match the old aggregated inputs for two players and add the left stick; omitted actions stay unbound.
+## [Q6] Add parallax layers at a fixed fraction of the camera
+
+Plan: add `game::parallax::Parallax`, a fixed-point helper that places a
+background image at factor 0 (fixed to the screen), 1 (fixed in the world) or
+between, and repeats it on either axis over enough copies to cover the whole
+view without gaps. `Camera::viewport` exposes the aspect the renderer uses.
+The first red file is `crates/game/tests/parallax.rs`.

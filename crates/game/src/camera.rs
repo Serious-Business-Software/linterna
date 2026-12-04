@@ -85,6 +85,11 @@ impl Camera {
         };
     }
 
+    /// The viewport in pixels used to draw this camera, as last set (or the default).
+    pub fn viewport(&self) -> [u32; 2] {
+        self.viewport
+    }
+
     /// Sets the shake seed, maximum offset in world units per axis, and
     /// positive trauma decay per tick. Decay is clamped to one raw unit through one.
     pub fn set_shake(&mut self, seed: u32, amplitude: Fx, decay: Fx) {
