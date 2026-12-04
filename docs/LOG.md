@@ -2239,3 +2239,23 @@ Results: confirming a row captures and binds the next press once, the starting p
 bound, an axis row binds the positive side, an aim row keeps waiting for a usable input, the
 player button cycles without an edit, and reset, close and capture cancellation are reported.
 Existing tests that could see this change: none (new module only).
+
+## [I-6] Draw the controls panel through the game UI
+
+Plan: add `ControlsPanel::draw`, `binding_label` and `source_label` to
+`crates/runtime/src/input/panel.rs`. The panel reserves consecutive screen draw IDs through
+`game::Ui::draw`, draws one labelled row per visible action (with the row highlighted from the
+board's focus and press state) and the player, reset and back buttons. Labels name the saved
+physical tokens only: key and source variant names, `Mouse` and `Pad` prefixed buttons, `Pad`
+axes, `-` and `+` for axis sides and inverted analog sources, and `unbound` for an empty source
+list, so the panel never shows a transient device ID.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_panel_draw.rs` (missing `ControlsPanel::draw`
+and `source_label`).
+
+Results: the three rows and three buttons draw in screen space with the effective bindings,
+the focused row is marked `Color::Blue`, a capturing row reads `press an input`, and labels
+name the physical tokens for button, axis, analog, inverted and aim bindings. Existing tests
+that could see this change: none (new functions on a new type).

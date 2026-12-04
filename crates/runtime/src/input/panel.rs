@@ -1,9 +1,11 @@
 //! The host-owned controls panel: pick a slot, capture the next fresh input, reset, close.
 
 use fixed::Fx;
-use game::{Inputs, SCREEN_SIZE, Ui, UiRect};
+use game::{DrawList, Inputs, SCREEN_SIZE, Ui, UiRect};
 
-use super::{ActionManifest, Binding, DigitalSource, RecordedControl};
+use super::{
+    ActionManifest, ActionMap, AimSource, AxisSource, Binding, DigitalSource, RecordedControl,
+};
 
 /// The panel covers a fixed screen rectangle, one row per action plus a strip of three buttons.
 const PANEL_WIDTH: i32 = 560;
@@ -121,6 +123,32 @@ impl ControlsPanel {
         edit
     }
 
+    /// Draws one labelled row per visible action plus the player, reset and back buttons, in
+    /// screen space. The highlight comes from the board the last [`ControlsPanel::tick`] used.
+    pub fn draw(
+        &self,
+        board: &Ui,
+        out: &mut DrawList,
+        first_id: u32,
+        manifest: &ActionManifest,
+        map: &ActionMap,
+    ) {
+        let names: Vec<&String> = manifest.targets.keys().collect();
+        let mut ui = board.draw(out, first_id);
+        for (slot, &index) in self.visible(names.len()).iter().enumerate() {
+            let name = names[index];
+            let label = if self.capture == Some(index) {
+                format!("{name}: press an input")
+            } else {
+                format!("{name}: {}", binding_label(map.binding(self.player, name)))
+            };
+            ui.button(ROW_ID + index as u32, row_rect(slot), &label);
+        }
+        ui.button(PLAYER_ID, strip_rect(0), &format!("P{}", self.player + 1));
+        ui.button(RESET_ID, strip_rect(1), "Reset");
+        ui.button(BACK_ID, strip_rect(2), "Back");
+    }
+
     fn visible(&self, len: usize) -> Vec<usize> {
         let start = self
             .selected
@@ -173,4 +201,70 @@ pub(crate) fn strip_rect(index: usize) -> UiRect {
         px(width),
         px(STRIP),
     )
+}
+
+/// A compact one-line label for one binding, or `unbound` when nothing drives the action.
+pub fn binding_label(binding: Option<&Binding>) -> String {
+    let digital = |sources: &[DigitalSource]| {
+        sources
+            .iter()
+            .map(source_label)
+            .collect::<Vec<_>>()
+            .join(" or ")
+    };
+    let mut parts = Vec::new();
+    match binding {
+        None => return "unbound".to_owned(),
+        Some(Binding::Button(sources)) if sources.is_empty() => return "unbound".to_owned(),
+        Some(Binding::Button(sources)) => parts.push(digital(sources)),
+        Some(Binding::Aim(sources)) if sources.is_empty() => return "unbound".to_owned(),
+        Some(Binding::Aim(sources)) => parts.extend(
+            sources
+                .iter()
+                .map(|AimSource::Pad([x, y])| format!("Pad {x:?}/{y:?}")),
+        ),
+        Some(Binding::Axis {
+            negative,
+            positive,
+            analog,
+        }) => {
+            if !negative.is_empty() {
+                parts.push(format!("-{}", digital(negative)));
+            }
+            if !positive.is_empty() {
+                parts.push(format!("+{}", digital(positive)));
+            }
+            parts.extend(analog.iter().map(|signed| {
+                format!(
+                    "{}{}",
+                    if signed.inverted { "-" } else { "+" },
+                    axis_label(&signed.source)
+                )
+            }));
+        }
+    }
+    if parts.is_empty() {
+        "unbound".to_owned()
+    } else {
+        parts.join(" ")
+    }
+}
+
+/// A compact label for one digital source, naming the physical token stored in a profile.
+pub fn source_label(source: &DigitalSource) -> String {
+    match source {
+        DigitalSource::Key(key) => format!("{key:?}"),
+        DigitalSource::Mouse(button) => format!("Mouse {button:?}"),
+        DigitalSource::Pad(button) => format!("Pad {button:?}"),
+        DigitalSource::Tap => "Tap".to_owned(),
+    }
+}
+
+fn axis_label(source: &AxisSource) -> String {
+    match source {
+        AxisSource::Pad(axis) => format!("Pad {axis:?}"),
+        AxisSource::DragX => "DragX".to_owned(),
+        AxisSource::DragY => "DragY".to_owned(),
+        AxisSource::Pinch => "Pinch".to_owned(),
+    }
 }
