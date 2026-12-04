@@ -3,18 +3,21 @@
 //! separate, and the runners cut over to this seam in a later lane.
 
 mod pads;
+mod rumble;
 mod window;
 
 pub use pads::*;
+pub use rumble::*;
 pub use window::*;
 
-use super::{HostEvent, InputBackend, PadId, Rumble, RumbleError};
+use super::{DeviceEvent, HostEvent, InputBackend, PadId, Rumble, RumbleError};
 
 /// The desktop backend queue: translated window reports, polled pads, and best-effort rumble.
 #[derive(Default)]
 pub struct DesktopBackend {
     queue: Vec<HostEvent>,
     pads: Option<DesktopPads<Box<dyn PadReports>>>,
+    rumble: RumbleRouter,
 }
 
 impl DesktopBackend {
@@ -27,6 +30,37 @@ impl DesktopBackend {
         Self {
             queue: Vec::new(),
             pads: Some(DesktopPads::new(Box::new(source))),
+            rumble: RumbleRouter::inert(),
+        }
+    }
+
+    /// A backend that submits effects through the given native sink.
+    pub fn with_rumble(sink: impl RumbleSink + 'static) -> Self {
+        Self {
+            queue: Vec::new(),
+            pads: None,
+            rumble: RumbleRouter::new(sink),
+        }
+    }
+
+    /// Replace the effect sink.
+    pub fn set_rumble(&mut self, sink: impl RumbleSink + 'static) {
+        self.rumble = RumbleRouter::new(sink);
+    }
+
+    /// The effect router, for host cues that target a player slot.
+    pub fn rumble_router(&self) -> &RumbleRouter {
+        &self.rumble
+    }
+
+    /// A backend with gilrs pads and the same gilrs instance behind force feedback.
+    #[cfg(feature = "gamepad")]
+    pub fn with_gilrs() -> Self {
+        let shared = SharedGilrs::new(GilrsPads::try_new());
+        Self {
+            queue: Vec::new(),
+            pads: Some(DesktopPads::new(Box::new(shared.clone()))),
+            rumble: RumbleRouter::new(shared),
         }
     }
 
@@ -44,6 +78,9 @@ impl DesktopBackend {
     ///
     /// Returns false when the report carries nothing for the host stream.
     pub fn push(&mut self, input: WindowInput) -> bool {
+        if let WindowInput::Focus(focused) = input {
+            self.rumble.set_focused(focused);
+        }
         match window::translate(input) {
             Some(event) => {
                 self.queue.push(event);
@@ -56,13 +93,27 @@ impl DesktopBackend {
 
 impl InputBackend for DesktopBackend {
     fn drain(&mut self, out: &mut Vec<HostEvent>) {
+        let first = self.queue.len();
         if let Some(pads) = self.pads.as_mut() {
             pads.drain(&mut self.queue);
+        }
+        for event in &self.queue[first..] {
+            match event {
+                HostEvent::Device(DeviceEvent::PadConnected(id)) => {
+                    let force_feedback = self
+                        .pads
+                        .as_ref()
+                        .is_some_and(|pads| pads.supports_force_feedback(*id));
+                    self.rumble.connect(*id, force_feedback);
+                }
+                HostEvent::Device(DeviceEvent::PadDisconnected(id)) => self.rumble.disconnect(*id),
+                _ => {}
+            }
         }
         out.append(&mut self.queue);
     }
 
-    fn rumble(&mut self, _pad: PadId, _effect: Rumble) -> Result<(), RumbleError> {
-        Err(RumbleError::Unavailable)
+    fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
+        self.rumble.submit(pad, effect)
     }
 }

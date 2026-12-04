@@ -150,9 +150,11 @@ pub fn gilrs_report(event: &gilrs::Event) -> Option<PadInput> {
 }
 
 /// The gilrs-backed desktop pad source, inert when devices are disabled or gilrs cannot open.
+/// It also owns the live effects, so pads and force feedback share one gilrs instance.
 #[cfg(feature = "gamepad")]
 pub struct GilrsPads {
     gilrs: Option<gilrs::Gilrs>,
+    effects: std::collections::HashMap<PadId, gilrs::ff::Effect>,
 }
 
 #[cfg(feature = "gamepad")]
@@ -163,11 +165,70 @@ impl GilrsPads {
         } else {
             gilrs::Gilrs::new().ok()
         };
-        Self { gilrs }
+        Self {
+            gilrs,
+            effects: std::collections::HashMap::new(),
+        }
     }
 
     pub fn is_available(&self) -> bool {
         self.gilrs.is_some()
+    }
+
+    /// Play a best-effort effect on the pad, or stop it when the duration is zero.
+    pub fn play(
+        &mut self,
+        pad: PadId,
+        effect: crate::input::Rumble,
+    ) -> Result<(), crate::input::RumbleError> {
+        use crate::input::RumbleError;
+        let Some(gilrs) = self.gilrs.as_mut() else {
+            return Err(RumbleError::Unavailable);
+        };
+        let id = gilrs
+            .gamepads()
+            .find(|(id, _)| usize::from(*id) as u64 == pad)
+            .map(|(id, _)| id)
+            .ok_or(RumbleError::Disconnected)?;
+        let supported = gilrs
+            .connected_gamepad(id)
+            .is_some_and(|gamepad| gamepad.is_ff_supported());
+        if !supported {
+            return Err(RumbleError::Unsupported);
+        }
+        if effect.duration_ms == 0 {
+            self.effects.remove(&pad);
+            return Ok(());
+        }
+        let scheduling = gilrs::ff::Replay {
+            after: gilrs::ff::Ticks::from_ms(0),
+            play_for: gilrs::ff::Ticks::from_ms(u32::from(effect.duration_ms)),
+            with_delay: gilrs::ff::Ticks::from_ms(0),
+        };
+        let mut builder = gilrs::ff::EffectBuilder::new();
+        builder
+            .add_effect(gilrs::ff::BaseEffect {
+                kind: gilrs::ff::BaseEffectType::Strong {
+                    magnitude: effect.high,
+                },
+                scheduling,
+                envelope: gilrs::ff::Envelope::default(),
+            })
+            .add_effect(gilrs::ff::BaseEffect {
+                kind: gilrs::ff::BaseEffectType::Weak {
+                    magnitude: effect.low,
+                },
+                scheduling,
+                envelope: gilrs::ff::Envelope::default(),
+            })
+            .gamepads(&[id])
+            .repeat(gilrs::ff::Repeat::For(scheduling.play_for));
+        let effect = builder
+            .finish(gilrs)
+            .map_err(|_| RumbleError::Unavailable)?;
+        effect.play().map_err(|_| RumbleError::Unavailable)?;
+        self.effects.insert(pad, effect);
+        Ok(())
     }
 }
 
@@ -201,5 +262,47 @@ impl PadReports for GilrsPads {
         gilrs
             .gamepads()
             .any(|(id, gamepad)| usize::from(id) as u64 == pad && gamepad.is_ff_supported())
+    }
+}
+
+/// One gilrs instance shared by the polled pad source and the effect sink.
+#[cfg(feature = "gamepad")]
+#[derive(Clone)]
+pub struct SharedGilrs(std::rc::Rc<std::cell::RefCell<GilrsPads>>);
+
+#[cfg(feature = "gamepad")]
+impl SharedGilrs {
+    pub fn new(pads: GilrsPads) -> Self {
+        Self(std::rc::Rc::new(std::cell::RefCell::new(pads)))
+    }
+
+    pub fn is_available(&self) -> bool {
+        self.0.borrow().is_available()
+    }
+}
+
+#[cfg(feature = "gamepad")]
+impl PadReports for SharedGilrs {
+    fn next_report(&mut self) -> Option<PadInput> {
+        self.0.borrow_mut().next_report()
+    }
+
+    fn connected(&self) -> Vec<PadId> {
+        self.0.borrow().connected()
+    }
+
+    fn supports_force_feedback(&self, pad: PadId) -> bool {
+        self.0.borrow().supports_force_feedback(pad)
+    }
+}
+
+#[cfg(feature = "gamepad")]
+impl crate::input::desktop::RumbleSink for SharedGilrs {
+    fn play(
+        &mut self,
+        pad: PadId,
+        effect: crate::input::Rumble,
+    ) -> Result<(), crate::input::RumbleError> {
+        self.0.borrow_mut().play(pad, effect)
     }
 }

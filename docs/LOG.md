@@ -1972,3 +1972,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_desktop_pads.rs` (E0432, missing `PadInput`, `PadReports`, `DesktopPads`, `translate_pad` and `initial_connects`).
 
 Results: the new tests pass, including two pads driving two players, five-pad promotion, stale reports from a disconnected ID, the exact 0.25 deadzone boundary, and force feedback support reporting. The workspace tests, clippy, fmt, the wasm web check and the runtime no-default-features check pass.
+
+## [I-2] Route desktop force feedback
+
+Plan: add `runtime::input::desktop::rumble` with the `RumbleSink` output seam and `RumbleRouter`, which records connected and force-feedback pads, reports `Unavailable` on an inert router, `Disconnected` or `Unsupported` without reaching the sink, stops every live effect on blur, stops and forgets the effect on disconnect, and forwards a zero duration as a stop. Wire the router into `DesktopBackend`: drained pad connects and disconnects update it, a focus loss stops effects, and `InputBackend::rumble` delegates to it. The gilrs sink builds strong and weak base effects from the low and high magnitudes and shares one gilrs instance with the pad source through `SharedGilrs`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_desktop_rumble.rs` (E0432, missing `RumbleRouter` and `RumbleSink`).
+
+Results: the new tests pass: targeting the assigned pad, unsupported, disconnected and inert results, blur and disconnect stops, backend routing through a pad source, and identical sampled inputs with or without output. The full workspace tests, clippy, fmt, the wasm web check, the runtime no-default-features check and both frozen simulation hashes (`125a5681757a3348`, `e8aecd14507a9b7f`) pass.
