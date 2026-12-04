@@ -14,7 +14,7 @@ mod tiles;
 mod visibility;
 
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
-pub use distance::{DistanceField, TileRect, distance_field};
+pub use distance::{DistanceField, DistanceScratch, TileRect, distance_field, distance_field_with};
 pub use draw::{DrawError, TileDrawIds, draw_tiles};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use noise::{NoiseEvent, NoiseField, noise_field};

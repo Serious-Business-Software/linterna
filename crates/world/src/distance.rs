@@ -44,6 +44,13 @@ impl DistanceField {
     }
 }
 
+/// Reusable storage for repeated distance-field builds, so the search frontier is not
+/// allocated again for every field.
+#[derive(Clone, Debug, Default)]
+pub struct DistanceScratch {
+    frontier: BinaryHeap<Reverse<(u32, TileCoord)>>,
+}
+
 /// Computes distances to open targets inside `area`, up to and including `max_cost`.
 /// All steps stay within the rectangle and use the same movement rules as A*.
 pub fn distance_field(
@@ -52,8 +59,27 @@ pub fn distance_field(
     area: TileRect,
     max_cost: u32,
 ) -> DistanceField {
+    distance_field_with(
+        &mut DistanceScratch::default(),
+        map,
+        targets,
+        area,
+        max_cost,
+    )
+}
+
+/// Computes a distance field using `scratch` for its search frontier. The returned field
+/// owns its tiles, so it stays valid when the scratch is used again.
+pub fn distance_field_with(
+    scratch: &mut DistanceScratch,
+    map: &TileMap,
+    targets: &[TileCoord],
+    area: TileRect,
+    max_cost: u32,
+) -> DistanceField {
+    let mut frontier = std::mem::take(&mut scratch.frontier);
+    frontier.clear();
     let mut tiles = BTreeMap::new();
-    let mut frontier = BinaryHeap::new();
     for &target in targets {
         if area.contains(target) && !map.get(target).solid && !tiles.contains_key(&target) {
             tiles.insert(
@@ -99,5 +125,6 @@ pub fn distance_field(
         }
         tiles.get_mut(&at).unwrap().next = best_step.map(|(_, next)| next);
     }
+    scratch.frontier = frontier;
     DistanceField { tiles }
 }

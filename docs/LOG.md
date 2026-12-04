@@ -2444,3 +2444,10 @@ so the alternating bench target rebuilds the same two fields twenty times.
 
 Results: the `--slowest` flag and the `run_bench_with` entry point pass the new
 test; the bench hash is unchanged.
+
+Second commit: `world::DistanceScratch` and `world::distance_field_with` let a caller
+reuse the search frontier, and `survival::Navigation` now keeps one scratch for its
+cached fields. No behaviour changes. The new test
+`crates/world/tests/distance_field_scratch.rs` compares every cost and every next
+step with the direct build, including scratch reuse across different targets, cost
+limits and area sizes.
