@@ -2329,3 +2329,16 @@ The first red file is `crates/physics/tests/fixture_bullets.rs`, which failed
 because the scene had no tile wall or bullets.
 
 Results: both bullet cases pass.
+
+## [P-6] Tape the character scene's slopes, steps and one-way platform
+
+Plan: give the character scene its setup batch: ground, a right-isosceles
+45 degree slope, a half-unit step, a one-way platform with an upward normal, a
+sensor and a kinematic box mover, plus one character request per tick with the
+contract's skin, ground dot and step thresholds. Record the moved result and
+ground hit per tick and the sensor Enter and Exit edges. Real sweeps and
+threshold proofs stay with the character lane TODO. The first red file is
+`crates/physics/tests/fixture_character.rs`, which failed because the scene
+had no setup or requests.
+
+Results: both character cases pass.

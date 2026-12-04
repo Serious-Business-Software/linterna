@@ -313,6 +313,82 @@ fn bullets_setup() -> Vec<PhysicsCommand> {
     commands
 }
 
+fn character_move() -> CharacterMove {
+    CharacterMove {
+        collider: ColliderId(6),
+        delta: Vec2Fx::new(Fx(8_192), Fx::ZERO),
+        skin: Fx(1),
+        min_ground_dot: GROUND_DOT_45,
+        max_step_height: STEP_HEIGHT,
+        min_step_depth: Fx(16_384),
+        snap_down: Fx(8_192),
+        drop_through: None,
+    }
+}
+
+fn character_setup() -> Vec<PhysicsCommand> {
+    vec![
+        body(1, BodyKind::Static, at(0, 0), Velocity::default()),
+        collider(
+            1,
+            1,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx::from_int(8), Fx(32_768)),
+            }),
+            ColliderKind::Solid,
+        ),
+        body(2, BodyKind::Static, at(2, 0), Velocity::default()),
+        collider(
+            2,
+            2,
+            convex(ConvexShape::Polygon {
+                vertices: vec![
+                    Vec2Fx::new(Fx::ZERO, Fx::ZERO),
+                    Vec2Fx::new(Fx::from_int(2), Fx::ZERO),
+                    Vec2Fx::new(Fx::ZERO, Fx::from_int(2)),
+                ],
+            }),
+            ColliderKind::Solid,
+        ),
+        body(3, BodyKind::Static, at(4, 0), Velocity::default()),
+        collider(
+            3,
+            3,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(32_768), Fx(16_384)),
+            }),
+            ColliderKind::Solid,
+        ),
+        body(4, BodyKind::Static, at(6, 1), Velocity::default()),
+        collider(
+            4,
+            4,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx::ONE, Fx(6_554)),
+            }),
+            ColliderKind::OneWay {
+                local_normal: Vec2Fx::new(Fx::ZERO, Fx::ONE),
+            },
+        ),
+        body(5, BodyKind::Static, at(6, 1), Velocity::default()),
+        collider(
+            5,
+            5,
+            convex(ConvexShape::Circle { radius: Fx(32_768) }),
+            ColliderKind::Sensor,
+        ),
+        body(6, BodyKind::Kinematic, at(-6, 1), Velocity::default()),
+        collider(
+            6,
+            6,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(26_214), Fx(26_214)),
+            }),
+            ColliderKind::Solid,
+        ),
+    ]
+}
+
 fn state(x: i32, y: i32, sleeping: bool) -> BodyState {
     BodyState {
         pose: at(x, y),
@@ -328,6 +404,10 @@ pub fn commands(spec: &SceneSpec, tick: u32) -> Vec<PhysicsCommand> {
         (SceneName::Stack, 0) => stack_setup(),
         (SceneName::Joints, 0) => joints_setup(),
         (SceneName::Bullets, 0) => bullets_setup(),
+        (SceneName::Character, 0) => character_setup(),
+        (SceneName::Character, t) if t < spec.ticks => {
+            vec![PhysicsCommand::MoveCharacter(character_move())]
+        }
         _ => Vec::new(),
     }
 }
@@ -349,8 +429,33 @@ pub fn scripted_factory(spec: &SceneSpec) -> Result<ScriptedFactory, PhysicsErro
     });
     for (tick, frame) in frames.iter_mut().enumerate() {
         let tick = tick as u32;
-        if spec.scene == SceneName::Bullets && tick == 1 {
-            frame.ccd_clamped.push(BodyId(2));
+        match spec.scene {
+            SceneName::Bullets if tick == 1 => frame.ccd_clamped.push(BodyId(2)),
+            SceneName::Character => {
+                if tick >= 1 {
+                    frame.characters.push(CharacterResult {
+                        collider: ColliderId(6),
+                        moved: Vec2Fx::new(Fx(8_192), Fx::ZERO),
+                        ground: Some(GroundHit {
+                            collider: ColliderId(1),
+                            normal: Vec2Fx::new(Fx::ZERO, Fx::ONE),
+                        }),
+                    });
+                }
+                if tick == 10 {
+                    frame.sensors.push(SensorEvent {
+                        pair: [ColliderId(5), ColliderId(6)],
+                        edge: SensorEdge::Enter,
+                    });
+                }
+                if tick == 20 {
+                    frame.sensors.push(SensorEvent {
+                        pair: [ColliderId(5), ColliderId(6)],
+                        edge: SensorEdge::Exit,
+                    });
+                }
+            }
+            _ => {}
         }
         if spec.scene != SceneName::Stack {
             continue;
