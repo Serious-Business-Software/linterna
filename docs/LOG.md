@@ -2820,3 +2820,16 @@ Results: adapter drain order, the queued window path, held levels with one-shot 
 and `QueuedInput` as a backend without a device all pass. Existing tests that could see this
 change: none (new module only; `crates/web/src/lib.rs` module order is reformatted to satisfy
 `cargo fmt --check`).
+
+## [I-7] Import desktop bindings with sleep and a default manifest
+
+Plan: split the desktop legacy import into `legacy_manifest` and `import_legacy`, add the
+missing `sleep` target at button index 6, and add `default_manifest` seeded from the legacy
+default map. Omitted buttons now stay absent instead of becoming empty bindings, while an
+explicit empty source list is still an unbind. The first red file is
+`crates/runtime/tests/input_desktop_cutover_manifests.rs`, which failed on unresolved
+`legacy_manifest` and `default_manifest`.
+
+Results: the sleep target, default manifest parity, the filtered omitted button and the retained
+deadzone all pass. Existing tests that could see this change: the full workspace suite passes,
+including the legacy import, settings parity, sleep controls and frozen fixture tests.

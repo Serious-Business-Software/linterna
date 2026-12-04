@@ -31,18 +31,20 @@ fn axis(negative: Vec<DigitalSource>, positive: Vec<DigitalSource>, stick: AxisS
     }
 }
 
-/// Convert one legacy desktop or browser full-map import into a validated shared map.
-/// Omitted actions stay unbound and the formerly implicit left stick is added to both axes.
-pub fn import_legacy(legacy: &LegacyMap) -> Result<ActionMap, BindingsError> {
-    let buttons = [
-        ("action", LegacyAction::Action),
-        ("start", LegacyAction::Start),
-        ("back", LegacyAction::Back),
-        ("secondary", LegacyAction::Secondary),
-        ("run", LegacyAction::Run),
-        ("interact", LegacyAction::Interact),
-        ("sleep", LegacyAction::Sleep),
-    ];
+const BUTTONS: [(&str, LegacyAction); 7] = [
+    ("action", LegacyAction::Action),
+    ("start", LegacyAction::Start),
+    ("back", LegacyAction::Back),
+    ("secondary", LegacyAction::Secondary),
+    ("run", LegacyAction::Run),
+    ("interact", LegacyAction::Interact),
+    ("sleep", LegacyAction::Sleep),
+];
+
+/// Build the desktop manifest from one legacy full map. Omitted actions stay unbound and the
+/// formerly implicit left stick is added to both axes.
+pub fn legacy_manifest(legacy: &LegacyMap) -> ActionManifest {
+    let buttons = BUTTONS;
     let axes = [
         (
             "move_x",
@@ -59,7 +61,7 @@ pub fn import_legacy(legacy: &LegacyMap) -> Result<ActionMap, BindingsError> {
             PadAxis::LeftY,
         ),
     ];
-    let manifest = ActionManifest {
+    ActionManifest {
         targets: buttons
             .iter()
             .enumerate()
@@ -72,8 +74,9 @@ pub fn import_legacy(legacy: &LegacyMap) -> Result<ActionMap, BindingsError> {
         defaults: std::array::from_fn(|slot| {
             buttons
                 .iter()
-                .map(|&(name, action)| {
-                    (name.into(), Binding::Button(digital(legacy, slot, action)))
+                .filter_map(|&(name, action)| {
+                    let sources = digital(legacy, slot, action);
+                    (!sources.is_empty()).then(|| (name.into(), Binding::Button(sources)))
                 })
                 .chain(axes.iter().map(|&(name, _, negative, positive, stick)| {
                     (
@@ -88,8 +91,17 @@ pub fn import_legacy(legacy: &LegacyMap) -> Result<ActionMap, BindingsError> {
                 .collect()
         }),
         stick_deadzone: legacy.deadzone(),
-    };
-    ActionMap::from_profile(&manifest, &Default::default())
+    }
+}
+
+/// Convert one legacy desktop or browser full-map import into a validated shared map.
+pub fn import_legacy(legacy: &LegacyMap) -> Result<ActionMap, BindingsError> {
+    ActionMap::from_profile(&legacy_manifest(legacy), &Default::default())
+}
+
+/// The built-in desktop manifest, seeded from the current legacy default map.
+pub fn default_manifest() -> ActionManifest {
+    legacy_manifest(&LegacyMap::default())
 }
 
 /// A descriptive alias for [`import_legacy`].
