@@ -1939,3 +1939,16 @@ drop-through collider is skipped for the whole request. The first red file is
 instead of passing through on the way up.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-5] Emit read-only debug segments from committed topology
+
+Plan: add `crates/physics/src/debug.rs` with `debug_draw_state`, which reads the committed
+`CommandState` and emits world-space fixed-point segments for shape outlines (boxes, polygons,
+capsules, and a sixteen-segment circle), bounding boxes, and joint anchors in ascending ID
+order. Contacts and sleeping markers stay empty because the topology keeps no solver contact
+or activation state. The first red file is `crates/physics/tests/debug_segments.rs`, which
+failed on unresolved `debug_draw_state`; it also asserts that repeated drawing leaves the
+encoded topology, its hash, and the next character result byte-identical.
+
+Results: the new test passes with the workspace checks below. The recorded Pong and Lantern
+hashes are unchanged: `125a5681757a3348` and `e8aecd14507a9b7f`.
