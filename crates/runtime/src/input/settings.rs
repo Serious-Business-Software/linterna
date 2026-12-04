@@ -5,7 +5,10 @@ use std::fmt;
 
 use serde_json::Value;
 
-use super::{ActionManifest, ActionMap, Binding, BindingProfile, PROFILE_VERSION, PlayerBindings};
+use super::{
+    ActionManifest, ActionMap, Binding, BindingProfile, BindingsError, PROFILE_VERSION,
+    PlayerBindings,
+};
 
 /// One saved thing that was skipped, so whatever it covered falls back to its defaults.
 /// Rendering it names the narrowest damaged scope: `document`, `game`, `game/player` or
@@ -88,6 +91,66 @@ impl ControlsSettings {
             }
         }
         (settings, diagnostics)
+    }
+
+    /// Replaces (`Some`) or clears (`None`) one action's saved override. The whole candidate is
+    /// validated first, so a rejected edit leaves the document exactly as it was, and a game saved
+    /// with no overrides left is dropped so the document only holds what differs from the defaults.
+    pub fn edit(
+        &mut self,
+        game: &str,
+        manifest: &ActionManifest,
+        player: usize,
+        action: &str,
+        binding: Option<Binding>,
+    ) -> Result<(), BindingsError> {
+        self.change(game, manifest, player, |overrides| match binding {
+            Some(binding) => {
+                overrides[player].insert(action.to_owned(), binding);
+            }
+            None => {
+                overrides[player].remove(action);
+            }
+        })
+    }
+
+    /// Removes every saved override for one player, so that player uses the manifest defaults.
+    pub fn reset(
+        &mut self,
+        game: &str,
+        manifest: &ActionManifest,
+        player: usize,
+    ) -> Result<(), BindingsError> {
+        self.change(game, manifest, player, |overrides| {
+            overrides[player].clear();
+        })
+    }
+
+    fn change(
+        &mut self,
+        game: &str,
+        manifest: &ActionManifest,
+        player: usize,
+        apply: impl FnOnce(&mut [PlayerBindings; 4]),
+    ) -> Result<(), BindingsError> {
+        if player >= 4 {
+            return Err(BindingsError::InvalidPlayer { player });
+        }
+        let (mut overrides, _) = self.overrides(game, manifest);
+        apply(&mut overrides);
+        ActionMap::from_profile(manifest, &overrides)?;
+        if overrides.iter().all(PlayerBindings::is_empty) {
+            self.profiles.remove(game);
+        } else {
+            self.insert(
+                game,
+                BindingProfile {
+                    version: PROFILE_VERSION,
+                    overrides,
+                },
+            );
+        }
+        Ok(())
     }
 
     /// The effective overrides for one game: every saved entry that validates against `manifest`,

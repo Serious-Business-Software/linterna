@@ -2157,3 +2157,23 @@ reported and skipped, and the damaged-entry fixture keeps its three valid entrie
 reporting an unreadable key token at decode time and the unknown action, the wrong-kind
 mappings and the unreadable entry at validation time. Existing tests that could see this
 change: none (new module only).
+
+## [I-6] Validate panel edits before they reach the saved document
+
+Plan: add `ControlsSettings::edit` (replace with `Some`, clear with `None`),
+`ControlsSettings::reset` (clear one player) and their shared `change` path to
+`crates/runtime/src/input/settings.rs`. Each edit starts from the effective overrides, applies
+the change, validates the whole candidate with `ActionMap::from_profile`, and only then writes
+it, so a rejected edit leaves the document byte-identical. A game left with no overrides is
+dropped from the document, so reset returns a game to defaults by removing its entry, and a
+profile is always saved at the current version.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_settings_edits.rs` (missing `edit` and
+`reset`).
+
+Results: replacement, clearing, unsaved-game edits and reset behave as specified; a
+wrong-kind binding, a clear of an unknown action name, an unknown action, out-of-range player
+indices and a wrong-kind edit for another game all fail without touching the document.
+Existing tests that could see this change: none (new methods only).
