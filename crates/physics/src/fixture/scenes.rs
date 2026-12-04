@@ -275,6 +275,44 @@ fn joints_setup() -> Vec<PhysicsCommand> {
     commands
 }
 
+fn bullets_setup() -> Vec<PhysicsCommand> {
+    let solid = (-4..4).map(|y| TileCoord { x: 4, y }).collect();
+    let mut commands = vec![
+        body(1, BodyKind::Static, at(0, 0), Velocity::default()),
+        collider(
+            1,
+            1,
+            ColliderShape::TileMap {
+                bounds: TileRect {
+                    min: TileCoord { x: 4, y: -4 },
+                    size: [1, 8],
+                },
+                solid,
+            },
+            ColliderKind::Solid,
+        ),
+    ];
+    for i in 0u32..4 {
+        let id = u64::from(i) + 2;
+        commands.push(body(
+            id,
+            dynamic(1, true),
+            at(-4, i as i32 * 2 - 3),
+            Velocity {
+                linear: Vec2Fx::new(Fx::from_int(BULLET_UNITS_PER_TICK * 60), Fx::ZERO),
+                angular: Fx::ZERO,
+            },
+        ));
+        commands.push(collider(
+            id,
+            id,
+            convex(ConvexShape::Circle { radius: Fx(16_384) }),
+            ColliderKind::Solid,
+        ));
+    }
+    commands
+}
+
 fn state(x: i32, y: i32, sleeping: bool) -> BodyState {
     BodyState {
         pose: at(x, y),
@@ -289,6 +327,7 @@ pub fn commands(spec: &SceneSpec, tick: u32) -> Vec<PhysicsCommand> {
     match (spec.scene, tick) {
         (SceneName::Stack, 0) => stack_setup(),
         (SceneName::Joints, 0) => joints_setup(),
+        (SceneName::Bullets, 0) => bullets_setup(),
         _ => Vec::new(),
     }
 }
@@ -310,6 +349,9 @@ pub fn scripted_factory(spec: &SceneSpec) -> Result<ScriptedFactory, PhysicsErro
     });
     for (tick, frame) in frames.iter_mut().enumerate() {
         let tick = tick as u32;
+        if spec.scene == SceneName::Bullets && tick == 1 {
+            frame.ccd_clamped.push(BodyId(2));
+        }
         if spec.scene != SceneName::Stack {
             continue;
         }

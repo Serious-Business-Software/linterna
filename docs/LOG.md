@@ -2318,3 +2318,14 @@ because the scene committed no bodies or joints.
 
 Results: both joint cases pass, including the high-water marks and the full
 horizon of empty commits.
+
+## [P-6] Tape the bullet scene's one-unit tile wall
+
+Plan: give the bullet scene its setup batch: a static tile map body with an
+eight-cell one-unit wall and four CCD circles moving two world units per tick,
+recorded as 120 units per second at the fixture's 60 Hz rate, plus one clamped
+mover in the tape. Real no-tunnelling bounds stay with the CCD solver TODO.
+The first red file is `crates/physics/tests/fixture_bullets.rs`, which failed
+because the scene had no tile wall or bullets.
+
+Results: both bullet cases pass.
