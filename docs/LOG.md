@@ -1916,3 +1916,15 @@ a steeper face must stay unclimbed and the threshold must hold on both sides of 
 
 Results: the new test passes with the workspace checks below. The full up, forward, down step
 policy with clearance and support depth follows in its own commit.
+
+## [P-5] Climb half-unit steps with clearance and support depth
+
+Plan: replace the one-cast slope entry with the full grounded step policy from the contract:
+lift by `max_step_height` only when a ceiling does not block, advance over walkable faces only,
+cast down by `max_step_height + skin`, and accept only a walkable landing whose target bounds
+offer support across `min_step_depth` ahead of the landing point. Keep the slope entry in front
+of the step policy and restrict it to sloped forward faces, so a flat step top uses the full
+policy. The first red file is `crates/physics/tests/character_steps.rs`: a 0.5 unit step was
+entered but not crossed, and a step narrower than the minimum depth was accepted.
+
+Results: the new test passes with the workspace checks below.

@@ -130,7 +130,7 @@ pub fn resolve(
             break;
         }
         let placed = inflated.translate(position.sub(start));
-        let Some(hit) = sweep(mover, &placed, solids, remaining, request) else {
+        let Some(hit) = sweep(mover, &placed, solids, remaining, request, false) else {
             position = position.add(remaining);
             break;
         };
@@ -140,15 +140,21 @@ pub fn resolve(
         let Some(normal) = hit.normal else {
             break;
         };
-        if !walkable(normal, request.min_ground_dot)
-            && ground.is_some()
-            && let Some((next, support)) = enter_slope(
+        if !walkable(normal, request.min_ground_dot) && ground.is_some() {
+            if let Some((next, support)) = enter_slope(
                 mover, &inflated, solids, position, start, remaining, request,
-            )
-        {
-            position = next;
-            ground = Some(support);
-            break;
+            ) {
+                position = next;
+                ground = Some(support);
+                break;
+            }
+            if let Some((next, support)) = try_step(
+                mover, &inflated, solids, position, start, remaining, request,
+            ) {
+                position = next;
+                ground = Some(support);
+                break;
+            }
         }
         if walkable(normal, request.min_ground_dot) {
             ground = Some(GroundHit {
@@ -182,10 +188,9 @@ pub fn resolve(
     }
 }
 
-/// Lifts a grounded mover over a lateral obstruction onto a walkable slope.
+/// Lifts a grounded mover over a lateral obstruction onto a walkable slope face.
 ///
-/// The full step policy with clearance and support depth follows in its own slice; this entry
-/// only accepts a forward cast that lands on a face meeting the ground threshold.
+/// Only a sloped forward face qualifies, so a flat step top is left to the full step policy.
 fn enter_slope(
     mover: &CharacterMover,
     inflated: &Convex,
@@ -197,17 +202,16 @@ fn enter_slope(
 ) -> Option<(Vec2Fx, GroundHit)> {
     let up = Vec2Fx::new(Fx::ZERO, request.max_step_height);
     let placed = inflated.translate(position.sub(start));
-    if let Some(hit) = sweep(mover, &placed, solids, up, request) {
-        let blocked = hit.normal.is_none_or(|normal| dot(up, normal) < Fx::ZERO);
-        if blocked {
-            return None;
-        }
+    if let Some(hit) = sweep(mover, &placed, solids, up, request, false)
+        && hit.normal.is_none_or(|normal| dot(up, normal) < Fx::ZERO)
+    {
+        return None;
     }
     let raised = position.add(up);
     let placed = inflated.translate(raised.sub(start));
-    let hit = sweep(mover, &placed, solids, remaining, request)?;
+    let hit = sweep(mover, &placed, solids, remaining, request, false)?;
     let normal = hit.normal?;
-    if !walkable(normal, request.min_ground_dot) {
+    if !walkable(normal, request.min_ground_dot) || normal.y >= Fx(60_000) {
         return None;
     }
     Some((
@@ -217,6 +221,92 @@ fn enter_slope(
             normal,
         },
     ))
+}
+
+/// Advances over walkable faces only, sliding tangentially at each contact.
+fn advance_walkable(
+    inflated: &Convex,
+    solids: &[StagedCollider],
+    mover: &CharacterMover,
+    from: Vec2Fx,
+    start: Vec2Fx,
+    remaining: Vec2Fx,
+    request: &CharacterMove,
+) -> Option<Vec2Fx> {
+    let mut position = from;
+    let mut remaining = remaining;
+    for _ in 0..MAX_SLIDES {
+        if remaining == Vec2Fx::ZERO {
+            break;
+        }
+        let placed = inflated.translate(position.sub(start));
+        let Some(hit) = sweep(mover, &placed, solids, remaining, request, true) else {
+            return Some(position.add(remaining));
+        };
+        let normal = hit.normal?;
+        if !walkable(normal, request.min_ground_dot) {
+            return None;
+        }
+        let travel = remaining.scale(hit.toi);
+        position = position.add(travel);
+        remaining = remaining.sub(travel);
+        remaining = remaining.sub(normal.scale(dot(remaining, normal)));
+    }
+    Some(position)
+}
+
+/// Tries a step over a grounded lateral obstruction: up, forward, then down.
+///
+/// The lift needs headroom, the forward cast must be free or land on a walkable face, and the
+/// downward landing must be walkable and offer support across `min_step_depth`.
+fn try_step(
+    mover: &CharacterMover,
+    inflated: &Convex,
+    solids: &[StagedCollider],
+    position: Vec2Fx,
+    start: Vec2Fx,
+    remaining: Vec2Fx,
+    request: &CharacterMove,
+) -> Option<(Vec2Fx, GroundHit)> {
+    let up = Vec2Fx::new(Fx::ZERO, request.max_step_height);
+    let placed = inflated.translate(position.sub(start));
+    if let Some(hit) = sweep(mover, &placed, solids, up, request, false)
+        && hit.normal.is_none_or(|normal| dot(up, normal) < Fx::ZERO)
+    {
+        return None;
+    }
+    let raised = position.add(up);
+    let forward = advance_walkable(inflated, solids, mover, raised, start, remaining, request)?;
+    let placed = inflated.translate(forward.sub(start));
+    let down = Vec2Fx::new(Fx::ZERO, request.max_step_height.add(request.skin).neg());
+    let hit = sweep(mover, &placed, solids, down, request, false)?;
+    let normal = hit.normal?;
+    if !walkable(normal, request.min_ground_dot) {
+        return None;
+    }
+    let solid = solids.iter().find(|solid| solid.id == hit.collider)?;
+    let landing = forward.add(down.scale(hit.toi));
+    if support_depth(&solid.shape, landing, remaining) < request.min_step_depth {
+        return None;
+    }
+    Some((
+        landing,
+        GroundHit {
+            collider: hit.collider,
+            normal,
+        },
+    ))
+}
+
+/// Horizontal support ahead of `point` on a target's bounds, along the movement direction.
+fn support_depth(target: &Convex, point: Vec2Fx, direction: Vec2Fx) -> Fx {
+    let (min, max) = target.bounds();
+    let edge = if direction.x >= Fx::ZERO {
+        max.x.sub(point.x)
+    } else {
+        point.x.sub(min.x)
+    };
+    edge.max(Fx::ZERO)
 }
 
 /// Whether a support normal is walkable at the configured threshold.
@@ -238,6 +328,7 @@ fn sweep(
     solids: &[StagedCollider],
     delta: Vec2Fx,
     request: &CharacterMove,
+    ignore_along: bool,
 ) -> Option<SweepHit> {
     let mut best: Option<SweepHit> = None;
     for solid in solids {
@@ -247,9 +338,9 @@ fn sweep(
         let Some(hit) = cast(placed, &solid.shape, delta) else {
             continue;
         };
-        if hit.toi == Fx::ZERO
-            && let Some(normal) = hit.normal
+        if let Some(normal) = hit.normal
             && dot(delta, normal) >= Fx::ZERO
+            && (ignore_along || hit.toi == Fx::ZERO)
         {
             continue;
         }
