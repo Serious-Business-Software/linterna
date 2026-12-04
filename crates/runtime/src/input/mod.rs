@@ -1,5 +1,8 @@
 //! Host events, binding contracts, and fixed per-tick input coordination.
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod desktop;
+
 mod gestures;
 mod host;
 mod legacy;

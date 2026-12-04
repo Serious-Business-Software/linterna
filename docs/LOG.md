@@ -1952,3 +1952,13 @@ encoded topology, its hash, and the next character result byte-identical.
 
 Results: the new test passes with the workspace checks below. The recorded Pong and Lantern
 hashes are unchanged: `125a5681757a3348` and `e8aecd14507a9b7f`.
+
+## [I-2] Translate winit keys and mouse into host events
+
+Plan: add `runtime::input::desktop` (desktop only, never compiled for wasm) with the recorded `WindowInput` seam and its `translate` function, the winit physical key and mouse button tables, non-repeat key edges, vertical-only wheel conversion, focus and viewport mapping, and `DesktopBackend` implementing `InputBackend` with an inert rumble result. The runner keeps its current input path; cutover is a later lane.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_desktop_window.rs` (E0432, missing `runtime::input::desktop`).
+
+Results: the new test passes; the workspace tests, clippy, fmt, the wasm web check and the runtime no-default-features check pass.
