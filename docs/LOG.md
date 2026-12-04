@@ -1891,3 +1891,16 @@ Trust argument: the cache is built from the judge tree and the judge Cargo.lock 
 Test-first failures: the five new test files above failed on missing `xtask::gate::dep_cache`, `Cache::seed`/`matches_lock`/`from_value`, `tests::answer_target`, `xtask::gate::parallel::run_jobs`, and `parallel::{STAGE, stage, target}` respectively. This entry is the sixth commit and is docs only.
 
 Measurements still required live, because this container cannot run the Modal app: run the same commit before and after this branch with an empty dependency cache and again with the cache warm. Record per-row wall seconds for `static`, `red_green`, `tests`, `answer_key`, `determinism` and remote overhead, the cache key, whether each of the registry and dependency caches hit, the total, and that every row and verdict is identical to the sequential gate. Check especially that the first cold gate pays the cache build once and that a candidate lock change falls back to a full build. The expected shape is a cold first gate near or above today's total and a warm step gate under 360 s.
+
+## [P-5] Sweep character movers along staged solids
+
+Plan: add `crates/physics/src/character.rs` with the character controller query policy on the
+existing fixed-point `cast` and `contact` kernels. It reads staged static and kinematic solid
+convex colliders in ascending collider-ID order, inflates the mover by the request skin, sweeps
+and slides tangentially, marks ground from a downward skin probe at `min_ground_dot`, and snaps
+down within `snap_down` after grounded motion without an upward request. Add
+`Convex::inflate` for the skin sweep. The first red file is
+`crates/physics/tests/character_sweep.rs`, which failed on unresolved `move_character`.
+
+Results: the new test passes with the workspace checks below. Slopes, steps, one-way platforms
+and debug segments follow in later commits of this lane.

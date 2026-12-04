@@ -75,6 +75,14 @@ impl Convex {
             radius: self.radius,
         }
     }
+
+    /// The same core with the inflation radius grown by `amount`, used for skin sweeps.
+    pub fn inflate(&self, amount: Fx) -> Self {
+        Self {
+            core: self.core.clone(),
+            radius: self.radius.add(amount),
+        }
+    }
 }
 
 /// Places a collider shape in the origin-relative frame.
