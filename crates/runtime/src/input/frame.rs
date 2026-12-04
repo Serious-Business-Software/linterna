@@ -1,0 +1,169 @@
+use game::{Inputs, Space};
+use render::present::Camera;
+
+use super::{
+    ActionMap, DefaultResolver, DeviceEvent, HostEvent, InputBackend, LiveInput, PadId, Rumble,
+    RumbleError,
+};
+
+/// A queue of host events that a window backend fills as callbacks arrive.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct QueuedInput {
+    events: Vec<HostEvent>,
+}
+
+impl QueuedInput {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, event: HostEvent) {
+        self.events.push(event);
+    }
+
+    pub fn push_device(&mut self, event: DeviceEvent) {
+        self.events.push(HostEvent::Device(event));
+    }
+
+    pub fn len(&self) -> usize {
+        self.events.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.events.is_empty()
+    }
+}
+
+impl InputBackend for QueuedInput {
+    fn drain(&mut self, out: &mut Vec<HostEvent>) {
+        out.append(&mut self.events);
+    }
+
+    fn rumble(&mut self, _pad: PadId, _effect: Rumble) -> Result<(), RumbleError> {
+        Err(RumbleError::Unsupported)
+    }
+}
+
+/// Platform adapters, each drained exactly once per frame, in registration order.
+#[derive(Default)]
+pub struct FrameAdapters {
+    adapters: Vec<Box<dyn InputBackend>>,
+}
+
+impl FrameAdapters {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, adapter: impl InputBackend + 'static) {
+        self.push_boxed(Box::new(adapter));
+    }
+
+    pub fn push_boxed(&mut self, adapter: Box<dyn InputBackend>) {
+        self.adapters.push(adapter);
+    }
+
+    pub fn len(&self) -> usize {
+        self.adapters.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.adapters.is_empty()
+    }
+
+    pub fn drain_into(&mut self, out: &mut Vec<HostEvent>) {
+        for adapter in &mut self.adapters {
+            adapter.drain(out);
+        }
+    }
+}
+
+/// The desktop runner's input: one frame batch, one sample per due tick, default resolver.
+pub struct RunnerInput {
+    live: LiveInput,
+    resolver: DefaultResolver,
+    window: QueuedInput,
+    adapters: FrameAdapters,
+    events: Vec<HostEvent>,
+    viewport: [u32; 2],
+}
+
+impl RunnerInput {
+    pub fn new(map: ActionMap, viewport: [u32; 2]) -> Self {
+        Self {
+            live: LiveInput::new(map, viewport),
+            resolver: DefaultResolver,
+            window: QueuedInput::new(),
+            adapters: FrameAdapters::new(),
+            events: Vec::new(),
+            viewport,
+        }
+    }
+
+    /// Registers one platform adapter. Every adapter drains once per `begin_frame`.
+    pub fn add_adapter(&mut self, adapter: impl InputBackend + 'static) {
+        self.adapters.push(adapter);
+    }
+
+    pub fn with_adapter(mut self, adapter: impl InputBackend + 'static) -> Self {
+        self.add_adapter(adapter);
+        self
+    }
+
+    pub fn push(&mut self, event: HostEvent) {
+        self.window.push(event);
+    }
+
+    pub fn push_device(&mut self, event: DeviceEvent) {
+        self.window.push_device(event);
+    }
+
+    pub fn window_mut(&mut self) -> &mut QueuedInput {
+        &mut self.window
+    }
+
+    pub fn set_viewport(&mut self, viewport: [u32; 2]) {
+        if viewport != self.viewport {
+            self.viewport = viewport;
+            self.live.ingest(&[HostEvent::Viewport(viewport)]);
+        }
+    }
+
+    /// Delivers the window queue and one drain per adapter, then ingests the ordered batch.
+    pub fn begin_frame(&mut self) {
+        let mut events = std::mem::take(&mut self.events);
+        events.clear();
+        self.window.drain(&mut events);
+        self.adapters.drain_into(&mut events);
+        self.live.ingest(&events);
+        self.events = events;
+    }
+
+    pub fn take_tick_inputs(&mut self, camera: &Camera, space: Space) -> Inputs {
+        self.sample(camera, space)
+    }
+
+    pub fn sample(&mut self, camera: &Camera, space: Space) -> Inputs {
+        self.live.sample(&self.resolver, camera, space)
+    }
+
+    pub fn set_map(&mut self, map: ActionMap) {
+        self.live.set_map(map);
+    }
+
+    pub fn take_text(&mut self, out: &mut Vec<super::TextEvent>) {
+        self.live.take_text(out);
+    }
+
+    pub fn pad_for_player(&self, player: usize) -> Option<PadId> {
+        self.live.pad_for_player(player)
+    }
+
+    pub fn live(&self) -> &LiveInput {
+        &self.live
+    }
+
+    pub fn live_mut(&mut self) -> &mut LiveInput {
+        &mut self.live
+    }
+}

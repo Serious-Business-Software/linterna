@@ -2806,3 +2806,17 @@ Results: browser event batches match `same-batches.json`, and the frozen pong an
 replays and Shell saves verify through the web entry points with their recorded hashes.
 Workspace tests, clippy, formatting, the wasm web check and the runtime
 no-default-features check pass.
+
+## [I-7] Add the per-frame desktop input seam
+
+Plan: add `crates/runtime/src/input/frame.rs` with `QueuedInput`, the `FrameAdapters`
+registration list and `RunnerInput`, which drains the window queue and every platform adapter
+once per frame before one ordered ingest. `RunnerInput::new` uses the shared live state and the
+default resolver, and keeps one tick sample, map replacement and text drain behind the seam.
+The first red file is `crates/runtime/tests/input_desktop_cutover_seam.rs`, which failed on
+unresolved `QueuedInput` and `RunnerInput`.
+
+Results: adapter drain order, the queued window path, held levels with one-shot wheel impulses,
+and `QueuedInput` as a backend without a device all pass. Existing tests that could see this
+change: none (new module only; `crates/web/src/lib.rs` module order is reformatted to satisfy
+`cargo fmt --check`).

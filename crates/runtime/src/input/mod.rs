@@ -3,6 +3,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop;
 
+mod frame;
 mod gestures;
 mod host;
 mod legacy;
@@ -17,6 +18,7 @@ mod store;
 mod text;
 mod touch;
 
+pub use frame::*;
 pub use gestures::*;
 pub use host::*;
 pub use legacy::*;
