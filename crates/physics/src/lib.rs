@@ -10,6 +10,7 @@ mod commands;
 mod config;
 mod definitions;
 pub mod scripted;
+pub mod topology;
 pub mod trace;
 mod types;
 
@@ -17,4 +18,5 @@ pub use backend::*;
 pub use checkpoint::*;
 pub use commands::*;
 pub use config::checked_rebase;
+pub use topology::*;
 pub use types::*;

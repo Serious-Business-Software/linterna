@@ -3,13 +3,13 @@ use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Backend-independent topology at a committed boundary.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandState {
-    tick: u64,
-    high_water: [u64; 3],
-    bodies: BTreeMap<BodyId, BodyDef>,
-    colliders: BTreeMap<ColliderId, ColliderDef>,
-    joints: BTreeMap<JointId, JointDef>,
+    pub(crate) tick: u64,
+    pub(crate) high_water: [u64; 3],
+    pub(crate) bodies: BTreeMap<BodyId, BodyDef>,
+    pub(crate) colliders: BTreeMap<ColliderId, ColliderDef>,
+    pub(crate) joints: BTreeMap<JointId, JointDef>,
 }
 
 pub struct PreparedBatch {

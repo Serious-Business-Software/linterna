@@ -1697,3 +1697,14 @@ rectangle. The first red files are `crates/game/tests/nineslice.rs` and
 Plan: add `UiDraw::panel`, an additive convenience that emits a nine-slice panel in
 screen space with one draw id per piece and no input behavior, leaving `button` and
 `list` unchanged. The first red file is `crates/game/tests/ui_panel.rs`.
+## [P-2] Encode the canonical command topology
+
+Plan: add `crates/physics/src/topology.rs` with a versioned little-endian
+encoder for `CommandState` (tick, body/collider/joint high-water marks, and
+the three ordered maps), plus `CommandState::encode` and
+`hash_command_state`, which reuses `hash_checkpoint` so topology hashing and
+checkpoint hashing share one domain tag and length framing. The ordered maps
+keep IDs ascending, so states reached by different legal interleavings of
+inserts encode to the same bytes. The first red file is
+`crates/physics/tests/topology_encode.rs`, which failed on unresolved
+`encode_command_state`, `COMMAND_STATE_VERSION`, and `CommandState::encode`.
