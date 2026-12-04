@@ -16,6 +16,58 @@ pub struct TileContact {
     pub contact: Contact,
 }
 
+/// A cast hit against one solid tile. The time is a fraction of the supplied displacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileCastHit {
+    /// The stable grid coordinate of the tile that stopped the cast.
+    pub tile: TileCoord,
+    /// The convex cast result against that tile.
+    pub hit: CastHit,
+}
+
+/// Alias for [`TileCastHit`].
+pub type TileHit = TileCastHit;
+
+/// Casts `moving` along `delta` against the solid tiles.
+///
+/// The nearest hit wins; equal reported times pick the lower grid coordinate by x then y, so
+/// neighboring tiles along a seam never depend on list order. A start inside a tile reports time
+/// zero without a normal, and the endpoint and touching-start rules are the convex cast rules.
+pub fn cast_tiles(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option<TileCastHit> {
+    let mut best: Option<TileCastHit> = None;
+    for &tile in solid {
+        let Some(hit) = cast(moving, &tile_shape(tile), delta) else {
+            continue;
+        };
+        let candidate = TileCastHit { tile, hit };
+        let key = |value: &TileCastHit| (value.hit.toi, value.tile.x, value.tile.y);
+        if best.is_none_or(|known| key(&candidate) < key(&known)) {
+            best = Some(candidate);
+        }
+    }
+    best
+}
+
+/// Alias for [`cast_tiles`].
+pub fn tile_cast(moving: &Convex, solid: &[TileCoord], delta: Vec2Fx) -> Option<TileCastHit> {
+    cast_tiles(moving, solid, delta)
+}
+
+/// Casts against the occupied tiles inside caller-supplied bounds.
+pub fn cast_tile_map(
+    moving: &Convex,
+    bounds: TileRect,
+    solid: &[TileCoord],
+    delta: Vec2Fx,
+) -> Option<TileCastHit> {
+    let occupied: Vec<TileCoord> = solid
+        .iter()
+        .copied()
+        .filter(|&at| tile_in_bounds(bounds, at))
+        .collect();
+    cast_tiles(moving, &occupied, delta)
+}
+
 /// A convex view of one unit tile in the origin-relative frame.
 pub fn tile_shape(at: TileCoord) -> Convex {
     let half = Fx(Fx::ONE.raw() / 2);
@@ -139,6 +191,11 @@ impl<'a> TileMapCollider<'a> {
                 .cmp(&b.contact.depth)
                 .then_with(|| (b.tile.x, b.tile.y).cmp(&(a.tile.x, a.tile.y)))
         })
+    }
+
+    /// Casts against the occupied tiles inside these bounds.
+    pub fn cast(self, moving: &Convex, delta: Vec2Fx) -> Option<TileCastHit> {
+        cast_tile_map(moving, self.bounds, self.solid, delta)
     }
 
     /// Whether the shape overlaps any occupied tile with positive area.

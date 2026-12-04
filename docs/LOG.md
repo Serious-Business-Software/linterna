@@ -2635,3 +2635,15 @@ become solids. The first red file is `crates/physics/tests/tile_contacts.rs`, wh
 on unresolved `tile_contacts`, `TileMapCollider`, and `tile_map_shape`.
 
 Results: the new test passes with the workspace checks below. No simulation hash changes.
+
+## [P-3] Cast moving shapes against solid tiles without tunnelling
+
+Plan: add `cast_tiles` and the borrowed `TileMapCollider::cast`, reporting the nearest tile and
+breaking equal reported times by the lower grid coordinate, then proving the contract bullet
+fixture: a shape moving two world units per tick at a one-unit tile wall never crosses it when
+each tick uses the cast result. The first red file is
+`crates/physics/tests/tile_cast.rs`, which failed on unresolved `cast_tiles`, `TileCastHit`, and
+`TileMapCollider::cast`.
+
+Results: the nearest-tile, seam tie, interior-start, boundary-start, and two-unit bullet cases
+pass with the workspace checks below. No simulation hash changes.
