@@ -2553,3 +2553,11 @@ Results: the six new tests pass, as do `gate_coverage_only`, `gate_override_back
 Plan: the remote canary for F-66 (C6-27, F-63 "Read field cost and step in one lookup") failed `red_green` with a real verdict: the commit adds `DistanceField::cost_and_step`, so its new test `distance_field_step.rs` is red on the parent by missing symbols, while its changed `survival_bench_hash.rs` passes on both sides. `--refactor` required every changed test to pass on the parent. Now each changed test must pass on the candidate, and on the parent either pass or fail only by missing symbols. An assertion failure on the parent still fails the flag, since it means behavior changed. The new tests are in `xtask/tests/gate_refactor_mixed.rs`; the F-66 test that refuses a behavior change still passes.
 
 Results: `gate_refactor_mixed` (2), `gate_refactor` (6), `gate_coverage_only`, `gate_override_backstops` and `gate_remote_wiring` pass; clippy is clean. The remote gate itself works: the canary ran every check on Modal. No simulation hash changes.
+
+## [P-4] Integrate fixed dynamic and kinematic bodies atomically
+
+Plan: add the first fixed-point solver backend with one canonical profile. Dynamic bodies integrate gravity once per accepted tick, kinematic bodies follow a one-tick target and then hold, and static bodies hold. Every batch is staged and solved on a clone and installed only after the whole tick accepts, including the velocity envelope check that rejects a SetVelocity plus impulse batch whose combined velocity leaves 64 units per tick. The first red file is `crates/physics/tests/fixed_integration.rs`, which failed on unresolved `FixedFactory`.
+
+Hypothesis: none (not a performance change).
+
+Results: the new tests pass for integration, kinematic hold, atomic envelope rejection, and a snapshot that stays byte-identical after rejection. Workspace checks are listed in the commit gate.
