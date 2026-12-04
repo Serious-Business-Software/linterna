@@ -1691,3 +1691,9 @@ centre stretched), and `items` emits ordinary draw items. Additive `DrawItem::Sp
 samples a sub-rectangle of a frame, and the renderer offsets it inside the frame's atlas
 rectangle. The first red files are `crates/game/tests/nineslice.rs` and
 `crates/render/tests/nineslice_draw.rs`.
+
+## [Q6] Draw UI panels through the nine-slice helper
+
+Plan: add `UiDraw::panel`, an additive convenience that emits a nine-slice panel in
+screen space with one draw id per piece and no input behavior, leaving `button` and
+`list` unchanged. The first red file is `crates/game/tests/ui_panel.rs`.

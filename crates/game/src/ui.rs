@@ -4,7 +4,8 @@
 
 use crate::text::{Align, FontId};
 use crate::{
-    Color, DrawItem, DrawList, Inputs, SCREEN_SIZE, Space, StateHasher, buttons, mouse_buttons,
+    Color, DrawItem, DrawList, Inputs, NineSlice, SCREEN_SIZE, Space, SpriteId, StateHasher,
+    buttons, mouse_buttons,
 };
 use fixed::{Fx, Vec2Fx, WorldPos};
 use serde::{Deserialize, Serialize};
@@ -268,6 +269,23 @@ impl UiDraw<'_> {
     pub fn button(&mut self, id: u32, rect: UiRect, label: &str) {
         self.rect(rect, self.style(id));
         self.label(rect, label);
+    }
+
+    /// Draws a nine-slice `slice` of `sprite` filling `rect` in screen space. The panel is
+    /// decoration: it takes no input and reserves one draw id per emitted piece.
+    pub fn panel(
+        &mut self,
+        rect: UiRect,
+        slice: NineSlice,
+        sprite: SpriteId,
+        frame: u16,
+        tint: Color,
+    ) {
+        let top_left = Vec2Fx::new(rect.x, rect.y);
+        let size = Vec2Fx::new(rect.width, rect.height);
+        for item in slice.items(top_left, size, sprite, frame, tint, 0) {
+            self.push(item);
+        }
     }
 
     pub fn slider(&mut self, id: u32, rect: UiRect, value: Fx, min: Fx, max: Fx) {
