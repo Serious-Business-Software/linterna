@@ -2342,3 +2342,22 @@ threshold proofs stay with the character lane TODO. The first red file is
 had no setup or requests.
 
 Results: both character cases pass.
+
+## [P-6] Add the opt-in physics fixture game
+
+Plan: add `crates/physics/src/fixture/fixture_game.rs` with `PhysicsFixture`,
+its serialized `FixtureConfig` (scene plus pinned backend name, revision and
+numeric profile) and `FixtureState`, which owns a `PhysicsWorld`. Init
+validates the pin and builds the scene's scripted world at tick 0. Each tick
+turns the scene into one ordered batch, sends it, and emits sensor, character
+and CCD results as replay events. Hash folds the scene identity, seed, tick
+and the world's checkpoint digest; the state serializes the full checkpoint,
+so session snapshots clone through restore and seek, fork and replay verify
+work. `schemars` is added to the crate because `Game::Config` already requires
+it everywhere; it is an existing workspace dependency, not a new crate. The
+first red file is `crates/physics/tests/fixture_game.rs`, which failed on
+unresolved `PhysicsFixture` and `FixtureConfig`.
+
+Results: replay round trip and seek across all four scenes, a seek-and-fork
+branch against a fresh run, saved state inspection, restore continuation
+parity, and the unavailable-backend error all pass.
