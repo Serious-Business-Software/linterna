@@ -2,9 +2,11 @@
 
 use crate::text::{Align, FontId};
 use fixed::{Fx, Vec2Fx, WorldPos};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// A named palette entry. The renderer owns the actual RGB values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum Color {
     Clear = 0,
     White,

@@ -1619,3 +1619,30 @@ including at the night torch edge), emit the player's torch `DrawItem::Light`
 at night with radius matching `NIGHT_VISION_RADIUS`, draw heard sound ripples
 as expanding yellow circles at their source, and draw a screen-space day/night
 clock. The first red file is `crates/survival/tests/vision_view.rs`.
+
+## [Q5] Add the particle emitter configuration
+
+Plan: add `game::particles::EmitterConfig` beside the camera and animation
+clips, with decimal-string fixed values, lifetime and speed ranges, a base
+direction and spread, gravity, drag, a size range, a `Color` ramp and a cap.
+The first red test is
+`the_default_config_validates_and_round_trips_as_strings` in
+`crates/game/tests/particles_config.rs`.
+
+## [Q5] Add deterministic particle emission and motion
+
+Plan: complete `game::particles::Emitter` with a fixed slot array, exact
+Q16.16 spawn-rate accumulation, queued bursts, continuous on/off, lifetime
+expiry, gravity and drag, stable slots, and a `StateHasher` fold. Randomness
+comes only from `fixed::rand(seed, tick, id, stream)`. The first red test is
+`spawn_rate_accumulates_exactly_and_caps_at_the_slot_count` in
+`crates/game/tests/particles.rs`.
+
+## [Q5] Draw particles and add a preview game
+
+Plan: add `Emitter::draw` with stable `id_base + slot` ids, circle items by
+default and atlas sprite items when the config names one, plus a `particles`
+preview game registered with the other previews so `game-capture` can render
+it. The first red test is
+`particles_draw_keep_stable_ids_and_follow_the_ramp` in
+`crates/game/tests/particles_draw.rs`.

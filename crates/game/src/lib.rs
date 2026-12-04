@@ -8,6 +8,7 @@ pub mod draw;
 pub mod event_position;
 pub mod input;
 pub mod overrides;
+pub mod particles;
 pub mod replay;
 pub mod serde_pos;
 pub mod session;
@@ -24,6 +25,7 @@ pub use draw::{
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Fx, WorldPos};
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
+pub use particles::EmitterConfig;
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
