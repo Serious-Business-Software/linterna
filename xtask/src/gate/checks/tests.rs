@@ -218,6 +218,13 @@ pub fn doc_tests(dir: &Path, target: &Path) -> Result<usize, String> {
     }
 }
 
+/// The target the answer key builds in: the candidate worktree's own target, shared with `tests`, never a second
+/// target directory. `cargo clean --workspace` removes every workspace artifact first, so the parent's test files
+/// still compile against the candidate's workspace code while the third-party artifacts built for `tests` remain.
+pub fn answer_target(candidate_worktree: &Path) -> PathBuf {
+    candidate_worktree.join("target")
+}
+
 /// Candidate source with every test file replaced by the parent's version; every test must pass.
 pub fn answer_key(repo: &Path, parent: &str, candidate: &str) -> Result<Result<String, String>> {
     answer_key_with(repo, parent, candidate, &[])
@@ -258,7 +265,16 @@ pub fn answer_key_with(
             args.extend(&tests);
             git(&path, &args)?;
         }
-        let target = worktree(repo, candidate)?.join("target/answer");
+        let target = answer_target(&worktree(repo, candidate)?);
+        // The unprivileged child does the clean, like every other write in a checkout. Only workspace packages go;
+        // third-party artifacts stay, which is the whole point of sharing this target with `tests`.
+        let (cleaned, out) = cargo(&path, &["clean", "--workspace"], Some(&target));
+        if !cleaned {
+            return Ok(Err(format!(
+                "cargo clean --workspace failed before the answer key:\n{}",
+                failure_detail(&out)
+            )));
+        }
         if !allowed.is_empty() {
             // The override path runs test executables directly, which never includes doc-tests.
             match doc_tests(&path, &target) {

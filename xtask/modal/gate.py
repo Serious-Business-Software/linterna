@@ -335,7 +335,7 @@ def gate_in_container(header, bundle):
     rustc = run("rustc", "--version", cwd=judge, env=renv).strip()
     info = (
         f"Modal linterna-judge, {os.cpu_count()} CPUs, {rustc}, Linux x86_64, candidate code as uid {UID},"
-        f" CARGO_TARGET_DIR <checkout>/target per checkout (answer key <candidate>/target/answer),"
+        f" CARGO_TARGET_DIR <checkout>/target per checkout (tests and answer key share <candidate>/target),"
         f" registry cache {key} {'hit' if hit else 'miss'}, {dep_note}, container {time.time() - started:.0f} s"
     )
     return json.dumps({**emitted, "xp": xp_result, "info": info})
