@@ -1708,3 +1708,14 @@ keep IDs ascending, so states reached by different legal interleavings of
 inserts encode to the same bytes. The first red file is
 `crates/physics/tests/topology_encode.rs`, which failed on unresolved
 `encode_command_state`, `COMMAND_STATE_VERSION`, and `CommandState::encode`.
+
+## [P-2] Decode body and collider topology
+
+Plan: decode the same canonical format back into a `CommandState`: pinned
+version, high-water marks, ascending IDs bounded by their mark, body records,
+all convex shapes including polygons, and tile maps with sorted occupancy
+inside their bounds. Positions must already be rebased, and trailing bytes are
+rejected. Semantic checks against a profile stay with the caller, matching the
+checkpoint envelope. Joint records decode in the follow-up slice. The first
+red file is `crates/physics/tests/topology_decode.rs`, which failed on
+unresolved `decode_command_state` and `CommandState::decode`.

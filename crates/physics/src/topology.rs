@@ -7,7 +7,9 @@
 //! fixed-width little endian, like the checkpoint envelope, and its hash uses
 //! the same domain-tagged hasher.
 
+use crate::commands::contains_tile;
 use crate::*;
+use std::collections::BTreeMap;
 
 pub const COMMAND_STATE_VERSION: u32 = 1;
 const MAGIC: [u8; 4] = *b"LNCS";
@@ -238,5 +240,287 @@ fn put_joint(bytes: &mut Vec<u8>, def: &JointDef) {
             bytes.push(3);
             put_u32(bytes, reference_angle.0);
         }
+    }
+}
+
+impl CommandState {
+    /// Decode canonical bytes produced by [`CommandState::encode`].
+    ///
+    /// Structural invariants are checked here: one format version, ascending
+    /// positive IDs inside their high-water mark, attached colliders that name
+    /// existing bodies, sorted tiles inside their bounds, and no
+    /// trailing bytes. Semantic validation against a profile stays with the
+    /// caller, as it does for the checkpoint envelope.
+    pub fn decode(bytes: &[u8]) -> Result<Self, PhysicsError> {
+        decode_command_state(bytes)
+    }
+}
+
+pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> {
+    let mut reader = Reader::new(bytes);
+    if reader.take(MAGIC.len())? != MAGIC {
+        return Err(PhysicsError::InvalidCheckpoint);
+    }
+    if reader.word()? != COMMAND_STATE_VERSION {
+        return Err(PhysicsError::IncompatibleCheckpoint);
+    }
+    let tick = reader.long()?;
+    let mut high_water = [0u64; 3];
+    for high in &mut high_water {
+        *high = reader.long()?;
+    }
+    let mut bodies = BTreeMap::new();
+    let body_count = reader.count(BODY_MIN_BYTES)?;
+    let mut previous = 0;
+    for _ in 0..body_count {
+        let id = next_id(&mut reader, &mut previous, high_water[0])?;
+        bodies.insert(BodyId(id), read_body(&mut reader)?);
+    }
+    let mut colliders = BTreeMap::new();
+    let collider_count = reader.count(COLLIDER_MIN_BYTES)?;
+    previous = 0;
+    for _ in 0..collider_count {
+        let id = next_id(&mut reader, &mut previous, high_water[1])?;
+        let def = read_collider(&mut reader)?;
+        if !bodies.contains_key(&def.body) {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        colliders.insert(ColliderId(id), def);
+    }
+    // Joint records arrive with the next slice of the same format version.
+    let joint_count = reader.count(JOINT_MIN_BYTES)?;
+    if joint_count != 0 || !reader.is_empty() {
+        return Err(PhysicsError::InvalidCheckpoint);
+    }
+    Ok(CommandState {
+        tick,
+        high_water,
+        bodies,
+        colliders,
+        joints: BTreeMap::new(),
+    })
+}
+
+/// Bodies, colliders and joints occupy at least this many bytes, so a count
+/// larger than the remaining input divided by this bound is corrupt.
+const BODY_MIN_BYTES: usize = 41;
+const COLLIDER_MIN_BYTES: usize = 46;
+const JOINT_MIN_BYTES: usize = 42;
+
+fn next_id(
+    reader: &mut Reader<'_>,
+    previous: &mut u64,
+    high_water: u64,
+) -> Result<u64, PhysicsError> {
+    let id = reader.long()?;
+    if id == 0 || id <= *previous || id > high_water {
+        return Err(PhysicsError::InvalidCheckpoint);
+    }
+    *previous = id;
+    Ok(id)
+}
+
+struct Reader<'a> {
+    input: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn new(input: &'a [u8]) -> Self {
+        Self { input }
+    }
+
+    fn take(&mut self, len: usize) -> Result<&'a [u8], PhysicsError> {
+        let (head, tail) = self
+            .input
+            .split_at_checked(len)
+            .ok_or(PhysicsError::InvalidCheckpoint)?;
+        self.input = tail;
+        Ok(head)
+    }
+
+    fn byte(&mut self) -> Result<u8, PhysicsError> {
+        Ok(self.take(1)?[0])
+    }
+
+    fn word(&mut self) -> Result<u32, PhysicsError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("word is four bytes"),
+        ))
+    }
+
+    fn long(&mut self) -> Result<u64, PhysicsError> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("long is eight bytes"),
+        ))
+    }
+
+    fn signed(&mut self) -> Result<i32, PhysicsError> {
+        Ok(i32::from_le_bytes(
+            self.take(4)?.try_into().expect("signed is four bytes"),
+        ))
+    }
+
+    fn fx(&mut self) -> Result<Fx, PhysicsError> {
+        Ok(Fx(self.signed()?))
+    }
+
+    fn vector(&mut self) -> Result<Vec2Fx, PhysicsError> {
+        Ok(Vec2Fx::new(self.fx()?, self.fx()?))
+    }
+
+    fn flag(&mut self) -> Result<bool, PhysicsError> {
+        match self.byte()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(PhysicsError::InvalidCheckpoint),
+        }
+    }
+
+    fn count(&mut self, min_bytes: usize) -> Result<usize, PhysicsError> {
+        let count = self.word()? as usize;
+        if count > self.input.len() / min_bytes {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        Ok(count)
+    }
+
+    fn is_empty(&self) -> bool {
+        self.input.is_empty()
+    }
+}
+
+fn read_pos(reader: &mut Reader<'_>) -> Result<WorldPos, PhysicsError> {
+    let position = WorldPos {
+        chunk: [reader.signed()?, reader.signed()?],
+        local: [reader.fx()?, reader.fx()?],
+    };
+    let canonical = checked_rebase(position).map_err(|_| PhysicsError::InvalidCheckpoint)?;
+    if canonical != position {
+        return Err(PhysicsError::InvalidCheckpoint);
+    }
+    Ok(position)
+}
+
+fn read_pose(reader: &mut Reader<'_>) -> Result<Pose, PhysicsError> {
+    Ok(Pose {
+        position: read_pos(reader)?,
+        rotation: Angle(reader.word()?),
+    })
+}
+
+fn read_body(reader: &mut Reader<'_>) -> Result<BodyDef, PhysicsError> {
+    let kind = match reader.byte()? {
+        0 => BodyKind::Dynamic {
+            mass: reader.fx()?,
+            inertia: reader.fx()?,
+            ccd: reader.flag()?,
+            can_sleep: reader.flag()?,
+        },
+        1 => BodyKind::Kinematic,
+        2 => BodyKind::Static,
+        _ => return Err(PhysicsError::InvalidCheckpoint),
+    };
+    Ok(BodyDef {
+        kind,
+        pose: read_pose(reader)?,
+        velocity: Velocity {
+            linear: reader.vector()?,
+            angular: reader.fx()?,
+        },
+    })
+}
+
+fn read_collider(reader: &mut Reader<'_>) -> Result<ColliderDef, PhysicsError> {
+    let body = BodyId(reader.long()?);
+    let local_pose = LocalPose {
+        offset: reader.vector()?,
+        rotation: Angle(reader.word()?),
+    };
+    let shape = read_shape(reader)?;
+    let filter = CollisionFilter {
+        layers: reader.word()?,
+        mask: reader.word()?,
+    };
+    let material = Material {
+        friction: reader.fx()?,
+        restitution: reader.fx()?,
+    };
+    let kind = match reader.byte()? {
+        0 => ColliderKind::Solid,
+        1 => ColliderKind::Sensor,
+        2 => ColliderKind::OneWay {
+            local_normal: reader.vector()?,
+        },
+        _ => return Err(PhysicsError::InvalidCheckpoint),
+    };
+    Ok(ColliderDef {
+        body,
+        local_pose,
+        shape,
+        filter,
+        material,
+        kind,
+    })
+}
+
+fn read_shape(reader: &mut Reader<'_>) -> Result<ColliderShape, PhysicsError> {
+    match reader.byte()? {
+        0 => Ok(ColliderShape::Convex(read_convex(reader)?)),
+        1 => {
+            let bounds = TileRect {
+                min: TileCoord {
+                    x: reader.signed()?,
+                    y: reader.signed()?,
+                },
+                size: [reader.word()?, reader.word()?],
+            };
+            let count = reader.count(TILE_MIN_BYTES)?;
+            let mut solid: Vec<TileCoord> = Vec::with_capacity(count);
+            for _ in 0..count {
+                let tile = TileCoord {
+                    x: reader.signed()?,
+                    y: reader.signed()?,
+                };
+                if !contains_tile(bounds, tile) || solid.last().is_some_and(|last| *last >= tile) {
+                    return Err(PhysicsError::InvalidCheckpoint);
+                }
+                solid.push(tile);
+            }
+            Ok(ColliderShape::TileMap { bounds, solid })
+        }
+        _ => Err(PhysicsError::InvalidCheckpoint),
+    }
+}
+
+const TILE_MIN_BYTES: usize = 8;
+const VERTEX_MIN_BYTES: usize = 8;
+
+fn read_convex(reader: &mut Reader<'_>) -> Result<ConvexShape, PhysicsError> {
+    match reader.byte()? {
+        0 => Ok(ConvexShape::Circle {
+            radius: reader.fx()?,
+        }),
+        1 => Ok(ConvexShape::Aabb {
+            half_extents: reader.vector()?,
+        }),
+        2 => Ok(ConvexShape::Box {
+            half_extents: reader.vector()?,
+        }),
+        3 => {
+            let count = reader.count(VERTEX_MIN_BYTES)?;
+            if !(3..=64).contains(&count) {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let mut vertices = Vec::with_capacity(count);
+            for _ in 0..count {
+                vertices.push(reader.vector()?);
+            }
+            Ok(ConvexShape::Polygon { vertices })
+        }
+        4 => Ok(ConvexShape::Capsule {
+            half_segment: reader.fx()?,
+            radius: reader.fx()?,
+        }),
+        _ => Err(PhysicsError::InvalidCheckpoint),
     }
 }
