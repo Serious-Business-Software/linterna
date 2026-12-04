@@ -1813,3 +1813,15 @@ bounds order never leak into solve or event order. The first red file is
 `Convex::bounds`.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-1] Filter collider pairs and emit sorted sensor edges
+
+Plan: add `crates/physics/src/filter.rs` with the pair rules for solid contacts, sensor
+overlaps and queries (masks in both directions, same-body exclusion, explicit sensor and
+one-way inclusion for queries), and `crates/physics/src/sensors.rs` with the committed
+overlap set, its positive-area test, and the symmetric-difference edges sorted by the two
+ascending collider IDs. The test rebuilds the frozen `layers_sensors_and_removal_emit_sorted_edges`
+case on the kernel. The first red file is `crates/physics/tests/filter_sensors.rs`, which
+failed on unresolved `ColliderView` and `SensorSet`.
+
+Results: the new test passes with the workspace checks below.
