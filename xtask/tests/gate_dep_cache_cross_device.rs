@@ -12,8 +12,10 @@ fn the_dependency_cache_is_copied_onto_the_volume_not_renamed_across_devices() {
         "the build directory on /work is renamed onto the /cache Volume"
     );
     assert!(
-        builder.contains(r#"run("cp", "-a", f"{target}/.", str(tmp / "target"))"#),
-        "the build is not copied onto the Volume with cp -a"
+        builder.contains(
+            r#"run("cp", "-R", "--preserve=mode,timestamps", f"{target}/.", str(tmp / "target"))"#
+        ),
+        "the build is not copied onto the Volume without hard links"
     );
 }
 
@@ -35,5 +37,21 @@ fn failed_dependency_cache_builds_leave_nothing_on_the_volume() {
     assert!(
         gate_py.contains("for stale in CACHE.glob(\".deps-*\"):"),
         "the sweep does not look at the temporary copies"
+    );
+}
+
+/// The Volume refuses hard links (probed: `cp -a` fails with "cannot create hard link ... Operation not permitted")
+/// and allows 500,000 files, so the copy must not preserve links and old caches must be pruned.
+#[test]
+fn the_volume_copy_drops_hard_links_and_old_caches_are_pruned() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("modal/gate.py");
+    let gate_py = std::fs::read_to_string(&path).expect("xtask/modal/gate.py is readable");
+    assert!(
+        !gate_py.contains(r#"run("cp", "-a", f"{target}/.""#),
+        "the build is copied onto the Volume with cp -a, which keeps hard links"
+    );
+    assert!(
+        gate_py.contains("    prune_dep_caches(keep=3)\n    cache.commit()"),
+        "publishing a cache does not prune old ones"
     );
 }

@@ -209,6 +209,16 @@ def dependency_cache(judge, renv, lock):
         raise
 
 
+def prune_dep_caches(keep):
+    """Keeps only the `keep` newest published caches: the Volume allows 500,000 files and each cache holds tens of
+    thousands. A gate still reading a pruned cache fails closed and is simply re-run."""
+    published = sorted(CACHE.glob("deps-*/READY"), key=lambda ready: ready.stat().st_mtime, reverse=True)
+    for ready in published[keep:]:
+        old = ready.parent
+        run("chmod", "-R", "u+w", str(old))
+        shutil.rmtree(old, ignore_errors=True)
+
+
 def sweep_stale_dep_builds():
     """Removes temporary cache copies that a killed or failed container left on the Volume over an hour ago."""
     cutoff = time.time() - 3600
@@ -223,8 +233,10 @@ def sweep_stale_dep_builds():
 def publish_dep_cache(tmp, final, target, build, key, lock, rustc):
     """Copies the built third-party target into `tmp` on the Volume, seals it read-only and renames it to `final`."""
     # /work is the container's disk and /cache is the Volume, so a rename here fails with EXDEV: copy across.
+    # The Volume refuses hard links (cargo hard-links its outputs), so `cp -a` fails; copy files apart instead,
+    # keeping modes and timestamps (cargo's freshness checks read mtimes).
     (tmp / "target").mkdir(mode=0o755)
-    run("cp", "-a", f"{target}/.", str(tmp / "target"))
+    run("cp", "-R", "--preserve=mode,timestamps", f"{target}/.", str(tmp / "target"))
     for name, text in [("Cargo.lock", lock), ("rustc-version", rustc), ("builder", DEP_BUILDER), ("READY", "ready\n")]:
         (tmp / name).write_text(text)
         os.chmod(tmp / name, 0o444)
@@ -243,6 +255,7 @@ def publish_dep_cache(tmp, final, target, build, key, lock, rustc):
             return final, True
         raise
     shutil.rmtree(build, ignore_errors=True)
+    prune_dep_caches(keep=3)
     cache.commit()
     log(f"dependency cache saved for {key}")
     return final, False
