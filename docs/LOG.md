@@ -1608,3 +1608,14 @@ wired through `Game::ambient`, and presentation-only sound ripples derived from
 the propagated noise field (not hashed, bounded lifetime). Keep `Survival`
 preview and `layout_overlay` at full daylight. The first red file is
 `crates/survival/tests/vision_state.rs`.
+
+## [G4] Draw player sight, dimmed terrain, torch light and sound ripples
+
+Plan: add `crates/survival/src/view.rs` for `SurvivalRun` (keeping `Survival`
+and `layout_overlay` on the full-map preview). Center the camera on the player,
+draw only tiles in the player's E2 visible set plus remembered terrain dimmed,
+draw zombies only when inside the visible set (never remembered zombies,
+including at the night torch edge), emit the player's torch `DrawItem::Light`
+at night with radius matching `NIGHT_VISION_RADIUS`, draw heard sound ripples
+as expanding yellow circles at their source, and draw a screen-space day/night
+clock. The first red file is `crates/survival/tests/vision_view.rs`.
