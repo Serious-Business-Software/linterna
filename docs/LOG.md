@@ -2137,3 +2137,23 @@ First failing test: `crates/runtime/tests/input_profile_codec.rs` (missing
 Results: round-trip, stable re-encode, empty-profile text, twelve corrupt inputs and three
 foreign versions behave as specified. Existing tests that could see this change: none
 (new module only).
+
+## [I-6] Decode saved controls settings entry by entry
+
+Plan: add `crates/runtime/src/input/settings.rs` with `ControlsSettings` (one profile per
+`Game::NAME`), `ControlsSettings::decode`/`encode`, `insert` (always at the current
+version) and `overrides`, which validates each saved entry against the game's manifest and
+returns the effective overrides plus a `Diagnostic` per skipped entry. Diagnostics name the
+narrowest damaged scope: `document`, `game`, `game/player` or `game/player/action`. A bad
+entry falls back to its default and never suppresses a good entry or another game.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_settings_document.rs` (missing
+`ControlsSettings` and `Diagnostic`).
+
+Results: writes read back unchanged, damaged documents, profiles and player slots are
+reported and skipped, and the damaged-entry fixture keeps its three valid entries while
+reporting an unreadable key token at decode time and the unknown action, the wrong-kind
+mappings and the unreadable entry at validation time. Existing tests that could see this
+change: none (new module only).
