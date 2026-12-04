@@ -1597,3 +1597,14 @@ for Snapshot and game wiring. The first red test is
 ## [P-0] Review fixes: satisfiable debug fixture, height-scaled stack bound, explicit capabilities, rollback under load
 
 Controller review of the P-0 lane. The tick-1 debug fixture no longer demands Contact and Sleeping segments, which a correct solver cannot have yet (sleep needs 30 ticks at rest). The stack scene's vertical bound now grows by the penetration bound per contact below each box, so a solver resting at its allowed slop passes. `PhysicsFactory::supports` has no default (the scripted factory declares none), `verify_registered` takes the capabilities a profile must ship with, and it now also runs `verify_rollback_under_load`: a five-box stack checkpointed mid-settle under gravity must match tick for tick through the sleep window. Edits to earlier P-0 fixture files: `--allow-protected-edits crates/physics/tests/fixtures/mod.rs crates/physics/tests/fixtures/quality.rs crates/physics/tests/fixtures/rollback.rs`. Remaining notes for later lanes are in the spec's review notes.
+
+## [G4] Add player vision, remembered terrain, day-night ambient and heard ripples
+
+Plan: add `crates/survival/src/vision.rs` with player line-of-sight using
+`world::visible_tiles` (day radius 14, night torch radius 6), hashed remembered
+terrain (`RememberedTile` grid per neighbourhood tile, never remembered
+zombies), integer day-night ambient curve driven by `RunConfig::day_ticks`
+wired through `Game::ambient`, and presentation-only sound ripples derived from
+the propagated noise field (not hashed, bounded lifetime). Keep `Survival`
+preview and `layout_overlay` at full daylight. The first red file is
+`crates/survival/tests/vision_state.rs`.
