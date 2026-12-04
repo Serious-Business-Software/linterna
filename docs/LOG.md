@@ -2508,6 +2508,15 @@ against both single lookups on dense and sparse fields. The new test
 30 ticks and pins its hash `78d37c4c03f7fc69`, so an optimisation cannot drift
 the simulation.
 
+Seventh commit: a scratch snapshot was keyed on the seed, generator, revision and
+area, so two different maps with the same seed, generator and revision (one edit
+each) could share a stale snapshot. `TileMap` now carries a process-unique id and
+the snapshot key uses it. The new test
+`crates/world/tests/distance_field_identity.rs` builds two such maps and checks
+that the second map's wall is seen; it failed on the previous commit with
+`None` instead of `Some(10)`. Measured after this commit: median 265/263/259 us,
+p99 456/464/464 us, max 816/810/838 us, hash `9177f6d6217042d2`.
+
 Final measurement (release, 16-core Linux, three runs of
 `linterna survival-bench --zombies 2000 --ticks 300`, same machine as the
 before numbers):
@@ -2517,9 +2526,9 @@ before numbers):
 | before 1 | 332 us | 3151 us | 3302 us |
 | before 2 | 315 us | 2953 us | 3246 us |
 | before 3 | 314 us | 2982 us | 3237 us |
-| after 1 | 263 us | 484 us | 837 us |
-| after 2 | 262 us | 463 us | 812 us |
-| after 3 | 262 us | 437 us | 814 us |
+| after 1 | 265 us | 456 us | 816 us |
+| after 2 | 263 us | 464 us | 810 us |
+| after 3 | 259 us | 464 us | 838 us |
 
 The hash is `9177f6d6217042d2` on every run. `game-run pong --ticks 3600` still
 prints `125a5681757a3348` and `game-run lantern --ticks 600` still prints

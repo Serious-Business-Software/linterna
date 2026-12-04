@@ -107,8 +107,7 @@ fn tile_index(origin: TileCoord, size: [u32; 2], at: TileCoord) -> Option<usize>
 /// What a solidity snapshot was built from, so the scratch can tell when it is stale.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct SnapshotKey {
-    seed: u32,
-    generator: u32,
+    id: u64,
     revision: u64,
     origin: TileCoord,
     size: [u32; 2],
@@ -264,8 +263,7 @@ pub fn distance_field_with(
 
     // One map lookup per cell, kept between builds until the map or the area changes.
     let key = SnapshotKey {
-        seed: map.seed,
-        generator: map.generator_id(),
+        id: map.id,
         revision: map.revision(),
         origin,
         size,

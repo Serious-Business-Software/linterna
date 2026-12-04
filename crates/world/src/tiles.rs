@@ -1,6 +1,7 @@
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
@@ -48,7 +49,10 @@ impl Chunk {
 /// A pure function of the world seed and the chunk coordinates.
 pub type ChunkGenerator = fn(u32, ChunkCoord) -> Chunk;
 
+static NEXT_MAP_ID: AtomicU64 = AtomicU64::new(1);
+
 pub struct TileMap {
+    pub(crate) id: u64,
     pub(crate) seed: u32,
     pub(crate) generator_id: u32,
     generate: ChunkGenerator,
@@ -80,6 +84,7 @@ impl Clone for TileMap {
 impl TileMap {
     pub fn new(seed: u32, generator_id: u32, generate: ChunkGenerator) -> Self {
         Self {
+            id: NEXT_MAP_ID.fetch_add(1, Ordering::Relaxed),
             seed,
             generator_id,
             generate,
