@@ -4,8 +4,10 @@ mod gestures;
 mod host;
 mod live;
 mod map;
+mod resolver;
 
 pub use gestures::*;
 pub use host::*;
 pub use live::*;
 pub use map::*;
+pub use resolver::*;

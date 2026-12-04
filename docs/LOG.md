@@ -1646,3 +1646,12 @@ preview game registered with the other previews so `game-capture` can render
 it. The first red test is
 `particles_draw_keep_stable_ids_and_follow_the_ramp` in
 `crates/game/tests/particles_draw.rs`.
+## [I-1] Add the default binding resolver
+
+Plan: implement the reference resolver rules as the production `DefaultResolver`: OR digital sources per side, add the signs of distinct analog bindings with inversion applied, clamp once, and pick the strongest aim binding.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_default_resolver.rs` (missing `DefaultResolver`).
+
+Results: all three resolver cases pass; workspace tests, clippy, formatting, wasm web and runtime without default features pass.
