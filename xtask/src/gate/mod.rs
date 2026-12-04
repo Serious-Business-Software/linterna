@@ -1,5 +1,6 @@
 pub mod assertions;
 pub mod checks;
+pub mod dep_cache;
 pub mod disk;
 pub mod env;
 pub mod git;
