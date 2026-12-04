@@ -26,6 +26,20 @@ impl FixedBody {
     }
 }
 
+#[derive(Clone, Debug)]
+struct Manifold {
+    a: BodyId,
+    b: BodyId,
+    normal: Vec2Fx,
+    point: Vec2Fx,
+    depth: Fx,
+    friction: Fx,
+    restitution: Fx,
+    normal_impulse: Fx,
+    tangent_impulse: Fx,
+    bias: Fx,
+}
+
 /// The canonical fixed-point profile. The solver lane starts with one registered identity.
 pub fn fixed_backend_id() -> BackendId {
     BackendId::new("fixed", 1, 1)
@@ -197,6 +211,267 @@ impl FixedWorld {
         Ok(())
     }
 
+    fn manifolds(&self) -> Result<Vec<Manifold>, PhysicsError> {
+        let mut broad = BroadPhase::new();
+        let mut placed = BTreeMap::new();
+        for (&collider, def) in &self.topology.colliders {
+            let ColliderShape::Convex(shape) = &def.shape else {
+                continue;
+            };
+            let owner = self
+                .bodies
+                .get(&def.body)
+                .ok_or(PhysicsError::MissingBody(def.body))?;
+            let position = relative_vec(&self.config, owner.pose.position)?;
+            let convex = place_shape(shape, position, owner.pose.rotation, def.local_pose);
+            broad.insert(collider, def.body, &convex);
+            placed.insert(
+                collider,
+                (def.body, convex, def.kind, def.filter, def.material),
+            );
+        }
+        let mut manifolds = Vec::new();
+        for (first, second) in broad.pairs() {
+            let (a, shape_a, kind_a, filter_a, material_a) = &placed[&first];
+            let (b, shape_b, kind_b, filter_b, material_b) = &placed[&second];
+            let view_a = ColliderView {
+                id: first,
+                body: *a,
+                filter: *filter_a,
+                kind: *kind_a,
+            };
+            let view_b = ColliderView {
+                id: second,
+                body: *b,
+                filter: *filter_b,
+                kind: *kind_b,
+            };
+            if !solid_pair(view_a, view_b) || (!self.is_dynamic(*a) && !self.is_dynamic(*b)) {
+                continue;
+            }
+            let Some(contact) = contact(shape_a, shape_b) else {
+                continue;
+            };
+            let material = material_a.mix(*material_b);
+            manifolds.push(Manifold {
+                a: *a,
+                b: *b,
+                normal: contact.normal,
+                point: contact.point,
+                depth: contact.depth,
+                friction: material.friction,
+                restitution: material.restitution,
+                normal_impulse: Fx::ZERO,
+                tangent_impulse: Fx::ZERO,
+                bias: Fx::ZERO,
+            });
+        }
+        Ok(manifolds)
+    }
+
+    fn solve_contacts(&mut self) -> Result<(), PhysicsError> {
+        let mut manifolds = self.manifolds()?;
+        if manifolds.is_empty() {
+            return Ok(());
+        }
+        for manifold in &mut manifolds {
+            if manifold.restitution > Fx::ZERO {
+                let closing = self.relative_velocity(manifold, manifold.normal)?;
+                if closing < Fx(-65_536) {
+                    manifold.bias = manifold.restitution.mul(closing.neg());
+                }
+            }
+        }
+        for _ in 0..self.config.solver.iterations {
+            for manifold in &mut manifolds {
+                if !self.active(manifold) {
+                    continue;
+                }
+                self.solve_normal(manifold)?;
+                self.solve_tangent(manifold)?;
+            }
+        }
+        self.position_correct(&mut manifolds)?;
+        Ok(())
+    }
+
+    fn solve_normal(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
+        let velocity = self.relative_velocity(manifold, manifold.normal)?;
+        let mass = self.effective_mass(manifold, manifold.normal)?;
+        let lambda = manifold.bias.sub(velocity).mul(mass);
+        let previous = manifold.normal_impulse;
+        manifold.normal_impulse = previous.add(lambda).max(Fx::ZERO);
+        let change = manifold.normal_impulse.sub(previous);
+        if change != Fx::ZERO {
+            let impulse = manifold.normal.scale(change);
+            self.apply_contact(manifold.a, manifold.point, impulse)?;
+            self.apply_contact(
+                manifold.b,
+                manifold.point,
+                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn solve_tangent(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
+        let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
+        let velocity = self.relative_velocity(manifold, tangent)?;
+        let mass = self.effective_mass(manifold, tangent)?;
+        let lambda = velocity.neg().mul(mass);
+        let limit = manifold.friction.mul(manifold.normal_impulse);
+        let previous = manifold.tangent_impulse;
+        manifold.tangent_impulse = previous.add(lambda).max(limit.neg()).min(limit);
+        let change = manifold.tangent_impulse.sub(previous);
+        if change != Fx::ZERO {
+            let impulse = tangent.scale(change);
+            self.apply_contact(manifold.a, manifold.point, impulse)?;
+            self.apply_contact(
+                manifold.b,
+                manifold.point,
+                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn position_correct(&mut self, manifolds: &mut [Manifold]) -> Result<(), PhysicsError> {
+        let beta = Fx(13_107);
+        for _ in 0..4 {
+            for manifold in manifolds.iter_mut() {
+                if !self.active(manifold) {
+                    continue;
+                }
+                let correction = manifold.depth.sub(self.config.solver.contact_slop);
+                if correction <= Fx::ZERO {
+                    continue;
+                }
+                let inverse = self
+                    .inverse_mass(manifold.a)
+                    .add(self.inverse_mass(manifold.b));
+                if inverse <= Fx::ZERO {
+                    continue;
+                }
+                let magnitude = correction.mul(beta).div(inverse);
+                let first = magnitude.mul(self.inverse_mass(manifold.a));
+                let second = magnitude.mul(self.inverse_mass(manifold.b));
+                self.shift(manifold.a, manifold.normal.scale(first))?;
+                let back = manifold.normal.scale(second);
+                self.shift(manifold.b, Vec2Fx::new(back.x.neg(), back.y.neg()))?;
+                manifold.depth = manifold.depth.sub(first).sub(second);
+            }
+        }
+        Ok(())
+    }
+
+    fn shift(&mut self, id: BodyId, delta: Vec2Fx) -> Result<(), PhysicsError> {
+        let pose = self
+            .bodies
+            .get(&id)
+            .ok_or(PhysicsError::MissingBody(id))?
+            .pose;
+        let pose = advance(&self.config, pose, delta, pose.rotation)?;
+        self.bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?
+            .pose = pose;
+        Ok(())
+    }
+
+    fn active(&self, manifold: &Manifold) -> bool {
+        let a = self
+            .bodies
+            .get(&manifold.a)
+            .is_some_and(|body| !body.sleeping && self.is_dynamic(manifold.a));
+        let b = self
+            .bodies
+            .get(&manifold.b)
+            .is_some_and(|body| !body.sleeping && self.is_dynamic(manifold.b));
+        a || b
+    }
+
+    fn relative_velocity(&self, manifold: &Manifold, axis: Vec2Fx) -> Result<Fx, PhysicsError> {
+        let first = self.point_velocity(manifold.a, manifold.point)?;
+        let second = self.point_velocity(manifold.b, manifold.point)?;
+        let relative = first.sub(second);
+        Ok(relative.x.mul(axis.x).add(relative.y.mul(axis.y)))
+    }
+
+    fn point_velocity(&self, id: BodyId, point: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let center = relative_vec(&self.config, body.pose.position)?;
+        let lever = point.sub(center);
+        let angular = body.velocity.angular;
+        Ok(body.velocity.linear.add(Vec2Fx::new(
+            angular.mul(lever.y).neg(),
+            angular.mul(lever.x),
+        )))
+    }
+
+    fn effective_mass(&self, manifold: &Manifold, axis: Vec2Fx) -> Result<Fx, PhysicsError> {
+        let first = self.lever_arm(manifold.a, manifold.point)?;
+        let second = self.lever_arm(manifold.b, manifold.point)?;
+        let cross = |r: Vec2Fx| r.x.mul(axis.y).sub(r.y.mul(axis.x));
+        let term = |r: Vec2Fx| cross(r).mul(cross(r));
+        let inverse = self
+            .inverse_mass(manifold.a)
+            .add(self.inverse_mass(manifold.b))
+            .add(self.inverse_inertia(manifold.a).mul(term(first)))
+            .add(self.inverse_inertia(manifold.b).mul(term(second)));
+        if inverse <= Fx::ZERO {
+            Ok(Fx::ZERO)
+        } else {
+            Ok(Fx::ONE.div(inverse))
+        }
+    }
+
+    fn lever_arm(&self, id: BodyId, point: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        Ok(point.sub(relative_vec(&self.config, body.pose.position)?))
+    }
+
+    fn apply_contact(
+        &mut self,
+        id: BodyId,
+        point: Vec2Fx,
+        impulse: Vec2Fx,
+    ) -> Result<(), PhysicsError> {
+        let inverse = self.inverse_mass(id);
+        if inverse == Fx::ZERO {
+            return Ok(());
+        }
+        let lever = self.lever_arm(id, point)?;
+        let angular_inverse = self.inverse_inertia(id);
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?;
+        body.velocity.linear = body.velocity.linear.add(impulse.scale(inverse));
+        let torque = lever.x.mul(impulse.y).sub(lever.y.mul(impulse.x));
+        body.velocity.angular = body.velocity.angular.add(torque.mul(angular_inverse));
+        Ok(())
+    }
+
+    fn is_dynamic(&self, id: BodyId) -> bool {
+        self.topology
+            .body(id)
+            .is_some_and(|def| matches!(def.kind, BodyKind::Dynamic { .. }))
+    }
+
+    fn inverse_mass(&self, id: BodyId) -> Fx {
+        match self.topology.body(id).map(|def| def.kind) {
+            Some(BodyKind::Dynamic { mass, .. }) if mass > Fx::ZERO => Fx::ONE.div(mass),
+            _ => Fx::ZERO,
+        }
+    }
+
+    fn inverse_inertia(&self, id: BodyId) -> Fx {
+        match self.topology.body(id).map(|def| def.kind) {
+            Some(BodyKind::Dynamic { inertia, .. }) if inertia > Fx::ZERO => Fx::ONE.div(inertia),
+            _ => Fx::ZERO,
+        }
+    }
+
     fn encode_state(&self) -> Result<Vec<u8>, PhysicsError> {
         let topology = self.topology.encode()?;
         let mut bytes = Vec::new();
@@ -307,6 +582,7 @@ impl PhysicsBackend for FixedWorld {
         let moving = next.apply_commands(&staged.regular);
         next.check_envelope()?;
         next.integrate(&moving);
+        next.solve_contacts()?;
         next.check_envelope()?;
         next.topology = staged.state;
         *self = next;

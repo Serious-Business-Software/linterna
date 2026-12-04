@@ -2569,3 +2569,11 @@ Plan: extend the fixed solver snapshot payload with the canonical command topolo
 Hypothesis: none (not a performance change).
 
 Results: snapshot payload and hash cover committed body state, restore reproduces the next tick and full continuation, and a truncated or changed payload leaves the original world and bytes untouched.
+
+## [P-4] Add fixed contact friction and restitution
+
+Plan: build ordered solid manifolds from the broad-phase candidates, solve fixed-count normal and tangent impulses with accumulated clipping, mix materials as minimum friction and maximum restitution, and apply bounded positional correction. The first red file is `crates/physics/tests/fixed_contacts.rs`, which failed to slow a sliding box and failed to reverse a closing speed with restitution.
+
+Hypothesis: none (not a performance change).
+
+Results: friction uses the minimum material and lowers tangential speed, restitution uses the maximum material and reverses closing speed, and a checkpoint taken after several contact ticks reproduces the continuation.
