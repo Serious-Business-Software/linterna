@@ -2010,3 +2010,19 @@ unsupported in this slice. The first red file is
 
 Results: the nine snapshot cases pass; workspace tests, clippy, formatting, the
 wasm web check and the runtime no-default-features check pass.
+
+## [I-3] Add best-effort web rumble output
+
+Plan: add `HapticPulse` and two pure functions to `web::input`. `haptic_pulse`
+turns an engine `Rumble` into the one intensity a browser actuator exposes
+(the stronger motor, scaled from `u16`), and a zero duration into a stop;
+`haptic_target` refuses pads the last poll no longer reports. The wasm-only
+`WebGamepads::rumble` then reads the pad's `vibrationActuator`, answers
+unsupported when the browser exposes none, and plays the pulse, reporting an
+unavailable actuator as unavailable. Rumble stays output only: it never touches
+the snapshot tracker or the device stream. The first red file is
+`crates/web/tests/web_rumble.rs`, which failed on unresolved `HapticPulse`,
+`haptic_pulse` and `haptic_target`.
+
+Results: the five rumble cases pass; workspace tests, clippy, formatting, the
+wasm web check and the runtime no-default-features check pass.

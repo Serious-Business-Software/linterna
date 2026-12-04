@@ -2,12 +2,14 @@
 //! best-effort rumble.
 
 mod pad;
+mod rumble;
 mod window;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
 
 pub use pad::*;
+pub use rumble::*;
 pub use window::*;
 
 #[cfg(target_arch = "wasm32")]
