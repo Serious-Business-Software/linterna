@@ -1962,3 +1962,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_desktop_window.rs` (E0432, missing `runtime::input::desktop`).
 
 Results: the new test passes; the workspace tests, clippy, fmt, the wasm web check and the runtime no-default-features check pass.
+
+## [I-2] Translate gilrs pad lifecycle and axes
+
+Plan: add `runtime::input::desktop::pads` with the recorded `PadInput` seam, axis quantization (finite clamps to `[-1, 1]`, non-finite becomes zero), the sorted initial snapshot connects, a pollable `PadReports` source, `DesktopPads` emitting connects and hotplug in delivery order, the gilrs axis and event conversion behind the `gamepad` feature, and a `DesktopBackend` that drains its pad source. Stable slot assignment and the deadzone stay in the shared state, so the fixtures show the adapter passes raw levels through and the resolver applies the contract deadzone.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_desktop_pads.rs` (E0432, missing `PadInput`, `PadReports`, `DesktopPads`, `translate_pad` and `initial_connects`).
+
+Results: the new tests pass, including two pads driving two players, five-pad promotion, stale reports from a disconnected ID, the exact 0.25 deadzone boundary, and force feedback support reporting. The workspace tests, clippy, fmt, the wasm web check and the runtime no-default-features check pass.
