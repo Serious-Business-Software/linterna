@@ -192,6 +192,10 @@ impl PhysicsBackend for ScriptedWorld {
         self.bodies.get(&id).copied()
     }
 
+    fn topology(&self) -> Option<&CommandState> {
+        Some(&self.topology)
+    }
+
     fn raycast(
         &self,
         start: WorldPos,
@@ -261,6 +265,18 @@ impl PhysicsBackend for ScriptedWorld {
                 .step(&commands)
                 .map_err(|_| PhysicsError::InvalidCheckpoint)?;
         }
+        // The frozen snapshot carries frame history only, so replay rebuilds the
+        // frames and topology. The shared codec then verifies and installs the
+        // topology instead of trusting the replay alone.
+        let bytes = restored
+            .topology
+            .encode()
+            .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        let decoded = CommandState::decode(&bytes).map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        if decoded != restored.topology {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        restored.topology = decoded;
         *self = restored;
         Ok(())
     }

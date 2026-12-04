@@ -120,6 +120,11 @@ pub trait PhysicsBackend {
     fn id(&self) -> &BackendId;
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError>;
     fn body(&self, id: BodyId) -> Option<BodyState>;
+    /// The backend-independent topology when the backend keeps one. Checkpoint
+    /// bytes stay the restore path; this exposes the shared shape for parity checks.
+    fn topology(&self) -> Option<&CommandState> {
+        None
+    }
     fn raycast(
         &self,
         start: WorldPos,

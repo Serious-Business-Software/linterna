@@ -1728,3 +1728,14 @@ anchors, the connected-contact flag, and every kind with its travel flag. A
 broken record fails with `InvalidCheckpoint` and no state is returned. The
 first red file is `crates/physics/tests/topology_joints.rs`, which failed
 because the decoder still rejected joint records.
+## [P-2] Restore scripted topology through the shared codec
+
+Plan: give `PhysicsBackend` a defaulted `topology` accessor (no backend gains
+a required method) and implement it for the scripted world. Its restore keeps
+the frozen snapshot bytes (frame history only), replays them to rebuild bodies
+and history, then encodes, decodes and verifies the rebuilt topology through
+the shared codec before installing the decoded state. The parity test checks
+snapshot and hash equality, body poses, surviving high-water marks, edits and
+filters, and the next continuation. The first red file is
+`crates/physics/tests/topology_restore.rs`, which failed on unresolved
+`PhysicsBackend::topology`.
