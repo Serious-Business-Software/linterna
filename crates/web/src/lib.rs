@@ -7,6 +7,8 @@ mod gfx;
 #[cfg(target_arch = "wasm32")]
 mod player;
 
+pub mod input;
+
 use game::{Event, Inputs, buttons};
 use runtime::bindings::ActionMap;
 use runtime::config::{Common, session_at};

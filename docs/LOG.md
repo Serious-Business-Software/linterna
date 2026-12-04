@@ -1982,3 +1982,14 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_desktop_rumble.rs` (E0432, missing `RumbleRouter` and `RumbleSink`).
 
 Results: the new tests pass: targeting the assigned pad, unsupported, disconnected and inert results, blur and disconnect stops, backend routing through a pad source, and identical sampled inputs with or without output. The full workspace tests, clippy, fmt, the wasm web check, the runtime no-default-features check and both frozen simulation hashes (`125a5681757a3348`, `e8aecd14507a9b7f`) pass.
+
+## [I-3] Translate web window events into device events
+
+Plan: add `web::input` with pure winit translations for physical keys (dropping
+auto-repeats), the three nameable mouse buttons, vertical wheel lines or pixels,
+finite cursor positions, pointer exit, and focus changes; hiding the page maps
+to losing focus. The first red file is
+`crates/web/tests/web_window_events.rs`, which failed on unresolved `web::input`.
+
+Results: the eight translation cases pass; workspace tests, clippy, formatting,
+the wasm web check and the runtime no-default-features check pass.
