@@ -15,6 +15,18 @@ pub struct ColliderView {
     pub kind: ColliderKind,
 }
 
+impl ColliderView {
+    /// The pair-rule view of a collider definition, whatever its shape.
+    pub fn from_def(id: ColliderId, body: BodyId, def: &ColliderDef) -> Self {
+        Self {
+            id,
+            body,
+            filter: def.filter,
+            kind: def.kind,
+        }
+    }
+}
+
 /// Solid contacts need two non-sensor colliders on different bodies whose masks intersect.
 pub fn solid_pair(first: ColliderView, second: ColliderView) -> bool {
     first.id != second.id

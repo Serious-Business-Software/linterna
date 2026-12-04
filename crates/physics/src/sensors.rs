@@ -14,6 +14,32 @@ pub struct SensorCandidate<'a> {
     pub shape: &'a Convex,
 }
 
+/// One tile map collider's committed state for sensor overlap tests.
+#[derive(Clone, Copy, Debug)]
+pub struct TileSensorCandidate<'a> {
+    pub collider: ColliderView,
+    pub bounds: TileRect,
+    pub solid: &'a [TileCoord],
+}
+
+impl<'a> TileSensorCandidate<'a> {
+    pub const fn new(collider: ColliderView, bounds: TileRect, solid: &'a [TileCoord]) -> Self {
+        Self {
+            collider,
+            bounds,
+            solid,
+        }
+    }
+
+    /// Borrows a tile map view as a sensor candidate.
+    pub fn from_view(collider: ColliderView, view: TileMapCollider<'a>) -> Self {
+        Self::new(collider, view.bounds, view.solid)
+    }
+}
+
+/// Alias for [`TileSensorCandidate`].
+pub type TileCandidate<'a> = TileSensorCandidate<'a>;
+
 /// Sensor pairs at a committed tick, in ascending collider-ID order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SensorSet {
@@ -40,6 +66,41 @@ impl SensorSet {
             }
         }
         Self { pairs }
+    }
+
+    /// Collects positive-area sensor pairs from convex and tile map candidates.
+    pub fn gather_with_tiles(
+        candidates: &[SensorCandidate<'_>],
+        tiles: &[TileSensorCandidate<'_>],
+    ) -> Self {
+        let mut pairs = Self::gather(candidates).pairs;
+        for candidate in candidates {
+            for tile in tiles {
+                if sensor_pair(candidate.collider, tile.collider)
+                    && TileMapCollider::new(tile.bounds, tile.solid).overlaps(candidate.shape)
+                {
+                    pairs.insert(ordered(candidate.collider.id, tile.collider.id));
+                }
+            }
+        }
+        for (i, first) in tiles.iter().enumerate() {
+            for second in &tiles[i + 1..] {
+                if sensor_pair(first.collider, second.collider)
+                    && shares_solid_area(*first, *second)
+                {
+                    pairs.insert(ordered(first.collider.id, second.collider.id));
+                }
+            }
+        }
+        Self { pairs }
+    }
+
+    /// Alias for [`SensorSet::gather_with_tiles`].
+    pub fn gather_tiles(
+        candidates: &[SensorCandidate<'_>],
+        tiles: &[TileSensorCandidate<'_>],
+    ) -> Self {
+        Self::gather_with_tiles(candidates, tiles)
     }
 
     /// Enter for pairs added since `previous`, Exit for pairs removed, sorted by pair.
@@ -89,4 +150,12 @@ fn ordered(first: ColliderId, second: ColliderId) -> (ColliderId, ColliderId) {
 
 fn penetrates(first: &Convex, second: &Convex) -> bool {
     contact(first, second).is_some_and(|contact| contact.depth > Fx::ZERO)
+}
+
+fn shares_solid_area(first: TileSensorCandidate<'_>, second: TileSensorCandidate<'_>) -> bool {
+    first.solid.iter().copied().any(|at| {
+        tile_in_bounds(first.bounds, at)
+            && tile_in_bounds(second.bounds, at)
+            && second.solid.contains(&at)
+    })
 }

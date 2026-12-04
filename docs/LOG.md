@@ -2660,3 +2660,16 @@ is `crates/physics/tests/tile_broad_phase.rs`, which failed on unresolved `inser
 Results: the tile-cell, spanning-shape, negative-cell, insertion-order, empty-map, overlap
 deduplication, removal, and shape insertion cases pass. The existing
 `crates/physics/tests/broad_phase_order.rs` suite also passes. No simulation hash changes.
+
+## [P-3] Apply filtering and sensor edges to tile map colliders
+
+Plan: expose `ColliderView::from_def` so a tile collider uses the same pair and query rules as a
+convex one, add `TileSensorCandidate`, and gather committed sensor pairs across convex shapes
+and tile occupancy with positive-area tests, mask direction, same-body exclusion, and sorted
+edges. Adjacent tile cells do not overlap with positive area, while two maps sharing a solid
+cell do. The first red file is `crates/physics/tests/tile_filter_sensors.rs`, which failed on
+unresolved `ColliderView::from_def`, `TileSensorCandidate`, and `SensorSet::gather_with_tiles`.
+
+Results: the shared pair and query rules, convex-to-tile Enter and Exit, mask and same-body
+rejection, adjacent-cell rejection, and sorted edge cases pass with the workspace checks below.
+No simulation hash changes.
