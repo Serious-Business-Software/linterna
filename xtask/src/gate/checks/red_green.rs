@@ -177,7 +177,7 @@ pub fn red_then_green(
     f: &TestFile,
     support: &[(String, String)],
 ) -> Result<String> {
-    run_both(repo, parent, candidate, f, support, false)
+    run_both(repo, parent, candidate, f, support, false, None)
 }
 
 /// Runs the new test `f` on the parent (with the candidate's test files copied in), then on the candidate. The parent
@@ -189,8 +189,19 @@ fn run_both(
     f: &TestFile,
     support: &[(String, String)],
     coverage: bool,
+    suffix: Option<&str>,
 ) -> Result<String> {
     let (pw, cw) = (worktree(repo, parent)?, worktree(repo, candidate)?);
+    let target = suffix.map(|s| {
+        (
+            crate::gate::parallel::target(&pw, s),
+            crate::gate::parallel::target(&cw, s),
+        )
+    });
+    let (parent_target, candidate_target) = match &target {
+        Some((p, c)) => (Some(p.as_path()), Some(c.as_path())),
+        None => (None, None),
+    };
     let name = package_name(&cw, &f.krate)?;
     let args = ["test", "-p", &name, "--test", &f.stem];
     let manifest = if f.krate == "xtask" {
@@ -209,7 +220,7 @@ fn run_both(
             let script = "mkdir -p -- \"$(dirname -- \"$1\")\" && git show \"$2\" > \"$1\"";
             in_child(&pw, script, &[path, &spec])?;
         }
-        let (ok, out) = cargo(&pw, &args, None);
+        let (ok, out) = cargo(&pw, &args, parent_target);
         drop(restore);
         verify_checkout(repo, &pw, parent)?;
         classify_parent_run(&out, ok)
@@ -217,7 +228,9 @@ fn run_both(
         RedResult::MissingSymbols
     };
     match (&red, coverage) {
-        (RedResult::Passed, true) => return green(&cw, &args, f, "passes on both", true),
+        (RedResult::Passed, true) => {
+            return green(&cw, &args, f, "passes on both", true, candidate_target);
+        }
         (other, true) => bail!(
             "{}: a coverage-only test must pass on the parent, got {other:?}",
             f.path
@@ -228,12 +241,19 @@ fn run_both(
             f.path
         ),
     }
-    green(&cw, &args, f, &format!("{red:?}"), false)
+    green(&cw, &args, f, &format!("{red:?}"), false, candidate_target)
 }
 
 /// Runs the test on the candidate; it must pass, and with `needs_tests` it must also run at least one test.
-fn green(cw: &Path, args: &[&str], f: &TestFile, note: &str, needs_tests: bool) -> Result<String> {
-    let (ok, out) = cargo(cw, args, None);
+fn green(
+    cw: &Path,
+    args: &[&str],
+    f: &TestFile,
+    note: &str,
+    needs_tests: bool,
+    target: Option<&Path>,
+) -> Result<String> {
+    let (ok, out) = cargo(cw, args, target);
     if ok && needs_tests && super::tests::passed(&out) == 0 {
         bail!("{}: has no tests", f.path);
     }
@@ -267,6 +287,17 @@ pub fn check(
     parent: &str,
     candidate: &str,
     no_test_reason: Option<&str>,
+) {
+    check_with_target(report, repo, parent, candidate, no_test_reason, None)
+}
+
+pub fn check_with_target(
+    report: &mut Report,
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    no_test_reason: Option<&str>,
+    suffix: Option<&str>,
 ) {
     let listing = git_bytes(
         repo,
@@ -303,7 +334,7 @@ pub fn check(
     }
     let mut done = Vec::new();
     for f in &files {
-        match red_then_green(repo, parent, candidate, f, &support) {
+        match run_both(repo, parent, candidate, f, &support, false, suffix) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }
@@ -361,7 +392,7 @@ pub fn check_coverage_only(
     }
     let mut done = Vec::new();
     for f in &files {
-        match run_both(repo, parent, candidate, f, &support, true) {
+        match run_both(repo, parent, candidate, f, &support, true, None) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }

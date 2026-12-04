@@ -46,6 +46,19 @@ impl Report {
         self.last = Some(now);
     }
 
+    /// Adds a row with a wall time measured by a worker (the parallel stage), rather than since the previous row.
+    pub fn add_timed(&mut self, check: &str, status: Status, detail: &str, seconds: f64) {
+        println!(
+            "[{}] {check}: {detail}",
+            format!("{status:?}").to_uppercase()
+        );
+        self.rows.push((check.into(), status, detail.into()));
+        self.timings.push((check.into(), seconds.max(0.0)));
+        let now = Instant::now();
+        self.started.get_or_insert(now);
+        self.last = Some(now);
+    }
+
     /// Starts the clock the first row's time and the total are measured from.
     pub fn start_clock(&mut self) {
         self.started = Some(Instant::now());

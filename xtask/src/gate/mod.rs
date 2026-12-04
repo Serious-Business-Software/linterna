@@ -111,6 +111,97 @@ fn config_text() -> Result<Option<String>> {
     }
 }
 
+type StageRow = (String, Status, String, f64);
+
+fn take_row(rows: &mut Vec<StageRow>, id: &str) -> Option<StageRow> {
+    let at = rows.iter().position(|r| r.0 == id)?;
+    Some(rows.remove(at))
+}
+
+fn report_rows(report: Report) -> Vec<StageRow> {
+    let mut found = Vec::new();
+    for ((id, status, detail), (_, seconds)) in report.rows.into_iter().zip(report.timings) {
+        found.push((id, status, detail, seconds));
+    }
+    found
+}
+
+/// Runs `static`, `red_green` and `tests` (with `answer_key`) at once, each in its own seeded target. The `tests`
+/// job keeps its own order: the suite first, then the answer key in the same target after `cargo clean --workspace`.
+fn run_stage(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    no_test_reason: Option<&str>,
+    allowed: &[String],
+) -> Vec<StageRow> {
+    let (repo_static, candidate_static) = (repo.to_path_buf(), candidate.to_string());
+    let cw = git::worktree(repo, candidate).unwrap_or_else(|_| repo.join("target/missing"));
+    let static_target = parallel::target(&cw, "static");
+    let static_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
+        let mut local = Report::default();
+        local.start_clock();
+        checks::static_checks::check_with_target(
+            &mut local,
+            &repo_static,
+            &candidate_static,
+            Some(&static_target),
+        );
+        report_rows(local)
+    });
+    let (repo_red, parent_red, candidate_red) = (
+        repo.to_path_buf(),
+        parent.to_string(),
+        candidate.to_string(),
+    );
+    let reason = no_test_reason.map(String::from);
+    let red_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
+        let mut local = Report::default();
+        local.start_clock();
+        checks::red_green::check_with_target(
+            &mut local,
+            &repo_red,
+            &parent_red,
+            &candidate_red,
+            reason.as_deref(),
+            Some("red_green"),
+        );
+        report_rows(local)
+    });
+    let (repo_tests, parent_tests, candidate_tests) = (
+        repo.to_path_buf(),
+        parent.to_string(),
+        candidate.to_string(),
+    );
+    let allowed = allowed.to_vec();
+    let tests_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
+        let mut local = Report::default();
+        local.start_clock();
+        checks::tests::check(
+            &mut local,
+            &repo_tests,
+            &parent_tests,
+            &candidate_tests,
+            &allowed,
+        );
+        report_rows(local)
+    });
+    let workers = parallel::run_jobs(vec![static_job, red_job, tests_job]);
+    let ids: [&[&str]; 3] = [&["static"], &["red_green"], &["tests", "answer_key"]];
+    let mut rows = Vec::new();
+    for (wanted, result) in ids.iter().zip(workers) {
+        match result {
+            Ok(mut got) => rows.append(&mut got),
+            Err(e) => {
+                for id in *wanted {
+                    rows.push((id.to_string(), Status::Fail, e.clone(), 0.0));
+                }
+            }
+        }
+    }
+    rows
+}
+
 pub fn run(args: &GateArgs) -> Result<bool> {
     env::child_identity_from_env().map_err(anyhow::Error::msg)?;
     env::held_identity_from_env().map_err(anyhow::Error::msg)?;
@@ -187,6 +278,16 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     }
     let ready = resolved.is_ok() && parent_error.is_none();
     let (candidate, parent) = &names;
+    let registry: Registry = serde_json::from_str(include_str!("../../registry.json"))?;
+    let listed: Vec<(String, bool)> = registry
+        .checks
+        .iter()
+        .map(|e| (e.id.clone(), e.active))
+        .collect();
+    // The parallel stage needs a seeded target per job, so decide it before seeding and only count it once every
+    // seed succeeded. A candidate lock that differs from the judge's falls back to the sequential full build.
+    let wanted_stage = parallel::stage(cache.is_some(), &listed);
+    let mut cache_seeded = false;
     if ready
         && let Some(cache) = &cache
         && let (Ok(pw), Ok(cw)) = (
@@ -197,9 +298,11 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         let lock = std::fs::read_to_string(cw.join("Cargo.lock")).unwrap_or_default();
         if cache.matches_lock(&lock) {
             let child = env::child_identity_from_env().ok().flatten();
-            for target in dep_cache::targets(&pw, &cw, false) {
+            cache_seeded = true;
+            for target in dep_cache::targets(&pw, &cw, wanted_stage) {
                 if let Err(e) = cache.seed(&target, child) {
                     println!("dependency cache seed failed, building from scratch: {e}");
+                    cache_seeded = false;
                     break;
                 }
             }
@@ -207,12 +310,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             println!("candidate Cargo.lock differs from the judge's; building from scratch");
         }
     }
-    let registry: Registry = serde_json::from_str(include_str!("../../registry.json"))?;
-    let listed: Vec<(String, bool)> = registry
-        .checks
-        .iter()
-        .map(|e| (e.id.clone(), e.active))
-        .collect();
+    let staged_stage = wanted_stage && cache_seeded;
     if shipped && ready {
         checks::clean::check(&mut report, &repo, &args.candidate);
         match report.failed() {
@@ -236,9 +334,40 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             );
         }
     };
+    let mut staged: Option<Vec<StageRow>> = None;
     for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
         env::reap_children();
         changed(&mut report, "repository");
+        if staged_stage && parallel::STAGE.contains(&id.as_str()) && staged.is_none() {
+            staged = Some(run_stage(
+                &repo,
+                parent,
+                candidate,
+                args.no_test_reason.as_deref(),
+                &args.allow_answer_key_failure,
+            ));
+        }
+        if staged_stage && parallel::STAGE.contains(&id.as_str()) {
+            let rows = staged
+                .as_mut()
+                .expect("the stage runs before its first row");
+            let ids: &[&str] = match id.as_str() {
+                "tests" => &["tests", "answer_key"],
+                other => &[other],
+            };
+            for name in ids {
+                let (status, detail, seconds) = match take_row(rows, name) {
+                    Some((_, status, detail, seconds)) => (status, detail, seconds),
+                    None => (
+                        Status::Fail,
+                        "the parallel stage produced no row".to_string(),
+                        0.0,
+                    ),
+                };
+                report.add_timed(name, status, &detail, seconds);
+            }
+            continue;
+        }
         match (id.as_str(), *active, ready) {
             (_, false, _) => report.add(id, Status::Skip, "SKIP (inactive)"),
             ("clean", ..) => checks::clean::check(&mut report, &repo, &args.candidate),

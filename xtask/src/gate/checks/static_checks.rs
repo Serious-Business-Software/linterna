@@ -322,10 +322,14 @@ pub fn missing_workspace_lints(root: &Path) -> Result<Vec<String>> {
     Ok(bad)
 }
 
-/// Runs a command in `dir`; the error is the tail of its output.
-fn run(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
+/// Runs a command in `dir`; the error is the tail of its output. `target` overrides `CARGO_TARGET_DIR`, which the
+/// cached parallel stage uses to give each job its own seeded target.
+fn run(dir: &Path, program: &str, args: &[&str], target: Option<&Path>) -> Result<(), String> {
     let mut cmd = Command::new(program);
     crate::gate::env::scrub(&mut cmd);
+    if let Some(target) = target {
+        cmd.env("CARGO_TARGET_DIR", target);
+    }
     let out = cmd
         .current_dir(dir)
         .args(args)
@@ -351,6 +355,10 @@ fn run(dir: &Path, program: &str, args: &[&str]) -> Result<(), String> {
 /// For each workspace member with a non-empty `default` feature list, `cargo check -p <name> --no-default-features`
 /// on its library and binaries (tests run under defaults): one message per crate that fails, with the tail of the error. Unreadable metadata is one failure.
 pub fn minimal_feature_failures(root: &Path) -> Vec<String> {
+    minimal_feature_failures_with_target(root, None)
+}
+
+pub fn minimal_feature_failures_with_target(root: &Path, target: Option<&Path>) -> Vec<String> {
     let meta = match metadata(root) {
         Ok(m) => m,
         Err(e) => return vec![format!("{e:#}")],
@@ -379,7 +387,7 @@ pub fn minimal_feature_failures(root: &Path) -> Vec<String> {
             if kinds.contains(&"bin") {
                 args.push("--bins");
             }
-            if let Err(e) = run(root, "cargo", &args) {
+            if let Err(e) = run(root, "cargo", &args, target) {
                 found.push(format!(
                     "{name} does not build with its default features off: {e}"
                 ));
@@ -545,10 +553,10 @@ fn inside_call(file: &str, krate: &str, kept: &str, at: usize) -> bool {
     b.get(ws(close)) == Some(&b')') && plain && inside && !arg.is_empty() && !arg.starts_with('/')
 }
 
-fn failures(root: &Path) -> Vec<String> {
+fn failures(root: &Path, target: Option<&Path>) -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     let (fmt, clippy) = (
-        run(root, "cargo", &["fmt", "--all", "--check"]),
+        run(root, "cargo", &["fmt", "--all", "--check"], target),
         run(
             root,
             "cargo",
@@ -560,11 +568,12 @@ fn failures(root: &Path) -> Vec<String> {
                 "-D",
                 "warnings",
             ],
+            target,
         ),
     );
     found.extend([fmt, clippy].into_iter().filter_map(Result::err));
     found.extend(float_failures(root));
-    found.extend(minimal_feature_failures(root));
+    found.extend(minimal_feature_failures_with_target(root, target));
     for p in missing_forbid_unsafe(root) {
         found.push(format!("{}: missing #![forbid(unsafe_code)]", p.display()));
     }
@@ -598,16 +607,20 @@ fn failures(root: &Path) -> Vec<String> {
             Err(e) => found.push(format!("{e:#}")),
         }
     }
-    if run(root, "cargo", &["deny", "--version"]).is_err() {
+    if run(root, "cargo", &["deny", "--version"], target).is_err() {
         found.push(format!("cargo-deny is not installed; run `{INSTALL}`"));
-    } else if let Err(e) = run(root, "cargo", &["deny", "check"]) {
+    } else if let Err(e) = run(root, "cargo", &["deny", "check"], target) {
         found.push(e);
     }
     found
 }
 
 pub fn check(report: &mut Report, repo: &Path, candidate: &str) {
-    let result = worktree(repo, candidate).map(|root| failures(&root));
+    check_with_target(report, repo, candidate, None)
+}
+
+pub fn check_with_target(report: &mut Report, repo: &Path, candidate: &str, target: Option<&Path>) {
+    let result = worktree(repo, candidate).map(|root| failures(&root, target));
     match result {
         Ok(f) if f.is_empty() => report.add(
             "static",
