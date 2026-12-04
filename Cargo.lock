@@ -2018,6 +2018,7 @@ dependencies = [
  "fixed",
  "game",
  "serde",
+ "serde_json",
  "world",
 ]
 

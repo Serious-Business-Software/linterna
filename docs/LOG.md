@@ -2259,3 +2259,20 @@ Results: the three rows and three buttons draw in screen space with the effectiv
 the focused row is marked `Color::Blue`, a capturing row reads `press an input`, and labels
 name the physical tokens for button, axis, analog, inverted and aim bindings. Existing tests
 that could see this change: none (new functions on a new type).
+
+## [P-6] Add a physics world seam that owns a backend checkpoint
+
+Plan: add `crates/physics/src/game_world.rs` with `PhysicsCheckpoint` (pinned
+backend identity, validated profile and the backend's versioned bytes) and
+`PhysicsWorld`, which owns one backend plus its factory. A game sends one
+ordered batch per tick with `step`, reads committed bodies, queries and
+results, and folds the canonical checkpoint digest into its ordered
+`game::StateHasher` with `hash_into`. Cloning a game state rebuilds the
+backend from the checkpoint, restoring validates identity, profile and the
+whole payload before replacing state, and serializing the world saves the
+checkpoint. The first red file is `crates/physics/tests/game_wiring.rs`,
+which failed on unresolved `PhysicsWorld` and `PhysicsCheckpoint`.
+
+Results: the five seam cases pass (round trip, clone, hash fold, serde save,
+rejected restore), and the existing physics suite, clippy, formatting, the
+wasm web check and the runtime no-default-features check pass.
