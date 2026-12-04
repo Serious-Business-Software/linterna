@@ -2197,3 +2197,22 @@ anything, saves leave no temporary file behind, a corrupt file reports one diagn
 reads clean after the next save, and a save whose temporary path is blocked fails while the
 previous document stays readable. Existing tests that could see this change: none (new module
 only).
+
+## [I-6] Add the browser local storage settings adapter
+
+Plan: add `crates/web/src/settings.rs` with `CONTROLS_KEY = "linterna.controls"`, a tiny
+`Storage` trait (`get`/`set`) and `WebSettings<S>`, which implements `ControlsStore` over one
+storage entry: a missing entry reads as empty settings, a save replaces that entry in one
+write, and storage errors become `StoreError::Read` or `StoreError::Write`. The page's
+`localStorage` is reached from a `LocalStorage` type and a `controls_store()` factory behind
+`cfg(target_arch = "wasm32")`, so the adapter logic stays testable on the host. The `web-sys`
+`Storage` feature is enabled for it.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_settings_browser.rs` (missing `web::settings`).
+
+Results: an empty browser reads defaults without writing, a save writes exactly one entry and
+reads back, other entries and a damaged controls entry are handled as specified, and blocked
+reads or writes are reported while the saved document survives. The wasm target check builds
+the `localStorage` adapter. Existing tests that could see this change: none (new module only).
