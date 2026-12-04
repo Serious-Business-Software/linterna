@@ -2647,3 +2647,16 @@ each tick uses the cast result. The first red file is
 
 Results: the nearest-tile, seam tie, interior-start, boundary-start, and two-unit bullet cases
 pass with the workspace checks below. No simulation hash changes.
+
+## [P-3] Include solid tile cells in broad-phase candidates
+
+Plan: store one conservative bound per solid cell in `BroadPhase`, add `insert_tiles`,
+`insert_tile_map`, and `insert_tile_shape`, and deduplicate a collider pair that several cells
+would otherwise emit. Holes and empty tile maps create no candidates, and the existing convex
+insertion, ordering, touching-bounds, and removal behavior stays unchanged. The first red file
+is `crates/physics/tests/tile_broad_phase.rs`, which failed on unresolved `insert_tiles`,
+`insert_tile_map`, and `insert_tile_shape`.
+
+Results: the tile-cell, spanning-shape, negative-cell, insertion-order, empty-map, overlap
+deduplication, removal, and shape insertion cases pass. The existing
+`crates/physics/tests/broad_phase_order.rs` suite also passes. No simulation hash changes.
