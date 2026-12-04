@@ -147,26 +147,29 @@ fn polygon_contact(first: &Convex, second: &Convex) -> Option<Contact> {
 /// Separating-axis contact for cores that overlap or touch. The chosen axis has the smallest
 /// overlap, and ties go to the earlier axis in feature order.
 fn sat_contact(first: &Convex, second: &Convex, reach: i64) -> Option<Contact> {
-    let mut best: Option<(i128, Vec2Fx)> = None;
+    let mut best: Option<(i128, Vec2Fx, bool)> = None;
     for axis in axes(&first.core).into_iter().chain(axes(&second.core)) {
         let (a_min, a_max) = project(&first.core, axis);
         let (b_min, b_max) = project(&second.core, axis);
-        let overlap = a_max.min(b_max) - a_min.max(b_min);
+        // Push the first core out through the nearer side of the second, which is also the
+        // penetration depth when one core contains the other.
+        let forward = a_max - b_min;
+        let backward = b_max - a_min;
+        let overlap = forward.min(backward);
         if overlap < 0 {
             return None;
         }
-        if best.is_none_or(|(depth, _)| overlap < depth) {
-            best = Some((overlap, axis));
+        if best.is_none_or(|(depth, _, _)| overlap < depth) {
+            best = Some((overlap, axis, backward < forward));
         }
     }
-    let Some((overlap, axis)) = best else {
+    let Some((overlap, axis, positive)) = best else {
         return Some(coincident(first, second));
     };
-    let direction = first.center().sub(second.center());
-    let normal = if dot_raw(direction, axis) < 0 {
-        Vec2Fx::new(axis.x.neg(), axis.y.neg())
-    } else {
+    let normal = if positive {
         axis
+    } else {
+        Vec2Fx::new(axis.x.neg(), axis.y.neg())
     };
     Some(Contact {
         point: midpoint(

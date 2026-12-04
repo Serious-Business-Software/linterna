@@ -1786,3 +1786,19 @@ direction, and reports an initial interior overlap without a normal. The first r
 `crates/physics/tests/cast_shapes.rs`, which failed on unresolved `CastHit` and `cast`.
 
 Results: the new test passes with the workspace checks below.
+
+## [P-1] Complete convex polygon and capsule contacts and casts
+
+Plan: fix the separating-axis penetration to the push-out distance through the nearer side
+of the second core, so a core that contains the other reports the depth that actually
+separates them, and orient the normal to that side. Prove polygon against polygon, block
+against slab, capsule against box face, capsule cap against box corner, capsule against
+capsule, contained triangles, and polygon and capsule casts. The first red file is
+`crates/physics/tests/contact_polygon_capsule.rs`: contained cores reported the smaller
+core's width instead of the push-out depth.
+
+The core-plus-radius representation from the placement and circle commits already covers
+polygon and capsule placement, so this slice's code is the corrected penetration and the
+conformance proof for both shapes.
+
+Results: the new test passes with the workspace checks below.
