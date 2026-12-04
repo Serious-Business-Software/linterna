@@ -1682,3 +1682,12 @@ background image at factor 0 (fixed to the screen), 1 (fixed in the world) or
 between, and repeats it on either axis over enough copies to cover the whole
 view without gaps. `Camera::viewport` exposes the aspect the renderer uses.
 The first red file is `crates/game/tests/parallax.rs`.
+
+## [Q6] Add nine-slice panels with source-rectangle sprite pieces
+
+Plan: add `game::nineslice::NineSlice` with source-pixel corner insets. Its `pieces`
+splits the frame and the destination panel into nine rectangles (corners fixed, edges and
+centre stretched), and `items` emits ordinary draw items. Additive `DrawItem::SpriteRect`
+samples a sub-rectangle of a frame, and the renderer offsets it inside the frame's atlas
+rectangle. The first red files are `crates/game/tests/nineslice.rs` and
+`crates/render/tests/nineslice_draw.rs`.

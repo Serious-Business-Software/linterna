@@ -7,6 +7,7 @@ pub mod ctx;
 pub mod draw;
 pub mod event_position;
 pub mod input;
+pub mod nineslice;
 pub mod overrides;
 pub mod parallax;
 pub mod particles;
@@ -21,11 +22,13 @@ pub use anim::{Clip, Playback};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
-    Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, Space, SpriteId, View,
+    Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, SourceRect, Space,
+    SpriteId, View,
 };
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Fx, WorldPos};
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
+pub use nineslice::NineSlice;
 pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};

@@ -55,6 +55,18 @@ pub enum DrawItem {
         tint: Color,
         layer: i8,
     },
+    /// Like `Sprite`, but samples only `source` of the frame, stretched to `half` on each side of
+    /// `center`. A zero width or height samples nothing. Used by `game::nineslice` for panel pieces.
+    SpriteRect {
+        center: WorldPos,
+        half: Vec2Fx,
+        sprite: SpriteId,
+        frame: u16,
+        source: SourceRect,
+        flip_x: bool,
+        tint: Color,
+        layer: i8,
+    },
     /// `text` in `font` at `px` pixels, laid out by `game::text::layout` (wrapped at `max_width` when given). `pos`
     /// is the top of the text box and, by `align`, its left edge, centre or right edge; the box is `max_width` wide,
     /// or as wide as the widest line. One layout pixel is one unit in either space. Glyphs are never interpolated:
@@ -77,6 +89,21 @@ pub enum DrawItem {
         color: Color,
         intensity: u8,
     },
+}
+
+/// A rectangle inside one packed frame, in source pixels from the frame's top-left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceRect {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+impl SourceRect {
+    pub const fn new(x: u16, y: u16, w: u16, h: u16) -> SourceRect {
+        SourceRect { x, y, w, h }
+    }
 }
 
 /// Where a draw list entry is placed.

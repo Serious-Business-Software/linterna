@@ -194,9 +194,9 @@ fn describe_text(id: u32, tag: &str, item: &DrawItem, r: &dyn Fn(f64) -> String)
 /// The centre and half extents of an item in world units, matching how `build_draw_list` lays it out.
 fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
     match item {
-        DrawItem::Rect { center, half, .. } | DrawItem::Sprite { center, half, .. } => {
-            (*center, [fx(half.x), fx(half.y)])
-        }
+        DrawItem::Rect { center, half, .. }
+        | DrawItem::Sprite { center, half, .. }
+        | DrawItem::SpriteRect { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
         DrawItem::Circle { center, radius, .. } | DrawItem::Light { center, radius, .. } => {
             (*center, [fx(*radius), fx(*radius)])
         }

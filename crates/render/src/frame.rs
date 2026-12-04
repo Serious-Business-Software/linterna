@@ -145,7 +145,9 @@ pub fn letterbox(size: [u32; 2]) -> [u32; 4] {
 
 fn layer(item: &DrawItem) -> i8 {
     match item {
-        DrawItem::Sprite { layer, .. } | DrawItem::Text { layer, .. } => *layer,
+        DrawItem::Sprite { layer, .. }
+        | DrawItem::SpriteRect { layer, .. }
+        | DrawItem::Text { layer, .. } => *layer,
         _ => 0,
     }
 }
@@ -178,12 +180,16 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
             continue;
         }
         let pipe = match item {
-            DrawItem::Sprite { .. } | DrawItem::Text { .. } => Pipe::Atlas,
+            DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } | DrawItem::Text { .. } => {
+                Pipe::Atlas
+            }
             _ => Pipe::Shapes,
         };
         let start = out.len(pipe);
         match item {
-            DrawItem::Sprite { .. } => push_sprite(cam, out, rel, item),
+            DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } => {
+                push_sprite(cam, out, rel, item)
+            }
             DrawItem::Text { .. } => push_text(cam, out, rel, space == Space::Screen, item),
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
@@ -225,16 +231,25 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
 }
 
 fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
-    let DrawItem::Sprite {
-        half,
-        sprite,
-        frame,
-        flip_x,
-        tint,
-        ..
-    } = item
-    else {
-        return;
+    let (half, sprite, frame, source, flip_x, tint) = match item {
+        DrawItem::Sprite {
+            half,
+            sprite,
+            frame,
+            flip_x,
+            tint,
+            ..
+        } => (half, sprite, frame, None, flip_x, tint),
+        DrawItem::SpriteRect {
+            half,
+            sprite,
+            frame,
+            source,
+            flip_x,
+            tint,
+            ..
+        } => (half, sprite, frame, Some(*source), flip_x, tint),
+        _ => return,
     };
     let half = [fx_units(half.x), fx_units(half.y)];
     if *tint == Color::Clear || !visible(camera, rel, half) {
@@ -247,11 +262,28 @@ fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem)
     else {
         return;
     };
+    // Clamp a source rectangle to the frame, then offset it into the frame's atlas rectangle.
+    let (x, y, w, h) = match source {
+        None => (r.x, r.y, r.w, r.h),
+        Some(s) => {
+            let sx = s.x.min(r.w);
+            let sy = s.y.min(r.h);
+            (
+                r.x.saturating_add(sx),
+                r.y.saturating_add(sy),
+                s.w.min(r.w - sx),
+                s.h.min(r.h - sy),
+            )
+        }
+    };
+    if w == 0 || h == 0 {
+        return;
+    }
     let pair = |a: u16, b: u16| u32::from(a) | u32::from(b) << 16;
     out.sprites.push(AtlasInstance {
         pos: rel,
         half,
-        rect: [pair(r.x, r.y), pair(r.w, r.h)],
+        rect: [pair(x, y), pair(w, h)],
         packed: u32::from(r.page) | (*tint as u32) << 8 | u32::from(*flip_x) << 16,
     });
 }
