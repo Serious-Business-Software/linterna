@@ -53,6 +53,7 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/fixed/tests/world.rs` (`negative_rebases_left_with_positive_local`, `offset_crosses_chunks`, `delta_across_chunks_and_clamped`); failed with E0432 (no `WorldPos` in the root) before implementation.
 
 Results: `cargo test --workspace` passes (16 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
 ## [F-06] Gate core: worktrees, lock, report, clean and size checks
 
 Plan: add the `xtask` crate (`cargo xtask gate`) with a registry of check ids (`clean` and `size` active, the rest `SKIP (inactive)`), the exclusive lock on `~/.engine-gate.lock`, detached worktrees for parent and candidate under `<main repo>/.worktrees/gate-<sha12>` (each with its own `<worktree>/target`), the report at `target/gate/report-<sha12>.md`, `changed_source_lines` (numstat limited to `crates/*/src/**`, `xtask/src/**`, `**/*.wgsl`) and the clean check. The gate's own code is held under the 300-line limit (299).
@@ -261,6 +262,7 @@ Plan: `Timeline` keeps a snapshot whenever `tick_index() % every == 0` (replacin
 ## [F-17] Review fix: seek returns an error
 
 `Timeline::new(sim, every)` now snapshots the simulator's current state and `seek` returns `Result<StateHash, SeekError>` (`NoSnapshot { tick }`) instead of panicking. Test that failed first: `crates/sim/tests/seek.rs` (compile error, new signatures; `seeking_below_the_earliest_snapshot_is_an_error` pins the error).
+
 ## [F-18] The replay crate
 
 Plan: new crate `replay` with `Replay` (version 1, scenario, `inputs[t]`, `hashes[t]` as the hash after applying `inputs[t]`), `record`, `load_replay` (errors named `$`, `$.version`, `$.scenario.<field>`, `$.inputs`, `$.hashes[i]`), `verify` (first tick whose hash differs) and `first_divergence`. Test that failed first: `crates/replay/tests/replay.rs` (new crate, so the parent has no `replay` package). All 4 tests pass after: 200-tick record, serialize, load and verify on single and multi, a flipped input at tick 120 reports tick 120, and the three `first_divergence` cases.
@@ -1646,6 +1648,7 @@ preview game registered with the other previews so `game-capture` can render
 it. The first red test is
 `particles_draw_keep_stable_ids_and_follow_the_ramp` in
 `crates/game/tests/particles_draw.rs`.
+
 ## [I-1] Add the default binding resolver
 
 Plan: implement the reference resolver rules as the production `DefaultResolver`: OR digital sources per side, add the signs of distinct analog bindings with inversion applied, clamp once, and pick the strongest aim binding.
@@ -1675,6 +1678,7 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_legacy_import.rs` (missing `import_legacy`).
 
 Results: desktop and web legacy imports match the old aggregated inputs for two players and add the left stick; omitted actions stay unbound.
+
 ## [Q6] Add parallax layers at a fixed fraction of the camera
 
 Plan: add `game::parallax::Parallax`, a fixed-point helper that places a
@@ -1697,6 +1701,7 @@ rectangle. The first red files are `crates/game/tests/nineslice.rs` and
 Plan: add `UiDraw::panel`, an additive convenience that emits a nine-slice panel in
 screen space with one draw id per piece and no input behavior, leaving `button` and
 `list` unchanged. The first red file is `crates/game/tests/ui_panel.rs`.
+
 ## [P-2] Encode the canonical command topology
 
 Plan: add `crates/physics/src/topology.rs` with a versioned little-endian
@@ -1728,6 +1733,7 @@ anchors, the connected-contact flag, and every kind with its travel flag. A
 broken record fails with `InvalidCheckpoint` and no state is returned. The
 first red file is `crates/physics/tests/topology_joints.rs`, which failed
 because the decoder still rejected joint records.
+
 ## [P-2] Restore scripted topology through the shared codec
 
 Plan: give `PhysicsBackend` a defaulted `topology` accessor (no backend gains
@@ -1743,6 +1749,7 @@ filters, and the next continuation. The first red file is
 ## [F-62] Count a missing struct literal (E0422) as missing symbols
 
 The red check treats a new test's compile failure on the parent as a valid red only when every error code means "the code does not exist yet". E0422 ("cannot find struct, variant or union type") was missing from that list, so a new test that builds a struct literal of a type the parent lacks (P-1's `cast_shapes.rs` and `filter_sensors.rs`) failed red_green with `OtherCompileError(["E0422"])` although it was red for the right reason. Added E0422 to `MISSING` in `xtask/src/gate/checks/red_green.rs`. Test that failed first: `xtask/tests/gate_red_missing_struct.rs` (two cases asserted MissingSymbols and got `OtherCompileError(["E0422"])`); a real type error next to E0422 is still reported.
+
 ## [P-1] Place convex shapes with fixed-point rotation
 
 Plan: add `crates/physics/src/math.rs` with integer sine and cosine over the
@@ -1837,6 +1844,7 @@ than 64 conservative steps returned `None` on the parent while the moving shape 
 the target within the displacement.
 
 Results: the new test passes with the workspace checks below.
+
 ## [G7] 2026-12-04 Survival bots, headless 2,000-zombie bench, and balance tuning
 
 Added deterministic cause-of-death recording (`DeathCause::Zombie` and
@@ -2109,6 +2117,7 @@ F-61's cold dependency-cache builder built the third-party artifacts under /work
 
 The first remote canary after F-64 failed at `cp -a failed (exit 1)`. A probe on the gate Volume showed why: `cp: cannot create hard link ... Operation not permitted`. Cargo hard-links its outputs and the Volume refuses links. The publish copy is now `cp -R --preserve=mode,timestamps`, which the same probe showed succeeds. The Volume also allows 500,000 files (probe: `df -i`), and one cache holds tens of thousands, so publishing a cache now keeps only the three newest. Tests that failed first: `the_volume_copy_drops_hard_links_and_old_caches_are_pruned` and the updated copy assertion in `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the trusted remote judge still runs the failing copy.
 F-61's cold dependency-cache builder built the third-party artifacts under /work (the container's disk) and then `os.rename`d that directory into a temporary directory on the /cache Volume. They are different filesystems, so the rename fails with EXDEV ("Invalid cross-device link"), no cache is ever published, and every remote gate run after F-61 merged failed before any check ran (42 chained commits failed with `remote gate failed: OSError Errno 18`). F-61's tests never exercised the Modal path. The builder now copies the build onto the Volume with `cp -a` (keeping modes), then still renames only within the Volume from the temporary directory to its final name. Test that failed first: `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the remote judge runs the trusted (broken) gate.py.
+
 ## [I-5] Translate web DOM field and composition text
 
 Plan: add `web::text::FieldText` and `FieldReport` for focus, blur, composition start, update, end, and inserted text. A focused field enters text capture, composition updates become preedit events, a composition end clears the preedit before its commit, and the first input event that repeats that commit is deduplicated. The wasm-only glue attaches listeners to an `HtmlInputElement` and appends host events to a caller-owned queue, removing them on drop.
@@ -2489,6 +2498,40 @@ eviction after the retention window, the field limit, the build counter and that
 us, hash `9177f6d6217042d2`. Only the first build of a new target tile remains
 above the median; the alternating bench target now builds two fields in 300
 ticks instead of twenty.
+
+Sixth commit: `DistanceField::cost_and_step` returns the cost and the next step
+in one lookup, and the zombie route uses it instead of calling `cost` and
+`next_step` separately, halving the reads into a freshly built field. The new
+test `crates/world/tests/distance_field_step.rs` checks the combined lookup
+against both single lookups on dense and sparse fields. The new test
+`crates/app/tests/survival_bench_hash.rs` runs the 2,000-zombie bench scenario for
+30 ticks and pins its hash `78d37c4c03f7fc69`, so an optimisation cannot drift
+the simulation.
+
+Final measurement (release, 16-core Linux, three runs of
+`linterna survival-bench --zombies 2000 --ticks 300`, same machine as the
+before numbers):
+
+| Run | Median | p99 | Max |
+|---|---:|---:|---:|
+| before 1 | 332 us | 3151 us | 3302 us |
+| before 2 | 315 us | 2953 us | 3246 us |
+| before 3 | 314 us | 2982 us | 3237 us |
+| after 1 | 263 us | 484 us | 837 us |
+| after 2 | 262 us | 463 us | 812 us |
+| after 3 | 262 us | 437 us | 814 us |
+
+The hash is `9177f6d6217042d2` on every run. `game-run pong --ticks 3600` still
+prints `125a5681757a3348` and `game-run lantern --ticks 600` still prints
+`e8aecd14507a9b7f`.
+
+The p99 is now below twice the median and the maximum is about three times the
+median, on the single tick that builds the second target field for the first
+time. Removing that one build as well would need the field to be computed across
+ticks (zombies would follow a stale field for a tick) or the target to be
+predicted before the player moves, both of which change simulation behaviour, so
+it is left in place: a 0.8 ms tick is well inside the 16.6 ms frame budget and
+is not a perceptible stutter, while the previous 3.1 ms spike was.
 
 ## [F-66] Refactor commits and reviewed test edits in the gate
 

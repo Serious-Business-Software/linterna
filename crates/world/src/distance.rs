@@ -74,6 +74,17 @@ impl DistanceField {
         }
     }
 
+    /// Returns the cost and next step for `at` in one lookup, or `None` for an unreached tile.
+    pub fn cost_and_step(&self, at: TileCoord) -> Option<(u32, Option<TileCoord>)> {
+        match &self.tiles {
+            FieldTiles::Dense(tiles) => self.index(at).and_then(|index| {
+                let tile = &tiles[index];
+                (tile.cost != UNREACHED).then_some((tile.cost, tile.next))
+            }),
+            FieldTiles::Sparse(tiles) => tiles.get(&at).map(|tile| (tile.cost, tile.next)),
+        }
+    }
+
     /// Returns how many tiles the field reached, which is the number of tiles with a cost.
     pub fn reached(&self) -> usize {
         self.reached
