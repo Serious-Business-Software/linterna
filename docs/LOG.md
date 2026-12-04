@@ -2673,3 +2673,16 @@ unresolved `ColliderView::from_def`, `TileSensorCandidate`, and `SensorSet::gath
 Results: the shared pair and query rules, convex-to-tile Enter and Exit, mask and same-body
 rejection, adjacent-cell rejection, and sorted edge cases pass with the workspace checks below.
 No simulation hash changes.
+
+## [P-3] Expose committed tile occupancy after command-path edits
+
+Plan: add `CommandState::tile_collider`, which borrows the committed tile occupancy of a tile
+map collider after the existing validated command path has applied sorted `TileEdit` lists.
+Exercise door opening and closing through contacts and casts, a two-edit batch, atomic
+rejection of unsorted, duplicate, out-of-bounds, and missing-collider edits, and the scene and
+cell limits. The first red file is `crates/physics/tests/tile_edits_collision.rs`, which failed
+on unresolved `CommandState::tile_collider`.
+
+Results: edits change contacts and casts on commit, invalid batches leave the state byte for
+byte unchanged, and the precision envelope and `max_tile_cells` limit reject oversized
+occupancy. No simulation hash changes.

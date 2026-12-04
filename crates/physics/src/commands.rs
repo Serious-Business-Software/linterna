@@ -36,6 +36,11 @@ impl CommandState {
         self.colliders.get(&id)
     }
 
+    /// The committed tile occupancy of a tile map collider, ready for contacts and casts.
+    pub fn tile_collider(&self, id: ColliderId) -> Option<TileMapCollider<'_>> {
+        TileMapCollider::from_shape(&self.collider(id)?.shape)
+    }
+
     pub fn joint(&self, id: JointId) -> Option<&JointDef> {
         self.joints.get(&id)
     }
