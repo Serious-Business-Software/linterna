@@ -2090,3 +2090,13 @@ Hypothesis: none (not a performance change).
 First failing test: `crates/runtime/tests/input_text_desktop_commit.rs` (`platform_key_text_and_the_matching_ime_commit_are_one_event`); failed with E0432 for the missing `DesktopText` and `TextReport`.
 
 Results: the five desktop commit cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
+
+## [I-5] Translate desktop IME preedit and lifecycle events
+
+Plan: extend `DesktopText` with the winit `Ime` lifecycle. Enabled and Disabled flush waiting key text, a non-empty Preedit becomes a preedit event and suppresses platform key text, an empty Preedit or a commit clears an active composition, and a commit keeps its place after the cleared preedit.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_text_desktop_ime.rs` (`preedits_and_their_commit_keep_arrival_order`); failed with E0599 for the missing `DesktopText::is_composing`.
+
+Results: the six IME cases and the five commit cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
