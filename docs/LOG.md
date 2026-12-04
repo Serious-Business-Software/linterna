@@ -1993,3 +1993,20 @@ to losing focus. The first red file is
 
 Results: the eight translation cases pass; workspace tests, clippy, formatting,
 the wasm web check and the runtime no-default-features check pass.
+
+## [I-3] Translate Gamepad API snapshots and hotplug
+
+Plan: add `PadSnapshot` and `PadSnapshots` to `web::input`. A snapshot maps
+the browser's standard button slots to engine pad buttons (the guide button
+has no target), reports sticks positive up, clamps non-finite and overrange
+values, and keeps trigger travel analog. The tracker turns a fresh snapshot
+list into ordered changes: disconnects first, then connects by ascending
+backend ID, then button and axis edges only for pads that stay connected, with
+the last duplicate report winning. The wasm-only `WebGamepads` polls
+`navigator.getGamepads()` behind `InputBackend`; rumble still answers
+unsupported in this slice. The first red file is
+`crates/web/tests/web_pad_snapshots.rs`, which failed on unresolved
+`PadSnapshot` and `PadSnapshots`.
+
+Results: the nine snapshot cases pass; workspace tests, clippy, formatting, the
+wasm web check and the runtime no-default-features check pass.
