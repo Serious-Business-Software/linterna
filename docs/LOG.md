@@ -2876,3 +2876,16 @@ Results: typed key text without an IME arrives once at the next frame, a followi
 not repeat it, and a matching IME commit still collapses with its key text. Existing tests that
 could see this change: the full workspace suite passes, including the desktop commit and IME
 translation tests.
+
+## [I-7] Route best-effort rumble through the frame adapters
+
+Plan: add `FrameAdapters::rumble` and `RunnerInput::rumble`, track focus from the ordered batch,
+target the pad assigned to a player, and stop every assigned pad when focus is lost. Output
+success or failure stays outside the tick sample. The first red file is
+`crates/runtime/tests/input_desktop_cutover_rumble.rs`, which failed on unresolved
+`RunnerInput::rumble`.
+
+Results: effects target only the assigned connected pad, an unfocused runner reports
+`Unavailable`, a blur sends one zero-duration stop per assigned pad, and an unsupported adapter
+reports `Unsupported` without output. Existing tests that could see this change: the full
+workspace suite passes, including the desktop force feedback tests.

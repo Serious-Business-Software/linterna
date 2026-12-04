@@ -76,6 +76,17 @@ impl FrameAdapters {
             adapter.drain(out);
         }
     }
+
+    pub fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
+        let mut last = Err(RumbleError::Unsupported);
+        for adapter in &mut self.adapters {
+            match adapter.rumble(pad, effect) {
+                Ok(()) => return Ok(()),
+                Err(error) => last = Err(error),
+            }
+        }
+        last
+    }
 }
 
 /// The desktop runner's input: one frame batch, one sample per due tick, default resolver.
@@ -87,6 +98,7 @@ pub struct RunnerInput {
     events: Vec<HostEvent>,
     text: DesktopText,
     viewport: [u32; 2],
+    focused: bool,
 }
 
 impl RunnerInput {
@@ -99,6 +111,7 @@ impl RunnerInput {
             events: Vec::new(),
             text: DesktopText::new(),
             viewport,
+            focused: true,
         }
     }
 
@@ -164,8 +177,38 @@ impl RunnerInput {
         events.clear();
         self.window.drain(&mut events);
         self.adapters.drain_into(&mut events);
+        let was_focused = self.focused;
+        for event in &events {
+            if let HostEvent::Device(DeviceEvent::Focus(focused)) = event {
+                self.focused = *focused;
+            }
+        }
+        if was_focused && !self.focused {
+            self.stop_rumble();
+        }
         self.live.ingest(&events);
         self.events = events;
+    }
+
+    /// Submit best-effort rumble to the pad assigned to `player`, if focused and connected.
+    pub fn rumble(&mut self, player: usize, effect: Rumble) -> Result<(), RumbleError> {
+        if !self.focused {
+            return Err(RumbleError::Unavailable);
+        }
+        let pad = self
+            .live
+            .pad_for_player(player)
+            .ok_or(RumbleError::Disconnected)?;
+        self.adapters.rumble(pad, effect)
+    }
+
+    fn stop_rumble(&mut self) {
+        let pads: Vec<_> = (0..4)
+            .filter_map(|player| self.live.pad_for_player(player))
+            .collect();
+        for pad in pads {
+            let _ = self.adapters.rumble(pad, Rumble::default());
+        }
     }
 
     pub fn take_tick_inputs(&mut self, camera: &Camera, space: Space) -> Inputs {
