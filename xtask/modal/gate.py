@@ -21,8 +21,14 @@ and a label.
 Secrecy: held-out scenarios live only in memory, the function input and a tmpfs directory deleted before returning.
 They are never written to the Volume and never printed; logs carry labels only.
 
-Cache: the Volume holds only the cargo registry, keyed by the candidate's Cargo.lock hash and the toolchain, saved
-by root before any candidate code runs. Build artifacts are never cached: candidate code could poison them.
+Cache: the Volume holds the cargo registry, keyed by the candidate's Cargo.lock hash and the toolchain, and one
+third-party dependency cache per trusted judge lock, keyed by the judge's Cargo.lock text, the rustc version and
+the builder version. Both are written by root before any candidate code runs. The dependency cache is built from
+the judge workspace only, then `cargo clean --workspace` removes every workspace package: a seeded checkout still
+compiles all of its own code, while the unmodified third-party artifacts are reused. The cache directory and every
+entry are read-only to the gate user (the judge process reads it as root and copies a writable seed into each
+checkout); a candidate whose Cargo.lock differs from the judge's never gets the cache. The registry is keyed by the
+candidate's lock because that is what the candidate fetches; neither cache ever holds candidate build output.
 """
 
 import hashlib
@@ -39,6 +45,7 @@ from pathlib import Path
 import modal
 
 RUST = "1.95.0"
+DEP_BUILDER = "f61-1"  # Must equal xtask::gate::dep_cache::BUILDER.
 CARGO_DENY = "0.19.6"
 WASM_BINDGEN = os.environ.get("LINTERNA_WASM_BINDGEN") or "0.2.130"
 MUSL = "x86_64-unknown-linux-musl"
@@ -142,6 +149,89 @@ def kill_user(uid):
     raise RuntimeError(f"processes of uid {uid} survived SIGKILL")
 
 
+def dep_key(lock, rustc):
+    """The same FNV-1a key as `xtask::gate::dep_cache::key`: lock, rustc and builder, NUL separated."""
+    data = (lock + "\0" + rustc + "\0" + DEP_BUILDER).encode()
+    value = 0xCBF29CE484222325
+    for byte in data:
+        value = ((value ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016x}"
+
+
+def writable_by_gate(path):
+    """Whether any entry under `path` is writable by the gate user (the cache must not be)."""
+    def owned(entry):
+        st = os.lstat(entry)
+        mode = st.st_mode
+        return (
+            st.st_uid == UID
+            or (st.st_gid == UID and mode & 0o020)
+            or (mode & 0o002)
+        )
+    for root, dirs, files in os.walk(path, followlinks=False):
+        for name in [root, *(os.path.join(root, n) for n in dirs + files)]:
+            if os.path.islink(name) or owned(name):
+                return True
+    return False
+
+
+def dependency_cache(judge, renv, lock):
+    """Builds (or finds) the read-only third-party cache for the judge's lock; returns (path, hit).
+
+    Every cargo command runs as root in the judge tree, never on candidate code. `cargo clean --workspace` keeps the
+    third-party artifacts and removes every judge workspace artifact, so a seeded candidate target still has to
+    compile its own workspace crates.
+    """
+    rustc = run("rustc", "--version", cwd=judge, env=renv).strip()
+    key = dep_key(lock, rustc)
+    final = CACHE / f"deps-{key}"
+    if (final / "READY").is_file():
+        log(f"dependency cache hit for {key}")
+        return final, True
+    build = WORK / "depbuild"
+    shutil.rmtree(build, ignore_errors=True)
+    target = build / "target"
+    target.mkdir(parents=True)
+    env = dict(renv, CARGO_TARGET_DIR=str(target))
+    run("cargo", "test", "-q", "--workspace", "--no-run", cwd=judge, env=env)
+    run("cargo", "test", "-q", "--workspace", "--release", "--no-run", cwd=judge, env=env)
+    run("cargo", "clippy", "-q", "--workspace", "--all-targets", "--", "-D", "warnings", cwd=judge, env=env)
+    run("cargo", "clean", "-q", "--workspace", cwd=judge, env=env)
+    tmp = CACHE / f".deps-{key}.{os.getpid()}-{time.time_ns()}"
+    tmp.mkdir(mode=0o755)
+    os.rename(target, tmp / "target")
+    for name, text in [("Cargo.lock", lock), ("rustc-version", rustc), ("builder", DEP_BUILDER), ("READY", "ready\n")]:
+        (tmp / name).write_text(text)
+        os.chmod(tmp / name, 0o444)
+    run("chmod", "-R", "a-w", str(tmp))
+    if writable_by_gate(tmp):
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise RuntimeError("the dependency cache is writable by the gate user")
+    if (final / "READY").is_file():  # Another container published the same key while this one built it.
+        shutil.rmtree(tmp, ignore_errors=True)
+        return final, True
+    try:
+        os.rename(tmp, final)
+    except OSError:
+        if (final / "READY").is_file():
+            shutil.rmtree(tmp, ignore_errors=True)
+            return final, True
+        raise
+    shutil.rmtree(build, ignore_errors=True)
+    cache.commit()
+    log(f"dependency cache saved for {key}")
+    return final, False
+
+
+def seed_judge_target(dep, judge):
+    """Copies the read-only cache into the judge's own target; root makes its copy writable."""
+    target = judge / "target"
+    shutil.rmtree(target, ignore_errors=True)
+    target.mkdir(parents=True)
+    run("cp", "-a", f"{dep}/target/.", str(target))
+    run("chmod", "-R", "u+w", str(target))
+
+
 def gate_in_container(header, bundle):
     started = time.time()
     head = json.loads(header)
@@ -177,13 +267,14 @@ def gate_in_container(header, bundle):
         raise ValueError("bad held-out file name")
     log(f"commits fetched, judge {gate_sha[:12]}")
     lock = run("git", "show", f"{candidate}:Cargo.lock", cwd=repo, env=genv, gate=True)
+    judge_lock = (judge / "Cargo.lock").read_text()
     key = f"{hashlib.sha256(lock.encode()).hexdigest()[:16]}-{RUST}"
     registry = CACHE / f"registry-{key}.tar"
     hit = registry.is_file()
     if hit:
         run("tar", "-xf", str(registry), "-C", str(judge_home))
     renv = dict(os.environ, HOME=str(WORK), CARGO_HOME=str(judge_home), CARGO_TARGET_DIR=str(judge / "target"))
-    run("cargo", "build", "-q", "-p", "xtask", cwd=judge, env=renv)
+    dep, dep_hit = dependency_cache(judge, renv, judge_lock)
     cand_lock = WORK / "fetch"
     cand_lock.mkdir(exist_ok=True)
     with open(WORK / "cand.tar", "wb") as tar:
@@ -199,7 +290,9 @@ def gate_in_container(header, bundle):
         cache.commit()
     run("cp", "-a", str(judge_home / "registry"), str(cargo_home))
     run("chown", "-R", f"{UID}:{UID}", str(cargo_home))
-    log(f"judge built, registry cache {'hit' if hit else 'saved'} for {key}")
+    seed_judge_target(dep, judge)
+    run("cargo", "build", "-q", "-p", "xtask", cwd=judge, env=renv)
+    log(f"judge built, registry cache {'hit' if hit else 'saved'} for {key}, dependency cache {'hit' if dep_hit else 'saved'}")
     xtask, result = str(judge / "target/debug/xtask"), out / "gate.json"
     env = dict(os.environ, HOME=str(home), CARGO_HOME=str(cargo_home), ENGINE_CORPUS=str(CORPUS))
     # The Linux hashes run to completion before the held-out scenarios exist in the container.
@@ -220,6 +313,10 @@ def gate_in_container(header, bundle):
     # The judge's own HOME is root's and not writable by the gate user (it holds the gate lock file).
     child = dict(env, HOME=str(root_home), ENGINE_GATE_CHILD_UID=str(UID), ENGINE_GATE_CHILD_GID=str(UID))
     child.update(ENGINE_GATE_HELD_UID=str(HELD), ENGINE_GATE_HELD_GID=str(HELD), ENGINE_GATE_CHILD_HOME=str(home))
+    dep_note = "judge lock only"
+    if lock == judge_lock:
+        child["ENGINE_GATE_DEP_CACHE"] = str(dep)
+        dep_note = f"dependency cache {'hit' if dep_hit else 'saved'}"
     gate = subprocess.Popen(
         [xtask, *args], cwd=repo, env=child, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True
     )
@@ -239,7 +336,7 @@ def gate_in_container(header, bundle):
     info = (
         f"Modal linterna-judge, {os.cpu_count()} CPUs, {rustc}, Linux x86_64, candidate code as uid {UID},"
         f" CARGO_TARGET_DIR <checkout>/target per checkout (answer key <candidate>/target/answer),"
-        f" registry cache {key} {'hit' if hit else 'miss'}, container {time.time() - started:.0f} s"
+        f" registry cache {key} {'hit' if hit else 'miss'}, {dep_note}, container {time.time() - started:.0f} s"
     )
     return json.dumps({**emitted, "xp": xp_result, "info": info})
 

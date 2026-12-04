@@ -141,6 +141,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     report.start_clock();
     report.note_time("lock wait (not in total)", waited);
     let tier = if args.full { Tier::Full } else { Tier::Step };
+    let cache = match dep_cache::from_env(env::child_identity_from_env().ok().flatten()) {
+        Ok(cache) => cache,
+        Err(e) => {
+            println!("dependency cache refused, building from scratch: {e}");
+            None
+        }
+    };
     let mut names = ("unresolved".to_string(), String::new());
     let (mut parent_error, mut relation) = (None, None);
     if let Err(e) = &environment {
@@ -179,6 +186,26 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     }
     let ready = resolved.is_ok() && parent_error.is_none();
     let (candidate, parent) = &names;
+    if ready
+        && let Some(cache) = &cache
+        && let (Ok(pw), Ok(cw)) = (
+            git::worktree(&repo, parent),
+            git::worktree(&repo, candidate),
+        )
+    {
+        let lock = std::fs::read_to_string(cw.join("Cargo.lock")).unwrap_or_default();
+        if cache.matches_lock(&lock) {
+            let child = env::child_identity_from_env().ok().flatten();
+            for target in dep_cache::targets(&pw, &cw, false) {
+                if let Err(e) = cache.seed(&target, child) {
+                    println!("dependency cache seed failed, building from scratch: {e}");
+                    break;
+                }
+            }
+        } else {
+            println!("candidate Cargo.lock differs from the judge's; building from scratch");
+        }
+    }
     let registry: Registry = serde_json::from_str(include_str!("../../registry.json"))?;
     let listed: Vec<(String, bool)> = registry
         .checks
