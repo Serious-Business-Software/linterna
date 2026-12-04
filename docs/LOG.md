@@ -2293,3 +2293,16 @@ module.
 
 Results: the four config cases pass; later slices fill in each scene's setup
 and recorded outputs.
+
+## [P-6] Tape the stack scene's twenty boxes
+
+Plan: give the stack scene its ordered setup batch (a static ground with an
+AABB, twenty dynamic unit boxes, solid box colliders, and a ground sensor),
+and record the tape's committed outputs: sensor Enter and Exit edges on the
+first two ticks and every box sleeping from tick 150 so the scene settles
+inside three seconds. The first red file is
+`crates/physics/tests/fixture_stack.rs`, which failed because the scene sent
+only empty batches and committed no bodies.
+
+Results: both stack cases pass; the scene stays on the scripted backend with
+its solver TODO, so this proves the harness path, not solver quality.

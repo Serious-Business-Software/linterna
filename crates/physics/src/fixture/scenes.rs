@@ -130,10 +130,104 @@ pub fn scene(name: SceneName) -> &'static SceneSpec {
         .expect("every scene name has one spec")
 }
 
+fn at(x: i32, y: i32) -> Pose {
+    Pose {
+        position: WorldPos::from_units(Fx::from_int(x), Fx::from_int(y)),
+        rotation: Angle(0),
+    }
+}
+
+fn body(id: u64, kind: BodyKind, pose: Pose, velocity: Velocity) -> PhysicsCommand {
+    PhysicsCommand::InsertBody(
+        BodyId(id),
+        BodyDef {
+            kind,
+            pose,
+            velocity,
+        },
+    )
+}
+
+fn collider(id: u64, body: u64, shape: ColliderShape, kind: ColliderKind) -> PhysicsCommand {
+    PhysicsCommand::InsertCollider(
+        ColliderId(id),
+        ColliderDef {
+            body: BodyId(body),
+            local_pose: LocalPose::default(),
+            shape,
+            filter: CollisionFilter::ALL,
+            material: Material::default(),
+            kind,
+        },
+    )
+}
+
+fn convex(shape: ConvexShape) -> ColliderShape {
+    ColliderShape::Convex(shape)
+}
+
+fn dynamic(mass: i32, ccd: bool) -> BodyKind {
+    BodyKind::Dynamic {
+        mass: Fx::from_int(mass),
+        inertia: Fx::from_int(mass),
+        ccd,
+        can_sleep: true,
+    }
+}
+
+fn stack_setup() -> Vec<PhysicsCommand> {
+    let mut commands = vec![
+        body(1, BodyKind::Static, at(0, 0), Velocity::default()),
+        collider(
+            1,
+            1,
+            convex(ConvexShape::Aabb {
+                half_extents: Vec2Fx::new(Fx::from_int(8), Fx(32_768)),
+            }),
+            ColliderKind::Solid,
+        ),
+    ];
+    for i in 0..STACK_BOXES {
+        let id = u64::from(i) + 2;
+        commands.push(body(
+            id,
+            dynamic(1, false),
+            at(0, i as i32 + 1),
+            Velocity::default(),
+        ));
+        commands.push(collider(
+            id,
+            id,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+            }),
+            ColliderKind::Solid,
+        ));
+    }
+    commands.push(collider(
+        22,
+        1,
+        convex(ConvexShape::Circle { radius: Fx::ONE }),
+        ColliderKind::Sensor,
+    ));
+    commands
+}
+
+fn state(x: i32, y: i32, sleeping: bool) -> BodyState {
+    BodyState {
+        pose: at(x, y),
+        velocity: Velocity::default(),
+        sleeping,
+    }
+}
+
 /// The ordered batch a scene sends at `tick`. Each scene slice adds its own setup and per-tick
 /// commands; until then a scene sends only empty batches and its TODO above says why.
-pub fn commands(_spec: &SceneSpec, _tick: u32) -> Vec<PhysicsCommand> {
-    Vec::new()
+pub fn commands(spec: &SceneSpec, tick: u32) -> Vec<PhysicsCommand> {
+    match (spec.scene, tick) {
+        (SceneName::Stack, 0) => stack_setup(),
+        _ => Vec::new(),
+    }
 }
 
 /// Builds the deterministic scripted tape for a scene: one transition per tick plus a final empty
@@ -151,6 +245,31 @@ pub fn scripted_factory(spec: &SceneSpec) -> Result<ScriptedFactory, PhysicsErro
         commands: Vec::new(),
         next: horizon as u32,
     });
+    for (tick, frame) in frames.iter_mut().enumerate() {
+        let tick = tick as u32;
+        if spec.scene != SceneName::Stack {
+            continue;
+        }
+        if tick == 1 {
+            frame.sensors.push(SensorEvent {
+                pair: [ColliderId(2), ColliderId(22)],
+                edge: SensorEdge::Enter,
+            });
+        }
+        if tick == 2 {
+            frame.sensors.push(SensorEvent {
+                pair: [ColliderId(2), ColliderId(22)],
+                edge: SensorEdge::Exit,
+            });
+        }
+        if tick >= STACK_SLEEP_TICK {
+            for i in 0..STACK_BOXES {
+                frame
+                    .bodies
+                    .push((BodyId(u64::from(i) + 2), state(0, i as i32 + 1, true)));
+            }
+        }
+    }
     ScriptedFactory::new(spec_backend_id(spec), frames)
 }
 
