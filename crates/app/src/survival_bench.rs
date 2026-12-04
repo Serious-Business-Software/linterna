@@ -22,9 +22,28 @@ pub struct SurvivalBenchReport {
     pub max_us: u64,
     pub over_budget: bool,
     pub hash: String,
+    /// The slowest ticks in descending order, empty unless requested.
+    pub slowest: Vec<SlowTick>,
+}
+
+/// One measured tick, named by its simulation tick number.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SlowTick {
+    pub tick: u32,
+    pub us: u64,
 }
 
 pub fn run_bench(seed: u32, zombies: u32, ticks: u32) -> anyhow::Result<SurvivalBenchReport> {
+    run_bench_with(seed, zombies, ticks, 0)
+}
+
+/// Runs the bench and keeps the `slowest` slowest ticks, with their tick numbers.
+pub fn run_bench_with(
+    seed: u32,
+    zombies: u32,
+    ticks: u32,
+    slowest: usize,
+) -> anyhow::Result<SurvivalBenchReport> {
     if ticks == 0 {
         bail!("ticks must be positive");
     }
@@ -33,11 +52,21 @@ pub fn run_bench(seed: u32, zombies: u32, ticks: u32) -> anyhow::Result<Survival
     for step in 0..ticks {
         let start = Instant::now();
         step_bench_tick(&mut state, step);
-        samples_ns.push(start.elapsed().as_nanos() as u64);
+        samples_ns.push((step, start.elapsed().as_nanos() as u64));
     }
-    samples_ns.sort_unstable();
-    let n = samples_ns.len();
     let to_us = |ns: u64| ns.div_ceil(1_000);
+    let mut slowest_ticks: Vec<_> = samples_ns
+        .iter()
+        .map(|&(tick, ns)| SlowTick {
+            tick,
+            us: to_us(ns),
+        })
+        .collect();
+    slowest_ticks.sort_unstable_by(|a, b| b.us.cmp(&a.us).then(a.tick.cmp(&b.tick)));
+    slowest_ticks.truncate(slowest.min(slowest_ticks.len()));
+    samples_ns.sort_unstable_by_key(|&(_, ns)| ns);
+    let samples_ns: Vec<u64> = samples_ns.into_iter().map(|(_, ns)| ns).collect();
+    let n = samples_ns.len();
     let median_us = to_us(samples_ns[n / 2]);
     let p99_idx = ((n * 99).div_ceil(100)).saturating_sub(1).min(n - 1);
     let p99_us = to_us(samples_ns[p99_idx]);
@@ -59,11 +88,12 @@ pub fn run_bench(seed: u32, zombies: u32, ticks: u32) -> anyhow::Result<Survival
         max_us,
         over_budget: median_us > SIM_MEDIAN_BUDGET_US,
         hash: hasher.finish().to_hex(),
+        slowest: slowest_ticks,
     })
 }
 
 pub fn run_cli(args: SurvivalBenchArgs) -> anyhow::Result<()> {
-    let report = run_bench(args.seed, args.zombies, args.ticks)?;
+    let report = run_bench_with(args.seed, args.zombies, args.ticks, args.slowest)?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
@@ -77,6 +107,9 @@ pub fn run_cli(args: SurvivalBenchArgs) -> anyhow::Result<()> {
             report.max_us,
             report.hash,
         );
+        for sample in &report.slowest {
+            println!("slowest: tick={} us={}", sample.tick, sample.us);
+        }
         if report.over_budget {
             println!(
                 "WARNING: median {}us exceeds {}us sim budget (60 fps target)",

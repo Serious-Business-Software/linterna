@@ -96,6 +96,9 @@ pub struct SurvivalBenchArgs {
     pub ticks: u32,
     #[arg(long, default_value_t = 42)]
     pub seed: u32,
+    /// Print this many of the slowest ticks, with their tick numbers.
+    #[arg(long, default_value_t = 0)]
+    pub slowest: usize,
     #[arg(long)]
     pub json: bool,
 }

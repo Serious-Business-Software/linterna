@@ -2411,3 +2411,36 @@ Results: the new tests pass, and both the plain SpriteRect scene and the rotated
 RectEx and SpriteEx scenes render through their own paths. Positions and angles
 interpolate, the angle packs into the top 16 bits of the instance words, and
 `Color` keeps its serde and JsonSchema derives unchanged.
+
+## [F-63] 2026-12-04 Remove the survival tick-time spikes
+
+Plan: make `linterna survival-bench` report the slowest ticks with their tick
+numbers behind an opt-in `--slowest N` flag, use it to find which systems make
+those ticks slow, then remove the causes with pure performance changes that keep
+the bench hash `9177f6d6217042d2` and every existing test unchanged. The first
+red file is `crates/app/tests/survival_bench_slowest.rs`, which failed on the
+unresolved `run_bench_with` and the missing `slowest` fields.
+
+Hypothesis: the bench median (about 316 us) is flat across ticks, so the p99 and
+max near 3 ms come from a few periodic ticks. The slowest-tick report should show
+a fixed period, and timing the tick phases should put the extra cost in one
+system.
+
+Measurement before any change (release, 16-core Linux, three runs of
+`linterna survival-bench --zombies 2000 --ticks 300`):
+median 332/315/314 us, p99 3151/2953/2982 us, max 3302/3246/3237 us, hash
+`9177f6d6217042d2` on every run.
+
+Findings: with `--slowest 45` every tick that is a multiple of 15 costs 2.7 to
+3.4 ms while every other tick costs about 0.5 ms. `step_bench_tick` moves the
+player by one tile every 15 ticks, so those are exactly the ticks whose player
+tile changes. Temporary instrumentation of `Navigation::field` in a release
+build (removed before the commit) counted 20 distance-field builds in 300 ticks
+totalling 48.3 ms, 2.4 ms each, which accounts for the whole spike. The fields
+are `world::distance_field`, a Dijkstra over the 64x64 neighbourhood that stores
+every settled tile in a `BTreeMap` and allocates a heap node per relaxation.
+`Navigation` also drops the field of a tile as soon as one tick does not use it,
+so the alternating bench target rebuilds the same two fields twenty times.
+
+Results: the `--slowest` flag and the `run_bench_with` entry point pass the new
+test; the bench hash is unchanged.
