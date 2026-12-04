@@ -14,6 +14,7 @@ audio = { path = "../audio" }
 game = { path = "../game" }
 pong = { path = "../pong", features = ["audio"] }
 lantern = { path = "../lantern" }
+survival = { path = "../survival" }
 render = { path = "../render" }
 wasm-bindgen = "0.2"
 anyhow = "1"

@@ -3245,6 +3245,7 @@ dependencies = [
  "pong",
  "render",
  "runtime",
+ "survival",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

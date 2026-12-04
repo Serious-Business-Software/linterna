@@ -29,7 +29,7 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
 }
 
 /// Games that can be played in the browser.
-pub const GAMES: &[&str] = &["pong", "lantern"];
+pub const GAMES: &[&str] = &["pong", "lantern", "survival"];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
 pub const AUDIO_UNLOCK_EVENTS: &[&str] = &["pointerdown", "keydown"];

@@ -400,6 +400,10 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
             let default = include_str!("../../lantern/lantern.json");
             run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None)
         }
+        "survival" => {
+            let default = include_str!("../../survival/survival.json");
+            run::<survival::SurvivalRun>(canvas, at, default, seed, sets, None, None)
+        }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
             crate::GAMES.join(", ")
