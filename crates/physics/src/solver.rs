@@ -109,7 +109,10 @@ impl FixedWorld {
         }
     }
 
-    fn apply_commands(&mut self, commands: &[PhysicsCommand]) -> BTreeSet<BodyId> {
+    fn apply_commands(
+        &mut self,
+        commands: &[PhysicsCommand],
+    ) -> Result<BTreeSet<BodyId>, PhysicsError> {
         let mut moving = BTreeSet::new();
         for command in commands {
             match command {
@@ -129,16 +132,24 @@ impl FixedWorld {
                         (self.bodies.get_mut(id), self.topology.body(*id))
                         && let BodyKind::Dynamic { mass, inertia, .. } = def.kind
                     {
-                        let quotient = |value: Fx, divisor: Fx| {
-                            Fx((i64::from(value.raw()) * i64::from(Fx::ONE.raw())
-                                / i64::from(divisor.raw())) as i32)
+                        let quotient = |value: Fx, divisor: Fx| -> Result<Fx, PhysicsError> {
+                            let wide = i64::from(value.raw()) * i64::from(Fx::ONE.raw())
+                                / i64::from(divisor.raw());
+                            i32::try_from(wide)
+                                .map(Fx)
+                                .map_err(|_| PhysicsError::LimitExceeded("impulse velocity"))
                         };
-                        body.velocity.linear = body.velocity.linear.add(Vec2Fx::new(
-                            quotient(linear.x, mass),
-                            quotient(linear.y, mass),
-                        ));
+                        let add = |base: Fx, delta: Fx| -> Result<Fx, PhysicsError> {
+                            i32::try_from(i64::from(base.raw()) + i64::from(delta.raw()))
+                                .map(Fx)
+                                .map_err(|_| PhysicsError::LimitExceeded("impulse velocity"))
+                        };
+                        body.velocity.linear = Vec2Fx::new(
+                            add(body.velocity.linear.x, quotient(linear.x, mass)?)?,
+                            add(body.velocity.linear.y, quotient(linear.y, mass)?)?,
+                        );
                         body.velocity.angular =
-                            body.velocity.angular.add(quotient(*angular, inertia));
+                            add(body.velocity.angular, quotient(*angular, inertia)?)?;
                         body.sleeping = false;
                         body.still = 0;
                     }
@@ -148,6 +159,7 @@ impl FixedWorld {
                         let start =
                             relative_vec(&self.config, body.pose.position).unwrap_or_default();
                         let end = relative_vec(&self.config, target.position).unwrap_or_default();
+                        // A validated profile keeps tick_hz in 1..=1000, inside i32.
                         body.velocity.linear = end
                             .sub(start)
                             .scale(Fx::from_int(self.config.tick_hz as i32));
@@ -172,10 +184,11 @@ impl FixedWorld {
                 _ => (),
             }
         }
-        moving
+        Ok(moving)
     }
 
     fn integrate(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
+        // A validated profile keeps tick_hz in 1..=1000, inside i32.
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
         for (&id, body) in &mut self.bodies {
             let kind = self.topology.body(id).map(|def| def.kind);
@@ -392,6 +405,7 @@ impl FixedWorld {
                     )
                 });
                 can_sleep
+                    // The threshold is validated non-negative, so its raw bits fit u32.
                     && body.velocity.linear.length_raw() <= linear as u32
                     && body.velocity.angular.raw().abs() <= angular
             });
@@ -630,9 +644,17 @@ impl FixedWorld {
         let mut bytes = Vec::new();
         bytes.extend(SOLVER_MAGIC);
         put_u32(&mut bytes, SOLVER_VERSION);
-        put_u32(&mut bytes, topology.len() as u32);
+        put_u32(
+            &mut bytes,
+            u32::try_from(topology.len())
+                .map_err(|_| PhysicsError::LimitExceeded("checkpoint topology bytes"))?,
+        );
         bytes.extend(topology);
-        put_u32(&mut bytes, self.bodies.len() as u32);
+        put_u32(
+            &mut bytes,
+            u32::try_from(self.bodies.len())
+                .map_err(|_| PhysicsError::LimitExceeded("checkpoint body count"))?,
+        );
         for (&id, body) in &self.bodies {
             put_u64(&mut bytes, id.0);
             put_pose(&mut bytes, body.pose)?;
@@ -732,7 +754,7 @@ impl PhysicsBackend for FixedWorld {
         let mut next = self.clone();
         next.topology = staged.state.clone();
         next.sync_bodies(&staged.state);
-        let moving = next.apply_commands(&staged.regular);
+        let moving = next.apply_commands(&staged.regular)?;
         next.check_envelope()?;
         next.integrate(&moving)?;
         next.solve_contacts(&moving)?;
@@ -845,6 +867,7 @@ fn put_u64(bytes: &mut Vec<u8>, value: u64) {
 }
 
 fn put_fx(bytes: &mut Vec<u8>, value: Fx) {
+    // Preserve the raw two's complement bits; the reader builds the same i32.
     put_u32(bytes, value.raw() as u32);
 }
 
@@ -856,6 +879,7 @@ fn put_vec(bytes: &mut Vec<u8>, value: Vec2Fx) {
 fn put_pose(bytes: &mut Vec<u8>, pose: Pose) -> Result<(), PhysicsError> {
     let position = checked_rebase(pose.position)?;
     for chunk in position.chunk {
+        // The checkpoint stores each chunk index as its two's complement bits.
         put_u32(bytes, chunk as u32);
     }
     for local in position.local {

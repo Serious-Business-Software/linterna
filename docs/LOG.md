@@ -2603,3 +2603,24 @@ Results: the new tests pass. A quarter second at one turn per second is within o
 unit per tick of a quarter turn, the negative spin lands three quarters the other way
 within the same bound, and two equal runs produce identical body state. Existing physics
 tests still pass.
+
+## [P-4] Reject impulse arithmetic that leaves the fixed range
+
+Plan: replace the solver's unchecked `as i32` impulse quotient with a checked conversion,
+and apply each impulse component through a checked i64 addition so a batch cannot wrap
+past i32 before the envelope check. A failed conversion or addition rejects the staged
+tick, leaving the committed world untouched. Review the remaining narrowing casts in
+`solver.rs`: tick rates fit because profiles are validated to 1..=1000, sleep thresholds
+are non-negative, checkpoint object counts are now converted with `try_from`, and the
+two's complement raw bits stored by the codec are deliberate and documented. The first red
+file is `crates/physics/tests/fixed_impulse_limits.rs`: the later test supplied 18 impulses
+whose i32 sum wrapped back inside the envelope, so the parent accepted the batch instead of
+rejecting it. The same file also checks that one large impulse on a light body is rejected
+with no partial state.
+
+Hypothesis: none (not a performance change).
+
+Results: both new tests pass. The large impulse returns `LimitExceeded("impulse velocity")`
+with the snapshot, body and tick unchanged, and the accumulating batch is rejected at the
+first addition that would leave i32, also leaving no partial state. Existing physics tests
+still pass.
