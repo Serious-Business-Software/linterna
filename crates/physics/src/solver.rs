@@ -68,8 +68,8 @@ impl FixedFactory {
 }
 
 impl PhysicsFactory for FixedFactory {
-    fn supports(&self, _capability: Capability) -> bool {
-        false
+    fn supports(&self, capability: Capability) -> bool {
+        matches!(capability, Capability::StackStability)
     }
 
     fn create(
@@ -175,7 +175,7 @@ impl FixedWorld {
         moving
     }
 
-    fn integrate(&mut self, moving: &BTreeSet<BodyId>) {
+    fn integrate(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
         for (&id, body) in &mut self.bodies {
             let kind = self.topology.body(id).map(|def| def.kind);
@@ -187,8 +187,7 @@ impl FixedWorld {
                         .pose
                         .rotation
                         .wrapping_add(Angle(body.velocity.angular.mul(dt).0 as u32));
-                    body.pose = advance(&self.config, body.pose, delta, rotation)
-                        .expect("validated body remains inside its scene");
+                    body.pose = advance(&self.config, body.pose, delta, rotation)?;
                 }
                 Some(BodyKind::Kinematic) if !moving.contains(&id) => {
                     body.velocity = Velocity::default();
@@ -197,6 +196,7 @@ impl FixedWorld {
                 _ => (),
             }
         }
+        Ok(())
     }
 
     fn check_envelope(&self) -> Result<(), PhysicsError> {
@@ -269,30 +269,181 @@ impl FixedWorld {
         Ok(manifolds)
     }
 
-    fn solve_contacts(&mut self) -> Result<(), PhysicsError> {
+    fn solve_contacts(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
         let mut manifolds = self.manifolds()?;
-        if manifolds.is_empty() {
-            return Ok(());
-        }
-        for manifold in &mut manifolds {
-            if manifold.restitution > Fx::ZERO {
-                let closing = self.relative_velocity(manifold, manifold.normal)?;
-                if closing < Fx(-65_536) {
-                    manifold.bias = manifold.restitution.mul(closing.neg());
-                }
-            }
-        }
-        for _ in 0..self.config.solver.iterations {
+        self.wake_islands(&manifolds, moving);
+        if !manifolds.is_empty() {
             for manifold in &mut manifolds {
-                if !self.active(manifold) {
-                    continue;
+                if manifold.restitution > Fx::ZERO {
+                    let closing = self.relative_velocity(manifold, manifold.normal)?;
+                    if closing < Fx(-65_536) {
+                        manifold.bias = manifold.restitution.mul(closing.neg());
+                    }
                 }
-                self.solve_normal(manifold)?;
-                self.solve_tangent(manifold)?;
+            }
+            let count = manifolds.len();
+            let passes = self.config.solver.iterations.saturating_mul(2).max(2);
+            for pass in 0..passes {
+                let reverse = pass % 2 == 1;
+                for step in 0..count {
+                    let index = if reverse { count - 1 - step } else { step };
+                    let manifold = &mut manifolds[index];
+                    if !self.active(manifold) {
+                        continue;
+                    }
+                    self.solve_normal(manifold)?;
+                    self.solve_tangent(manifold)?;
+                }
+            }
+            self.shock(&manifolds)?;
+            self.position_correct(&mut manifolds)?;
+        }
+        self.update_sleep(&manifolds);
+        Ok(())
+    }
+
+    fn islands(&self, manifolds: &[Manifold]) -> Vec<Vec<BodyId>> {
+        let ids: Vec<BodyId> = self
+            .bodies
+            .keys()
+            .copied()
+            .filter(|id| self.is_dynamic(*id))
+            .collect();
+        let mut edges: BTreeMap<BodyId, BTreeSet<BodyId>> = BTreeMap::new();
+        for &id in &ids {
+            edges.insert(id, BTreeSet::new());
+        }
+        for manifold in manifolds {
+            if self.is_dynamic(manifold.a) && self.is_dynamic(manifold.b) {
+                edges.entry(manifold.a).or_default().insert(manifold.b);
+                edges.entry(manifold.b).or_default().insert(manifold.a);
             }
         }
-        self.position_correct(&mut manifolds)?;
+        let mut visited = BTreeSet::new();
+        let mut islands = Vec::new();
+        for id in ids {
+            if !visited.insert(id) {
+                continue;
+            }
+            let mut stack = vec![id];
+            let mut island = Vec::new();
+            while let Some(current) = stack.pop() {
+                island.push(current);
+                if let Some(neighbors) = edges.get(&current) {
+                    for &next in neighbors {
+                        if visited.insert(next) {
+                            stack.push(next);
+                        }
+                    }
+                }
+            }
+            island.sort_unstable();
+            islands.push(island);
+        }
+        islands
+    }
+
+    fn wake_islands(&mut self, manifolds: &[Manifold], moving: &BTreeSet<BodyId>) {
+        let mut supported = BTreeSet::new();
+        for manifold in manifolds {
+            if moving.contains(&manifold.a) && self.is_dynamic(manifold.b) {
+                supported.insert(manifold.b);
+            }
+            if moving.contains(&manifold.b) && self.is_dynamic(manifold.a) {
+                supported.insert(manifold.a);
+            }
+        }
+        let islands = self.islands(manifolds);
+        for island in islands {
+            let awake = island
+                .iter()
+                .any(|id| self.bodies.get(id).is_some_and(|body| !body.sleeping));
+            let carried = island.iter().any(|id| supported.contains(id));
+            if !awake && !carried {
+                continue;
+            }
+            for id in island {
+                if let Some(body) = self.bodies.get_mut(&id)
+                    && (body.sleeping || carried)
+                {
+                    body.sleeping = false;
+                    body.still = 0;
+                }
+            }
+        }
+    }
+
+    fn update_sleep(&mut self, manifolds: &[Manifold]) {
+        let linear = self.config.sleep.linear_threshold.raw();
+        let angular = self.config.sleep.angular_threshold.raw();
+        let needed = self.config.sleep.consecutive_ticks;
+        for island in self.islands(manifolds) {
+            let settled = island.iter().all(|id| {
+                let body = &self.bodies[id];
+                let can_sleep = self.topology.body(*id).is_some_and(|def| {
+                    matches!(
+                        def.kind,
+                        BodyKind::Dynamic {
+                            can_sleep: true,
+                            ..
+                        }
+                    )
+                });
+                can_sleep
+                    && body.velocity.linear.length_raw() <= linear as u32
+                    && body.velocity.angular.raw().abs() <= angular
+            });
+            if settled {
+                let ready = island
+                    .iter()
+                    .all(|id| self.bodies[id].still.saturating_add(1) >= needed);
+                for id in &island {
+                    if let Some(body) = self.bodies.get_mut(id) {
+                        body.still = body.still.saturating_add(1);
+                        if ready {
+                            body.sleeping = true;
+                            body.velocity = Velocity::default();
+                        }
+                    }
+                }
+            } else {
+                for id in &island {
+                    if let Some(body) = self.bodies.get_mut(id) {
+                        body.still = 0;
+                        body.sleeping = false;
+                    }
+                }
+            }
+        }
+    }
+
+    fn shock(&mut self, manifolds: &[Manifold]) -> Result<(), PhysicsError> {
+        for manifold in manifolds {
+            if manifold.normal.y.raw() >= -16_384 || !self.is_dynamic(manifold.b) {
+                continue;
+            }
+            let velocity = self.relative_velocity(manifold, manifold.normal)?;
+            if velocity >= Fx::ZERO {
+                continue;
+            }
+            let mass = self.body_mass(manifold.b, manifold.point, manifold.normal)?;
+            let impulse = manifold.normal.scale(velocity.mul(mass));
+            self.apply_contact(manifold.b, manifold.point, impulse)?;
+        }
         Ok(())
+    }
+
+    fn body_mass(&self, id: BodyId, point: Vec2Fx, axis: Vec2Fx) -> Result<Fx, PhysicsError> {
+        let lever = self.lever_arm(id, point)?;
+        let cross = lever.x.mul(axis.y).sub(lever.y.mul(axis.x));
+        let inverse = self
+            .inverse_mass(id)
+            .add(self.inverse_inertia(id).mul(cross).mul(cross));
+        if inverse <= Fx::ZERO {
+            Ok(Fx::ZERO)
+        } else {
+            Ok(Fx::ONE.div(inverse))
+        }
     }
 
     fn solve_normal(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
@@ -581,8 +732,8 @@ impl PhysicsBackend for FixedWorld {
         next.sync_bodies(&staged.state);
         let moving = next.apply_commands(&staged.regular);
         next.check_envelope()?;
-        next.integrate(&moving);
-        next.solve_contacts()?;
+        next.integrate(&moving)?;
+        next.solve_contacts(&moving)?;
         next.check_envelope()?;
         next.topology = staged.state;
         *self = next;

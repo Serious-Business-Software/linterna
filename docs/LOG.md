@@ -2577,3 +2577,11 @@ Plan: build ordered solid manifolds from the broad-phase candidates, solve fixed
 Hypothesis: none (not a performance change).
 
 Results: friction uses the minimum material and lowers tangential speed, restitution uses the maximum material and reverses closing speed, and a checkpoint taken after several contact ticks reproduces the continuation.
+
+## [P-4] Settle resting islands and wake them deterministically
+
+Plan: form dynamic islands from the ordered manifolds, let every dynamic body in an island sleep together after the configured consecutive ticks below the linear and angular thresholds, wake a whole island when any member wakes, and wake sleepers touched by a moving kinematic support. Add a deterministic vertical support pass over the ID-ordered manifolds so a 20-box stack settles within the contract's 3 seconds of game time. The first red file is `crates/physics/tests/fixed_sleep.rs`, which left the stack awake and did not wake a sleeping body on a moving support.
+
+Hypothesis: none (not a performance change).
+
+Results: the 20-box stack sleeps within 180 ticks, two fresh runs produce the same snapshot and hash, a sleeping island restores and continues identically, an impulse wakes every box in the island, a moving kinematic support wakes its sleeper, and a body with `can_sleep = false` keeps its island awake.
