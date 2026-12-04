@@ -4,9 +4,11 @@ use anyhow::{Result, bail};
 use std::path::Path;
 use std::process::Command;
 
-/// Errors a test hits when the code it needs does not exist yet (E0583 missing module, E0603 and E0616 private).
-const MISSING: [&str; 10] = [
+/// Errors a test hits when the code it needs does not exist yet (E0583 missing module, E0603 and E0616 private,
+/// E0422 a struct literal of a type the parent lacks).
+const MISSING: [&str; 11] = [
     "E0425", "E0433", "E0412", "E0432", "E0599", "E0560", "E0609", "E0583", "E0603", "E0616",
+    "E0422",
 ];
 
 #[derive(Debug, PartialEq, Eq)]

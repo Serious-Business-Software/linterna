@@ -1739,3 +1739,7 @@ snapshot and hash equality, body poses, surviving high-water marks, edits and
 filters, and the next continuation. The first red file is
 `crates/physics/tests/topology_restore.rs`, which failed on unresolved
 `PhysicsBackend::topology`.
+
+## [F-62] Count a missing struct literal (E0422) as missing symbols
+
+The red check treats a new test's compile failure on the parent as a valid red only when every error code means "the code does not exist yet". E0422 ("cannot find struct, variant or union type") was missing from that list, so a new test that builds a struct literal of a type the parent lacks (P-1's `cast_shapes.rs` and `filter_sensors.rs`) failed red_green with `OtherCompileError(["E0422"])` although it was red for the right reason. Added E0422 to `MISSING` in `xtask/src/gate/checks/red_green.rs`. Test that failed first: `xtask/tests/gate_red_missing_struct.rs` (two cases asserted MissingSymbols and got `OtherCompileError(["E0422"])`); a real type error next to E0422 is still reported.
