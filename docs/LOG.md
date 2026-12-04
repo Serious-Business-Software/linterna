@@ -2108,3 +2108,13 @@ F-61's cold dependency-cache builder built the third-party artifacts under /work
 ## [F-65] Copy the dependency cache without hard links, and prune old caches
 
 The first remote canary after F-64 failed at `cp -a failed (exit 1)`. A probe on the gate Volume showed why: `cp: cannot create hard link ... Operation not permitted`. Cargo hard-links its outputs and the Volume refuses links. The publish copy is now `cp -R --preserve=mode,timestamps`, which the same probe showed succeeds. The Volume also allows 500,000 files (probe: `df -i`), and one cache holds tens of thousands, so publishing a cache now keeps only the three newest. Tests that failed first: `the_volume_copy_drops_hard_links_and_old_caches_are_pruned` and the updated copy assertion in `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the trusted remote judge still runs the failing copy.
+F-61's cold dependency-cache builder built the third-party artifacts under /work (the container's disk) and then `os.rename`d that directory into a temporary directory on the /cache Volume. They are different filesystems, so the rename fails with EXDEV ("Invalid cross-device link"), no cache is ever published, and every remote gate run after F-61 merged failed before any check ran (42 chained commits failed with `remote gate failed: OSError Errno 18`). F-61's tests never exercised the Modal path. The builder now copies the build onto the Volume with `cp -a` (keeping modes), then still renames only within the Volume from the temporary directory to its final name. Test that failed first: `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the remote judge runs the trusted (broken) gate.py.
+## [I-5] Translate web DOM field and composition text
+
+Plan: add `web::text::FieldText` and `FieldReport` for focus, blur, composition start, update, end, and inserted text. A focused field enters text capture, composition updates become preedit events, a composition end clears the preedit before its commit, and the first input event that repeats that commit is deduplicated. The wasm-only glue attaches listeners to an `HtmlInputElement` and appends host events to a caller-owned queue, removing them on drop.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_text_web.rs` (`focus_and_composition_enter_the_text_interface_in_order`); failed with E0432 for the missing `web::text` module.
+
+Results: the eight web text cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.

@@ -4,11 +4,11 @@
 
 #[cfg(target_arch = "wasm32")]
 mod gfx;
+pub mod input;
 #[cfg(target_arch = "wasm32")]
 mod player;
+pub mod text;
 pub mod touch;
-
-pub mod input;
 
 use game::{Event, Inputs, buttons};
 use runtime::bindings::ActionMap;
