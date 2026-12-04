@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::*;
+use game::session::Session;
 use game::{ConfigError, DrawItem, DrawList, Game, Inputs, StateHasher, TickCtx, View};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -64,6 +65,28 @@ pub struct FixtureState {
 }
 
 pub struct PhysicsFixture;
+
+/// Runs every scene headlessly for its configured horizon at seed 1 and returns the committed game
+/// hash. This is the native half of the fixture's platform lane; the other half compiles the crate
+/// for `wasm32-unknown-unknown`.
+pub fn headless_hashes() -> Result<Vec<(SceneName, u64, StateHash)>, ConfigError> {
+    let mut report = Vec::new();
+    for scene in [
+        SceneName::Stack,
+        SceneName::Joints,
+        SceneName::Bullets,
+        SceneName::Character,
+    ] {
+        let spec = scene.spec();
+        let mut session =
+            Session::<PhysicsFixture>::new(FixtureConfig::for_scene(scene), 1, spec.ticks)?;
+        for _ in 0..spec.ticks {
+            session.step(&Inputs::default());
+        }
+        report.push((scene, u64::from(session.tick_index()), session.hash()));
+    }
+    Ok(report)
+}
 
 fn invalid(problem: impl ToString) -> ConfigError {
     ConfigError::Invalid {

@@ -2378,3 +2378,18 @@ did not know the game.
 Results: the legacy catalog assertion, the registry run and replay verify, and
 the unavailable-backend error case pass; the existing agent and survival
 preview tests still pass.
+
+## [P-6] Add native headless and wasm compile checks for the fixture
+
+Plan: add `fixture::headless_hashes`, which runs all four scenes through the
+production session at seed 1 for each scene's horizon, and freeze those game
+hashes in a new platform test. The same test runs
+`cargo check --target wasm32-unknown-unknown -p physics`, which compiles the
+fixture game and its scene configs for wasm, and it names the rustup install
+command when the target is missing. The first red file is
+`crates/physics/tests/fixture_platform.rs`, which failed on unresolved
+`headless_hashes`.
+
+Results: the native report hashes are frozen at stack `ab3dac4bff46dbf8`,
+joints `216bc7511f882d4c`, bullets `c907cd52d680be1e` and character
+`55633b2aee0033bd`; the wasm compile check passes.
