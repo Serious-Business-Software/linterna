@@ -213,6 +213,68 @@ fn stack_setup() -> Vec<PhysicsCommand> {
     commands
 }
 
+fn joints_setup() -> Vec<PhysicsCommand> {
+    let mut commands = vec![
+        body(1, BodyKind::Static, at(0, 5), Velocity::default()),
+        collider(
+            1,
+            1,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(26_214), Fx(26_214)),
+            }),
+            ColliderKind::Solid,
+        ),
+    ];
+    for link in 1..=CHAIN_LINKS {
+        let id = u64::from(link) + 1;
+        commands.push(body(
+            id,
+            dynamic(1, false),
+            at(link as i32, 5),
+            Velocity::default(),
+        ));
+        commands.push(collider(
+            id,
+            id,
+            convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(26_214), Fx(13_107)),
+            }),
+            ColliderKind::Solid,
+        ));
+    }
+    let load = u64::from(CHAIN_LINKS) + 2;
+    commands.push(body(
+        load,
+        dynamic(10, false),
+        at(11, 5),
+        Velocity::default(),
+    ));
+    commands.push(collider(
+        load,
+        load,
+        convex(ConvexShape::Box {
+            half_extents: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+        }),
+        ColliderKind::Solid,
+    ));
+    for joint in 1..=CHAIN_LINKS + 1 {
+        let a = u64::from(joint);
+        commands.push(PhysicsCommand::InsertJoint(
+            JointId(a),
+            JointDef {
+                bodies: [BodyId(a), BodyId(a + 1)],
+                anchors: [
+                    Vec2Fx::new(Fx(32_768), Fx::ZERO),
+                    Vec2Fx::new(Fx(-32_768), Fx::ZERO),
+                ],
+                collide_connected: false,
+                kind: JointKind::Revolute,
+            },
+        ));
+    }
+    commands
+}
+
 fn state(x: i32, y: i32, sleeping: bool) -> BodyState {
     BodyState {
         pose: at(x, y),
@@ -226,6 +288,7 @@ fn state(x: i32, y: i32, sleeping: bool) -> BodyState {
 pub fn commands(spec: &SceneSpec, tick: u32) -> Vec<PhysicsCommand> {
     match (spec.scene, tick) {
         (SceneName::Stack, 0) => stack_setup(),
+        (SceneName::Joints, 0) => joints_setup(),
         _ => Vec::new(),
     }
 }

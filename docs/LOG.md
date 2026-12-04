@@ -2306,3 +2306,15 @@ only empty batches and committed no bodies.
 
 Results: both stack cases pass; the scene stays on the scripted backend with
 its solver TODO, so this proves the harness path, not solver quality.
+
+## [P-6] Tape the joint scene's loaded revolute chain
+
+Plan: give the joint scene its setup batch: a static base, ten dynamic links,
+a heavier load, and eleven revolute joints between consecutive bodies with the
+connected-contact flag off. The scene keeps sending empty batches after setup,
+because real constraint error belongs to the solver lane noted in its TODO.
+The first red file is `crates/physics/tests/fixture_joints.rs`, which failed
+because the scene committed no bodies or joints.
+
+Results: both joint cases pass, including the high-water marks and the full
+horizon of empty commits.
