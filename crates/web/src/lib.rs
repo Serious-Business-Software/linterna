@@ -225,6 +225,61 @@ pub fn lantern_bot_hash(ticks: u32) -> String {
     }
 }
 
+fn replay_hash<G: game::Game>(replay_json: &str) -> Result<String, String> {
+    let replay = game::replay::load_game_replay(replay_json).map_err(|e| e.to_string())?;
+    match game::replay::verify::<G>(&replay) {
+        Ok(None) => Ok(replay.hashes.last().cloned().unwrap_or_default()),
+        Ok(Some(d)) => Err(format!("diverged at tick {}: {}", d.tick, d.what)),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+fn shell_save_hash<G: game::Game>(save_json: &str) -> Result<String, String> {
+    let slot = game::SaveSlot::from_json(save_json).map_err(|e| e.to_string())?;
+    let shell = game::Shell::<G>::load(slot).map_err(|e| e.to_string())?;
+    let mut hasher = game::StateHasher::new();
+    <game::Shell<G> as game::Game>::hash(&shell, &mut hasher);
+    Ok(hasher.finish().to_hex())
+}
+
+/// Verifies a version 1 game replay for the named game and returns its final recorded hash.
+pub fn verify_game_replay(game_name: &str, replay_json: &str) -> Result<String, String> {
+    match game_name {
+        "pong" => replay_hash::<pong::Pong>(replay_json),
+        "lantern" => replay_hash::<lantern::Lantern>(replay_json),
+        "survival" => replay_hash::<survival::SurvivalRun>(replay_json),
+        other => Err(format!(
+            "unknown game {other:?}; valid games: {}",
+            GAMES.join(", ")
+        )),
+    }
+}
+
+/// Verifies a Shell save for the named game and returns its hash.
+pub fn verify_game_save(game_name: &str, save_json: &str) -> Result<String, String> {
+    match game_name {
+        "pong" => shell_save_hash::<pong::Pong>(save_json),
+        "lantern" => shell_save_hash::<lantern::Lantern>(save_json),
+        "survival" => shell_save_hash::<survival::SurvivalRun>(save_json),
+        other => Err(format!(
+            "unknown game {other:?}; valid games: {}",
+            GAMES.join(", ")
+        )),
+    }
+}
+
+/// The browser form of [`verify_game_replay`], returning an `error: ` string on failure.
+#[wasm_bindgen]
+pub fn game_replay_hash(game_name: &str, replay_json: &str) -> String {
+    verify_game_replay(game_name, replay_json).unwrap_or_else(|error| format!("error: {error}"))
+}
+
+/// The browser form of [`verify_game_save`], returning an `error: ` string on failure.
+#[wasm_bindgen]
+pub fn game_save_hash(game_name: &str, save_json: &str) -> String {
+    verify_game_save(game_name, save_json).unwrap_or_else(|error| format!("error: {error}"))
+}
+
 /// Verifies a bare `SurvivalRun` replay and returns its final state hash as 16 hex digits.
 pub fn verify_survival_replay(replay: &game::replay::GameReplay) -> Result<String, String> {
     match game::replay::verify::<survival::SurvivalRun>(replay) {

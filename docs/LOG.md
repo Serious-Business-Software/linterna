@@ -2789,3 +2789,20 @@ First failing test: `crates/web/tests/input_cutover_web.rs` (the player source s
 Results: the cutover test passes; the wasm web check compiles the player with all four
 adapters. Workspace tests, clippy, formatting, and the runtime no-default-features check
 pass.
+
+## [I-8] Verify web replays and saves through the shared contract
+
+Plan: add `web::verify_game_replay` and `web::verify_game_save` for pong, lantern, and
+survival, plus the browser `game_replay_hash` and `game_save_hash` wrappers that return an
+`error: ` string. Add `serde_json` as a web dev-dependency so the new contract test can
+read the frozen cross-platform batches.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_contract_web.rs` (E0425 for the missing
+verification functions and E0433 for the missing `serde_json` dev-dependency).
+
+Results: browser event batches match `same-batches.json`, and the frozen pong and lantern
+replays and Shell saves verify through the web entry points with their recorded hashes.
+Workspace tests, clippy, formatting, the wasm web check and the runtime
+no-default-features check pass.

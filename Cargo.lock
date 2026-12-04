@@ -3248,6 +3248,7 @@ dependencies = [
  "pong",
  "render",
  "runtime",
+ "serde_json",
  "survival",
  "wasm-bindgen",
  "wasm-bindgen-futures",
