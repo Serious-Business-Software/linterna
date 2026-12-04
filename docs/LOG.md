@@ -2863,3 +2863,16 @@ Results: both cross-platform batches match the golden inputs, the pong and lante
 Shell hashes still verify, and the sorted pad snapshot assigns and samples two players through
 the adapters. Existing tests that could see this change: none (one additive constructor and
 new test files).
+
+## [I-7] Feed desktop text through the runner frame seam
+
+Plan: give `RunnerInput` I-5's `DesktopText`, feed IME reports and fresh keyboard text from the
+desktop callbacks through `push_text`, and flush the translator exactly once at the start of
+`begin_frame` so text that no IME commit repeats still reaches the tick. The first red file is
+`crates/runtime/tests/input_desktop_cutover_text.rs`, which failed on unresolved
+`RunnerInput::push_text`.
+
+Results: typed key text without an IME arrives once at the next frame, a following frame does
+not repeat it, and a matching IME commit still collapses with its key text. Existing tests that
+could see this change: the full workspace suite passes, including the desktop commit and IME
+translation tests.

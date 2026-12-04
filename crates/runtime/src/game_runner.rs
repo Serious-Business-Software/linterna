@@ -4,6 +4,8 @@ use crate::bindings::{Action, ActionMap, BindingsError, InputSource};
 use crate::clock::TickClock;
 use crate::gfx::Gfx;
 #[cfg(not(target_arch = "wasm32"))]
+use crate::input::TextReport;
+#[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput};
 use crate::stats::{FrameStats, WINDOW};
@@ -219,9 +221,24 @@ impl<G: Game> GameRunner<G> {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn push_desktop_event(&mut self, el: &ActiveEventLoop, event: &WindowEvent) {
+        if let WindowEvent::Ime(ime) = event {
+            self.input.push_text(TextReport::from_ime(ime));
+            return;
+        }
         let Some(report) = window_input(event) else {
             return;
         };
+        if let WindowInput::Key {
+            down: true,
+            repeat: false,
+            ..
+        } = report
+            && let WindowEvent::KeyboardInput { event, .. } = event
+            && let Some(text) = &event.text
+            && !text.is_empty()
+        {
+            self.input.push_text(TextReport::Key(text.to_string()));
+        }
         #[cfg(feature = "audio")]
         if let Some(audio) = self.audio.as_mut()
             && matches!(

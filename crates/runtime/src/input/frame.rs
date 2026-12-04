@@ -2,8 +2,8 @@ use game::{Inputs, Space};
 use render::present::Camera;
 
 use super::{
-    ActionMap, DefaultResolver, DeviceEvent, HostEvent, InputBackend, LiveInput, PadId, Rumble,
-    RumbleError,
+    ActionMap, DefaultResolver, DesktopText, DeviceEvent, HostEvent, InputBackend, LiveInput,
+    PadId, Rumble, RumbleError, TextEvent, TextReport,
 };
 
 /// A queue of host events that a window backend fills as callbacks arrive.
@@ -85,6 +85,7 @@ pub struct RunnerInput {
     window: QueuedInput,
     adapters: FrameAdapters,
     events: Vec<HostEvent>,
+    text: DesktopText,
     viewport: [u32; 2],
 }
 
@@ -96,6 +97,7 @@ impl RunnerInput {
             window: QueuedInput::new(),
             adapters: FrameAdapters::new(),
             events: Vec::new(),
+            text: DesktopText::new(),
             viewport,
         }
     }
@@ -134,6 +136,16 @@ impl RunnerInput {
         &mut self.window
     }
 
+    /// Feed one platform text report into the desktop translator. Pending key text waits for
+    /// the next `begin_frame`, which flushes it exactly once.
+    pub fn push_text(&mut self, report: TextReport) {
+        let mut events = Vec::new();
+        self.text.translate(report, &mut events);
+        for event in events {
+            self.window.push(HostEvent::Text(event));
+        }
+    }
+
     pub fn set_viewport(&mut self, viewport: [u32; 2]) {
         if viewport != self.viewport {
             self.viewport = viewport;
@@ -143,6 +155,11 @@ impl RunnerInput {
 
     /// Delivers the window queue and one drain per adapter, then ingests the ordered batch.
     pub fn begin_frame(&mut self) {
+        let mut flushed = Vec::new();
+        self.text.flush(&mut flushed);
+        for event in flushed {
+            self.window.push(HostEvent::Text(event));
+        }
         let mut events = std::mem::take(&mut self.events);
         events.clear();
         self.window.drain(&mut events);
@@ -163,7 +180,7 @@ impl RunnerInput {
         self.live.set_map(map);
     }
 
-    pub fn take_text(&mut self, out: &mut Vec<super::TextEvent>) {
+    pub fn take_text(&mut self, out: &mut Vec<TextEvent>) {
         self.live.take_text(out);
     }
 
