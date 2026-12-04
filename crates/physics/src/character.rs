@@ -140,6 +140,16 @@ pub fn resolve(
         let Some(normal) = hit.normal else {
             break;
         };
+        if !walkable(normal, request.min_ground_dot)
+            && ground.is_some()
+            && let Some((next, support)) = enter_slope(
+                mover, &inflated, solids, position, start, remaining, request,
+            )
+        {
+            position = next;
+            ground = Some(support);
+            break;
+        }
         if walkable(normal, request.min_ground_dot) {
             ground = Some(GroundHit {
                 collider: hit.collider,
@@ -170,6 +180,43 @@ pub fn resolve(
         moved: position.sub(start),
         ground,
     }
+}
+
+/// Lifts a grounded mover over a lateral obstruction onto a walkable slope.
+///
+/// The full step policy with clearance and support depth follows in its own slice; this entry
+/// only accepts a forward cast that lands on a face meeting the ground threshold.
+fn enter_slope(
+    mover: &CharacterMover,
+    inflated: &Convex,
+    solids: &[StagedCollider],
+    position: Vec2Fx,
+    start: Vec2Fx,
+    remaining: Vec2Fx,
+    request: &CharacterMove,
+) -> Option<(Vec2Fx, GroundHit)> {
+    let up = Vec2Fx::new(Fx::ZERO, request.max_step_height);
+    let placed = inflated.translate(position.sub(start));
+    if let Some(hit) = sweep(mover, &placed, solids, up, request) {
+        let blocked = hit.normal.is_none_or(|normal| dot(up, normal) < Fx::ZERO);
+        if blocked {
+            return None;
+        }
+    }
+    let raised = position.add(up);
+    let placed = inflated.translate(raised.sub(start));
+    let hit = sweep(mover, &placed, solids, remaining, request)?;
+    let normal = hit.normal?;
+    if !walkable(normal, request.min_ground_dot) {
+        return None;
+    }
+    Some((
+        raised.add(remaining.scale(hit.toi)),
+        GroundHit {
+            collider: hit.collider,
+            normal,
+        },
+    ))
 }
 
 /// Whether a support normal is walkable at the configured threshold.

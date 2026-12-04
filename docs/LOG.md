@@ -1904,3 +1904,15 @@ down within `snap_down` after grounded motion without an upward request. Add
 
 Results: the new test passes with the workspace checks below. Slopes, steps, one-way platforms
 and debug segments follow in later commits of this lane.
+
+## [P-5] Enter 45 degree slopes from a grounded obstruction
+
+Plan: extend the character policy so a grounded mover that meets a lateral obstruction lifts by
+`max_step_height` and casts forward, accepting the entry when the forward cast lands on a face
+that meets `min_ground_dot`. A ceiling hit cancels the lift, and a face above the threshold is
+not climbed. The first red file is `crates/physics/tests/character_slopes.rs`: walking into the
+base of a 45 degree slope stopped on the slope's base vertex normal instead of climbing, while
+a steeper face must stay unclimbed and the threshold must hold on both sides of 45 degrees.
+
+Results: the new test passes with the workspace checks below. The full up, forward, down step
+policy with clearance and support depth follows in its own commit.
