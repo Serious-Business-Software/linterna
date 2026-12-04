@@ -2736,3 +2736,21 @@ parent too, because this coverage-only change must not alter any answer.
 
 Results: the large-map equality test passes, as do the existing tile, sensor and edit suites,
 with the workspace checks below. No simulation hash changes.
+
+## [I-8] Add the web host input queue
+
+Plan: add `web::input::WebInput`, the ordered queue the browser player drains once per
+frame into the shared live input. Keyboard, mouse, wheel, focus, and viewport reports use
+the existing I-3 window translation, and pads, touch, and text adapters append through the
+same `push` and `device` extension points. Add `viewport_event` to the I-3 window module,
+so a drawable resize enters the same stream as the other host reports. Rumble stays
+unsupported on the plain queue; the browser pad backend owns the actuator.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_adapter_web.rs` (E0432, missing `WebInput` and
+`viewport_event`).
+
+Results: the three adapter cases pass; the queue preserves delivery order, drains once,
+and reports unsupported rumble. Workspace tests, clippy, formatting, the wasm web check
+and the runtime no-default-features check pass.

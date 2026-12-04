@@ -2,6 +2,7 @@
 //! best-effort rumble.
 
 mod pad;
+mod queue;
 mod rumble;
 mod window;
 
@@ -9,6 +10,7 @@ mod window;
 mod web;
 
 pub use pad::*;
+pub use queue::*;
 pub use rumble::*;
 pub use window::*;
 

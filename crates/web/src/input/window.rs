@@ -1,6 +1,6 @@
 //! Winit window events to the shared device stream.
 
-use runtime::input::{DeviceEvent, KeyCode, MouseButton};
+use runtime::input::{DeviceEvent, HostEvent, KeyCode, MouseButton};
 use winit::event::{ElementState, MouseButton as WinitMouseButton, MouseScrollDelta, WindowEvent};
 use winit::keyboard::{KeyCode as WinitKeyCode, PhysicalKey};
 
@@ -149,6 +149,11 @@ pub fn cursor_event(x: f64, y: f64) -> Option<DeviceEvent> {
 /// A window focus change. Losing focus clears every held control in the shared state.
 pub fn focus_event(focused: bool) -> DeviceEvent {
     DeviceEvent::Focus(focused)
+}
+
+/// A drawable size change, in drawable pixels.
+pub fn viewport_event(size: [u32; 2]) -> HostEvent {
+    HostEvent::Viewport(size)
 }
 
 /// A page visibility change. Hiding the page behaves like losing focus; showing it waits for the
