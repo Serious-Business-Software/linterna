@@ -2393,3 +2393,21 @@ command when the target is missing. The first red file is
 Results: the native report hashes are frozen at stack `ab3dac4bff46dbf8`,
 joints `216bc7511f882d4c`, bullets `c907cd52d680be1e` and character
 `55633b2aee0033bd`; the wasm compile check passes.
+
+## [R-1] Port rotated drawing onto the Q6 base
+
+Plan: port the reviewed binary-angle and transformed-drawing change onto the base
+that already has `DrawItem::SpriteRect`, nine-slice source rectangles and the
+serde derives on `Color`. Keep every SpriteRect path and add every RectEx and
+SpriteEx path, resolving the overlaps in the draw item, capture, draw list and
+frame files.
+
+First failing tests: `crates/fixed/tests/angle.rs`, `crates/fixed/tests/angle_u32.rs`,
+`crates/game/tests/transformed_items.rs`, `crates/render/tests/transformed_list.rs`
+and `crates/render/tests/transformed_draw.rs`; each saw its new symbols or
+transformed pipeline missing on its parent commit before the matching slice.
+
+Results: the new tests pass, and both the plain SpriteRect scene and the rotated
+RectEx and SpriteEx scenes render through their own paths. Positions and angles
+interpolate, the angle packs into the top 16 bits of the instance words, and
+`Color` keeps its serde and JsonSchema derives unchanged.

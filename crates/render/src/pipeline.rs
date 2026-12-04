@@ -56,6 +56,8 @@ impl Instances {
 pub struct SpriteRenderer {
     shapes: wgpu::RenderPipeline,
     sprites: wgpu::RenderPipeline,
+    transformed_shapes: wgpu::RenderPipeline,
+    transformed_sprites: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
     /// Camera and palette uniforms, world then screen.
@@ -166,17 +168,34 @@ impl SpriteRenderer {
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
             target_format.into(),
         );
+        let atlas_target = wgpu::ColorTargetState {
+            format: target_format,
+            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+            write_mask: wgpu::ColorWrites::ALL,
+        };
         let sprites = make_pipeline(
             device,
             &pipeline_layout,
             &device.create_shader_module(wgpu::include_wgsl!("shaders/atlas.wgsl")),
             ATLAS_INSTANCE_BYTES,
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
-            wgpu::ColorTargetState {
-                format: target_format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            },
+            atlas_target.clone(),
+        );
+        let transformed_shapes = make_pipeline(
+            device,
+            &pipeline_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/shape_transform.wgsl")),
+            INSTANCE_BYTES,
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
+            target_format.into(),
+        );
+        let transformed_sprites = make_pipeline(
+            device,
+            &pipeline_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/atlas_transform.wgsl")),
+            ATLAS_INSTANCE_BYTES,
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
+            atlas_target,
         );
         let lighting = Lighting::new(device, &pipeline_layout, target_format);
         let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
@@ -185,6 +204,8 @@ impl SpriteRenderer {
         SpriteRenderer {
             shapes,
             sprites,
+            transformed_shapes,
+            transformed_sprites,
             layout,
             sampler,
             uniforms,
@@ -296,6 +317,16 @@ impl SpriteRenderer {
             let (pipeline, group, buffer) = match pipe {
                 Pipe::Shapes => (&self.shapes, &self.shape_groups[s], &self.shape_instances),
                 Pipe::Atlas => (&self.sprites, &self.atlas_groups[s], &self.atlas_instances),
+                Pipe::TransformedShapes => (
+                    &self.transformed_shapes,
+                    &self.shape_groups[s],
+                    &self.shape_instances,
+                ),
+                Pipe::TransformedAtlas => (
+                    &self.transformed_sprites,
+                    &self.atlas_groups[s],
+                    &self.atlas_instances,
+                ),
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);

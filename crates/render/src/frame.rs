@@ -95,6 +95,10 @@ pub enum Pipe {
     Shapes,
     /// The game's atlas sprites, alpha blended (`AtlasInstance`).
     Atlas,
+    /// Rotated shapes (`SpriteInstance` with the transformed packing).
+    TransformedShapes,
+    /// Rotated atlas sprites (`AtlasInstance` with the transformed packing).
+    TransformedAtlas,
 }
 
 /// A run of instances drawn with one pipeline and one camera: `range` indexes `Frame::shapes` or `Frame::sprites`.
@@ -165,8 +169,8 @@ impl Frame {
 
     fn len(&self, pipe: Pipe) -> u32 {
         match pipe {
-            Pipe::Shapes => self.shapes.len() as u32,
-            Pipe::Atlas => self.sprites.len() as u32,
+            Pipe::Shapes | Pipe::TransformedShapes => self.shapes.len() as u32,
+            Pipe::Atlas | Pipe::TransformedAtlas => self.sprites.len() as u32,
         }
     }
 }
@@ -229,8 +233,8 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
             continue;
         }
         let pipe = match item {
-            DrawItem::SpriteEx { .. } => Pipe::Atlas,
-            DrawItem::RectEx { .. } => Pipe::Shapes,
+            DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
+            DrawItem::RectEx { .. } => Pipe::TransformedShapes,
             DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } | DrawItem::Text { .. } => {
                 Pipe::Atlas
             }
