@@ -2920,3 +2920,18 @@ climbed, a taller ledge is refused, snap-down lands on the lower tile floor, sim
 and convex contacts order by collider ID, and sensor tile maps stay ignored. `cargo fmt --all
 --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
 pass, and no simulation hash changes.
+
+## [P-7] Match a large tile map against its nearby cells
+
+Plan: add a 256 by 256 tile map with thousands of solid cells and compare one standing, walking,
+and sliding request against a map holding only the floor and wall cells near the mover. The two
+requests must report the same `moved` and `ground`, and the large map must stop the mover before
+its full delta, which exercises the bounded range search in `cast_tile_map` and the tile contact
+probe instead of a whole-map scan. This file was first run before any tile support, when both
+maps ignored tile collision and the request moved the full delta with no ground. It passes now
+that tile casts and contacts use the existing swept-range search.
+
+Results: the large map and the nearby-only map report identical displacement and ground, and
+the large map stops and slides on the wall as expected. `cargo fmt --all --check`, `cargo clippy
+--workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and no simulation
+hash changes.
