@@ -2997,3 +2997,11 @@ Plan: friction could not hold a box on a slope because gravity was advanced into
 Hypothesis: none (not a performance change).
 
 Results: friction 1.0 holds the box on the ramp, friction 0.2 slides further than 0.3, and the frictionless ramp still slides without turning. The rest, stack, corner, sleep, integration, friction, restitution, checkpoint and impulse limit tests pass.
+
+## [G-1] Add the playground crate and config
+
+Plan: add the `playground` game crate with the integer-only config from `playground.json`, validate every field range in `init`, and keep the committed physics checkpoint in state so hashing and cloning use the real solver path. This step also reserves the `bullet` scene name and rejects it with the tile-map reason, because the fixed solver has no dynamic tile-map contacts.
+
+First failing test: `crates/playground/tests/config.rs` (the parent has no `playground` crate, config type or `Playground::init`). The test loads the default JSON, checks every range bound, checks one past each bound names its field and range, and checks the bullet rejection.
+
+Results: the default JSON matches the config defaults, every bound is accepted, one past each bound is rejected with its range, and bullet parses but is rejected before a world is built. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

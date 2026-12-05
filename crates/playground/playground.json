@@ -1,0 +1,8 @@
+{
+  "scene": "drop",
+  "gravity": 10,
+  "bounciness": 60,
+  "friction": 40,
+  "ball_speed": 40,
+  "step_height": 10
+}
