@@ -146,6 +146,184 @@ pub fn contact(first: &Convex, second: &Convex) -> Option<Contact> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ContactPoint {
+    pub point: Vec2Fx,
+    pub depth: Fx,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ContactManifold {
+    pub normal: Vec2Fx,
+    pub points: Vec<ContactPoint>,
+}
+
+/// Generates up to two contact points for two polygons, clipping the incident face against the
+/// reference face. Rounded shapes and non-overlapping cores keep the single closest-feature point.
+pub(crate) fn contact_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
+    if first.core.len() < 3
+        || second.core.len() < 3
+        || first.radius != Fx::ZERO
+        || second.radius != Fx::ZERO
+    {
+        return contact(first, second).map(|hit| ContactManifold {
+            normal: hit.normal,
+            points: vec![ContactPoint {
+                point: hit.point,
+                depth: hit.depth,
+            }],
+        });
+    }
+    if cores_meet(&first.core, &second.core)
+        && let Some(manifold) = sat_manifold(first, second)
+    {
+        return Some(manifold);
+    }
+    contact(first, second).map(|hit| ContactManifold {
+        normal: hit.normal,
+        points: vec![ContactPoint {
+            point: hit.point,
+            depth: hit.depth,
+        }],
+    })
+}
+
+fn sat_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
+    let mut best: Option<(i128, Vec2Fx, bool, bool)> = None;
+    for (from_first, axis) in axes(&first.core)
+        .into_iter()
+        .map(|axis| (true, axis))
+        .chain(axes(&second.core).into_iter().map(|axis| (false, axis)))
+    {
+        let (a_min, a_max) = project(&first.core, axis);
+        let (b_min, b_max) = project(&second.core, axis);
+        let forward = a_max - b_min;
+        let backward = b_max - a_min;
+        let overlap = forward.min(backward);
+        if overlap < 0 {
+            return None;
+        }
+        if best.is_none_or(|(known, _, _, _)| overlap < known) {
+            best = Some((overlap, axis, backward < forward, from_first));
+        }
+    }
+    let (_, axis, positive, from_first) = best?;
+    let normal = if positive {
+        axis
+    } else {
+        Vec2Fx::new(axis.x.neg(), axis.y.neg())
+    };
+    let reference_out = if from_first {
+        Vec2Fx::new(normal.x.neg(), normal.y.neg())
+    } else {
+        normal
+    };
+    let (reference, incident) = if from_first {
+        (&first.core, &second.core)
+    } else {
+        (&second.core, &first.core)
+    };
+    let reference_index = face_index(reference, reference_out);
+    let incident_index = face_index(
+        incident,
+        Vec2Fx::new(reference_out.x.neg(), reference_out.y.neg()),
+    );
+    let (reference_a, reference_b) = face(reference, reference_index);
+    let (incident_a, incident_b) = face(incident, incident_index);
+    let clipped = clip_face(incident_a, incident_b, reference_a, reference_b)?;
+    let mut points = Vec::new();
+    for point in clipped {
+        let separation = dot_raw(point.sub(reference_a), reference_out);
+        let value = ((separation + 32_768) >> 16) as i32;
+        if value > 1 {
+            continue;
+        }
+        let shift = Fx(value >> 1);
+        let midpoint = point.sub(reference_out.scale(shift));
+        let depth = Fx((-value).max(0));
+        if points
+            .last()
+            .is_none_or(|last: &ContactPoint| last.point != midpoint)
+        {
+            points.push(ContactPoint {
+                point: midpoint,
+                depth,
+            });
+        }
+    }
+    if points.is_empty() {
+        return None;
+    }
+    Some(ContactManifold { normal, points })
+}
+
+fn face_index(core: &[Vec2Fx], direction: Vec2Fx) -> usize {
+    let mut best = (i128::MIN, 0);
+    for (index, axis) in axes(core).into_iter().enumerate() {
+        let value = dot_raw(axis, direction);
+        if value > best.0 {
+            best = (value, index);
+        }
+    }
+    best.1
+}
+
+fn face(core: &[Vec2Fx], index: usize) -> (Vec2Fx, Vec2Fx) {
+    (core[index], core[(index + 1) % core.len()])
+}
+
+fn clip_face(
+    incident_a: Vec2Fx,
+    incident_b: Vec2Fx,
+    reference_a: Vec2Fx,
+    reference_b: Vec2Fx,
+) -> Option<[Vec2Fx; 2]> {
+    let edge = reference_b.sub(reference_a);
+    let extent = dot_raw(edge, edge);
+    if extent == 0 {
+        return None;
+    }
+    let (mut low, mut high, mut low_value, mut high_value) =
+        if dot_raw(incident_a.sub(reference_a), edge) <= dot_raw(incident_b.sub(reference_a), edge)
+        {
+            (
+                incident_a,
+                incident_b,
+                dot_raw(incident_a.sub(reference_a), edge),
+                dot_raw(incident_b.sub(reference_a), edge),
+            )
+        } else {
+            (
+                incident_b,
+                incident_a,
+                dot_raw(incident_b.sub(reference_a), edge),
+                dot_raw(incident_a.sub(reference_a), edge),
+            )
+        };
+    if high_value < 0 || low_value > extent {
+        return None;
+    }
+    if low_value < 0 {
+        low = interpolate(low, high, low_value, high_value, 0);
+        low_value = 0;
+    }
+    if high_value > extent {
+        high = interpolate(low, high, low_value, high_value, extent);
+        high_value = extent;
+    }
+    let _ = (low_value, high_value);
+    Some([low, high])
+}
+
+fn interpolate(a: Vec2Fx, b: Vec2Fx, from: i128, to: i128, target: i128) -> Vec2Fx {
+    let span = to - from;
+    if span == 0 {
+        return a;
+    }
+    let ratio = Fx((((target - from) << 16) / span) as i32);
+    a.add(b.sub(a).scale(ratio))
+}
+
 fn polygon_contact(first: &Convex, second: &Convex) -> Option<Contact> {
     let reach = radii(first, second);
     if cores_meet(&first.core, &second.core) {

@@ -226,6 +226,44 @@ impl FixedWorld {
         Ok(())
     }
 
+    fn centered_contact(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        normal: Vec2Fx,
+        points: &[crate::collide::ContactPoint],
+    ) -> Result<bool, PhysicsError> {
+        if points.len() != 2 || points[0].depth.raw().abs_diff(points[1].depth.raw()) > 2 {
+            return Ok(false);
+        }
+        let midpoint = Vec2Fx::new(
+            points[0]
+                .point
+                .x
+                .add(points[1].point.x)
+                .div(Fx::from_int(2)),
+            points[0]
+                .point
+                .y
+                .add(points[1].point.y)
+                .div(Fx::from_int(2)),
+        );
+        let tangent = Vec2Fx::new(normal.y.neg(), normal.x);
+        for id in [a, b] {
+            if !self.is_dynamic(id) {
+                continue;
+            }
+            let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+            let center = relative_vec(&self.config, body.pose.position)?;
+            let offset = midpoint.sub(center);
+            let along = offset.x.mul(tangent.x).add(offset.y.mul(tangent.y));
+            if along.raw().abs() > 1 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn manifolds(&self) -> Result<Vec<Manifold>, PhysicsError> {
         let mut broad = BroadPhase::new();
         let mut placed = BTreeMap::new();
@@ -264,16 +302,37 @@ impl FixedWorld {
             if !solid_pair(view_a, view_b) || (!self.is_dynamic(*a) && !self.is_dynamic(*b)) {
                 continue;
             }
-            let Some(contact) = contact(shape_a, shape_b) else {
+            let Some(contact) = crate::collide::contact_manifold(shape_a, shape_b) else {
                 continue;
             };
+            let mut contact_points = contact.points;
+            if self.centered_contact(*a, *b, contact.normal, &contact_points)? {
+                let midpoint = Vec2Fx::new(
+                    contact_points[0]
+                        .point
+                        .x
+                        .add(contact_points[1].point.x)
+                        .div(Fx::from_int(2)),
+                    contact_points[0]
+                        .point
+                        .y
+                        .add(contact_points[1].point.y)
+                        .div(Fx::from_int(2)),
+                );
+                let depth = contact_points[0].depth.max(contact_points[1].depth);
+                contact_points = vec![crate::collide::ContactPoint {
+                    point: midpoint,
+                    depth,
+                }];
+            }
+            let contact_point = contact_points[0];
             let material = material_a.mix(*material_b);
             manifolds.push(Manifold {
                 a: *a,
                 b: *b,
                 normal: contact.normal,
-                point: contact.point,
-                depth: contact.depth,
+                point: contact_point.point,
+                depth: contact_point.depth,
                 friction: material.friction,
                 restitution: material.restitution,
                 normal_impulse: Fx::ZERO,

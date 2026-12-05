@@ -2981,3 +2981,11 @@ Results: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -
 Plan: review found that a failed answer key rebuilt every module of every harness crate one at a time (the app crate alone would have about 80 modules), which could add hours to a failing gate. `failed_packages` reads the packages cargo names in `could not compile` and `to rerun pass -p` lines, and attribution rebuilds only those. The new test is `xtask/tests/gate_harness_attribution_scope.rs`, which failed first on the missing function.
 
 Results: the new test and `gate_harness_answer_key` pass.
+
+## [P-8] Build box contacts from clipped faces
+
+Plan: the contact kernel chose one extreme support point, and rounded rotation made the deepest vertices disagree by one raw unit, so a box flat on the twenty degree ramp received an off-centre normal impulse and tumbled. Add a face-clipping manifold that finds the reference face on the separating axis owner, clips the incident face to it, and returns the overlap points. Use the centred overlap point for this step, so a symmetric face contact has no lever arm while a pile still gets a support point from every pair. The first red files were `crates/physics/tests/fixed_slope_rest.rs` (the frictionless box left the ramp rotation by more than one degree) and `crates/physics/tests/fixed_slope_corner.rs` (frictionless boxes piled in the ramp corner kept moving and some fell below the floor).
+
+Hypothesis: none (not a performance change).
+
+Results: the level box stays still and sleeps, the frictionless ramp box slides without turning, the five box stack settles and sleeps, and the three box corner pile ends with every speed under half a unit per second and none below the floor. Existing fixed solver tests, including the twenty box stack, still pass.
