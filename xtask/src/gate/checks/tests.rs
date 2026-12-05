@@ -1,4 +1,6 @@
-use super::red_green::cargo;
+use super::harness::{HARNESS, read_harness};
+use super::red_green::{Restore, cargo, write_temp_harness};
+use super::static_checks::metadata;
 use crate::gate::git::{git, worktree};
 use crate::gate::report::{Report, Status};
 use anyhow::Result;
@@ -33,6 +35,61 @@ pub fn failure_detail(out: &str) -> String {
         Some(i) => out[i + 1..].lines().take(25).collect::<Vec<_>>().join("\n"),
         None => tail(out),
     }
+}
+
+/// Rebuilds each harness crate one module at a time in the answer-key tree and names the modules that fail.
+fn harness_module_failures(tree: &Path, target: &Path) -> Result<Vec<String>, String> {
+    let meta = metadata(tree).map_err(|e| format!("{e:#}"))?;
+    let packages = meta["packages"]
+        .as_array()
+        .ok_or_else(|| "no packages in metadata".to_string())?;
+    let mut found = Vec::new();
+    for package in packages {
+        let name = package["name"].as_str().unwrap_or("?");
+        let Some(manifest) = package["manifest_path"].as_str() else {
+            continue;
+        };
+        let root = Path::new(manifest).parent().unwrap_or(Path::new(""));
+        if !root.starts_with(tree) {
+            continue;
+        }
+        let modules = match read_harness(root) {
+            Ok(Some(modules)) => modules,
+            Ok(None) => continue,
+            Err(e) => {
+                found.push(format!("{name}: cannot read harness: {e:#}"));
+                continue;
+            }
+        };
+        let rel = match root.strip_prefix(tree) {
+            Ok(rel) => format!("{}/{HARNESS}", rel.display()),
+            Err(_) => {
+                found.push(format!("{name}: harness is outside the answer-key tree"));
+                continue;
+            }
+        };
+        let entries = vec![("M".to_string(), rel.clone())];
+        let restore = Restore(tree, &entries);
+        let binary = format!("{}_tests", name.replace('-', "_"));
+        for stem in modules {
+            if let Err(e) = write_temp_harness(tree, &rel, &stem) {
+                found.push(format!("{binary}::{stem}: cannot write its harness: {e:#}"));
+                continue;
+            }
+            let args = ["test", "-p", name, "--test", &binary];
+            let (ok, out) = cargo(tree, &args, Some(target));
+            if !ok {
+                let kind = if out.contains("could not compile") || out.contains("error[") {
+                    "does not compile"
+                } else {
+                    "fails"
+                };
+                found.push(format!("{binary}::{stem} {kind}: {}", failure_detail(&out)));
+            }
+        }
+        drop(restore);
+    }
+    Ok(found)
 }
 
 fn suite(repo: &Path, candidate: &str) -> Result<Result<String, String>> {
@@ -334,7 +391,17 @@ pub fn answer_key_keeping(
                 passed(&out)
             ))
         } else {
-            Err(failure_detail(&out))
+            let mut detail = failure_detail(&out);
+            match harness_module_failures(&path, &target) {
+                Ok(found) if !found.is_empty() => {
+                    detail.push_str(&format!("\nharness module failures: {}", found.join("; ")));
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    detail.push_str(&format!("\nharness module attribution failed: {e}"));
+                }
+            }
+            Err(detail)
         })
     })();
     git(&root, &["worktree", "remove", "--force", &p])?;

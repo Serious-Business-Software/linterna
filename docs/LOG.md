@@ -2959,3 +2959,11 @@ Plan: when the parent and candidate both use a merged harness, `red_green` write
 First failing test: `xtask/tests/gate_harness_red_green.rs` (the full harness ran the failing sibling, so the changed module could not pass alone).
 
 Results: the changed module is red on the parent and green on the candidate while its failing sibling is ignored, coverage-only passes for a new file plus its harness pair in the serial and parallel paths, and refactor passes with the same behavior. The existing red_green, coverage, refactor and driver tests also pass.
+
+## [F-68] Attribute answer-key failures to harness modules
+
+Plan: keep the default answer key (`cargo test --workspace` over a tree with the parent's test files, harnesses included), but when it fails and a crate has a harness, rebuild that crate's tests one module at a time with a temporary single-module harness and name every module that fails to compile or fails. The answer-key override name stays `<pkg>_tests::<stem>::<test>`; `split_name` keeps everything before the first `::` as the binary and passes the whole module-qualified rest to `--exact`.
+
+First failing test: `xtask/tests/gate_harness_answer_key.rs` (the failure detail only showed cargo's tail and did not name `a_tests::two`).
+
+Results: the answer key reports `a_tests::two does not compile` for the broken module and does not blame the passing sibling, and an override name `a_tests::two::bad` runs as a test inside the `two` module. The existing answer-key and driver tests also pass.

@@ -155,7 +155,7 @@ fn in_child(dir: &Path, script: &str, args: &[&str]) -> Result<()> {
 }
 
 /// Puts the parent worktree back exactly as it was, however the red run ends (error, panic or early return).
-struct Restore<'a>(&'a Path, &'a [(String, String)]);
+pub(crate) struct Restore<'a>(pub(crate) &'a Path, pub(crate) &'a [(String, String)]);
 
 impl Drop for Restore<'_> {
     fn drop(&mut self) {
@@ -311,7 +311,7 @@ fn run_args(name: &str, f: &TestFile, harness: Option<bool>) -> Vec<String> {
 }
 
 /// Writes a one-module harness as the unprivileged child, never as the gate process.
-fn write_temp_harness(dir: &Path, rel: &str, stem: &str) -> Result<()> {
+pub(crate) fn write_temp_harness(dir: &Path, rel: &str, stem: &str) -> Result<()> {
     let content = format!("#[path = \"../{stem}.rs\"]\nmod {stem};\n");
     let script = "mkdir -p -- \"$(dirname -- \"$1\")\" && printf '%s' \"$2\" > \"$1\"";
     in_child(dir, script, &[rel, &content])
