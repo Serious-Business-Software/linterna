@@ -17,6 +17,11 @@ pub const TICK_RATE: u32 = 60;
 pub const BULLET_OMITTED: &str =
     "bullet is unavailable: the fixed solver does not collide dynamic bodies with tile maps";
 
+/// How many recent positions each ball's trail keeps, sampled every [`TRAIL_EVERY`] ticks.
+pub const TRAIL_LEN: usize = 24;
+/// Ticks between trail samples.
+pub const TRAIL_EVERY: u32 = 2;
+
 /// The scene shown by the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -132,6 +137,34 @@ pub struct PlaygroundState {
     pub walker_dir: i32,
     /// The furthest right the walker has reached, in raw Q16.16.
     pub walker_max_x_raw: i32,
+    /// Recent ball centres for the drop and bounce trails, oldest first, as raw Q16.16 offsets from the origin.
+    pub trails: [Vec<[i32; 2]>; 5],
+}
+
+/// The bodies whose trails a scene keeps: the drop ball, or the five bounce balls.
+fn trailed(scene: Scene) -> &'static [u64] {
+    match scene {
+        Scene::Drop => &[2],
+        Scene::Bounce => &[2, 3, 4, 5, 6],
+        _ => &[],
+    }
+}
+
+fn sample_trails(state: &mut PlaygroundState) {
+    if !state.tick.is_multiple_of(TRAIL_EVERY) {
+        return;
+    }
+    let origin = WorldPos::from_units(Fx::ZERO, Fx::ZERO);
+    for (index, id) in trailed(state.config.scene).iter().enumerate() {
+        if let Some(body) = state.world.body(physics::BodyId(*id)) {
+            let at = origin.delta_to(body.pose.position);
+            let trail = &mut state.trails[index];
+            if trail.len() == TRAIL_LEN {
+                trail.remove(0);
+            }
+            trail.push([at.x.raw(), at.y.raw()]);
+        }
+    }
 }
 
 pub struct Playground;
@@ -153,6 +186,7 @@ impl Game for Playground {
             return;
         }
         scenes::tick(state, inputs, ctx);
+        sample_trails(state);
         state.tick += 1;
     }
 
@@ -179,6 +213,13 @@ impl Game for Playground {
         }
         h.write_i32(state.walker_dir);
         h.write_i32(state.walker_max_x_raw);
+        for trail in &state.trails {
+            h.write_u32(trail.len() as u32);
+            for [x, y] in trail {
+                h.write_i32(*x);
+                h.write_i32(*y);
+            }
+        }
         state.world.hash_into(h);
     }
 

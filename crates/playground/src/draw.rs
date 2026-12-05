@@ -77,13 +77,40 @@ fn ball(
     }
 }
 
+/// Each trail as dots that grow and brighten from oldest to newest, drawn under the balls.
+fn trails(state: &PlaygroundState, out: &mut DrawList) {
+    let origin = WorldPos::from_units(Fx::ZERO, Fx::ZERO);
+    for (ball, trail) in state.trails.iter().enumerate() {
+        let len = trail.len() as i32;
+        for (index, [x, y]) in trail.iter().enumerate() {
+            let age = len - index as i32;
+            let color = if age * 2 > len {
+                Color::Dim
+            } else {
+                Color::Gray
+            };
+            out.push(
+                5_000 + (ball as u32) * 100 + index as u32,
+                true,
+                DrawItem::Circle {
+                    center: origin.offset(Vec2Fx::new(Fx(*x), Fx(*y))),
+                    radius: Fx(2_000 + 6_000 * (len - age + 1) / len.max(1)),
+                    color,
+                },
+            );
+        }
+    }
+}
+
 fn drop(state: &PlaygroundState, out: &mut DrawList) {
     floor(out);
+    trails(state, out);
     ball(out, 0, BodyId(2), Fx(32_768), Color::Orange, state);
 }
 
 fn bounce(state: &PlaygroundState, out: &mut DrawList) {
     floor(out);
+    trails(state, out);
     for (index, radius) in BOUNCE_RADII.into_iter().enumerate() {
         let id = 2 + index as u64;
         ball(

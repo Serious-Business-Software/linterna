@@ -3089,3 +3089,9 @@ Results: the slope high end is exactly on the ledge top and its low end exactly 
 Plan: touching stack boxes merged into one column in the browser, and stack boxes were drawn as plain unrotated rects even though the solver turns them when the ball hits. Draw every slide and stack box as a black border with a smaller fill on top, both `RectEx` items at the body's rotation. First failing test: `crates/playground/tests/box_borders.rs`, which looks for exactly two turned rects at each box's position after the hit and failed on the parent with no `RectEx` at the stack boxes' positions.
 
 Results: both scenes draw a border and a fill per box at the body's angle; the sleeping colour still applies to the fill. `cargo test -p playground` passes.
+
+## [G-2] Trail the drop and bounce balls
+
+Plan: a still frame of the drop and bounce scenes does not show what the gravity and bounciness sliders changed. Keep the last 24 centres of each ball, sampled every 2 ticks, in the state as raw offsets from the origin, hash them with the rest of the state, and draw them as dots that grow and brighten from oldest to newest under the balls. First failing test: `crates/playground/tests/trails.rs`, which did not compile on the parent (no `trails` field or `TRAIL_LEN`).
+
+Results: trails fill to 24 and stop growing, a state that differs only in its trail hashes differently, the bounce scene draws the trail dots, and scenes without balls keep empty trails. `cargo test -p playground` passes.

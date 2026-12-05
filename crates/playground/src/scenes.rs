@@ -171,6 +171,7 @@ fn empty_state(config: &PlaygroundConfig, seed: u32, world: PhysicsWorld) -> Pla
         bounce_peak_raw: [0; 5],
         walker_dir: 1,
         walker_max_x_raw: 0,
+        trails: Default::default(),
     }
 }
 
