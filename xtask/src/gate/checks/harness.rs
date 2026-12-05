@@ -24,14 +24,14 @@ fn ident(stem: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-fn path_stem(line: &str) -> Option<&str> {
+pub(crate) fn path_stem(line: &str) -> Option<&str> {
     let stem = line
         .strip_prefix("#[path = \"../")?
         .strip_suffix(".rs\"]")?;
     ident(stem).then_some(stem)
 }
 
-fn mod_stem(line: &str) -> Option<&str> {
+pub(crate) fn mod_stem(line: &str) -> Option<&str> {
     let stem = line.strip_prefix("mod ")?.strip_suffix(';')?;
     ident(stem).then_some(stem)
 }

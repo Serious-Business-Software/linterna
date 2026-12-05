@@ -2943,3 +2943,11 @@ Plan: add a `harness` row that accepts a crate's opt-in to `tests/suite/main.rs`
 First failing test: `xtask/tests/gate_harness_check.rs` (E0433, no `gate::checks::harness` module or row).
 
 Results: the valid harness passes, and a missing entry, an extra `#[cfg]`, a path outside `../<stem>.rs`, a mismatched stem, a second test target and `autotests = false` without a harness each fail. The new test file passes, as do formatting and the workspace tests for this commit.
+
+## [F-68] Allow only added harness pairs as protected edits
+
+Plan: an existing `tests/suite/main.rs` stops being wholly immutable, but only the one safe edit is allowed: every parent line stays, in order, and every added line is an exact `#[path = "../<stem>.rs"]`/`mod <stem>;` pair whose stem is a top-level test file this commit adds with status `A`. A removed or reordered line, an added pair for an existing file, an added comment, or a deleted harness still needs `--allow-protected-edits <path>`. Manifest `autotests` and `[[test]]` keys keep their existing protection.
+
+First failing test: `xtask/tests/gate_harness_protected.rs` (the old immutable-file rule rejected the added pair).
+
+Results: the added file with its added pair passes; a removed pair, a reordered pair, a pair for an existing file, an added comment and a deleted harness each fail. The existing protected and manifest tests also pass.

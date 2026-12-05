@@ -1,3 +1,4 @@
+use super::harness::{mod_stem, path_stem};
 use crate::gate::assertions::assertion_lines;
 use crate::gate::git::{git, git_bytes};
 use crate::gate::report::{Report, Status};
@@ -309,6 +310,117 @@ fn file_violations(
     Ok(found)
 }
 
+/// The merged test harness, at the one path a crate may opt in with.
+fn is_harness(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        ["crates", _, "tests", "suite", "main.rs"] | ["xtask", "tests", "suite", "main.rs"]
+    )
+}
+
+/// The stems of top-level test files this commit adds (`A`) in the harness's crate.
+fn added_test_stems(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    path: &str,
+) -> Result<BTreeSet<String>> {
+    let prefix = path
+        .strip_suffix("suite/main.rs")
+        .context("harness path has no tests directory")?;
+    let raw = git_bytes(
+        repo,
+        &[
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-renames",
+            parent,
+            candidate,
+        ],
+    )?;
+    let text = String::from_utf8_lossy(&raw);
+    let mut fields = text.split('\0');
+    let mut stems = BTreeSet::new();
+    while let (Some(status), Some(changed)) = (fields.next(), fields.next()) {
+        let rest = changed.strip_prefix(prefix).unwrap_or("");
+        if status == "A"
+            && !rest.contains('/')
+            && let Some(stem) = rest.strip_suffix(".rs")
+        {
+            stems.insert(stem.to_string());
+        }
+    }
+    Ok(stems)
+}
+
+/// Why an edit to an existing harness is not the one allowed kind: any parent line removed or edited, or any added
+/// line that is not an exact `#[path]`/`mod` pair for a top-level test file this commit adds.
+fn harness_edit_violation(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    path: &str,
+) -> Result<Option<String>> {
+    let added_stems = added_test_stems(repo, parent, candidate, path)?;
+    let literal = format!(":(literal){path}");
+    let diff = git(
+        repo,
+        &[
+            "diff",
+            "-U0",
+            "--text",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            parent,
+            candidate,
+            "--",
+            &literal,
+        ],
+    )?;
+    if diff.trim().is_empty() {
+        return Ok(Some(format!(
+            "{path}: listed as changed but its diff is empty, cannot be checked"
+        )));
+    }
+    let mut added = Vec::new();
+    let mut in_hunks = false;
+    for line in diff.lines() {
+        if line.starts_with("@@") {
+            in_hunks = true;
+        } else if in_hunks && line.starts_with('-') {
+            return Ok(Some(format!(
+                "{path}: harness lines may not be removed or edited: {}",
+                line[1..].trim()
+            )));
+        } else if in_hunks && line.starts_with('+') {
+            added.push(line[1..].strip_suffix('\r').unwrap_or(&line[1..]));
+        }
+    }
+    let mut i = 0;
+    while i < added.len() {
+        let Some(pair) = added.get(i..i + 2) else {
+            return Ok(Some(format!(
+                "{path}: added harness lines do not form a complete pair"
+            )));
+        };
+        let (path_line, mod_line) = (pair[0], pair[1]);
+        let stem = path_stem(path_line);
+        if stem.is_none()
+            || stem != mod_stem(mod_line)
+            || !stem.is_some_and(|s| added_stems.contains(s))
+        {
+            return Ok(Some(format!(
+                "{path}: added line is not a pair for a test file this commit adds: {path_line} / {mod_line}"
+            )));
+        }
+        i += 2;
+    }
+    Ok(None)
+}
+
 /// Rule for an existing test-dir `.rs` file: it must be byte-identical in the candidate, after CRLF to LF.
 fn immutable_violation(
     repo: &Path,
@@ -425,6 +537,12 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
             found.push(format!(
                 "{path}: not a data file (only .rs tests and .json, .txt, .png, .wgsl or .csv data may sit in test directories)"
             ));
+        }
+        if is_harness(path) && !matches!(status, "A" | "D") {
+            if let Some(why) = harness_edit_violation(repo, parent, candidate, path)? {
+                found.push(why);
+            }
+            continue;
         }
         let immutable = match test_rs && status != "A" {
             true => immutable_violation(repo, parent, candidate, path, status)?,
