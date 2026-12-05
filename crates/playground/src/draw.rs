@@ -1,6 +1,6 @@
 //! Plain shapes for every scene.
 
-use crate::scenes::{BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, world};
+use crate::scenes::{BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, STACK_SIZE, world};
 use crate::{PlaygroundState, Scene};
 use fixed::{Angle, Fx, Vec2Fx};
 use game::{Color, DrawItem, DrawList};
@@ -94,11 +94,35 @@ fn slide(state: &PlaygroundState, out: &mut DrawList) {
     }
 }
 
+fn stack(state: &PlaygroundState, out: &mut DrawList) {
+    floor(out);
+    for id in 2..2 + STACK_SIZE {
+        if let Some(body) = state.world.body(BodyId(id)) {
+            let color = if body.sleeping {
+                Color::Dim
+            } else {
+                Color::Yellow
+            };
+            out.push(
+                100 + id as u32,
+                false,
+                DrawItem::Rect {
+                    center: body.pose.position,
+                    half: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+                    color,
+                },
+            );
+        }
+    }
+    ball(out, 20, BodyId(BALL_ID), Fx(32_768), Color::Orange, state);
+}
+
 pub(crate) fn draw(state: &PlaygroundState, out: &mut DrawList) {
     match state.config.scene {
         Scene::Drop => drop(state, out),
         Scene::Bounce => bounce(state, out),
         Scene::Slide => slide(state, out),
+        Scene::Stack => stack(state, out),
         _ => {}
     }
 }

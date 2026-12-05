@@ -3021,3 +3021,11 @@ Plan: add the bounce scene with five different-sized circles on the fixed solver
 First failing test: `crates/playground/tests/bounce_slide.rs` (the parent has no bounce or slide setup, so both scenes had only the empty world and the behaviour assertions could not run). The test covers two-run and clone determinism, sleep at zero bounciness within ten seconds, a higher peak at 90 than 10, and further box travel at friction 0 than 100.
 
 Results: every ball sleeps by 540 ticks at zero bounciness, the peak sum is higher at 90, the slick boxes travel further than the sticky ones, and both scenes repeat and clone identically. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the stack scene
+
+Plan: stack six boxes on the fixed solver, let them settle and sleep, then launch a dynamic ball from the left at tick 120 with the ball-speed slider. The batch stays ordered: setup first, the single velocity command on the launch tick, and an empty batch otherwise. Draw sleeping boxes dimly and restart at eight seconds.
+
+First failing test: `crates/playground/tests/stack.rs` (the parent has no stack setup, so the boxes were absent and the sleep assertion failed). The first implementation put the stack off centre; the solver gave the bottom box an off-centre contact and the whole stack toppled before the launch. Moving the stack to the floor centre made the island settle.
+
+Results: all six boxes are asleep before tick 120, the launched ball moves the top box and wakes the island, and the 900-tick hash repeats. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

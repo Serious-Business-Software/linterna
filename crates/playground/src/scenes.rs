@@ -9,6 +9,10 @@ use std::sync::Arc;
 pub(crate) const FLOOR_HALF_WIDTH: i32 = 12;
 pub(crate) const BOUNCE_RADII: [i32; 5] = [26_214, 32_768, 39_322, 45_875, 52_429];
 pub(crate) const SLIDE_ANGLE: Angle = Angle(238_609_294);
+pub(crate) const STACK_SIZE: u64 = 6;
+pub(crate) const STACK_X: i32 = 0;
+pub(crate) const BALL_ID: u64 = 8;
+pub(crate) const LAUNCH_TICK: u32 = 120;
 
 pub(crate) fn world(x: i32, y: i32) -> WorldPos {
     WorldPos::from_units(Fx::from_int(x), Fx::from_int(y))
@@ -261,8 +265,66 @@ fn tick_bounce(state: &mut PlaygroundState) {
     }
 }
 
+fn stack_setup() -> Vec<PhysicsCommand> {
+    let mut commands = floor_commands();
+    let material = Material {
+        friction: Fx(39_322),
+        restitution: Fx::ZERO,
+    };
+    for index in 0..STACK_SIZE {
+        let id = 2 + index;
+        let y = index as i32;
+        commands.push(body(
+            id,
+            dynamic(1),
+            WorldPos::from_units(Fx::from_int(STACK_X), Fx::from_int(y).add(Fx(32_768))),
+            Velocity::default(),
+        ));
+        commands.push(collider(
+            id,
+            id,
+            ColliderShape::Convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+            }),
+            material,
+        ));
+    }
+    commands.push(body(BALL_ID, dynamic(2), world(-8, 2), Velocity::default()));
+    commands.push(collider(
+        BALL_ID,
+        BALL_ID,
+        ColliderShape::Convex(ConvexShape::Circle { radius: Fx(32_768) }),
+        Material {
+            friction: Fx(26_214),
+            restitution: Fx(13_107),
+        },
+    ));
+    commands
+}
+
+fn build_stack(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    let mut world = world_from(10)?;
+    apply(&mut world, &stack_setup())?;
+    Ok(empty_state(config, seed, world))
+}
+
 fn tick_slide(state: &mut PlaygroundState) {
     apply(&mut state.world, &[]).expect("empty playground batch");
+}
+
+fn tick_stack(state: &mut PlaygroundState) {
+    let commands = if state.tick == LAUNCH_TICK {
+        vec![PhysicsCommand::SetVelocity(
+            BodyId(BALL_ID),
+            Velocity {
+                linear: Vec2Fx::new(Fx::from_int(state.config.ball_speed), Fx::ZERO),
+                angular: Fx::ZERO,
+            },
+        )]
+    } else {
+        Vec::new()
+    };
+    apply(&mut state.world, &commands).expect("stack playground batch");
 }
 
 pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
@@ -270,6 +332,7 @@ pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
         crate::Scene::Drop => 300,
         crate::Scene::Bounce => 600,
         crate::Scene::Slide => 480,
+        crate::Scene::Stack => 480,
         _ => 600,
     }
 }
@@ -279,6 +342,7 @@ pub(crate) fn build(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundSt
         crate::Scene::Drop => build_drop(config, seed),
         crate::Scene::Bounce => build_bounce(config, seed),
         crate::Scene::Slide => build_slide(config, seed),
+        crate::Scene::Stack => build_stack(config, seed),
         _ => Err(invalid("scene", "this scene is not built yet")),
     }
 }
@@ -288,6 +352,7 @@ pub(crate) fn tick(state: &mut PlaygroundState, _inputs: &game::Inputs, _ctx: &m
         crate::Scene::Drop => tick_drop(state),
         crate::Scene::Bounce => tick_bounce(state),
         crate::Scene::Slide => tick_slide(state),
+        crate::Scene::Stack => tick_stack(state),
         _ => {}
     }
 }
