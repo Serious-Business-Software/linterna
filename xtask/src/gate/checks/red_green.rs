@@ -1,3 +1,4 @@
+use super::harness::is_harness_path;
 use crate::gate::git::{git, git_bytes, verify_checkout, worktree};
 use crate::gate::report::{Report, Status};
 use anyhow::{Result, bail};
@@ -85,7 +86,7 @@ pub fn changed_support_files(name_status: &str) -> Vec<(String, String)> {
             _ => continue,
         };
         let target = rest.len() == 1 && rest[0].ends_with(".rs");
-        if "AM".contains(status) && !target {
+        if "AM".contains(status) && !target && !is_harness_path(path) {
             found.push((status.to_string(), path.to_string()));
         }
     }
@@ -104,7 +105,8 @@ pub fn coverage_only_violations(name_status: &str) -> Vec<String> {
             ["xtask", "tests", _, ..] | ["crates", _, "tests", _, ..]
         );
         let log = path == "docs/LOG.md" && status != "D";
-        if !(log || (status == "A" && test_dir)) {
+        let harness = status == "M" && is_harness_path(path);
+        if !(log || (status == "A" && test_dir) || harness) {
             found.push(format!("{status} {path}"));
         }
     }
@@ -203,7 +205,11 @@ fn run_both(
         None => (None, None),
     };
     let name = package_name(&cw, &f.krate)?;
-    let args = ["test", "-p", &name, "--test", &f.stem];
+    let args = run_args(
+        &name,
+        f,
+        suite_path(&cw, &f.krate).is_file().then_some(true),
+    );
     let manifest = if f.krate == "xtask" {
         "xtask".to_string()
     } else {
@@ -213,6 +219,11 @@ fn run_both(
         let dir = format!("{manifest}/tests/");
         let mut copied = vec![(f.status.clone(), f.path.clone())];
         copied.extend(support.iter().filter(|(_, p)| p.starts_with(&dir)).cloned());
+        let harness = suite_path(&pw, &f.krate).is_file();
+        let rel = suite_rel(&f.krate);
+        if harness {
+            copied.push(("M".into(), rel.clone()));
+        }
         let restore = Restore(&pw, &copied);
         for (_, path) in &copied {
             // A child (the unprivileged user in the remote container) writes it, never the gate itself.
@@ -220,16 +231,30 @@ fn run_both(
             let script = "mkdir -p -- \"$(dirname -- \"$1\")\" && git show \"$2\" > \"$1\"";
             in_child(&pw, script, &[path, &spec])?;
         }
-        let (ok, out) = cargo(&pw, &args, parent_target);
+        if harness {
+            write_temp_harness(&pw, &rel, &f.stem)?;
+        }
+        let parent_args = run_args(&name, f, harness.then_some(true));
+        let refs: Vec<&str> = parent_args.iter().map(String::as_str).collect();
+        let (ok, out) = cargo(&pw, &refs, parent_target);
         drop(restore);
         verify_checkout(repo, &pw, parent)?;
         classify_parent_run(&out, ok)
     } else {
         RedResult::MissingSymbols
     };
+    let harness = suite_path(&cw, &f.krate).is_file();
     match (&red, want) {
         (RedResult::Passed, Parent::Green | Parent::Either) => {
-            return green(&cw, &args, f, "passes on both", true, candidate_target);
+            return green(
+                &cw,
+                &args,
+                f,
+                "passes on both",
+                true,
+                candidate_target,
+                harness.then_some((suite_rel(&f.krate), f.stem.clone())),
+            );
         }
         (RedResult::Assertion | RedResult::MissingSymbols, Parent::Red)
         | (RedResult::MissingSymbols, Parent::Either) => {}
@@ -246,19 +271,73 @@ fn run_both(
             f.path
         ),
     }
-    green(&cw, &args, f, &format!("{red:?}"), false, candidate_target)
+    green(
+        &cw,
+        &args,
+        f,
+        &format!("{red:?}"),
+        false,
+        candidate_target,
+        harness.then_some((suite_rel(&f.krate), f.stem.clone())),
+    )
+}
+
+fn suite_rel(krate: &str) -> String {
+    if krate == "xtask" {
+        "xtask/tests/suite/main.rs".into()
+    } else {
+        format!("crates/{krate}/tests/suite/main.rs")
+    }
+}
+
+fn suite_path(root: &Path, krate: &str) -> std::path::PathBuf {
+    root.join(suite_rel(krate))
+}
+
+fn run_args(name: &str, f: &TestFile, harness: Option<bool>) -> Vec<String> {
+    let mut args: Vec<String> = ["test", "-p", name, "--test"]
+        .into_iter()
+        .map(String::from)
+        .collect();
+    match harness {
+        Some(_) => {
+            args.push(format!("{}_tests", name.replace('-', "_")));
+            args.push("--".into());
+            args.push(format!("{}::", f.stem));
+        }
+        None => args.push(f.stem.clone()),
+    }
+    args
+}
+
+/// Writes a one-module harness as the unprivileged child, never as the gate process.
+fn write_temp_harness(dir: &Path, rel: &str, stem: &str) -> Result<()> {
+    let content = format!("#[path = \"../{stem}.rs\"]\nmod {stem};\n");
+    let script = "mkdir -p -- \"$(dirname -- \"$1\")\" && printf '%s' \"$2\" > \"$1\"";
+    in_child(dir, script, &[rel, &content])
 }
 
 /// Runs the test on the candidate; it must pass, and with `needs_tests` it must also run at least one test.
 fn green(
     cw: &Path,
-    args: &[&str],
+    args: &[String],
     f: &TestFile,
     note: &str,
     needs_tests: bool,
     target: Option<&Path>,
+    harness: Option<(String, String)>,
 ) -> Result<String> {
-    let (ok, out) = cargo(cw, args, target);
+    let entries: Vec<(String, String)> = harness
+        .as_ref()
+        .map(|(rel, _)| vec![("M".to_string(), rel.clone())])
+        .unwrap_or_default();
+    let restore = Restore(cw, &entries);
+    if let Some((rel, stem)) = &harness {
+        write_temp_harness(cw, rel, stem)?;
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (ok, out) = cargo(cw, &refs, target);
+    drop(restore);
     if ok && needs_tests && super::tests::passed(&out) == 0 {
         bail!("{}: has no tests", f.path);
     }

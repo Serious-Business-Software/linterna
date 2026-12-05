@@ -1,4 +1,4 @@
-use super::harness::{mod_stem, path_stem};
+use super::harness::{is_harness_path, mod_stem, path_stem};
 use crate::gate::assertions::assertion_lines;
 use crate::gate::git::{git, git_bytes};
 use crate::gate::report::{Report, Status};
@@ -310,15 +310,6 @@ fn file_violations(
     Ok(found)
 }
 
-/// The merged test harness, at the one path a crate may opt in with.
-fn is_harness(path: &str) -> bool {
-    let parts: Vec<&str> = path.split('/').collect();
-    matches!(
-        parts.as_slice(),
-        ["crates", _, "tests", "suite", "main.rs"] | ["xtask", "tests", "suite", "main.rs"]
-    )
-}
-
 /// The stems of top-level test files this commit adds (`A`) in the harness's crate.
 fn added_test_stems(
     repo: &Path,
@@ -538,7 +529,7 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
                 "{path}: not a data file (only .rs tests and .json, .txt, .png, .wgsl or .csv data may sit in test directories)"
             ));
         }
-        if is_harness(path) && !matches!(status, "A" | "D") {
+        if is_harness_path(path) && !matches!(status, "A" | "D") {
             if let Some(why) = harness_edit_violation(repo, parent, candidate, path)? {
                 found.push(why);
             }

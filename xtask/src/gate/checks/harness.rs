@@ -11,6 +11,15 @@ use std::path::{Path, PathBuf};
 
 pub const HARNESS: &str = "tests/suite/main.rs";
 
+/// A path to a crate's harness, in the one shape the merged layout uses.
+pub(crate) fn is_harness_path(path: &str) -> bool {
+    let parts: Vec<&str> = path.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        ["crates", _, "tests", "suite", "main.rs"] | ["xtask", "tests", "suite", "main.rs"]
+    )
+}
+
 pub struct Inspection {
     pub harnesses: usize,
     pub findings: Vec<String>,

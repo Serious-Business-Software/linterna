@@ -2951,3 +2951,11 @@ Plan: an existing `tests/suite/main.rs` stops being wholly immutable, but only t
 First failing test: `xtask/tests/gate_harness_protected.rs` (the old immutable-file rule rejected the added pair).
 
 Results: the added file with its added pair passes; a removed pair, a reordered pair, a pair for an existing file, an added comment and a deleted harness each fail. The existing protected and manifest tests also pass.
+
+## [F-68] Run one harness module at a time in red_green
+
+Plan: when the parent and candidate both use a merged harness, `red_green` writes a temporary harness containing only the changed file's exact `#[path]`/`mod` pair in each worktree, runs `cargo test -p <pkg> --test <pkg>_tests -- <stem>::`, and restores the harness with the existing `Restore` guard. The parent's temporary harness is written after the candidate test file is copied in and before the parent run, so classification stays by assertion or missing symbols and the candidate still has to run at least one test. A failing sibling module is not in the temporary harness and cannot affect the verdict. `--coverage-only` treats the necessary harness addition as part of adding a new test file, and `--refactor` uses the same single-module path.
+
+First failing test: `xtask/tests/gate_harness_red_green.rs` (the full harness ran the failing sibling, so the changed module could not pass alone).
+
+Results: the changed module is red on the parent and green on the candidate while its failing sibling is ignored, coverage-only passes for a new file plus its harness pair in the serial and parallel paths, and refactor passes with the same behavior. The existing red_green, coverage, refactor and driver tests also pass.
