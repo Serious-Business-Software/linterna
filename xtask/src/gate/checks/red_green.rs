@@ -177,7 +177,7 @@ pub fn red_then_green(
     f: &TestFile,
     support: &[(String, String)],
 ) -> Result<String> {
-    run_both(repo, parent, candidate, f, support, false, None)
+    run_both(repo, parent, candidate, f, support, Parent::Red, None)
 }
 
 /// Runs the new test `f` on the parent (with the candidate's test files copied in), then on the candidate. The parent
@@ -188,7 +188,7 @@ fn run_both(
     candidate: &str,
     f: &TestFile,
     support: &[(String, String)],
-    coverage: bool,
+    want: Parent,
     suffix: Option<&str>,
 ) -> Result<String> {
     let (pw, cw) = (worktree(repo, parent)?, worktree(repo, candidate)?);
@@ -227,16 +227,21 @@ fn run_both(
     } else {
         RedResult::MissingSymbols
     };
-    match (&red, coverage) {
-        (RedResult::Passed, true) => {
+    match (&red, want) {
+        (RedResult::Passed, Parent::Green | Parent::Either) => {
             return green(&cw, &args, f, "passes on both", true, candidate_target);
         }
-        (other, true) => bail!(
-            "{}: a coverage-only or refactor test must pass on the parent, got {other:?}",
+        (RedResult::Assertion | RedResult::MissingSymbols, Parent::Red)
+        | (RedResult::MissingSymbols, Parent::Either) => {}
+        (other, Parent::Green) => bail!(
+            "{}: a coverage-only test must pass on the parent, got {other:?}",
             f.path
         ),
-        (RedResult::Assertion | RedResult::MissingSymbols, false) => {}
-        (other, false) => bail!(
+        (other, Parent::Either) => bail!(
+            "{}: a refactor test must pass on the parent, or fail there only by missing symbols (a new API); an assertion failure means behavior changed, got {other:?}",
+            f.path
+        ),
+        (other, Parent::Red) => bail!(
             "{}: expected an assertion failure or missing symbols on the parent, got {other:?}",
             f.path
         ),
@@ -334,7 +339,7 @@ pub fn check_with_target(
     }
     let mut done = Vec::new();
     for f in &files {
-        match run_both(repo, parent, candidate, f, &support, false, suffix) {
+        match run_both(repo, parent, candidate, f, &support, Parent::Red, suffix) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }
@@ -406,6 +411,18 @@ pub fn check_coverage_only(
     passing_both(report, repo, c, Kind::Coverage, why, no_test_reason, None)
 }
 
+/// What a changed test must do on the parent.
+#[derive(Clone, Copy, PartialEq)]
+enum Parent {
+    /// Fail by assertion or missing symbols (plain red/green).
+    Red,
+    /// Pass (`--coverage-only`).
+    Green,
+    /// Pass, or fail by missing symbols only (`--refactor`: kept behavior passes, a new API is red; an assertion
+    /// failure would mean behavior changed).
+    Either,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Kind {
     /// `--coverage-only`: only new tests, for behavior that already exists.
@@ -468,7 +485,11 @@ fn passing_both(
     }
     let mut done = Vec::new();
     for f in &files {
-        match run_both(repo, parent, candidate, f, &support, true, suffix) {
+        let want = match kind {
+            Kind::Coverage => Parent::Green,
+            Kind::Refactor => Parent::Either,
+        };
+        match run_both(repo, parent, candidate, f, &support, want, suffix) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }
