@@ -25,6 +25,36 @@ fn floor(out: &mut DrawList) {
     );
 }
 
+/// The width of the dark border drawn around every box, in raw world units (about 3 pixels at 720p).
+const BORDER: Fx = Fx(4_588);
+
+/// A box as a dark border with a smaller fill on top, both turned by `angle`, so touching boxes stay distinct.
+fn boxed(out: &mut DrawList, id: u32, center: WorldPos, half: Vec2Fx, angle: Angle, color: Color) {
+    let scale = Vec2Fx::new(Fx::ONE, Fx::ONE);
+    out.push(
+        id,
+        false,
+        DrawItem::RectEx {
+            center,
+            half,
+            angle,
+            scale,
+            color: Color::Black,
+        },
+    );
+    out.push(
+        id + 10_000,
+        false,
+        DrawItem::RectEx {
+            center,
+            half: Vec2Fx::new(half.x.sub(BORDER), half.y.sub(BORDER)),
+            angle,
+            scale,
+            color,
+        },
+    );
+}
+
 fn ball(
     out: &mut DrawList,
     id: u32,
@@ -113,16 +143,13 @@ fn slide(state: &PlaygroundState, out: &mut DrawList) {
             } else {
                 Color::Yellow
             };
-            out.push(
+            boxed(
+                out,
                 100 + id as u32,
-                false,
-                DrawItem::RectEx {
-                    center: body.pose.position,
-                    half: Vec2Fx::new(Fx(32_768), Fx(32_768)),
-                    angle: Angle(body.pose.rotation.0),
-                    scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
-                    color,
-                },
+                body.pose.position,
+                Vec2Fx::new(Fx(32_768), Fx(32_768)),
+                Angle(body.pose.rotation.0),
+                color,
             );
         }
     }
@@ -148,14 +175,13 @@ fn stack(state: &PlaygroundState, out: &mut DrawList) {
             } else {
                 Color::Yellow
             };
-            out.push(
+            boxed(
+                out,
                 100 + id as u32,
-                false,
-                DrawItem::Rect {
-                    center: body.pose.position,
-                    half: Vec2Fx::new(Fx(32_768), Fx(32_768)),
-                    color,
-                },
+                body.pose.position,
+                Vec2Fx::new(Fx(32_768), Fx(32_768)),
+                Angle(body.pose.rotation.0),
+                color,
             );
         }
     }

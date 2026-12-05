@@ -3083,3 +3083,9 @@ Results: no stack body gets past the middle of a wall or the ceiling at any ball
 Plan: keep the tile-map floor and one-tile ledge, replace the old ramp with a 14.5 degree down slope whose top endpoints land on the ledge top and the floor top exactly, and let the patrol cross the whole course. Draw every solid tile as a smaller square so the gaps read as a tile map, and replace the walker circle with a larger capsule, two eyes, and a direction mark. The first red file is `crates/playground/tests/walker_course.rs`: it failed on the missing geometry constants and private tile helper, then checked the endpoints to the raw unit, the tile gaps, and the face turning with the patrol direction.
 
 Results: the slope high end is exactly on the ledge top and its low end exactly on the floor top, every solid cell draws with a visible gap, and the character has a capsule, eyes, and a mouth that follows the direction. The existing walker repeat, clone, ledge-climb, and ledge-stop tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-2] Draw boxes with a border at their rotation
+
+Plan: touching stack boxes merged into one column in the browser, and stack boxes were drawn as plain unrotated rects even though the solver turns them when the ball hits. Draw every slide and stack box as a black border with a smaller fill on top, both `RectEx` items at the body's rotation. First failing test: `crates/playground/tests/box_borders.rs`, which looks for exactly two turned rects at each box's position after the hit and failed on the parent with no `RectEx` at the stack boxes' positions.
+
+Results: both scenes draw a border and a fill per box at the body's angle; the sleeping colour still applies to the fill. `cargo test -p playground` passes.
