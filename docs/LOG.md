@@ -351,7 +351,6 @@ GATE: PASS (step tier)
 GATE: PASS (step tier)
 ```
 
-
 ## [F-31] [F-32] [F-33] The game crate: collision helpers, Game trait and Session
 
 Plan: three gated commits. F-31 `fixed::collide` (`Aabb`, `Contact`, `circle_vs_aabb`, `circle_vs_circle`, `reflect`) with an adaptive-shift unit normal, because `normalize_or_zero` gives length 1.41 for tiny vectors and would break the 2 raw unit-length property. F-32 new crate `game` (`Game` trait with `Config: Serialize + DeserializeOwned + JsonSchema`, `Inputs`, `TickCtx`, ordered `StateHasher`, `DrawList`, `View`, and `serde_pos` for `WorldPos`). F-33 `Session<G>` (snapshots every N ticks, seek, record, `from_json`, state JSON) and `GameReplay` with `verify`, which returns structured errors for a wrong game, version, config, hash or length. Tick convention: `seek(t)` is the state after t ticks; a divergence tick is the 0-based step index. Tests that failed first: `crates/fixed/tests/collide.rs` (E0432, no `fixed::Aabb`), `crates/game/tests/core.rs` and `crates/game/tests/session.rs` (E0432, no `game` crate, no `game::session`). Gates, all `GATE: PASS (step tier)`: `4a02b2d` docs 282s, `e532f62` 244 source lines 160 tests, `a1ccda6` 242 lines 167 tests, `90c9271` 122 lines 177 tests; determinism about 37s/19s/115s each.
@@ -436,7 +435,6 @@ Plan: `render` depends on `game`; new sprite kinds `Square`, `Disc` and `Digit0.
 
 Plan: new crate `pong` (`--allow-new-member pong`, reviewer-authorized for this crate by the approved plan), three gated commits because one would pass 300 source lines. (1) `PongConfig` (decimal-string speeds parsed with `Fx::parse`, `deny_unknown_fields`, `Default` at container level, `pong.json` as the shipped default), validation naming the field (including a per-tick `paddle_speed` or `bot_speed` at or above the ball radius), `PongState` in raw Q16.16 units relative to the arena centre (chunk [0,0] local 512,512) and paddle movement; the config values live in the state as `Params` (all hashed) because `Game::tick` sees no config. Tests that failed first: `crates/pong/tests/setup.rs` and `limits.rs` (E0432, no `pong` items). (2) The serve, ball movement in `n = ceil(per_tick / 0.25)` substeps (0.25 is below the ball radius 0.3, so a substep cannot skip a paddle edge or wall), wall reflection (the sign of vy is set, not negated), paddle overlap resolved once after the paddles move, paddle hits with push-out along the contact normal before the new direction (an `into` test so a ball moving away never re-triggers: no sticking; a ball that hits from behind keeps going that way), the exit angle from `tan(60 degrees) * offset`, goals, win and START restart, all state arithmetic through `Fx` or wrapping ops. Tests that failed first: `rules.rs` and `serve.rs` (assertion failures on the parent), plus `edge.rs` (Review Focus 1 harder: 1024 cases with moving or bot paddles, edge and corner shots, both sides, no overlap beyond rounding, no tunnelling, and a check that at least 30 percent of cases touch a paddle; it fails when the push-out or the substep limit is removed). (3) `bot.rs` (tracks the ball y from `bot_reaction_ticks` ago, from a ring buffer hashed oldest first, capped step), `draw` (paddles, ball with `snap = ball_snap` for the tick after a reset, nine gray dashes, two `Number` scores, unique ids) and `determinism.rs` and `ring.rs`. Default `p2` is `"bot"`, so the rules tests set both players to human. Review fix round 1 was folded into these commits; the ring buffer moved to commit 3 with the bot to keep commit 1 under 300 lines.
 
-
 ## [F-50] Rename the app command to linterna
 
 Plan: the binary is `linterna` (`[[bin]] name = "linterna"`, `src/bin/linterna.rs`) and the package and crate directory stay `app`. Both binaries call the shared `app::main_entry()`. A second, tiny `[[bin]] name = "app"` (`src/main.rs`) is a compatibility alias kept only so the frozen tests that use `env!("CARGO_BIN_EXE_app")` (`tests/bench.rs:140`, `tests/tool.rs:80`) keep compiling without edits; docs mention only `linterna`. `default-run = "linterna"` keeps `cargo run -p app` working. The clap name and about text are `linterna` and "Linterna, a game engine for AI agents" (on `Tool` and on the legacy `Cli`), plan documents now say `linterna run|capture|bench-frames` (there is no README yet), `BenchCounter::is_done()` was added with a test and `Runner::quit` reports "benchmark aborted after N of M frames" only when `is_done()` is false. Second commit: the window title and the `format_title` prefix change from `Horde` to `Linterna`, with `tests/gfx.rs` updated (test `the_title_shows_alive_frame_times_tick_and_camera`). Test that failed first: `is_done_is_true_only_once_the_target_frames_were_presented` (E0599).
@@ -516,7 +514,6 @@ Before and after, measured with throwaway probe commits (`refs/f47/*`, gated wit
 | sim change, after | 29 | 224 | 110 | 153 (concurrent) | 516 |
 
 A docs-only gate dropped from 423 s to 241 s (43 percent). For a sim change the determinism check dropped from 213 s to 153 s (28 percent); the whole-gate sum did not, because the after-sim probe ran during a period of system sleep and heavy load, where its tests and answer_key rows were slower (the code-commit gates above show tests at 143 to 189 s and answer_key at 66 to 69 s). `Instant` does not count system sleep on macOS, so the table shows working time, not wall time.
-
 
 ## [F-51] Pong in the browser
 
@@ -742,7 +739,6 @@ Commits (each test-first in new test files; zero edits to existing test files):
 10. `e8d0178` (`[C-20]`): added `README.md` documenting Linux build dependencies (`libasound2-dev`, `libudev-dev`, `pkg-config`), toolchain requirements, and common commands (0 changed source lines).
 
 Verification across the branch: `LINTERNA_NO_DEVICES=1 cargo test --workspace` (628 passed, 0 failed), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo check --target wasm32-unknown-unknown -p web`, `cargo clippy --target wasm32-unknown-unknown -p audio -p web -- -D warnings`, and `cargo deny check` all pass.
-
 
 ## F-59: The runtime split and optional features
 
@@ -1382,8 +1378,6 @@ from the first commit compiled and passed in the cloud scratch copy
 The Lantern PNG fingerprint varied across cloud runs. Rendering both
 versions on one cloud worker produced byte-identical daylight PNGs for
 Pong and Lantern, with a repeat capture of the parent as a control.
-
-
 
 ## [G3] Add zombie states and shared movement fields
 
@@ -3101,3 +3095,9 @@ Results: trails fill to 24 and stop growing, a state that differs only in its tr
 Plan: one fixed view for every scene left the drop, bounce and stack scenes in the middle of a wide frame. Fit a fixed camera to each scene with a small margin. First failing test: `crates/playground/tests/framing.rs`, which runs each scene for 900 ticks at its slider's default and both ends and failed on the parent because the drop scene spanned only 84 percent of the view's width.
 
 Results: drop, bounce, stack and walker stay on screen at every reachable slider value and span at least 85 percent of the width. Slide is left out of the test: at friction 100 a box tunnels out of the ramp corner, and the boxes tumble on the ramp at every friction, which is a solver bug for lane P-8.
+
+## [G-3] Check the slide scene's camera now that boxes stay on the ramp
+
+Plan: `framing.rs` left the slide scene out because the old solver let boxes tumble on the ramp and tunnel out of the corner. With P-8 that no longer happens, so add the same check for the slide scene in a new file. It passes on the parent (the behaviour already exists), so this commit is gated with `--coverage-only`.
+
+Results: the slide scene stays on screen at friction 0, 40 and 100 and spans at least 85 percent of the width.
