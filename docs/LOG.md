@@ -2889,3 +2889,17 @@ Results: effects target only the assigned connected pad, an unfocused runner rep
 `Unavailable`, a blur sends one zero-duration stop per assigned pad, and an unsupported adapter
 reports `Unsupported` without output. Existing tests that could see this change: the full
 workspace suite passes, including the desktop force feedback tests.
+
+## [P-7] Stop and slide the character on tile-map walls
+
+Plan: stage static and kinematic solid tile maps beside the convex solids and feed their bounded
+casts into the character sweep, so a tile wall stops the mover at its skin and the tangential
+remainder slides along the face. Tile hits use `cast_tile_map`, which restricts the solid-cell
+scan to the swept range, and they share the existing `(toi, collider)` ordering. The first red
+file is `crates/physics/tests/character_tiles.rs`: with tile maps ignored, the wall test moved the
+full 262144 raw units instead of stopping near 65408, and the diagonal test kept the full
+horizontal displacement instead of sliding.
+
+Results: both wall cases pass, with the mover stopping at the tile skin and retaining its full
+tangential motion. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+and `cargo test --workspace` pass, and no simulation hash changes.

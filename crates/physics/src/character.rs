@@ -1,8 +1,9 @@
-//! Character controller query policy over staged static and kinematic solids.
+//! Character controller query policy over staged static and kinematic solids and tile maps.
 //!
 //! The policy reads the staged topology only. It sweeps the mover with the configured skin,
 //! slides along surfaces, marks ground from a downward skin probe, and reports the actual
-//! displacement. Dynamic bodies stay with the solver contacts; this view never moves them.
+//! displacement. Convex solids and bounded tile maps share the sweep order, while dynamic bodies
+//! stay with the solver contacts; this view never moves them.
 
 use crate::collide::{contact, dot_raw};
 use crate::*;
@@ -22,6 +23,17 @@ pub struct StagedCollider {
     pub one_way: Option<Vec2Fx>,
 }
 
+/// A solid tile-map collider staged for character queries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StagedTileMap<'a> {
+    pub id: ColliderId,
+    pub body: BodyId,
+    pub filter: CollisionFilter,
+    pub bounds: TileRect,
+    /// The canonical ascending solid-cell list inside `bounds`.
+    pub solid: &'a [TileCoord],
+}
+
 /// The kinematic mover a character request controls.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CharacterMover {
@@ -32,9 +44,10 @@ pub struct CharacterMover {
     pub position: Vec2Fx,
 }
 
-/// Reads the staged static and kinematic solid colliders in ascending collider-ID order.
+/// Reads the staged static and kinematic convex solid colliders in ascending collider-ID order.
 ///
-/// Sensors, dynamic bodies and tile maps are not cast targets for the character policy.
+/// Sensors and dynamic bodies are not cast targets for the character policy. Tile-map colliders
+/// are read separately by [`staged_tile_maps`].
 pub fn staged_solids(
     config: &PhysicsConfig,
     state: &CommandState,
@@ -74,6 +87,36 @@ pub fn staged_solids(
     Ok(solids)
 }
 
+/// Reads the staged static and kinematic solid tile maps in ascending collider-ID order.
+///
+/// Sensors and dynamic bodies are not cast targets, and a tile map is always solid even if its
+/// collider kind is one-way.
+pub fn staged_tile_maps(state: &CommandState) -> Result<Vec<StagedTileMap<'_>>, PhysicsError> {
+    let mut maps = Vec::new();
+    for (&id, def) in &state.colliders {
+        let owner = state
+            .bodies
+            .get(&def.body)
+            .ok_or(PhysicsError::MissingBody(def.body))?;
+        if !matches!(owner.kind, BodyKind::Static | BodyKind::Kinematic)
+            || matches!(def.kind, ColliderKind::Sensor)
+        {
+            continue;
+        }
+        let ColliderShape::TileMap { bounds, solid } = &def.shape else {
+            continue;
+        };
+        maps.push(StagedTileMap {
+            id,
+            body: def.body,
+            filter: def.filter,
+            bounds: *bounds,
+            solid,
+        });
+    }
+    Ok(maps)
+}
+
 /// Resolves one character request against the staged topology.
 ///
 /// The caller commits the reported displacement to the mover's kinematic body. Simultaneous
@@ -100,7 +143,8 @@ pub fn move_character(
         position,
     };
     let solids = staged_solids(config, state)?;
-    Ok(resolve(request, &mover, &solids))
+    let tiles = staged_tile_maps(state)?;
+    Ok(resolve_with_tiles(request, &mover, &solids, &tiles))
 }
 
 fn relative(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, PhysicsError> {
@@ -116,6 +160,13 @@ struct SweepHit {
     toi: Fx,
     collider: ColliderId,
     normal: Option<Vec2Fx>,
+    tile: Option<TileCoord>,
+}
+
+#[derive(Clone, Copy)]
+struct StagedView<'a, 'b> {
+    solids: &'a [StagedCollider],
+    tiles: &'a [StagedTileMap<'b>],
 }
 
 impl SweepHit {
@@ -124,12 +175,23 @@ impl SweepHit {
     }
 }
 
-/// The shared policy: sweep, slide, probe for support, and snap down while grounded.
+/// The shared policy over convex solids only: sweep, slide, probe for support, and snap down.
 pub fn resolve(
     request: &CharacterMove,
     mover: &CharacterMover,
     solids: &[StagedCollider],
 ) -> CharacterResult {
+    resolve_with_tiles(request, mover, solids, &[])
+}
+
+/// The shared policy over convex solids and tile maps.
+pub fn resolve_with_tiles(
+    request: &CharacterMove,
+    mover: &CharacterMover,
+    solids: &[StagedCollider],
+    tiles: &[StagedTileMap<'_>],
+) -> CharacterResult {
+    let view = StagedView { solids, tiles };
     let inflated = mover.shape.inflate(request.skin);
     let start = mover.position;
     let mut position = start;
@@ -140,7 +202,7 @@ pub fn resolve(
             break;
         }
         let placed = inflated.translate(position.sub(start));
-        let Some(hit) = sweep(mover, &placed, solids, remaining, request, false) else {
+        let Some(hit) = sweep(mover, &placed, view, remaining, request, false) else {
             position = position.add(remaining);
             break;
         };
@@ -151,16 +213,16 @@ pub fn resolve(
             break;
         };
         if !walkable(normal, request.min_ground_dot) && ground.is_some() {
-            if let Some((next, support)) = enter_slope(
-                mover, &inflated, solids, position, start, remaining, request,
-            ) {
+            if let Some((next, support)) =
+                enter_slope(mover, &inflated, view, position, start, remaining, request)
+            {
                 position = next;
                 ground = Some(support);
                 break;
             }
-            if let Some((next, support)) = try_step(
-                mover, &inflated, solids, position, start, remaining, request,
-            ) {
+            if let Some((next, support)) =
+                try_step(mover, &inflated, view, position, start, remaining, request)
+            {
                 position = next;
                 ground = Some(support);
                 break;
@@ -204,7 +266,7 @@ pub fn resolve(
 fn enter_slope(
     mover: &CharacterMover,
     inflated: &Convex,
-    solids: &[StagedCollider],
+    view: StagedView<'_, '_>,
     position: Vec2Fx,
     start: Vec2Fx,
     remaining: Vec2Fx,
@@ -212,14 +274,14 @@ fn enter_slope(
 ) -> Option<(Vec2Fx, GroundHit)> {
     let up = Vec2Fx::new(Fx::ZERO, request.max_step_height);
     let placed = inflated.translate(position.sub(start));
-    if let Some(hit) = sweep(mover, &placed, solids, up, request, false)
+    if let Some(hit) = sweep(mover, &placed, view, up, request, false)
         && hit.normal.is_none_or(|normal| dot(up, normal) < Fx::ZERO)
     {
         return None;
     }
     let raised = position.add(up);
     let placed = inflated.translate(raised.sub(start));
-    let hit = sweep(mover, &placed, solids, remaining, request, false)?;
+    let hit = sweep(mover, &placed, view, remaining, request, false)?;
     let normal = hit.normal?;
     if !walkable(normal, request.min_ground_dot) || normal.y >= Fx(60_000) {
         return None;
@@ -236,7 +298,7 @@ fn enter_slope(
 /// Advances over walkable faces only, sliding tangentially at each contact.
 fn advance_walkable(
     inflated: &Convex,
-    solids: &[StagedCollider],
+    view: StagedView<'_, '_>,
     mover: &CharacterMover,
     from: Vec2Fx,
     start: Vec2Fx,
@@ -250,7 +312,7 @@ fn advance_walkable(
             break;
         }
         let placed = inflated.translate(position.sub(start));
-        let Some(hit) = sweep(mover, &placed, solids, remaining, request, true) else {
+        let Some(hit) = sweep(mover, &placed, view, remaining, request, true) else {
             return Some(position.add(remaining));
         };
         let normal = hit.normal?;
@@ -272,7 +334,7 @@ fn advance_walkable(
 fn try_step(
     mover: &CharacterMover,
     inflated: &Convex,
-    solids: &[StagedCollider],
+    view: StagedView<'_, '_>,
     position: Vec2Fx,
     start: Vec2Fx,
     remaining: Vec2Fx,
@@ -280,23 +342,31 @@ fn try_step(
 ) -> Option<(Vec2Fx, GroundHit)> {
     let up = Vec2Fx::new(Fx::ZERO, request.max_step_height);
     let placed = inflated.translate(position.sub(start));
-    if let Some(hit) = sweep(mover, &placed, solids, up, request, false)
+    if let Some(hit) = sweep(mover, &placed, view, up, request, false)
         && hit.normal.is_none_or(|normal| dot(up, normal) < Fx::ZERO)
     {
         return None;
     }
     let raised = position.add(up);
-    let forward = advance_walkable(inflated, solids, mover, raised, start, remaining, request)?;
+    let forward = advance_walkable(inflated, view, mover, raised, start, remaining, request)?;
     let placed = inflated.translate(forward.sub(start));
     let down = Vec2Fx::new(Fx::ZERO, request.max_step_height.add(request.skin).neg());
-    let hit = sweep(mover, &placed, solids, down, request, false)?;
+    let hit = sweep(mover, &placed, view, down, request, false)?;
     let normal = hit.normal?;
     if !walkable(normal, request.min_ground_dot) {
         return None;
     }
-    let solid = solids.iter().find(|solid| solid.id == hit.collider)?;
+    let target = match hit.tile {
+        Some(tile) => tile_shape(tile),
+        None => view
+            .solids
+            .iter()
+            .find(|solid| solid.id == hit.collider)?
+            .shape
+            .clone(),
+    };
     let landing = forward.add(down.scale(hit.toi));
-    if support_depth(&solid.shape, landing, remaining) < request.min_step_depth {
+    if support_depth(&target, landing, remaining) < request.min_step_depth {
         return None;
     }
     Some((
@@ -351,13 +421,13 @@ fn eligible(solid: &StagedCollider, mover: &CharacterMover, request: &CharacterM
 fn sweep(
     mover: &CharacterMover,
     placed: &Convex,
-    solids: &[StagedCollider],
+    view: StagedView<'_, '_>,
     delta: Vec2Fx,
     request: &CharacterMove,
     ignore_along: bool,
 ) -> Option<SweepHit> {
     let mut best: Option<SweepHit> = None;
-    for solid in solids {
+    for solid in view.solids {
         if !eligible(solid, mover, request) {
             continue;
         }
@@ -379,12 +449,39 @@ fn sweep(
             toi: hit.toi,
             collider: solid.id,
             normal: hit.normal,
+            tile: None,
+        };
+        if best.is_none_or(|known| candidate.precedes(known)) {
+            best = Some(candidate);
+        }
+    }
+    for tile in view.tiles {
+        if !tile_eligible(*tile, mover) {
+            continue;
+        }
+        let Some(hit) = cast_tile_map(placed, tile.bounds, tile.solid, delta) else {
+            continue;
+        };
+        if let Some(normal) = hit.hit.normal
+            && dot(delta, normal) >= Fx::ZERO
+        {
+            continue;
+        }
+        let candidate = SweepHit {
+            toi: hit.hit.toi,
+            collider: tile.id,
+            normal: hit.hit.normal,
+            tile: Some(hit.tile),
         };
         if best.is_none_or(|known| candidate.precedes(known)) {
             best = Some(candidate);
         }
     }
     best
+}
+
+fn tile_eligible(tile: StagedTileMap<'_>, mover: &CharacterMover) -> bool {
+    tile.body != mover.body && mover.filter.allows(tile.filter)
 }
 
 fn probe(
@@ -433,6 +530,7 @@ fn probe_direction(
             toi: hit.toi,
             collider: solid.id,
             normal: hit.normal,
+            tile: None,
         };
         if best
             .as_ref()
