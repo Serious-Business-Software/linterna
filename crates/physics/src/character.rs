@@ -196,7 +196,7 @@ pub fn resolve_with_tiles(
     let start = mover.position;
     let mut position = start;
     let mut remaining = request.delta;
-    let mut ground = probe(mover, &inflated, solids, request);
+    let mut ground = probe(mover, &inflated, view, request);
     for _ in 0..MAX_SLIDES {
         if remaining == Vec2Fx::ZERO {
             break;
@@ -242,7 +242,7 @@ pub fn resolve_with_tiles(
     if ground.is_some() && request.delta.y <= Fx::ZERO {
         let placed = inflated.translate(position.sub(start));
         let down = Vec2Fx::new(Fx::ZERO, request.snap_down.neg());
-        ground = match probe_direction(mover, &placed, solids, down, request) {
+        ground = match probe_direction(mover, &placed, view, down, request) {
             Some((hit, normal)) if walkable(normal, request.min_ground_dot) => {
                 position = position.add(down.scale(hit.toi));
                 Some(GroundHit {
@@ -459,14 +459,15 @@ fn sweep(
         if !tile_eligible(*tile, mover) {
             continue;
         }
-        let Some(hit) = cast_tile_map(placed, tile.bounds, tile.solid, delta) else {
+        let Some(hit) = cast_tile_map_where(placed, tile.bounds, tile.solid, delta, |hit| {
+            !tile_hit_is_internal(*tile, hit)
+                && hit
+                    .hit
+                    .normal
+                    .is_none_or(|normal| dot(delta, normal) < Fx::ZERO)
+        }) else {
             continue;
         };
-        if let Some(normal) = hit.hit.normal
-            && dot(delta, normal) >= Fx::ZERO
-        {
-            continue;
-        }
         let candidate = SweepHit {
             toi: hit.hit.toi,
             collider: tile.id,
@@ -484,14 +485,35 @@ fn tile_eligible(tile: StagedTileMap<'_>, mover: &CharacterMover) -> bool {
     tile.body != mover.body && mover.filter.allows(tile.filter)
 }
 
+/// Whether a tile hit lands on a face shared with another solid cell of the same map.
+///
+/// A continuous wall is stored as adjacent cells, so its internal seams are not union-boundary
+/// faces. Ignoring those hits keeps a near-wall slide from catching on a cell corner.
+fn tile_hit_is_internal(tile: StagedTileMap<'_>, hit: TileCastHit) -> bool {
+    let Some(normal) = hit.hit.normal else {
+        return false;
+    };
+    let occupied = |dx: i32, dy: i32| {
+        hit.tile
+            .x
+            .checked_add(dx)
+            .zip(hit.tile.y.checked_add(dy))
+            .is_some_and(|(x, y)| tile.solid.binary_search(&TileCoord { x, y }).is_ok())
+    };
+    (normal.x > Fx::ZERO && occupied(1, 0))
+        || (normal.x < Fx::ZERO && occupied(-1, 0))
+        || (normal.y > Fx::ZERO && occupied(0, 1))
+        || (normal.y < Fx::ZERO && occupied(0, -1))
+}
+
 fn probe(
     mover: &CharacterMover,
     placed: &Convex,
-    solids: &[StagedCollider],
+    view: StagedView<'_, '_>,
     request: &CharacterMove,
 ) -> Option<GroundHit> {
     let down = Vec2Fx::new(Fx::ZERO, request.skin.neg());
-    let (hit, normal) = probe_direction(mover, placed, solids, down, request)?;
+    let (hit, normal) = probe_direction(mover, placed, view, down, request)?;
     walkable(normal, request.min_ground_dot).then_some(GroundHit {
         collider: hit.collider,
         normal,
@@ -502,12 +524,12 @@ fn probe(
 fn probe_direction(
     mover: &CharacterMover,
     placed: &Convex,
-    solids: &[StagedCollider],
+    view: StagedView<'_, '_>,
     delta: Vec2Fx,
     request: &CharacterMove,
 ) -> Option<(SweepHit, Vec2Fx)> {
     let mut best: Option<(SweepHit, Vec2Fx)> = None;
-    for solid in solids {
+    for solid in view.solids {
         if !eligible(solid, mover, request) {
             continue;
         }
@@ -531,6 +553,36 @@ fn probe_direction(
             collider: solid.id,
             normal: hit.normal,
             tile: None,
+        };
+        if best
+            .as_ref()
+            .is_none_or(|(known, _)| candidate.precedes(*known))
+        {
+            best = Some((candidate, normal));
+        }
+    }
+    for tile in view.tiles {
+        if !tile_eligible(*tile, mover) {
+            continue;
+        }
+        let Some(hit) = cast_tile_map(placed, tile.bounds, tile.solid, delta) else {
+            continue;
+        };
+        let normal = match hit.hit.normal {
+            Some(normal) => normal,
+            None => match tile_map_contacts(placed, tile.bounds, tile.solid)
+                .into_iter()
+                .find(|entry| entry.tile == hit.tile)
+            {
+                Some(entry) => entry.contact.normal,
+                None => continue,
+            },
+        };
+        let candidate = SweepHit {
+            toi: hit.hit.toi,
+            collider: tile.id,
+            normal: hit.hit.normal,
+            tile: Some(hit.tile),
         };
         if best
             .as_ref()

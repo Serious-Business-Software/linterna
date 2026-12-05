@@ -45,11 +45,32 @@ pub fn cast_tile_map(
     cast_solid_range(moving, solid, delta, Some(bounds))
 }
 
+/// Casts against the occupied tiles inside `bounds`, keeping only accepted hits.
+pub(crate) fn cast_tile_map_where(
+    moving: &Convex,
+    bounds: TileRect,
+    solid: &[TileCoord],
+    delta: Vec2Fx,
+    accept: impl FnMut(TileCastHit) -> bool,
+) -> Option<TileCastHit> {
+    cast_solid_range_where(moving, solid, delta, Some(bounds), accept)
+}
+
 fn cast_solid_range(
     moving: &Convex,
     solid: &[TileCoord],
     delta: Vec2Fx,
     bounds: Option<TileRect>,
+) -> Option<TileCastHit> {
+    cast_solid_range_where(moving, solid, delta, bounds, |_| true)
+}
+
+fn cast_solid_range_where(
+    moving: &Convex,
+    solid: &[TileCoord],
+    delta: Vec2Fx,
+    bounds: Option<TileRect>,
+    mut accept: impl FnMut(TileCastHit) -> bool,
 ) -> Option<TileCastHit> {
     let (start_min, start_max) = moving.bounds();
     let (end_min, end_max) = moving.translate(delta).bounds();
@@ -65,6 +86,9 @@ fn cast_solid_range(
             return;
         };
         let candidate = TileCastHit { tile, hit };
+        if !accept(candidate) {
+            return;
+        }
         let key = |value: &TileCastHit| (value.hit.toi, value.tile.x, value.tile.y);
         if best.is_none_or(|known| key(&candidate) < key(&known)) {
             best = Some(candidate);

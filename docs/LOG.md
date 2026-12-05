@@ -2903,3 +2903,20 @@ horizontal displacement instead of sliding.
 Results: both wall cases pass, with the mover stopping at the tile skin and retaining its full
 tangential motion. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
 and `cargo test --workspace` pass, and no simulation hash changes.
+
+## [P-7] Ground, step, and snap the character on tile maps
+
+Plan: let the downward support probe read bounded tile maps as well as convex solids, so a tile
+floor reports that map's collider ID and snap-down can land on a lower tile floor. The step path
+already accepts a tile hit; reject hits on faces shared with another solid cell so a near-wall
+slide does not catch on an internal cell seam, and add a filtered bounded cast so skipped
+parallel hits do not hide a later wall in the same map. The first red file is
+`crates/physics/tests/character_tiles_ground.rs`: standing on a tile floor reported no ground,
+the ledge stayed unclimbed, and the lower floor was not snapped onto. The sensor test passed
+before the change and still passes.
+
+Results: tile floors report the tile map collider, a one-tile ledge within `max_step_height` is
+climbed, a taller ledge is refused, snap-down lands on the lower tile floor, simultaneous tile
+and convex contacts order by collider ID, and sensor tile maps stay ignored. `cargo fmt --all
+--check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+pass, and no simulation hash changes.
