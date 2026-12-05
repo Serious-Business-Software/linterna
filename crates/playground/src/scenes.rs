@@ -1,4 +1,4 @@
-//! Shared scene helpers and the physics world construction.
+//! Scene setup and per-tick physics commands.
 
 use crate::{PlaygroundConfig, PlaygroundState, invalid};
 use fixed::{Fx, Vec2Fx, WorldPos};
@@ -7,6 +7,13 @@ use physics::*;
 use std::sync::Arc;
 
 pub(crate) const FLOOR_HALF_WIDTH: i32 = 12;
+pub(crate) fn world(x: i32, y: i32) -> WorldPos {
+    WorldPos::from_units(Fx::from_int(x), Fx::from_int(y))
+}
+
+pub(crate) fn hundredths(n: i32) -> Fx {
+    Fx::from_int(n).div(Fx::from_int(100))
+}
 
 pub(crate) fn body(id: u64, kind: BodyKind, at: WorldPos, velocity: Velocity) -> PhysicsCommand {
     PhysicsCommand::InsertBody(
@@ -20,6 +27,15 @@ pub(crate) fn body(id: u64, kind: BodyKind, at: WorldPos, velocity: Velocity) ->
             velocity,
         },
     )
+}
+
+pub(crate) fn dynamic(mass: i32) -> BodyKind {
+    BodyKind::Dynamic {
+        mass: Fx::from_int(mass),
+        inertia: Fx::from_int(mass),
+        ccd: false,
+        can_sleep: true,
+    }
 }
 
 pub(crate) fn collider(
@@ -71,6 +87,15 @@ pub(crate) fn physics_config(gravity: i32) -> PhysicsConfig {
     }
 }
 
+fn world_from(gravity: i32) -> Result<PhysicsWorld, ConfigError> {
+    PhysicsWorld::new(
+        Arc::new(FixedFactory::default()),
+        fixed_backend_id(),
+        physics_config(gravity),
+    )
+    .map_err(|e| invalid("physics", e))
+}
+
 fn apply(world: &mut PhysicsWorld, commands: &[PhysicsCommand]) -> Result<(), ConfigError> {
     world
         .step(commands)
@@ -78,26 +103,65 @@ fn apply(world: &mut PhysicsWorld, commands: &[PhysicsCommand]) -> Result<(), Co
         .map_err(|e| invalid("physics", e))
 }
 
-pub(crate) fn restart_after(_scene: crate::Scene) -> u32 {
-    600
-}
-
-pub(crate) fn build(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = PhysicsWorld::new(
-        Arc::new(FixedFactory::default()),
-        fixed_backend_id(),
-        physics_config(10),
-    )
-    .map_err(|e| invalid("physics", e))?;
-    apply(&mut world, &floor_commands())?;
-    Ok(PlaygroundState {
+fn empty_state(config: &PlaygroundConfig, seed: u32, world: PhysicsWorld) -> PlaygroundState {
+    PlaygroundState {
         config: config.clone(),
         seed,
         tick: 0,
         world,
         first_contact_tick: None,
-    })
+    }
 }
 
-pub(crate) fn tick(_state: &mut PlaygroundState, _inputs: &game::Inputs, _ctx: &mut game::TickCtx) {
+fn drop_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
+    let mut commands = floor_commands();
+    let material = Material {
+        friction: hundredths(config.friction),
+        restitution: hundredths(config.bounciness),
+    };
+    commands.push(body(2, dynamic(1), world(0, 6), Velocity::default()));
+    commands.push(collider(
+        2,
+        2,
+        ColliderShape::Convex(ConvexShape::Circle { radius: Fx(32_768) }),
+        material,
+    ));
+    commands
+}
+
+fn build_drop(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    let mut world = world_from(config.gravity)?;
+    apply(&mut world, &drop_setup(config))?;
+    Ok(empty_state(config, seed, world))
+}
+
+fn tick_drop(state: &mut PlaygroundState) {
+    apply(&mut state.world, &[]).expect("empty playground batch");
+    if state.first_contact_tick.is_none()
+        && let Some(ball) = state.world.body(BodyId(2))
+        && ball.pose.position.local[1] <= Fx::from_int(1)
+        && ball.velocity.linear.y >= Fx::ZERO
+    {
+        state.first_contact_tick = Some(state.tick);
+    }
+}
+
+pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
+    match scene {
+        crate::Scene::Drop => 300,
+        _ => 600,
+    }
+}
+
+pub(crate) fn build(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    match config.scene {
+        crate::Scene::Drop => build_drop(config, seed),
+        _ => Err(invalid("scene", "this scene is not built yet")),
+    }
+}
+
+pub(crate) fn tick(state: &mut PlaygroundState, _inputs: &game::Inputs, _ctx: &mut game::TickCtx) {
+    if state.config.scene == crate::Scene::Drop {
+        tick_drop(state);
+    }
 }

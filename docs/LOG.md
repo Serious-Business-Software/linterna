@@ -3005,3 +3005,11 @@ Plan: add the `playground` game crate with the integer-only config from `playgro
 First failing test: `crates/playground/tests/config.rs` (the parent has no `playground` crate, config type or `Playground::init`). The test loads the default JSON, checks every range bound, checks one past each bound names its field and range, and checks the bullet rejection.
 
 Results: the default JSON matches the config defaults, every bound is accepted, one past each bound is rejected with its range, and bullet parses but is rejected before a world is built. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the drop scene
+
+Plan: build the drop scene on the fixed solver: a static floor, one dynamic circle high above it, and the gravity and bounciness sliders. Record the first floor contact so the behaviour test can compare fall times, draw the ball and floor as plain shapes, and restart the scene every five seconds.
+
+First failing test: `crates/playground/tests/scenes_drop.rs` (the parent built only an empty world, so the ball did not move and the repeat still passed; the contact field and drop setup are the missing API). The test runs 900 ticks twice, then clones a 120-tick state and compares hashes for another 140 ticks.
+
+Results: both runs have the same final hash and the cloned continuation matches tick for tick. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
