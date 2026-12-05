@@ -4,8 +4,9 @@ use crate::scenes::{
     BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP,
     SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF, SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y,
     SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X, STACK_CEILING_CENTER_Y, STACK_CEILING_HALF, STACK_SIZE,
-    STACK_WALL_CENTER_Y, STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT, STACK_WALL_X, WALK_RAMP_CENTER,
-    WALK_RAMP_HALF, WALK_RAMP_LIFT, WALK_SLOPE_ANGLE, WALKER_ID, walker_solid, world,
+    STACK_WALL_CENTER_Y, STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT, STACK_WALL_X,
+    WALK_RAMP_CENTER_RAW, WALK_RAMP_HALF, WALK_SLOPE_ANGLE, WALK_TILE_DRAW_HALF, WALKER_ID,
+    walker_solid, world,
 };
 use crate::{PlaygroundState, Scene};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
@@ -171,16 +172,16 @@ fn stack(state: &PlaygroundState, out: &mut DrawList) {
 }
 
 fn walker(state: &PlaygroundState, out: &mut DrawList) {
-    for tile in walker_solid() {
+    for (index, tile) in walker_solid().into_iter().enumerate() {
         out.push(
-            1000 + tile.x as u32 * 8 + tile.y as u32,
+            1000 + index as u32,
             false,
             DrawItem::Rect {
                 center: WorldPos::from_units(
                     Fx::from_int(tile.x).add(Fx(32_768)),
                     Fx::from_int(tile.y).add(Fx(32_768)),
                 ),
-                half: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+                half: Vec2Fx::new(WALK_TILE_DRAW_HALF, WALK_TILE_DRAW_HALF),
                 color: Color::Blue,
             },
         );
@@ -189,15 +190,64 @@ fn walker(state: &PlaygroundState, out: &mut DrawList) {
         2,
         false,
         DrawItem::RectEx {
-            center: world(WALK_RAMP_CENTER.0, WALK_RAMP_CENTER.1)
-                .offset(Vec2Fx::new(Fx::ZERO, WALK_RAMP_LIFT)),
-            half: Vec2Fx::new(Fx(WALK_RAMP_HALF), Fx(32_768)),
+            center: WorldPos::from_units(Fx(WALK_RAMP_CENTER_RAW.0), Fx(WALK_RAMP_CENTER_RAW.1)),
+            half: Vec2Fx::new(WALK_RAMP_HALF, Fx(32_768)),
             angle: Angle(WALK_SLOPE_ANGLE.0),
             scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
             color: Color::Blue,
         },
     );
-    ball(out, 30, BodyId(WALKER_ID), Fx(26_214), Color::Green, state);
+    if let Some(body) = state.world.body(BodyId(WALKER_ID)) {
+        let center = body.pose.position;
+        let radius = Fx(18_350);
+        let shaft = Fx(13_107);
+        let direction = Fx::from_int(state.walker_dir);
+        out.push(
+            3000,
+            false,
+            DrawItem::RectEx {
+                center,
+                half: Vec2Fx::new(radius, shaft),
+                angle: Angle(0),
+                scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                color: Color::Green,
+            },
+        );
+        for (id, y) in [(3001, shaft), (3002, shaft.neg())] {
+            out.push(
+                id,
+                false,
+                DrawItem::Circle {
+                    center: center.offset(Vec2Fx::new(Fx::ZERO, y)),
+                    radius,
+                    color: Color::Green,
+                },
+            );
+        }
+        let eye_x = direction.mul(Fx(6_554));
+        for (id, y) in [(3003, Fx(10_486)), (3004, Fx(-10_486))] {
+            out.push(
+                id,
+                false,
+                DrawItem::Circle {
+                    center: center.offset(Vec2Fx::new(eye_x, y)),
+                    radius: Fx(2_949),
+                    color: Color::Black,
+                },
+            );
+        }
+        out.push(
+            3005,
+            false,
+            DrawItem::RectEx {
+                center: center.offset(Vec2Fx::new(direction.mul(Fx(10_486)), Fx(-3_277))),
+                half: Vec2Fx::new(Fx(3_932), Fx(984)),
+                angle: Angle(0),
+                scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
+                color: Color::Black,
+            },
+        );
+    }
 }
 
 pub(crate) fn draw(state: &PlaygroundState, out: &mut DrawList) {

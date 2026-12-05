@@ -32,10 +32,12 @@ pub const STACK_CEILING_CENTER_Y: Fx = Fx(622_592);
 pub(crate) const STACK_SIZE: u64 = 6;
 pub(crate) const BALL_ID: u64 = 8;
 pub(crate) const LAUNCH_TICK: u32 = 120;
-pub(crate) const WALK_SLOPE_ANGLE: Angle = Angle(238_609_294);
-pub(crate) const WALK_RAMP_CENTER: (i32, i32) = (5, 1);
-pub(crate) const WALK_RAMP_HALF: i32 = 114_688;
-pub(crate) const WALK_RAMP_LIFT: Fx = Fx(9_830);
+pub const WALK_SLOPE_ANGLE: Angle = Angle(4_122_231_751);
+pub const WALK_RAMP_CENTER_RAW: (i32, i32) = (184_252, 66_577);
+pub const WALK_RAMP_HALF: Fx = Fx(131_072);
+pub const WALK_FLOOR_TOP: Fx = Fx(65_536);
+pub const WALK_LEDGE_TOP: Fx = Fx(131_072);
+pub const WALK_TILE_DRAW_HALF: Fx = Fx(30_000);
 pub(crate) const WALK_SPEED: i32 = 30;
 pub(crate) const WALKER_ID: u64 = 2;
 
@@ -436,7 +438,7 @@ fn build_stack(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, 
     Ok(empty_state(config, seed, world))
 }
 
-pub(crate) fn walker_solid() -> Vec<TileCoord> {
+pub fn walker_solid() -> Vec<TileCoord> {
     let mut solid = Vec::new();
     for x in -10..=10 {
         solid.push(TileCoord { x, y: 0 });
@@ -481,8 +483,7 @@ fn walker_setup() -> Vec<PhysicsCommand> {
         rotated_body(
             3,
             BodyKind::Static,
-            world(WALK_RAMP_CENTER.0, WALK_RAMP_CENTER.1)
-                .offset(Vec2Fx::new(Fx::ZERO, WALK_RAMP_LIFT)),
+            WorldPos::from_units(Fx(WALK_RAMP_CENTER_RAW.0), Fx(WALK_RAMP_CENTER_RAW.1)),
             WALK_SLOPE_ANGLE,
             Velocity::default(),
         ),
@@ -490,7 +491,7 @@ fn walker_setup() -> Vec<PhysicsCommand> {
             3,
             3,
             ColliderShape::Convex(ConvexShape::Box {
-                half_extents: Vec2Fx::new(Fx(WALK_RAMP_HALF), Fx(32_768)),
+                half_extents: Vec2Fx::new(WALK_RAMP_HALF, Fx(32_768)),
             }),
             Material::default(),
         ),
@@ -525,9 +526,9 @@ fn tick_walker(state: &mut PlaygroundState, inputs: &game::Inputs) {
     } else {
         state.walker_dir
     };
-    if direction > 0 && x >= Fx::from_int(4) {
+    if direction > 0 && x >= Fx::from_int(5) {
         direction = -1;
-    } else if direction < 0 && x <= Fx::from_int(2) {
+    } else if direction < 0 && x <= Fx::from_int(-6) {
         direction = 1;
     }
     let max_step = Fx::from_int(state.config.step_height)

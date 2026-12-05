@@ -3077,3 +3077,9 @@ Results: at speed 40 at least two boxes end with more than a few degrees of rota
 Closing the box: with the P-8 solver a fast ball throws the top box of the stack upward at about 14 units per second, over the 7 unit walls and out of the world, where it falls until the scene restarts. That is plausible physics, so the scene, not the solver, changes: raise both walls to 9 units and add a static ceiling across them, drawn like the walls. `crates/playground/tests/stack_closed.rs` steps the scene at every ball speed from 0 to 200 in steps of 20; without the ceiling, box 6 crossed the right wall at speed 100.
 
 Results: no stack body gets past the middle of a wall or the ceiling at any ball speed. The other playground tests pass.
+
+## [G-2] Rebuild the walker course and draw a character
+
+Plan: keep the tile-map floor and one-tile ledge, replace the old ramp with a 14.5 degree down slope whose top endpoints land on the ledge top and the floor top exactly, and let the patrol cross the whole course. Draw every solid tile as a smaller square so the gaps read as a tile map, and replace the walker circle with a larger capsule, two eyes, and a direction mark. The first red file is `crates/playground/tests/walker_course.rs`: it failed on the missing geometry constants and private tile helper, then checked the endpoints to the raw unit, the tile gaps, and the face turning with the patrol direction.
+
+Results: the slope high end is exactly on the ledge top and its low end exactly on the floor top, every solid cell draws with a visible gap, and the character has a capsule, eyes, and a mouth that follows the direction. The existing walker repeat, clone, ledge-climb, and ledge-stop tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
