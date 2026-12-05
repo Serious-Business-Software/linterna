@@ -3029,3 +3029,11 @@ Plan: stack six boxes on the fixed solver, let them settle and sleep, then launc
 First failing test: `crates/playground/tests/stack.rs` (the parent has no stack setup, so the boxes were absent and the sleep assertion failed). The first implementation put the stack off centre; the solver gave the bottom box an off-centre contact and the whole stack toppled before the launch. Moving the stack to the floor centre made the island settle.
 
 Results: all six boxes are asleep before tick 120, the launched ball moves the top box and wakes the island, and the 900-tick hash repeats. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Leave out the bullet scene after the tunnelling probe
+
+Plan: probe the fixed solver with a dynamic circle fired at a one-tile tile-map wall at 40, 100, 150 and 200 world units per second, with several radii and `ccd` set. The solver's manifold pass only places convex colliders, so a dynamic body never collides with a tile map at any speed. Do not fake a bullet scene: keep the name parseable, reject it in `init` with one shared constant, and finish the other scenes.
+
+First failing test: `crates/playground/tests/bullet.rs` (the parent has no `BULLET_OMITTED` constant; the rejection existed but the reason was inline). The test pins the field and the exact reason.
+
+Results: the probe showed the ball passing the wall even at the lowest speed, so the bullet scene stays out. The rejection names the `scene` field and the tile-map reason. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

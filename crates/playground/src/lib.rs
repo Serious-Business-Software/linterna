@@ -13,6 +13,10 @@ use serde::{Deserialize, Serialize};
 /// Fixed ticks per second.
 pub const TICK_RATE: u32 = 60;
 
+/// Why the bullet scene is not offered: the fixed solver has no dynamic tile-map contact.
+pub const BULLET_OMITTED: &str =
+    "bullet is unavailable: the fixed solver does not collide dynamic bodies with tile maps";
+
 /// The scene shown by the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -106,10 +110,7 @@ fn validate(config: &PlaygroundConfig) -> Result<(), ConfigError> {
     check_range("ball_speed", config.ball_speed, 0, 200)?;
     check_range("step_height", config.step_height, 0, 20)?;
     if config.scene == Scene::Bullet {
-        return Err(invalid(
-            "scene",
-            "bullet is unavailable: the fixed solver does not collide dynamic bodies with tile maps",
-        ));
+        return Err(invalid("scene", BULLET_OMITTED));
     }
     Ok(())
 }
