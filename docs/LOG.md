@@ -3045,3 +3045,11 @@ Plan: build a tile-map floor with a one-tile ledge at the origin, add a static r
 First failing test: `crates/playground/tests/walker.rs` (the parent has no walker setup or state fields). The first run exposed three separate issues: stale topology poses stopped the controller seeing its own movement, an exact tangential start stopped step attempts, and a crawl speed left too little forward motion after a wall hit to finish a step. The test drove the final tuning.
 
 Results: the walker repeats for 900 ticks, a clone continues identically, a step height of 10 climbs the one-tile ledge, and a step height of 5 stops at it. The patrol crosses the ramp after climbing the ledge. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Register playground in the web player and add restart
+
+Plan: add `playground` to `GAMES` and the player's game match, start it unattended, and add a browser `restart` entry point. A non-wasm `restart_overrides` helper applies the sets to the game's default JSON and builds a zero-tick session, so a bad scene name, an out-of-range slider, or the omitted bullet scene returns an error before anything is queued. A valid request stores the sets in the player's thread-local queue; the next frame rebuilds only the session, redraws both interpolation lists, resets the clock and end watch, and leaves the canvas, GPU surface and event loop in place.
+
+First failing test: `crates/web/tests/playground_restart.rs` (the parent has no `restart_overrides` and no playground registration). The test accepts a scene change plus slider override and rejects a bad scene, a bad range, and the bullet scene.
+
+Results: the helper accepts valid overrides and rejects each bad case, `GAMES` contains playground, and the wasm check compiles the player with the restart path. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --target wasm32-unknown-unknown -p web` and `cargo test --workspace` pass.

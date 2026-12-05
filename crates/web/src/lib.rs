@@ -46,7 +46,7 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
 }
 
 /// Games that can be played in the browser.
-pub const GAMES: &[&str] = &["pong", "lantern", "survival"];
+pub const GAMES: &[&str] = &["pong", "lantern", "survival", "playground"];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
 pub const AUDIO_UNLOCK_EVENTS: &[&str] = &["pointerdown", "keydown"];
@@ -96,6 +96,51 @@ pub fn start(
     #[cfg(not(target_arch = "wasm32"))]
     let result = {
         let _ = (canvas_id, game, seed, sets);
+        Err("the browser build only runs on wasm32".into())
+    };
+    result
+}
+
+fn validate_restart<G: game::Game>(default_json: &str, sets: &[String]) -> Result<(), String> {
+    let common = Common {
+        sets: sets.to_vec(),
+        ..Common::default()
+    };
+    session_at::<G>(default_json, &common, 0)
+        .map(|_| ())
+        .map_err(|e| format!("{e:#}"))
+}
+
+/// Checks that `sets` are valid overrides for the named game without starting it.
+pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String> {
+    match game_name {
+        "pong" => validate_restart::<pong::Pong>(include_str!("../../pong/pong.json"), sets),
+        "lantern" => {
+            validate_restart::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), sets)
+        }
+        "survival" => validate_restart::<game::Shell<survival::SurvivalRun>>(
+            include_str!("../../survival/survival.json"),
+            sets,
+        ),
+        "playground" => validate_restart::<playground::Playground>(
+            include_str!("../../playground/playground.json"),
+            sets,
+        ),
+        other => Err(format!(
+            "unknown game {other:?}; valid games: {}",
+            GAMES.join(", ")
+        )),
+    }
+}
+
+/// Asks the running browser game to re-initialise from its default config with these overrides on the next frame.
+#[wasm_bindgen]
+pub fn restart(sets: Vec<String>) -> Result<(), wasm_bindgen::JsValue> {
+    #[cfg(target_arch = "wasm32")]
+    let result = player::restart(sets).map_err(|e| format!("{e:#}").into());
+    #[cfg(not(target_arch = "wasm32"))]
+    let result = {
+        let _ = sets;
         Err("the browser build only runs on wasm32".into())
     };
     result

@@ -45,6 +45,22 @@ struct Status {
 thread_local! {
     static STATUS: RefCell<Status> = RefCell::new(Status::default());
     static BINDINGS: RefCell<(u64, ActionMap)> = RefCell::new((0, ActionMap::default()));
+    static RUNNING_GAME: RefCell<Option<String>> = RefCell::new(None);
+    static RESTART: RefCell<Option<Vec<String>>> = RefCell::new(None);
+}
+
+/// Validates restart overrides against the running game and queues them for the next frame.
+pub fn restart(sets: Vec<String>) -> anyhow::Result<()> {
+    let game = RUNNING_GAME
+        .with(|game| game.borrow().clone())
+        .ok_or_else(|| anyhow::anyhow!("no game is running"))?;
+    crate::restart_overrides(&game, &sets).map_err(|e| anyhow::anyhow!(e))?;
+    RESTART.with(|pending| *pending.borrow_mut() = Some(sets));
+    Ok(())
+}
+
+fn take_restart() -> Option<Vec<String>> {
+    RESTART.with(|pending| pending.borrow_mut().take())
 }
 
 pub fn set_bindings(map: ActionMap) {
@@ -147,6 +163,9 @@ struct Player<G: Game> {
     ends: crate::EndWatch,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
+    /// The built-in default config and seed a restart re-initialises from.
+    default_config: &'static str,
+    seed: u32,
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
@@ -176,8 +195,42 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Replaces the session with a fresh one from the default config and overrides.
+    fn restart(&mut self, sets: Vec<String>) {
+        let common = Common {
+            seed: self.seed,
+            sets,
+            ..Common::default()
+        };
+        match session_at::<G>(self.default_config, &common, 0) {
+            Ok(session) => {
+                self.session = session;
+                self.prev.clear();
+                self.curr.clear();
+                G::draw(self.session.state(), &mut self.prev);
+                G::draw(self.session.state(), &mut self.curr);
+                self.ends = crate::EndWatch::default();
+                self.clock = TickClock::new(G::TICK_RATE);
+                self.last_frame = Instant::now();
+                STATUS.with(|s| {
+                    *s.borrow_mut() = Status {
+                        tick: 0,
+                        hash: self.session.hash().to_hex(),
+                        checkpoint: None,
+                        ended: None,
+                        sleeping: G::tick_scale(self.session.state()) > 1,
+                    }
+                });
+            }
+            Err(e) => show_fallback(&format!("restart failed: {e:#}")),
+        }
+    }
+
     /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
     fn frame(&mut self) {
+        if let Some(sets) = take_restart() {
+            self.restart(sets);
+        }
         BINDINGS.with(|b| {
             let slot = b.borrow();
             if slot.0 != self.bindings_rev {
@@ -376,14 +429,15 @@ fn text_field() -> Option<web_sys::HtmlInputElement> {
 fn run<G: Game + 'static>(
     canvas: web_sys::HtmlCanvasElement,
     checkpoint: u32,
-    default_config: &str,
+    default_config: &'static str,
     seed: u32,
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     audio_unlock: Option<GestureUnlockGuard>,
     use_shell_bindings: bool,
+    force_unattended: bool,
 ) -> anyhow::Result<()> {
-    let attended = crate::attended(&sets);
+    let attended = !force_unattended && crate::attended(&sets);
     let common = Common {
         seed,
         sets,
@@ -434,6 +488,8 @@ fn run<G: Game + 'static>(
         _audio_unlock: audio_unlock,
         ends: crate::EndWatch::default(),
         checkpoint,
+        default_config,
+        seed,
         last_frame: Instant::now(),
         prev,
         curr,
@@ -452,6 +508,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
         .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
         .ok_or_else(|| anyhow::anyhow!("no canvas with id {canvas_id:?}"))?;
     let at = crate::checkpoint_tick(game);
+    RUNNING_GAME.with(|running| *running.borrow_mut() = Some(game.to_string()));
     match game {
         "pong" => {
             let (backend, unlock_guard) = match audio::WebBackend::try_new() {
@@ -471,17 +528,22 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 audio,
                 unlock_guard,
                 false,
+                false,
             )
         }
         "lantern" => {
             let default = include_str!("../../lantern/lantern.json");
-            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false)
+            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false, false)
         }
         "survival" => {
             let default = include_str!("../../survival/survival.json");
             run::<game::Shell<survival::SurvivalRun>>(
-                canvas, at, default, seed, sets, None, None, true,
+                canvas, at, default, seed, sets, None, None, true, false,
             )
+        }
+        "playground" => {
+            let default = include_str!("../../playground/playground.json");
+            run::<playground::Playground>(canvas, at, default, seed, sets, None, None, false, true)
         }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
