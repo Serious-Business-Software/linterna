@@ -2935,3 +2935,11 @@ Results: the large map and the nearby-only map report identical displacement and
 the large map stops and slides on the wall as expected. `cargo fmt --all --check`, `cargo clippy
 --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and no simulation
 hash changes.
+
+## [F-68] Gate the merged test harness layout
+
+Plan: add a `harness` row that accepts a crate's opt-in to `tests/suite/main.rs`: the file must contain only exact `#[path = "../<stem>.rs"]` and `mod <stem>;` pairs, blank lines and `//` comments, one pair for every top-level `tests/*.rs` file. `cargo metadata --no-deps` must then show that package's only integration test target is `<pkg>_tests` at that path. A crate with top-level test files but `autotests = false` and no harness, or a test file with no target, fails because its tests would never run; a crate with neither a harness nor that setting passes unchanged, and a workspace with no harness records `no harness`.
+
+First failing test: `xtask/tests/gate_harness_check.rs` (E0433, no `gate::checks::harness` module or row).
+
+Results: the valid harness passes, and a missing entry, an extra `#[cfg]`, a path outside `../<stem>.rs`, a mismatched stem, a second test target and `autotests = false` without a harness each fail. The new test file passes, as do formatting and the workspace tests for this commit.

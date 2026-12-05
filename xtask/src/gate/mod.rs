@@ -388,6 +388,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                     .unwrap_or("candidate did not resolve");
                 report.add(id, Status::Fail, why)
             }
+            ("harness", ..) => checks::harness::check(&mut report, &repo, candidate),
             ("protected", ..) => checks::protected::check_allowing(
                 &mut report,
                 &repo,

@@ -3,6 +3,7 @@
     { "id": "clean", "active": true },
     { "id": "size", "active": true },
     { "id": "protected", "active": true },
+    { "id": "harness", "active": true },
     { "id": "targets", "active": true },
     { "id": "static", "active": true },
     { "id": "red_green", "active": true },
