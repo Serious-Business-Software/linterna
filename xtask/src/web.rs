@@ -1,4 +1,4 @@
-//! `cargo xtask web`: builds the browser versions of Pong and Lantern into `dist/web/pong/` and `dist/web/lantern/`.
+//! `cargo xtask web`: builds the browser versions of the games into `dist/web/<game>/`.
 
 use anyhow::{Context, bail};
 use std::path::Path;
@@ -7,6 +7,7 @@ use std::process::Command;
 /// The demo page, written next to the generated JavaScript and wasm.
 const PAGE: &str = include_str!("../assets/pong.html");
 const LANTERN_PAGE: &str = include_str!("../assets/lantern.html");
+const PLAYGROUND_PAGE: &str = include_str!("../assets/playground.html");
 const TARGET: &str = "wasm32-unknown-unknown";
 /// The name of the generated module files: `linterna_web.js` and `linterna_web_bg.wasm`.
 const OUT_NAME: &str = "linterna_web";
@@ -19,6 +20,10 @@ pub fn page() -> &'static str {
 
 pub fn lantern_page() -> &'static str {
     LANTERN_PAGE
+}
+
+pub fn playground_page() -> &'static str {
+    PLAYGROUND_PAGE
 }
 
 /// The version of `package` in the text of a `Cargo.lock`.
@@ -124,6 +129,13 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
     }
     std::fs::write(lantern_dir.join(index), LANTERN_PAGE)?;
     println!("wrote {}", lantern_dir.display());
+    let playground_dir = root.join("dist/web/playground");
+    std::fs::create_dir_all(&playground_dir)?;
+    for file in [js, wasm] {
+        std::fs::copy(out_dir.join(file), playground_dir.join(file))?;
+    }
+    std::fs::write(playground_dir.join(index), PLAYGROUND_PAGE)?;
+    println!("wrote {}", playground_dir.display());
     let wasm = out_dir.join(wasm);
     let raw = std::fs::metadata(&wasm)?.len();
     let gzip = compressed_size("gzip", &["-9", "-c"], &wasm);

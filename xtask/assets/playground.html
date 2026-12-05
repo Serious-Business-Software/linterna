@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Physics playground, in Linterna</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d0e14; --fg: #e8e8ee; --dim: #9a9aa8; --line: #2a2c3a; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  .stage { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--line); }
+  canvas { width: 100%; height: 100%; display: block; background: #0d0e14; outline: none; }
+  .scenes { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+  button { font: inherit; padding: 4px 12px; color: var(--fg); background: var(--line); border: 1px solid var(--dim); border-radius: 4px; cursor: pointer; }
+  button.selected { background: #334; border-color: var(--fg); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  label { display: block; color: var(--dim); }
+  input[type=range] { width: 100%; }
+  #fallback { color: #ffb4a8; border: 1px solid #ffb4a8; padding: 8px 12px; margin: 12px 0; }
+  #fallback[hidden] { display: none; }
+  #value { color: var(--fg); font-family: ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <div class="stage">
+    <canvas id="game" width="1280" height="720"></canvas>
+  </div>
+  <p id="fallback" hidden></p>
+  <div class="scenes" id="scenes">
+    <button type="button" data-scene="drop">Drop</button>
+    <button type="button" data-scene="bounce">Bounce</button>
+    <button type="button" data-scene="slide">Slide</button>
+    <button type="button" data-scene="stack">Stack</button>
+    <button type="button" data-scene="bullet" disabled title="The fixed solver has no dynamic tile-map contact">Bullet (unavailable)</button>
+    <button type="button" data-scene="walker">Walker</button>
+  </div>
+  <label for="slider"><span id="slider-label">Gravity</span>: <span id="value">10</span> (<span id="range">0 to 30</span>)</label>
+  <input id="slider" type="range" min="0" max="30" step="1" value="10">
+</main>
+<script type="module">
+  import init, { start, restart } from "./linterna_web.js";
+  const $ = (id) => document.getElementById(id);
+  const scenes = {
+    drop: { label: "Gravity", field: "gravity", min: 0, max: 30, value: 10 },
+    bounce: { label: "Bounciness", field: "bounciness", min: 0, max: 100, value: 60 },
+    slide: { label: "Friction", field: "friction", min: 0, max: 100, value: 40 },
+    stack: { label: "Ball speed", field: "ball_speed", min: 0, max: 200, value: 40 },
+    walker: { label: "Step height", field: "step_height", min: 0, max: 20, value: 10 },
+  };
+  let current = "drop";
+  function show(scene) {
+    current = scene;
+    const spec = scenes[scene];
+    $("slider-label").textContent = spec.label;
+    $("value").textContent = spec.value;
+    $("range").textContent = `${spec.min} to ${spec.max}`;
+    $("slider").min = spec.min;
+    $("slider").max = spec.max;
+    $("slider").value = spec.value;
+    for (const button of document.querySelectorAll("button[data-scene]")) {
+      button.classList.toggle("selected", button.dataset.scene === scene);
+    }
+  }
+  function sets(value) {
+    const spec = scenes[current];
+    return [`/scene="${current}"`, `/${spec.field}=${value}`];
+  }
+  function apply(value) {
+    try {
+      restart(sets(value));
+    } catch (e) {
+      $("fallback").textContent = "Could not restart: " + e;
+      $("fallback").hidden = false;
+    }
+  }
+  for (const button of document.querySelectorAll("button[data-scene]")) {
+    if (!button.disabled) {
+      button.addEventListener("click", () => {
+        show(button.dataset.scene);
+        apply(scenes[current].value);
+      });
+    }
+  }
+  $("slider").addEventListener("input", () => {
+    $("value").textContent = $("slider").value;
+    apply(Number($("slider").value));
+  });
+  show("drop");
+  try {
+    await init();
+    start("game", "playground", 1, []);
+  } catch (e) {
+    $("fallback").textContent = "This browser cannot run the game: it needs WebGPU or WebGL2. " + e;
+    $("fallback").hidden = false;
+  }
+</script>
+</body>
+</html>

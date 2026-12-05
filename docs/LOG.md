@@ -3053,3 +3053,11 @@ Plan: add `playground` to `GAMES` and the player's game match, start it unattend
 First failing test: `crates/web/tests/playground_restart.rs` (the parent has no `restart_overrides` and no playground registration). The test accepts a scene change plus slider override and rejects a bad scene, a bad range, and the bullet scene.
 
 Results: the helper accepts valid overrides and rejects each bad case, `GAMES` contains playground, and the wasm check compiles the player with the restart path. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --target wasm32-unknown-unknown -p web` and `cargo test --workspace` pass.
+
+## [G-1] Add the playground web page to cargo xtask web
+
+Plan: write `xtask/assets/playground.html` with the canvas, one button for each scene name, and one slider whose label, value and range follow the selected scene. The slider and scene buttons call `restart` with `--set`-style strings; the bullet button is disabled because the scene is omitted. Extend `cargo xtask web` to copy the generated module into `dist/web/playground/` and write the page beside it, the same way the Lantern page is written.
+
+First failing test: `xtask/tests/web_playground_page.rs` (the parent has no `playground_page` function or asset). The test pins the canvas, the start call, the six scene buttons, the restart call, every slider field and the fallback.
+
+Results: the page test passes, and the existing Pong and Lantern page tests still pass because their assets and output paths are unchanged. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
