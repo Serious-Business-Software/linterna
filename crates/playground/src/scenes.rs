@@ -1,7 +1,7 @@
 //! Scene setup and per-tick physics commands.
 
-use crate::{PlaygroundConfig, PlaygroundState, invalid};
-use fixed::{Fx, Vec2Fx, WorldPos};
+use crate::{PlaygroundConfig, PlaygroundState, TICK_RATE, invalid};
+use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
 use game::ConfigError;
 use physics::*;
 use std::sync::Arc;
@@ -13,9 +13,20 @@ pub(crate) const STACK_SIZE: u64 = 6;
 pub(crate) const STACK_X: i32 = 0;
 pub(crate) const BALL_ID: u64 = 8;
 pub(crate) const LAUNCH_TICK: u32 = 120;
+pub(crate) const WALK_SLOPE_ANGLE: Angle = Angle(238_609_294);
+pub(crate) const WALK_RAMP_CENTER: (i32, i32) = (5, 1);
+pub(crate) const WALK_RAMP_HALF: i32 = 114_688;
+pub(crate) const WALK_RAMP_LIFT: Fx = Fx(9_830);
+pub(crate) const WALK_SPEED: i32 = 30;
+pub(crate) const WALKER_ID: u64 = 2;
 
 pub(crate) fn world(x: i32, y: i32) -> WorldPos {
     WorldPos::from_units(Fx::from_int(x), Fx::from_int(y))
+}
+
+fn absolute_x(position: WorldPos) -> i32 {
+    let raw = (i64::from(position.chunk[0]) << CHUNK_SHIFT) + i64::from(position.local[0].raw());
+    raw as i32
 }
 
 pub(crate) fn hundredths(n: i32) -> Fx {
@@ -129,6 +140,8 @@ fn empty_state(config: &PlaygroundConfig, seed: u32, world: PhysicsWorld) -> Pla
         first_contact_tick: None,
         bounce_landed: [false; 5],
         bounce_peak_raw: [0; 5],
+        walker_dir: 1,
+        walker_max_x_raw: 0,
     }
 }
 
@@ -308,6 +321,150 @@ fn build_stack(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, 
     Ok(empty_state(config, seed, world))
 }
 
+pub(crate) fn walker_solid() -> Vec<TileCoord> {
+    let mut solid = Vec::new();
+    for x in -10..=10 {
+        solid.push(TileCoord { x, y: 0 });
+    }
+    solid.push(TileCoord { x: 0, y: 1 });
+    solid.sort_unstable_by_key(|tile| (tile.x, tile.y));
+    solid
+}
+
+fn walker_setup() -> Vec<PhysicsCommand> {
+    vec![
+        body(
+            1,
+            BodyKind::Static,
+            WorldPos::default(),
+            Velocity::default(),
+        ),
+        collider(
+            1,
+            1,
+            ColliderShape::TileMap {
+                bounds: TileRect {
+                    min: TileCoord { x: -11, y: 0 },
+                    size: [23, 2],
+                },
+                solid: walker_solid(),
+            },
+            Material::default(),
+        ),
+        body(
+            WALKER_ID,
+            BodyKind::Kinematic,
+            world(-7, 0).offset(Vec2Fx::new(Fx::ZERO, Fx(91_878))),
+            Velocity::default(),
+        ),
+        collider(
+            WALKER_ID,
+            WALKER_ID,
+            ColliderShape::Convex(ConvexShape::Circle { radius: Fx(26_214) }),
+            Material::default(),
+        ),
+        rotated_body(
+            3,
+            BodyKind::Static,
+            world(WALK_RAMP_CENTER.0, WALK_RAMP_CENTER.1)
+                .offset(Vec2Fx::new(Fx::ZERO, WALK_RAMP_LIFT)),
+            WALK_SLOPE_ANGLE,
+            Velocity::default(),
+        ),
+        collider(
+            3,
+            3,
+            ColliderShape::Convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(WALK_RAMP_HALF), Fx(32_768)),
+            }),
+            Material::default(),
+        ),
+    ]
+}
+
+fn build_walker(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    let mut world = world_from(10)?;
+    apply(&mut world, &walker_setup())?;
+    let mut state = empty_state(config, seed, world);
+    state.walker_max_x_raw = absolute_x(
+        state
+            .world
+            .body(BodyId(WALKER_ID))
+            .expect("walker body")
+            .pose
+            .position,
+    );
+    Ok(state)
+}
+
+fn tick_walker(state: &mut PlaygroundState, inputs: &game::Inputs) {
+    let Some(body) = state.world.body(BodyId(WALKER_ID)) else {
+        return;
+    };
+    let x = Fx(absolute_x(body.pose.position));
+    let steer = inputs.players[0].axis[0];
+    let mut direction = if steer > 0 {
+        1
+    } else if steer < 0 {
+        -1
+    } else {
+        state.walker_dir
+    };
+    if direction > 0 && x >= Fx::from_int(4) {
+        direction = -1;
+    } else if direction < 0 && x <= Fx::from_int(2) {
+        direction = 1;
+    }
+    let max_step = Fx::from_int(state.config.step_height)
+        .div(Fx::from_int(10))
+        .add(Fx(1_024));
+    let request = CharacterMove {
+        collider: ColliderId(WALKER_ID),
+        delta: Vec2Fx::new(
+            Fx::from_int(direction * WALK_SPEED).div(Fx::from_int(TICK_RATE as i32)),
+            Fx::from_int(-8).div(Fx::from_int(TICK_RATE as i32)),
+        ),
+        skin: Fx(128),
+        min_ground_dot: Fx(46_341),
+        max_step_height: max_step,
+        min_step_depth: Fx(8_192),
+        snap_down: Fx(8_192),
+        drop_through: None,
+    };
+    let moved = {
+        let mut topology = state.world.topology().expect("fixed topology").clone();
+        topology
+            .commit_pose(state.world.config(), BodyId(WALKER_ID), body.pose)
+            .expect("walker pose");
+        move_character(state.world.config(), &topology, &request)
+            .expect("walker request")
+            .moved
+    };
+    let target = if moved == Vec2Fx::ZERO && direction != 0 {
+        body.pose
+            .position
+            .offset(Vec2Fx::new(Fx(-direction * 1_024), Fx(1_024)))
+    } else {
+        body.pose.position.offset(moved)
+    };
+    apply(
+        &mut state.world,
+        &[PhysicsCommand::SetKinematicTarget(
+            BodyId(WALKER_ID),
+            Pose {
+                position: target,
+                rotation: Angle(0),
+            },
+        )],
+    )
+    .expect("walker batch");
+    state.walker_dir = direction;
+    let target_x = absolute_x(target);
+    if target_x > state.walker_max_x_raw {
+        state.walker_max_x_raw = target_x;
+    }
+}
+
 fn tick_slide(state: &mut PlaygroundState) {
     apply(&mut state.world, &[]).expect("empty playground batch");
 }
@@ -333,6 +490,7 @@ pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
         crate::Scene::Bounce => 600,
         crate::Scene::Slide => 480,
         crate::Scene::Stack => 480,
+        crate::Scene::Walker => 600,
         _ => 600,
     }
 }
@@ -343,16 +501,18 @@ pub(crate) fn build(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundSt
         crate::Scene::Bounce => build_bounce(config, seed),
         crate::Scene::Slide => build_slide(config, seed),
         crate::Scene::Stack => build_stack(config, seed),
+        crate::Scene::Walker => build_walker(config, seed),
         _ => Err(invalid("scene", "this scene is not built yet")),
     }
 }
 
-pub(crate) fn tick(state: &mut PlaygroundState, _inputs: &game::Inputs, _ctx: &mut game::TickCtx) {
+pub(crate) fn tick(state: &mut PlaygroundState, inputs: &game::Inputs, _ctx: &mut game::TickCtx) {
     match state.config.scene {
         crate::Scene::Drop => tick_drop(state),
         crate::Scene::Bounce => tick_bounce(state),
         crate::Scene::Slide => tick_slide(state),
         crate::Scene::Stack => tick_stack(state),
+        crate::Scene::Walker => tick_walker(state, inputs),
         _ => {}
     }
 }

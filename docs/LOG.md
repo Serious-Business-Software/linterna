@@ -3037,3 +3037,11 @@ Plan: probe the fixed solver with a dynamic circle fired at a one-tile tile-map 
 First failing test: `crates/playground/tests/bullet.rs` (the parent has no `BULLET_OMITTED` constant; the rejection existed but the reason was inline). The test pins the field and the exact reason.
 
 Results: the probe showed the ball passing the wall even at the lowest speed, so the bullet scene stays out. The rejection names the `scene` field and the tile-map reason. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the walker scene on a tile map
+
+Plan: build a tile-map floor with a one-tile ledge at the origin, add a static rotated ramp, and drive a kinematic circle through `physics::move_character` once per tick. The controller commits the current pose into a cloned topology before each request, sends one kinematic target batch, records the furthest right position, and steers from player 1's horizontal axis or from its own patrol bounds. The step-height slider maps tenths of a tile to the request's maximum step.
+
+First failing test: `crates/playground/tests/walker.rs` (the parent has no walker setup or state fields). The first run exposed three separate issues: stale topology poses stopped the controller seeing its own movement, an exact tangential start stopped step attempts, and a crawl speed left too little forward motion after a wall hit to finish a step. The test drove the final tuning.
+
+Results: the walker repeats for 900 ticks, a clone continues identically, a step height of 10 climbs the one-tile ledge, and a step height of 5 stops at it. The patrol crosses the ramp after climbing the ledge. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

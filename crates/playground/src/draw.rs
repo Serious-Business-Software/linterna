@@ -1,8 +1,11 @@
 //! Plain shapes for every scene.
 
-use crate::scenes::{BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, STACK_SIZE, world};
+use crate::scenes::{
+    BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, STACK_SIZE, WALK_RAMP_CENTER,
+    WALK_RAMP_HALF, WALK_RAMP_LIFT, WALK_SLOPE_ANGLE, WALKER_ID, walker_solid, world,
+};
 use crate::{PlaygroundState, Scene};
-use fixed::{Angle, Fx, Vec2Fx};
+use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::{Color, DrawItem, DrawList};
 use physics::BodyId;
 
@@ -117,12 +120,43 @@ fn stack(state: &PlaygroundState, out: &mut DrawList) {
     ball(out, 20, BodyId(BALL_ID), Fx(32_768), Color::Orange, state);
 }
 
+fn walker(state: &PlaygroundState, out: &mut DrawList) {
+    for tile in walker_solid() {
+        out.push(
+            1000 + tile.x as u32 * 8 + tile.y as u32,
+            false,
+            DrawItem::Rect {
+                center: WorldPos::from_units(
+                    Fx::from_int(tile.x).add(Fx(32_768)),
+                    Fx::from_int(tile.y).add(Fx(32_768)),
+                ),
+                half: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+                color: Color::Blue,
+            },
+        );
+    }
+    out.push(
+        2,
+        false,
+        DrawItem::RectEx {
+            center: world(WALK_RAMP_CENTER.0, WALK_RAMP_CENTER.1)
+                .offset(Vec2Fx::new(Fx::ZERO, WALK_RAMP_LIFT)),
+            half: Vec2Fx::new(Fx(WALK_RAMP_HALF), Fx(32_768)),
+            angle: Angle(WALK_SLOPE_ANGLE.0),
+            scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
+            color: Color::Blue,
+        },
+    );
+    ball(out, 30, BodyId(WALKER_ID), Fx(26_214), Color::Green, state);
+}
+
 pub(crate) fn draw(state: &PlaygroundState, out: &mut DrawList) {
     match state.config.scene {
         Scene::Drop => drop(state, out),
         Scene::Bounce => bounce(state, out),
         Scene::Slide => slide(state, out),
         Scene::Stack => stack(state, out),
+        Scene::Walker => walker(state, out),
         _ => {}
     }
 }

@@ -128,6 +128,10 @@ pub struct PlaygroundState {
     pub bounce_landed: [bool; 5],
     /// The highest centre each bounce ball reached after its first rebound, in raw Q16.16.
     pub bounce_peak_raw: [i32; 5],
+    /// The walker's current direction, -1 or 1.
+    pub walker_dir: i32,
+    /// The furthest right the walker has reached, in raw Q16.16.
+    pub walker_max_x_raw: i32,
 }
 
 pub struct Playground;
@@ -173,6 +177,8 @@ impl Game for Playground {
         for peak in state.bounce_peak_raw {
             h.write_i32(peak);
         }
+        h.write_i32(state.walker_dir);
+        h.write_i32(state.walker_max_x_raw);
         state.world.hash_into(h);
     }
 
