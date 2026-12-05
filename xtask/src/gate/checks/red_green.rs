@@ -232,7 +232,7 @@ fn run_both(
             return green(&cw, &args, f, "passes on both", true, candidate_target);
         }
         (other, true) => bail!(
-            "{}: a coverage-only test must pass on the parent, got {other:?}",
+            "{}: a coverage-only or refactor test must pass on the parent, got {other:?}",
             f.path
         ),
         (RedResult::Assertion | RedResult::MissingSymbols, false) => {}
@@ -346,6 +346,52 @@ pub fn check_with_target(
     );
 }
 
+/// The red_green flags a reviewer may pass, at most one of `coverage_only` and `refactor`.
+#[derive(Clone, Debug, Default)]
+pub struct RedFlags {
+    pub no_test_reason: Option<String>,
+    pub coverage_only: Option<String>,
+    pub refactor: Option<String>,
+}
+
+/// The red_green row under `flags`, in the serial path (`suffix` None) or in a parallel job's own target.
+pub fn check_flags(
+    report: &mut Report,
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    flags: &RedFlags,
+    suffix: Option<&str>,
+) {
+    let no_test = flags.no_test_reason.as_deref();
+    match (&flags.coverage_only, &flags.refactor) {
+        (Some(_), Some(_)) => report.add(
+            "red_green",
+            Status::Fail,
+            "--refactor cannot be combined with --coverage-only",
+        ),
+        (Some(why), None) => passing_both(
+            report,
+            repo,
+            (parent, candidate),
+            Kind::Coverage,
+            why,
+            no_test,
+            suffix,
+        ),
+        (None, Some(why)) => passing_both(
+            report,
+            repo,
+            (parent, candidate),
+            Kind::Refactor,
+            why,
+            no_test,
+            suffix,
+        ),
+        (None, None) => check_with_target(report, repo, parent, candidate, no_test, suffix),
+    }
+}
+
 /// `--coverage-only <why>`: the commit adds only new test-dir files (and may edit `docs/LOG.md`), and every new test
 /// file passes on the parent and on the candidate. Any other change fails.
 pub fn check_coverage_only(
@@ -356,6 +402,35 @@ pub fn check_coverage_only(
     why: &str,
     no_test_reason: Option<&str>,
 ) {
+    let c = (parent, candidate);
+    passing_both(report, repo, c, Kind::Coverage, why, no_test_reason, None)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// `--coverage-only`: only new tests, for behavior that already exists.
+    Coverage,
+    /// `--refactor`: any change that keeps behavior; every added or changed test file passes on both sides.
+    Refactor,
+}
+
+fn passing_both(
+    report: &mut Report,
+    repo: &Path,
+    (parent, candidate): (&str, &str),
+    kind: Kind,
+    why: &str,
+    no_test_reason: Option<&str>,
+    suffix: Option<&str>,
+) {
+    let (flag, label, needs) = match kind {
+        Kind::Coverage => (
+            "--coverage-only",
+            "coverage-only",
+            "at least one new test file",
+        ),
+        Kind::Refactor => ("--refactor", "refactor", "at least one changed test file"),
+    };
     let args = [
         "diff",
         "--name-status",
@@ -372,19 +447,20 @@ pub fn check_coverage_only(
         changed_test_files(&listing),
         changed_support_files(&listing),
     );
-    let other = coverage_only_violations(&listing);
+    let other = match kind {
+        Kind::Coverage => coverage_only_violations(&listing),
+        Kind::Refactor => Vec::new(),
+    };
     let refused = match () {
-        _ if why.trim().is_empty() => Some("--coverage-only needs a reason".to_string()),
+        _ if why.trim().is_empty() => Some(format!("{flag} needs a reason")),
         _ if no_test_reason.is_some() => {
-            Some("--coverage-only cannot be combined with --no-test-reason".to_string())
+            Some(format!("{flag} cannot be combined with --no-test-reason"))
         }
         _ if !other.is_empty() => Some(format!(
             "--coverage-only allows only new test files and docs/LOG.md; also changed: {}",
             other.join(", ")
         )),
-        _ if files.is_empty() => {
-            Some("--coverage-only needs at least one new test file".to_string())
-        }
+        _ if files.is_empty() => Some(format!("{flag} needs {needs}")),
         _ => None,
     };
     if let Some(msg) = refused {
@@ -392,11 +468,11 @@ pub fn check_coverage_only(
     }
     let mut done = Vec::new();
     for f in &files {
-        match run_both(repo, parent, candidate, f, &support, true, None) {
+        match run_both(repo, parent, candidate, f, &support, true, suffix) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }
     }
-    let msg = format!("coverage-only: {why}: {}", done.join(", "));
+    let msg = format!("{label}: {why}: {}", done.join(", "));
     report.add("red_green", Status::Pass, &msg);
 }

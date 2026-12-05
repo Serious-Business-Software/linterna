@@ -237,6 +237,19 @@ pub fn answer_key_with(
     candidate: &str,
     allowed: &[String],
 ) -> Result<Result<String, String>> {
+    answer_key_keeping(repo, parent, candidate, allowed, &[])
+}
+
+/// `answer_key_with`, except that each test file in `kept` (paths a reviewer authorized with
+/// `--allow-protected-edits`) keeps the candidate's version instead of the parent's. Without this a reviewed API
+/// removal could never pass: the parent's copy of the edited test still calls what the candidate removed.
+pub fn answer_key_keeping(
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    allowed: &[String],
+    kept: &[String],
+) -> Result<Result<String, String>> {
     let path = crate::gate::git::main_root(repo)?
         .join(".worktrees")
         .join(format!("gate-answer-{}", &candidate[..12]));
@@ -259,7 +272,21 @@ pub fn answer_key_with(
                 "xtask",
             ],
         )?;
-        let tests: Vec<&str> = listed.lines().filter(|l| is_test_path(l)).collect();
+        let tests: Vec<&str> = listed
+            .lines()
+            .filter(|l| is_test_path(l) && !kept.iter().any(|k| k == l))
+            .collect();
+        let note = match listed
+            .lines()
+            .filter(|l| kept.iter().any(|k| k == l))
+            .count()
+        {
+            0 => String::new(),
+            _ => format!(
+                "; reviewer-authorized test edits kept from the candidate: {}",
+                kept.join(", ")
+            ),
+        };
         if !tests.is_empty() {
             let mut args = vec!["checkout", parent, "--"];
             args.extend(&tests);
@@ -294,7 +321,7 @@ pub fn answer_key_with(
                     tail(&stderr)
                 )));
             }
-            return Ok(run_override(&test_executables(&json), allowed));
+            return Ok(run_override(&test_executables(&json), allowed).map(|d| d + &note));
         }
         let (ok, out) = cargo(
             &path,
@@ -303,7 +330,7 @@ pub fn answer_key_with(
         );
         Ok(if ok {
             Ok(format!(
-                "{} passed against the parent's tests",
+                "{} passed against the parent's tests{note}",
                 passed(&out)
             ))
         } else {
@@ -314,13 +341,19 @@ pub fn answer_key_with(
     result
 }
 
-pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str, allowed: &[String]) {
+pub fn check(
+    report: &mut Report,
+    repo: &Path,
+    (parent, candidate): (&str, &str),
+    allowed: &[String],
+    kept: &[String],
+) {
     match suite(repo, candidate) {
         Ok(Ok(d)) => report.add("tests", Status::Pass, &d),
         Ok(Err(d)) => report.add("tests", Status::Fail, &d),
         Err(e) => report.add("tests", Status::Fail, &format!("{e:#}")),
     }
-    match answer_key_with(repo, parent, candidate, allowed) {
+    match answer_key_keeping(repo, parent, candidate, allowed, kept) {
         Ok(Ok(d)) => report.add("answer_key", Status::Pass, &d),
         Ok(Err(d)) => report.add("answer_key", Status::Fail, &d),
         Err(e) => report.add("answer_key", Status::Fail, &format!("{e:#}")),

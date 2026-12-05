@@ -559,6 +559,7 @@ pub fn forwarded(a: &GateArgs) -> Vec<String> {
     for (name, value) in [
         ("--no-test-reason", &a.no_test_reason),
         ("--coverage-only", &a.coverage_only),
+        ("--refactor", &a.refactor),
     ] {
         if let Some(v) = value {
             out.extend([name.into(), v.clone()]);

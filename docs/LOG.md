@@ -2489,3 +2489,9 @@ eviction after the retention window, the field limit, the build counter and that
 us, hash `9177f6d6217042d2`. Only the first build of a new target tile remains
 above the median; the alternating bench target now builds two fields in 300
 ticks instead of twenty.
+
+## [F-66] Refactor commits and reviewed test edits in the gate
+
+Plan: three chain commits (C5-27 F-63, C5-41 and C5-42 P-3) keep behavior while changing source, so their tests pass on the parent and `red_green` refused them; `--coverage-only` only allows new test files. C5-41 removes tile-helper aliases, so the answer key's parent copy of the edited tests no longer compiles, and `--allow-answer-key-failure` cannot skip a test binary that does not build. Add `--refactor <reason>`: any change, at least one added or changed test file, each passing on both sides. The answer key keeps the candidate's version of a test file a reviewer authorized with `--allow-protected-edits`. The parallel stage also ignored `--coverage-only` (it ran the plain red/green check); both overrides now go through one `check_flags` in both paths. The new tests are in `xtask/tests/gate_refactor.rs`.
+
+Results: the six new tests pass, as do `gate_coverage_only`, `gate_override_backstops` and `gate_remote_wiring`. No simulation hash changes.

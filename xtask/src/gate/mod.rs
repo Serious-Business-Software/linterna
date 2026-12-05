@@ -31,6 +31,10 @@ pub struct GateArgs {
     /// Reviewer override: this commit only adds tests for existing behavior, so they pass on the parent too (recorded).
     #[arg(long)]
     pub coverage_only: Option<String>,
+    /// Reviewer override: this commit keeps behavior, so every added or changed test passes on the parent too
+    /// (recorded).
+    #[arg(long)]
+    pub refactor: Option<String>,
     /// Reviewer override: turn protected-file violations on this path into a recorded pass (repeatable).
     #[arg(long)]
     pub allow_protected_edits: Vec<String>,
@@ -132,8 +136,9 @@ fn run_stage(
     repo: &Path,
     parent: &str,
     candidate: &str,
-    no_test_reason: Option<&str>,
+    flags: &checks::red_green::RedFlags,
     allowed: &[String],
+    kept: &[String],
 ) -> Vec<StageRow> {
     let (repo_static, candidate_static) = (repo.to_path_buf(), candidate.to_string());
     let cw = git::worktree(repo, candidate).unwrap_or_else(|_| repo.join("target/missing"));
@@ -154,16 +159,16 @@ fn run_stage(
         parent.to_string(),
         candidate.to_string(),
     );
-    let reason = no_test_reason.map(String::from);
+    let flags = flags.clone();
     let red_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
         let mut local = Report::default();
         local.start_clock();
-        checks::red_green::check_with_target(
+        checks::red_green::check_flags(
             &mut local,
             &repo_red,
             &parent_red,
             &candidate_red,
-            reason.as_deref(),
+            &flags,
             Some("red_green"),
         );
         report_rows(local)
@@ -173,16 +178,16 @@ fn run_stage(
         parent.to_string(),
         candidate.to_string(),
     );
-    let allowed = allowed.to_vec();
+    let (allowed, kept) = (allowed.to_vec(), kept.to_vec());
     let tests_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
         let mut local = Report::default();
         local.start_clock();
         checks::tests::check(
             &mut local,
             &repo_tests,
-            &parent_tests,
-            &candidate_tests,
+            (&parent_tests, &candidate_tests),
             &allowed,
+            &kept,
         );
         report_rows(local)
     });
@@ -334,6 +339,11 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             );
         }
     };
+    let red_flags = checks::red_green::RedFlags {
+        no_test_reason: args.no_test_reason.clone(),
+        coverage_only: args.coverage_only.clone(),
+        refactor: args.refactor.clone(),
+    };
     let mut staged: Option<Vec<StageRow>> = None;
     for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
         env::reap_children();
@@ -343,8 +353,9 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 &repo,
                 parent,
                 candidate,
-                args.no_test_reason.as_deref(),
+                &red_flags,
                 &args.allow_answer_key_failure,
+                &args.allow_protected_edits,
             ));
         }
         if staged_stage && parallel::STAGE.contains(&id.as_str()) {
@@ -393,30 +404,20 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 &args.allow_new_member,
             ),
             ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
-            ("red_green", ..) if args.coverage_only.is_some() => {
-                let why = args.coverage_only.as_deref().unwrap_or_default();
-                checks::red_green::check_coverage_only(
-                    &mut report,
-                    &repo,
-                    parent,
-                    candidate,
-                    why,
-                    args.no_test_reason.as_deref(),
-                )
-            }
-            ("red_green", ..) => checks::red_green::check(
+            ("red_green", ..) => checks::red_green::check_flags(
                 &mut report,
                 &repo,
                 parent,
                 candidate,
-                args.no_test_reason.as_deref(),
+                &red_flags,
+                None,
             ),
             ("tests", ..) => checks::tests::check(
                 &mut report,
                 &repo,
-                parent,
-                candidate,
+                (parent, candidate),
                 &args.allow_answer_key_failure,
+                &args.allow_protected_edits,
             ),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
             ("determinism", ..) => {
