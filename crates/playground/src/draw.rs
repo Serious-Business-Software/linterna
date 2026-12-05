@@ -1,8 +1,10 @@
 //! Plain shapes for every scene.
 
 use crate::scenes::{
-    BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, STACK_SIZE, WALK_RAMP_CENTER,
-    WALK_RAMP_HALF, WALK_RAMP_LIFT, WALK_SLOPE_ANGLE, WALKER_ID, walker_solid, world,
+    BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP,
+    SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF, SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y,
+    SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X, STACK_SIZE, WALK_RAMP_CENTER, WALK_RAMP_HALF,
+    WALK_RAMP_LIFT, WALK_SLOPE_ANGLE, WALKER_ID, walker_solid, world,
 };
 use crate::{PlaygroundState, Scene};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
@@ -65,11 +67,38 @@ fn bounce(state: &PlaygroundState, out: &mut DrawList) {
 
 fn slide(state: &PlaygroundState, out: &mut DrawList) {
     out.push(
+        10,
+        false,
+        DrawItem::Rect {
+            center: WorldPos::from_units(Fx::ZERO, SLIDE_FLOOR_TOP.sub(Fx(32_768))),
+            half: Vec2Fx::new(SLIDE_FLOOR_HALF_WIDTH, Fx(32_768)),
+            color: Color::Blue,
+        },
+    );
+    out.push(
+        11,
+        false,
+        DrawItem::Rect {
+            center: WorldPos::from_units(SLIDE_WALL_X, SLIDE_WALL_CENTER_Y),
+            half: Vec2Fx::new(Fx(32_768), SLIDE_WALL_HALF_HEIGHT),
+            color: Color::Blue,
+        },
+    );
+    out.push(
+        12,
+        false,
+        DrawItem::Rect {
+            center: WorldPos::from_units(SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y),
+            half: Vec2Fx::new(Fx(32_768), SLIDE_WALL_HALF_HEIGHT),
+            color: Color::Blue,
+        },
+    );
+    out.push(
         2,
         false,
         DrawItem::RectEx {
-            center: world(0, 1),
-            half: Vec2Fx::new(Fx::from_int(9), Fx(32_768)),
+            center: WorldPos::from_units(Fx(SLIDE_RAMP_CENTER_RAW.0), Fx(SLIDE_RAMP_CENTER_RAW.1)),
+            half: Vec2Fx::new(SLIDE_RAMP_HALF, Fx(32_768)),
             angle: Angle(SLIDE_ANGLE.0),
             scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
             color: Color::Blue,

@@ -9,6 +9,16 @@ use std::sync::Arc;
 pub(crate) const FLOOR_HALF_WIDTH: i32 = 12;
 pub(crate) const BOUNCE_RADII: [i32; 5] = [26_214, 32_768, 39_322, 45_875, 52_429];
 pub(crate) const SLIDE_ANGLE: Angle = Angle(238_609_294);
+pub const SLIDE_RAMP_CENTER_RAW: (i32, i32) = (0, 35_909);
+pub const SLIDE_RAMP_HALF: Fx = Fx(589_824);
+pub const SLIDE_FLOOR_TOP: Fx = Fx(-196_608);
+pub const SLIDE_FLOOR_HALF_WIDTH: Fx = Fx(622_592);
+pub const SLIDE_WALL_X: Fx = Fx(-655_360);
+pub const SLIDE_WALL_INNER_X: Fx = Fx(-622_592);
+pub const SLIDE_RIGHT_WALL_X: Fx = Fx(655_360);
+pub const SLIDE_RIGHT_WALL_INNER_X: Fx = Fx(622_592);
+pub const SLIDE_WALL_CENTER_Y: Fx = Fx(32_768);
+pub const SLIDE_WALL_HALF_HEIGHT: Fx = Fx(229_376);
 pub(crate) const STACK_SIZE: u64 = 6;
 pub(crate) const STACK_X: i32 = 0;
 pub(crate) const BALL_ID: u64 = 8;
@@ -58,10 +68,14 @@ pub(crate) fn rotated_body(
 }
 
 pub(crate) fn dynamic(mass: i32) -> BodyKind {
+    dynamic_with_ccd(mass, false)
+}
+
+pub(crate) fn dynamic_with_ccd(mass: i32, ccd: bool) -> BodyKind {
     BodyKind::Dynamic {
         mass: Fx::from_int(mass),
         inertia: Fx::from_int(mass),
-        ccd: false,
+        ccd,
         can_sleep: true,
     }
 }
@@ -194,7 +208,7 @@ fn slide_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
         restitution: Fx::ZERO,
     };
     let (sin, cos) = sin_cos(SLIDE_ANGLE);
-    let center = Vec2Fx::new(Fx::ZERO, Fx::from_int(1));
+    let center = Vec2Fx::new(Fx(SLIDE_RAMP_CENTER_RAW.0), Fx(SLIDE_RAMP_CENTER_RAW.1));
     let mut commands = vec![
         rotated_body(
             2,
@@ -207,7 +221,7 @@ fn slide_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
             2,
             2,
             ColliderShape::Convex(ConvexShape::Box {
-                half_extents: Vec2Fx::new(Fx::from_int(9), Fx(32_768)),
+                half_extents: Vec2Fx::new(SLIDE_RAMP_HALF, Fx(32_768)),
             }),
             Material {
                 friction: Fx::ONE,
@@ -222,7 +236,7 @@ fn slide_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
         let at = WorldPos::from_units(center.x.add(offset.x), center.y.add(offset.y));
         commands.push(rotated_body(
             id,
-            dynamic(1),
+            dynamic_with_ccd(1, true),
             at,
             SLIDE_ANGLE,
             Velocity::default(),
@@ -236,6 +250,52 @@ fn slide_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
             material,
         ));
     }
+    let ground = Material {
+        friction: Fx::ONE,
+        restitution: Fx::ZERO,
+    };
+    commands.push(body(
+        10,
+        BodyKind::Static,
+        WorldPos::from_units(Fx::ZERO, SLIDE_FLOOR_TOP.sub(Fx(32_768))),
+        Velocity::default(),
+    ));
+    commands.push(collider(
+        10,
+        10,
+        ColliderShape::Convex(ConvexShape::Aabb {
+            half_extents: Vec2Fx::new(SLIDE_FLOOR_HALF_WIDTH, Fx(32_768)),
+        }),
+        ground,
+    ));
+    commands.push(body(
+        11,
+        BodyKind::Static,
+        WorldPos::from_units(SLIDE_WALL_X, SLIDE_WALL_CENTER_Y),
+        Velocity::default(),
+    ));
+    commands.push(collider(
+        11,
+        11,
+        ColliderShape::Convex(ConvexShape::Aabb {
+            half_extents: Vec2Fx::new(Fx(32_768), SLIDE_WALL_HALF_HEIGHT),
+        }),
+        ground,
+    ));
+    commands.push(body(
+        12,
+        BodyKind::Static,
+        WorldPos::from_units(SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y),
+        Velocity::default(),
+    ));
+    commands.push(collider(
+        12,
+        12,
+        ColliderShape::Convex(ConvexShape::Aabb {
+            half_extents: Vec2Fx::new(Fx(32_768), SLIDE_WALL_HALF_HEIGHT),
+        }),
+        ground,
+    ));
     commands
 }
 

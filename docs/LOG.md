@@ -3061,3 +3061,9 @@ Plan: write `xtask/assets/playground.html` with the canvas, one button for each 
 First failing test: `xtask/tests/web_playground_page.rs` (the parent has no `playground_page` function or asset). The test pins the canvas, the start call, the six scene buttons, the restart call, every slider field and the fallback.
 
 Results: the page test passes, and the existing Pong and Lantern page tests still pass because their assets and output paths are unchanged. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-2] Keep the slide boxes on a new lower floor
+
+Plan: add a floor under the ramp's low end and walls on both sides so the three boxes land and stay in the scene even at zero friction. Start the boxes at three spaced points along the ramp, give them CCD to survive the wall rebound, and expose the floor and wall constants for the behaviour test. The first red file is `crates/playground/tests/slide_floor.rs`: it first failed on the missing constants, then on a box that slid off the right edge of the floor.
+
+Results: the three boxes start more than two units apart, and at zero friction all three end above the floor and between the walls at tick 420. The existing slide friction, repeat, and clone tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
