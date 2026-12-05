@@ -27,17 +27,22 @@ impl FixedBody {
 }
 
 #[derive(Clone, Debug)]
+struct ManifoldPoint {
+    point: Vec2Fx,
+    depth: Fx,
+    normal_impulse: Fx,
+    tangent_impulse: Fx,
+    bias: Fx,
+}
+
+#[derive(Clone, Debug)]
 struct Manifold {
     a: BodyId,
     b: BodyId,
     normal: Vec2Fx,
-    point: Vec2Fx,
-    depth: Fx,
     friction: Fx,
     restitution: Fx,
-    normal_impulse: Fx,
-    tangent_impulse: Fx,
-    bias: Fx,
+    points: Vec<ManifoldPoint>,
 }
 
 /// The canonical fixed-point profile. The solver lane starts with one registered identity.
@@ -187,7 +192,7 @@ impl FixedWorld {
         Ok(moving)
     }
 
-    fn integrate(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
+    fn integrate_velocities(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
         // A validated profile keeps tick_hz in 1..=1000, inside i32.
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
         for (&id, body) in &mut self.bodies {
@@ -195,20 +200,30 @@ impl FixedWorld {
             match kind {
                 Some(BodyKind::Dynamic { .. }) if !body.sleeping => {
                     body.velocity.linear = body.velocity.linear.add(self.config.gravity.scale(dt));
-                    let delta = body.velocity.linear.scale(dt);
-                    // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
-                    // as 2^32. Dividing by the tick rate keeps the exact rational
-                    // turn per tick; the low 32 bits then wrap the signed turn.
-                    let turn = i64::from(body.velocity.angular.raw()) * i64::from(Fx::ONE.raw())
-                        / i64::from(self.config.tick_hz);
-                    let rotation = body.pose.rotation.wrapping_add(Angle(turn as u32));
-                    body.pose = advance(&self.config, body.pose, delta, rotation)?;
                 }
                 Some(BodyKind::Kinematic) if !moving.contains(&id) => {
                     body.velocity = Velocity::default();
                 }
                 Some(BodyKind::Static) => body.velocity = Velocity::default(),
                 _ => (),
+            }
+        }
+        Ok(())
+    }
+
+    fn advance_positions(&mut self) -> Result<(), PhysicsError> {
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        for (&id, body) in &mut self.bodies {
+            let kind = self.topology.body(id).map(|def| def.kind);
+            if matches!(kind, Some(BodyKind::Dynamic { .. })) && !body.sleeping {
+                let delta = body.velocity.linear.scale(dt);
+                // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
+                // as 2^32. Dividing by the tick rate keeps the exact rational
+                // turn per tick; the low 32 bits then wrap the signed turn.
+                let turn = i64::from(body.velocity.angular.raw()) * i64::from(Fx::ONE.raw())
+                    / i64::from(self.config.tick_hz);
+                let rotation = body.pose.rotation.wrapping_add(Angle(turn as u32));
+                body.pose = advance(&self.config, body.pose, delta, rotation)?;
             }
         }
         Ok(())
@@ -302,9 +317,10 @@ impl FixedWorld {
             if !solid_pair(view_a, view_b) || (!self.is_dynamic(*a) && !self.is_dynamic(*b)) {
                 continue;
             }
-            let Some(contact) = crate::collide::contact_manifold(shape_a, shape_b) else {
+            let Some(contact) = contact_manifold(shape_a, shape_b) else {
                 continue;
             };
+            let material = material_a.mix(*material_b);
             let mut contact_points = contact.points;
             if self.centered_contact(*a, *b, contact.normal, &contact_points)? {
                 let midpoint = Vec2Fx::new(
@@ -325,19 +341,23 @@ impl FixedWorld {
                     depth,
                 }];
             }
-            let contact_point = contact_points[0];
-            let material = material_a.mix(*material_b);
+            let points = contact_points
+                .into_iter()
+                .map(|point| ManifoldPoint {
+                    point: point.point,
+                    depth: point.depth,
+                    normal_impulse: Fx::ZERO,
+                    tangent_impulse: Fx::ZERO,
+                    bias: Fx::ZERO,
+                })
+                .collect();
             manifolds.push(Manifold {
                 a: *a,
                 b: *b,
                 normal: contact.normal,
-                point: contact_point.point,
-                depth: contact_point.depth,
                 friction: material.friction,
                 restitution: material.restitution,
-                normal_impulse: Fx::ZERO,
-                tangent_impulse: Fx::ZERO,
-                bias: Fx::ZERO,
+                points,
             });
         }
         Ok(manifolds)
@@ -349,9 +369,16 @@ impl FixedWorld {
         if !manifolds.is_empty() {
             for manifold in &mut manifolds {
                 if manifold.restitution > Fx::ZERO {
-                    let closing = self.relative_velocity(manifold, manifold.normal)?;
-                    if closing < Fx(-65_536) {
-                        manifold.bias = manifold.restitution.mul(closing.neg());
+                    for point in &mut manifold.points {
+                        let closing = self.relative_velocity(
+                            manifold.a,
+                            manifold.b,
+                            point.point,
+                            manifold.normal,
+                        )?;
+                        if closing < Fx(-65_536) {
+                            point.bias = manifold.restitution.mul(closing.neg());
+                        }
                     }
                 }
             }
@@ -366,7 +393,9 @@ impl FixedWorld {
                         continue;
                     }
                     self.solve_normal(manifold)?;
-                    self.solve_tangent(manifold)?;
+                    for point in 0..manifold.points.len() {
+                        self.solve_tangent(manifold, point)?;
+                    }
                 }
             }
             self.shock(&manifolds)?;
@@ -492,18 +521,78 @@ impl FixedWorld {
         }
     }
 
+    fn solve_normal(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
+        for index in 0..manifold.points.len() {
+            self.solve_normal_scalar(manifold, index)?;
+        }
+        Ok(())
+    }
+
+    fn solve_normal_scalar(
+        &mut self,
+        manifold: &mut Manifold,
+        index: usize,
+    ) -> Result<(), PhysicsError> {
+        let point = &mut manifold.points[index];
+        let velocity =
+            self.relative_velocity(manifold.a, manifold.b, point.point, manifold.normal)?;
+        let mass = self.effective_mass(manifold.a, manifold.b, point.point, manifold.normal)?;
+        let lambda = point.bias.sub(velocity).mul(mass);
+        let previous = point.normal_impulse;
+        point.normal_impulse = previous.add(lambda).max(Fx::ZERO);
+        let change = point.normal_impulse.sub(previous);
+        if change != Fx::ZERO {
+            let impulse = manifold.normal.scale(change);
+            self.apply_contact(manifold.a, point.point, impulse)?;
+            self.apply_contact(
+                manifold.b,
+                point.point,
+                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn solve_tangent(&mut self, manifold: &mut Manifold, index: usize) -> Result<(), PhysicsError> {
+        let point = &mut manifold.points[index];
+        let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
+        let velocity = self.relative_velocity(manifold.a, manifold.b, point.point, tangent)?;
+        let mass = self.effective_mass(manifold.a, manifold.b, point.point, tangent)?;
+        let lambda = velocity.neg().mul(mass);
+        let limit = manifold.friction.mul(point.normal_impulse);
+        let previous = point.tangent_impulse;
+        point.tangent_impulse = previous.add(lambda).max(limit.neg()).min(limit);
+        let change = point.tangent_impulse.sub(previous);
+        if change != Fx::ZERO {
+            let impulse = tangent.scale(change);
+            self.apply_contact(manifold.a, point.point, impulse)?;
+            self.apply_contact(
+                manifold.b,
+                point.point,
+                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+            )?;
+        }
+        Ok(())
+    }
+
     fn shock(&mut self, manifolds: &[Manifold]) -> Result<(), PhysicsError> {
         for manifold in manifolds {
             if manifold.normal.y.raw() >= -16_384 || !self.is_dynamic(manifold.b) {
                 continue;
             }
-            let velocity = self.relative_velocity(manifold, manifold.normal)?;
+            let point = manifold
+                .points
+                .first()
+                .map(|point| point.point)
+                .unwrap_or_default();
+            let velocity =
+                self.relative_velocity(manifold.a, manifold.b, point, manifold.normal)?;
             if velocity >= Fx::ZERO {
                 continue;
             }
-            let mass = self.body_mass(manifold.b, manifold.point, manifold.normal)?;
+            let mass = self.body_mass(manifold.b, point, manifold.normal)?;
             let impulse = manifold.normal.scale(velocity.mul(mass));
-            self.apply_contact(manifold.b, manifold.point, impulse)?;
+            self.apply_contact(manifold.b, point, impulse)?;
         }
         Ok(())
     }
@@ -521,46 +610,6 @@ impl FixedWorld {
         }
     }
 
-    fn solve_normal(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
-        let velocity = self.relative_velocity(manifold, manifold.normal)?;
-        let mass = self.effective_mass(manifold, manifold.normal)?;
-        let lambda = manifold.bias.sub(velocity).mul(mass);
-        let previous = manifold.normal_impulse;
-        manifold.normal_impulse = previous.add(lambda).max(Fx::ZERO);
-        let change = manifold.normal_impulse.sub(previous);
-        if change != Fx::ZERO {
-            let impulse = manifold.normal.scale(change);
-            self.apply_contact(manifold.a, manifold.point, impulse)?;
-            self.apply_contact(
-                manifold.b,
-                manifold.point,
-                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
-            )?;
-        }
-        Ok(())
-    }
-
-    fn solve_tangent(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
-        let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
-        let velocity = self.relative_velocity(manifold, tangent)?;
-        let mass = self.effective_mass(manifold, tangent)?;
-        let lambda = velocity.neg().mul(mass);
-        let limit = manifold.friction.mul(manifold.normal_impulse);
-        let previous = manifold.tangent_impulse;
-        manifold.tangent_impulse = previous.add(lambda).max(limit.neg()).min(limit);
-        let change = manifold.tangent_impulse.sub(previous);
-        if change != Fx::ZERO {
-            let impulse = tangent.scale(change);
-            self.apply_contact(manifold.a, manifold.point, impulse)?;
-            self.apply_contact(
-                manifold.b,
-                manifold.point,
-                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
-            )?;
-        }
-        Ok(())
-    }
-
     fn position_correct(&mut self, manifolds: &mut [Manifold]) -> Result<(), PhysicsError> {
         let beta = Fx(13_107);
         for _ in 0..4 {
@@ -568,7 +617,13 @@ impl FixedWorld {
                 if !self.active(manifold) {
                     continue;
                 }
-                let correction = manifold.depth.sub(self.config.solver.contact_slop);
+                let depth = manifold
+                    .points
+                    .iter()
+                    .map(|point| point.depth)
+                    .max()
+                    .unwrap_or(Fx::ZERO);
+                let correction = depth.sub(self.config.solver.contact_slop);
                 if correction <= Fx::ZERO {
                     continue;
                 }
@@ -584,7 +639,9 @@ impl FixedWorld {
                 self.shift(manifold.a, manifold.normal.scale(first))?;
                 let back = manifold.normal.scale(second);
                 self.shift(manifold.b, Vec2Fx::new(back.x.neg(), back.y.neg()))?;
-                manifold.depth = manifold.depth.sub(first).sub(second);
+                for point in &mut manifold.points {
+                    point.depth = point.depth.sub(first).sub(second);
+                }
             }
         }
         Ok(())
@@ -616,9 +673,15 @@ impl FixedWorld {
         a || b
     }
 
-    fn relative_velocity(&self, manifold: &Manifold, axis: Vec2Fx) -> Result<Fx, PhysicsError> {
-        let first = self.point_velocity(manifold.a, manifold.point)?;
-        let second = self.point_velocity(manifold.b, manifold.point)?;
+    fn relative_velocity(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        point: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let first = self.point_velocity(a, point)?;
+        let second = self.point_velocity(b, point)?;
         let relative = first.sub(second);
         Ok(relative.x.mul(axis.x).add(relative.y.mul(axis.y)))
     }
@@ -634,16 +697,22 @@ impl FixedWorld {
         )))
     }
 
-    fn effective_mass(&self, manifold: &Manifold, axis: Vec2Fx) -> Result<Fx, PhysicsError> {
-        let first = self.lever_arm(manifold.a, manifold.point)?;
-        let second = self.lever_arm(manifold.b, manifold.point)?;
+    fn effective_mass(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        point: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let first = self.lever_arm(a, point)?;
+        let second = self.lever_arm(b, point)?;
         let cross = |r: Vec2Fx| r.x.mul(axis.y).sub(r.y.mul(axis.x));
         let term = |r: Vec2Fx| cross(r).mul(cross(r));
         let inverse = self
-            .inverse_mass(manifold.a)
-            .add(self.inverse_mass(manifold.b))
-            .add(self.inverse_inertia(manifold.a).mul(term(first)))
-            .add(self.inverse_inertia(manifold.b).mul(term(second)));
+            .inverse_mass(a)
+            .add(self.inverse_mass(b))
+            .add(self.inverse_inertia(a).mul(term(first)))
+            .add(self.inverse_inertia(b).mul(term(second)));
         if inverse <= Fx::ZERO {
             Ok(Fx::ZERO)
         } else {
@@ -815,8 +884,9 @@ impl PhysicsBackend for FixedWorld {
         next.sync_bodies(&staged.state);
         let moving = next.apply_commands(&staged.regular)?;
         next.check_envelope()?;
-        next.integrate(&moving)?;
+        next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;
+        next.advance_positions()?;
         next.check_envelope()?;
         next.topology = staged.state;
         *self = next;

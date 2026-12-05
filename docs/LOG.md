@@ -2989,3 +2989,11 @@ Plan: the contact kernel chose one extreme support point, and rounded rotation m
 Hypothesis: none (not a performance change).
 
 Results: the level box stays still and sleeps, the frictionless ramp box slides without turning, the five box stack settles and sleeps, and the three box corner pile ends with every speed under half a unit per second and none below the floor. Existing fixed solver tests, including the twenty box stack, still pass.
+
+## [P-8] Solve both face contacts before advancing bodies
+
+Plan: friction could not hold a box on a slope because gravity was advanced into the pose before the contact pass, so every tick moved the box downhill by the gravity step and static friction could only cancel the next tick's velocity. Split velocity integration from pose advance and solve contacts in between, and keep every clipped contact point with its own accumulated normal and tangent impulse instead of one representative point. The centred overlap collapse remains for symmetric faces, so a stack does not gain a spurious torque. The first red file was `crates/physics/tests/fixed_slope_friction.rs`: with the old order the friction coefficient 1.0 box crept 17897 raw units from its start instead of staying within 0.05 units.
+
+Hypothesis: none (not a performance change).
+
+Results: friction 1.0 holds the box on the ramp, friction 0.2 slides further than 0.3, and the frictionless ramp still slides without turning. The rest, stack, corner, sleep, integration, friction, restitution, checkpoint and impulse limit tests pass.
