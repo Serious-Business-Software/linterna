@@ -37,8 +37,33 @@ pub fn failure_detail(out: &str) -> String {
     }
 }
 
-/// Rebuilds each harness crate one module at a time in the answer-key tree and names the modules that fail.
-fn harness_module_failures(tree: &Path, target: &Path) -> Result<Vec<String>, String> {
+/// The packages a failed `cargo test --workspace` names, from cargo's own `could not compile `<pkg>`` and
+/// `to rerun pass `-p <pkg> ...`` lines.
+pub fn failed_packages(out: &str) -> std::collections::BTreeSet<String> {
+    let mut found = std::collections::BTreeSet::new();
+    for line in out.lines() {
+        for marker in ["could not compile `", "to rerun pass `-p "] {
+            if let Some(rest) = line.split(marker).nth(1) {
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+                    .collect();
+                if !name.is_empty() {
+                    found.insert(name);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// Rebuilds each failing harness crate one module at a time in the answer-key tree and names the modules that fail.
+/// Only the packages cargo named as failing are rebuilt, so a failure never costs a rebuild of every harness module.
+fn harness_module_failures(
+    tree: &Path,
+    target: &Path,
+    failed: &std::collections::BTreeSet<String>,
+) -> Result<Vec<String>, String> {
     let meta = metadata(tree).map_err(|e| format!("{e:#}"))?;
     let packages = meta["packages"]
         .as_array()
@@ -46,6 +71,9 @@ fn harness_module_failures(tree: &Path, target: &Path) -> Result<Vec<String>, St
     let mut found = Vec::new();
     for package in packages {
         let name = package["name"].as_str().unwrap_or("?");
+        if !failed.contains(name) {
+            continue;
+        }
         let Some(manifest) = package["manifest_path"].as_str() else {
             continue;
         };
@@ -392,7 +420,7 @@ pub fn answer_key_keeping(
             ))
         } else {
             let mut detail = failure_detail(&out);
-            match harness_module_failures(&path, &target) {
+            match harness_module_failures(&path, &target, &failed_packages(&out)) {
                 Ok(found) if !found.is_empty() => {
                     detail.push_str(&format!("\nharness module failures: {}", found.join("; ")));
                 }

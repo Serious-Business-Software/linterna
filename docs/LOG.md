@@ -2975,3 +2975,9 @@ Plan: add section 6.1i to `docs/PROCESS.md` beside the other gate rules. It docu
 First failing test: none, because this commit changes documentation only; the four earlier test files cover the rules.
 
 Results: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with the four earlier commits and this documentation.
+
+## [F-68] Rebuild only the failing packages when attributing answer-key failures
+
+Plan: review found that a failed answer key rebuilt every module of every harness crate one at a time (the app crate alone would have about 80 modules), which could add hours to a failing gate. `failed_packages` reads the packages cargo names in `could not compile` and `to rerun pass -p` lines, and attribution rebuilds only those. The new test is `xtask/tests/gate_harness_attribution_scope.rs`, which failed first on the missing function.
+
+Results: the new test and `gate_harness_answer_key` pass.
