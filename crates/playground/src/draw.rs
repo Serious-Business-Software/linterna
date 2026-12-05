@@ -1,12 +1,12 @@
 //! Plain shapes for every scene.
 
 use crate::scenes::{
-    BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP,
-    SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF, SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y,
-    SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X, STACK_CEILING_CENTER_Y, STACK_CEILING_HALF, STACK_SIZE,
-    STACK_WALL_CENTER_Y, STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT, STACK_WALL_X,
-    WALK_RAMP_CENTER_RAW, WALK_RAMP_HALF, WALK_SLOPE_ANGLE, WALK_TILE_DRAW_HALF, WALKER_ID,
-    walker_solid, world,
+    BALL_ID, BOUNCE_RADII, DROP_WALL_CENTER_Y, DROP_WALL_HALF, DROP_WALL_X, FLOOR_HALF_WIDTH,
+    SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP, SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF,
+    SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y, SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X,
+    STACK_CEILING_CENTER_Y, STACK_CEILING_HALF, STACK_SIZE, STACK_WALL_CENTER_Y, STACK_WALL_HALF,
+    STACK_WALL_HALF_HEIGHT, STACK_WALL_X, WALK_RAMP_CENTER_RAW, WALK_RAMP_HALF, WALK_SLOPE_ANGLE,
+    WALK_TILE_DRAW_HALF, WALKER_ID, walker_solid, world,
 };
 use crate::{PlaygroundState, Scene};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
@@ -104,6 +104,17 @@ fn trails(state: &PlaygroundState, out: &mut DrawList) {
 
 fn drop(state: &PlaygroundState, out: &mut DrawList) {
     floor(out);
+    for (id, x) in [(20, DROP_WALL_X), (21, DROP_WALL_X.neg())] {
+        out.push(
+            id,
+            false,
+            DrawItem::Rect {
+                center: WorldPos::from_units(x, DROP_WALL_CENTER_Y),
+                half: DROP_WALL_HALF,
+                color: Color::Blue,
+            },
+        );
+    }
     trails(state, out);
     ball(out, 0, BodyId(2), Fx(32_768), Color::Orange, state);
 }
@@ -225,6 +236,18 @@ fn stack(state: &PlaygroundState, out: &mut DrawList) {
 }
 
 fn walker(state: &PlaygroundState, out: &mut DrawList) {
+    // The slope first: the floor tiles drawn over it hide the part below the floor.
+    out.push(
+        2,
+        false,
+        DrawItem::RectEx {
+            center: WorldPos::from_units(Fx(WALK_RAMP_CENTER_RAW.0), Fx(WALK_RAMP_CENTER_RAW.1)),
+            half: Vec2Fx::new(WALK_RAMP_HALF, Fx(32_768)),
+            angle: Angle(WALK_SLOPE_ANGLE.0),
+            scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
+            color: Color::Blue,
+        },
+    );
     for (index, tile) in walker_solid().into_iter().enumerate() {
         out.push(
             1000 + index as u32,
@@ -239,17 +262,6 @@ fn walker(state: &PlaygroundState, out: &mut DrawList) {
             },
         );
     }
-    out.push(
-        2,
-        false,
-        DrawItem::RectEx {
-            center: WorldPos::from_units(Fx(WALK_RAMP_CENTER_RAW.0), Fx(WALK_RAMP_CENTER_RAW.1)),
-            half: Vec2Fx::new(WALK_RAMP_HALF, Fx(32_768)),
-            angle: Angle(WALK_SLOPE_ANGLE.0),
-            scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
-            color: Color::Blue,
-        },
-    );
     if let Some(body) = state.world.body(BodyId(WALKER_ID)) {
         let center = body.pose.position;
         let radius = Fx(18_350);

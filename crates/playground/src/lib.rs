@@ -18,7 +18,7 @@ pub const BULLET_OMITTED: &str =
     "bullet is unavailable: the fixed solver does not collide dynamic bodies with tile maps";
 
 /// How many recent positions each ball's trail keeps, sampled every [`TRAIL_EVERY`] ticks.
-pub const TRAIL_LEN: usize = 24;
+pub const TRAIL_LEN: usize = 45;
 /// Ticks between trail samples.
 pub const TRAIL_EVERY: u32 = 2;
 

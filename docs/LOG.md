@@ -3101,3 +3101,9 @@ Results: drop, bounce, stack and walker stay on screen at every reachable slider
 Plan: `framing.rs` left the slide scene out because the old solver let boxes tumble on the ramp and tunnel out of the corner. With P-8 that no longer happens, so add the same check for the slide scene in a new file. It passes on the parent (the behaviour already exists), so this commit is gated with `--coverage-only`.
 
 Results: the slide scene stays on screen at friction 0, 40 and 100 and spans at least 85 percent of the width.
+
+## [G-3] Drift the drop ball between walls and draw the walker floor over its slope
+
+Plan: in the browser the drop ball fell straight down, so its trail was one vertical line, and the walker's slope was drawn over the floor tiles, so its lower end looked sunk into the ground. Start the drop ball at the left with a sideways speed of 5 units per second, add static walls at the floor's ends so it bounces back even with gravity off, keep 45 trail samples so a whole arc shows, and draw the walker's slope before the floor tiles. First failing test: `crates/playground/tests/drop_arc_walker_order.rs`, which failed on the parent because the ball did not move sideways by tick 30 and the slope was drawn after the first tile.
+
+Results: the drop ball drifts right over the floor for the whole scene, the framing check holds at gravity 0, and the walker's tiles cover the slope below the floor. The other playground tests pass.

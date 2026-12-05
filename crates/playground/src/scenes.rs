@@ -7,6 +7,9 @@ use physics::*;
 use std::sync::Arc;
 
 pub(crate) const FLOOR_HALF_WIDTH: i32 = 12;
+pub const DROP_WALL_X: Fx = Fx(770_048);
+pub const DROP_WALL_CENTER_Y: Fx = Fx(229_376);
+pub const DROP_WALL_HALF: Vec2Fx = Vec2Fx::new(Fx(16_384), Fx(262_144));
 pub(crate) const BOUNCE_RADII: [i32; 5] = [26_214, 32_768, 39_322, 45_875, 52_429];
 pub(crate) const SLIDE_ANGLE: Angle = Angle(238_609_294);
 pub const SLIDE_RAMP_CENTER_RAW: (i32, i32) = (0, 35_909);
@@ -181,13 +184,39 @@ fn drop_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
         friction: hundredths(config.friction),
         restitution: hundredths(config.bounciness),
     };
-    commands.push(body(2, dynamic(1), world(0, 6), Velocity::default()));
+    // A gentle drift to the right, so the trail traces each bounce's arc instead of one vertical line.
+    commands.push(body(
+        2,
+        dynamic(1),
+        world(-9, 6),
+        Velocity {
+            linear: Vec2Fx::new(Fx::from_int(5), Fx::ZERO),
+            angular: Fx::ZERO,
+        },
+    ));
     commands.push(collider(
         2,
         2,
         ColliderShape::Convex(ConvexShape::Circle { radius: Fx(32_768) }),
         material,
     ));
+    // Side walls at the floor's ends, so the drifting ball bounces back even with gravity off.
+    for (id, x) in [(20, DROP_WALL_X), (21, DROP_WALL_X.neg())] {
+        commands.push(body(
+            id,
+            BodyKind::Static,
+            WorldPos::from_units(x, DROP_WALL_CENTER_Y),
+            Velocity::default(),
+        ));
+        commands.push(collider(
+            id,
+            id,
+            ColliderShape::Convex(ConvexShape::Aabb {
+                half_extents: DROP_WALL_HALF,
+            }),
+            material,
+        ));
+    }
     commands
 }
 
