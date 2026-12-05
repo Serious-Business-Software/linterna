@@ -3095,3 +3095,9 @@ Results: both scenes draw a border and a fill per box at the body's angle; the s
 Plan: a still frame of the drop and bounce scenes does not show what the gravity and bounciness sliders changed. Keep the last 24 centres of each ball, sampled every 2 ticks, in the state as raw offsets from the origin, hash them with the rest of the state, and draw them as dots that grow and brighten from oldest to newest under the balls. First failing test: `crates/playground/tests/trails.rs`, which did not compile on the parent (no `trails` field or `TRAIL_LEN`).
 
 Results: trails fill to 24 and stop growing, a state that differs only in its trail hashes differently, the bounce scene draws the trail dots, and scenes without balls keep empty trails. `cargo test -p playground` passes.
+
+## [G-2] Give each scene its own camera
+
+Plan: one fixed view for every scene left the drop, bounce and stack scenes in the middle of a wide frame. Fit a fixed camera to each scene with a small margin. First failing test: `crates/playground/tests/framing.rs`, which runs each scene for 900 ticks at its slider's default and both ends and failed on the parent because the drop scene spanned only 84 percent of the view's width.
+
+Results: drop, bounce, stack and walker stay on screen at every reachable slider value and span at least 85 percent of the width. Slide is left out of the test: at friction 100 a box tunnels out of the ramp corner, and the boxes tumble on the ramp at every friction, which is a solver bug for lane P-8.

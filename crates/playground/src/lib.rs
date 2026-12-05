@@ -227,10 +227,18 @@ impl Game for Playground {
         draw::draw(state, out);
     }
 
-    fn view(_state: &PlaygroundState) -> View {
+    /// A fixed camera per scene, fitted to what that scene draws with a small margin.
+    fn view(state: &PlaygroundState) -> View {
+        let half = |n: i32| Fx::from_int(n).div(Fx::from_int(2));
+        let (x, y, half_height) = match state.config.scene {
+            Scene::Drop | Scene::Stack => (Fx::ZERO, Fx::from_int(3), half(15)),
+            Scene::Bounce => (Fx::ZERO, half(9), half(15)),
+            Scene::Slide => (Fx::ZERO, Fx::ZERO, half(13)),
+            _ => (half(1), half(3), half(13)),
+        };
         View {
-            center: WorldPos::from_units(Fx::ZERO, Fx::from_int(3)),
-            half_height: Fx::from_int(8),
+            center: WorldPos::from_units(x, y),
+            half_height,
         }
     }
 
