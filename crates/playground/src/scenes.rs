@@ -19,8 +19,17 @@ pub const SLIDE_RIGHT_WALL_X: Fx = Fx(655_360);
 pub const SLIDE_RIGHT_WALL_INNER_X: Fx = Fx(622_592);
 pub const SLIDE_WALL_CENTER_Y: Fx = Fx(32_768);
 pub const SLIDE_WALL_HALF_HEIGHT: Fx = Fx(229_376);
+pub const STACK_WALL_X: Fx = Fx(622_592);
+pub const STACK_WALL_INNER_X: Fx = Fx(491_520);
+pub const STACK_WALL_HALF: Fx = Fx(131_072);
+pub const STACK_WALL_CENTER_Y: Fx = Fx(262_144);
+pub const STACK_WALL_HALF_HEIGHT: Fx = Fx(327_680);
+pub const STACK_WALL_TOP: Fx = Fx(589_824);
+/// The underside of the ceiling that closes the stack scene, so a box thrown upward falls back in.
+pub const STACK_CEILING_BOTTOM: Fx = Fx(589_824);
+pub const STACK_CEILING_HALF: Vec2Fx = Vec2Fx::new(Fx(753_664), Fx(32_768));
+pub const STACK_CEILING_CENTER_Y: Fx = Fx(622_592);
 pub(crate) const STACK_SIZE: u64 = 6;
-pub(crate) const STACK_X: i32 = 0;
 pub(crate) const BALL_ID: u64 = 8;
 pub(crate) const LAUNCH_TICK: u32 = 120;
 pub(crate) const WALK_SLOPE_ANGLE: Angle = Angle(238_609_294);
@@ -129,13 +138,17 @@ pub(crate) fn physics_config(gravity: i32) -> PhysicsConfig {
     }
 }
 
-fn world_from(gravity: i32) -> Result<PhysicsWorld, ConfigError> {
+fn world_from_config(config: PhysicsConfig) -> Result<PhysicsWorld, ConfigError> {
     PhysicsWorld::new(
         Arc::new(FixedFactory::default()),
         fixed_backend_id(),
-        physics_config(gravity),
+        config,
     )
     .map_err(|e| invalid("physics", e))
+}
+
+fn world_from(gravity: i32) -> Result<PhysicsWorld, ConfigError> {
+    world_from_config(physics_config(gravity))
 }
 
 fn apply(world: &mut PhysicsWorld, commands: &[PhysicsCommand]) -> Result<(), ConfigError> {
@@ -344,25 +357,29 @@ fn stack_setup() -> Vec<PhysicsCommand> {
         friction: Fx(39_322),
         restitution: Fx::ZERO,
     };
-    for index in 0..STACK_SIZE {
-        let id = 2 + index;
-        let y = index as i32;
-        commands.push(body(
-            id,
-            dynamic(1),
-            WorldPos::from_units(Fx::from_int(STACK_X), Fx::from_int(y).add(Fx(32_768))),
-            Velocity::default(),
-        ));
-        commands.push(collider(
-            id,
-            id,
-            ColliderShape::Convex(ConvexShape::Box {
-                half_extents: Vec2Fx::new(Fx(32_768), Fx(32_768)),
-            }),
-            material,
-        ));
+    let mut id = 2;
+    for (row, count) in [(0, 3), (1, 2), (2, 1)] {
+        for index in 0..count {
+            let x = (2 * index - (count - 1)) * 32_768;
+            let y = Fx::from_int(row).add(Fx(32_768));
+            commands.push(body(
+                id,
+                dynamic(1),
+                WorldPos::from_units(Fx(x), y),
+                Velocity::default(),
+            ));
+            commands.push(collider(
+                id,
+                id,
+                ColliderShape::Convex(ConvexShape::Box {
+                    half_extents: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+                }),
+                material,
+            ));
+            id += 1;
+        }
     }
-    commands.push(body(BALL_ID, dynamic(2), world(-8, 2), Velocity::default()));
+    commands.push(body(BALL_ID, dynamic(2), world(-7, 2), Velocity::default()));
     commands.push(collider(
         BALL_ID,
         BALL_ID,
@@ -372,11 +389,49 @@ fn stack_setup() -> Vec<PhysicsCommand> {
             restitution: Fx(13_107),
         },
     ));
+    let wall = Material {
+        friction: Fx::ONE,
+        restitution: Fx::ZERO,
+    };
+    for (wall_id, x) in [(10, STACK_WALL_X), (11, STACK_WALL_X.neg())] {
+        commands.push(body(
+            wall_id,
+            BodyKind::Static,
+            WorldPos::from_units(x, STACK_WALL_CENTER_Y),
+            Velocity::default(),
+        ));
+        commands.push(collider(
+            wall_id,
+            wall_id,
+            ColliderShape::Convex(ConvexShape::Aabb {
+                half_extents: Vec2Fx::new(STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT),
+            }),
+            wall,
+        ));
+    }
+    commands.push(body(
+        12,
+        BodyKind::Static,
+        WorldPos::from_units(Fx::ZERO, STACK_CEILING_CENTER_Y),
+        Velocity::default(),
+    ));
+    commands.push(collider(
+        12,
+        12,
+        ColliderShape::Convex(ConvexShape::Aabb {
+            half_extents: STACK_CEILING_HALF,
+        }),
+        wall,
+    ));
     commands
 }
 
 fn build_stack(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = world_from(10)?;
+    let mut physics = physics_config(10);
+    physics.sleep.linear_threshold = Fx(8_192);
+    physics.sleep.angular_threshold = Fx(8_192);
+    physics.sleep.consecutive_ticks = 15;
+    let mut world = world_from_config(physics)?;
     apply(&mut world, &stack_setup())?;
     Ok(empty_state(config, seed, world))
 }

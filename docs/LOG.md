@@ -3067,3 +3067,13 @@ Results: the page test passes, and the existing Pong and Lantern page tests stil
 Plan: add a floor under the ramp's low end and walls on both sides so the three boxes land and stay in the scene even at zero friction. Start the boxes at three spaced points along the ramp, give them CCD to survive the wall rebound, and expose the floor and wall constants for the behaviour test. The first red file is `crates/playground/tests/slide_floor.rs`: it first failed on the missing constants, then on a box that slid off the right edge of the floor.
 
 Results: the three boxes start more than two units apart, and at zero friction all three end above the floor and between the walls at tick 420. The existing slide friction, repeat, and clone tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-2] Launch the ball into a taller stack inside a closed box
+
+Plan: replace the vertical column with a six-box pyramid, keep the ball's low floor-level hit, and add thick side walls so the ball cannot leave the frame at the top of the speed slider. A looser sleep threshold lets the pyramid settle at the same tick as the old column while the hit still wakes it. The first red file is `crates/playground/tests/stack_tumble.rs`: it failed on the missing wall constants, and at speed 200 the parent ball ended far outside the scene.
+
+Results: at speed 40 at least two boxes end with more than a few degrees of rotation, and at both speed 0 and 200 the ball and every box stay between the walls and above the floor. The existing stack sleep, knock-over, repeat, and clone tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+Closing the box: with the P-8 solver a fast ball throws the top box of the stack upward at about 14 units per second, over the 7 unit walls and out of the world, where it falls until the scene restarts. That is plausible physics, so the scene, not the solver, changes: raise both walls to 9 units and add a static ceiling across them, drawn like the walls. `crates/playground/tests/stack_closed.rs` steps the scene at every ball speed from 0 to 200 in steps of 20; without the ceiling, box 6 crossed the right wall at speed 100.
+
+Results: no stack body gets past the middle of a wall or the ceiling at any ball speed. The other playground tests pass.

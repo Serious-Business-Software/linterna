@@ -3,8 +3,9 @@
 use crate::scenes::{
     BALL_ID, BOUNCE_RADII, FLOOR_HALF_WIDTH, SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP,
     SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF, SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y,
-    SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X, STACK_SIZE, WALK_RAMP_CENTER, WALK_RAMP_HALF,
-    WALK_RAMP_LIFT, WALK_SLOPE_ANGLE, WALKER_ID, walker_solid, world,
+    SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X, STACK_CEILING_CENTER_Y, STACK_CEILING_HALF, STACK_SIZE,
+    STACK_WALL_CENTER_Y, STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT, STACK_WALL_X, WALK_RAMP_CENTER,
+    WALK_RAMP_HALF, WALK_RAMP_LIFT, WALK_SLOPE_ANGLE, WALKER_ID, walker_solid, world,
 };
 use crate::{PlaygroundState, Scene};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
@@ -128,6 +129,17 @@ fn slide(state: &PlaygroundState, out: &mut DrawList) {
 
 fn stack(state: &PlaygroundState, out: &mut DrawList) {
     floor(out);
+    for (id, x) in [(10, STACK_WALL_X), (11, STACK_WALL_X.neg())] {
+        out.push(
+            id,
+            false,
+            DrawItem::Rect {
+                center: WorldPos::from_units(x, STACK_WALL_CENTER_Y),
+                half: Vec2Fx::new(STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT),
+                color: Color::Blue,
+            },
+        );
+    }
     for id in 2..2 + STACK_SIZE {
         if let Some(body) = state.world.body(BodyId(id)) {
             let color = if body.sleeping {
@@ -146,6 +158,15 @@ fn stack(state: &PlaygroundState, out: &mut DrawList) {
             );
         }
     }
+    out.push(
+        12,
+        false,
+        DrawItem::Rect {
+            center: WorldPos::from_units(Fx::ZERO, STACK_CEILING_CENTER_Y),
+            half: STACK_CEILING_HALF,
+            color: Color::Blue,
+        },
+    );
     ball(out, 20, BodyId(BALL_ID), Fx(32_768), Color::Orange, state);
 }
 
