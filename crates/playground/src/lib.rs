@@ -123,6 +123,10 @@ pub struct PlaygroundState {
     pub world: PhysicsWorld,
     /// The first tick the drop ball touched the floor.
     pub first_contact_tick: Option<u32>,
+    /// Whether each bounce ball has started its first rebound.
+    pub bounce_landed: [bool; 5],
+    /// The highest centre each bounce ball reached after its first rebound, in raw Q16.16.
+    pub bounce_peak_raw: [i32; 5],
 }
 
 pub struct Playground;
@@ -162,6 +166,12 @@ impl Game for Playground {
         h.write_u32(state.seed);
         h.write_u32(state.tick);
         h.write_u32(state.first_contact_tick.unwrap_or(u32::MAX));
+        for landed in state.bounce_landed {
+            h.write_u32(u32::from(landed));
+        }
+        for peak in state.bounce_peak_raw {
+            h.write_i32(peak);
+        }
         state.world.hash_into(h);
     }
 

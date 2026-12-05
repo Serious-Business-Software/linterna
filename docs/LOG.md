@@ -3013,3 +3013,11 @@ Plan: build the drop scene on the fixed solver: a static floor, one dynamic circ
 First failing test: `crates/playground/tests/scenes_drop.rs` (the parent built only an empty world, so the ball did not move and the repeat still passed; the contact field and drop setup are the missing API). The test runs 900 ticks twice, then clones a 120-tick state and compares hashes for another 140 ticks.
 
 Results: both runs have the same final hash and the cloned continuation matches tick for tick. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the bounce and slide scenes
+
+Plan: add the bounce scene with five different-sized circles on the fixed solver, track each first rebound and its peak so sleep and height are observable, and draw sleeping balls dimly. Add the slide scene with a rotated static ramp and three boxes whose material friction comes from the slider. Restart bounce at ten seconds and slide at eight.
+
+First failing test: `crates/playground/tests/bounce_slide.rs` (the parent has no bounce or slide setup, so both scenes had only the empty world and the behaviour assertions could not run). The test covers two-run and clone determinism, sleep at zero bounciness within ten seconds, a higher peak at 90 than 10, and further box travel at friction 0 than 100.
+
+Results: every ball sleeps by 540 ticks at zero bounciness, the peak sum is higher at 90, the slick boxes travel further than the sticky ones, and both scenes repeat and clone identically. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

@@ -7,6 +7,9 @@ use physics::*;
 use std::sync::Arc;
 
 pub(crate) const FLOOR_HALF_WIDTH: i32 = 12;
+pub(crate) const BOUNCE_RADII: [i32; 5] = [26_214, 32_768, 39_322, 45_875, 52_429];
+pub(crate) const SLIDE_ANGLE: Angle = Angle(238_609_294);
+
 pub(crate) fn world(x: i32, y: i32) -> WorldPos {
     WorldPos::from_units(Fx::from_int(x), Fx::from_int(y))
 }
@@ -16,13 +19,23 @@ pub(crate) fn hundredths(n: i32) -> Fx {
 }
 
 pub(crate) fn body(id: u64, kind: BodyKind, at: WorldPos, velocity: Velocity) -> PhysicsCommand {
+    rotated_body(id, kind, at, Angle(0), velocity)
+}
+
+pub(crate) fn rotated_body(
+    id: u64,
+    kind: BodyKind,
+    at: WorldPos,
+    rotation: Angle,
+    velocity: Velocity,
+) -> PhysicsCommand {
     PhysicsCommand::InsertBody(
         BodyId(id),
         BodyDef {
             kind,
             pose: Pose {
                 position: at,
-                rotation: Angle(0),
+                rotation,
             },
             velocity,
         },
@@ -110,6 +123,8 @@ fn empty_state(config: &PlaygroundConfig, seed: u32, world: PhysicsWorld) -> Pla
         tick: 0,
         world,
         first_contact_tick: None,
+        bounce_landed: [false; 5],
+        bounce_peak_raw: [0; 5],
     }
 }
 
@@ -135,6 +150,90 @@ fn build_drop(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, C
     Ok(empty_state(config, seed, world))
 }
 
+fn bounce_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
+    let mut commands = floor_commands();
+    let material = Material {
+        friction: Fx(26_214),
+        restitution: hundredths(config.bounciness),
+    };
+    for (index, radius) in BOUNCE_RADII.into_iter().enumerate() {
+        let id = 2 + index as u64;
+        let x = -4 + index as i32 * 2;
+        let y = 5 + index as i32;
+        commands.push(body(id, dynamic(1), world(x, y), Velocity::default()));
+        commands.push(collider(
+            id,
+            id,
+            ColliderShape::Convex(ConvexShape::Circle { radius: Fx(radius) }),
+            material,
+        ));
+    }
+    commands
+}
+
+fn slide_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
+    let material = Material {
+        friction: hundredths(config.friction),
+        restitution: Fx::ZERO,
+    };
+    let (sin, cos) = sin_cos(SLIDE_ANGLE);
+    let center = Vec2Fx::new(Fx::ZERO, Fx::from_int(1));
+    let mut commands = vec![
+        rotated_body(
+            2,
+            BodyKind::Static,
+            WorldPos::from_units(center.x, center.y),
+            SLIDE_ANGLE,
+            Velocity::default(),
+        ),
+        collider(
+            2,
+            2,
+            ColliderShape::Convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx::from_int(9), Fx(32_768)),
+            }),
+            Material {
+                friction: Fx::ONE,
+                restitution: Fx::ZERO,
+            },
+        ),
+    ];
+    for (index, along) in [-4, 0, 4].into_iter().enumerate() {
+        let id = 3 + index as u64;
+        let local = Vec2Fx::new(Fx::from_int(along), Fx::ONE);
+        let offset = rotate(local, sin, cos);
+        let at = WorldPos::from_units(center.x.add(offset.x), center.y.add(offset.y));
+        commands.push(rotated_body(
+            id,
+            dynamic(1),
+            at,
+            SLIDE_ANGLE,
+            Velocity::default(),
+        ));
+        commands.push(collider(
+            id,
+            id,
+            ColliderShape::Convex(ConvexShape::Box {
+                half_extents: Vec2Fx::new(Fx(32_768), Fx(32_768)),
+            }),
+            material,
+        ));
+    }
+    commands
+}
+
+fn build_bounce(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    let mut world = world_from(10)?;
+    apply(&mut world, &bounce_setup(config))?;
+    Ok(empty_state(config, seed, world))
+}
+
+fn build_slide(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    let mut world = world_from(10)?;
+    apply(&mut world, &slide_setup(config))?;
+    Ok(empty_state(config, seed, world))
+}
+
 fn tick_drop(state: &mut PlaygroundState) {
     apply(&mut state.world, &[]).expect("empty playground batch");
     if state.first_contact_tick.is_none()
@@ -146,9 +245,31 @@ fn tick_drop(state: &mut PlaygroundState) {
     }
 }
 
+fn tick_bounce(state: &mut PlaygroundState) {
+    apply(&mut state.world, &[]).expect("empty playground batch");
+    for index in 0..BOUNCE_RADII.len() {
+        let body = BodyId(2 + index as u64);
+        if let Some(ball) = state.world.body(body) {
+            if !state.bounce_landed[index] && ball.velocity.linear.y > Fx::ZERO {
+                state.bounce_landed[index] = true;
+            }
+            let y = ball.pose.position.local[1].raw();
+            if state.bounce_landed[index] && y > state.bounce_peak_raw[index] {
+                state.bounce_peak_raw[index] = y;
+            }
+        }
+    }
+}
+
+fn tick_slide(state: &mut PlaygroundState) {
+    apply(&mut state.world, &[]).expect("empty playground batch");
+}
+
 pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
     match scene {
         crate::Scene::Drop => 300,
+        crate::Scene::Bounce => 600,
+        crate::Scene::Slide => 480,
         _ => 600,
     }
 }
@@ -156,12 +277,17 @@ pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
 pub(crate) fn build(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
     match config.scene {
         crate::Scene::Drop => build_drop(config, seed),
+        crate::Scene::Bounce => build_bounce(config, seed),
+        crate::Scene::Slide => build_slide(config, seed),
         _ => Err(invalid("scene", "this scene is not built yet")),
     }
 }
 
 pub(crate) fn tick(state: &mut PlaygroundState, _inputs: &game::Inputs, _ctx: &mut game::TickCtx) {
-    if state.config.scene == crate::Scene::Drop {
-        tick_drop(state);
+    match state.config.scene {
+        crate::Scene::Drop => tick_drop(state),
+        crate::Scene::Bounce => tick_bounce(state),
+        crate::Scene::Slide => tick_slide(state),
+        _ => {}
     }
 }
