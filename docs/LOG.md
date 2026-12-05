@@ -2967,3 +2967,11 @@ Plan: keep the default answer key (`cargo test --workspace` over a tree with the
 First failing test: `xtask/tests/gate_harness_answer_key.rs` (the failure detail only showed cargo's tail and did not name `a_tests::two`).
 
 Results: the answer key reports `a_tests::two does not compile` for the broken module and does not blame the passing sibling, and an override name `a_tests::two::bad` runs as a test inside the `two` module. The existing answer-key and driver tests also pass.
+
+## [F-68] Document the merged test harness rules
+
+Plan: add section 6.1i to `docs/PROCESS.md` beside the other gate rules. It documents the opt-in layout, the exact harness grammar, the one `[[test]]` target, the `harness` row and its no-harness pass, the single protected harness edit, single-module red_green, coverage-only and refactor, answer-key module attribution, the `<pkg>_tests::<stem>::<test>` override name, and the security reasons.
+
+First failing test: none, because this commit changes documentation only; the four earlier test files cover the rules.
+
+Results: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with the four earlier commits and this documentation.
