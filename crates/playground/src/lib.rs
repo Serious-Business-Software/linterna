@@ -13,10 +13,6 @@ use serde::{Deserialize, Serialize};
 /// Fixed ticks per second.
 pub const TICK_RATE: u32 = 60;
 
-/// Why the bullet scene is not offered: the fixed solver has no dynamic tile-map contact.
-pub const BULLET_OMITTED: &str =
-    "bullet is unavailable: the fixed solver does not collide dynamic bodies with tile maps";
-
 /// How many recent positions each ball's trail keeps, sampled every [`TRAIL_EVERY`] ticks.
 pub const TRAIL_LEN: usize = 45;
 /// Ticks between trail samples.
@@ -36,12 +32,13 @@ pub enum Scene {
 }
 
 impl Scene {
-    /// Scenes with a real fixed-solver setup. `Bullet` is deliberately absent.
-    pub const PLAYABLE: [Scene; 5] = [
+    /// Every scene, in the order the page shows them.
+    pub const PLAYABLE: [Scene; 6] = [
         Scene::Drop,
         Scene::Bounce,
         Scene::Slide,
         Scene::Stack,
+        Scene::Bullet,
         Scene::Walker,
     ];
 
@@ -114,9 +111,6 @@ fn validate(config: &PlaygroundConfig) -> Result<(), ConfigError> {
     check_range("friction", config.friction, 0, 100)?;
     check_range("ball_speed", config.ball_speed, 0, 200)?;
     check_range("step_height", config.step_height, 0, 20)?;
-    if config.scene == Scene::Bullet {
-        return Err(invalid("scene", BULLET_OMITTED));
-    }
     Ok(())
 }
 
@@ -145,7 +139,7 @@ pub struct PlaygroundState {
 fn trailed(scene: Scene) -> &'static [u64] {
     match scene {
         Scene::Drop => &[2],
-        Scene::Bounce => &[2, 3, 4, 5, 6],
+        Scene::Bounce | Scene::Bullet => &[2, 3, 4, 5, 6],
         _ => &[],
     }
 }

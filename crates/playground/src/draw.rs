@@ -1,12 +1,13 @@
 //! Plain shapes for every scene.
 
 use crate::scenes::{
-    BALL_ID, BOUNCE_RADII, DROP_WALL_CENTER_Y, DROP_WALL_HALF, DROP_WALL_X, FLOOR_HALF_WIDTH,
-    SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP, SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF,
-    SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y, SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X,
-    STACK_CEILING_CENTER_Y, STACK_CEILING_HALF, STACK_SIZE, STACK_WALL_CENTER_Y, STACK_WALL_HALF,
-    STACK_WALL_HALF_HEIGHT, STACK_WALL_X, WALK_RAMP_CENTER_RAW, WALK_RAMP_HALF, WALK_SLOPE_ANGLE,
-    WALK_TILE_DRAW_HALF, WALKER_ID, walker_solid, world,
+    BALL_ID, BOUNCE_RADII, BULLET_BALLS, BULLET_RADIUS, DROP_WALL_CENTER_Y, DROP_WALL_HALF,
+    DROP_WALL_X, FLOOR_HALF_WIDTH, SLIDE_ANGLE, SLIDE_FLOOR_HALF_WIDTH, SLIDE_FLOOR_TOP,
+    SLIDE_RAMP_CENTER_RAW, SLIDE_RAMP_HALF, SLIDE_RIGHT_WALL_X, SLIDE_WALL_CENTER_Y,
+    SLIDE_WALL_HALF_HEIGHT, SLIDE_WALL_X, STACK_CEILING_CENTER_Y, STACK_CEILING_HALF, STACK_SIZE,
+    STACK_WALL_CENTER_Y, STACK_WALL_HALF, STACK_WALL_HALF_HEIGHT, STACK_WALL_X,
+    WALK_RAMP_CENTER_RAW, WALK_RAMP_HALF, WALK_SLOPE_ANGLE, WALK_TILE_DRAW_HALF, WALKER_ID,
+    bullet_solid, walker_solid, world,
 };
 use crate::{PlaygroundState, Scene};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
@@ -315,6 +316,34 @@ fn walker(state: &PlaygroundState, out: &mut DrawList) {
     }
 }
 
+fn bullet(state: &PlaygroundState, out: &mut DrawList) {
+    for (index, tile) in bullet_solid().into_iter().enumerate() {
+        out.push(
+            1000 + index as u32,
+            false,
+            DrawItem::Rect {
+                center: WorldPos::from_units(
+                    Fx::from_int(tile.x).add(Fx(32_768)),
+                    Fx::from_int(tile.y).add(Fx(32_768)),
+                ),
+                half: Vec2Fx::new(WALK_TILE_DRAW_HALF, WALK_TILE_DRAW_HALF),
+                color: Color::Blue,
+            },
+        );
+    }
+    trails(state, out);
+    for (index, id) in BULLET_BALLS.into_iter().enumerate() {
+        ball(
+            out,
+            index as u32,
+            BodyId(id),
+            BULLET_RADIUS,
+            Color::Orange,
+            state,
+        );
+    }
+}
+
 pub(crate) fn draw(state: &PlaygroundState, out: &mut DrawList) {
     match state.config.scene {
         Scene::Drop => drop(state, out),
@@ -322,6 +351,6 @@ pub(crate) fn draw(state: &PlaygroundState, out: &mut DrawList) {
         Scene::Slide => slide(state, out),
         Scene::Stack => stack(state, out),
         Scene::Walker => walker(state, out),
-        _ => {}
+        Scene::Bullet => bullet(state, out),
     }
 }

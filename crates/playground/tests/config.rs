@@ -70,11 +70,10 @@ fn every_range_bound_is_accepted_and_one_past_each_is_rejected_with_its_range() 
 }
 
 #[test]
-fn the_bullet_scene_is_parsed_but_rejected_with_the_tile_map_reason() {
+fn the_bullet_scene_is_parsed_and_playable() {
     let config = PlaygroundConfig {
         scene: Scene::Bullet,
         ..PlaygroundConfig::default()
     };
-    let problem = rejected(&config, "scene");
-    assert!(problem.contains("tile maps"), "{problem}");
+    assert!(Playground::init(&config, 1).is_ok());
 }

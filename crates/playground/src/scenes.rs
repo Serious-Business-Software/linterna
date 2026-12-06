@@ -43,6 +43,13 @@ pub const WALK_LEDGE_TOP: Fx = Fx(131_072);
 pub const WALK_TILE_DRAW_HALF: Fx = Fx(30_000);
 pub(crate) const WALK_SPEED: i32 = 30;
 pub(crate) const WALKER_ID: u64 = 2;
+/// The bullet scene's wall: one tile thick at this tile column, five tiles tall above the floor row.
+pub const BULLET_WALL_X: i32 = 7;
+/// The five fired balls, in firing order.
+pub const BULLET_BALLS: [u64; 5] = [2, 3, 4, 5, 6];
+/// Ticks between shots; the first is fired at this tick too.
+pub(crate) const BULLET_EVERY: u32 = 40;
+pub(crate) const BULLET_RADIUS: Fx = Fx(16_384);
 
 pub(crate) fn world(x: i32, y: i32) -> WorldPos {
     WorldPos::from_units(Fx::from_int(x), Fx::from_int(y))
@@ -630,6 +637,83 @@ fn tick_stack(state: &mut PlaygroundState) {
     apply(&mut state.world, &commands).expect("stack playground batch");
 }
 
+pub fn bullet_solid() -> Vec<TileCoord> {
+    let mut solid: Vec<TileCoord> = (-10..=10).map(|x| TileCoord { x, y: -1 }).collect();
+    solid.extend((0..5).map(|y| TileCoord {
+        x: BULLET_WALL_X,
+        y,
+    }));
+    // A wall on the left too, so a ball that rebounds stays in the scene.
+    solid.extend((0..5).map(|y| TileCoord { x: -10, y }));
+    solid.sort_unstable_by_key(|tile| (tile.x, tile.y));
+    solid
+}
+
+fn build_bullet(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
+    let mut world = world_from(config.gravity)?;
+    apply(
+        &mut world,
+        &[
+            body(
+                1,
+                BodyKind::Static,
+                WorldPos::default(),
+                Velocity::default(),
+            ),
+            collider(
+                1,
+                1,
+                ColliderShape::TileMap {
+                    bounds: TileRect {
+                        min: TileCoord { x: -10, y: -1 },
+                        size: [21, 6],
+                    },
+                    solid: bullet_solid(),
+                },
+                Material {
+                    friction: Fx(19_661),
+                    restitution: Fx::ZERO,
+                },
+            ),
+        ],
+    )?;
+    Ok(empty_state(config, seed, world))
+}
+
+/// Fires the next ball from the left every [`BULLET_EVERY`] ticks, each a little higher than the last.
+fn tick_bullet(state: &mut PlaygroundState) {
+    let shot = state.tick / BULLET_EVERY;
+    let mut commands = Vec::new();
+    if state.tick.is_multiple_of(BULLET_EVERY)
+        && state.tick > 0
+        && (shot as usize) <= BULLET_BALLS.len()
+    {
+        let id = BULLET_BALLS[shot as usize - 1];
+        let height = Fx::ONE.add(Fx(32_768).mul(Fx::from_int(shot as i32 - 1)));
+        commands.push(body(
+            id,
+            dynamic(1),
+            WorldPos::from_units(Fx::from_int(-8), height),
+            Velocity {
+                linear: Vec2Fx::new(Fx::from_int(state.config.ball_speed), Fx::ZERO),
+                angular: Fx::ZERO,
+            },
+        ));
+        commands.push(collider(
+            id,
+            id,
+            ColliderShape::Convex(ConvexShape::Circle {
+                radius: BULLET_RADIUS,
+            }),
+            Material {
+                friction: Fx(19_661),
+                restitution: hundredths(state.config.bounciness).div(Fx::from_int(2)),
+            },
+        ));
+    }
+    apply(&mut state.world, &commands).expect("bullet playground batch");
+}
+
 pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
     match scene {
         crate::Scene::Drop => 300,
@@ -637,7 +721,7 @@ pub(crate) fn restart_after(scene: crate::Scene) -> u32 {
         crate::Scene::Slide => 480,
         crate::Scene::Stack => 480,
         crate::Scene::Walker => 600,
-        _ => 600,
+        crate::Scene::Bullet => 300,
     }
 }
 
@@ -648,7 +732,7 @@ pub(crate) fn build(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundSt
         crate::Scene::Slide => build_slide(config, seed),
         crate::Scene::Stack => build_stack(config, seed),
         crate::Scene::Walker => build_walker(config, seed),
-        _ => Err(invalid("scene", "this scene is not built yet")),
+        crate::Scene::Bullet => build_bullet(config, seed),
     }
 }
 
@@ -659,6 +743,6 @@ pub(crate) fn tick(state: &mut PlaygroundState, inputs: &game::Inputs, _ctx: &mu
         crate::Scene::Slide => tick_slide(state),
         crate::Scene::Stack => tick_stack(state),
         crate::Scene::Walker => tick_walker(state, inputs),
-        _ => {}
+        crate::Scene::Bullet => tick_bullet(state),
     }
 }
