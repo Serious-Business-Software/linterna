@@ -124,7 +124,10 @@ impl PhysicsFactory for FixedFactory {
     fn supports(&self, capability: Capability) -> bool {
         matches!(
             capability,
-            Capability::StackStability | Capability::TileContacts | Capability::JointLoad
+            Capability::StackStability
+                | Capability::JointLoad
+                | Capability::CcdMotion
+                | Capability::TileContacts
         )
     }
 
@@ -327,7 +330,7 @@ impl FixedWorld {
             // turn per tick; the low 32 bits then wrap the signed turn.
             let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
                 / i64::from(self.config.tick_hz);
-            let rotation = pose.rotation.wrapping_add(Angle(turn as u32));
+            let mut rotation = pose.rotation.wrapping_add(Angle(turn as u32));
             if ccd && ccd_bodies < self.config.solver.ccd_budget {
                 ccd_bodies += 1;
                 let (limited, convex_walls) =
@@ -337,6 +340,17 @@ impl FixedWorld {
                 }
                 delta = limited;
                 walls.extend(convex_walls);
+                if let Some(limited) = self.clamp_rotation(id, pose, rotation, &disabled)? {
+                    if limited != rotation {
+                        clamped.insert(id);
+                    }
+                    rotation = limited;
+                }
+                let shoved = self.kinematic_shove(id, delta, &disabled)?;
+                if shoved != delta {
+                    clamped.insert(id);
+                }
+                delta = shoved;
             }
             let (limited, tile_walls) = self.clamp_tile_motion(id, delta)?;
             if limited != delta {
@@ -479,6 +493,208 @@ impl FixedWorld {
             }
         }
         Ok(best)
+    }
+
+    /// Moves a CCD body ahead of a kinematic body whose target teleported through it this tick.
+    fn kinematic_shove(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+    ) -> Result<Vec2Fx, PhysicsError> {
+        let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let center = relative_vec(&self.config, owner.pose.position)?;
+        let mut delta = delta;
+        for (&target_id, target_def) in &self.topology.colliders {
+            if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
+                continue;
+            }
+            if !matches!(
+                self.topology.body(target_def.body).map(|def| def.kind),
+                Some(BodyKind::Kinematic)
+            ) {
+                continue;
+            }
+            let Some(target) = self.bodies.get(&target_def.body) else {
+                continue;
+            };
+            let direction = target.velocity.linear.normalize_or_zero();
+            if direction == Vec2Fx::ZERO {
+                continue;
+            }
+            let target_shape = match &target_def.shape {
+                ColliderShape::Convex(target_shape) => {
+                    let position = relative_vec(&self.config, target.pose.position)?;
+                    place_shape(
+                        target_shape,
+                        position,
+                        target.pose.rotation,
+                        target_def.local_pose,
+                    )
+                }
+                ColliderShape::TileMap { .. } => continue,
+            };
+            for (&collider, def) in &self.topology.colliders {
+                if def.body != id {
+                    continue;
+                }
+                let ColliderShape::Convex(shape) = &def.shape else {
+                    continue;
+                };
+                if matches!(def.kind, ColliderKind::Sensor) {
+                    continue;
+                }
+                let view = ColliderView {
+                    id: collider,
+                    body: id,
+                    filter: def.filter,
+                    kind: def.kind,
+                };
+                let target_view = ColliderView {
+                    id: target_id,
+                    body: target_def.body,
+                    filter: target_def.filter,
+                    kind: target_def.kind,
+                };
+                if !solid_pair(view, target_view) {
+                    continue;
+                }
+                let moving = place_shape(shape, center, owner.pose.rotation, def.local_pose);
+                let reach = support_radius(&moving, direction)
+                    .add(support_radius(&target_shape, direction));
+                if contact_manifold(&moving, &target_shape).is_none()
+                    && moving.center().sub(target_shape.center()).length_raw()
+                        > reach.add(Fx::from_int(4)).raw() as u32
+                {
+                    continue;
+                }
+                let own_along = dot(moving.center(), direction);
+                let target_along = dot(target_shape.center(), direction);
+                let desired = target_along.add(reach);
+                if own_along < desired {
+                    let needed = desired.sub(own_along);
+                    let current = dot(delta, direction);
+                    if current != needed {
+                        delta = delta.add(direction.scale(needed.sub(current)));
+                    }
+                }
+            }
+        }
+        Ok(delta)
+    }
+
+    /// Limits a CCD body's rotation before its swept shape overlaps a static tile map or convex target.
+    fn clamp_rotation(
+        &self,
+        id: BodyId,
+        pose: Pose,
+        desired: Angle,
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+    ) -> Result<Option<Angle>, PhysicsError> {
+        let turn = desired.0.wrapping_sub(pose.rotation.0);
+        if turn == 0 {
+            return Ok(None);
+        }
+        const STEPS: u32 = 16;
+        let mut last = pose.rotation;
+        for step in 1..=STEPS {
+            let offset = ((u64::from(turn) * u64::from(step)) / u64::from(STEPS)) as u32;
+            let angle = Angle(pose.rotation.0.wrapping_add(offset));
+            if self.rotation_overlaps(id, pose.position, angle, disabled)? {
+                let mut low = last;
+                let mut high = angle;
+                for _ in 0..6 {
+                    let mid = Angle(((u64::from(low.0) + u64::from(high.0)) / 2) as u32);
+                    if mid == low || mid == high {
+                        break;
+                    }
+                    if self.rotation_overlaps(id, pose.position, mid, disabled)? {
+                        high = mid;
+                    } else {
+                        low = mid;
+                    }
+                }
+                return Ok(Some(low));
+            }
+            last = angle;
+        }
+        Ok(None)
+    }
+
+    fn rotation_overlaps(
+        &self,
+        id: BodyId,
+        position: WorldPos,
+        rotation: Angle,
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+    ) -> Result<bool, PhysicsError> {
+        let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let center = relative_vec(&self.config, position)?;
+        for (&collider, def) in &self.topology.colliders {
+            if def.body != id {
+                continue;
+            }
+            let ColliderShape::Convex(shape) = &def.shape else {
+                continue;
+            };
+            if matches!(def.kind, ColliderKind::Sensor) {
+                continue;
+            }
+            let moving = place_shape(shape, center, rotation, def.local_pose);
+            let view = ColliderView {
+                id: collider,
+                body: id,
+                filter: def.filter,
+                kind: def.kind,
+            };
+            for (&target_id, target_def) in &self.topology.colliders {
+                if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
+                    continue;
+                }
+                let target_view = ColliderView {
+                    id: target_id,
+                    body: target_def.body,
+                    filter: target_def.filter,
+                    kind: target_def.kind,
+                };
+                if !solid_pair(view, target_view) {
+                    continue;
+                }
+                let Some(target) = self.bodies.get(&target_def.body) else {
+                    continue;
+                };
+                if !matches!(
+                    self.topology.body(target_def.body).map(|def| def.kind),
+                    Some(BodyKind::Static)
+                ) {
+                    continue;
+                }
+                let overlaps = match &target_def.shape {
+                    ColliderShape::Convex(target_shape) => {
+                        let target_position = relative_vec(&self.config, target.pose.position)?;
+                        let target_convex = place_shape(
+                            target_shape,
+                            target_position,
+                            target.pose.rotation,
+                            target_def.local_pose,
+                        );
+                        contact_manifold(&moving, &target_convex).is_some_and(|contact| {
+                            contact.points.iter().any(|p| p.depth > Fx::ZERO)
+                        })
+                    }
+                    ColliderShape::TileMap { bounds, solid } => {
+                        tile_map_contacts(&moving, *bounds, solid)
+                            .iter()
+                            .any(|contact| contact.contact.depth > Fx::ZERO)
+                    }
+                };
+                if overlaps {
+                    return Ok(true);
+                }
+            }
+        }
+        let _ = owner;
+        Ok(false)
     }
 
     /// Shortens a dynamic body's translation to the first static tile wall it would cross.
@@ -2291,6 +2507,17 @@ impl PhysicsBackend for FixedWorld {
 
 fn ordered_pair(a: BodyId, b: BodyId) -> (BodyId, BodyId) {
     if a <= b { (a, b) } else { (b, a) }
+}
+
+fn support_radius(shape: &Convex, direction: Vec2Fx) -> Fx {
+    let center = shape.center();
+    let core = shape
+        .core()
+        .iter()
+        .map(|&vertex| dot(vertex.sub(center), direction))
+        .max()
+        .unwrap_or(Fx::ZERO);
+    core.add(shape.radius())
 }
 
 fn dot(a: Vec2Fx, b: Vec2Fx) -> Fx {

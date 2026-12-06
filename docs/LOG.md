@@ -3633,3 +3633,9 @@ Results: the restore keeps both warm row maps non-empty and continues with ident
 Plan: after the velocity solve and before pose advance, give every `ccd: true` dynamic body a translation cast against static convex colliders and against the relative motion of other dynamic bodies. Scale the body's own translation to the earliest time of impact, remove the closing speed into the hit (or reflect it by the mixed restitution), and still run the existing tile clamp afterwards so P-9 wall behaviour is unchanged. The cast budget limits how many CCD bodies are advanced, and the clamped IDs are reported in tick order. The first red file is `crates/physics/tests/fixed_ccd_motion.rs`, where a 300 units per second circle crossed a 0.2 unit static wall and two approaching CCD bodies crossed each other.
 
 Results: the circle stops on the near side of the static convex wall, the two moving CCD bodies never cross, and the existing tile CCD, touching push, stack and contact tests still pass.
+
+## [P-11] Claim moving-body CCD and cover its quality checks
+
+Plan: add the kinematic and rotation parts of moving-body CCD. A kinematic target that has already teleported through a CCD body pushes that body ahead of its target, and a rotating CCD body samples its turn against static convex and tile geometry and keeps the last non-overlapping angle. Declare `Capability::CcdMotion` so the contract quality check runs against the fixed factory. The first red file is `crates/physics/tests/fixed_ccd_capability.rs`, which failed on the missing capability and then exercised the kinematic push, budget exhaustion and rotating ceiling cases from the existing quality fixture.
+
+Results: the factory claims CCD motion, the existing `verify_ccd_quality` path passes for the fixed backend with its static wall, moving pair, kinematic pair, budget exhaustion and rotation cases, and every physics test passes.
