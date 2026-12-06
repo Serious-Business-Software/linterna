@@ -3455,3 +3455,9 @@ Results: the L-shape path rounds the inner corner at `(3, 3)`, a straight shot k
 Plan: add `nearest_point`, which returns an inside point unchanged and otherwise scans polygons in index order for the closest boundary point, and `raycast`, which intersects the segment with every boundary edge, keeps the nearest crossing by rational time and breaks ties by polygon then edge. The first red test was `crates/nav/tests/queries.rs`: the parent had no `nearest_point`, `raycast` or `NavRayHit`.
 
 Results: outside points snap to the nearest square edge, a point inside a hole snaps to its boundary, a ray entering hits the left edge and a ray leaving hits the right edge at the expected distance, a miss returns `None`, and repeated queries agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Cut temporary obstacles into the mesh
+
+Plan: add `NavSource`, which holds the outer loop, permanent holes and clearance, and `DynamicNavMesh`, which keeps stable obstacle handles. Adding a polygon or box validates it into a fresh mesh before changing state; removing one rebuilds from the source with the remaining obstacles in handle order, so the result is identical to a full rebuild. The first red test was `crates/nav/tests/dynamic.rs`: the parent had no `NavSource` or `DynamicNavMesh`.
+
+Results: adding a box equals a full rebuild, removal equals a rebuild without it, two obstacles apply in handle order and one can be removed, an obstacle outside the boundary leaves the mesh unchanged, a degenerate box is rejected, and two runs build the same mesh. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
