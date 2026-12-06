@@ -3413,3 +3413,9 @@ Results: both samples are previews and not in the default catalog, each runs 120
 Plan: add the `nav` crate with fixed-point polygon predicates and a deterministic ear-clipping triangulator. Validate loops before clipping and reject too few corners, repeated or collinear corners, zero area and self-intersections with distinct errors. The first red test was `crates/nav/tests/triangulate.rs`: the parent has no `nav` crate or `triangulate_simple` symbol, so it failed to compile on the missing imports.
 
 Results: convex, concave and clockwise loops triangulate counterclockwise, their triangle area sums to the loop area, and the invalid cases return the expected errors. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Bridge holes into the triangulation
+
+Plan: extend the triangulator with holes. Validate each hole as a simple loop, require it inside the outer boundary, reject crossing or overlapping loops, orient the outer loop counterclockwise and holes clockwise, bridge each hole from its rightmost vertex to the nearest visible corner, then clip the merged loop. The first red test was `crates/nav/tests/holes.rs`: the parent exported no `triangulate` function taking holes, so the import failed to compile.
+
+Results: squares with one and two holes plus an uneven hole in a concave loop keep triangle area equal to outer area minus hole area, clockwise hole input is normalized, and overlapping holes return `SelfIntersecting`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
