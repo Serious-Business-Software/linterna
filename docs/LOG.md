@@ -3539,3 +3539,9 @@ Results: edge, blob and Wang layers pick lone, corner, T-junction, line and full
 Plan: make the incremental contract explicit with a `replace_terrain` batch entry point and prove that repeated single-cell edits, including clearing and changing terrain, end in exactly the same map as a fresh full rebuild. Also cover connected terrains: grass and tall grass treat each other as the same terrain through each rule's connection set, while an unrelated terrain does not connect. The first failing test was `crates/world/tests/autotile_incremental.rs`, which did not compile on the parent because `replace_terrain` did not exist.
 
 Results: 240 seeded random edits across three terrains and empty cells produce the same terrain layer, the same tile-map diff and the same sampled tile as a full recompute, and connected terrains pick the joined edge variants with their own solid and opaque flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Add import property values and named errors
+
+Plan: add the optional `import` feature (enabled by default so integration tests run under the default feature set, and removable with `--no-default-features`) with ordered property values and a named import error that carries a context and a message. Property floats stay as `Fx` and serialize through a local serde helper that stores the raw `i32`, so `fixed` needs no serde dependency. The first failing test was `crates/world/tests/import_error.rs`, which did not compile on the parent because `world::import` did not exist.
+
+Results: every property kind is available, errors keep their context and message and display as `context: message`, and property floats round trip as raw fixed-point integers. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.

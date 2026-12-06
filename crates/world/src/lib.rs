@@ -6,9 +6,13 @@ mod coords;
 mod distance;
 mod draw;
 mod geometry;
+#[cfg(feature = "import")]
+pub mod import;
 mod noise;
 mod path;
 mod ray;
+#[cfg(feature = "import")]
+mod serde_fx;
 mod state;
 mod sweep;
 mod tiles;
