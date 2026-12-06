@@ -88,7 +88,10 @@ impl FixedFactory {
 
 impl PhysicsFactory for FixedFactory {
     fn supports(&self, capability: Capability) -> bool {
-        matches!(capability, Capability::StackStability)
+        matches!(
+            capability,
+            Capability::StackStability | Capability::TileContacts
+        )
     }
 
     fn create(
