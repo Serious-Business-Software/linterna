@@ -8,7 +8,7 @@ pub mod plural;
 pub mod table;
 
 pub use locale::{Locale, TagError};
-pub use message::Message;
+pub use message::{Arg, Args, FormatError, Message};
 pub use number::{format_fx, format_integer};
 pub use plural::{CategoryError, PluralCategory, plural_categories, plural_category};
 pub use table::{StringTable, TableError};

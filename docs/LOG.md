@@ -3240,3 +3240,17 @@ and `TableError` imports.
 Results: text and plural messages load, escaped braces stay literal, several files merge, and each
 validation failure names the file and key. `cargo fmt --all --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Render messages with arguments and plurals
+
+Plan: add `Args`, `Arg`, `FormatError` and `Message::format`. Patterns substitute named text and
+integers, with integers using the locale's grouping separator, and `{{` and `}}` stay literal.
+Plural messages take the `count` integer, select the locale's CLDR category, and render that form.
+Pattern parsing is shared with table validation so a loaded table cannot fail at render time. The
+first red file is `crates/locale/tests/messages.rs`: it failed on the parent with unresolved `Args`
+and `FormatError` imports and no `Message::format` method.
+
+Results: named and numeric interpolation, escaped braces, missing-argument errors, English,
+Russian, Arabic and French plural selection, non-integer counts, and extra named plural arguments
+all pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
+`cargo test --workspace` pass.
