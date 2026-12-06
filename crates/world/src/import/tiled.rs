@@ -3,7 +3,7 @@
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
-use super::{ImportError, PropertyMap, parse_value};
+use super::{ImportError, PropertyMap, TileTransform, parse_value};
 use crate::{Chunk, ChunkCoord, Tile, TileCoord, TileMap};
 
 /// A tileset referenced by a Tiled map, with the `first_gid` that selects it.
@@ -30,6 +30,7 @@ pub struct TiledLayer {
     pub infinite: bool,
     pub properties: PropertyMap,
     pub tiles: TileMap,
+    pub transforms: BTreeMap<TileCoord, TileTransform>,
 }
 
 /// The parsed parts of a Tiled map.
@@ -71,7 +72,19 @@ struct RawLayer {
     #[serde(default)]
     data: Vec<u32>,
     #[serde(default)]
+    chunks: Vec<RawChunk>,
+    #[serde(default)]
     properties: Vec<RawProperty>,
+}
+
+#[derive(Deserialize)]
+struct RawChunk {
+    width: Option<u32>,
+    height: Option<u32>,
+    x: Option<i64>,
+    y: Option<i64>,
+    #[serde(default)]
+    data: Vec<u32>,
 }
 
 #[derive(Deserialize)]
@@ -170,11 +183,14 @@ impl TiledMap {
                 ));
             }
             let context = format!("layer {name:?}");
+            let infinite = !raw_layer.chunks.is_empty();
             let mut map = TileMap::new(0, 0, empty_chunk);
+            let mut transforms = BTreeMap::new();
             let mut write = |x: i64, y: i64, gid: u32| -> Result<(), ImportError> {
                 if gid == 0 {
                     return Ok(());
                 }
+                let (gid, transform) = TileTransform::from_gid(gid);
                 let tileset = tilesets
                     .iter()
                     .rev()
@@ -196,21 +212,46 @@ impl TiledMap {
                     y: add(y, raw_layer.y.unwrap_or(0), &context)?,
                 };
                 map.set(coord, Tile { id, ..Tile::EMPTY });
+                transforms.insert(coord, transform);
                 Ok(())
             };
-            let width = required(raw_layer.width, &context, "width")?;
-            let height = required(raw_layer.height, &context, "height")?;
-            let expected = u64::from(width) * u64::from(height);
-            if raw_layer.data.len() as u64 != expected {
-                return Err(ImportError::new(
-                    &context,
-                    format!("has {} tiles, expected {expected}", raw_layer.data.len()),
-                ));
-            }
-            for (index, gid) in raw_layer.data.into_iter().enumerate() {
-                let col = (index as u64 % u64::from(width)) as i64;
-                let row = (index as u64 / u64::from(width)) as i64;
-                write(col, row, gid)?;
+            if infinite {
+                for chunk in raw_layer.chunks {
+                    let width = required(chunk.width, &context, "chunk width")?;
+                    let height = required(chunk.height, &context, "chunk height")?;
+                    let x = required(chunk.x, &context, "chunk x")?;
+                    let y = required(chunk.y, &context, "chunk y")?;
+                    let expected = u64::from(width) * u64::from(height);
+                    if chunk.data.len() as u64 != expected {
+                        return Err(ImportError::new(
+                            &context,
+                            format!(
+                                "chunk at ({x}, {y}) has {} tiles, expected {expected}",
+                                chunk.data.len()
+                            ),
+                        ));
+                    }
+                    for (index, gid) in chunk.data.into_iter().enumerate() {
+                        let col = (index as u64 % u64::from(width)) as i64;
+                        let row = (index as u64 / u64::from(width)) as i64;
+                        write(x + col, y + row, gid)?;
+                    }
+                }
+            } else {
+                let width = required(raw_layer.width, &context, "width")?;
+                let height = required(raw_layer.height, &context, "height")?;
+                let expected = u64::from(width) * u64::from(height);
+                if raw_layer.data.len() as u64 != expected {
+                    return Err(ImportError::new(
+                        &context,
+                        format!("has {} tiles, expected {expected}", raw_layer.data.len()),
+                    ));
+                }
+                for (index, gid) in raw_layer.data.into_iter().enumerate() {
+                    let col = (index as u64 % u64::from(width)) as i64;
+                    let row = (index as u64 / u64::from(width)) as i64;
+                    write(col, row, gid)?;
+                }
             }
             layers.push(TiledLayer {
                 name,
@@ -220,9 +261,10 @@ impl TiledMap {
                     .map_err(|_| ImportError::new(&context, "y is out of range"))?,
                 width: raw_layer.width.unwrap_or(0),
                 height: raw_layer.height.unwrap_or(0),
-                infinite: false,
+                infinite,
                 properties: parse_properties(raw_layer.properties, &context)?,
                 tiles: map,
+                transforms,
             });
         }
 

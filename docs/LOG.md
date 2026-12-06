@@ -3551,3 +3551,9 @@ Results: every property kind is available, errors keep their context and message
 Plan: add a Tiled `.tmj` parser for orthogonal maps with embedded tilesets and finite layers. The parser reads map, layer and tileset properties, maps local tile indices to nonzero engine tile IDs, keeps layer offsets, and names the layer for bad data. The first failing test was `crates/world/tests/tiled_finite_layers.rs`, which did not compile on the parent because the Tiled types did not exist.
 
 Results: finite layers keep offsets, tile IDs and properties, and the error cases name the map or layer. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import Tiled chunked layers and flip flags
+
+Plan: extend the Tiled parser with infinite chunk layers and Tiled's three high-bit transform flags. Chunks keep their negative coordinates, each global tile ID is split into its base gid and flip flags, and every written cell records its transform. A fixture under the test directory has every flip combination and an infinite chunk with negative coordinates. The first failing test was `crates/world/tests/tiled_tiles.rs`, which did not compile on the parent because `TileTransform` and the chunked layer fields did not exist.
+
+Results: the finite layer keeps layer offsets and reads every flip flag, the infinite chunk keeps its negative coordinates, and the existing finite error cases still name the map or layer. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.

@@ -30,6 +30,61 @@ pub enum PropertyValue {
 /// Custom properties keyed by name.
 pub type PropertyMap = BTreeMap<String, PropertyValue>;
 
+/// Which Tiled high-bit transform flags a tile carries.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TileTransform {
+    pub flip_x: bool,
+    pub flip_y: bool,
+    pub diagonal: bool,
+}
+
+impl TileTransform {
+    /// No flip or rotation.
+    pub const NONE: Self = Self {
+        flip_x: false,
+        flip_y: false,
+        diagonal: false,
+    };
+
+    /// Splits a Tiled global tile ID into its base gid and transform flags.
+    ///
+    /// Tiled's three high bits are horizontal flip (`0x80000000`), vertical flip
+    /// (`0x40000000`) and the diagonal flip that also expresses quarter turns
+    /// (`0x20000000`).
+    pub fn from_gid(gid: u32) -> (u32, Self) {
+        (
+            gid & 0x1fff_ffff,
+            Self {
+                flip_x: gid & 0x8000_0000 != 0,
+                flip_y: gid & 0x4000_0000 != 0,
+                diagonal: gid & 0x2000_0000 != 0,
+            },
+        )
+    }
+
+    /// The number of clockwise quarter turns Tiled's flag combination expresses.
+    pub fn rotation_quarters(self) -> u8 {
+        match (self.diagonal, self.flip_x, self.flip_y) {
+            (false, _, false) => 0,
+            (false, _, true) => 2,
+            (true, true, false) => 1,
+            (true, true, true) => 3,
+            (true, false, false) => 0,
+            (true, false, true) => 2,
+        }
+    }
+}
+
+impl fmt::Display for TileTransform {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "flip_x={} flip_y={} diagonal={}",
+            self.flip_x, self.flip_y, self.diagonal
+        )
+    }
+}
+
 /// An import error that names the file, map, layer or object that failed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportError {
