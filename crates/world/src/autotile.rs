@@ -249,6 +249,12 @@ impl AutotileLayer {
         previous
     }
 
+    /// Replaces the whole terrain layer, then applies it. Cells that lose terrain are cleared.
+    pub fn replace_terrain(&mut self, map: &mut TileMap, terrain: BTreeMap<TileCoord, TerrainId>) {
+        self.terrain = terrain;
+        self.apply(map);
+    }
+
     /// Recomputes every cell that has terrain or touches terrain, plus every cell this layer
     /// has written before. This is the deterministic full rebuild.
     pub fn apply(&mut self, map: &mut TileMap) {

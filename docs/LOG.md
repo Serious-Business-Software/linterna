@@ -3533,3 +3533,9 @@ Results: edge and Wang masks index every bit, the blob table has 47 unique canon
 Plan: add the `AutotileLayer` that stores terrain cells, applies the mask for the rule set, and writes the chosen variant into a tile map. It supports single-cell edits, a full `apply` rebuild, connected terrains and a deterministic state hash. The first failing test was `crates/world/tests/autotile_masks.rs`, which did not compile on the parent because `AutotileLayer` and its methods did not exist.
 
 Results: edge, blob and Wang layers pick lone, corner, T-junction, line and full-interior variants, solid and opaque flags reach every variant, and connected terrains share their edge masks. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Recompute only an edited tile and its neighbours
+
+Plan: make the incremental contract explicit with a `replace_terrain` batch entry point and prove that repeated single-cell edits, including clearing and changing terrain, end in exactly the same map as a fresh full rebuild. Also cover connected terrains: grass and tall grass treat each other as the same terrain through each rule's connection set, while an unrelated terrain does not connect. The first failing test was `crates/world/tests/autotile_incremental.rs`, which did not compile on the parent because `replace_terrain` did not exist.
+
+Results: 240 seeded random edits across three terrains and empty cells produce the same terrain layer, the same tile-map diff and the same sampled tile as a full recompute, and connected terrains pick the joined edge variants with their own solid and opaque flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
