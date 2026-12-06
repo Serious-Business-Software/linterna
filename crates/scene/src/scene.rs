@@ -386,6 +386,22 @@ impl<C> Scene<C> {
             None => None,
         };
         let old_parent = self.slots[old_index].value.as_ref().expect("live").parent;
+        let new_len = match new_parent {
+            Some(parent) if Some(parent) == old_parent => self.children(parent)?.len() - 1,
+            Some(parent) => self.children(parent)?.len(),
+            None if old_parent.is_none() => self.roots.len() - 1,
+            None => self.roots.len(),
+        };
+        let insert = index.unwrap_or(new_len);
+        if insert > new_len {
+            return Err(match new_parent {
+                Some(parent) => SceneError::BadIndex {
+                    parent,
+                    index: insert,
+                },
+                None => SceneError::BadRootIndex(insert),
+            });
+        }
         if let Some(parent) = old_parent {
             let parent_index = self.live_index(parent)?;
             self.slots[parent_index]
@@ -421,16 +437,6 @@ impl<C> Scene<C> {
             }
             None => &mut self.roots,
         };
-        let insert = index.unwrap_or(list.len());
-        if insert > list.len() {
-            return Err(match new_parent {
-                Some(parent) => SceneError::BadIndex {
-                    parent,
-                    index: insert,
-                },
-                None => SceneError::BadRootIndex(insert),
-            });
-        }
         list.insert(insert, id);
         self.mark_dirty(old_index);
         Ok(())

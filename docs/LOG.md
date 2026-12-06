@@ -3341,3 +3341,9 @@ Results: two instances get different ids, sibling references point at the matchi
 Plan: merge each override's JSON object into the selected prefab node's JSON form before allocation, so whole fields such as `z` and individual component fields can change without touching the stored prefab. Select nodes by local id, name or slash-separated path, including a path through a nested prefab, and apply nested instances' own overrides when they instantiate. The first failing test is `crates/scene/tests/prefab_overrides.rs`, which does not compile on the parent because `instantiate_with` and override application are missing.
 
 Results: two instances of one prefab keep different component fields and z order, nested prefabs combine their own override with an outer path override, and a missing node or malformed field is a structured error. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Keep a failed indexed reparent atomic
+
+Plan: `reparent_at` validated its sibling index after removing the node from the old list, so an out-of-range index left a detached node whose parent already pointed at the new parent. Compute the target list length and validate the index before any mutation, including the same-parent and root cases. The first failing test is `crates/scene/tests/reparent_errors.rs`, which failed on the parent because the rejected child moved under the new parent and the rejected root disappeared from the root list.
+
+Results: both out-of-range child and root index errors leave parents, child lists, roots and world transforms unchanged. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
