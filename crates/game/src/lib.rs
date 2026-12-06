@@ -12,6 +12,7 @@ pub mod overrides;
 pub mod parallax;
 pub mod particles;
 pub mod replay;
+pub mod serde_fx;
 pub mod serde_pos;
 pub mod session;
 pub mod shell;
