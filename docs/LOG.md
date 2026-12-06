@@ -3613,3 +3613,10 @@ Results: the hanging revolute body sleeps and its final tick reports the two joi
 Plan: replace the joint count capped extra sweeps with the configured velocity passes and keep each joint's accumulated impulse per constrained axis, angular row, and prismatic limit row. Apply those stored rows before the passes and update them with the usual accumulated-impulse clamp so the fixed passes converge without brute force. Store the joint rows in the fixed solver checkpoint so an existing mid-swing chain continuation still matches after restore. The first red file is `crates/physics/tests/fixed_solver_budget.rs`: on the parent the ten-link chain's extra joint sweeps solved far more rows than the velocity plus position pass budget times the awake rows.
 
 Results: the ten-link chain still settles and sleeps, its mid-swing checkpoint continuation still matches, the forty sleeping boxes add no solved rows, and one tick solves no more than the configured velocity plus position passes times the awake rows. All physics tests pass.
+
+
+## [P-11] Warm start contacts by feature and tile cell
+
+Plan: keep each contact point's accumulated normal and tangent impulse from the previous tick, match it by collider pair plus clipped feature slot or tile cell, apply it before the velocity passes, and clamp the accumulated tangent impulse as sequential impulses requires. A changed contact set drops its old impulses instead of applying one stale point to a new face. Store the matched rows in the fixed solver checkpoint beside the joint rows so contact continuation still restores exactly. A five box stack with alternate cells offset by one unit and friction 4 never sleeps in the fixed iteration budget without these carried impulses, which is the measurable case the new test uses. The first red file is `crates/physics/tests/fixed_warm_start.rs`: on the parent the offset stack was still moving after 400 ticks, while the loaded chain case already held.
+
+Results: the offset stack sleeps by tick 234, the heavier ten-link chain settles with every anchor within 0.01 units, and the existing contact, checkpoint, stack and sleep tests pass.

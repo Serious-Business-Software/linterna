@@ -5,7 +5,7 @@ use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 const SOLVER_MAGIC: [u8; 4] = *b"LNFS";
-const SOLVER_VERSION: u32 = 2;
+const SOLVER_VERSION: u32 = 3;
 
 #[derive(Clone, Debug)]
 struct FixedBody {
@@ -27,6 +27,25 @@ impl FixedBody {
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ContactImpulse {
+    normal: Fx,
+    tangent: Fx,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum ContactFeature {
+    Point(u32),
+    Tile(TileCoord),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct ContactKey {
+    first: ColliderId,
+    second: ColliderId,
+    feature: ContactFeature,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct JointWarm {
     linear: [Fx; 2],
     angular: Fx,
@@ -35,6 +54,7 @@ struct JointWarm {
 
 #[derive(Clone, Debug)]
 struct ManifoldPoint {
+    key: ContactKey,
     point: Vec2Fx,
     depth: Fx,
     normal_impulse: Fx,
@@ -56,6 +76,7 @@ type DecodedState = (
     CommandState,
     BTreeMap<BodyId, FixedBody>,
     BTreeMap<JointId, JointWarm>,
+    BTreeMap<ContactKey, ContactImpulse>,
 );
 
 struct TileContacts {
@@ -126,6 +147,7 @@ pub struct FixedWorld {
     topology: CommandState,
     bodies: BTreeMap<BodyId, FixedBody>,
     joint_warm: BTreeMap<JointId, JointWarm>,
+    contact_warm: BTreeMap<ContactKey, ContactImpulse>,
     stats: SolverStats,
 }
 
@@ -137,6 +159,7 @@ impl FixedWorld {
             topology: CommandState::default(),
             bodies: BTreeMap::new(),
             joint_warm: BTreeMap::new(),
+            contact_warm: BTreeMap::new(),
             stats: SolverStats::default(),
         }
     }
@@ -554,14 +577,25 @@ impl FixedWorld {
             }
             let points = contact_points
                 .into_iter()
-                .map(|point| ManifoldPoint {
-                    point: point.point,
-                    depth: point.depth,
-                    normal_impulse: Fx::ZERO,
-                    tangent_impulse: Fx::ZERO,
-                    bias: Fx::ZERO,
+                .enumerate()
+                .map(|(slot, point)| {
+                    let key = ContactKey {
+                        first,
+                        second,
+                        feature: ContactFeature::Point(slot as u32),
+                    };
+                    let warm = self.contact_warm.get(&key).copied().unwrap_or_default();
+                    ManifoldPoint {
+                        key,
+                        point: point.point,
+                        depth: point.depth,
+                        normal_impulse: warm.normal,
+                        tangent_impulse: warm.tangent,
+                        bias: Fx::ZERO,
+                    }
                 })
                 .collect();
+            let points = keep_contact_warm(points, &self.contact_warm);
             manifolds.push(Manifold {
                 a: *body_a,
                 b: *body_b,
@@ -629,54 +663,77 @@ impl FixedWorld {
                     points: Vec::new(),
                     tiles: Vec::new(),
                 });
-            normal.points.extend(contact.points);
-            normal.tiles.push(tile);
+            for point in contact.points {
+                normal.points.push(point);
+                normal.tiles.push(tile);
+            }
         }
-        for (_, group) in tile_contacts {
+        for ((first, second), group) in tile_contacts {
             for (_, normal) in group.normals {
                 let normal_vector = normal.normal;
                 let tiles = normal.tiles;
-                let mut points = normal.points;
-                points.sort_unstable_by_key(|point| (point.point.x.0, point.point.y.0));
-                let mut unique: Vec<crate::collide::ContactPoint> = Vec::new();
-                for point in points {
-                    if let Some(last) = unique.last_mut()
-                        && last.point == point.point
+                let points = normal.points;
+                let mut unique: Vec<(crate::collide::ContactPoint, TileCoord)> =
+                    points.into_iter().zip(tiles).collect();
+                unique.sort_unstable_by_key(|(point, _)| (point.point.x.0, point.point.y.0));
+                let mut merged: Vec<(crate::collide::ContactPoint, TileCoord)> = Vec::new();
+                for (point, tile) in unique {
+                    if let Some(last) = merged.last_mut()
+                        && last.0.point == point.point
                     {
-                        last.depth = last.depth.max(point.depth);
+                        last.0.depth = last.0.depth.max(point.depth);
                     } else {
-                        unique.push(point);
+                        merged.push((point, tile));
                     }
                 }
                 let tangent = Vec2Fx::new(normal_vector.y.neg(), normal_vector.x);
                 let projection = |point: &crate::collide::ContactPoint| {
                     crate::collide::dot_raw(point.point, tangent)
                 };
-                let low = unique.iter().min_by_key(|point| projection(point)).copied();
-                let high = unique.iter().max_by_key(|point| projection(point)).copied();
-                if let (Some(low), Some(high)) = (low, high)
-                    && tiles_connected(&tiles)
+                let low = merged
+                    .iter()
+                    .min_by_key(|(point, _)| projection(point))
+                    .copied();
+                let high = merged
+                    .iter()
+                    .max_by_key(|(point, _)| projection(point))
+                    .copied();
+                if let (Some((low, low_tile)), Some((high, _))) = (low, high)
+                    && tiles_connected(&normal_tiles(&merged))
                     && self.centered_contact(group.a, group.b, normal_vector, &[low, high])?
                 {
                     let midpoint = Vec2Fx::new(
                         low.point.x.add(high.point.x).div(Fx::from_int(2)),
                         low.point.y.add(high.point.y).div(Fx::from_int(2)),
                     );
-                    unique = vec![crate::collide::ContactPoint {
-                        point: midpoint,
-                        depth: low.depth.max(high.depth),
-                    }];
+                    merged = vec![(
+                        crate::collide::ContactPoint {
+                            point: midpoint,
+                            depth: low.depth.max(high.depth),
+                        },
+                        low_tile,
+                    )];
                 }
-                let points = unique
+                let points = merged
                     .into_iter()
-                    .map(|point| ManifoldPoint {
-                        point: point.point,
-                        depth: point.depth,
-                        normal_impulse: Fx::ZERO,
-                        tangent_impulse: Fx::ZERO,
-                        bias: Fx::ZERO,
+                    .map(|(point, tile)| {
+                        let key = ContactKey {
+                            first,
+                            second,
+                            feature: ContactFeature::Tile(tile),
+                        };
+                        let warm = self.contact_warm.get(&key).copied().unwrap_or_default();
+                        ManifoldPoint {
+                            key,
+                            point: point.point,
+                            depth: point.depth,
+                            normal_impulse: warm.normal,
+                            tangent_impulse: warm.tangent,
+                            bias: Fx::ZERO,
+                        }
                     })
                     .collect();
+                let points = keep_contact_warm(points, &self.contact_warm);
                 manifolds.push(Manifold {
                     a: group.a,
                     b: group.b,
@@ -713,6 +770,7 @@ impl FixedWorld {
             }
         }
         if manifolds.is_empty() && joints.is_empty() {
+            self.contact_warm.clear();
             self.update_sleep(&manifolds, &joints);
             return Ok(());
         }
@@ -788,6 +846,7 @@ impl FixedWorld {
                 let (id, joint) = &joints[index];
                 self.apply_joint_warm(*id, joint, &warm)?;
             }
+            self.warm_start_contacts(&manifolds, &contacts[island])?;
         }
 
         let velocity_iterations = self.config.solver.iterations.max(1);
@@ -833,7 +892,48 @@ impl FixedWorld {
             }
         }
         self.joint_warm = warm;
+        self.contact_warm = manifolds
+            .iter()
+            .flat_map(|manifold| {
+                manifold.points.iter().map(|point| {
+                    (
+                        point.key,
+                        ContactImpulse {
+                            normal: point.normal_impulse,
+                            tangent: point.tangent_impulse,
+                        },
+                    )
+                })
+            })
+            .collect();
         self.update_sleep(&manifolds, &joints);
+        Ok(())
+    }
+
+    fn warm_start_contacts(
+        &mut self,
+        manifolds: &[Manifold],
+        indices: &[usize],
+    ) -> Result<(), PhysicsError> {
+        for &index in indices {
+            let manifold = &manifolds[index];
+            if !self.active(manifold) {
+                continue;
+            }
+            let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
+            for point in &manifold.points {
+                let impulse = manifold
+                    .normal
+                    .scale(point.normal_impulse)
+                    .add(tangent.scale(point.tangent_impulse));
+                self.apply_contact(manifold.a, point.point, impulse)?;
+                self.apply_contact(
+                    manifold.b,
+                    point.point,
+                    Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+                )?;
+            }
+        }
         Ok(())
     }
 
@@ -1782,6 +1882,28 @@ impl FixedWorld {
             put_fx(&mut bytes, warm.angular);
             put_fx(&mut bytes, warm.limit);
         }
+        put_u32(
+            &mut bytes,
+            u32::try_from(self.contact_warm.len())
+                .map_err(|_| PhysicsError::LimitExceeded("checkpoint contact warm count"))?,
+        );
+        for (key, impulse) in &self.contact_warm {
+            put_u64(&mut bytes, key.first.0);
+            put_u64(&mut bytes, key.second.0);
+            match key.feature {
+                ContactFeature::Point(slot) => {
+                    bytes.push(0);
+                    put_u32(&mut bytes, slot);
+                }
+                ContactFeature::Tile(tile) => {
+                    bytes.push(1);
+                    put_u32(&mut bytes, tile.x as u32);
+                    put_u32(&mut bytes, tile.y as u32);
+                }
+            }
+            put_fx(&mut bytes, impulse.normal);
+            put_fx(&mut bytes, impulse.tangent);
+        }
         Ok(bytes)
     }
 
@@ -1835,6 +1957,42 @@ impl FixedWorld {
             };
             joint_warm.insert(joint_id, warm);
         }
+        let contact_count = reader.word()? as usize;
+        if contact_count > config.limits.max_colliders as usize {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let mut contact_warm = BTreeMap::new();
+        for _ in 0..contact_count {
+            let first = ColliderId(reader.long()?);
+            let second = ColliderId(reader.long()?);
+            if !topology.colliders.contains_key(&first) || !topology.colliders.contains_key(&second)
+            {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let feature = match reader.take(1)?[0] {
+                0 => ContactFeature::Point(reader.word()?),
+                1 => ContactFeature::Tile(TileCoord {
+                    x: reader.signed()?,
+                    y: reader.signed()?,
+                }),
+                _ => return Err(PhysicsError::InvalidCheckpoint),
+            };
+            let key = ContactKey {
+                first,
+                second,
+                feature,
+            };
+            if contact_warm.contains_key(&key) {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            contact_warm.insert(
+                key,
+                ContactImpulse {
+                    normal: reader.fx()?,
+                    tangent: reader.fx()?,
+                },
+            );
+        }
         if !reader.is_empty() {
             return Err(PhysicsError::InvalidCheckpoint);
         }
@@ -1876,7 +2034,7 @@ impl FixedWorld {
         if id.validate().is_err() {
             return Err(PhysicsError::InvalidCheckpoint);
         }
-        Ok((topology, bodies, joint_warm))
+        Ok((topology, bodies, joint_warm, contact_warm))
     }
 }
 
@@ -1953,7 +2111,7 @@ impl PhysicsBackend for FixedWorld {
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
-        let (topology, bodies, joint_warm) =
+        let (topology, bodies, joint_warm, contact_warm) =
             Self::decode_state(&self.id, &self.config, checkpoint.state)?;
         if topology.tick() != checkpoint.tick {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -1964,6 +2122,7 @@ impl PhysicsBackend for FixedWorld {
             topology,
             bodies,
             joint_warm,
+            contact_warm,
             stats: SolverStats::default(),
         };
         Ok(())
@@ -1996,6 +2155,24 @@ fn joint_axis(delta: Vec2Fx) -> Vec2Fx {
     } else {
         direction
     }
+}
+
+fn keep_contact_warm(
+    mut points: Vec<ManifoldPoint>,
+    warm: &BTreeMap<ContactKey, ContactImpulse>,
+) -> Vec<ManifoldPoint> {
+    if points.iter().all(|point| warm.contains_key(&point.key)) {
+        return points;
+    }
+    for point in &mut points {
+        point.normal_impulse = Fx::ZERO;
+        point.tangent_impulse = Fx::ZERO;
+    }
+    points
+}
+
+fn normal_tiles(points: &[(crate::collide::ContactPoint, TileCoord)]) -> Vec<TileCoord> {
+    points.iter().map(|(_, tile)| *tile).collect()
 }
 
 fn tiles_connected(tiles: &[TileCoord]) -> bool {
