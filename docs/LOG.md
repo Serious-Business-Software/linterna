@@ -3226,3 +3226,17 @@ table loader and the renderer can share one representation. The first red file i
 Results: text messages expose their pattern and no plural forms, while plural messages expose their
 category map and no text pattern. `cargo fmt --all --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Load and validate string tables
+
+Plan: add `StringTable`, `Message` and `TableError`. Each JSON file is a flat map from key to a text
+pattern or an object of CLDR plural forms. Loading validates placeholders and escaped braces,
+rejects unknown plural categories, requires every category the locale can select, and detects
+duplicate message keys and duplicate plural forms, naming the file and key. Merging another file
+for the same locale adds its keys and rejects a key already present. The first red file is
+`crates/locale/tests/tables.rs`: it failed on the parent with unresolved `Message`, `StringTable`
+and `TableError` imports.
+
+Results: text and plural messages load, escaped braces stay literal, several files merge, and each
+validation failure names the file and key. `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass.
