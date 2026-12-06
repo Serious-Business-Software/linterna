@@ -3651,3 +3651,9 @@ Results: the checkpoint after removing the only joint restores into a fresh worl
 Plan: Dodge and Platformer drew coloured boxes and circles. Their art is now 16 by 16 pixel sprites drawn with the owner's sprite engine (run locally) from text grids in one shared palette and exported as horizontal sheets: Dodge has a two-frame player, a two-frame chaser and a floor tile; Platformer has a hero with stand, run and jump frames, grass and dirt tiles and a four-frame spinning coin. They are packed by `cargo xtask assets` like `lantern`'s. The generated table imported `game::`, which a game built only on the `linterna` facade does not depend on, so the packer now writes `linterna::game::` when the crate's `Cargo.toml` has a `linterna` dependency (first failing test: `xtask/tests/assets_facade.rs`, which does not compile on the parent because `uses_facade` and the facade path are missing). Platformer's state gains a tick count and the facing direction, for animation and mirroring; both are hashed. Collision and the configs are unchanged.
 
 Results: the facade and engine table tests pass, `cargo xtask assets --check` passes, every samples test passes, and headless captures of both games show the sprites at the expected places.
+
+## [F-83] Version 0.2.0
+
+Plan: the release after v0.1.0 adds backward-compatible features (the `linterna` facade with `run`, `play` and sounds, fixed-point operators, `serde_fx`, the samples with sprites and the guide, navigation meshes, the AI crate, autotiling with Tiled and LDtk import, scene prefabs and the island solver), so the workspace version moves to 0.2.0, a minor bump. No code changes.
+
+Results: `Cargo.toml` and `Cargo.lock` carry 0.2.0.
