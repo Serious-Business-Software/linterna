@@ -563,6 +563,13 @@ pub fn protected_findings(repo: &Path, parent: &str, candidate: &str) -> Result<
             if test_rs && status != "D" {
                 let show = |rev: &str| git(repo, &["show", &format!("{rev}:{path}")]);
                 let tests: Vec<String> = match status {
+                    // A new harness in the exact F-68 grammar carries only `#[path]` lines, which the
+                    // `harness` row checks file by file; any other content keeps the attribute rule.
+                    "A" if super::harness::is_harness_path(path)
+                        && super::harness::parse_harness(&show(candidate)?).is_ok() =>
+                    {
+                        Vec::new()
+                    }
                     "A" => super::freeze::new_test_file_violations(path, &show(candidate)?),
                     _ => super::freeze::violations(&show(parent)?, &show(candidate)?),
                 };
