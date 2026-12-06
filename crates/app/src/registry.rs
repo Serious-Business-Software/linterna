@@ -73,6 +73,13 @@ pub fn pong_audio_player<B: audio::AudioBackend>(
     pong::sounds::audio_player(backend)
 }
 
+/// Builds the survival slice's audio player from its embedded sounds (see `survival::sounds`).
+pub fn survival_audio_player<B: audio::AudioBackend>(
+    backend: B,
+) -> anyhow::Result<audio::AudioPlayer<B>> {
+    survival::sounds::sounds().player(backend)
+}
+
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).
 pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_json::Value>> {
     match name {
@@ -84,7 +91,11 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
         "lantern" => {
             game_cmd::execute::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), cmd)
         }
-        "survival" => game_cmd::execute::<survival::SurvivalRun>(SURVIVAL_CONFIG, cmd),
+        "survival" => game_cmd::execute_with_audio::<survival::SurvivalRun>(
+            SURVIVAL_CONFIG,
+            cmd,
+            Some(survival_audio_player),
+        ),
         "particles" => {
             game_cmd::execute::<crate::particles_preview::Particles>(PARTICLES_CONFIG, cmd)
         }
