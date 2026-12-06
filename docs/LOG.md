@@ -3329,3 +3329,9 @@ Results: component iteration is sorted, components follow node removal, a JSON r
 Plan: add a default `remap_node_ids` hook to `Component` so prefab instancing can rewrite references a component holds. The default does nothing, which is right for components without node ids. The first failing test is `crates/scene/tests/component_remap.rs`, which does not compile on the parent because the method is missing.
 
 Results: a component without references keeps its value after a remap.
+
+## [E-4] Instantiate prefabs with fresh ids and remapped references
+
+Plan: add serializable prefab nodes and instances, allocate every direct node before attaching components, build a prefab-local index to scene-id map, and call the `Component` remap hook with that map. Nested prefab instances recurse with their own map so an inner prefab can reference its own siblings. Prefabs also read and write JSON. The first failing test is `crates/scene/tests/prefabs.rs`, which does not compile on the parent because the prefab types and instantiation API are missing.
+
+Results: two instances get different ids, sibling references point at the matching instance, a prefab lands under a rotated parent at the expected local pose, nested prefabs remap their own references, JSON round trips, duplicate local ids are refused, and child order is preserved. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
