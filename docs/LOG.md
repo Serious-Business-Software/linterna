@@ -3311,3 +3311,9 @@ Results: translate, rotate and scale chains compose exactly at quarter turns, no
 Plan: add `Node`, ordered roots and children, stable generational slots, and a top-down world-transform cache. Editing a node marks only it and its descendants dirty, so reading a clean sibling does not recompute it. Root world positions use `WorldPos`; adding a child with a world position converts it to a parent-relative offset. The first failing test is `crates/scene/tests/world_cache.rs`, which does not compile on the parent because `Scene`, `Node` and the world-transform cache are missing.
 
 Results: a parent move recomputes only its dirty subtree, a clean sibling keeps its cache, absolute and local positions convert correctly, and the tank example puts the barrel tip at the expected world position within one fixed-point step. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add reparenting, sibling order, removal and path lookup
+
+Plan: complete the edit surface with reparenting both while keeping local transforms and while keeping world transforms, sibling reordering, subtree removal with generation bumps, depth-first traversal, find by name and slash-separated path lookup. Cycles are rejected before the graph changes. The first failing test is `crates/scene/tests/hierarchy.rs`, which does not compile on the parent because the edit and traversal methods are missing.
+
+Results: stale ids stay stale after slot reuse, both reparent modes agree on world transforms, cycles are errors, sibling order and depth-first traversal are stable, subtree removal clears descendants, and good and bad path lookups return the expected result. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.

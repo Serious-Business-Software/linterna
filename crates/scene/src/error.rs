@@ -23,6 +23,9 @@ pub enum SceneError {
     /// A sibling index is outside the current child list.
     #[error("child index {index} is out of range for {parent}")]
     BadIndex { parent: NodeId, index: usize },
+    /// A root index is outside the root list.
+    #[error("root index {0} is out of range")]
+    BadRootIndex(usize),
     /// A prefab contains two nodes with the same local id.
     #[error("prefab node id {0} is used more than once")]
     DuplicatePrefabId(u32),

@@ -73,4 +73,19 @@ impl Node {
         self.enabled = enabled;
         self
     }
+
+    /// The parent id, or `None` for a root.
+    pub fn parent(&self) -> Option<NodeId> {
+        self.parent
+    }
+
+    /// The ordered child ids.
+    pub fn children(&self) -> &[NodeId] {
+        &self.children
+    }
+
+    /// The cached world transform, if it is currently clean.
+    pub fn world_cached(&self) -> Option<WorldTransform> {
+        if self.world_dirty { None } else { self.world }
+    }
 }
