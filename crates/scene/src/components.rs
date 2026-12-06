@@ -10,6 +10,10 @@ use std::collections::BTreeMap;
 /// struct, and implements this trait for it. The default hash uses the component's JSON form, which
 /// keeps it out of the simulation's float and hash-map rules without downcasting.
 pub trait Component: Clone + Serialize + DeserializeOwned {
+    /// Rewrites prefab-local node references to the ids allocated for an instance. The default
+    /// leaves a component with no node references unchanged.
+    fn remap_node_ids(&mut self, _map: &NodeMap) {}
+
     /// Folds this component into a state hash. The default is deterministic for derived serde
     /// structs and enums; override it when a type has its own canonical integer form.
     fn hash_state(&self, h: &mut StateHasher) {

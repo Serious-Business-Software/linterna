@@ -3323,3 +3323,9 @@ Results: stale ids stay stale after slot reuse, both reparent modes agree on wor
 Plan: add a generic component store keyed by node id with iteration in node-id order, a `Component` trait whose default state hash uses the serde form, and a scene hash that covers slots, generations, local transforms, names, flags, z order, parents, children and components but not world caches. Serialization keeps the generational slots and cached transforms, so restore gives the same next ids and the same world transforms. The first failing test is `crates/scene/tests/components_hash.rs`, which does not compile on the parent because the component store and scene hash methods are missing.
 
 Results: component iteration is sorted, components follow node removal, a JSON round trip reproduces the same JSON, hash, world transforms and next id, and the hash ignores transform caches while covering component edits. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Let components remap prefab-local node references
+
+Plan: add a default `remap_node_ids` hook to `Component` so prefab instancing can rewrite references a component holds. The default does nothing, which is right for components without node ids. The first failing test is `crates/scene/tests/component_remap.rs`, which does not compile on the parent because the method is missing.
+
+Results: a component without references keeps its value after a remap.
