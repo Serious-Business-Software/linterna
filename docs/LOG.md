@@ -3395,3 +3395,9 @@ Results: the player lands exactly on the ground, a jump peaks above four units a
 Plan: `linterna::run` passed no audio player, so a game built on the facade could not make a sound. Add `linterna::play::<G>(config)`, a builder with `.seed(n)`, `.sounds(Sounds)` and `.run()`, and `Sounds`, an audio config plus the WAV or Ogg bytes it names (usually `include_str!` and `include_bytes!`). `Sounds::player` checks the config, decodes every file and starts configured music on any backend; `run` uses the default device, or plays silently without one. `linterna::run` is now `play(config).seed(seed).run()`, and `anyhow` is a plain dependency. The first failing test is `crates/linterna/tests/sounds.rs`, which does not compile on the parent because `Sounds` and `play` are missing.
 
 Results: an emitted event plays its configured sound on a recording backend and an unmapped event plays nothing, a config naming a missing sound or a corrupt file is refused, and `play` is in the prelude. The crate builds with no default features and with only `audio`.
+
+## [F-79] Write the make-your-first-game guide
+
+Plan: add `docs/GUIDE.md`, one page from nothing to a tested game: running the samples, a new crate's manifest, a complete minimal game, what each `Game` method does, the determinism rules, a headless test, sound with `linterna::play` and `Sounds`, sprites through `cargo xtask assets`, a map of the other engine modules, and the known gaps (no hot reload, new games are not in the agent registry). The README links to it. Docs only, so no test; the guide's game and test were compiled and run as a temporary crate on the cloud builder before committing.
+
+Results: the guide's game builds, its test passes (60 ticks of holding right moves exactly 30 units and replays to the same hash), and clippy is clean.
