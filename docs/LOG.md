@@ -3293,3 +3293,9 @@ Results: `pt`, `pt-BR` and `pt-AO` treat 0 and 1 as `one`; `pt-PT` treats only 1
 Plan: the first per-crate migration of F-69 failed the gate with "attribute not allowed in a new test file" on `tests/suite/main.rs`. The new-test-file rule bans every attribute except a short list, and `#[path]` is not on it, so no crate could ever adopt the F-68 harness layout. A new harness that parses under the exact F-68 grammar now skips that rule, since the `harness` row already checks each line against the crate's test files; a new harness with anything else (for example a `#[cfg]`) still gets the attribute findings, and `#[path]` in any other new test file is still refused. First failing test: `xtask/tests/gate_harness_new_file.rs`, whose grammar case reported the `#[path]` lines on the parent.
 
 Results: the three new cases pass: the exact-grammar harness has no attribute finding, a harness with an extra attribute and a `#[path]` in an ordinary new test file are still refused.
+
+## [E-4] Add generational node ids and scene errors
+
+Plan: create the `scene` crate with stable generational `NodeId` values and a structured `SceneError` that names the node, path or field that failed. This is the identity layer the graph and prefab instancing build on. The first failing test is `crates/scene/tests/ids.rs`, which does not compile on the parent because the `scene` crate and `NodeId` do not exist.
+
+Results: ids keep their slot and generation, different generations compare unequal, and errors name the node. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
