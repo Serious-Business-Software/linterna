@@ -3377,3 +3377,9 @@ Results: workspace packages are read from the lock, a cache with only third-part
 Plan: `Fx` and `Vec2Fx` live in `fixed`, which may not depend on serde, so game state and configs could not hold them and stored raw integers instead. Add `game::serde_fx` (with `vec2` and `option` submodules) for `#[serde(with = ...)]`, writing the raw Q16.16 `i32` so values round-trip exactly, the same form `serde_pos` uses. A config that derives `JsonSchema` adds `#[schemars(with = "i32")]`; the module doc shows this as a doctest, since new test files may not use `schemars` attributes. The first failing test is `crates/game/tests/serde_fx.rs`, which does not compile on the parent because the module is missing.
 
 Results: `Fx`, `Vec2Fx` and `Option<Fx>` round-trip through JSON as raw integers, a fractional JSON number is refused, and the doctest confirms the schema is an integer.
+
+## [F-76] Add the samples crate with Dodge
+
+Plan: someone starting a game needs a complete, small example to copy. Add `crates/samples`, a library of games built only on `linterna`, with a binary per game and headless tests. The first is Dodge, a top-down survival game: chasers spawn at the arena edge from `TickCtx::rand` and home in on the player, and the score is the time survived. It uses the F-74 operators and F-75 `serde_fx` in its config. `cargo run -p samples --bin dodge` plays it. The first failing test is `crates/samples/tests/dodge.rs`, which does not compile on the parent because the crate is missing.
+
+Results: the same seed and inputs give the same hash and a different seed does not, the player stops at the arena wall, a player who stands still is caught and Action restarts the run, and a bad config is refused by field name.

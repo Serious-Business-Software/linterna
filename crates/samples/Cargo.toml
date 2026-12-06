@@ -1,0 +1,16 @@
+[package]
+name = "samples"
+description = "Small complete games built on the linterna facade, each with headless tests."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+linterna = { path = "../linterna" }
+serde = { version = "1", features = ["derive"] }
+schemars = "1"
+anyhow = "1"
