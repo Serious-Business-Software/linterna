@@ -452,7 +452,18 @@ impl FixedWorld {
         Ok(true)
     }
 
+    fn disabled_contact_pairs(&self) -> BTreeSet<(BodyId, BodyId)> {
+        let mut pairs = BTreeSet::new();
+        for joint in self.topology.joints.values() {
+            if !joint.collide_connected {
+                pairs.insert(ordered_pair(joint.bodies[0], joint.bodies[1]));
+            }
+        }
+        pairs
+    }
+
     fn manifolds(&self) -> Result<Vec<Manifold>, PhysicsError> {
+        let disabled = self.disabled_contact_pairs();
         let mut broad = BroadPhase::new();
         let mut placed = BTreeMap::new();
         for (&collider, def) in &self.topology.colliders {
@@ -496,6 +507,7 @@ impl FixedWorld {
             };
             if !solid_pair(view_a, view_b)
                 || (!self.is_dynamic(*body_a) && !self.is_dynamic(*body_b))
+                || disabled.contains(&ordered_pair(*body_a, *body_b))
             {
                 continue;
             }
@@ -570,7 +582,10 @@ impl FixedWorld {
                 filter: tile_def.filter,
                 kind: tile_def.kind,
             };
-            if !solid_pair(view, tile_view) || !self.is_dynamic(*body) {
+            if !solid_pair(view, tile_view)
+                || !self.is_dynamic(*body)
+                || disabled.contains(&ordered_pair(*body, tile_def.body))
+            {
                 continue;
             }
             let Some(contact) = contact_manifold(shape, &tile_shape(tile)) else {
@@ -738,7 +753,44 @@ impl FixedWorld {
                     let _ = length;
                     self.solve_joint_axis(joint, first, second, axis)?;
                 }
-                _ => (),
+                JointKind::Prismatic {
+                    local_axis_a,
+                    travel,
+                    ..
+                } => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
+                    let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
+                    self.solve_joint_axis(joint, first, second, perpendicular)?;
+                    self.solve_joint_angular(joint.bodies[0], joint.bodies[1])?;
+                    if let Some([min, max]) = travel {
+                        let offset = dot(second.sub(first), axis);
+                        let along = self.relative_velocity_at(
+                            joint.bodies[0],
+                            first,
+                            joint.bodies[1],
+                            second,
+                            axis,
+                        )?;
+                        if (offset <= min && along > Fx::ZERO)
+                            || (offset >= max && along < Fx::ZERO)
+                        {
+                            self.solve_joint_axis(joint, first, second, axis)?;
+                        }
+                    }
+                }
+                JointKind::Weld { .. } => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    for axis in [
+                        Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                        Vec2Fx::new(Fx::ZERO, Fx::ONE),
+                    ] {
+                        self.solve_joint_axis(joint, first, second, axis)?;
+                    }
+                    self.solve_joint_angular(joint.bodies[0], joint.bodies[1])?;
+                }
             }
         }
         Ok(())
@@ -765,6 +817,43 @@ impl FixedWorld {
         Ok(())
     }
 
+    fn solve_joint_angular(&mut self, a: BodyId, b: BodyId) -> Result<(), PhysicsError> {
+        let inverse = self.inverse_inertia(a).add(self.inverse_inertia(b));
+        if inverse <= Fx::ZERO {
+            return Ok(());
+        }
+        let relative = self
+            .bodies
+            .get(&a)
+            .ok_or(PhysicsError::MissingBody(a))?
+            .velocity
+            .angular
+            .sub(
+                self.bodies
+                    .get(&b)
+                    .ok_or(PhysicsError::MissingBody(b))?
+                    .velocity
+                    .angular,
+            );
+        let lambda = relative.neg().div(inverse);
+        self.apply_angular(a, lambda)?;
+        self.apply_angular(b, lambda.neg())?;
+        Ok(())
+    }
+
+    fn apply_angular(&mut self, id: BodyId, impulse: Fx) -> Result<(), PhysicsError> {
+        let inverse = self.inverse_inertia(id);
+        if inverse == Fx::ZERO {
+            return Ok(());
+        }
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?;
+        body.velocity.angular = body.velocity.angular.add(impulse.mul(inverse));
+        Ok(())
+    }
+
     fn joint_active(&self, joint: &JointDef) -> bool {
         joint.bodies.iter().any(|id| {
             self.is_dynamic(*id) && self.bodies.get(id).is_some_and(|body| !body.sleeping)
@@ -776,6 +865,12 @@ impl FixedWorld {
         let center = relative_vec(&self.config, body.pose.position)?;
         let (sin, cos) = sin_cos(body.pose.rotation);
         Ok(center.add(rotate(local, sin, cos)))
+    }
+
+    fn world_axis(&self, id: BodyId, local: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let (sin, cos) = sin_cos(body.pose.rotation);
+        Ok(rotate(local, sin, cos).normalize_or_zero())
     }
 
     fn relative_velocity_at(
@@ -838,7 +933,42 @@ impl FixedWorld {
                         let error = Fx(current - length.raw());
                         self.correct_translation(joint, direction.scale(error), beta)?;
                     }
-                    _ => (),
+                    JointKind::Prismatic {
+                        local_axis_a,
+                        reference_angle,
+                        travel,
+                    } => {
+                        let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
+                        let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
+                        let perpendicular_error = dot(delta, perpendicular);
+                        self.correct_translation(
+                            joint,
+                            perpendicular.scale(perpendicular_error),
+                            beta,
+                        )?;
+                        let offset = dot(delta, axis);
+                        if let Some([min, max]) = travel {
+                            let error = if offset < min {
+                                offset.sub(min)
+                            } else if offset > max {
+                                offset.sub(max)
+                            } else {
+                                Fx::ZERO
+                            };
+                            if error != Fx::ZERO {
+                                self.correct_translation(joint, axis.scale(error), beta)?;
+                            }
+                        }
+                        let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
+                        let error = reference_angle.0.wrapping_sub(current.0) as i32;
+                        self.correct_angle(joint, error, beta)?;
+                    }
+                    JointKind::Weld { reference_angle } => {
+                        self.correct_translation(joint, delta, beta)?;
+                        let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
+                        let error = reference_angle.0.wrapping_sub(current.0) as i32;
+                        self.correct_angle(joint, error, beta)?;
+                    }
                 }
             }
         }
@@ -862,6 +992,52 @@ impl FixedWorld {
         let second = error.scale(self.inverse_mass(b).mul(magnitude));
         self.shift(a, first)?;
         self.shift(b, Vec2Fx::new(second.x.neg(), second.y.neg()))?;
+        Ok(())
+    }
+
+    fn correct_angle(
+        &mut self,
+        joint: &JointDef,
+        error: i32,
+        beta: Fx,
+    ) -> Result<(), PhysicsError> {
+        if error == 0 {
+            return Ok(());
+        }
+        let a = joint.bodies[0];
+        let b = joint.bodies[1];
+        let inverse = self.inverse_inertia(a).add(self.inverse_inertia(b));
+        if inverse <= Fx::ZERO {
+            return Ok(());
+        }
+        let magnitude = beta.div(inverse);
+        let first = Fx(error).mul(self.inverse_inertia(a).mul(magnitude)).raw();
+        let second = Fx(error).mul(self.inverse_inertia(b).mul(magnitude)).raw();
+        self.rotate_body(a, -first)?;
+        self.rotate_body(b, second)?;
+        Ok(())
+    }
+
+    fn relative_angle(&self, a: BodyId, b: BodyId) -> Angle {
+        let first = self
+            .bodies
+            .get(&a)
+            .map(|body| body.pose.rotation)
+            .unwrap_or_default();
+        let second = self
+            .bodies
+            .get(&b)
+            .map(|body| body.pose.rotation)
+            .unwrap_or_default();
+        Angle(second.0.wrapping_sub(first.0))
+    }
+
+    fn rotate_body(&mut self, id: BodyId, delta: i32) -> Result<(), PhysicsError> {
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?;
+        body.pose.rotation = body.pose.rotation.wrapping_add(Angle(delta as u32));
         Ok(())
     }
 
@@ -1440,6 +1616,10 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}
+}
+
+fn ordered_pair(a: BodyId, b: BodyId) -> (BodyId, BodyId) {
+    if a <= b { (a, b) } else { (b, a) }
 }
 
 fn dot(a: Vec2Fx, b: Vec2Fx) -> Fx {
