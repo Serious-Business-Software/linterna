@@ -5,17 +5,14 @@ use anyhow::{Result, bail};
 use std::path::Path;
 use std::process::Command;
 
-/// Errors a test hits when the code it needs does not exist yet (E0583 missing module, E0603 and E0616 private,
-/// E0422 a struct literal of a type the parent lacks).
-const MISSING: [&str; 11] = [
-    "E0425", "E0433", "E0412", "E0432", "E0599", "E0560", "E0609", "E0583", "E0603", "E0616",
-    "E0422",
-];
-
 #[derive(Debug, PartialEq, Eq)]
 pub enum RedResult {
     Assertion,
+    /// The test does not compile on the parent. It compiles and passes on the candidate, so it needs code the
+    /// candidate adds: a missing item (E0425), a missing trait impl (E0277, E0369), a missing trait method
+    /// (E0407) or a changed signature (E0308) alike (F-73).
     MissingSymbols,
+    /// The parent run failed without a panic or any compiler error code.
     OtherCompileError(Vec<String>),
     Passed,
 }
@@ -35,11 +32,10 @@ pub fn classify_parent_run(cargo_output: &str, exit_ok: bool) -> RedResult {
             codes.push(code);
         }
     }
-    let known = |c: &String| MISSING.contains(&c.as_str());
-    if !codes.is_empty() && codes.iter().all(known) {
-        RedResult::MissingSymbols
+    if codes.is_empty() {
+        RedResult::OtherCompileError(codes)
     } else {
-        RedResult::OtherCompileError(codes.into_iter().filter(|c| !known(c)).collect())
+        RedResult::MissingSymbols
     }
 }
 
@@ -263,11 +259,11 @@ fn run_both(
             f.path
         ),
         (other, Parent::Either) => bail!(
-            "{}: a refactor test must pass on the parent, or fail there only by missing symbols (a new API); an assertion failure means behavior changed, got {other:?}",
+            "{}: a refactor test must pass on the parent, or fail to compile there (a new API); an assertion failure means behavior changed, got {other:?}",
             f.path
         ),
         (other, Parent::Red) => bail!(
-            "{}: expected an assertion failure or missing symbols on the parent, got {other:?}",
+            "{}: expected an assertion failure or a compile failure on the parent, got {other:?}",
             f.path
         ),
     }
