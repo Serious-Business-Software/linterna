@@ -3599,3 +3599,10 @@ Results: a resting box reports awake and solved rows, the solved count stays wit
 Plan: solve each connected group of awake dynamic bodies on its own instead of sweeping every manifold in the world. Build islands from contacts and joints, map each manifold to the island of its dynamic body, count awake rows for awake islands and sleeping rows for the rest, and skip sleeping islands in the velocity and position passes. This keeps a sleeping stack out of the work a nearby moving island does. The first red file is `crates/physics/tests/fixed_island_sleep.rs`: on the parent a settled ten box stack reported no sleeping rows, because all rows were counted as awake.
 
 Results: the stack sleeps and its final tick reports sleeping rows with zero awake and solved rows. The existing physics tests pass.
+
+
+## [P-11] Solve joints per island
+
+Plan: map each joint to the island of its dynamic body, count its constrained rows as awake or sleeping with the contacts, and solve joints inside their island in the same ascending and descending passes as the contact manifolds. Position correction also runs per awake island. This keeps a sleeping jointed island out of the awake work while the existing extra joint sweeps remain for convergence. The first red file is `crates/physics/tests/fixed_island_joint_rows.rs`: on the parent a sleeping revolute island reported no joint rows because only contact rows were mapped to islands.
+
+Results: the hanging revolute body sleeps and its final tick reports the two joint rows as sleeping with no awake or solved rows. The existing joint, chain and sleep tests pass.
