@@ -3,7 +3,7 @@ use super::red_green::{Restore, cargo, write_temp_harness};
 use super::static_checks::metadata;
 use crate::gate::git::{git, worktree};
 use crate::gate::report::{Report, Status};
-use anyhow::Result;
+use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -432,7 +432,18 @@ pub fn answer_key_keeping(
             Err(detail)
         })
     })();
+    // Workspace artifacts built here look fresh to cargo in the candidate's checkout (same relative paths, newer than
+    // its sources), but carry this checkout's `CARGO_MANIFEST_DIR`, which is about to be removed. Clean them so the
+    // shared target only ever holds workspace builds from the candidate's own checkout.
+    let target = answer_target(&worktree(repo, candidate)?);
+    let (cleaned, out) = cargo(&path, &["clean", "--workspace"], Some(&target));
     git(&root, &["worktree", "remove", "--force", &p])?;
+    if !cleaned {
+        bail!(
+            "cargo clean --workspace failed after the answer key:\n{}",
+            failure_detail(&out)
+        );
+    }
     result
 }
 
