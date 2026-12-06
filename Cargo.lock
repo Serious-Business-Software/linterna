@@ -1383,6 +1383,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "linterna"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "audio",
+ "fixed",
+ "game",
+ "locale",
+ "physics",
+ "runtime",
+ "scene",
+ "schemars",
+ "serde",
+ "world",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"

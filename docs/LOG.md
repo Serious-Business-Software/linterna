@@ -3347,3 +3347,9 @@ Results: two instances of one prefab keep different component fields and z order
 Plan: `reparent_at` validated its sibling index after removing the node from the old list, so an out-of-range index left a detached node whose parent already pointed at the new parent. Compute the target list length and validate the index before any mutation, including the same-parent and root cases. The first failing test is `crates/scene/tests/reparent_errors.rs`, which failed on the parent because the rejected child moved under the new parent and the rejected root disappeared from the root list.
 
 Results: both out-of-range child and root index errors leave parents, child lists, roots and world transforms unchanged. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [F-72] Add the linterna facade crate
+
+Plan: a game should depend on one crate. Add `crates/linterna`, which re-exports `fixed`, `game`, `world`, `physics`, `scene`, `locale`, `serde` and `schemars`, plus `runtime` and `audio` behind the default `window`, `audio` and `gamepad` features. A `prelude` holds the names nearly every game uses, and `linterna::run::<G>(config, seed)` opens a window and plays a game. Without default features the crate is simulation only, for servers and tests. The first failing test is `crates/linterna/tests/facade.rs`, which does not compile on the parent because the crate is missing.
+
+Results: a small game written against `linterna::prelude` alone moves as expected and replays to the same hash, a bad config is refused by field name, and the engine crates are reachable through the facade. Tests pass with and without default features, and clippy, fmt and rustdoc are clean. Writing the test showed that `Fx` has no serde support and no arithmetic operators, so a game stores raw integers and calls `.mul`; both are follow-ups for the game-ready work.
