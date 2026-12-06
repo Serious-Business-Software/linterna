@@ -11,6 +11,15 @@ pub enum Status {
     Running,
 }
 
+/// How a parallel node decides when it is done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParallelPolicy {
+    /// Succeed as soon as one child succeeds; fail when every child fails.
+    SucceedOnOne,
+    /// Succeed when every child succeeds; fail as soon as one child fails.
+    SucceedOnAll,
+}
+
 /// A leaf of a behaviour tree. The game supplies conditions and actions through this trait.
 pub trait Leaf<C> {
     fn tick(&self, ctx: &mut C) -> Status;
@@ -38,6 +47,12 @@ impl<C, F: Fn(&mut C) -> Status> Leaf<C> for ActionLeaf<F> {
 
 enum Node<C> {
     Leaf(Box<dyn Leaf<C>>),
+    Sequence(Vec<usize>),
+    Selector(Vec<usize>),
+    Parallel {
+        policy: ParallelPolicy,
+        children: Vec<usize>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -108,26 +123,195 @@ impl<C> BehaviorTree<C> {
         self.tick_node(runtime, self.root, ctx)
     }
 
-    fn tick_node(&self, _runtime: &mut TreeRuntime, id: usize, ctx: &mut C) -> Status {
+    fn tick_node(&self, runtime: &mut TreeRuntime, id: usize, ctx: &mut C) -> Status {
         match &self.nodes[id] {
             Node::Leaf(leaf) => leaf.tick(ctx),
+            Node::Sequence(children) => self.tick_sequence(runtime, id, children, ctx),
+            Node::Selector(children) => self.tick_selector(runtime, id, children, ctx),
+            Node::Parallel { policy, children } => {
+                self.tick_parallel(runtime, id, *policy, children, ctx)
+            }
+        }
+    }
+
+    fn tick_sequence(
+        &self,
+        runtime: &mut TreeRuntime,
+        id: usize,
+        children: &[usize],
+        ctx: &mut C,
+    ) -> Status {
+        let mut index = runtime.nodes[id]
+            .running_child
+            .map_or(0, |child| child as usize);
+        while index < children.len() {
+            match self.tick_node(runtime, children[index], ctx) {
+                Status::Success => index += 1,
+                Status::Running => {
+                    runtime.nodes[id].running_child = Some(index as u32);
+                    return Status::Running;
+                }
+                Status::Failure => {
+                    runtime.nodes[id].running_child = None;
+                    return Status::Failure;
+                }
+            }
+        }
+        runtime.nodes[id].running_child = None;
+        Status::Success
+    }
+
+    fn tick_selector(
+        &self,
+        runtime: &mut TreeRuntime,
+        id: usize,
+        children: &[usize],
+        ctx: &mut C,
+    ) -> Status {
+        let mut index = runtime.nodes[id]
+            .running_child
+            .map_or(0, |child| child as usize);
+        while index < children.len() {
+            match self.tick_node(runtime, children[index], ctx) {
+                Status::Failure => index += 1,
+                Status::Running => {
+                    runtime.nodes[id].running_child = Some(index as u32);
+                    return Status::Running;
+                }
+                Status::Success => {
+                    runtime.nodes[id].running_child = None;
+                    return Status::Success;
+                }
+            }
+        }
+        runtime.nodes[id].running_child = None;
+        Status::Failure
+    }
+
+    fn tick_parallel(
+        &self,
+        runtime: &mut TreeRuntime,
+        id: usize,
+        policy: ParallelPolicy,
+        children: &[usize],
+        ctx: &mut C,
+    ) -> Status {
+        let count = children.len();
+        if runtime.nodes[id].parallel.len() != count {
+            runtime.nodes[id].parallel = vec![0; count];
+        }
+        for (index, &child) in children.iter().enumerate() {
+            if runtime.nodes[id].parallel[index] != 0 {
+                continue;
+            }
+            let status = self.tick_node(runtime, child, ctx);
+            runtime.nodes[id].parallel[index] = match status {
+                Status::Running => 0,
+                Status::Success => 1,
+                Status::Failure => 2,
+            };
+        }
+
+        let states = &runtime.nodes[id].parallel;
+        let any_success = states.contains(&1);
+        let any_failure = states.contains(&2);
+        let all_success = states.iter().all(|&state| state == 1);
+        let all_failure = states.iter().all(|&state| state == 2);
+        let result = match policy {
+            ParallelPolicy::SucceedOnOne => {
+                if any_success {
+                    Status::Success
+                } else if all_failure {
+                    Status::Failure
+                } else {
+                    Status::Running
+                }
+            }
+            ParallelPolicy::SucceedOnAll => {
+                if any_failure {
+                    Status::Failure
+                } else if all_success {
+                    Status::Success
+                } else {
+                    Status::Running
+                }
+            }
+        };
+        if result != Status::Running {
+            for (index, &child) in children.iter().enumerate() {
+                if runtime.nodes[id].parallel[index] == 0 {
+                    self.reset_subtree(runtime, child);
+                }
+            }
+            runtime.nodes[id].parallel.fill(0);
+        }
+        result
+    }
+
+    fn reset_subtree(&self, runtime: &mut TreeRuntime, id: usize) {
+        runtime.nodes[id] = NodeRuntime::default();
+        match &self.nodes[id] {
+            Node::Leaf(_) => {}
+            Node::Sequence(children) | Node::Selector(children) => {
+                for &child in children {
+                    self.reset_subtree(runtime, child);
+                }
+            }
+            Node::Parallel { children, .. } => {
+                for &child in children {
+                    self.reset_subtree(runtime, child);
+                }
+            }
         }
     }
 }
 
+enum CompositeKind {
+    Sequence,
+    Selector,
+    Parallel(ParallelPolicy),
+}
+
 enum BuildNode<C> {
     Leaf(Box<dyn Leaf<C>>),
+    Composite(CompositeKind, Vec<BuildNode<C>>),
+}
+
+enum Frame<C> {
+    Composite(CompositeKind, Vec<BuildNode<C>>),
 }
 
 /// A fluent builder for a [`BehaviorTree`]. Call `end` to close a node, or let `build` close
 /// every open node.
 pub struct TreeBuilder<C> {
+    stack: Vec<Frame<C>>,
     root: Option<BuildNode<C>>,
 }
 
 impl<C> TreeBuilder<C> {
     fn new() -> Self {
-        Self { root: None }
+        Self {
+            stack: Vec::new(),
+            root: None,
+        }
+    }
+
+    /// Opens a sequence node.
+    pub fn sequence(mut self) -> Self {
+        self.open(CompositeKind::Sequence);
+        self
+    }
+
+    /// Opens a selector (fallback) node.
+    pub fn selector(mut self) -> Self {
+        self.open(CompositeKind::Selector);
+        self
+    }
+
+    /// Opens a parallel node with the given completion policy.
+    pub fn parallel(mut self, policy: ParallelPolicy) -> Self {
+        self.open(CompositeKind::Parallel(policy));
+        self
     }
 
     /// Adds a condition leaf. Success means true, failure means false.
@@ -148,17 +332,39 @@ impl<C> TreeBuilder<C> {
         self
     }
 
+    /// Closes the current node and attaches it to its parent.
+    pub fn end(mut self) -> Self {
+        let frame = self.stack.pop().expect("end without an open node");
+        let node = match frame {
+            Frame::Composite(kind, children) => BuildNode::Composite(kind, children),
+        };
+        self.push(node);
+        self
+    }
+
     /// Closes every open node and returns the tree.
-    pub fn build(self) -> BehaviorTree<C> {
+    pub fn build(mut self) -> BehaviorTree<C> {
+        while !self.stack.is_empty() {
+            self = self.end();
+        }
         let root = self.root.expect("empty behaviour tree");
         let mut nodes = Vec::new();
         let root = compile(root, &mut nodes);
         BehaviorTree { nodes, root }
     }
 
+    fn open(&mut self, kind: CompositeKind) {
+        self.stack.push(Frame::Composite(kind, Vec::new()));
+    }
+
     fn push(&mut self, node: BuildNode<C>) {
-        assert!(self.root.is_none(), "behaviour tree already has a root");
-        self.root = Some(node);
+        match self.stack.last_mut() {
+            Some(Frame::Composite(_, children)) => children.push(node),
+            None => {
+                assert!(self.root.is_none(), "behaviour tree already has a root");
+                self.root = Some(node);
+            }
+        }
     }
 }
 
@@ -167,6 +373,20 @@ fn compile<C>(node: BuildNode<C>, nodes: &mut Vec<Node<C>>) -> usize {
         BuildNode::Leaf(leaf) => {
             let id = nodes.len();
             nodes.push(Node::Leaf(leaf));
+            id
+        }
+        BuildNode::Composite(kind, children) => {
+            let children: Vec<usize> = children
+                .into_iter()
+                .map(|child| compile(child, nodes))
+                .collect();
+            let id = nodes.len();
+            let node = match kind {
+                CompositeKind::Sequence => Node::Sequence(children),
+                CompositeKind::Selector => Node::Selector(children),
+                CompositeKind::Parallel(policy) => Node::Parallel { policy, children },
+            };
+            nodes.push(node);
             id
         }
     }

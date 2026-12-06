@@ -8,6 +8,6 @@ pub mod blackboard;
 mod serde_fx;
 pub mod state;
 
-pub use behavior::{BehaviorTree, Leaf, Status, TreeBuilder, TreeRuntime};
+pub use behavior::{BehaviorTree, Leaf, ParallelPolicy, Status, TreeBuilder, TreeRuntime};
 pub use blackboard::{Blackboard, Value};
 pub use state::{MachineState, StateMachine, TransitionError, TransitionRecord};

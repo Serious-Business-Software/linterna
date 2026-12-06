@@ -3491,3 +3491,9 @@ Results: typed values round-trip, removal returns the old value, string and enum
 Plan: add the first half of the data-driven behaviour tree, a shared definition built in code and a small `TreeRuntime` per agent. This step covers the `Status` result, the `Leaf` trait, condition and action leaves supplied as closures, and a fluent builder that creates a single-leaf tree. The first failing test was `crates/ai/tests/behavior_tree_leaves.rs`, which failed on the parent because the `ai` crate had no behaviour module and its `BehaviorTree`, `Leaf` and `Status` symbols did not exist.
 
 Results: conditions map true to success and false to failure, action leaves run against the context, and a custom leaf resumes while it reports running. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add behaviour tree composites
+
+Plan: add sequence, selector and parallel nodes on top of the behaviour tree definition and leaf builder. Sequence and selector resume a running child on the next tick, parallel remembers which children already finished in the current activation, both succeed-on-one and succeed-on-all policies are covered, and an early parallel finish resets only the subtrees that were still running. The first failing test was `crates/ai/tests/behavior_tree_composites.rs`, which failed on the parent because the builder methods `sequence`, `selector` and `parallel` and the `ParallelPolicy` type did not exist.
+
+Results: a sequence stops at its first failure and does not rerun an earlier successful child after a later child returns running, a selector tries children in order and resumes, both parallel policies behave as specified, and empty composites return success for sequence and failure for selector. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
