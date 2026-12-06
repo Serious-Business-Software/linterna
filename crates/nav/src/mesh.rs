@@ -82,14 +82,10 @@ pub fn merge_triangles(triangulation: Triangulation) -> NavMesh {
     'merge: loop {
         for i in 0..rings.len() {
             for j in (i + 1)..rings.len() {
-                for edge in 0..rings[i].len() {
-                    let a = rings[i][edge];
-                    let b = rings[i][(edge + 1) % rings[i].len()];
-                    if let Some(ring) = combine(&vertices, &rings[i], &rings[j], a, b) {
-                        rings[i] = ring;
-                        rings.remove(j);
-                        continue 'merge;
-                    }
+                if let Some(ring) = combine(&vertices, &rings[i], &rings[j]) {
+                    rings[i] = ring;
+                    rings.remove(j);
+                    continue 'merge;
                 }
             }
         }
@@ -145,28 +141,41 @@ pub fn merge_triangles(triangulation: Triangulation) -> NavMesh {
     }
 }
 
-fn combine(vertices: &[Point], i: &[u32], j: &[u32], a: u32, b: u32) -> Option<Vec<u32>> {
-    let at = j.iter().position(|&v| v == a)?;
-    if j[(at + j.len() - 1) % j.len()] != b {
-        return None;
+fn combine(vertices: &[Point], i: &[u32], j: &[u32]) -> Option<Vec<u32>> {
+    let mut best: Option<(usize, usize, usize)> = None;
+    let limit = i.len().min(j.len());
+    for length in 1..limit {
+        for p in 0..i.len() {
+            for q in 0..j.len() {
+                let matches =
+                    (0..=length).all(|t| j[(q + t) % j.len()] == i[(p + length - t) % i.len()]);
+                if matches && best.is_none_or(|(old, _, _)| length > old) {
+                    best = Some((length, p, q));
+                }
+            }
+        }
     }
-    let mut path = Vec::with_capacity(i.len() + j.len() - 2);
+    let (length, p, q) = best?;
+    let a = i[p];
+    let b = i[(p + length) % i.len()];
+    let mut path = Vec::with_capacity(i.len() + j.len() - length - 1);
     path.push(a);
-    let mut n = (at + 1) % j.len();
+    let a_in_j = (q + length) % j.len();
+    let mut n = (a_in_j + 1) % j.len();
     while j[n] != b {
         path.push(j[n]);
         n = (n + 1) % j.len();
-        if n == at {
+        if n == a_in_j {
             return None;
         }
     }
     path.push(b);
-    let bi = i.iter().position(|&v| v == b)?;
-    let mut m = (bi + 1) % i.len();
+    let b_in_i = (p + length) % i.len();
+    let mut m = (b_in_i + 1) % i.len();
     while i[m] != a {
         path.push(i[m]);
         m = (m + 1) % i.len();
-        if m == bi {
+        if m == b_in_i {
             return None;
         }
     }
@@ -182,7 +191,7 @@ fn combine(vertices: &[Point], i: &[u32], j: &[u32], a: u32, b: u32) -> Option<V
             points[(k + points.len() - 1) % points.len()],
             points[k],
             points[(k + 1) % points.len()],
-        ) <= 0
+        ) < 0
         {
             return None;
         }

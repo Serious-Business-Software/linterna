@@ -3425,3 +3425,9 @@ Results: squares with one and two holes plus an uneven hole in a concave loop ke
 Plan: add `NavMesh`, which greedily merges adjacent triangles while their union stays strictly convex, then records each shared edge as a portal and fills both polygons' neighbour slots. Pairs are tried in ascending polygon and edge order, so merging is deterministic. The first red test was `crates/nav/tests/mesh.rs`: the parent had no `NavMesh`, `Portal` or `merge_triangles` symbols.
 
 Results: a square merges to one quadrilateral, the L shape merges to two convex polygons joined by one portal, every polygon winds counterclockwise, and meshes with a hole have both neighbour slots filled. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Build a navmesh from a tile-map region
+
+Plan: add `tile_mesh`, which reads the walkable cells of an inclusive `TileMap` rectangle, shares one vertex per cell corner through a `BTreeMap`, emits two counterclockwise triangles per cell and runs the convex merge. Also make the merge find the longest shared edge chain rather than one directed edge, so merged rows keep their outer grid vertices and TileMap holes stay open. The first red test was `crates/nav/tests/tile_mesh.rs`: the parent had no `tile_mesh` function and the open three by two region did not merge into one polygon.
+
+Results: an open three by two region becomes one polygon, a solid centre cell keeps its area out and leaves several connected polygons, a fully solid or inverted region returns `Empty`, and a wall keeps both sides connected around its end. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

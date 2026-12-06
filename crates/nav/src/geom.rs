@@ -18,6 +18,8 @@ pub enum NavError {
     HoleOutside,
     /// The input has no walkable area.
     Empty,
+    /// A coordinate does not fit the fixed-point world range.
+    OutOfRange,
 }
 
 /// Returns twice the signed area of a loop, using raw coordinates. Counterclockwise is positive.
