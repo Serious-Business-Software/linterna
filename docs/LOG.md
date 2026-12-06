@@ -3254,3 +3254,19 @@ Results: named and numeric interpolation, escaped braces, missing-argument error
 Russian, Arabic and French plural selection, non-integer counts, and extra named plural arguments
 all pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
 `cargo test --workspace` pass.
+
+## [E-2] Resolve fallback chains and report missing keys
+
+Plan: add `Locale::fallback_chain` and `Catalog`. The chain removes a region before a script, maps
+Latin American Spanish regions through `es-419` to `es`, and maps Chinese regions through their
+inferred script (`zh-TW` to `zh-Hant`, `zh-CN` to `zh-Hans`) before the default. The catalog merges
+several files per locale, resolves the most specific table, and records a missing key under the
+requested locale while returning a `[missing: key]` marker. The first red file is
+`crates/locale/tests/catalog.rs`: it failed on the parent with no `Catalog` type and no
+`fallback_chain` method.
+
+Results: Spanish `es-MX` resolves through `es-419` to `es`, Chinese `zh-TW` resolves through
+`zh-Hant`, the most specific table wins, the default catches unknown locales, missing keys are
+listed per requested locale, and plural rules use the table's own locale. `cargo fmt --all
+--check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+pass.

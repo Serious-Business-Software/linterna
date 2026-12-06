@@ -95,6 +95,104 @@ impl Locale {
     pub fn region(&self) -> Option<&str> {
         self.region.as_deref()
     }
+
+    /// The fallback chain from this locale through its parents to `default`.
+    ///
+    /// The locale itself is first and the default is last. Spanish regional locales try `es-419`
+    /// before `es`, and Chinese regional locales try their inferred script before the default.
+    ///
+    /// ```
+    /// use locale::Locale;
+    ///
+    /// let tags: Vec<String> = Locale::parse("es-MX")
+    ///     .unwrap()
+    ///     .fallback_chain(&Locale::parse("en").unwrap())
+    ///     .iter()
+    ///     .map(ToString::to_string)
+    ///     .collect();
+    /// assert_eq!(tags, ["es-MX", "es-419", "es", "en"]);
+    /// ```
+    pub fn fallback_chain(&self, default: &Locale) -> Vec<Locale> {
+        let mut chain = vec![self.clone()];
+        let mut current = self.clone();
+        while let Some(next) = current.parent() {
+            if chain.contains(&next) {
+                break;
+            }
+            let reached_default = next == *default;
+            chain.push(next.clone());
+            if reached_default {
+                break;
+            }
+            current = next;
+        }
+        if !chain.contains(default) {
+            chain.push(default.clone());
+        }
+        chain
+    }
+
+    fn parent(&self) -> Option<Locale> {
+        if let Some(region) = &self.region {
+            if let Some(script) = &self.script {
+                return Some(parts(&self.language, Some(script), None));
+            }
+            if self.language == "es" && latin_america(region) {
+                return Some(parts("es", None, Some("419")));
+            }
+            if self.language == "zh" {
+                let script = match region.as_str() {
+                    "TW" | "HK" | "MO" => Some("Hant"),
+                    "CN" | "SG" => Some("Hans"),
+                    _ => None,
+                };
+                if let Some(script) = script {
+                    return Some(parts("zh", Some(script), None));
+                }
+            }
+            return Some(parts(&self.language, None, None));
+        }
+        if self.script.is_some() {
+            if self.language == "zh" {
+                return None;
+            }
+            return Some(parts(&self.language, None, None));
+        }
+        None
+    }
+}
+
+fn parts(language: &str, script: Option<&str>, region: Option<&str>) -> Locale {
+    Locale {
+        language: language.to_owned(),
+        script: script.map(str::to_owned),
+        region: region.map(str::to_owned),
+    }
+}
+
+fn latin_america(region: &str) -> bool {
+    matches!(
+        region,
+        "AR" | "BO"
+            | "CL"
+            | "CO"
+            | "CR"
+            | "CU"
+            | "DO"
+            | "EC"
+            | "GT"
+            | "HN"
+            | "MX"
+            | "NI"
+            | "PA"
+            | "PE"
+            | "PR"
+            | "PY"
+            | "SV"
+            | "US"
+            | "UY"
+            | "VE"
+    )
 }
 
 impl fmt::Display for Locale {

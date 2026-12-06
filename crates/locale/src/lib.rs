@@ -1,12 +1,14 @@
 //! Deterministic localization data: BCP 47 locale tags, string tables, messages, numbers and direction.
 #![forbid(unsafe_code)]
 
+pub mod catalog;
 pub mod locale;
 pub mod message;
 pub mod number;
 pub mod plural;
 pub mod table;
 
+pub use catalog::{Catalog, LocaleCatalog};
 pub use locale::{Locale, TagError};
 pub use message::{Arg, Args, FormatError, Message};
 pub use number::{format_fx, format_integer};
