@@ -53,11 +53,31 @@ enum Node<C> {
         policy: ParallelPolicy,
         children: Vec<usize>,
     },
+    Inverter(usize),
+    Succeeder(usize),
+    Repeat {
+        child: usize,
+        times: Option<u32>,
+    },
+    Cooldown {
+        child: usize,
+        ticks: u32,
+    },
+    Timeout {
+        child: usize,
+        ticks: u32,
+    },
 }
+
+const MAX_REPEAT_PER_TICK: u32 = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 struct NodeRuntime {
     running_child: Option<u32>,
+    repeat_count: u32,
+    cooldown_left: u32,
+    timeout_elapsed: u32,
+    timeout_active: bool,
     parallel: Vec<u8>,
 }
 
@@ -86,6 +106,10 @@ impl TreeRuntime {
         h.write_u32(self.nodes.len() as u32);
         for node in &self.nodes {
             h.write_u32(node.running_child.map_or(0, |id| id + 1));
+            h.write_u32(node.repeat_count);
+            h.write_u32(node.cooldown_left);
+            h.write_u32(node.timeout_elapsed);
+            h.write_u32(u32::from(node.timeout_active));
             h.write_u32(node.parallel.len() as u32);
             for &status in &node.parallel {
                 h.write_u32(u32::from(status));
@@ -130,6 +154,112 @@ impl<C> BehaviorTree<C> {
             Node::Selector(children) => self.tick_selector(runtime, id, children, ctx),
             Node::Parallel { policy, children } => {
                 self.tick_parallel(runtime, id, *policy, children, ctx)
+            }
+            Node::Inverter(child) => match self.tick_node(runtime, *child, ctx) {
+                Status::Success => Status::Failure,
+                Status::Failure => Status::Success,
+                Status::Running => Status::Running,
+            },
+            Node::Succeeder(child) => match self.tick_node(runtime, *child, ctx) {
+                Status::Success | Status::Failure => Status::Success,
+                Status::Running => Status::Running,
+            },
+            Node::Repeat { child, times } => self.tick_repeat(runtime, id, *child, *times, ctx),
+            Node::Cooldown { child, ticks } => self.tick_cooldown(runtime, id, *child, *ticks, ctx),
+            Node::Timeout { child, ticks } => self.tick_timeout(runtime, id, *child, *ticks, ctx),
+        }
+    }
+
+    fn tick_repeat(
+        &self,
+        runtime: &mut TreeRuntime,
+        id: usize,
+        child: usize,
+        times: Option<u32>,
+        ctx: &mut C,
+    ) -> Status {
+        let mut count = runtime.nodes[id].repeat_count;
+        let mut iterations = 0;
+        loop {
+            if let Some(limit) = times
+                && count >= limit
+            {
+                runtime.nodes[id].repeat_count = 0;
+                return Status::Success;
+            }
+            match self.tick_node(runtime, child, ctx) {
+                Status::Running => {
+                    runtime.nodes[id].repeat_count = count;
+                    return Status::Running;
+                }
+                Status::Failure => {
+                    runtime.nodes[id].repeat_count = 0;
+                    return if times.is_some() {
+                        Status::Failure
+                    } else {
+                        Status::Success
+                    };
+                }
+                Status::Success => {
+                    count = count.saturating_add(1);
+                    runtime.nodes[id].repeat_count = count;
+                    iterations += 1;
+                    if iterations >= MAX_REPEAT_PER_TICK {
+                        return Status::Running;
+                    }
+                }
+            }
+        }
+    }
+
+    fn tick_cooldown(
+        &self,
+        runtime: &mut TreeRuntime,
+        id: usize,
+        child: usize,
+        ticks: u32,
+        ctx: &mut C,
+    ) -> Status {
+        if runtime.nodes[id].cooldown_left > 0 {
+            runtime.nodes[id].cooldown_left -= 1;
+            return Status::Failure;
+        }
+        let status = self.tick_node(runtime, child, ctx);
+        if status != Status::Running {
+            runtime.nodes[id].cooldown_left = ticks;
+        }
+        status
+    }
+
+    fn tick_timeout(
+        &self,
+        runtime: &mut TreeRuntime,
+        id: usize,
+        child: usize,
+        ticks: u32,
+        ctx: &mut C,
+    ) -> Status {
+        if !runtime.nodes[id].timeout_active {
+            runtime.nodes[id].timeout_active = true;
+            runtime.nodes[id].timeout_elapsed = 0;
+        }
+        match self.tick_node(runtime, child, ctx) {
+            Status::Running => {
+                let elapsed = runtime.nodes[id].timeout_elapsed.saturating_add(1);
+                runtime.nodes[id].timeout_elapsed = elapsed;
+                if elapsed >= ticks {
+                    runtime.nodes[id].timeout_active = false;
+                    runtime.nodes[id].timeout_elapsed = 0;
+                    self.reset_subtree(runtime, child);
+                    Status::Failure
+                } else {
+                    Status::Running
+                }
+            }
+            status => {
+                runtime.nodes[id].timeout_active = false;
+                runtime.nodes[id].timeout_elapsed = 0;
+                status
             }
         }
     }
@@ -262,6 +392,11 @@ impl<C> BehaviorTree<C> {
                     self.reset_subtree(runtime, child);
                 }
             }
+            Node::Inverter(child)
+            | Node::Succeeder(child)
+            | Node::Repeat { child, .. }
+            | Node::Cooldown { child, .. }
+            | Node::Timeout { child, .. } => self.reset_subtree(runtime, *child),
         }
     }
 }
@@ -272,13 +407,23 @@ enum CompositeKind {
     Parallel(ParallelPolicy),
 }
 
+enum UnaryKind {
+    Inverter,
+    Succeeder,
+    Repeat(Option<u32>),
+    Cooldown(u32),
+    Timeout(u32),
+}
+
 enum BuildNode<C> {
     Leaf(Box<dyn Leaf<C>>),
     Composite(CompositeKind, Vec<BuildNode<C>>),
+    Unary(UnaryKind, Box<BuildNode<C>>),
 }
 
 enum Frame<C> {
     Composite(CompositeKind, Vec<BuildNode<C>>),
+    Unary(UnaryKind, Option<Box<BuildNode<C>>>),
 }
 
 /// A fluent builder for a [`BehaviorTree`]. Call `end` to close a node, or let `build` close
@@ -314,6 +459,42 @@ impl<C> TreeBuilder<C> {
         self
     }
 
+    /// Opens an inverter decorator.
+    pub fn inverter(mut self) -> Self {
+        self.open_unary(UnaryKind::Inverter);
+        self
+    }
+
+    /// Opens a succeeder decorator, which turns either terminal child status into success.
+    pub fn succeeder(mut self) -> Self {
+        self.open_unary(UnaryKind::Succeeder);
+        self
+    }
+
+    /// Opens a decorator that runs its child exactly `times` times.
+    pub fn repeat(mut self, times: u32) -> Self {
+        self.open_unary(UnaryKind::Repeat(Some(times)));
+        self
+    }
+
+    /// Opens a decorator that repeats its child until the child fails, then succeeds.
+    pub fn repeat_until_failure(mut self) -> Self {
+        self.open_unary(UnaryKind::Repeat(None));
+        self
+    }
+
+    /// Opens a decorator that waits `ticks` ticks after its child finishes before running it again.
+    pub fn cooldown(mut self, ticks: u32) -> Self {
+        self.open_unary(UnaryKind::Cooldown(ticks));
+        self
+    }
+
+    /// Opens a decorator that fails if its child is still running after `ticks` ticks.
+    pub fn timeout(mut self, ticks: u32) -> Self {
+        self.open_unary(UnaryKind::Timeout(ticks));
+        self
+    }
+
     /// Adds a condition leaf. Success means true, failure means false.
     pub fn condition(mut self, condition: impl Fn(&C) -> bool + 'static) -> Self {
         self.push(BuildNode::Leaf(Box::new(ConditionLeaf(condition))));
@@ -337,6 +518,9 @@ impl<C> TreeBuilder<C> {
         let frame = self.stack.pop().expect("end without an open node");
         let node = match frame {
             Frame::Composite(kind, children) => BuildNode::Composite(kind, children),
+            Frame::Unary(kind, child) => {
+                BuildNode::Unary(kind, child.expect("decorator needs one child"))
+            }
         };
         self.push(node);
         self
@@ -357,9 +541,17 @@ impl<C> TreeBuilder<C> {
         self.stack.push(Frame::Composite(kind, Vec::new()));
     }
 
+    fn open_unary(&mut self, kind: UnaryKind) {
+        self.stack.push(Frame::Unary(kind, None));
+    }
+
     fn push(&mut self, node: BuildNode<C>) {
         match self.stack.last_mut() {
             Some(Frame::Composite(_, children)) => children.push(node),
+            Some(Frame::Unary(_, child)) => {
+                assert!(child.is_none(), "decorator takes exactly one child");
+                *child = Some(Box::new(node));
+            }
             None => {
                 assert!(self.root.is_none(), "behaviour tree already has a root");
                 self.root = Some(node);
@@ -385,6 +577,19 @@ fn compile<C>(node: BuildNode<C>, nodes: &mut Vec<Node<C>>) -> usize {
                 CompositeKind::Sequence => Node::Sequence(children),
                 CompositeKind::Selector => Node::Selector(children),
                 CompositeKind::Parallel(policy) => Node::Parallel { policy, children },
+            };
+            nodes.push(node);
+            id
+        }
+        BuildNode::Unary(kind, child) => {
+            let child = compile(*child, nodes);
+            let id = nodes.len();
+            let node = match kind {
+                UnaryKind::Inverter => Node::Inverter(child),
+                UnaryKind::Succeeder => Node::Succeeder(child),
+                UnaryKind::Repeat(times) => Node::Repeat { child, times },
+                UnaryKind::Cooldown(ticks) => Node::Cooldown { child, ticks },
+                UnaryKind::Timeout(ticks) => Node::Timeout { child, ticks },
             };
             nodes.push(node);
             id
