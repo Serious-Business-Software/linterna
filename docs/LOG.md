@@ -3120,3 +3120,11 @@ Plan: a dynamic body's convex collider must receive manifolds from the solid cel
 Hypothesis: none (not a performance change).
 
 Results: the box rests within 0.02 units of the floor top, keeps its rotation and sleeps, the bouncy circle rebounds and settles, a filtered-out floor and a sensor floor are ignored, and removing the tile under a resting box makes it fall. The new file passes, as do the existing physics tests.
+
+## [P-9] Merge tile contacts across internal seams
+
+Plan: adjacent tiles are one continuous surface, so contacts that land on a face shared with another solid cell must not push the body back at the seam. Move the internal-face test from the character controller into a shared tile helper, use it for solver tile contacts, and group contacts from the same tile map and normal so a box bridging two floor cells gets one centred support instead of one impulse per cell. The first red file is `crates/physics/tests/fixed_tile_seams.rs`: the box changed rotation on the first slide tick even though its vertical speed stayed small, and the same file saves a mid-slide checkpoint and compares 120 restored ticks.
+
+Hypothesis: none (not a performance change).
+
+Results: the box crosses ten adjacent floor tiles at four units per second with vertical speed within 0.01, unchanged rotation and more than seven units of travel, and the checkpoint continuation hashes match for all 120 ticks. The existing physics tests and the first tile contact file still pass.

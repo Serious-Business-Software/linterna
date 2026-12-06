@@ -490,20 +490,9 @@ fn tile_eligible(tile: StagedTileMap<'_>, mover: &CharacterMover) -> bool {
 /// A continuous wall is stored as adjacent cells, so its internal seams are not union-boundary
 /// faces. Ignoring those hits keeps a near-wall slide from catching on a cell corner.
 fn tile_hit_is_internal(tile: StagedTileMap<'_>, hit: TileCastHit) -> bool {
-    let Some(normal) = hit.hit.normal else {
-        return false;
-    };
-    let occupied = |dx: i32, dy: i32| {
-        hit.tile
-            .x
-            .checked_add(dx)
-            .zip(hit.tile.y.checked_add(dy))
-            .is_some_and(|(x, y)| tile.solid.binary_search(&TileCoord { x, y }).is_ok())
-    };
-    (normal.x > Fx::ZERO && occupied(1, 0))
-        || (normal.x < Fx::ZERO && occupied(-1, 0))
-        || (normal.y > Fx::ZERO && occupied(0, 1))
-        || (normal.y < Fx::ZERO && occupied(0, -1))
+    hit.hit
+        .normal
+        .is_some_and(|normal| tile_face_is_internal(tile.solid, hit.tile, normal))
 }
 
 fn probe(

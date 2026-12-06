@@ -45,6 +45,14 @@ struct Manifold {
     points: Vec<ManifoldPoint>,
 }
 
+struct TileContacts {
+    a: BodyId,
+    b: BodyId,
+    friction: Fx,
+    restitution: Fx,
+    normals: BTreeMap<(i32, i32), (Vec2Fx, Vec<crate::collide::ContactPoint>)>,
+}
+
 /// The canonical fixed-point profile. The solver lane starts with one registered identity.
 pub fn fixed_backend_id() -> BackendId {
     BackendId::new("fixed", 1, 1)
@@ -390,6 +398,7 @@ impl FixedWorld {
                 points,
             });
         }
+        let mut tile_contacts: BTreeMap<(ColliderId, ColliderId), TileContacts> = BTreeMap::new();
         for (first, second, tile) in broad.tile_cell_pairs() {
             let (convex_id, tile_id) = if placed.contains_key(&first) {
                 (first, second)
@@ -402,7 +411,7 @@ impl FixedWorld {
             let Some(tile_def) = self.topology.collider(tile_id) else {
                 continue;
             };
-            let ColliderShape::TileMap { solid: _, .. } = &tile_def.shape else {
+            let ColliderShape::TileMap { solid, .. } = &tile_def.shape else {
                 continue;
             };
             let view = ColliderView {
@@ -423,45 +432,77 @@ impl FixedWorld {
             let Some(contact) = contact_manifold(shape, &tile_shape(tile)) else {
                 continue;
             };
-            let material = material.mix(tile_def.material);
-            let mut contact_points = contact.points;
-            if self.centered_contact(*body, tile_def.body, contact.normal, &contact_points)? {
-                let midpoint = Vec2Fx::new(
-                    contact_points[0]
-                        .point
-                        .x
-                        .add(contact_points[1].point.x)
-                        .div(Fx::from_int(2)),
-                    contact_points[0]
-                        .point
-                        .y
-                        .add(contact_points[1].point.y)
-                        .div(Fx::from_int(2)),
-                );
-                let depth = contact_points[0].depth.max(contact_points[1].depth);
-                contact_points = vec![crate::collide::ContactPoint {
-                    point: midpoint,
-                    depth,
-                }];
+            if tile_face_is_internal(solid, tile, contact.normal) {
+                continue;
             }
-            let points = contact_points
-                .into_iter()
-                .map(|point| ManifoldPoint {
-                    point: point.point,
-                    depth: point.depth,
-                    normal_impulse: Fx::ZERO,
-                    tangent_impulse: Fx::ZERO,
-                    bias: Fx::ZERO,
-                })
-                .collect();
-            manifolds.push(Manifold {
-                a: *body,
-                b: tile_def.body,
-                normal: contact.normal,
-                friction: material.friction,
-                restitution: material.restitution,
-                points,
-            });
+            let group = tile_contacts
+                .entry((convex_id, tile_id))
+                .or_insert_with(|| TileContacts {
+                    a: *body,
+                    b: tile_def.body,
+                    friction: material.mix(tile_def.material).friction,
+                    restitution: material.mix(tile_def.material).restitution,
+                    normals: BTreeMap::new(),
+                });
+            let normal_key = (contact.normal.x.raw(), contact.normal.y.raw());
+            group
+                .normals
+                .entry(normal_key)
+                .or_insert_with(|| (contact.normal, Vec::new()))
+                .1
+                .extend(contact.points);
+        }
+        for (_, group) in tile_contacts {
+            for (_, (normal, points)) in group.normals {
+                let mut points = points;
+                points.sort_unstable_by_key(|point| (point.point.x.0, point.point.y.0));
+                let mut unique: Vec<crate::collide::ContactPoint> = Vec::new();
+                for point in points {
+                    if let Some(last) = unique.last_mut()
+                        && last.point == point.point
+                    {
+                        last.depth = last.depth.max(point.depth);
+                    } else {
+                        unique.push(point);
+                    }
+                }
+                let tangent = Vec2Fx::new(normal.y.neg(), normal.x);
+                let projection = |point: &crate::collide::ContactPoint| {
+                    crate::collide::dot_raw(point.point, tangent)
+                };
+                let low = unique.iter().min_by_key(|point| projection(point)).copied();
+                let high = unique.iter().max_by_key(|point| projection(point)).copied();
+                if let (Some(low), Some(high)) = (low, high)
+                    && self.centered_contact(group.a, group.b, normal, &[low, high])?
+                {
+                    let midpoint = Vec2Fx::new(
+                        low.point.x.add(high.point.x).div(Fx::from_int(2)),
+                        low.point.y.add(high.point.y).div(Fx::from_int(2)),
+                    );
+                    unique = vec![crate::collide::ContactPoint {
+                        point: midpoint,
+                        depth: low.depth.max(high.depth),
+                    }];
+                }
+                let points = unique
+                    .into_iter()
+                    .map(|point| ManifoldPoint {
+                        point: point.point,
+                        depth: point.depth,
+                        normal_impulse: Fx::ZERO,
+                        tangent_impulse: Fx::ZERO,
+                        bias: Fx::ZERO,
+                    })
+                    .collect();
+                manifolds.push(Manifold {
+                    a: group.a,
+                    b: group.b,
+                    normal,
+                    friction: group.friction,
+                    restitution: group.restitution,
+                    points,
+                });
+            }
         }
         Ok(manifolds)
     }

@@ -131,6 +131,24 @@ pub fn tile_bounds(at: TileCoord) -> (Vec2Fx, Vec2Fx) {
     (origin, origin.add(Vec2Fx::new(Fx::ONE, Fx::ONE)))
 }
 
+/// Whether a contact face points into another solid cell of the same map.
+///
+/// Adjacent cells are one continuous surface, so a face shared by two solid cells is not a
+/// boundary the solver should push against. Callers drop these internal contacts to avoid
+/// snagging on seams between tiles.
+pub(crate) fn tile_face_is_internal(solid: &[TileCoord], tile: TileCoord, normal: Vec2Fx) -> bool {
+    let occupied = |dx: i32, dy: i32| {
+        tile.x
+            .checked_add(dx)
+            .zip(tile.y.checked_add(dy))
+            .is_some_and(|(x, y)| solid.binary_search(&TileCoord { x, y }).is_ok())
+    };
+    (normal.x > Fx::ZERO && occupied(1, 0))
+        || (normal.x < Fx::ZERO && occupied(-1, 0))
+        || (normal.y > Fx::ZERO && occupied(0, 1))
+        || (normal.y < Fx::ZERO && occupied(0, -1))
+}
+
 /// Whether a tile lies inside `bounds`. Negative coordinates use Euclidean offsets.
 pub fn tile_in_bounds(bounds: TileRect, at: TileCoord) -> bool {
     let dx = i64::from(at.x) - i64::from(bounds.min.x);
