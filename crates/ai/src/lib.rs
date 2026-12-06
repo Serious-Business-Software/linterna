@@ -9,7 +9,10 @@ mod serde_fx;
 pub mod state;
 pub mod utility;
 
-pub use behavior::{BehaviorTree, Leaf, ParallelPolicy, Status, TreeBuilder, TreeRuntime};
+pub use behavior::{
+    BehaviorTree, BehaviorTree as BehaviourTree, Leaf, ParallelPolicy, Status, TreeBuilder,
+    TreeBuilder as BehaviourTreeBuilder, TreeRuntime,
+};
 pub use blackboard::{Blackboard, Value};
 pub use state::{MachineState, StateMachine, TransitionError, TransitionRecord};
 pub use utility::{
