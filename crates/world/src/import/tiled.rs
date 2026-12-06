@@ -1,9 +1,14 @@
 //! Tiled `.tmj` JSON import for orthogonal maps.
 
-use serde::Deserialize;
 use std::collections::BTreeMap;
+use std::path::Path;
 
-use super::{ImportError, PropertyMap, TileTransform, parse_value};
+use fixed::Fx;
+use serde::Deserialize;
+
+use super::{
+    ImportError, MapObject, MapPoint, ObjectShape, PropertyMap, TileTransform, parse_value,
+};
 use crate::{Chunk, ChunkCoord, Tile, TileCoord, TileMap};
 
 /// A tileset referenced by a Tiled map, with the `first_gid` that selects it.
@@ -33,6 +38,23 @@ pub struct TiledLayer {
     pub transforms: BTreeMap<TileCoord, TileTransform>,
 }
 
+/// A Tiled object layer's name and custom properties.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TiledObjectLayer {
+    pub name: String,
+    pub properties: PropertyMap,
+}
+
+/// The coordinate unit written to imported objects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TiledUnits {
+    /// Fractional tile coordinates, with one tile equal to one engine world unit.
+    #[default]
+    Tiles,
+    /// Tiled's pixel coordinates as fixed-point world units.
+    World,
+}
+
 /// The parsed parts of a Tiled map.
 #[derive(Clone, Debug)]
 pub struct TiledMap {
@@ -42,6 +64,8 @@ pub struct TiledMap {
     pub tile_height: u32,
     pub properties: PropertyMap,
     pub layers: Vec<TiledLayer>,
+    pub object_layers: Vec<TiledObjectLayer>,
+    pub objects: Vec<MapObject>,
     pub tilesets: Vec<TiledTileset>,
 }
 
@@ -74,6 +98,8 @@ struct RawLayer {
     #[serde(default)]
     chunks: Vec<RawChunk>,
     #[serde(default)]
+    objects: Vec<RawObject>,
+    #[serde(default)]
     properties: Vec<RawProperty>,
 }
 
@@ -90,6 +116,7 @@ struct RawChunk {
 #[derive(Deserialize)]
 struct RawTileset {
     firstgid: Option<u32>,
+    source: Option<String>,
     name: Option<String>,
     tilewidth: Option<u32>,
     tileheight: Option<u32>,
@@ -105,6 +132,32 @@ struct RawProperty {
     #[serde(rename = "type")]
     kind: Option<String>,
     value: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct RawPoint {
+    x: Option<serde_json::Value>,
+    y: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct RawObject {
+    id: Option<u32>,
+    name: Option<String>,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    class: Option<String>,
+    x: Option<serde_json::Value>,
+    y: Option<serde_json::Value>,
+    width: Option<serde_json::Value>,
+    height: Option<serde_json::Value>,
+    rotation: Option<serde_json::Value>,
+    point: Option<bool>,
+    ellipse: Option<bool>,
+    polygon: Option<Vec<RawPoint>>,
+    polyline: Option<Vec<RawPoint>>,
+    #[serde(default)]
+    properties: Vec<RawProperty>,
 }
 
 fn parse_properties(raw: Vec<RawProperty>, context: &str) -> Result<PropertyMap, ImportError> {
@@ -135,13 +188,131 @@ fn empty_chunk(_: u32, _: ChunkCoord) -> Chunk {
     Chunk::filled(Tile::EMPTY)
 }
 
+fn fx_field(
+    value: Option<&serde_json::Value>,
+    context: &str,
+    field: &str,
+) -> Result<Fx, ImportError> {
+    match value {
+        None => Ok(Fx::ZERO),
+        Some(value) if value.is_number() => Fx::parse(&value.to_string())
+            .map_err(|error| ImportError::new(context, format!("{field}: {error}"))),
+        Some(_) => Err(ImportError::new(
+            context,
+            format!("{field} must be a number"),
+        )),
+    }
+}
+
+fn in_units(value: Fx, divisor: u32, units: TiledUnits) -> Fx {
+    match units {
+        TiledUnits::Tiles => value.div(Fx::from_int(divisor as i32)),
+        TiledUnits::World => value,
+    }
+}
+
+fn parse_points(
+    raw: Vec<RawPoint>,
+    context: &str,
+    width: u32,
+    height: u32,
+    units: TiledUnits,
+) -> Result<Vec<MapPoint>, ImportError> {
+    raw.into_iter()
+        .map(|point| {
+            Ok(MapPoint {
+                x: in_units(
+                    fx_field(point.x.as_ref(), context, "point x")?,
+                    width,
+                    units,
+                ),
+                y: in_units(
+                    fx_field(point.y.as_ref(), context, "point y")?,
+                    height,
+                    units,
+                ),
+            })
+        })
+        .collect()
+}
+
+fn parse_object(
+    raw: RawObject,
+    layer: &str,
+    width: u32,
+    height: u32,
+    units: TiledUnits,
+) -> Result<MapObject, ImportError> {
+    let name = raw.name.unwrap_or_default();
+    let context = format!("object {name:?} in layer {layer:?}");
+    let shape_count = usize::from(raw.polygon.is_some())
+        + usize::from(raw.polyline.is_some())
+        + usize::from(raw.point == Some(true))
+        + usize::from(raw.ellipse == Some(true));
+    if shape_count > 1 {
+        return Err(ImportError::new(&context, "has more than one shape"));
+    }
+    let shape = if let Some(polygon) = raw.polygon {
+        ObjectShape::Polygon(parse_points(polygon, &context, width, height, units)?)
+    } else if let Some(polyline) = raw.polyline {
+        ObjectShape::Polyline(parse_points(polyline, &context, width, height, units)?)
+    } else if raw.point == Some(true) {
+        ObjectShape::Point
+    } else if raw.ellipse == Some(true) {
+        ObjectShape::Ellipse
+    } else {
+        ObjectShape::Rectangle
+    };
+    Ok(MapObject {
+        id: raw.id.unwrap_or(0),
+        name,
+        class: raw.class.or(raw.kind).unwrap_or_default(),
+        layer: layer.to_owned(),
+        shape,
+        x: in_units(fx_field(raw.x.as_ref(), &context, "x")?, width, units),
+        y: in_units(fx_field(raw.y.as_ref(), &context, "y")?, height, units),
+        width: in_units(
+            fx_field(raw.width.as_ref(), &context, "width")?,
+            width,
+            units,
+        ),
+        height: in_units(
+            fx_field(raw.height.as_ref(), &context, "height")?,
+            height,
+            units,
+        ),
+        rotation: fx_field(raw.rotation.as_ref(), &context, "rotation")?,
+        properties: parse_properties(raw.properties, &context)?,
+    })
+}
+
 impl TiledMap {
-    /// Parses a `.tmj` string with embedded tilesets.
+    /// Parses a `.tmj` string with objects in tile units. An external tileset cannot be loaded
+    /// without a base directory; use [`Self::from_file`] for maps with external tilesets.
     pub fn from_json(json: &str) -> Result<Self, ImportError> {
-        Self::parse(json)
+        Self::parse(json, None, TiledUnits::Tiles)
     }
 
-    fn parse(json: &str) -> Result<Self, ImportError> {
+    /// Parses a `.tmj` string with objects in the chosen units.
+    pub fn from_json_with(json: &str, units: TiledUnits) -> Result<Self, ImportError> {
+        Self::parse(json, None, units)
+    }
+
+    /// Reads a `.tmj` file and resolves external tileset sources relative to it.
+    pub fn from_file(path: impl AsRef<Path>) -> Result<Self, ImportError> {
+        Self::from_file_with(path, TiledUnits::Tiles)
+    }
+
+    /// Reads a `.tmj` file with objects in the chosen units.
+    pub fn from_file_with(path: impl AsRef<Path>, units: TiledUnits) -> Result<Self, ImportError> {
+        let path = path.as_ref();
+        let context = format!("map {}", path.display());
+        let json = std::fs::read_to_string(path)
+            .map_err(|error| ImportError::new(&context, format!("cannot read file: {error}")))?;
+        Self::parse(&json, path.parent(), units)
+    }
+
+    fn parse(json: &str, base: Option<&Path>, units: TiledUnits) -> Result<Self, ImportError> {
         let raw: RawMap = serde_json::from_str(json)
             .map_err(|error| ImportError::new("map", format!("malformed JSON: {error}")))?;
         let orientation = raw.orientation.as_deref().unwrap_or("orthogonal");
@@ -160,22 +331,60 @@ impl TiledMap {
         let mut tilesets = Vec::with_capacity(raw.tilesets.len());
         for reference in raw.tilesets {
             let first_gid = required(reference.firstgid, "tileset", "firstgid")?;
-            let name = reference.name.unwrap_or_default();
+            let external = reference.source.as_deref().map(|source| {
+                let base = base.ok_or_else(|| {
+                    ImportError::new(
+                        format!("tileset {source:?}"),
+                        "external tileset needs a file base; use from_file",
+                    )
+                })?;
+                let path = base.join(source);
+                let text = std::fs::read_to_string(&path).map_err(|error| {
+                    ImportError::new(
+                        format!("tileset {source:?}"),
+                        format!("cannot read {}: {error}", path.display()),
+                    )
+                })?;
+                serde_json::from_str::<RawTileset>(&text).map_err(|error| {
+                    ImportError::new(
+                        format!("tileset {source:?}"),
+                        format!("malformed JSON: {error}"),
+                    )
+                })
+            });
+            let raw_tileset = match external {
+                Some(Ok(tileset)) => tileset,
+                Some(Err(error)) => return Err(error),
+                None => reference,
+            };
+            let name = raw_tileset.name.unwrap_or_default();
             tilesets.push(TiledTileset {
                 first_gid,
                 name,
-                tile_width: required(reference.tilewidth, "tileset", "tilewidth")?,
-                tile_height: required(reference.tileheight, "tileset", "tileheight")?,
-                tile_count: reference.tilecount.unwrap_or(0),
-                columns: reference.columns.unwrap_or(0),
-                properties: parse_properties(reference.properties, "tileset")?,
+                tile_width: required(raw_tileset.tilewidth, "tileset", "tilewidth")?,
+                tile_height: required(raw_tileset.tileheight, "tileset", "tileheight")?,
+                tile_count: raw_tileset.tilecount.unwrap_or(0),
+                columns: raw_tileset.columns.unwrap_or(0),
+                properties: parse_properties(raw_tileset.properties, "tileset")?,
             });
         }
         tilesets.sort_by_key(|tileset| tileset.first_gid);
 
         let mut layers = Vec::new();
+        let mut object_layers = Vec::new();
+        let mut objects = Vec::new();
         for raw_layer in raw.layers {
             let name = raw_layer.name.clone().unwrap_or_default();
+            if raw_layer.kind == "objectgroup" {
+                object_layers.push(TiledObjectLayer {
+                    name: name.clone(),
+                    properties: parse_properties(raw_layer.properties, &format!("layer {name:?}"))?,
+                });
+                for object in raw_layer.objects {
+                    objects.push(parse_object(object, &name, tile_width, tile_height, units)?);
+                }
+                continue;
+            }
             if raw_layer.kind != "tilelayer" {
                 return Err(ImportError::new(
                     format!("layer {name:?}"),
@@ -275,6 +484,8 @@ impl TiledMap {
             tile_height,
             properties,
             layers,
+            object_layers,
+            objects,
             tilesets,
         })
     }

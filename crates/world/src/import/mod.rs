@@ -6,13 +6,53 @@
 
 mod tiled;
 
-pub use tiled::{TiledLayer, TiledMap, TiledTileset};
+pub use tiled::{TiledLayer, TiledMap, TiledObjectLayer, TiledTileset, TiledUnits};
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use fixed::Fx;
 use serde::{Deserialize, Serialize};
+
+/// A point in an object polygon or polyline.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapPoint {
+    #[serde(with = "crate::serde_fx")]
+    pub x: Fx,
+    #[serde(with = "crate::serde_fx")]
+    pub y: Fx,
+}
+
+/// The geometry of an imported object.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ObjectShape {
+    Rectangle,
+    Point,
+    Ellipse,
+    Polygon(Vec<MapPoint>),
+    Polyline(Vec<MapPoint>),
+}
+
+/// One object from a map or project, in tile or world units.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapObject {
+    pub id: u32,
+    pub name: String,
+    pub class: String,
+    pub layer: String,
+    pub shape: ObjectShape,
+    #[serde(with = "crate::serde_fx")]
+    pub x: Fx,
+    #[serde(with = "crate::serde_fx")]
+    pub y: Fx,
+    #[serde(with = "crate::serde_fx")]
+    pub width: Fx,
+    #[serde(with = "crate::serde_fx")]
+    pub height: Fx,
+    #[serde(with = "crate::serde_fx")]
+    pub rotation: Fx,
+    pub properties: PropertyMap,
+}
 
 /// A custom property value from either map format.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

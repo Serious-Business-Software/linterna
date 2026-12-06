@@ -1,0 +1,104 @@
+{
+  "height": 1,
+  "width": 2,
+  "infinite": false,
+  "orientation": "orthogonal",
+  "renderorder": "rightdown",
+  "tileheight": 16,
+  "tilewidth": 16,
+  "type": "map",
+  "version": "1.10",
+  "properties": [
+    {"name": "title", "type": "string", "value": "object test"}
+  ],
+  "tilesets": [
+    {"firstgid": 5, "source": "tiled_external.tsj.json"}
+  ],
+  "layers": [
+    {
+      "type": "tilelayer",
+      "name": "ExternalGround",
+      "width": 2,
+      "height": 1,
+      "x": 0,
+      "y": 0,
+      "data": [5, 6],
+      "properties": []
+    },
+    {
+      "type": "objectgroup",
+      "name": "Objects",
+      "x": 0,
+      "y": 0,
+      "draworder": "topdown",
+      "properties": [
+        {"name": "layer_tag", "type": "string", "value": "objects"}
+      ],
+      "objects": [
+        {
+          "id": 1,
+          "name": "box",
+          "type": "trigger",
+          "x": 16,
+          "y": 32,
+          "width": 32,
+          "height": 48,
+          "rotation": 90,
+          "visible": true,
+          "properties": [
+            {"name": "hp", "type": "int", "value": 5},
+            {"name": "solid", "type": "bool", "value": true}
+          ]
+        },
+        {
+          "id": 2,
+          "name": "spawn",
+          "class": "marker",
+          "point": true,
+          "x": 0,
+          "y": 0,
+          "width": 0,
+          "height": 0,
+          "rotation": 0,
+          "visible": true,
+          "properties": [
+            {"name": "target", "type": "object", "value": 1}
+          ]
+        },
+        {
+          "id": 3,
+          "name": "zone",
+          "type": "area",
+          "x": 16,
+          "y": 16,
+          "width": 0,
+          "height": 0,
+          "rotation": 0,
+          "visible": true,
+          "polygon": [
+            {"x": 0, "y": 0},
+            {"x": 16, "y": 0},
+            {"x": 16, "y": 16}
+          ],
+          "properties": []
+        },
+        {
+          "id": 4,
+          "name": "route",
+          "class": "path",
+          "x": 0,
+          "y": 16,
+          "width": 0,
+          "height": 0,
+          "rotation": 0,
+          "visible": true,
+          "polyline": [
+            {"x": 0, "y": 0},
+            {"x": 32, "y": 16}
+          ],
+          "properties": []
+        }
+      ]
+    }
+  ]
+}
