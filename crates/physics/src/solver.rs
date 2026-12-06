@@ -281,7 +281,7 @@ impl FixedWorld {
             // The clamp leaves the body touching the wall at zero depth, which makes no contact. Without this, the
             // next tick starts touching with the same closing speed, the cast skips the touching hit, and the body
             // passes through. Remove the speed into the wall, or reflect it by the pair's restitution.
-            if let Some((normal, restitution)) = wall {
+            for (normal, restitution) in wall {
                 let into = Fx((crate::collide::dot_raw(body.velocity.linear, normal) >> 16) as i32);
                 if into < Fx::ZERO {
                     let change = into.mul(Fx::ONE.add(restitution));
@@ -294,20 +294,45 @@ impl FixedWorld {
 
     /// Shortens a dynamic body's translation to the first static tile wall it would cross.
     ///
-    /// Only tile maps on static bodies take part; contacts still handle every convex pair and a
-    /// touching start is left to the contact solver, so a body sliding along a floor does not
-    /// freeze on the seam.
+    /// Only tile maps on static bodies take part; contacts still handle every convex pair. A body already touching
+    /// a wall and moving into it (a chain impact the contact solver could not absorb in one solve) keeps only the
+    /// part of its motion along the wall, then the cast runs again, up to three times for a corner. Returns the
+    /// motion and the walls whose closing speed must be removed (or reflected, for a hit ahead) with their
+    /// restitution.
     fn clamp_tile_motion(
         &self,
         id: BodyId,
         delta: Vec2Fx,
-    ) -> Result<(Vec2Fx, Option<(Vec2Fx, Fx)>), PhysicsError> {
-        if delta == Vec2Fx::ZERO {
-            return Ok((delta, None));
+    ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
+        let mut delta = delta;
+        let mut walls = Vec::new();
+        for _ in 0..3 {
+            if delta == Vec2Fx::ZERO {
+                break;
+            }
+            let Some((toi, normal, restitution)) = self.first_tile_hit(id, delta)? else {
+                break;
+            };
+            if toi > Fx::ZERO {
+                walls.push((normal, restitution));
+                return Ok((delta.scale(toi), walls));
+            }
+            let into = Fx((crate::collide::dot_raw(delta, normal) >> 16) as i32);
+            delta = delta.sub(normal.scale(into));
+            walls.push((normal, Fx::ZERO));
         }
+        Ok((delta, walls))
+    }
+
+    /// The earliest closing, non-internal hit of the body's solid colliders against static tile maps over
+    /// `delta`: its time of impact, normal and mixed restitution. Touching hits (time zero) are included.
+    fn first_tile_hit(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+    ) -> Result<Option<(Fx, Vec2Fx, Fx)>, PhysicsError> {
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
-        let mut toi = Fx::ONE;
-        let mut wall = None;
+        let mut best: Option<(Fx, Vec2Fx, Fx)> = None;
         for (&collider, def) in &self.topology.colliders {
             if def.body != id {
                 continue;
@@ -347,29 +372,31 @@ impl FixedWorld {
                 if !solid_pair(view, tile_view) {
                     continue;
                 }
+                // A cast that starts inside the contact slop reports no normal; take it from the contact instead.
+                let normal_of = |hit: TileCastHit| {
+                    hit.hit.normal.or_else(|| {
+                        contact_manifold(&moving, &tile_shape(hit.tile))
+                            .map(|contact| contact.normal)
+                    })
+                };
                 let Some(hit) = cast_tile_map_where(&moving, *bounds, solid, delta, |hit| {
-                    let Some(normal) = hit.hit.normal else {
+                    let Some(normal) = normal_of(hit) else {
                         return false;
                     };
-                    hit.hit.toi > Fx::ZERO
-                        && crate::collide::dot_raw(delta, normal) < 0
+                    crate::collide::dot_raw(delta, normal) < 0
                         && !tile_face_is_internal(solid, hit.tile, normal)
                 }) else {
                     continue;
                 };
-                if hit.hit.toi < toi
-                    && let Some(normal) = hit.hit.normal
+                if let Some(normal) = normal_of(hit)
+                    && best.is_none_or(|(toi, _, _)| hit.hit.toi < toi)
                 {
-                    toi = hit.hit.toi;
-                    wall = Some((normal, def.material.mix(tile_def.material).restitution));
+                    let restitution = def.material.mix(tile_def.material).restitution;
+                    best = Some((hit.hit.toi, normal, restitution));
                 }
             }
         }
-        Ok(if toi < Fx::ONE {
-            (delta.scale(toi), wall)
-        } else {
-            (delta, None)
-        })
+        Ok(best)
     }
 
     fn check_envelope(&self) -> Result<(), PhysicsError> {
