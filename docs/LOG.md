@@ -3389,3 +3389,9 @@ Results: the same seed and inputs give the same hash and a different seed does n
 Plan: the second sample is a side-on platformer, the other genre most starting projects need. Gravity, running and jumping use plain fixed-point AABB movement, moved one axis at a time and pushed out of solid boxes, so landing heights are exact. The level has a wall, two grounds with a gap, two floating platforms and three coins; falling below the level respawns at the configured start. `cargo run -p samples --bin platformer` plays it. The first failing test is `crates/samples/tests/platformer.rs`, which does not compile on the parent because the module is missing.
 
 Results: the player lands exactly on the ground, a jump peaks above four units and lands back at the same height, the wall stops the player, running into the gap falls and respawns, touching a coin collects it and the run replays to the same hash, and a start inside a solid is refused.
+
+## [F-78] Play a facade game with sound
+
+Plan: `linterna::run` passed no audio player, so a game built on the facade could not make a sound. Add `linterna::play::<G>(config)`, a builder with `.seed(n)`, `.sounds(Sounds)` and `.run()`, and `Sounds`, an audio config plus the WAV or Ogg bytes it names (usually `include_str!` and `include_bytes!`). `Sounds::player` checks the config, decodes every file and starts configured music on any backend; `run` uses the default device, or plays silently without one. `linterna::run` is now `play(config).seed(seed).run()`, and `anyhow` is a plain dependency. The first failing test is `crates/linterna/tests/sounds.rs`, which does not compile on the parent because `Sounds` and `play` are missing.
+
+Results: an emitted event plays its configured sound on a recording backend and an unmapped event plays nothing, a config naming a missing sound or a corrupt file is refused, and `play` is in the prelude. The crate builds with no default features and with only `audio`.

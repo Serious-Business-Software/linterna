@@ -1390,6 +1390,7 @@ dependencies = [
  "audio",
  "fixed",
  "game",
+ "hound",
  "locale",
  "physics",
  "runtime",
