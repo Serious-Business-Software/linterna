@@ -289,7 +289,7 @@ impl FixedWorld {
         Ok(())
     }
 
-    fn advance_positions(&mut self) -> Result<(), PhysicsError> {
+    fn advance_positions(&mut self) -> Result<Vec<BodyId>, PhysicsError> {
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
         let advancing: Vec<BodyId> = self
             .bodies
@@ -303,18 +303,47 @@ impl FixedWorld {
             })
             .map(|(&id, _)| id)
             .collect();
-        for id in advancing {
-            let (pose, velocity) = {
+        let mut deltas = BTreeMap::new();
+        for &id in &advancing {
+            let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+            deltas.insert(id, body.velocity.linear.scale(dt));
+        }
+        let disabled = self.disabled_contact_pairs();
+        let mut clamped = BTreeSet::new();
+        let mut ccd_bodies = 0;
+        for &id in &advancing {
+            let (pose, velocity, ccd) = {
                 let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
-                (body.pose, body.velocity)
+                let ccd = matches!(
+                    self.topology.body(id).map(|def| def.kind),
+                    Some(BodyKind::Dynamic { ccd: true, .. })
+                );
+                (body.pose, body.velocity, ccd)
             };
-            let (delta, wall) = self.clamp_tile_motion(id, velocity.linear.scale(dt))?;
+            let mut delta = deltas[&id];
+            let mut walls = Vec::new();
             // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
             // as 2^32. Dividing by the tick rate keeps the exact rational
             // turn per tick; the low 32 bits then wrap the signed turn.
             let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
                 / i64::from(self.config.tick_hz);
             let rotation = pose.rotation.wrapping_add(Angle(turn as u32));
+            if ccd && ccd_bodies < self.config.solver.ccd_budget {
+                ccd_bodies += 1;
+                let (limited, convex_walls) =
+                    self.clamp_convex_motion(id, delta, &deltas, &disabled)?;
+                if limited != delta {
+                    clamped.insert(id);
+                }
+                delta = limited;
+                walls.extend(convex_walls);
+            }
+            let (limited, tile_walls) = self.clamp_tile_motion(id, delta)?;
+            if limited != delta {
+                clamped.insert(id);
+            }
+            delta = limited;
+            walls.extend(tile_walls);
             let next = advance(&self.config, pose, delta, rotation)?;
             let body = self
                 .bodies
@@ -324,7 +353,7 @@ impl FixedWorld {
             // The clamp leaves the body touching the wall at zero depth, which makes no contact. Without this, the
             // next tick starts touching with the same closing speed, the cast skips the touching hit, and the body
             // passes through. Remove the speed into the wall, or reflect it by the pair's restitution.
-            for (normal, restitution) in wall {
+            for (normal, restitution) in walls {
                 let into = Fx((crate::collide::dot_raw(body.velocity.linear, normal) >> 16) as i32);
                 if into < Fx::ZERO {
                     let change = into.mul(Fx::ONE.add(restitution));
@@ -332,7 +361,124 @@ impl FixedWorld {
                 }
             }
         }
-        Ok(())
+        Ok(clamped.into_iter().collect())
+    }
+
+    /// Shortens a CCD body's translation to the first static convex or moving convex target it would cross.
+    ///
+    /// The target's own intended translation is subtracted from the relative motion, so two approaching
+    /// bodies each keep the same time of impact. A body already touching a target and moving into it keeps
+    /// only the sliding part and casts again, up to three times for a corner.
+    fn clamp_convex_motion(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+        deltas: &BTreeMap<BodyId, Vec2Fx>,
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+    ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
+        let mut delta = delta;
+        let mut walls = Vec::new();
+        for _ in 0..3 {
+            if delta == Vec2Fx::ZERO {
+                break;
+            }
+            let Some((toi, normal, restitution, target_delta)) =
+                self.first_convex_hit(id, delta, deltas, disabled)?
+            else {
+                break;
+            };
+            if toi > Fx::ZERO {
+                walls.push((normal, restitution));
+                return Ok((delta.scale(toi), walls));
+            }
+            let own_into = Fx((crate::collide::dot_raw(delta, normal) >> 16) as i32);
+            let relative_into =
+                Fx((crate::collide::dot_raw(delta.sub(target_delta), normal) >> 16) as i32);
+            if relative_into < Fx::ZERO && own_into < Fx::ZERO {
+                delta = delta.sub(normal.scale(own_into));
+                walls.push((normal, Fx::ZERO));
+                continue;
+            }
+            break;
+        }
+        Ok((delta, walls))
+    }
+
+    /// The earliest convex hit over the relative motion, with its target's intended translation.
+    fn first_convex_hit(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+        deltas: &BTreeMap<BodyId, Vec2Fx>,
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+    ) -> Result<Option<(Fx, Vec2Fx, Fx, Vec2Fx)>, PhysicsError> {
+        let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let mut best: Option<(Fx, Vec2Fx, Fx, Vec2Fx)> = None;
+        for (&collider, def) in &self.topology.colliders {
+            if def.body != id {
+                continue;
+            }
+            let ColliderShape::Convex(shape) = &def.shape else {
+                continue;
+            };
+            if matches!(def.kind, ColliderKind::Sensor) {
+                continue;
+            }
+            let position = relative_vec(&self.config, owner.pose.position)?;
+            let moving = place_shape(shape, position, owner.pose.rotation, def.local_pose);
+            let view = ColliderView {
+                id: collider,
+                body: id,
+                filter: def.filter,
+                kind: def.kind,
+            };
+            for (&target_id, target_def) in &self.topology.colliders {
+                if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
+                    continue;
+                }
+                let ColliderShape::Convex(target_shape) = &target_def.shape else {
+                    continue;
+                };
+                let target_view = ColliderView {
+                    id: target_id,
+                    body: target_def.body,
+                    filter: target_def.filter,
+                    kind: target_def.kind,
+                };
+                if !solid_pair(view, target_view) {
+                    continue;
+                }
+                let Some(target) = self.bodies.get(&target_def.body) else {
+                    continue;
+                };
+                let target_position = relative_vec(&self.config, target.pose.position)?;
+                let target_convex = place_shape(
+                    target_shape,
+                    target_position,
+                    target.pose.rotation,
+                    target_def.local_pose,
+                );
+                let target_delta = deltas.get(&target_def.body).copied().unwrap_or_default();
+                let relative_delta = delta.sub(target_delta);
+                let Some(hit) = crate::cast::cast(&moving, &target_convex, relative_delta) else {
+                    continue;
+                };
+                if crate::collide::dot_raw(relative_delta, hit.normal.unwrap_or_default()) >= 0 {
+                    continue;
+                }
+                let normal = hit.normal.or_else(|| {
+                    contact_manifold(&moving, &target_convex).map(|contact| contact.normal)
+                });
+                let Some(normal) = normal else {
+                    continue;
+                };
+                if best.is_none_or(|(toi, _, _, _)| hit.toi < toi) {
+                    let restitution = def.material.mix(target_def.material).restitution;
+                    best = Some((hit.toi, normal, restitution, target_delta));
+                }
+            }
+        }
+        Ok(best)
     }
 
     /// Shortens a dynamic body's translation to the first static tile wall it would cross.
@@ -2057,7 +2203,7 @@ impl PhysicsBackend for FixedWorld {
         next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;
         let stats = next.stats;
-        next.advance_positions()?;
+        let ccd_clamped = next.advance_positions()?;
         let joints = next.joint_list();
         next.position_correct_joints(&joints)?;
         next.stats = stats;
@@ -2066,6 +2212,7 @@ impl PhysicsBackend for FixedWorld {
         *self = next;
         Ok(TickResult {
             tick: self.topology.tick(),
+            ccd_clamped,
             solver: self.stats,
             ..TickResult::default()
         })
