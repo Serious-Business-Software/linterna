@@ -7,6 +7,7 @@ pub mod mesh;
 pub mod offset;
 pub mod path;
 pub mod query;
+pub mod steering;
 pub mod tilemap;
 pub mod triangulate;
 
@@ -18,5 +19,6 @@ pub use path::{
     NavLimits, NavPath, PathError, PolygonPath, closest_on_polygon, closest_on_segment,
 };
 pub use query::NavRayHit;
+pub use steering::{SteeringAgent, arrive, avoid, flee, follow_path, seek, separation};
 pub use tilemap::tile_mesh;
 pub use triangulate::{Triangulation, triangulate, triangulate_simple};

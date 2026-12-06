@@ -3461,3 +3461,9 @@ Results: outside points snap to the nearest square edge, a point inside a hole s
 Plan: add `NavSource`, which holds the outer loop, permanent holes and clearance, and `DynamicNavMesh`, which keeps stable obstacle handles. Adding a polygon or box validates it into a fresh mesh before changing state; removing one rebuilds from the source with the remaining obstacles in handle order, so the result is identical to a full rebuild. The first red test was `crates/nav/tests/dynamic.rs`: the parent had no `NavSource` or `DynamicNavMesh`.
 
 Results: adding a box equals a full rebuild, removal equals a rebuild without it, two obstacles apply in handle order and one can be removed, an obstacle outside the boundary leaves the mesh unchanged, a degenerate box is rejected, and two runs build the same mesh. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Add fixed-point steering helpers
+
+Plan: add seek, flee, arrive, path following, separation and a reciprocal local avoidance velocity. Every vector goes through `Vec2Fx`, neighbours are read in input order, coincident separation picks one of four fixed directions by index, and head-on avoidance picks its side from relative motion so both agents turn apart. The first red test was `crates/nav/tests/steering.rs`: the parent had none of the steering symbols.
+
+Results: seek reaches its speed limit on the target ray, flee points away, arrive slows and stops inside its radius, path following skips reached waypoints, symmetric separation cancels, coincident neighbours separate deterministically, head-on agents avoid to opposite sides, and repeated queries agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
