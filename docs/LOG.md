@@ -3188,3 +3188,17 @@ file is `crates/locale/tests/tags.rs`: it failed on the parent with unresolved `
 Results: `en`, `sr`, `es-419`, `zh-Hant-TW`, `sr-Latn` and `pt-BR` normalize as expected, every
 malformed example names its part, and a locale round-trips through serde. `cargo fmt --all --check`,
 `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Select cardinal plural categories
+
+Plan: add CLDR cardinal plural categories and integer rules for English, Spanish, Portuguese,
+French, German, Italian, Russian, Polish, Czech, Arabic, Japanese, Korean and Chinese, plus the
+simple one-other fallback for other languages. Portuguese without a region follows the European
+rule and `pt-BR` follows the Brazilian rule, so zero differs. The first red file is
+`crates/locale/tests/plurals.rs`: it failed on the parent with unresolved `PluralCategory`,
+`plural_category` and `plural_categories` imports. Its first run also corrected the Arabic test at
+102, which CLDR leaves in `other` because only exactly two uses `two`.
+
+Results: all listed boundaries pass, including Russian 1, 2, 5, 11, 21, 22, 25 and 111, and Arabic
+0, 1, 2, 3, 11, 100 and 101. The category lists match each language. `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

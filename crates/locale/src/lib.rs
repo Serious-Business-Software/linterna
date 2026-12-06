@@ -2,5 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod locale;
+pub mod plural;
 
 pub use locale::{Locale, TagError};
+pub use plural::{CategoryError, PluralCategory, plural_categories, plural_category};
