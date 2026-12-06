@@ -3136,3 +3136,9 @@ Plan: a fast dynamic body can cross a one-tile wall inside one tick even when co
 Hypothesis: none (not a performance change).
 
 Results: circles fired at 30 and 60 units per second at a one-tile wall never end a tick past the far face and do reach the wall, while the seam slide, checkpoint continuation, tile drop, bounce, filter, sensor and tile edit tests still pass. The full workspace test suite, `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+
+## [P-9] Stop or bounce a clamped body's speed into a tile wall
+
+Plan: review found that a circle at 120 units per second (2 units per tick) passed straight through a wall two tiles thick. The clamp stops the body touching the wall at zero depth, which makes no contact, so the next tick started touching with the same closing speed; the cast skips a touching hit, and the body moved its full 2 units into and through the wall. After a clamped hit, remove the velocity component into the wall, or reflect it by the pair's mixed restitution. First failing test: `crates/physics/tests/fixed_tile_ccd_fast.rs`, which failed on the parent with the centre past the wall's near side on tick 1 at 120 units per second, and with a bouncy circle still moving into the wall after 30 ticks.
+
+Results: circles at 120 and 240 units per second stop at a two-tile wall, a bouncy one rebounds, and every other workspace test passes.

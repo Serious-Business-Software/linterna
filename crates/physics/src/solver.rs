@@ -265,7 +265,7 @@ impl FixedWorld {
                 let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
                 (body.pose, body.velocity)
             };
-            let delta = self.clamp_tile_motion(id, velocity.linear.scale(dt))?;
+            let (delta, wall) = self.clamp_tile_motion(id, velocity.linear.scale(dt))?;
             // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
             // as 2^32. Dividing by the tick rate keeps the exact rational
             // turn per tick; the low 32 bits then wrap the signed turn.
@@ -273,10 +273,21 @@ impl FixedWorld {
                 / i64::from(self.config.tick_hz);
             let rotation = pose.rotation.wrapping_add(Angle(turn as u32));
             let next = advance(&self.config, pose, delta, rotation)?;
-            self.bodies
+            let body = self
+                .bodies
                 .get_mut(&id)
-                .ok_or(PhysicsError::MissingBody(id))?
-                .pose = next;
+                .ok_or(PhysicsError::MissingBody(id))?;
+            body.pose = next;
+            // The clamp leaves the body touching the wall at zero depth, which makes no contact. Without this, the
+            // next tick starts touching with the same closing speed, the cast skips the touching hit, and the body
+            // passes through. Remove the speed into the wall, or reflect it by the pair's restitution.
+            if let Some((normal, restitution)) = wall {
+                let into = Fx((crate::collide::dot_raw(body.velocity.linear, normal) >> 16) as i32);
+                if into < Fx::ZERO {
+                    let change = into.mul(Fx::ONE.add(restitution));
+                    body.velocity.linear = body.velocity.linear.sub(normal.scale(change));
+                }
+            }
         }
         Ok(())
     }
@@ -286,12 +297,17 @@ impl FixedWorld {
     /// Only tile maps on static bodies take part; contacts still handle every convex pair and a
     /// touching start is left to the contact solver, so a body sliding along a floor does not
     /// freeze on the seam.
-    fn clamp_tile_motion(&self, id: BodyId, delta: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+    fn clamp_tile_motion(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+    ) -> Result<(Vec2Fx, Option<(Vec2Fx, Fx)>), PhysicsError> {
         if delta == Vec2Fx::ZERO {
-            return Ok(delta);
+            return Ok((delta, None));
         }
         let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
         let mut toi = Fx::ONE;
+        let mut wall = None;
         for (&collider, def) in &self.topology.colliders {
             if def.body != id {
                 continue;
@@ -341,15 +357,18 @@ impl FixedWorld {
                 }) else {
                     continue;
                 };
-                if hit.hit.toi < toi {
+                if hit.hit.toi < toi
+                    && let Some(normal) = hit.hit.normal
+                {
                     toi = hit.hit.toi;
+                    wall = Some((normal, def.material.mix(tile_def.material).restitution));
                 }
             }
         }
         Ok(if toi < Fx::ONE {
-            delta.scale(toi)
+            (delta.scale(toi), wall)
         } else {
-            delta
+            (delta, None)
         })
     }
 
