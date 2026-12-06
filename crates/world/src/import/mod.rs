@@ -107,15 +107,18 @@ impl TileTransform {
         )
     }
 
-    /// The number of clockwise quarter turns Tiled's flag combination expresses.
+    /// The number of clockwise quarter turns in Tiled's flag combination.
+    ///
+    /// Tiled applies the diagonal flip first, then the horizontal and vertical flips. Only four
+    /// combinations are pure rotations: identity (0), horizontal plus vertical (2), diagonal
+    /// plus vertical (1) and diagonal plus horizontal (3). The other four are reflections, so
+    /// this returns 0 for them and the flip flags carry the reflection.
     pub fn rotation_quarters(self) -> u8 {
         match (self.diagonal, self.flip_x, self.flip_y) {
-            (false, _, false) => 0,
-            (false, _, true) => 2,
-            (true, true, false) => 1,
-            (true, true, true) => 3,
-            (true, false, false) => 0,
-            (true, false, true) => 2,
+            (false, true, true) => 2,
+            (true, false, true) => 1,
+            (true, true, false) => 3,
+            _ => 0,
         }
     }
 }
