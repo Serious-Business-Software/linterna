@@ -3639,3 +3639,9 @@ Results: the circle stops on the near side of the static convex wall, the two mo
 Plan: add the kinematic and rotation parts of moving-body CCD. A kinematic target that has already teleported through a CCD body pushes that body ahead of its target, and a rotating CCD body samples its turn against static convex and tile geometry and keeps the last non-overlapping angle. Declare `Capability::CcdMotion` so the contract quality check runs against the fixed factory. The first red file is `crates/physics/tests/fixed_ccd_capability.rs`, which failed on the missing capability and then exercised the kinematic push, budget exhaustion and rotating ceiling cases from the existing quality fixture.
 
 Results: the factory claims CCD motion, the existing `verify_ccd_quality` path passes for the fixed backend with its static wall, moving pair, kinematic pair, budget exhaustion and rotation cases, and every physics test passes.
+
+## [P-11] Drop warm rows for removed joints
+
+Plan: a world with only joints and no contacts takes the empty-contact early return, which skipped the joint warm map cleanup. Removing the last joint then left a warm row for an id that no longer existed, so the next checkpoint carried an unknown joint and could not decode. Retain only live joint ids before that early return. The first red file is `crates/physics/tests/fixed_warm_cleanup.rs`, which warmed one revolute joint, removed it, and failed to restore the committed checkpoint.
+
+Results: the checkpoint after removing the only joint restores into a fresh world with the same state hash, and the existing physics tests still pass.

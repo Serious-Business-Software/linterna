@@ -1132,6 +1132,8 @@ impl FixedWorld {
             }
         }
         if manifolds.is_empty() && joints.is_empty() {
+            self.joint_warm
+                .retain(|id, _| self.topology.joints.contains_key(id));
             self.contact_warm.clear();
             self.update_sleep(&manifolds, &joints);
             return Ok(());
