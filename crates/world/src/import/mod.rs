@@ -7,7 +7,10 @@
 mod ldtk;
 mod tiled;
 
-pub use ldtk::{LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel, LdtkNeighbour, LdtkProject};
+pub use ldtk::{
+    LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
+    LdtkNeighbour, LdtkPoint, LdtkProject,
+};
 pub use tiled::{TiledLayer, TiledMap, TiledObjectLayer, TiledTileset, TiledUnits};
 
 use std::collections::BTreeMap;

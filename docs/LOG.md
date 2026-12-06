@@ -3575,3 +3575,9 @@ Results: both level positions and both neighbour directions read correctly, and 
 Plan: read LDtk `Tiles` and `AutoLayer` instances into a `TileMap`, combining both tile arrays in level order. Each tile's pixel position is divided by the layer grid size, the LDtk tile index `n` becomes engine ID `n + 1`, and the `f` flip bits are decoded into a transform per cell. The first failing test was `crates/world/tests/ldtk_tiles.rs`, which failed on the parent because the imported layers had no tiles or transforms.
 
 Results: Tiles and AutoLayer tiles keep their IDs, grid positions and flip flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import LDtk entities and fields
+
+Plan: import LDtk entity instances with their identifier, iid, layer, world position, size and typed fields. Field values cover ints, floats as `Fx`, strings, bools, enums, points and entity references, with a null value for empty fields, and an unsupported array field names both the entity and the field. Floats serialize through the local serde helper that stores the raw `i32`. The first failing test was `crates/world/tests/ldtk_import.rs`, which did not compile on the parent because the entity and field types did not exist.
+
+Results: every entity field type and the entity reference arrive, the level and IntGrid and tile cases continue to pass, and an unsupported array field names the entity and the field. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.

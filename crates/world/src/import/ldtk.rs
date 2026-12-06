@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use fixed::Fx;
 use serde::{Deserialize, Serialize};
 
 use super::{ImportError, TileTransform};
@@ -27,6 +28,7 @@ pub struct LdtkLevel {
     pub width: u32,
     pub height: u32,
     pub layers: Vec<LdtkLayer>,
+    pub entities: Vec<LdtkEntity>,
     pub neighbours: Vec<LdtkNeighbour>,
 }
 
@@ -67,6 +69,48 @@ pub struct LdtkLayer {
     pub int_grid: Option<LdtkIntGrid>,
     pub tiles: TileMap,
     pub transforms: BTreeMap<TileCoord, TileTransform>,
+}
+
+/// One entity instance and its typed fields.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LdtkEntity {
+    pub identifier: String,
+    pub iid: String,
+    pub layer: String,
+    pub world_x: i32,
+    pub world_y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub fields: BTreeMap<String, LdtkFieldValue>,
+}
+
+/// A point field, in LDtk grid coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LdtkPoint {
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A reference to another entity instance.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LdtkEntityRef {
+    pub entity_iid: String,
+    pub layer_iid: String,
+    pub level_iid: String,
+    pub world_iid: String,
+}
+
+/// An entity field value.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LdtkFieldValue {
+    Int(i64),
+    Float(#[serde(with = "crate::serde_fx")] Fx),
+    String(String),
+    Bool(bool),
+    Enum(String),
+    Point(LdtkPoint),
+    EntityRef(LdtkEntityRef),
+    Null,
 }
 
 impl LdtkIntGrid {
@@ -162,6 +206,8 @@ struct RawLayer {
     grid_tiles: Vec<RawTile>,
     #[serde(rename = "autoLayerTiles", default)]
     auto_tiles: Vec<RawTile>,
+    #[serde(rename = "entityInstances", default)]
+    entities: Vec<RawEntity>,
 }
 
 #[derive(Deserialize)]
@@ -169,6 +215,141 @@ struct RawTile {
     px: Option<[i32; 2]>,
     t: Option<u32>,
     f: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct RawEntity {
+    #[serde(rename = "__identifier")]
+    identifier: Option<String>,
+    iid: Option<String>,
+    #[serde(rename = "__worldX")]
+    world_x: Option<i32>,
+    #[serde(rename = "__worldY")]
+    world_y: Option<i32>,
+    width: Option<i32>,
+    height: Option<i32>,
+    #[serde(rename = "fieldInstances", default)]
+    fields: Vec<RawField>,
+}
+
+#[derive(Deserialize)]
+struct RawField {
+    #[serde(rename = "__identifier")]
+    identifier: String,
+    #[serde(rename = "__type")]
+    kind: Option<String>,
+    #[serde(rename = "__value")]
+    value: serde_json::Value,
+}
+
+fn required<T>(value: Option<T>, context: &str, field: &str) -> Result<T, ImportError> {
+    value.ok_or_else(|| ImportError::new(context, format!("missing {field}")))
+}
+
+fn empty_chunk(_: u32, _: ChunkCoord) -> Chunk {
+    Chunk::filled(Tile::EMPTY)
+}
+
+fn parse_field(
+    kind: &str,
+    value: &serde_json::Value,
+    context: &str,
+) -> Result<LdtkFieldValue, ImportError> {
+    if kind.starts_with("Array<") {
+        return Err(ImportError::new(
+            context,
+            format!("unsupported field type {kind:?}"),
+        ));
+    }
+    if value.is_null() {
+        return Ok(LdtkFieldValue::Null);
+    }
+    match kind {
+        "Int" => value
+            .as_i64()
+            .map(LdtkFieldValue::Int)
+            .ok_or_else(|| ImportError::new(context, "expected an integer value")),
+        "Float" => {
+            if value.is_number() {
+                Fx::parse(&value.to_string())
+                    .map(LdtkFieldValue::Float)
+                    .map_err(|error| ImportError::new(context, format!("bad float: {error}")))
+            } else {
+                Err(ImportError::new(context, "expected a numeric value"))
+            }
+        }
+        "String" => value
+            .as_str()
+            .map(|s| LdtkFieldValue::String(s.to_owned()))
+            .ok_or_else(|| ImportError::new(context, "expected a string value")),
+        "Bool" => value
+            .as_bool()
+            .map(LdtkFieldValue::Bool)
+            .ok_or_else(|| ImportError::new(context, "expected a bool value")),
+        "Point" => {
+            let x = value
+                .get("cx")
+                .and_then(serde_json::Value::as_i64)
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| ImportError::new(context, "point needs cx and cy"))?;
+            let y = value
+                .get("cy")
+                .and_then(serde_json::Value::as_i64)
+                .and_then(|v| i32::try_from(v).ok())
+                .ok_or_else(|| ImportError::new(context, "point needs cx and cy"))?;
+            Ok(LdtkFieldValue::Point(LdtkPoint { x, y }))
+        }
+        "EntityRef" => {
+            let text = |name| {
+                value
+                    .get(name)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .ok_or_else(|| {
+                        ImportError::new(context, format!("entity reference needs {name}"))
+                    })
+            };
+            Ok(LdtkFieldValue::EntityRef(LdtkEntityRef {
+                entity_iid: text("entityIid")?,
+                layer_iid: text("layerIid")?,
+                level_iid: text("levelIid")?,
+                world_iid: text("worldIid")?,
+            }))
+        }
+        kind if kind.contains("Enum") => value
+            .as_str()
+            .map(|s| LdtkFieldValue::Enum(s.to_owned()))
+            .ok_or_else(|| ImportError::new(context, "expected an enum value")),
+        other => Err(ImportError::new(
+            context,
+            format!("unsupported field type {other:?}"),
+        )),
+    }
+}
+
+fn parse_entity(raw: RawEntity, layer: &str) -> Result<LdtkEntity, ImportError> {
+    let identifier = raw.identifier.unwrap_or_default();
+    let context = format!("entity {identifier:?} in layer {layer:?}");
+    let mut fields = BTreeMap::new();
+    for field in raw.fields {
+        let field_context = format!("{context} field {:?}", field.identifier);
+        let value = parse_field(
+            field.kind.as_deref().unwrap_or(""),
+            &field.value,
+            &field_context,
+        )?;
+        fields.insert(field.identifier, value);
+    }
+    Ok(LdtkEntity {
+        identifier,
+        iid: raw.iid.unwrap_or_default(),
+        layer: layer.to_owned(),
+        world_x: raw.world_x.unwrap_or(0),
+        world_y: raw.world_y.unwrap_or(0),
+        width: raw.width.unwrap_or(0),
+        height: raw.height.unwrap_or(0),
+        fields,
+    })
 }
 
 fn write_tiles(
@@ -199,14 +380,6 @@ fn write_tiles(
     Ok(())
 }
 
-fn required<T>(value: Option<T>, context: &str, field: &str) -> Result<T, ImportError> {
-    value.ok_or_else(|| ImportError::new(context, format!("missing {field}")))
-}
-
-fn empty_chunk(_: u32, _: ChunkCoord) -> Chunk {
-    Chunk::filled(Tile::EMPTY)
-}
-
 impl LdtkLayerKind {
     fn parse(kind: &str, context: &str) -> Result<Self, ImportError> {
         match kind {
@@ -233,6 +406,7 @@ impl LdtkProject {
             let context = format!("level {identifier:?}");
             let grid_size = raw.default_grid_size.unwrap_or(16);
             let mut layers = Vec::new();
+            let mut entities = Vec::new();
             for raw_layer in raw_level.layers {
                 let identifier = raw_layer.identifier.unwrap_or_default();
                 let layer_context = format!("{context} layer {identifier:?}");
@@ -286,6 +460,9 @@ impl LdtkProject {
                     layer_grid_size,
                     &layer_context,
                 )?;
+                for entity in raw_layer.entities {
+                    entities.push(parse_entity(entity, &identifier)?);
+                }
                 layers.push(LdtkLayer {
                     identifier,
                     kind,
@@ -319,6 +496,7 @@ impl LdtkProject {
                 width: raw_level.width.unwrap_or(0),
                 height: raw_level.height.unwrap_or(0),
                 layers,
+                entities,
                 neighbours,
             });
         }
