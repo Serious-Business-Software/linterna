@@ -1,6 +1,7 @@
 //! Deterministic tile worlds for games.
 #![forbid(unsafe_code)]
 
+mod autotile;
 mod coords;
 mod distance;
 mod draw;
@@ -13,6 +14,10 @@ mod sweep;
 mod tiles;
 mod visibility;
 
+pub use autotile::{
+    AutoTileMask, AutoTileRules, BLOB_MASKS, TerrainId, TerrainRule, blob_index, blob_mask,
+    edge_mask, reduce_blob, wang_mask,
+};
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
 pub use distance::{
     DistanceField, DistanceFieldCache, DistanceScratch, FIELD_RETENTION_TICKS, MAX_CACHED_FIELDS,

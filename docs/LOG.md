@@ -3521,3 +3521,9 @@ Results: every curve maps its test points, multiply and average agree with their
 Plan: write the same patrol, chase, search and return guard twice in one test, once as a state machine and once as a behaviour tree, and compare the decision history, mode, search timer and last known position on every tick. The scripted sighting windows exercise seeing a target during patrol, losing it, searching for three ticks, returning, and seeing it again during search and return. The behaviour tree spelling uses the British `BehaviourTree` alias so both spellings are available. The first failing test was `crates/ai/tests/guard_example.rs`, which failed on the parent because the `BehaviourTree` alias did not exist; after adding it, the test caught a search timer mismatch on the tick the tree left search, which the example action now clears.
 
 Results: the state machine and behaviour tree produce identical decisions and state for all 60 scripted ticks, and the run visits all four modes. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Add edge, blob and Wang mask rules
+
+Plan: add the always-on autotile mask primitives and rule types. The 4-bit edge mask and 4-corner Wang mask expose their bit order, the 8-bit blob mask reduces to the standard 47 connected neighbourhoods, and the rule types map a terrain to variant tile IDs, connecting terrains and solid and opaque flags. The first failing test was `crates/world/tests/autotile_masks_basic.rs`, which did not compile on the parent because the mask functions and rule types did not exist.
+
+Results: edge and Wang masks index every bit, the blob table has 47 unique canonical masks and every raw mask reduces into it, and terrain rules keep their variants, connections and flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
