@@ -3305,3 +3305,9 @@ Results: ids keep their slot and generation, different generations compare unequ
 Plan: add local and world transforms, integer trigonometry and JSON adapters. Root positions use `WorldPos`, child positions are `Vec2Fx` offsets, and composition applies parent scale, then rotation, then translation. The first failing test is `crates/scene/tests/transforms.rs`, which does not compile on the parent because the transform API is missing.
 
 Results: translate, rotate and scale chains compose exactly at quarter turns, non-uniform scale and inverse local conversion agree, and transforms round trip through JSON. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add the scene graph and cached world transforms
+
+Plan: add `Node`, ordered roots and children, stable generational slots, and a top-down world-transform cache. Editing a node marks only it and its descendants dirty, so reading a clean sibling does not recompute it. Root world positions use `WorldPos`; adding a child with a world position converts it to a parent-relative offset. The first failing test is `crates/scene/tests/world_cache.rs`, which does not compile on the parent because `Scene`, `Node` and the world-transform cache are missing.
+
+Results: a parent move recomputes only its dirty subtree, a clean sibling keeps its cache, absolute and local positions convert correctly, and the tank example puts the barrel tip at the expected world position within one fixed-point step. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
