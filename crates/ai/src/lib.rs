@@ -7,7 +7,12 @@ pub mod behavior;
 pub mod blackboard;
 mod serde_fx;
 pub mod state;
+pub mod utility;
 
 pub use behavior::{BehaviorTree, Leaf, ParallelPolicy, Status, TreeBuilder, TreeRuntime};
 pub use blackboard::{Blackboard, Value};
 pub use state::{MachineState, StateMachine, TransitionError, TransitionRecord};
+pub use utility::{
+    Combine, Consideration, Curve, UtilityOption, choose_best, choose_weighted, pick_best,
+    pick_weighted, score_considerations, score_options,
+};
