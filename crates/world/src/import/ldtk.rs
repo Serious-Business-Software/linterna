@@ -158,6 +158,45 @@ struct RawLayer {
     tileset_uid: Option<i32>,
     #[serde(rename = "intGridCsv", default)]
     int_grid: Vec<i32>,
+    #[serde(rename = "gridTiles", default)]
+    grid_tiles: Vec<RawTile>,
+    #[serde(rename = "autoLayerTiles", default)]
+    auto_tiles: Vec<RawTile>,
+}
+
+#[derive(Deserialize)]
+struct RawTile {
+    px: Option<[i32; 2]>,
+    t: Option<u32>,
+    f: Option<u32>,
+}
+
+fn write_tiles(
+    map: &mut TileMap,
+    transforms: &mut BTreeMap<TileCoord, TileTransform>,
+    raw: Vec<RawTile>,
+    grid_size: u32,
+    context: &str,
+) -> Result<(), ImportError> {
+    for tile in raw {
+        let [px, py] = required(tile.px, context, "tile px")?;
+        let index = required(tile.t, context, "tile id")?;
+        let id = u16::try_from(index + 1)
+            .map_err(|_| ImportError::new(context, "tile id does not fit in u16"))?;
+        let flags = tile.f.unwrap_or(0);
+        let transform = TileTransform {
+            flip_x: flags & 1 != 0,
+            flip_y: flags & 2 != 0,
+            diagonal: flags & 4 != 0,
+        };
+        let coord = TileCoord {
+            x: px.div_euclid(grid_size as i32),
+            y: py.div_euclid(grid_size as i32),
+        };
+        map.set(coord, Tile { id, ..Tile::EMPTY });
+        transforms.insert(coord, transform);
+    }
+    Ok(())
 }
 
 fn required<T>(value: Option<T>, context: &str, field: &str) -> Result<T, ImportError> {
@@ -202,8 +241,8 @@ impl LdtkProject {
                 let layer_grid_size = raw_layer.grid_size.unwrap_or(grid_size);
                 let width = required(raw_layer.width, &layer_context, "__cWid")?;
                 let height = required(raw_layer.height, &layer_context, "__cHei")?;
-                let map = TileMap::new(0, 0, empty_chunk);
-                let transforms = BTreeMap::new();
+                let mut map = TileMap::new(0, 0, empty_chunk);
+                let mut transforms = BTreeMap::new();
                 let int_grid = if kind == LdtkLayerKind::IntGrid {
                     let expected = u64::from(width) * u64::from(height);
                     if raw_layer.int_grid.len() as u64 != expected {
@@ -233,6 +272,20 @@ impl LdtkProject {
                 } else {
                     None
                 };
+                write_tiles(
+                    &mut map,
+                    &mut transforms,
+                    raw_layer.grid_tiles,
+                    layer_grid_size,
+                    &layer_context,
+                )?;
+                write_tiles(
+                    &mut map,
+                    &mut transforms,
+                    raw_layer.auto_tiles,
+                    layer_grid_size,
+                    &layer_context,
+                )?;
                 layers.push(LdtkLayer {
                     identifier,
                     kind,

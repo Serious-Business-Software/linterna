@@ -3569,3 +3569,9 @@ Results: the external tileset supplies the tile layer, every object shape and pr
 Plan: add the LDtk `.ldtk` JSON importer for embedded single-world and multi-level projects. Levels keep their identifier, iid, uid, pixel size and world position, `__neighbours` and the older `neighbours` array become an ordered neighbour list with direction, and IntGrid layers keep their nonzero values and offer terrain values and solid tile maps. The fixture has two levels and an IntGrid layer ready for later tile and entity steps. The first failing test was `crates/world/tests/ldtk_levels.rs`, which did not compile on the parent because the LDtk types did not exist.
 
 Results: both level positions and both neighbour directions read correctly, and the IntGrid gives terrain IDs and solid tiles for chosen values. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import LDtk tile and auto layers
+
+Plan: read LDtk `Tiles` and `AutoLayer` instances into a `TileMap`, combining both tile arrays in level order. Each tile's pixel position is divided by the layer grid size, the LDtk tile index `n` becomes engine ID `n + 1`, and the `f` flip bits are decoded into a transform per cell. The first failing test was `crates/world/tests/ldtk_tiles.rs`, which failed on the parent because the imported layers had no tiles or transforms.
+
+Results: Tiles and AutoLayer tiles keep their IDs, grid positions and flip flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
