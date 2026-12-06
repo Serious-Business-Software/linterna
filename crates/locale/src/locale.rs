@@ -96,6 +96,22 @@ impl Locale {
         self.region.as_deref()
     }
 
+    /// This locale's writing direction, from its script or language.
+    ///
+    /// ```
+    /// use locale::{Direction, Locale};
+    ///
+    /// assert_eq!(Locale::parse("he").unwrap().direction(), Direction::Rtl);
+    /// ```
+    pub fn direction(&self) -> crate::Direction {
+        crate::direction(self)
+    }
+
+    /// True when this locale writes right to left.
+    pub fn is_rtl(&self) -> bool {
+        self.direction().is_rtl()
+    }
+
     /// The fallback chain from this locale through its parents to `default`.
     ///
     /// The locale itself is first and the default is last. Spanish regional locales try `es-419`

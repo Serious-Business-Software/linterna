@@ -3270,3 +3270,15 @@ Results: Spanish `es-MX` resolves through `es-419` to `es`, Chinese `zh-TW` reso
 listed per requested locale, and plural rules use the table's own locale. `cargo fmt --all
 --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
 pass.
+
+## [E-2] Report text direction
+
+Plan: add `Direction` and `direction(locale)` with `Locale::direction` and `Locale::is_rtl`
+helpers. A present script decides direction, so `az-Arab` is RTL while `az-Latn` is LTR; without a
+script, Arabic, Hebrew, Persian and Urdu are RTL and the other supported languages are LTR. The
+first red file is `crates/locale/tests/direction.rs`: it failed on the parent with no `Direction`
+type and no `direction` or `is_rtl` methods.
+
+Results: the required RTL languages and script overrides pass, as do the LTR languages, the short
+names and serde-facing enum values. `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass.

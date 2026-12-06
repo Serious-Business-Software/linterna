@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod catalog;
+pub mod direction;
 pub mod locale;
 pub mod message;
 pub mod number;
@@ -9,6 +10,7 @@ pub mod plural;
 pub mod table;
 
 pub use catalog::{Catalog, LocaleCatalog};
+pub use direction::{Direction, direction};
 pub use locale::{Locale, TagError};
 pub use message::{Arg, Args, FormatError, Message};
 pub use number::{format_fx, format_integer};
