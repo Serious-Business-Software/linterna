@@ -3177,3 +3177,14 @@ Results: the factory claims joint load, the ten-link chain settles and sleeps wi
 Plan: the bullet scene was left out because dynamic bodies did not collide with tile maps; P-9 fixed that. The scene fires five balls, one every 40 ticks, each a little higher, at the slider's ball speed (0 to 200 units per second) toward a wall one tile thick, over a tile floor with a second wall on the left so rebounds stay in view. Trails show each ball's path. Three existing tests pinned the old rejection (`crates/playground/tests/bullet.rs`, the bullet case in `crates/playground/tests/config.rs`, and the bullet line in `crates/web/tests/playground_restart.rs`); they are removed or changed to expect a playable scene, under reviewer overrides. First failing test: `crates/playground/tests/bullet_wall.rs`, which did not compile on the parent (no `BULLET_WALL_X` or `BULLET_BALLS`) and checks that no ball passes the wall at any slider speed from 0 to 200 and that the scene draws its wall and fired balls.
 
 Results: at every slider speed no ball gets more than 1/8 of a unit into the wall (balls piling up overlap it for a tick), fast balls reach it, and the framing check holds for the new scene.
+## [E-2] Parse and normalize locale tags
+
+Plan: add the `locale` workspace crate with a `Locale` type for the language, optional script and
+optional region subset of BCP 47. Parsing is case-insensitive and prints the language lowercase, the
+script titlecase and the region uppercase, with a named error for each malformed part. The first red
+file is `crates/locale/tests/tags.rs`: it failed on the parent with unresolved `locale::Locale` and
+`locale::TagError` imports.
+
+Results: `en`, `sr`, `es-419`, `zh-Hant-TW`, `sr-Latn` and `pt-BR` normalize as expected, every
+malformed example names its part, and a locale round-trips through serde. `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
