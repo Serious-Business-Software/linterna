@@ -3449,3 +3449,9 @@ Results: the L shape corridor crosses its portal, a disconnected goal is unreach
 Plan: add `NavPath` and `find_path`, which turns each corridor crossing into an oriented portal segment, appends the goal as a zero-width portal, and runs the funnel algorithm to remove unnecessary waypoints. A partial corridor ends at the closest point on its last polygon, and a finished corridor ends at the goal. The first red test was `crates/nav/tests/funnel_path.rs`: the parent had no `find_path` or `NavPath`, and the first funnel orientation chose the far portal endpoint instead of the inner corner.
 
 Results: the L-shape path rounds the inner corner at `(3, 3)`, a straight shot keeps only its ends, a one-node limit stops at the closest reachable corner, an open room gives the direct line, and two runs agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Add nearest-point and mesh raycast queries
+
+Plan: add `nearest_point`, which returns an inside point unchanged and otherwise scans polygons in index order for the closest boundary point, and `raycast`, which intersects the segment with every boundary edge, keeps the nearest crossing by rational time and breaks ties by polygon then edge. The first red test was `crates/nav/tests/queries.rs`: the parent had no `nearest_point`, `raycast` or `NavRayHit`.
+
+Results: outside points snap to the nearest square edge, a point inside a hole snaps to its boundary, a ray entering hits the left edge and a ray leaving hits the right edge at the expected distance, a miss returns `None`, and repeated queries agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

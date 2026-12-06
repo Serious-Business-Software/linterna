@@ -5,6 +5,7 @@ pub mod geom;
 pub mod mesh;
 pub mod offset;
 pub mod path;
+pub mod query;
 pub mod tilemap;
 pub mod triangulate;
 
@@ -14,5 +15,6 @@ pub use offset::shrink_polygons;
 pub use path::{
     NavLimits, NavPath, PathError, PolygonPath, closest_on_polygon, closest_on_segment,
 };
+pub use query::NavRayHit;
 pub use tilemap::tile_mesh;
 pub use triangulate::{Triangulation, triangulate, triangulate_simple};
