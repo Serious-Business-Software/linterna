@@ -1,0 +1,414 @@
+//! `linterna mcp`: an MCP server over stdio with one tool per agent command. Stdout carries only protocol messages;
+//! logs go to stderr.
+
+use agent::{AgentError, Command, Engine, ErrorCode, Progress, Response, parse_command};
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    JsonObject, ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ProgressToken,
+    ServerCapabilities, ServerConfig, Tool,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData, Peer, RoleServer, ServerHandler, ServiceExt};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::runtime::Handle;
+use tokio::sync::Mutex;
+
+/// Each command's tool name and the response tag it answers with.
+const TOOLS: [(&str, &str); 13] = [
+    ("games", "games"),
+    ("schema", "schema"),
+    ("open", "opened"),
+    ("step", "stepped"),
+    ("seek", "tick"),
+    ("state", "state"),
+    ("capture", "captured"),
+    ("hash", "tick"),
+    ("fork", "opened"),
+    ("save", "saved"),
+    ("load", "opened"),
+    ("verify", "verified"),
+    ("close", "closed"),
+];
+
+/// What the server tells a client about itself when it connects, so an agent can start without other docs.
+const INSTRUCTIONS: &str = "Linterna runs deterministic games headlessly. Call `games` to list them and `schema` for a \
+game's config and its default. `open` starts a session (ids s1, s2, ...) at tick 0. `step` advances it: `inputs` is \
+one {\"players\": [...]} object held for every tick, or an array of them, one per tick; `players` lists one to \
+four players (the rest are idle), each with optional `axis` [x, y] (each -1..=1, default [0, 0]) and `buttons` \
+(default 0), an optional `mouse` object (`pos`, `buttons`, `wheel`), and an optional `aim` array of four \
+slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick aim; [0, 0] records as null). `state` reads the state, whole or at a JSON \
+pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. \
+`fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
+`save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
+`close` ends a session. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+
+/// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
+/// so its references resolve.
+fn variant(schema: &Value, tag: &str, name: &str) -> JsonObject {
+    let mut out = schema["oneOf"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|v| v["properties"][tag]["const"] == name)
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_else(|| panic!("the {tag} schema has no variant {name:?}"));
+    if let Some(defs) = schema.get("$defs") {
+        out.insert("$defs".into(), defs.clone());
+    }
+    out
+}
+
+/// Keywords whose value is a map of subschemas, one subschema, or a list of subschemas.
+const SCHEMA_MAPS: [&str; 4] = ["properties", "patternProperties", "$defs", "definitions"];
+const SCHEMA_ONES: [&str; 11] = [
+    "items",
+    "additionalProperties",
+    "not",
+    "contains",
+    "propertyNames",
+    "if",
+    "then",
+    "else",
+    "unevaluatedProperties",
+    "unevaluatedItems",
+    "additionalItems",
+];
+const SCHEMA_LISTS: [&str; 4] = ["allOf", "anyOf", "oneOf", "prefixItems"];
+
+/// Rewrites every boolean subschema as an object (`true` as `{}`, `false` as `{"not": {}}`), since some clients,
+/// such as the official TypeScript SDK, accept only object schemas, and drops every `format` keyword (`uint32` and
+/// so on), which that SDK's validator does not know and warns about. Values such as `const` or `default` are kept,
+/// and so are `minimum` and `maximum`.
+fn normalise(schema: &mut Value) {
+    if let Value::Bool(b) = schema {
+        *schema = if *b { json!({}) } else { json!({"not": {}}) };
+    }
+    let Value::Object(o) = schema else { return };
+    o.remove("format");
+    for (key, value) in o.iter_mut() {
+        if SCHEMA_MAPS.contains(&key.as_str()) {
+            value
+                .as_object_mut()
+                .into_iter()
+                .flatten()
+                .for_each(|(_, v)| normalise(v));
+        } else if SCHEMA_LISTS.contains(&key.as_str()) || (key == "items" && value.is_array()) {
+            value
+                .as_array_mut()
+                .into_iter()
+                .flatten()
+                .for_each(normalise);
+        } else if SCHEMA_ONES.contains(&key.as_str()) {
+            normalise(value);
+        }
+    }
+}
+
+/// Adds the `$defs` names referenced anywhere in `value` to `out`.
+fn refs(value: &Value, out: &mut BTreeSet<String>) {
+    match value {
+        Value::Object(o) => {
+            if let Some(Value::String(r)) = o.get("$ref") {
+                out.insert(r.trim_start_matches("#/$defs/").to_string());
+            }
+            o.values().for_each(|v| refs(v, out));
+        }
+        Value::Array(a) => a.iter().for_each(|v| refs(v, out)),
+        _ => {}
+    }
+}
+
+/// Keeps only the `$defs` the schema references, directly or through other definitions, and normalises it.
+fn finish(mut schema: JsonObject) -> JsonObject {
+    let defs = match schema.remove("$defs") {
+        Some(Value::Object(defs)) => defs,
+        _ => JsonObject::new(),
+    };
+    let mut used = BTreeSet::new();
+    refs(&Value::Object(schema.clone()), &mut used);
+    loop {
+        let before = used.len();
+        for name in used.clone() {
+            if let Some(def) = defs.get(&name) {
+                refs(def, &mut used);
+            }
+        }
+        if used.len() == before {
+            break;
+        }
+    }
+    let kept: JsonObject = defs.into_iter().filter(|(k, _)| used.contains(k)).collect();
+    if !kept.is_empty() {
+        schema.insert("$defs".into(), Value::Object(kept));
+    }
+    let mut value = Value::Object(schema);
+    normalise(&mut value);
+    match value {
+        Value::Object(o) => o,
+        _ => unreachable!("an object schema stays an object"),
+    }
+}
+
+/// The output schema for a tool answering with response `answer`: its properties, and either its required fields or
+/// an `AgentError`, so the structured content of a tool error conforms too.
+fn output(responses: &Value, error: &Value, answer: &str) -> JsonObject {
+    let response = variant(responses, "response", answer);
+    let mut defs = match response.get("$defs") {
+        Some(Value::Object(d)) => d.clone(),
+        _ => JsonObject::new(),
+    };
+    let mut error = error.as_object().cloned().unwrap_or_default();
+    error.remove("$schema");
+    if let Some(Value::Object(d)) = error.remove("$defs") {
+        defs.extend(d);
+    }
+    defs.insert("AgentError".into(), Value::Object(error));
+    let schema = json!({
+        "type": "object",
+        "$defs": defs,
+        "properties": response.get("properties").cloned().unwrap_or(json!({})),
+        "anyOf": [
+            {"required": response.get("required").cloned().unwrap_or(json!([]))},
+            {"$ref": "#/$defs/AgentError"},
+        ],
+    });
+    finish(schema.as_object().cloned().unwrap_or_default())
+}
+
+/// One tool per command: its description and input schema are the command's (without the `command` tag, which the
+/// tool name gives), its output schema the response it answers with or an `AgentError`.
+fn tools() -> Vec<Tool> {
+    let to_value = |s: schemars::Schema| serde_json::to_value(s).expect("a schema is JSON");
+    let commands = to_value(schemars::schema_for!(Command));
+    let responses = to_value(schemars::schema_for!(Response));
+    let error = to_value(schemars::schema_for!(AgentError));
+    TOOLS
+        .iter()
+        .map(|&(name, answer)| {
+            let mut input = variant(&commands, "command", name);
+            let description = input
+                .remove("description")
+                .and_then(|d| d.as_str().map(String::from));
+            if let Some(Value::Object(p)) = input.get_mut("properties") {
+                p.remove("command");
+            }
+            if let Some(Value::Array(r)) = input.get_mut("required") {
+                r.retain(|f| f != "command");
+            }
+            Tool::new_with_raw(name, description.map(Into::into), finish(input))
+                .with_raw_output_schema(Arc::new(output(&responses, &error, answer)))
+        })
+        .collect()
+}
+
+/// A one-line summary of a response, sent as the result's text beside the structured JSON.
+fn summary(r: &Response) -> String {
+    match r {
+        Response::Games { games } => {
+            let names: Vec<&str> = games.iter().map(|g| g.name.as_str()).collect();
+            format!("games: {}", names.join(", "))
+        }
+        Response::Schema { .. } => "the config schema and the default config".into(),
+        Response::Opened {
+            session,
+            tick,
+            hash,
+        } => format!("{session} at tick {tick}, hash {hash}"),
+        Response::Stepped { tick, hash, events } => {
+            format!("tick {tick}, hash {hash}, {} events", events.len())
+        }
+        Response::Tick { tick, hash } => format!("tick {tick}, hash {hash}"),
+        Response::State { tick, .. } => format!("the state at tick {tick}"),
+        Response::Captured {
+            path, description, ..
+        } => {
+            format!("captured {}: {description}", path.display())
+        }
+        Response::Saved { path, ticks } => format!("saved {ticks} ticks to {}", path.display()),
+        Response::Verified { ok: true, .. } => "the replay verifies".into(),
+        Response::Verified { tick, what, .. } => format!(
+            "the replay diverges at tick {}: {}",
+            tick.unwrap_or(0),
+            what.as_deref().unwrap_or("")
+        ),
+        Response::Closed => "closed".into(),
+    }
+}
+
+fn structured(r: &Response) -> Result<Value, AgentError> {
+    serde_json::to_value(r).map_err(|e| AgentError {
+        code: ErrorCode::Io,
+        message: format!("cannot write the response as JSON: {e}"),
+        valid: Vec::new(),
+    })
+}
+
+/// A tool error: the text leads with the error code (`unknown_session: ...`), since some clients show agents only the
+/// text, and the structured content is the error as JSON.
+fn tool_error(e: &AgentError) -> CallToolResult {
+    let code = serde_json::to_value(e.code).ok();
+    let text = match code.as_ref().and_then(Value::as_str) {
+        Some(code) => format!("{code}: {e}"),
+        None => e.to_string(),
+    };
+    let mut result = CallToolResult::error(vec![ContentBlock::text(text)]);
+    result.structured_content = serde_json::to_value(e).ok();
+    result
+}
+
+/// Sends MCP progress notifications through the request's peer when it carries a progress token, and reports a
+/// cancel once the request's cancellation token fires.
+struct McpProgress {
+    cancelled: Arc<AtomicBool>,
+    notify: Option<(Peer<RoleServer>, ProgressToken, Handle)>,
+}
+
+impl McpProgress {
+    fn for_request(context: &RequestContext<RoleServer>) -> McpProgress {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let (ct, flag) = (context.ct.clone(), cancelled.clone());
+        // The token also fires once the response is sent, so this task never outlives the request.
+        tokio::spawn(async move {
+            ct.cancelled().await;
+            flag.store(true, Ordering::SeqCst);
+        });
+        let notify = (context.meta.get_progress_token())
+            .map(|token| (context.peer.clone(), token, Handle::current()));
+        McpProgress { cancelled, notify }
+    }
+}
+
+impl Progress for McpProgress {
+    /// Runs on the blocking thread executing the command, so it can wait for each notification to be sent, which
+    /// keeps them in order.
+    fn report(&self, done: u32, total: u32) {
+        if let Some((peer, token, runtime)) = &self.notify {
+            let param = ProgressNotificationParam::new(token.clone(), f64::from(done))
+                .with_total(f64::from(total));
+            if let Err(e) = runtime.block_on(peer.notify_progress(param)) {
+                // The client has gone, so nobody is waiting for the rest of the command.
+                tracing::warn!("cannot send a progress notification, stopping: {e}");
+                self.cancelled.store(true, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::SeqCst)
+    }
+}
+
+/// The server: one engine over every registered game, shared by all calls and locked by each.
+struct Linterna {
+    engine: Arc<Mutex<Engine>>,
+    tools: Vec<Tool>,
+}
+
+impl Linterna {
+    fn new(root: &Path, registry: agent::Registry) -> Result<Linterna, AgentError> {
+        let engine = Engine::with_root(registry, root)?;
+        Ok(Linterna {
+            engine: Arc::new(Mutex::new(engine)),
+            tools: tools(),
+        })
+    }
+
+    /// Parses the call as the command its tool names and runs it on a blocking thread while holding the engine
+    /// lock, so calls run one after another.
+    async fn run(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResult, ErrorData> {
+        if !TOOLS.iter().any(|&(name, _)| name == request.name) {
+            let message = format!("unknown tool {:?}", request.name);
+            let names: Vec<&str> = TOOLS.iter().map(|&(name, _)| name).collect();
+            return Err(ErrorData::invalid_params(message, Some(names.into())));
+        }
+        let mut args = request.arguments.unwrap_or_default();
+        args.insert("command".into(), Value::String(request.name.to_string()));
+        let cmd = match parse_command(&Value::Object(args).to_string()) {
+            Ok(cmd) => cmd,
+            Err(e) => return Ok(tool_error(&e)),
+        };
+        let progress = McpProgress::for_request(&context);
+        let mut engine = self.engine.clone().lock_owned().await;
+        // A call cancelled while it waited for the engine must not run once it gets it.
+        if context.ct.is_cancelled() {
+            let error = AgentError {
+                code: ErrorCode::Cancelled,
+                message: "cancelled before it started".into(),
+                valid: Vec::new(),
+            };
+            return Ok(tool_error(&error));
+        }
+        let result = tokio::task::spawn_blocking(move || engine.execute(cmd, &progress))
+            .await
+            .map_err(|e| ErrorData::internal_error(format!("the command failed: {e}"), None))?;
+        let answer = result.and_then(|r| structured(&r).map(|v| (summary(&r), v)));
+        Ok(match answer {
+            Ok((text, value)) => {
+                let mut out = CallToolResult::success(vec![ContentBlock::text(text)]);
+                out.structured_content = Some(value);
+                out
+            }
+            Err(e) => tool_error(&e),
+        })
+    }
+}
+
+impl ServerHandler for Linterna {
+    fn get_info(&self) -> ServerConfig {
+        let info = Implementation::new("linterna", env!("CARGO_PKG_VERSION"));
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(info)
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        Ok(ListToolsResult::with_all_items(self.tools.clone()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        self.run(request, context).await.map(CallToolResponse::from)
+    }
+}
+
+/// Serves MCP on stdin and stdout until the client disconnects, with command files kept inside `root`.
+pub fn run_mcp(root: &Path) -> anyhow::Result<()> {
+    run_mcp_with_registry(root, crate::registry::agent_registry())
+}
+
+pub(crate) fn run_mcp_with_registry(root: &Path, registry: agent::Registry) -> anyhow::Result<()> {
+    let server = Linterna::new(root, registry)?;
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_max_level(tracing_subscriber::filter::LevelFilter::WARN)
+        .init();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(async {
+        let service = server
+            .serve((tokio::io::stdin(), tokio::io::stdout()))
+            .await?;
+        service.waiting().await?;
+        anyhow::Ok(())
+    });
+    // A step still running on a blocking thread must not keep the process alive after the client has gone.
+    runtime.shutdown_timeout(std::time::Duration::from_millis(100));
+    result
+}

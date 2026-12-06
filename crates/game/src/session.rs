@@ -1,0 +1,245 @@
+//! A running game with its recorded inputs, periodic snapshots and seek.
+
+use crate::ctx::TickEvents;
+use crate::replay::{EventRecord, GAME_REPLAY_VERSION, GameReplay};
+use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx};
+use fixed::StateHash;
+
+/// Why a session or replay operation failed.
+#[derive(thiserror::Error, Debug)]
+pub enum SessionError {
+    #[error("replay is for game {found:?}, expected {expected:?}")]
+    WrongGame { expected: String, found: String },
+    #[error("unsupported replay version {0}")]
+    Version(u32),
+    #[error("config: {0}")]
+    Config(String),
+    #[error("parse: {0}")]
+    Parse(String),
+    #[error("no snapshot at or before tick {tick}")]
+    NoSnapshot { tick: u32 },
+    #[error("tick {tick} is past the last recorded tick {last}")]
+    PastEnd { tick: u32, last: u32 },
+}
+
+/// One game, its seed, and everything needed to move to any recorded tick and to record a replay.
+/// `hashes[i]` and `events_log[i]` belong to the state after tick `i + 1`.
+pub struct Session<G: Game> {
+    config: serde_json::Value,
+    seed: u32,
+    every: u32,
+    state: G::State,
+    tick: u32,
+    inputs: Vec<Inputs>,
+    hashes: Vec<StateHash>,
+    events_log: Vec<TickEvents>,
+    snapshots: Vec<(u32, G::State)>,
+}
+
+/// Snapshots kept at most; past this every other one is dropped and the interval doubles.
+const MAX_SNAPSHOTS: usize = 64;
+
+impl<G: Game> Session<G> {
+    /// Starts at tick 0, keeping a snapshot every `snapshot_every` ticks (at least 1).
+    pub fn new(
+        config: G::Config,
+        seed: u32,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, ConfigError> {
+        let json = serde_json::to_value(&config).map_err(|e| ConfigError::Invalid {
+            field: "config".into(),
+            problem: e.to_string(),
+        })?;
+        Session::build(json, &config, seed, snapshot_every)
+    }
+
+    /// Like `new`, from config JSON (what a replay or a config file holds). A config that does not
+    /// match the game's schema or fails validation is `SessionError::Config`.
+    pub fn from_json(
+        config: serde_json::Value,
+        seed: u32,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
+        let parsed: G::Config = serde_json::from_value(config.clone())
+            .map_err(|e| SessionError::Config(e.to_string()))?;
+        Session::build(config, &parsed, seed, snapshot_every)
+            .map_err(|e| SessionError::Config(e.to_string()))
+    }
+
+    fn build(
+        json: serde_json::Value,
+        config: &G::Config,
+        seed: u32,
+        every: u32,
+    ) -> Result<Session<G>, ConfigError> {
+        let state = G::init(config, seed)?;
+        Ok(Session {
+            config: json,
+            seed,
+            every: every.max(1),
+            snapshots: vec![(0, state.clone())],
+            state,
+            tick: 0,
+            inputs: Vec::new(),
+            hashes: Vec::new(),
+            events_log: Vec::new(),
+        })
+    }
+
+    /// Runs one tick and records its inputs, hash and events. Each axis is clamped to `-1..=1` first,
+    /// and the clamped inputs are what is recorded. After a `seek` this replaces the recorded future
+    /// from the current tick on.
+    pub fn step(&mut self, inputs: &Inputs) -> StateHash {
+        let inputs = &inputs.clamped();
+        if (self.tick as usize) < self.inputs.len() {
+            let keep = self.tick as usize;
+            self.inputs.truncate(keep);
+            self.hashes.truncate(keep);
+            self.events_log.truncate(keep);
+            self.snapshots.retain(|(t, _)| *t <= self.tick);
+        }
+        let mut ctx = TickCtx::new(self.seed, self.tick);
+        G::tick(&mut self.state, inputs, &mut ctx);
+        self.tick += 1;
+        let hash = self.hash();
+        self.inputs.push(*inputs);
+        self.hashes.push(hash);
+        self.events_log.push(ctx.into_output());
+        if self.tick.is_multiple_of(self.every) {
+            self.snapshots.push((self.tick, self.state.clone()));
+            if self.snapshots.len() > MAX_SNAPSHOTS {
+                let mut i = 0;
+                self.snapshots.retain(|_| {
+                    i += 1;
+                    i % 2 == 1
+                });
+                self.every = self.every.saturating_mul(2);
+            }
+        }
+        hash
+    }
+
+    pub fn tick_index(&self) -> u32 {
+        self.tick
+    }
+
+    pub fn state(&self) -> &G::State {
+        &self.state
+    }
+
+    pub(crate) fn into_state(self) -> G::State {
+        self.state
+    }
+
+    pub fn hash(&self) -> StateHash {
+        let mut h = StateHasher::new();
+        G::hash(&self.state, &mut h);
+        h.finish()
+    }
+
+    /// The events of the last tick run (or, after a seek, of the tick seeked to).
+    pub fn events(&self) -> &[Event] {
+        self.current_events().map_or(&[], |tick| &tick.events)
+    }
+
+    /// Positions attached to the events returned by `events()`.
+    pub fn event_positions(&self) -> &EventPositions {
+        static EMPTY: EventPositions = EventPositions::new();
+        self.current_events().map_or(&EMPTY, |tick| &tick.positions)
+    }
+
+    fn current_events(&self) -> Option<&TickEvents> {
+        self.tick
+            .checked_sub(1)
+            .and_then(|index| self.events_log.get(index as usize))
+    }
+
+    /// The state as JSON. Fails if the game's state cannot be represented (for example a non-string map key).
+    pub fn state_json(&self) -> Result<serde_json::Value, SessionError> {
+        serde_json::to_value(&self.state).map_err(|e| SessionError::Parse(e.to_string()))
+    }
+
+    /// How many snapshots are held (at most 64).
+    pub fn snapshot_count(&self) -> usize {
+        self.snapshots.len()
+    }
+
+    /// Puts the session at `tick` (the state after that many ticks) by restoring the latest snapshot
+    /// at or before it and re-running the recorded inputs. Seeking past the last recorded tick is an
+    /// error and changes nothing.
+    pub fn seek(&mut self, tick: u32) -> Result<StateHash, SessionError> {
+        match self.seek_with(tick, |_, _| true)? {
+            Some(hash) => Ok(hash),
+            None => Ok(self.hash()),
+        }
+    }
+
+    /// Like `seek`, calling `keep_going(done, total)` before each of the `total` ticks it re-runs; once that returns
+    /// `false` it stops, changes nothing and returns `None`.
+    pub fn seek_with(
+        &mut self,
+        tick: u32,
+        mut keep_going: impl FnMut(u32, u32) -> bool,
+    ) -> Result<Option<StateHash>, SessionError> {
+        let last = self.inputs.len() as u32;
+        if tick > last {
+            return Err(SessionError::PastEnd { tick, last });
+        }
+        let (from, snap) = self
+            .snapshots
+            .iter()
+            .rev()
+            .find(|(t, _)| *t <= tick)
+            .ok_or(SessionError::NoSnapshot { tick })?;
+        let mut state = snap.clone();
+        for t in *from..tick {
+            if !keep_going(t - from, tick - from) {
+                return Ok(None);
+            }
+            let mut ctx = TickCtx::new(self.seed, t);
+            G::tick(&mut state, &self.inputs[t as usize], &mut ctx);
+        }
+        self.state = state;
+        self.tick = tick;
+        Ok(Some(self.hash()))
+    }
+
+    pub fn record(&self) -> GameReplay {
+        GameReplay {
+            version: GAME_REPLAY_VERSION,
+            game: G::NAME.to_string(),
+            config: self.config.clone(),
+            seed: self.seed,
+            inputs: self.inputs.clone(),
+            hashes: self.hashes.iter().map(|h| h.to_hex()).collect(),
+            events: self
+                .events_log
+                .iter()
+                .map(|tick| tick.events.iter().map(EventRecord::from).collect())
+                .collect(),
+            event_positions: self
+                .events_log
+                .iter()
+                .enumerate()
+                .filter(|(_, tick)| !tick.positions.is_empty())
+                .map(|(index, tick)| (index as u32, tick.positions.clone()))
+                .collect(),
+        }
+    }
+}
+
+impl<G: Game> Clone for Session<G> {
+    fn clone(&self) -> Self {
+        Session {
+            config: self.config.clone(),
+            seed: self.seed,
+            every: self.every,
+            state: self.state.clone(),
+            tick: self.tick,
+            inputs: self.inputs.clone(),
+            hashes: self.hashes.clone(),
+            events_log: self.events_log.clone(),
+            snapshots: self.snapshots.clone(),
+        }
+    }
+}

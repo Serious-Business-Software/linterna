@@ -1,0 +1,159 @@
+{
+  "version": 1,
+  "game": "pong",
+  "config": {
+    "ball_speed": "12",
+    "ball_speed_max": "26",
+    "ball_speed_step": "0.75",
+    "bot_reaction_ticks": 8,
+    "bot_speed": "9",
+    "p1": "bot",
+    "p2": "bot",
+    "paddle_speed": "16",
+    "serve_delay_ticks": 45,
+    "win_score": 7
+  },
+  "seed": 1,
+  "inputs": [
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    }
+  ],
+  "hashes": [
+    "d6d57242a3bbd89c",
+    "34be6e361e06e8f3",
+    "08f7b88b57bbbe82",
+    "ed1fe7d749969496"
+  ],
+  "events": [
+    [],
+    [],
+    [],
+    []
+  ]
+}

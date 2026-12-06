@@ -1,0 +1,273 @@
+# The agent interface
+
+Linterna lets an agent drive any registered game the way a developer would: open it, play it, rewind it, look at it, branch it, save it and check it. There is one command set with three front ends, and all three run the same code (`agent::Engine`):
+
+| Front end | How to reach it | What a command looks like |
+|---|---|---|
+| MCP server | `linterna mcp --root <dir>`, launched by an MCP client over stdio. Its `initialize` answer carries short instructions that name every command | One tool per command, named after it. The arguments are the command's fields without `command`. |
+| REPL | `linterna repl --root <dir>`: one JSON command per stdin line, one JSON answer per stdout line | The command as JSON, `{"command": "hash", "session": "s1"}`. The answer is the response with `"ok": true` added, or `{"ok": false, "error": {...}}`. `verify` keeps its own `ok`, so a replay that diverges answers `"ok": false` with no `error`. |
+| Rust library | `agent::Engine::with_root(registry, root)`, then `engine.execute(cmd, &progress)` | An `agent::Command`; `agent::parse_command` turns the JSON form into one. |
+
+To register the server with Claude Code at user scope, build `linterna` in release and run `claude mcp add --scope user linterna -- <absolute path>/target/release/linterna mcp`. The server's root is then the directory Claude Code starts it in.
+
+Every example below is a REPL line followed by its answer, shown as the library returns it (without the REPL's `"ok": true`). Over MCP, the same example is the tool named by `command`, with the remaining fields as its arguments, and the answer is the tool result's structured content. The examples run in order on one fresh server, and a test (`crates/app/tests/front_end_parity.rs`) runs them through all three front ends and checks that every answer is the same and matches what this page shows. Paths in answers are absolute; this page writes the root as `<root>`.
+
+## Sessions, ticks and hashes
+
+A session is one running game. `open`, `fork` and `load` create one and return its id (`s1`, `s2`, ...); ids are never reused on a server. A session is at a whole tick at all times, and every input sent to it is recorded, so it can be saved as a replay and verified hash for hash later. The hash is a 16-digit hex digest of the whole game state at the current tick: two sessions with the same hash are in the same state.
+
+Game state is integer only. Pong's positions and speeds are fixed point with 16 fractional bits, so `491520` is 7.5 units.
+
+Inputs are given per player index as `{"players": [...]}`, with one to four players (an empty list is an error); the players not given are idle. Each player has `axis` (two values, each clamped to -1..=1; `[0, 0]` when omitted) and `buttons` (a bitset: 1 action, 2 start, 4 back, 8 secondary, 16 run, 32 interact; 0 when omitted). An optional `mouse` field may also be provided with `pos` (`{"chunk": [x, y], "local": [x, y]}`), `buttons` (1 left, 2 right, 4 middle), and `wheel` (signed integer delta); when omitted it is not written to replays. Replays always store all four players with both fields. An unknown field name is a `bad_inputs` error naming it. In Pong, player 0 is the left paddle and player 1 the right, `axis[1] = 1` moves a paddle up and `-1` down, and a paddle whose config says `bot` (`p1` or `p2`) ignores its input.
+
+## The commands
+
+### games
+
+Lists the registered games.
+
+```json
+{"command": "games"}
+```
+
+```json
+{"response": "games", "games": [{"name": "pong", "tick_rate": 60, "description": "Pong for two players; each paddle is a human or a bot"}, {"name": "lantern", "tick_rate": 60, "description": "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers follow noise (set /bot=true for a simple bot)"}]}
+```
+
+### schema
+
+A game's config as a JSON Schema, and its default config. Use it before `open` to see which values `config` and `sets` may change.
+
+```json
+{"command": "schema", "game": "pong"}
+```
+
+```text
+{"response": "schema", "schema": {"$schema": "https://json-schema.org/draft/2020-12/schema", "properties": {"ball_speed": {...}, ...}, ...},
+ "default_config": {"ball_speed": "12", "ball_speed_max": "26", "ball_speed_step": "0.75", "bot_reaction_ticks": 8, "bot_speed": "9",
+                    "p1": "human", "p2": "bot", "paddle_speed": "16", "serve_delay_ticks": 45, "win_score": 7}}
+```
+
+### open
+
+Starts a session at tick 0 from a game, a seed, an optional whole `config` (the default when omitted) and `sets`, overrides applied in order, each `<json pointer>=<json value>` (for example `"/p1=\"bot\""`). A bad value is a `bad_config` error naming the override.
+
+```json
+{"command": "open", "game": "pong", "seed": 1}
+```
+
+```json
+{"response": "opened", "session": "s1", "tick": 0, "hash": "cf84ae67a9c9bf2a"}
+```
+
+### step
+
+Advances a session by `ticks` (at most 1,000,000 per call, and never past tick 10,000,000 in all, the furthest tick `seek` and `verify` reach; a step that would pass it is a `limit` error and changes nothing). `inputs` is one `Inputs` object held for every tick, or an array with exactly one per tick; omitted, every player is idle. The answer lists every event the game emitted during the step, in order. There is no cap on that list yet, so a long step of a busy game returns a long answer; step in smaller chunks if you only need some of them. Here the left paddle is held up for 600 ticks (ten seconds):
+
+```json
+{"command": "step", "session": "s1", "ticks": 600, "inputs": {"players": [{"axis": [0, 1]}]}}
+```
+
+```json
+{"response": "stepped", "tick": 600, "hash": "c77618a6943dd143", "events": [{"kind": "paddle_hit", "id": 1, "value": 835584}, {"kind": "score", "id": 1, "value": 1}, {"kind": "score", "id": 1, "value": 2}, {"kind": "score", "id": 1, "value": 3}]}
+```
+
+### state
+
+Reads the state at the session's tick: the whole state when `pointer` is omitted or `""`, or the part a JSON pointer (RFC 6901) names. `"/"` is not the whole state: it names the key `""`. Here `paddle_y` holds the left and right paddles' heights:
+
+```json
+{"command": "state", "session": "s1", "pointer": "/paddle_y"}
+```
+
+```json
+{"response": "state", "tick": 600, "value": [491520, -148000]}
+```
+
+### hash
+
+The session's tick and hash, without changing anything.
+
+```json
+{"command": "hash", "session": "s1"}
+```
+
+```json
+{"response": "tick", "tick": 600, "hash": "c77618a6943dd143"}
+```
+
+### capture
+
+Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file.
+
+For the survival map preview, start the agent front end with `linterna repl --previews`
+or `linterna mcp --previews`. Then open `survival` at the desired seed with
+`"/layout_overlay=true"` in `sets`, then capture at tick zero. Doors are orange,
+windows are cyan, containers are yellow, and the spawn perimeter is red. The
+standalone command is `cargo run -p app -- game-capture survival --tick 0 --out map.png --set /layout_overlay=true`.
+
+```json
+{"command": "capture", "session": "s1", "size": [640, 360]}
+```
+
+```text
+{"response": "captured", "path": "<root>/.linterna/captures/s1-t600.png", "size": [640, 360],
+ "description": "14 draw items; id 1: x 496.75..497.25, y 518.00..521.00; id 2: x 526.75..527.25, y 508.24..511.24; ..."}
+```
+
+### fork
+
+Copies a session, history included, into a new independent session at the same tick, so you can try two things from one moment.
+
+```json
+{"command": "fork", "session": "s1"}
+```
+
+```json
+{"response": "opened", "session": "s2", "tick": 600, "hash": "c77618a6943dd143"}
+```
+
+### seek
+
+Moves a session to any tick it has recorded, backward or forward (from 0 to the furthest tick it has stepped to), by replaying its recorded inputs from the nearest snapshot. A tick past the recording is a `replay` error, and one over 10,000,000 a `limit` error. Seeking back keeps the recorded future until the next `step`, which replaces it; a `save` before that step writes the whole recording. Other sessions, forks included, are never affected.
+
+```json
+{"command": "seek", "session": "s2", "tick": 0}
+```
+
+```json
+{"response": "tick", "tick": 0, "hash": "cf84ae67a9c9bf2a"}
+```
+
+Per-tick inputs: the fork, now at tick 0, holds the left paddle down for one tick, then lets go.
+
+```json
+{"command": "step", "session": "s2", "ticks": 2, "inputs": [{"players": [{"axis": [0, -1], "buttons": 0}, {"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}]}, {"players": [{"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}, {"axis": [0, 0], "buttons": 0}]}]}
+```
+
+```json
+{"response": "stepped", "tick": 2, "hash": "01988504d1730d11", "events": []}
+```
+
+### save
+
+Writes a session's replay (game, config, seed, and every tick's input, hash and events) to `path`, which must end in `.json`. It overwrites only a file that is already a game replay. Saves are pretty-printed JSON for now (about 500 bytes per tick); a compact form is deferred.
+
+```json
+{"command": "save", "session": "s1", "path": "left-up.json"}
+```
+
+```json
+{"response": "saved", "path": "<root>/left-up.json", "ticks": 600}
+```
+
+### load
+
+Opens a new session from a replay file, stepped through its recorded inputs to `tick` (the end of the replay when omitted). It steps at most 1,000,000 ticks, so a replay longer than that loads only with a `tick` of at most 1,000,000; without one it is a `limit` error. `load` trusts the file's inputs and does not check its hashes; use `verify` for that.
+
+```json
+{"command": "load", "path": "left-up.json", "tick": 300}
+```
+
+```json
+{"response": "opened", "session": "s3", "tick": 300, "hash": "eda23cc42cf3c719"}
+```
+
+### verify
+
+Re-runs a replay file from tick 0 and compares every tick's hash and events with the recorded ones. `ok` is `true` when all match; otherwise `tick` is the first tick that differs and `what` is `"hash"` or `"events"`. A replay of more than 10,000,000 ticks is a `limit` error. Every recorded hash is read before the re-run starts, so a malformed hash anywhere is a `replay` error, even after a tick that diverges. A replay that diverges is still a successful command: it is not an error, and in the REPL its answer's `ok` is `false` with no `error`.
+
+```json
+{"command": "verify", "path": "left-up.json"}
+```
+
+```json
+{"response": "verified", "ok": true, "tick": null, "what": null}
+```
+
+### close
+
+Ends a session and frees it. Its id is never reused.
+
+```json
+{"command": "close", "session": "s3"}
+```
+
+```json
+{"response": "closed"}
+```
+
+## Errors
+
+A failed command returns an error with a `code`, a `message` that names the problem, and `valid`, the choices that would have worked (empty when none apply). The REPL answers `{"ok": false, "error": {...}}`; over MCP it is a tool result with `isError: true`, whose text is the message with the valid choices and whose structured content is the error object (each tool's output schema accepts either its response or this error object, so clients that check structured content against the schema accept both); the library returns `Err(AgentError)`.
+
+```text
+{"command": "state", "session": "s9"}
+  -> {"code": "unknown_session", "message": "unknown session \"s9\"", "valid": ["s1", "s2"]}
+{"command": "state", "session": "s1", "pointer": "/ball/x"}
+  -> {"code": "bad_pointer", "message": "pointer \"/ball/x\": no \"x\" under \"/ball\", the deepest valid prefix", "valid": ["0..2"]}
+```
+
+| Code | When |
+|---|---|
+| `unknown_game` | No registered game has that name; `valid` lists the games |
+| `unknown_session` | No open session has that id (it was never opened, or was closed); `valid` lists the open ids |
+| `bad_pointer` | The pointer misses. The message names the deepest prefix that exists; `valid` lists its keys for an object, or `"0..N"` for an array of N items (so `"0..2"` means indices 0 and 1) |
+| `bad_config` | A config or override value the game refuses, named in the message |
+| `bad_inputs` | Every malformed command: JSON that does not parse, a missing or unknown command name (`valid` lists the names), a missing or mistyped field, inputs of neither shape, or a per-tick list whose length is not `ticks` |
+| `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, `verify` of more than 10,000,000 ticks, or `load` past 1,000,000 ticks |
+| `replay` | A replay file that does not parse (reported by path, line and column only), has another version, names a game that is not registered, or is shorter than the `load` tick; or a `seek` past the session's recording |
+| `capture` | The headless GPU could not render the frame |
+| `io` | A file could not be read or written |
+| `path` | A path outside the root, one that cannot be resolved, a `save` path not ending in `.json`, or a `save` over a file that is not a replay |
+| `cancelled` | The call was cancelled (see below) |
+
+## Long calls: progress and cancellation
+
+`step`, `load`, `verify` and `seek` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. For `seek` the ticks counted are the ones it re-runs from the nearest snapshot; `verify` that finds a divergence ends its progress at the tick after it. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`.
+
+- A cancelled `step` keeps the session at its last whole tick. Its recorded inputs match its hashes, so `save` then `verify` still passes. The events of the ticks that ran are not in the error; they are in the session's replay (`save` writes them).
+- A cancelled `seek` changes nothing: the session stays at the tick it was at. A cancelled `verify` reports no result, only the cancel.
+- A cancelled `load` keeps its partial session open at the whole tick it reached. The error message names its id (`...; the loaded session s4 is open there`).
+- Over MCP, a cancelled call gets no result at all: the protocol forbids answering a cancelled request, so the client reports the call as cancelled, never as a result or a tool error. Send `hash` afterwards to see where the session stopped. A call cancelled while it was still waiting for another call to finish never runs.
+- In the REPL and the library, a cancelled call is an error with the code `cancelled`.
+
+## Files and the root
+
+Every path in a command (`save`, `load`, `verify`, and `capture`'s `dir`) resolves against the root, `--root`, which defaults to the current directory. A path that resolves outside the root, after following `..` and symlinks, is refused with `path`. Captures default to `<root>/.linterna/captures`, created owner-only. `save` writes only `.json` files, never overwrites a file that is not a game replay, and writes through a temporary file and a rename, so a failure never leaves half a file.
+
+A library engine from `Engine::new` has no root: it trusts its Rust caller's paths. `Engine::with_root` applies the rules above, and both front ends always use it.
+
+## One server, many calls
+
+All sessions on a server live in one engine, and calls on one server never interleave: each runs to the end (or to its cancel) before the next starts, even on different sessions. Calls sent without waiting for the previous answer (pipelined) may run in either order, so wait for an answer before sending a call that depends on it. Separate servers share nothing.
+
+When the MCP client disconnects, the server exits, and its sessions are gone; `save` anything worth keeping.
+
+## Motion helpers for game code
+
+- `fixed::ease(Ease, t)` shapes an `Fx` progress value in `0..=1`. The
+  quadratic and cubic families support ease-in, ease-out and both together.
+  `Ease::OutBack` can overshoot. Use `Tween::value_at(tick)` to sample a
+  transition between two fixed-point values and `Tween::done(tick)` to check
+  completion. A zero-duration tween jumps on its start tick.
+- `game::Camera` produces a `View`. Call `follow(target)` to update the
+  tracked position, `tick(tick)` once per simulation tick, and `view()`
+  when drawing. Use `set_follow` for the deadzone and rate, `set_zoom`
+  for an eased half-height transition, and `set_shake` with a replayable
+  seed before adding trauma. For bounded views, pass opposite world corners
+  to `set_bounds` and the render dimensions to `set_viewport` (16:9 by
+  default). Camera state can be cloned with game state and omitted from its
+  JSON with `#[serde(skip)]` when it is used only for drawing.
+- `game::Clip::new(frames, ticks_per_frame, playback)` builds an animation
+  from a nonempty list of `SpriteId` values and a positive frame duration.
+  Use `frame_at(elapsed_ticks)` to choose a sprite, and compare consecutive
+  ticks with `frame_index_changed` to trigger events on zero-based indices.
+  `Playback::Once` holds the last frame and reports completion after its
+  full duration. `Loop` wraps and `PingPong` reverses without repeating either end.
+- In `assets.json`, an optional `clips` object maps clip names to
+  `frames` (an ordered list of image names), `ticks_per_frame`, and
+  `playback` (`loop`, `once`, or `ping_pong`). A clip named `walk`
+  gets a `sprites::clip_walk()` constructor when you run `cargo xtask assets`.
+  Each frame selects a named image. To play a strip inside a single image,
+  use the atlas frame index on the sprite draw item.

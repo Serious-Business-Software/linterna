@@ -1,0 +1,23 @@
+#![forbid(unsafe_code)]
+//! The agent interface: one typed command set over any registered game.
+
+pub mod command;
+pub mod engine;
+pub mod error;
+pub mod files;
+pub use game::overrides;
+pub mod parse;
+pub mod pointer;
+pub mod registry;
+
+pub use command::{Command, GameInfo, Response, StepInputs};
+pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY, within_session_limit};
+pub use error::{AgentError, ErrorCode};
+pub use files::FileRoot;
+pub use parse::parse_command;
+pub use registry::{DynSession, GameEntry, Registry, SNAPSHOT_EVERY, entry};
+
+/// The most ticks one `step` call may run.
+pub const MAX_STEP_TICKS: u32 = 1_000_000;
+/// The highest tick `seek` accepts.
+pub const MAX_SEEK_TICK: u32 = 10_000_000;

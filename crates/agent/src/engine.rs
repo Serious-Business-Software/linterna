@@ -1,0 +1,518 @@
+//! The engine: open sessions over registered games and run commands against them.
+//!
+//! File paths: an engine from `Engine::new` reads and writes wherever its (trusted, Rust) caller says. One from
+//! `Engine::with_root`, which `linterna repl` and `linterna mcp` always use, resolves every command path against its
+//! root and refuses anything outside it (`ErrorCode::Path`), captures included. For every engine, a capture with no
+//! directory goes to `.linterna/captures` (under the root, or the current directory without one), capture
+//! directories are created owner-only, `save` writes only `.json` files and never overwrites a file that is not a
+//! game replay, new files are written through a `create_new` temporary file and a rename, and a replay that does
+//! not parse is reported by path, line and column, never by its contents.
+
+use fixed::StateHash;
+use game::DrawList;
+use game::replay::{GAME_REPLAY_VERSION, GameReplay};
+use render::capture::{Capturer, describe};
+use render::pipeline::clear_color;
+use std::path::{Path, PathBuf};
+
+use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
+use crate::overrides::apply_overrides;
+use crate::pointer::lookup;
+use crate::{
+    AgentError, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK, MAX_STEP_TICKS,
+    Registry, Response, StepInputs,
+};
+
+/// How often, in ticks, a long `step` reports progress (it also reports at the end).
+pub const REPORT_EVERY: u32 = 1_000;
+
+/// Progress and cancellation for long commands.
+pub trait Progress {
+    /// Called at most every `REPORT_EVERY` ticks and once at the end.
+    fn report(&self, done: u32, total: u32);
+    /// Checked before each tick; `true` stops the command at the tick reached.
+    fn cancelled(&self) -> bool;
+}
+
+/// Never reports and is never cancelled.
+pub struct NoProgress;
+
+impl Progress for NoProgress {
+    fn report(&self, _done: u32, _total: u32) {}
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+fn error(code: ErrorCode, message: String) -> AgentError {
+    AgentError {
+        code,
+        message,
+        valid: Vec::new(),
+    }
+}
+
+/// The registered games and the sessions open on them. Session ids are `s1`, `s2`, ... and never reused.
+pub struct Engine {
+    registry: Registry,
+    sessions: Vec<(String, Box<dyn DynSession>)>,
+    next_id: u64,
+    /// The headless GPU, opened by the first capture and kept for the rest.
+    capturer: Option<Capturer>,
+    /// Where command paths may point; `None` for an engine whose caller is trusted.
+    files: Option<FileRoot>,
+}
+
+impl Engine {
+    pub fn new(registry: Registry) -> Engine {
+        Engine {
+            registry,
+            sessions: Vec::new(),
+            next_id: 1,
+            capturer: None,
+            files: None,
+        }
+    }
+
+    /// An engine whose command paths must all resolve inside `root`.
+    pub fn with_root(registry: Registry, root: &Path) -> Result<Engine, AgentError> {
+        let files = FileRoot::new(root)?;
+        Ok(Engine {
+            files: Some(files),
+            ..Engine::new(registry)
+        })
+    }
+
+    /// `path` as the engine will use it: checked against the file root, or made absolute when there is none.
+    fn resolve(&self, path: &Path) -> Result<PathBuf, AgentError> {
+        match &self.files {
+            Some(files) => files.resolve(path),
+            None => std::path::absolute(path).map_err(|e| io_error("resolve", path, &e)),
+        }
+    }
+
+    /// Whether a capture has opened the headless GPU yet.
+    pub fn has_gpu(&self) -> bool {
+        self.capturer.is_some()
+    }
+
+    /// The open session `id`, or `UnknownSession` listing the open ids.
+    pub fn session(&self, id: &str) -> Result<&dyn DynSession, AgentError> {
+        let i = self.index_of(id)?;
+        Ok(self.sessions[i].1.as_ref())
+    }
+
+    fn index_of(&self, id: &str) -> Result<usize, AgentError> {
+        self.sessions
+            .iter()
+            .position(|(s, _)| s == id)
+            .ok_or_else(|| AgentError {
+                code: ErrorCode::UnknownSession,
+                message: format!("unknown session {id:?}"),
+                valid: self.sessions.iter().map(|(s, _)| s.clone()).collect(),
+            })
+    }
+
+    fn session_mut(&mut self, id: &str) -> Result<&mut dyn DynSession, AgentError> {
+        let i = self.index_of(id)?;
+        Ok(self.sessions[i].1.as_mut())
+    }
+
+    pub fn execute(
+        &mut self,
+        cmd: Command,
+        progress: &dyn Progress,
+    ) -> Result<Response, AgentError> {
+        match cmd {
+            Command::Games => Ok(Response::Games {
+                games: self
+                    .registry
+                    .entries
+                    .iter()
+                    .map(|e| GameInfo {
+                        name: e.name.to_string(),
+                        tick_rate: e.tick_rate,
+                        description: e.description.to_string(),
+                    })
+                    .collect(),
+            }),
+            Command::Schema { game } => {
+                let entry = self.registry.get(&game)?;
+                Ok(Response::Schema {
+                    schema: (entry.schema)(),
+                    default_config: default_config(entry)?,
+                })
+            }
+            Command::Open {
+                game,
+                seed,
+                config,
+                sets,
+            } => self.open(&game, seed, config, &sets),
+            Command::Step {
+                session,
+                ticks,
+                inputs,
+            } => self.step(&session, ticks, &inputs, progress),
+            Command::Seek { session, tick } => {
+                self.index_of(&session)?;
+                if tick > MAX_SEEK_TICK {
+                    let message = format!("seek to tick {tick} is over the limit {MAX_SEEK_TICK}");
+                    return Err(error(ErrorCode::Limit, message));
+                }
+                let hash = self.session_mut(&session)?.seek_with(tick, progress)?;
+                Ok(Response::Tick {
+                    tick,
+                    hash: hash.to_hex(),
+                })
+            }
+            Command::State { session, pointer } => {
+                let s = self.session(&session)?;
+                let value = s.state_json()?;
+                let value = match pointer {
+                    Some(p) => lookup(&value, &p)?.clone(),
+                    None => value,
+                };
+                Ok(Response::State {
+                    tick: s.tick(),
+                    value,
+                })
+            }
+            Command::Hash { session } => {
+                let s = self.session(&session)?;
+                Ok(Response::Tick {
+                    tick: s.tick(),
+                    hash: s.hash().to_hex(),
+                })
+            }
+            Command::Close { session } => {
+                let i = self.index_of(&session)?;
+                self.sessions.remove(i);
+                Ok(Response::Closed)
+            }
+            Command::Fork { session } => {
+                let fork = self.session(&session)?.fork();
+                let response = Response::Opened {
+                    session: String::new(),
+                    tick: fork.tick(),
+                    hash: fork.hash().to_hex(),
+                };
+                Ok(self.adopt(fork, response))
+            }
+            Command::Save { session, path } => {
+                let replay = self.session(&session)?.record();
+                let json = serde_json::to_string_pretty(&replay)
+                    .map_err(|e| error(ErrorCode::Replay, e.to_string()))?;
+                let path = self.resolve(&path)?;
+                write_replay(&path, &json)?;
+                Ok(Response::Saved {
+                    path,
+                    ticks: replay.inputs.len() as u32,
+                })
+            }
+            Command::Load { path, tick } => self.load(&path, tick, progress),
+            Command::Verify { path } => self.verify(&path, progress),
+            Command::Capture { session, dir, size } => self.capture(&session, dir, size),
+        }
+    }
+
+    /// Renders the session's current frame to `<dir>/<session>-t<tick>.png` (`dir` defaults to `.linterna/captures`)
+    /// and describes what was drawn.
+    fn capture(
+        &mut self,
+        id: &str,
+        dir: Option<PathBuf>,
+        size: [u32; 2],
+    ) -> Result<Response, AgentError> {
+        let i = self.index_of(id)?;
+        let dir = dir.unwrap_or_else(|| PathBuf::from(CAPTURE_DIR));
+        let path = self.resolve(&dir.join(format!("{id}-t{}.png", self.sessions[i].1.tick())))?;
+        let s = self.sessions[i].1.as_ref();
+        let mut draw = DrawList::default();
+        s.draw(&mut draw);
+        let capturer = match &mut self.capturer {
+            Some(c) => c,
+            None => self
+                .capturer
+                .insert(Capturer::new().map_err(capture_error)?),
+        };
+        let image = capturer
+            .capture_clear(&draw, &s.view(), size, clear_color(s.background()))
+            .map_err(capture_error)?;
+        let png = image.png_bytes().map_err(capture_error)?;
+        prepare_capture_dir(path.parent().unwrap_or(Path::new(".")))?;
+        write_new(&path, &png)?;
+        Ok(Response::Captured {
+            path,
+            size,
+            description: describe(&draw),
+        })
+    }
+
+    /// Stores `session` under a fresh id and returns `response` with that id filled in.
+    fn adopt(&mut self, session: Box<dyn DynSession>, mut response: Response) -> Response {
+        let id = format!("s{}", self.next_id);
+        self.next_id += 1;
+        if let Response::Opened { session: slot, .. } = &mut response {
+            slot.clone_from(&id);
+        }
+        self.sessions.push((id, session));
+        response
+    }
+
+    /// The registered game a replay was recorded on, or `Replay` naming the games that are registered.
+    fn replay_entry(&self, replay: &GameReplay) -> Result<&GameEntry, AgentError> {
+        self.registry.get(&replay.game).map_err(|e| AgentError {
+            code: ErrorCode::Replay,
+            message: format!(
+                "the replay is for a game that is not registered: {}",
+                e.message
+            ),
+            ..e
+        })
+    }
+
+    /// Opens a session from a replay file and steps through its inputs to `tick` (the end when `None`), at most
+    /// `MAX_STEP_TICKS` of them, reporting progress as `step` does. A cancel keeps the session open at the whole tick
+    /// reached and names it in the error.
+    fn load(
+        &mut self,
+        path: &Path,
+        tick: Option<u32>,
+        progress: &dyn Progress,
+    ) -> Result<Response, AgentError> {
+        let replay = read_replay(&self.resolve(path)?)?;
+        if replay.version != GAME_REPLAY_VERSION {
+            let message = format!(
+                "replay version {} is not supported (this build reads version {GAME_REPLAY_VERSION})",
+                replay.version
+            );
+            return Err(error(ErrorCode::Replay, message));
+        }
+        let entry = self.replay_entry(&replay)?;
+        let total = replay.inputs.len();
+        let target = tick.map_or(total, |t| t as usize);
+        if target > MAX_STEP_TICKS as usize {
+            let message = format!("load to tick {target} is over the limit of {MAX_STEP_TICKS}");
+            return Err(error(ErrorCode::Limit, message));
+        }
+        if target > total {
+            let message = format!("tick {target} is past the end of the replay at tick {total}");
+            return Err(error(ErrorCode::Replay, message));
+        }
+        let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
+        let inputs = &replay.inputs[..target];
+        let ran = run_ticks(session.as_mut(), target as u32, progress, |s, done| {
+            s.step(&inputs[done as usize]);
+            true
+        });
+        let response = Response::Opened {
+            session: String::new(),
+            tick: session.tick(),
+            hash: session.hash().to_hex(),
+        };
+        let response = self.adopt(session, response);
+        ran.map_err(|mut e| {
+            let id = self.sessions.last().map_or("", |(id, _)| id.as_str());
+            e.message = format!("{}; the loaded session {id} is open there", e.message);
+            e
+        })?;
+        Ok(response)
+    }
+
+    /// Re-runs a replay file from tick 0, at most `MAX_SEEK_TICK` ticks, and reports the first tick whose hash
+    /// (checked first) or events differ. It reports progress and stops on a cancel as `step` does.
+    fn verify(&self, path: &Path, progress: &dyn Progress) -> Result<Response, AgentError> {
+        let replay = read_replay(&self.resolve(path)?)?;
+        let entry = self.replay_entry(&replay)?;
+        if replay.version != GAME_REPLAY_VERSION {
+            let message = format!("unsupported replay version {}", replay.version);
+            return Err(error(ErrorCode::Replay, message));
+        }
+        let total = replay.inputs.len();
+        if replay.hashes.len() != total || replay.events.len() != total {
+            let message = "inputs, hashes and events have different lengths".to_string();
+            return Err(error(ErrorCode::Replay, message));
+        }
+        if total > MAX_SEEK_TICK as usize {
+            let message = format!("verify of {total} ticks is over the limit of {MAX_SEEK_TICK}");
+            return Err(error(ErrorCode::Limit, message));
+        }
+        let hashes = (replay.hashes.iter().enumerate())
+            .map(|(t, h)| {
+                StateHash::from_hex(h).ok_or_else(|| {
+                    error(
+                        ErrorCode::Replay,
+                        format!("hashes[{t}] is not 16 hex digits"),
+                    )
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
+        let mut found = None;
+        run_ticks(session.as_mut(), total as u32, progress, |s, t| {
+            let i = t as usize;
+            if s.step(&replay.inputs[i]) != hashes[i] {
+                found = Some((t, "hash"));
+            } else if s.last_events() != replay.events[i] {
+                found = Some((t, "events"));
+            }
+            found.is_none()
+        })?;
+        Ok(Response::Verified {
+            ok: found.is_none(),
+            tick: found.map(|(t, _)| t),
+            what: found.map(|(_, what)| what.to_string()),
+        })
+    }
+
+    /// Opens on `config` (or the default), then applies each `--set` in turn, checking the config after each one
+    /// as the command line does, so a bad value is reported against the override that caused it.
+    fn open(
+        &mut self,
+        game: &str,
+        seed: u32,
+        config: Option<serde_json::Value>,
+        sets: &[String],
+    ) -> Result<Response, AgentError> {
+        let entry = self.registry.get(game)?;
+        let mut config = match config {
+            Some(c) => c,
+            None => default_config(entry)?,
+        };
+        let mut session = (entry.open)(config.clone(), seed)?;
+        for set in sets {
+            apply_overrides(&mut config, std::slice::from_ref(set))
+                .map_err(|e| error(ErrorCode::BadConfig, e.to_string()))?;
+            session = (entry.open)(config.clone(), seed).map_err(|e| AgentError {
+                message: format!("--set {set}: {}", e.message),
+                ..e
+            })?;
+        }
+        let response = Response::Opened {
+            session: String::new(),
+            tick: session.tick(),
+            hash: session.hash().to_hex(),
+        };
+        Ok(self.adopt(session, response))
+    }
+
+    /// Runs `ticks` ticks, gathering every event. A cancel stops before the next tick, leaving the session at the
+    /// whole tick reached with its recorded inputs matching its hashes.
+    fn step(
+        &mut self,
+        id: &str,
+        ticks: u32,
+        inputs: &StepInputs,
+        progress: &dyn Progress,
+    ) -> Result<Response, AgentError> {
+        if ticks > MAX_STEP_TICKS {
+            let message = format!("step of {ticks} ticks is over the limit of {MAX_STEP_TICKS}");
+            return Err(error(ErrorCode::Limit, message));
+        }
+        if let StepInputs::PerTick(list) = inputs
+            && list.len() != ticks as usize
+        {
+            let message = format!(
+                "{} per-tick inputs for a step of {ticks} ticks; there must be one per tick",
+                list.len()
+            );
+            return Err(error(ErrorCode::BadInputs, message));
+        }
+        let s = self.session_mut(id)?;
+        within_session_limit(s.tick(), ticks)?;
+        let mut events = Vec::new();
+        run_ticks(s, ticks, progress, |s, done| {
+            let input = match inputs {
+                StepInputs::Hold(held) => held,
+                StepInputs::PerTick(list) => &list[done as usize],
+            };
+            s.step(input);
+            events.extend(s.last_events());
+            true
+        })?;
+        Ok(Response::Stepped {
+            tick: s.tick(),
+            hash: s.hash().to_hex(),
+            events,
+        })
+    }
+}
+
+/// Refuses a run of `ticks` from `tick` that would take a session past `MAX_SEEK_TICK`, the furthest tick `seek`,
+/// `save` then `load`, and `verify` can reach again.
+pub fn within_session_limit(tick: u32, ticks: u32) -> Result<(), AgentError> {
+    if u64::from(tick) + u64::from(ticks) > u64::from(MAX_SEEK_TICK) {
+        let message = format!(
+            "step of {ticks} ticks from tick {tick} would pass the session limit of tick {MAX_SEEK_TICK}"
+        );
+        return Err(error(ErrorCode::Limit, message));
+    }
+    Ok(())
+}
+
+/// Runs `tick(session, done)` for `done` in `0..ticks`, reporting every `REPORT_EVERY` ticks and at the end. A cancel
+/// is checked before each tick and stops at the whole tick reached; `tick` returning `false` ends the run early.
+fn run_ticks(
+    s: &mut dyn DynSession,
+    ticks: u32,
+    progress: &dyn Progress,
+    mut tick: impl FnMut(&mut dyn DynSession, u32) -> bool,
+) -> Result<(), AgentError> {
+    for done in 0..ticks {
+        if progress.cancelled() {
+            let message = format!(
+                "cancelled at tick {} after {done} of {ticks} ticks",
+                s.tick()
+            );
+            return Err(error(ErrorCode::Cancelled, message));
+        }
+        let go_on = tick(s, done);
+        if (done + 1).is_multiple_of(REPORT_EVERY) || !go_on {
+            progress.report(done + 1, ticks);
+        }
+        if !go_on {
+            return Ok(());
+        }
+    }
+    if ticks == 0 || !ticks.is_multiple_of(REPORT_EVERY) {
+        progress.report(ticks, ticks);
+    }
+    Ok(())
+}
+
+/// A capture failure with its whole cause chain.
+fn capture_error(e: impl std::fmt::Display) -> AgentError {
+    error(ErrorCode::Capture, format!("{e:#}"))
+}
+
+fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {
+    error(
+        ErrorCode::Io,
+        format!("cannot {what} {}: {e}", path.display()),
+    )
+}
+
+/// Reads a replay file. A parse failure names the file, line and column but quotes nothing from it.
+fn read_replay(path: &Path) -> Result<GameReplay, AgentError> {
+    let text = std::fs::read_to_string(path).map_err(|e| io_error("read", path, &e))?;
+    serde_json::from_str(&text).map_err(|e| {
+        let message = format!(
+            "{} is not a valid game replay (line {}, column {})",
+            path.display(),
+            e.line(),
+            e.column()
+        );
+        error(ErrorCode::Replay, message)
+    })
+}
+
+fn default_config(entry: &GameEntry) -> Result<serde_json::Value, AgentError> {
+    serde_json::from_str(entry.default_config).map_err(|e| {
+        let message = format!(
+            "the default config of {} is not valid JSON: {e}",
+            entry.name
+        );
+        error(ErrorCode::BadConfig, message)
+    })
+}

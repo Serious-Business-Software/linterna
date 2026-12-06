@@ -1,0 +1,3295 @@
+# Log
+
+One entry per step. Each entry has: the plan (what the step does), the hypothesis if it is a performance change ("X costs this much because Y; changing it should move metric M by about Z"), the name of the test that fails first, then the results. Gate reports are pasted unedited.
+
+## [F-01] Workspace skeleton and WGSL-exact integer operations
+
+Plan: create the Cargo workspace, toolchain pin (1.95.0), and the `fixed` crate with `fixed::ops` (wrapping add, sub, mul; truncating div and rem with WGSL zero and overflow rules; masked shifts).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/ops.rs` (`wrapping`, `division_matches_wgsl`, `shifts_mask_amount`); failed with E0432 (unresolved import `fixed::ops`) before implementation.
+
+Notes: the workspace members list is `crates/*` only because Cargo rejects the missing `xtask` member; Task 6 adds `xtask` to the list. No gate exists yet (Phase 0).
+
+Results: `cargo test --workspace` passes (3 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-02] The Q16.16 Fx type
+
+Plan: add `fixed::Fx` (Q16.16 in `i32`) with wrapping add, sub and neg through `fixed::ops`, flooring mul, truncating div (zero divisor returns the dividend), and exact decimal `Fx::parse` with a hand-written `ParseFxError` (no dependencies).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/fx.rs` (`mul_floors`, `div_truncates_and_zero_returns_dividend`, `parse_exact`, `parse_rejects`); failed with E0432 (no `Fx` in the root) before implementation.
+
+Results: `cargo test --workspace` passes (7 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-03] Square root, Vec2Fx, length and normalize
+
+Plan: add `isqrt_u64` (std `u64::isqrt`), `Fx::sqrt`, and `Vec2Fx` with add, sub, scale, `length_sq_raw`, `length_raw` and `normalize_or_zero`. `proptest` is added as a dev-dependency of `fixed` only (zero normal dependencies).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/vec2.rs` (`isqrt`, `fx_sqrt`, `normalize`, `isqrt_is_floor`); failed with E0432 and E0599 (no `isqrt_u64`, `Vec2Fx` or `Fx::sqrt`) before implementation.
+
+Results: `cargo test --workspace` passes (11 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-04] Hashing, counter-based random numbers and StateHash
+
+Plan: add `mix32` (lowbias32), counter-based `rand(seed, tick, id, stream)`, `rand_below`, and the two-lane order-independent `StateHash` with hex round trip (`from_hex` accepts exactly 16 hex digits).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/hash.rs` (`vectors`, `state_hash_is_order_independent`); failed with E0432 (no `StateHash`, `mix32`, `rand`, `rand_below` in the root) before implementation. The brief's independently computed vectors passed unchanged.
+
+Results: `cargo test --workspace` passes (13 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-05] Chunked world positions
+
+Plan: add `WorldPos` (chunk index plus local `Fx`) with floor `rebase` (arithmetic shift), `offset`, `delta_to` (chunk difference clamped to 15, built from `fixed::ops`) and `from_units`, plus `CHUNK_SHIFT`, `CHUNK_MASK` and `MAX_CHUNK_DELTA`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/fixed/tests/world.rs` (`negative_rebases_left_with_positive_local`, `offset_crosses_chunks`, `delta_across_chunks_and_clamped`); failed with E0432 (no `WorldPos` in the root) before implementation.
+
+Results: `cargo test --workspace` passes (16 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+## [F-06] Gate core: worktrees, lock, report, clean and size checks
+
+Plan: add the `xtask` crate (`cargo xtask gate`) with a registry of check ids (`clean` and `size` active, the rest `SKIP (inactive)`), the exclusive lock on `~/.engine-gate.lock`, detached worktrees for parent and candidate under `<main repo>/.worktrees/gate-<sha12>` (each with its own `<worktree>/target`), the report at `target/gate/report-<sha12>.md`, `changed_source_lines` (numstat limited to `crates/*/src/**`, `xtask/src/**`, `**/*.wgsl`) and the clean check. The gate's own code is held under the 300-line limit (299).
+
+Hypothesis: none (not a performance change).
+
+First failing test: `xtask/tests/gate_size.rs` (`counts_only_source_lines`, `counts_the_limit_exactly`, `failed_report_ends_with_gate_fail`); failed with E0432 (unresolved imports `xtask::Report`, `Status`, `Tier`, `changed_source_lines`) before implementation.
+
+Results: `cargo test -p xtask` passes (3 tests), `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean. The first gate run failed size (396 lines, the limit is 300), so the code was compacted to 299.
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 299 changed source lines (limit 300)
+[SKIP] protected: SKIP (inactive)
+[SKIP] static: SKIP (inactive)
+[SKIP] red_green: SKIP (inactive)
+[SKIP] tests: SKIP (inactive)
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+## [F-07] Gate check: protected files and assertions
+
+Plan: port `assertion_lines` from the sibling project's gate (nested comments, strings, raw and byte strings, char literals, lifetimes; an unclosed call protects the rest of the file), adding the `prop_assert*` forms and skipping comment text when looking for macro names. `protected_violations` reports a removed or edited assertion line in `crates/*/tests/**` and `xtask/tests/**` (judged against the parent's assertion spans, plus any removed line that mentions an assertion macro), any change under `scenarios/`, `golden/` or `scorecard/baseline.json`, and any change under `xtask/` once the parent's `docs/BASELINE.md` has a line `xtask frozen at <sha>`. `--allow-protected-edits` turns the list into a recorded PASS. Registered as the active check `protected`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `xtask/tests/gate_protected.rs` (8 tests); failed with E0432 (unresolved imports `xtask::assertion_lines`, `xtask::protected_violations`) before implementation.
+
+Results: `cargo test --workspace` passes, `cargo fmt --all --check` clean, `cargo clippy --workspace --all-targets -- -D warnings` clean. `docs/BASELINE.md` does not exist yet, so `xtask/` is not frozen and this commit's own `xtask/` changes pass the check.
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 262 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[SKIP] static: SKIP (inactive)
+[SKIP] red_green: SKIP (inactive)
+[SKIP] tests: SKIP (inactive)
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+## [F-07] Close protected-check bypasses from review
+
+Plan: examine additions (a line inserted inside a parent assertion span; added `#[ignore`, `#[should_panic`, `#[cfg(` in test `.rs` files); parse `git diff --name-status -z` and use `:(literal)` pathspecs so quoted names cannot bypass; protect `docs/BASELINE.md` once it exists in the parent; any removed or edited line of any file under `crates/*/tests/**` or `xtask/tests/**` is a violation (additions allowed); added or removed manifest lines mentioning `test`, `harness`, `autotests` or `bench` in `crates/*/Cargo.toml` and `xtask/Cargo.toml` are violations; an absent baseline (via `git ls-tree`) is told apart from other git errors, which fail the check; an unresolvable parent still writes a `GATE: FAIL` report; whitespace is allowed between a macro name and `!`.
+
+Hypothesis: none (not a performance change).
+
+Tests: `xtask/tests/gate_protected.rs` (15 tests) and `xtask/tests/gate_size.rs` (4 tests) pass. The new tests were written alongside the fix, not run red first.
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 173 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[SKIP] static: SKIP (inactive)
+[SKIP] red_green: SKIP (inactive)
+[SKIP] tests: SKIP (inactive)
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+## [F-07] Harden attribute and manifest detection
+
+Plan: attribute detection removes all whitespace from the added line and matches `#[ignore`, `#![ignore`, `#[should_panic`, `#[cfg(`, `#![cfg(`, `#[cfg_attr(` and `#![cfg_attr(`; protected manifests now include the root `Cargo.toml` and `.cargo/config.toml`, and the manifest keywords add `members`, `exclude`, `default-members` and `required-features`. Tests: `spaced_ignore_attribute_is_a_violation`, `editing_root_workspace_members_is_a_violation`; `cargo test -p xtask` passes (21).
+
+## [F-07] Fail closed on paths
+
+Plan: the changed-path list is read as raw bytes and a non-UTF-8 list is a violation; a scanned test or manifest file whose per-file diff is empty is a violation. No test for either: APFS refuses non-UTF-8 file names and a literal pathspec cannot be made to miss a listed path in a temp repo. Existing 21 xtask tests still pass.
+
+## [F-07] Refine manifest protection
+
+Plan: manifest protection matches TOML keys at line start (`test`, `harness`, `autotests`, `autobenches`, `bench`, `members`, `exclude`, `default-members`, `required-features`, and `[[test]]` or `[[bench]]` tables) instead of substrings, so adding `proptest = "1"` is not a violation; newly added manifests are exempt; any change to `rust-toolchain.toml`, any `build.rs` or any path containing `.cargo/config` is a violation. No regex crate.
+
+Test that failed first: `adding_a_dependency_with_test_in_its_name_is_fine`, `new_manifests_are_exempt` and `toolchain_build_scripts_and_cargo_config_are_protected` failed against the substring matcher (3 failed, 18 passed). After the change `cargo test -p xtask` passes (25 tests).
+
+## [F-07] Refine manifest protection, second pass
+
+Plan: a manifest line is a violation when any key segment before any `=` (split on `.`, `{`, `,` and whitespace, quotes trimmed) is protected, so `lib.test = false` and `x = { harness = false }` are caught; `build` and `links` are protected keys; headers `[lib]`, `[profile.test*]`, `[profile.bench*]`, `[[test]]`, `[[bench]]` are violations; `rust-toolchain` and `rust-toolchain.toml` at any depth are always protected. Tests added: `dotted_inline_and_build_keys_and_headers_are_protected` (also proves `proptest = "1"` is fine), `rust_toolchain_files_are_protected_at_any_depth`. Written with the fix, not run red first. `cargo test -p xtask --test gate_protected` passes (23).
+
+## [F-08] Add the static gate checks
+
+Plan: `static` runs in the candidate worktree: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `float_violations` over `crates/fixed/src` and `crates/sim/src`, `missing_forbid_unsafe`, a `#[cfg(test)]` ban (whitespace-insensitive, comments and strings ignored) in `crates/*/src` and `xtask/src`, an exact approved-dependency check (`cargo metadata --no-deps`: every direct dependency of every member must be approved, a workspace crate, or `proptest` as a dev-dependency), and `cargo deny check`. A missing cargo-deny fails the check with the install command. `deny.toml` allows MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0 and ignores private crates, so workspace manifests carry `publish = false` (new crates must too). Full `cargo deny check` (advisories, bans, licenses, sources) passed online; the advisory database was fetchable.
+
+Test that failed first: `cargo test -p xtask --test gate_static` did not compile (`static_checks` missing, E0432). Afterwards 5 tests pass.
+
+## [F-07] Case-insensitive protected paths, deny.toml protected
+
+Plan: every protected-path comparison lowercases the path first (macOS is case-insensitive): scenarios/, golden/, scorecard/baseline.json, docs/BASELINE.md, the frozen xtask/ prefix, test directories, manifests and always-protected files. `deny.toml` joins the always-protected paths. Test: `path_case_does_not_hide_protected_files` (`Scenarios/x.json`, `GOLDEN/a.txt`, `Crates/a/tests/t.rs`, `Rust-Toolchain.toml`, `Deny.toml`). `cargo test -p xtask --test gate_protected` passes (24).
+
+## [F-07] Protect lint and format config
+
+`clippy.toml`, `rustfmt.toml`, `.rustfmt.toml` and `deny.toml` (any depth) are always-protected paths. Extended `path_case_does_not_hide_protected_files`; 24 tests pass.
+
+## [F-08] Harden the static check
+
+Plan: the approved-dependency check rejects any git dependency and any path dependency outside the workspace; unsafe code is also forbidden by the compiler (`[workspace.lints.rust] unsafe_code = "forbid"` in the root manifest and `[lints] workspace = true` in `fixed` and `xtask`); the static check fails when a member lacks `[lints] workspace = true` or the root lacks the lint, alongside the `#![forbid(unsafe_code)]` text check. Tests: `git_and_outside_path_dependencies_are_rejected`, `members_must_opt_in_to_workspace_lints` (written with the code); 7 tests in `gate_static` pass. This commit edits manifests, so its protected check may need `--allow-protected-edits` (reviewer-accepted for this bootstrap step).
+
+## [F-07] Fail closed on unusual path characters
+
+A changed path containing a character outside `[A-Za-z0-9._/-]` is a violation naming the path (unless it is already reported as a protected path), overridable with `--allow-protected-edits`. `.clippy.toml` joins the always-protected names. Tests: `unusual_path_characters_fail_closed`, extended case test; 25 tests pass.
+
+## [F-09] Red-then-green check
+
+Plan: `classify_parent_run` sorts a parent run into `Assertion`, `MissingSymbols`, `OtherCompileError(codes)` or `Passed`. The `red_green` check copies each added or changed `tests/<stem>.rs` (not `tests/support/**`, not nested directories) of `crates/*` and `xtask` into the parent worktree, runs `cargo test -p <pkg> --test <stem>`, requires an assertion failure or only missing-symbol errors, restores the parent worktree, then requires the test to pass on the candidate. A test in a crate that does not exist in the parent counts as red. No test file and no `--no-test-reason` fails; with a reason it passes and records it. The gate lock is skipped when `ENGINE_GATE_RUNNING` is set (cargo runs started by the gate set it), because `gate_size` runs a nested gate that otherwise deadlocks on `~/.engine-gate.lock` while the outer gate runs `cargo test`.
+
+Test that failed first: `cargo test -p xtask --test gate_red_green` did not compile (E0432, `red_green` module missing). Afterwards 5 tests pass.
+
+## [F-09] Test-suite and answer-key checks
+
+Plan: the `tests` check runs `cargo test --workspace` and `cargo test --workspace --release` in the candidate worktree and reports the passed counts. A second row, `answer_key` (same registry id), creates `<main repo>/.worktrees/gate-answer-<sha12>` detached at the candidate, overwrites every `crates/*/tests/**` and `xtask/tests/**` file that exists in the parent with the parent's version (`git checkout <parent> -- <paths>`, which also restores deleted files; files only in the candidate stay), runs `cargo test --workspace` there (target directory under the candidate worktree's `target/answer`), and removes that worktree by its exact path. The step is split in two commits (the size check counts 300 lines per commit). Test: `passed_counts_sum_over_every_test_binary`.
+
+Gate output for 35dd56fd62a0 (final code commit, before this LOG entry):
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 115 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: xtask/tests/gate_tests_check.rs (MissingSymbols)
+[PASS] tests: 58 passed (debug), 58 passed (release)
+[PASS] answer_key: 58 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[SKIP] determinism: SKIP (inactive)
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+## [F-08] Review round 1: dependency, lint and float fixes
+
+A workspace-crate name is accepted only for a `path` dependency inside the workspace (a registry crate named or renamed like a member fails); TOML comments are stripped before the workspace-lint match; `0x`, `0b`, `0o` literals skip the `f32`/`f64` suffix test. Tests that failed first: `a_registry_crate_named_like_a_member_is_rejected`, `commented_out_lints_do_not_count`, `hex_constants_ending_in_f32_are_not_floats`; all 10 `gate_static` tests pass after.
+
+## [F-07] Review round 1: manifest protection
+
+The root `Cargo.toml` is always protected; added or removed lines inside a multi-line array under a protected key are violations (old line numbers checked against the parent, new against the candidate); the key matcher splits at every `=` outside quotes so `description = "a test = b"` is fine. Tests that failed first: `root_manifest_changes_are_always_violations`, `lines_inside_a_protected_multi_line_array_are_violations`, `equals_inside_a_quoted_value_is_not_a_key`; 28 `gate_protected` tests pass after.
+
+## [F-09] Review round 1: per-repository gate lock
+
+The `ENGINE_GATE_RUNNING` bypass is gone. The lock file is `~/.engine-gate-<12 hex of FNV-1a over the main repository path>.lock`, so a nested gate on a temporary repository (as in `gate_size`) takes a different lock and cannot deadlock on the outer one. Test that failed first: `xtask/tests/gate_lock.rs` (did not compile, `lock_path` missing); it checks that equal paths give equal lock files and different paths give different ones.
+
+## [F-09] Review round 1: support files, E0583 and driver tests
+
+`red_then_green` now also copies the candidate's added or changed non-target files under the same crate's `tests/` directory (`tests/support/**`, data files, nested directories) into the parent worktree for the parent run and restores them afterwards; E0583 counts as a missing symbol. `red_then_green` and `answer_key` are public and covered by `xtask/tests/gate_drivers.rs` on temporary cargo workspaces: red on the parent with support files then green, parent worktree left clean, a test that already passes on the parent is rejected, `answer_key` fails a candidate that weakens its own test, passes a normal candidate (including one that deletes a test, which is restored), and leaves no `gate-answer-*` worktree. These tests were written first and did not compile until the functions were exposed (E0432, E0603).
+
+## [F-09] Review round 1: error codes and target directory
+
+E0583 was missing from the missing-symbol list in the previous commit (a formatter had reflowed the array so the edit never applied); it is now there with E0603 and E0616 (private items), covered by `missing_module_and_private_item_errors_count_as_missing_symbols`. Cargo runs started by the gate remove any inherited `CARGO_TARGET_DIR` unless one is given, because the `answer_key` run sets it and the new driver tests start cargo inside that run.
+
+## [F-10] Scenario format, validation and schema
+
+Plan: a `sim` crate whose `Scenario` is parsed with serde (`deny_unknown_fields`) and validated into a `Resolved` with `Fx` values; decimals are JSON strings parsed with `Fx::parse`; errors carry the field path. Arena helpers (`arena_min`, `arena_max`, `contains`, `clamp_to_arena`) live on `Resolved` for later tasks. Test that failed first: `crates/sim/tests/scenario.rs` (compile error, module `scenario` missing). All 6 tests pass after.
+
+## [F-11] World state, spawning and the player
+
+Plan: structure-of-arrays `Horde`, `World::hash` in the brief's field order, deterministic spawning (uniform: chunk then local per axis from one draw and its mix, so 64 chunks stay valid; near player: streams 2 and 3, clamped to the arena), and `move_player` with the 46341 diagonal scale and arena clamp (maximum is arena_max minus one raw unit). Test that failed first: `crates/sim/tests/world.rs` (unresolved imports `sim::world`, `sim::move_player`, `sim::spawn_world`). All 4 tests pass after.
+
+## [F-12] The Simulator trait and the CPU tick skeleton
+
+Plan: `Simulator` trait with `Snapshot`, `CpuSim` (`Threads::Single` or `Multi`, unused until Task 16) whose tick is `move_player`, `tick += 1`, `world.hash()`; `run` feeds `input_at(tick_index)` before each tick. Test that failed first: `crates/sim/tests/simulator.rs` (unresolved imports `CpuSim`, `Simulator`, `Threads`, `run`). Both tests pass after.
+
+## [F-10 to F-12] Gate results
+
+Each code commit passed `cargo xtask gate --candidate HEAD` with `GATE: PASS (step tier)`: F-10 (298 changed source lines, 77 tests, red_green on `crates/sim/tests/scenario.rs`; a first attempt at 301 lines failed the size check and was trimmed before acceptance), F-11 (175 lines, 81 tests, red_green on `crates/sim/tests/world.rs`), F-12 (87 lines, 83 tests, red_green on `crates/sim/tests/simulator.rs`). twins, determinism, golden, fuzz and scorecard were SKIP (inactive).
+
+## [F-10] Pin hashes and bound player speed from review
+
+Plan: `player.speed` now goes through the same 0 to 64 check as the other lengths, `ScenarioError` implements `std::error::Error`, `clamp_to_arena` uses `fixed::CHUNK_MASK`, and the spawn doc comment says chunk and local come from one draw `d` and `mix32(d)`. New tests pin the tick-0 hash of `minimal.json` (`a421fabda41579a9`) and the raw positions of slots 0 and 1 as a regression anchor for the GPU twin, and check that 20,000 uniform spawns in a 2x2-chunk arena fill 16 buckets per axis within 80% to 120% of the expectation. Test that failed first: `crates/sim/tests/scenario.rs` (compile error, `ScenarioError` lacked `std::error::Error`; the speed test also failed on the old code).
+
+## [F-13] Binning, sorting and cell ranges
+
+Plan: `Grid` holds `keys` (`cell << 32 | id`, dead slots use cell `u32::MAX`), dense `cell_start`/`cell_end` arrays and is rebuilt by `build_grid` each tick from the pre-integration state with `sort_unstable`; all buffers keep their capacity. `cell_of` computes the arena-relative cell in i64 so a 64-chunk axis cannot overflow, and clamps to the grid. Test that failed first: `crates/sim/tests/grid.rs` (unresolved import `sim::grid`). All 4 tests pass after.
+
+## [F-14] Steering and integration
+
+Plan: `steer_one` follows the pinned algorithm exactly (seek, then 3x3 cells in dy, dx order, skip self before the cap check, push on `length_sq_raw < (2 * radius)^2`, accelerate, clamp speed, offset, clamp to the arena); a shared `scan` gives `neighbors_considered` the same visiting order. `integrate` writes a second `Horde` buffer (kept in `CpuSim` and swapped each tick, no per-tick allocation) and carries health, state and respawn over. `build_grid` now `resize`s the dense ranges only when needed and `fill`s them with zero instead of clearing, so debug runs stay fast. Test that failed first: `crates/sim/tests/steer.rs` (unresolved import `sim::steer`). All 4 tests pass after, including the 200-enemy clump (every enemy considers exactly 16) and the arena edge clamp.
+
+## [F-15] Contact damage, the aura, death and respawn
+
+Plan: `interact_one` runs per slot on the post-integration buffer (alive: contact check returns `contact_damage`, aura check subtracts `aura_damage` with `ops::sub` and kills at health 0 or below with `respawn_at = tick + respawn_delay` and zero velocity; dead: respawn once `tick >= respawn_at` at `spawn_position(.., tick, i)` with full health). Distances compare `delta_to(..).length_sq_raw()` against squared raw radii as `u64`; the tick sums the returns with wrapping add into `damage_taken`. Test that failed first: `crates/sim/tests/interact.rs` (3 of 4 tests failed by assertion: no damage, no death). All 4 pass after, including capacity 1 for 500 ticks and a horde that is all dead from tick 2.
+
+## [F-14] Pin steering and interaction behavior from review
+
+`CpuSim::restore` now resizes the spare `next` buffer when the restored capacity differs (it indexed out of range in `integrate` before). New file `crates/sim/tests/review_coverage.rs` pins a hand-computed separation result (v = (-8192, 32768)), self-exclusion, cell-boundary and corner traversal, dead slots as non-neighbors, order independence, the hash after 120 ticks of minimal.json (`ad350acad8f901fd`), a hand-built all-in-aura horde (deaths, `respawn_at`, damage, respawn on time) and `respawn_delay = 0`. Test that failed first: `restore_resizes_the_spare_buffer` (panic in `steer.rs`).
+
+## [F-16] The multithreaded CPU path
+
+Plan: `Threads::Multi` builds keys and sorts them with rayon (`par_extend`, `par_sort_unstable` on unique keys), runs steer and integrate and interact as one parallel pass each over zipped SoA field slices (each task owns exactly one slot), and sums player damage and `World::hash_par` with wrapping addition, so every thread count gives the single-thread hash. `interact_one` is now a wrapper over a by-value `Slot` rule shared with the parallel pass. `with_thread_count(n, f)` runs `f` inside a dedicated pool. Test that failed first: `crates/sim/tests/threads.rs` (compile error, no `with_thread_count`). The 20,000-enemy 200-tick comparison over threads 1, 3, 14 and 64 runs in release only; a 2,000-enemy 50-tick variant and a capacity-1 run on 64 threads run in debug too. All pass.
+
+## [F-17] Snapshots and seek
+
+Plan: `Timeline` keeps a snapshot whenever `tick_index() % every == 0` (replacing a same-tick or later snapshot so it stays sorted after a rewind); `seek` restores the latest snapshot at or before the target and ticks forward with `inputs[t]` (absolute tick, `[0, 0]` past the end) or the scenario script. Test that failed first: `crates/sim/tests/seek.rs` (compile error, no `sim::seek`). Both tests pass after: ticks 0, 1, 137, 250, 300 and backwards seeks match the straight run, and recorded inputs seek correctly.
+
+## [F-17] Review fix: seek returns an error
+
+`Timeline::new(sim, every)` now snapshots the simulator's current state and `seek` returns `Result<StateHash, SeekError>` (`NoSnapshot { tick }`) instead of panicking. Test that failed first: `crates/sim/tests/seek.rs` (compile error, new signatures; `seeking_below_the_earliest_snapshot_is_an_error` pins the error).
+
+## [F-18] The replay crate
+
+Plan: new crate `replay` with `Replay` (version 1, scenario, `inputs[t]`, `hashes[t]` as the hash after applying `inputs[t]`), `record`, `load_replay` (errors named `$`, `$.version`, `$.scenario.<field>`, `$.inputs`, `$.hashes[i]`), `verify` (first tick whose hash differs) and `first_divergence`. Test that failed first: `crates/replay/tests/replay.rs` (new crate, so the parent has no `replay` package). All 4 tests pass after: 200-tick record, serialize, load and verify on single and multi, a flipped input at tick 120 reports tick 120, and the three `first_divergence` cases.
+
+## [F-18] Review fix: verify compares values and checks its precondition
+
+`verify` returns `Result<Option<Divergence>, VerifyError>`: `NotFresh { tick }` when the simulator is not at tick 0, `BadHash { index }` for an unparsable hash, and hashes are compared as `StateHash` values so uppercase hex verifies. Tests added: `uppercase_hashes_verify`, `verify_requires_a_fresh_simulator`.
+
+## [F-19] Tuning scenarios, the determinism gate check and the scenario-name lint
+
+Plan: hidden subcommand `cargo xtask determinism --scenario <path> --tier step|full` (`determinism_for`/`determinism_with` in `xtask/src/gate/checks/determinism.rs`) does all comparisons for one scenario: record on Single (run 1), Single run 2 with a `Timeline` (snapshot every half run), Multi on the default pool and on a 3-thread pool, the recorded replay round-tripped through JSON and verified on a fresh Single, and seeks to ticks/3, ticks/2, ticks-1 against run 1. Mismatches name the scenario, the implementation and the tick from `first_divergence`. The gate check builds xtask once in the candidate worktree, then runs the subcommand per scenario (step tier: capacity at most 1,000,000 and `min(ticks, 300)` ticks), reporting per-scenario wall time. Whether a missing held-out directory fails is decided from `docs/BASELINE.md` in the PARENT commit (coordinator ruling), so a candidate cannot delete it. The static check gains `scenario_name_violations` (names, plus seeds as decimal or lowercase hex tokens, in `crates/*/src` and `xtask/src`). Four scenario files added under `scenarios/`; player start is the arena centre relative to arena_min. The `rayon` dep was not added to xtask because `sim::cpu::with_thread_count` already covers it. Test that failed first: `xtask/tests/gate_determinism.rs` (compile error, no `determinism` module). Two commits: the check (250 source lines) and the lint plus scenarios (the scenario files trip the protected check, so that one gate run used `--allow-protected-edits`, authorised by the reviewer, and nothing else did).
+
+Per-scenario step-tier timing (release, direct run, 300 ticks): swarm-100k 33s, swarm-1m 866s (14.4 min), clump-1m 260s (4.3 min). Over the 15 minute whole-gate target: the 1M scenarios alone take about 19 minutes. Proposal (tier rules unchanged): step tier 60 ticks for scenarios above 100,000 capacity (about 3 min for swarm-1m), or run the 1M scenarios in the full tier only; ticks/3, ticks/2 and ticks-1 seeks and the three Multi/Single comparisons cost about 6.5 single-run equivalents per scenario, so dropping the Multi run on the 3-thread pool would save about 15%.
+
+## [F-19] Keep held-out values out of gate output
+
+The scenario-name lint now takes `(dir, held_out)` pairs and reports a held-out match as `<file>:<line>: source matches a held-out scenario identity`, never the name or seed; tuning-set matches keep their detail. The determinism check names held-out scenarios (by file name) but, for a held-out scenario, parses the subprocess JSON and reports only `<stem>: diverged at tick <n> (<implementation>)`, or `<stem>: failed (details withheld for a held-out scenario)`, never echoing the line; an unparsable file reads "held-out scenario does not parse". Test: `a_held_out_failure_reports_only_the_tick_and_implementation`. Test: `a_held_out_match_never_reveals_the_name_or_seed` in `xtask/tests/gate_determinism.rs`.
+
+## [F-19] Step-tier tick counts
+
+Ruling: in the step tier, scenarios with capacity above 100,000 run `min(ticks, 60)` ticks and those at or below keep `min(ticks, 300)`; the full tier is unchanged. Test: `the_step_tier_runs_fewer_ticks_above_100k_enemies`. Before the ruling the full step-tier gate took 950s (15.8 min) with clump-1m 190s, swarm-100k 19s and swarm-1m 668s at 300 ticks. After the ruling the step-tier gate on `64e0c8c` passed: determinism clump-1m 93s, swarm-100k 27s, swarm-1m 162s (about 4.7 min of determinism; the whole gate about 7 min including the debug and release test suites and the answer key). The intermediate gate on `779560e` failed because the follow-up changed a public lint signature and edited earlier test lines; it was fixed by keeping `scenario_name_violations` and adding `scenario_violations`.
+
+## [F-23] The render crate: presentation math and sprite instances
+
+Plan: new crate `render` (deps `fixed`, `sim`, `bytemuck`) with `relative_units` (exact integer `origin.delta_to(p)` raw over 65536, so chunk boundaries and negative chunks give no 1024 unit jump), `lerp2`, `Camera` (`fit_arena` centres on the arena centre and fits the whole arena at the aspect with a 5 percent margin, `follow` uses half extent `[half_height * aspect, half_height]`, `contains(rel, margin)` is an inclusive box test) and the 16-byte `SpriteInstance` (`sprite | frame << 8 | tint << 16 | scale_q4 << 24`, `extra` reserved 0). Test that failed first: `crates/render/tests/present.rs` (compile error, no `render` crate or `render::present`). All 5 tests pass after. Gate: `GATE: PASS (step tier)` on `24028d9`, 114 changed source lines, 145 tests in debug and release, determinism clump-1m 40s, swarm-100k 19s, swarm-1m 121s.
+
+## [F-24] Generated sprites
+
+Plan: `render::sprites` generates `2 * SPRITE_FRAMES` 32x32 RGBA layers (layer = `kind * 4 + frame`) with integer-only circle tests, alpha 0 or 255. Enemy: radius 14 red disc with a 2 px dark outline and two eyes whose row follows a 4-frame bob. Player: radius 15 cyan disc with a white outline and an inner ring whose radius grows by frame. Test that failed first: `crates/render/tests/sprites.rs` (compile error E0432, no `render::sprites`). All 3 tests pass after. Gate: `GATE: PASS (step tier)` on `5375c1e`, 84 changed source lines, 148 tests in debug and release, determinism clump-1m 39s, swarm-100k 42s, swarm-1m 154s.
+
+## [F-29] The gate prunes its worktrees and guards free disk
+
+Plan: new `xtask/src/gate/disk.rs` with `gate_worktrees` (from `git worktree list --porcelain`, exact `gate-<12 lowercase hex>` names directly under `<main>/.worktrees/`), `prune_gate_worktrees` (`git worktree remove --force <exact path>` then `git worktree prune`, failures printed not fatal), `parse_df_free_kib`/`free_kib` (`df -Pk`, 4th column of line 2, zero is an error) and `guard_free_disk` (below `MIN_FREE_KIB` = 10 GiB: prune all, recheck, then fail with `not enough free disk`). `run` guards after taking the lock and before any worktree, and prunes after `report.write` keeping the two worktrees it used; `--keep-worktrees` skips pruning. Test that failed first: `xtask/tests/gate_cleanup.rs` (compile error E0432, no `xtask::gate::disk`). The 4 tests pass after. Cause: 44 leftover gate worktrees filled the disk to 99 percent.
+
+## [F-27] The windowed runner
+
+Plan: new crate `app` (library plus the `app` binary) with `app run --scenario <path> [--threads single|multi] [--camera arena|follow] [--uncapped] [--scripted]` and a hidden `--exit-after-frames N`. It is split into four gated commits because one would pass 300 source lines: (1) `TickClock` and `FrameStats`, (2) `cli` and `CpuSim::world` (a borrow of the current world, because `snapshot()` clones the whole world and is too slow per frame at 1M), (3) `gfx` (surface setup, `pick_present_mode`: Immediate, else Mailbox, else Fifo when `--uncapped`, always Fifo otherwise; the surface's sRGB format; `renderer.target_size` set at start and on every nonzero resize), `stats::format_title` and `view` (`copy_world` with buffer reuse, `lerp_pos` for the follow camera), (4) `runner` (the winit 0.30.13 `ApplicationHandler`, `held_input`, wiring in `main`). Clock: the step is `1e9 / tick_rate` ns (floor, so two 8,333,333 ns advances make one 60 Hz tick), at most 8 ticks per call, a backlog beyond 8 is dropped to zero, and the fraction is clamped just below 1 because an f32 division can round up to exactly 1. Stats: nearest-rank over the last 600 frames. The runner keeps `prev` (the world before the last tick of a frame, copied into a reused buffer with `clone_from` per column) and reads the current world from `CpuSim::world()`; drawing is `build_instances(prev, curr, frac)`; paused draws with fraction 1. Frames run from `about_to_wait`, so ticks continue while the window is minimized and no redraw events arrive; a zero-size window skips drawing and does not reconfigure the surface. After `create_window` the runner calls `set_visible(true)` and `focus_window()`. Keys: WASD or arrows (override the script while held, unless `--scripted`), C toggles the camera, Space pauses, Escape exits the loop.
+
+Tests that failed first: commit 1, `crates/app/tests/clock.rs` and `stats.rs` (E0432, no `app::clock` or `app::stats`); commit 2, `crates/sim/tests/cpu_world.rs` (E0599, no `CpuSim::world`) and `crates/app/tests/cli.rs` (E0432, no `app::cli`, no `clap`); commit 3, `crates/app/tests/gfx.rs` and `view.rs` (E0432, no `app::gfx`, `app::view`, `app::stats::format_title`); commit 4, `crates/app/tests/runner.rs` (E0432, no `app::runner`). All pass after.
+
+Fix round 1 (review): `Keys` (new `keys` module) holds the movement keys and `Focused(false)` clears them; any held movement key overrides the script, so W plus S together means standing still; at zero size the loop uses `ControlFlow::WaitUntil(now + one tick)` instead of spinning and skips `stats.record` for frames that were not presented (ticks still run from the clock); on `Suboptimal` the frame is presented and then the surface is reconfigured; on `Lost` (wgpu 30 docs: the surface must be recreated with `Instance::create_surface`, then configured) the runner recreates the surface and exits with an error on the fourth `Lost` in a row (`LostStreak`). Linux note: because winit is built without `wayland-csd-adwaita` (the ttf-parser ruling), Wayland windows have no client-side decorations.
+
+Manual run (release, 100k scenario, hidden auto-exit, no keystrokes sent to any app): `app run --scenario scenarios/swarm-100k.json --exit-after-frames 240` opened the window, picked `Fifo` with surface format `Bgra8UnormSrgb` on `Apple M4 Pro (Metal, IntegratedGpu)`, ran 240 frames and exited by itself: median 8.54 ms, p99 86.52 ms, max 132.89 ms (the tail is the first frames: shader and pipeline start-up and a burst of catch-up ticks). With `--uncapped --camera follow` it printed `present mode Immediate` and ran 240 frames with median 3.50 ms. A screenshot is not taken; the visual evidence comes from `app capture` in R6.
+
+Fix round 1 manual run: the window was occluded when re-run (acquire returned `Occluded` every frame, so no frame was presented and the frame statistics stayed empty), which exercised the skip path: 240 frames ran and the app exited by itself. The earlier 100k numbers above were taken before the round and with a visible window.
+
+## [F-27] Gates and fixes
+
+Commits after review round 1: b0a2614 (clock, stats), 3bf88ce (CLI, `CpuSim::world`), 2656899 (gfx, keys, view, title), e24a6d9 (runner). Earlier rounds: 665a286 failed `static` because `main.rs` lacked `#![forbid(unsafe_code)]` (folded into commit 1); the first gfx commit failed `cargo deny` with RUSTSEC-2026-0192 (`ttf-parser` unmaintained) arriving through winit's default `wayland-csd-adwaita` feature. Fix at the source: `winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }`; `cargo tree -p app -i ttf-parser` then finds no such package and `cargo deny check advisories` prints `advisories ok`. deny.toml was not touched. Consequence: Wayland windows have no client-side decorations.
+
+Gate times (include lock waits): b0a2614 701 s, 3bf88ce 387 s, 2656899 522 s, e24a6d9 662 s. Reports for the last two (unedited check lines):
+
+`2656899`:
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 211 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: crates/app/tests/gfx.rs (MissingSymbols), crates/app/tests/keys.rs (MissingSymbols), crates/app/tests/stats.rs (MissingSymbols), crates/app/tests/view.rs (MissingSymbols)
+[PASS] tests: 193 passed (debug), 193 passed (release)
+[PASS] answer_key: 192 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[PASS] determinism: step tier: clump-1m 46s, swarm-100k 22s, swarm-1m 115s
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+`e24a6d9`:
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 298 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: crates/app/tests/runner.rs (MissingSymbols)
+[PASS] tests: 195 passed (debug), 195 passed (release)
+[PASS] answer_key: 195 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[PASS] determinism: step tier: clump-1m 38s, swarm-100k 20s, swarm-1m 153s
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+## [F-31] [F-32] [F-33] The game crate: collision helpers, Game trait and Session
+
+Plan: three gated commits. F-31 `fixed::collide` (`Aabb`, `Contact`, `circle_vs_aabb`, `circle_vs_circle`, `reflect`) with an adaptive-shift unit normal, because `normalize_or_zero` gives length 1.41 for tiny vectors and would break the 2 raw unit-length property. F-32 new crate `game` (`Game` trait with `Config: Serialize + DeserializeOwned + JsonSchema`, `Inputs`, `TickCtx`, ordered `StateHasher`, `DrawList`, `View`, and `serde_pos` for `WorldPos`). F-33 `Session<G>` (snapshots every N ticks, seek, record, `from_json`, state JSON) and `GameReplay` with `verify`, which returns structured errors for a wrong game, version, config, hash or length. Tick convention: `seek(t)` is the state after t ticks; a divergence tick is the 0-based step index. Tests that failed first: `crates/fixed/tests/collide.rs` (E0432, no `fixed::Aabb`), `crates/game/tests/core.rs` and `crates/game/tests/session.rs` (E0432, no `game` crate, no `game::session`). Gates, all `GATE: PASS (step tier)`: `4a02b2d` docs 282s, `e532f62` 244 source lines 160 tests, `a1ccda6` 242 lines 167 tests, `90c9271` 122 lines 177 tests; determinism about 37s/19s/115s each.
+
+## [F-31] [F-32] [F-33] Fix round 1
+
+Rebuilt as `step/F-31-game-core-v2` on 8837b23 with each fix folded into its commit. F-31: circle tests reject on squared lengths in `u128` with `i64` differences, so full-range `i32` coordinates cannot wrap into phantom contacts or negative depth; tests `far_apart_shapes_never_wrap_into_phantom_contacts` and two full-range proptests failed on the old code and pass. F-32: `TickCtx::emit(kind, id, value)` and `Event { kind, id, value }`, `serde_pos` deserialize rebases, `Inputs::clamped`. F-33: replays store events as `{kind, id, value}` objects and verify compares all three; at most 64 snapshots (every other one dropped, interval doubles); `snapshots.retain` runs only after a seek; `state_json` returns a `Result`; `step` clamps axes to -1..=1 and records the clamped inputs. Gates, all `GATE: PASS (step tier)`: `831fba9` (docs), `62ba07d` (180 tests), `4e89f4d` (189 tests, red/green on crates/game/tests/core.rs).
+
+## [F-31] Fix round 2
+
+Rebuilt as `step/F-31-game-core-v3` on 087f11d (Cargo.lock regenerated, only the `game` package added; LOG conflict kept both sides). `unit` now takes the squared length computed once as `u128`, so a radius near `i32::MAX` no longer overflows `i64` (found by extending the proptest radii to the full `i32` range; it panicked with "attempt to add with overflow" before the fix). The far-apart test now uses points 60000 units apart (`Fx::from_int(30000)` fits, the 60000 unit difference does not), and fails on the original wrapping code. Test added: `huge_radii_do_not_overflow_the_normal`.
+
+## [F-28] Headless capture and full-screen frame benchmark
+
+Plan: `app capture` (`capture::capture`, `CaptureInfo::to_json`) simulates with `sim::run` to tick N, builds instances from the final world (`build_instances(w, w, 1.0)`), and renders with `render_offscreen` on a headless `Gpu`; it prints `{"tick","hash","path","alive"}` with the hash as 16 hex digits (`a` then `b` lane). `app bench-frames` (`bench_frames::{report_json, run_bench}`) reuses the runner loop through `run_with(args, Some(Bench))`: borderless full screen, uncapped present, scripted input, exit after `warmup + frames` presented frames, frame and tick times as JSON. Because the existing `tests/cli.rs` matches `Command` exhaustively and the gate protects existing test lines, the new subcommands live on a new `Tool` parser (`Subcommands`), and `Cli`/`Command` stay as the `run` command alone. Tests that failed first: `crates/app/tests/capture.rs` (E0432, no `app::capture`), `tests/tool.rs` (E0599, no `Tool`), `tests/bench.rs` (E0432 no `app::bench_frames`, E0599 no `FrameStats::with_window`, no `BenchFrames`). No test opens a window.
+
+Finding: the first benchmark attempts reported `"frames": 0`: a full-screen window starts occluded (and the display may be off or locked), `get_current_texture` returned `Occluded`, and occluded iterations were counted as frames, so the run ended before anything was presented. Fix in the same commit: in bench mode only presented frames count toward `warmup + frames`, and the run fails with `no frame could be presented for 30 s (is the display on and unlocked?)` instead of waiting forever.
+
+Real runs (release, `--frames 600 --warmup 120 --camera arena`, run back to back, then `app capture` at tick 600). Capture output (identical on two runs, so deterministic):
+
+```
+{"alive":99468,"hash":"07b82489ce378265","path":"target/captures/swarm-100k-600.png","tick":600}
+{"alive":998676,"hash":"cbe1b631ab287d1f","path":"target/captures/swarm-1m-600.png","tick":600}
+{"alive":991852,"hash":"372cedfcac11c06e","path":"target/captures/clump-1m-600.png","tick":600}
+```
+
+The swarm-100k and clump-1m PNGs show the horde (viewed). Benchmark with the fixed code: all three runs exited by themselves with exit code 1 and `Error: no frame could be presented for 30 s (is the display on and unlocked?)` (the window is created but the surface returns `Occluded`, so there is no frame time to report in this session). Before the fix, with the same occluded surface, the runs printed these lines; `frames` is 0 so `frame_ns` is meaningless, and the `tick_ns` values are the simulation tick times measured during that run, taken from this output only (CPU multi-threaded, other processes such as a gate were not controlled):
+
+```
+{"frame_ns":{"max":0,"median":0,"p99":0},"frames":0,"present_mode":"Immediate","resolution":[3024,1834],"scenario":"swarm-100k","sim":"cpu-multi","tick_ns":{"max":44715167,"median":8068250,"p99":36817958}}
+{"frame_ns":{"max":0,"median":0,"p99":0},"frames":0,"present_mode":"Immediate","resolution":[3024,1834],"scenario":"swarm-1m","sim":"cpu-multi","tick_ns":{"max":451413834,"median":63288667,"p99":207721708}}
+{"frame_ns":{"max":0,"median":0,"p99":0},"frames":0,"present_mode":"Immediate","resolution":[3024,1834],"scenario":"clump-1m","sim":"cpu-multi","tick_ns":{"max":268272000,"median":31548417,"p99":146827416}}
+```
+
+So there are no real full-screen frame-time measurements yet: they need the Mac's display awake and unlocked.
+
+Review fix round 1: the adapter and present-mode lines now go to stderr, so `bench-frames` and `capture` print only their JSON line on stdout (tests: `capture_prints_exactly_one_json_line_on_stdout`, `a_failed_benchmark_prints_nothing_on_stdout_and_exits_non_zero`); Escape or closing the window during a benchmark sets the error `benchmark aborted after N of M frames` and exits non-zero (`Runner::quit`); `capture` checks the size against `max_texture_dimension_2d` and the readback buffer size against `max_buffer_size` (`check_size`) and fails with a clear message (tests `check_size_rejects_what_the_gpu_cannot_hold`, `a_capture_above_the_texture_limit_is_an_error_not_a_panic`); `--frames` must be at least 1; the warmup and frame counting is the pure `BenchCounter` with `on_frame(presented)` (tests for warmup, skipped frames and zero warmup). Known follow-up: `Tool`/`Subcommands` duplicates `Cli`/`Command` (the old pair is kept only because the gate protects the existing exhaustive match in `tests/cli.rs`); a later step that is allowed to edit that test should delete `Cli` and `Command`. Gates after the fix round, rebased on bbabd18: see the gate section below.
+
+Gate section (fix round 1, on bbabd18): c44226f capture GATE: PASS (step tier) 781 s; 34809a0 benchmark GATE: PASS (step tier) 750 s. Report lines for 34809a0:
+
+```
+[PASS] clean: candidate is a commit and the tree is clean
+[PASS] size: 241 changed source lines (limit 300)
+[PASS] protected: no protected file or assertion changed
+[PASS] static: fmt, clippy, no floats, forbid(unsafe_code), no cfg(test), approved dependencies, cargo deny
+[PASS] red_green: red on parent, green on candidate: crates/app/tests/bench.rs (MissingSymbols)
+[PASS] tests: 246 passed (debug), 246 passed (release)
+[PASS] answer_key: 246 passed against the parent's tests
+[SKIP] twins: SKIP (inactive)
+[PASS] determinism: step tier: clump-1m 41s, swarm-100k 20s, swarm-1m 137s
+[SKIP] golden: SKIP (inactive)
+[SKIP] fuzz: SKIP (inactive)
+[SKIP] scorecard: SKIP (inactive)
+GATE: PASS (step tier)
+```
+
+## [F-37] Gate hardening 1: verified cached worktrees and an isolated environment
+
+Plan (audit findings 7.1, 7.2 sub-claims 1, 2 and 5, A1): a cached `gate-<sha12>` worktree is reused only while it is registered, detached, at the commit and clean, otherwise the gate stops with an inspect-then-remove hint and deletes nothing. `red_then_green` restores the parent worktree in a drop guard. Pruning no longer forces, keeps the main checkout and the worktree holding the cwd, skips branch and locked worktrees and prunes `gate-answer-*`. A 0 KiB reading counts as low disk. New `gate/env.rs` refuses cargo config or toolchain override files in ancestor directories (a tracked file in the main checkout must equal the parent commit's blob; the `CARGO_HOME` config hash goes into the report, "unreadable" if it cannot be hashed) and removes every `CARGO_*` and `__CARGO*` variable except `CARGO_HOME`, plus `PROPTEST_*`, `RUSTC`, `RUSTDOC`, `RUSTUP_TOOLCHAIN`, `RUSTC_BOOTSTRAP` and the compiler flag variables, from every child cargo. The clean check also runs when the candidate resolves to HEAD. Test that failed first: `xtask/tests/gate_environment.rs` (E0432, no `gate::env`). Gate: `GATE: PASS (step tier)` on `4d3b5a2`, 300 changed source lines, 254 tests in debug and release, determinism clump-1m 42s, swarm-100k 19s, swarm-1m 111s.
+
+## [F-38] Gate hardening 2: build targets and manifests checked structurally (two commits)
+
+Plan (audit findings 1.1 and 3.4), split in two to stay under 300 lines. First commit, new check `targets`: parent and candidate `cargo metadata` are compared; every parent target keeps its path, unit tests, doctests and edition; new targets live under their kind's directory; no new build script or proc-macro; no `.` or `..` components or symlinks on a target path from the workspace root down; no `required-features`; normal dependencies of `fixed` are rejected. A new workspace member needs its own flag `--allow-new-member <name>`, accepted only at `crates/<name>/Cargo.toml`, its manifest gets the protected-key rules, a flag for a crate that is not new fails, and `--allow-protected-edits` does not silence any of it. Test that failed first: `xtask/tests/gate_targets.rs` (E0432, no `checks::targets`). Gate: `GATE: PASS (step tier)` on `67a938a`, 218 lines, 269 tests, determinism 80s, 32s, 135s. Second commit, `protected`: non-ASCII and case-colliding tree paths (ASCII-lowercased, every directory prefix, file versus directory) are rejected, symlink blobs anywhere, quoted or escaped manifest keys and headers it cannot read (a real TOML line scanner that fails closed on unbalanced quotes, `\u` escapes and triple-quoted strings; single-quoted `[target.'cfg(..)'.dependencies]` headers are fine), `doctest` joins the protected keys, and edits to `[features]` key lines and to every feature that `default` enables, directly or transitively, are protected. A coordinator ruling kept array elements of unrelated features editable, because an existing test requires it. Test that failed first: `xtask/tests/gate_manifests.rs` (it compiles on the parent, so it failed first by assertion). Gate: `GATE: PASS (step tier)` on `3db8ca8`, 175 lines, 279 tests, determinism 61s, 53s, 180s.
+
+## [F-39] Gate hardening 3: every non-test source file is counted and linted
+
+Plan (audit findings 2.1 and 3.5 scope): `size` counts every changed `.rs` and `.wgsl` file outside the test directories in any case. The static scans (floats in fixed and sim, `cfg(test)`, scenario names) read every non-test file under each crate root, and `#[path]`, `cfg_attr(.., path = ..)` and `include!` are rejected. Held-out scenario hits are reported once without a location, applied in the gate's reporting layer because an existing test pins the file and line form of `scenario_violations`. Symlink rejection landed in F-38. Test that failed first: `xtask/tests/gate_source_scope.rs` (E0432, no `source_files`). Gate: `GATE: PASS (step tier)` on `002456a`, 135 lines, 284 tests, determinism 62s, 33s, 120s.
+
+## [F-40] Gate hardening 4: existing test bodies are frozen, with a reviewer override for one failing test
+
+Plan (audit finding 1.3), two commits. First, `--allow-answer-key-failure <binary>::<test>`, decided by exit codes and cargo's own JSON only, never by reading test output. `cargo test --no-run --message-format=json` names every test executable; each is run directly in its package directory, the named binary with the allowed tests skipped by exact name and all others unfiltered, and every one must exit 0; each allowed test is then run alone and must exit with libtest's failure code and be the only entry of its `--list`. A pass, a missing or ambiguous test or binary, a crash, any other failure or a build failure (cargo's stderr tail is shown) fails the gate, and a same-named test in another binary still runs and must pass. Test that failed first: `xtask/tests/gate_answer_key.rs` (E0432). Gate: `GATE: PASS (step tier)` on `a652087`, 176 lines, 292 tests, determinism 39s, 19s, 121s. Second, `freeze.rs`: every `fn` item of a changed test file in the parent (tests and helpers, signature ended by bracket depth) must survive with an identical body, ignoring comments and whitespace outside strings, at the same nesting. Counts of ignore, should_panic, cfg and cfg_attr attributes, `macro_rules!`, `use .. as` renames that involve an assertion macro name (so `use app::gfx::pick_present_mode as pick;` in `crates/app/tests/gfx.rs` is fine, a false positive found when probing the merged tree and narrowed) and raw assertion macros may not rise. The freeze always runs and is appended to a line rule's message. Not covered: `include!` and renamed macro imports in tests, queued for the dep-info step. Test that failed first: `xtask/tests/gate_freeze.rs` (E0432, no `checks::freeze`).
+
+Two reviewer authorizations apply to the freeze commit `743732c`, both recorded here by name. The reviewer approved a policy change that removes the allowance for adding assertions to existing functions (existing functions in test files are fully frozen; new checks go into new tests). That contradicts exactly one existing test, `added_assertion_is_fine` in `xtask/tests/gate_protected.rs`, which now asserts the new policy under the name `added_assertion_inside_an_existing_fn_is_a_violation`. The gate for `743732c` therefore ran with `--allow-protected-edits` (the edited test lines; in the path-scoped form from F-41 on: `--allow-protected-edits xtask/tests/gate_protected.rs`) and `--allow-answer-key-failure gate_protected::added_assertion_is_fine` (the parent's version of that test fails against the new code by design). Both flags were used for that one commit only. Gate: `GATE: PASS (step tier)` on `743732c`, 208 lines, 307 tests, answer_key "61 test executables passed with these failing tests skipped by reviewer override: gate_protected::added_assertion_is_fine", determinism 40s, 20s, 128s.
+
+The chain was rebased twice onto the moving integration branch (bbabd18, then 61c91e9) and every commit was re-gated on the final base; the xtask suite and the new rules were run against the render, app, game, capture and benchmark code with no further false positives.
+
+## [F-34] Shapes, palette, digits and draw-list rendering
+
+Plan: `render` depends on `game`; new sprite kinds `Square`, `Disc` and `Digit0..=Digit9` (a 3x5 font stretched over the 32x32 sprite, so a digit quad of 0.6 by 1 keeps the glyph shape; the font has no side margin, the 0.2 gap supplies the spacing) generated by `generate_shape_layers` (frame 0 repeated so the layer index stays `kind * 4 + frame`) and joined by `generate_all_layers`, because the frozen `tests/sprites.rs` pins `generate_sprite_layers` to 8 layers; `SpriteInstance::with_half` puts the half size in `extra` (non-zero overrides `scale_q4`); the shader gets a 16-entry linear palette uniform (tint n multiplies the white sprite, 0 keeps its colours; the uniform is now visible to both stages); `render::draw_list::{camera_for_view, build_draw_list}`. `Color::Clear` items are not drawn. `camera_for_view` keeps square pixels: half width is the larger of half height times aspect and half height times 16/9, and the half height follows from that width; a non-finite or non-positive aspect is treated as 16/9. The previous-item lookup tries the same index first and scans only on a miss; digits are written to a stack array; a disc draws at 15/16 of its radius. Tests that failed first: `crates/render/tests/draw_list.rs` (E0432, no `render::draw_list`, no `game` dependency) and the CPU-only `draw_list_cpu.rs`. All existing render tests pass unchanged. The far-apart collision tests (`crates/fixed/tests/collide_far.rs`, plus a `debug_assert` in `unit`) are pending on branch `step/F-31-far-tests` until the gate has a coverage-only path (step F-41).
+
+## [F-35] Pong on the game API
+
+Plan: new crate `pong` (`--allow-new-member pong`, reviewer-authorized for this crate by the approved plan), three gated commits because one would pass 300 source lines. (1) `PongConfig` (decimal-string speeds parsed with `Fx::parse`, `deny_unknown_fields`, `Default` at container level, `pong.json` as the shipped default), validation naming the field (including a per-tick `paddle_speed` or `bot_speed` at or above the ball radius), `PongState` in raw Q16.16 units relative to the arena centre (chunk [0,0] local 512,512) and paddle movement; the config values live in the state as `Params` (all hashed) because `Game::tick` sees no config. Tests that failed first: `crates/pong/tests/setup.rs` and `limits.rs` (E0432, no `pong` items). (2) The serve, ball movement in `n = ceil(per_tick / 0.25)` substeps (0.25 is below the ball radius 0.3, so a substep cannot skip a paddle edge or wall), wall reflection (the sign of vy is set, not negated), paddle overlap resolved once after the paddles move, paddle hits with push-out along the contact normal before the new direction (an `into` test so a ball moving away never re-triggers: no sticking; a ball that hits from behind keeps going that way), the exit angle from `tan(60 degrees) * offset`, goals, win and START restart, all state arithmetic through `Fx` or wrapping ops. Tests that failed first: `rules.rs` and `serve.rs` (assertion failures on the parent), plus `edge.rs` (Review Focus 1 harder: 1024 cases with moving or bot paddles, edge and corner shots, both sides, no overlap beyond rounding, no tunnelling, and a check that at least 30 percent of cases touch a paddle; it fails when the push-out or the substep limit is removed). (3) `bot.rs` (tracks the ball y from `bot_reaction_ticks` ago, from a ring buffer hashed oldest first, capped step), `draw` (paddles, ball with `snap = ball_snap` for the tick after a reset, nine gray dashes, two `Number` scores, unique ids) and `determinism.rs` and `ring.rs`. Default `p2` is `"bot"`, so the rules tests set both players to human. Review fix round 1 was folded into these commits; the ring buffer moved to commit 3 with the bot to keep commit 1 under 300 lines.
+
+## [F-50] Rename the app command to linterna
+
+Plan: the binary is `linterna` (`[[bin]] name = "linterna"`, `src/bin/linterna.rs`) and the package and crate directory stay `app`. Both binaries call the shared `app::main_entry()`. A second, tiny `[[bin]] name = "app"` (`src/main.rs`) is a compatibility alias kept only so the frozen tests that use `env!("CARGO_BIN_EXE_app")` (`tests/bench.rs:140`, `tests/tool.rs:80`) keep compiling without edits; docs mention only `linterna`. `default-run = "linterna"` keeps `cargo run -p app` working. The clap name and about text are `linterna` and "Linterna, a game engine for AI agents" (on `Tool` and on the legacy `Cli`), plan documents now say `linterna run|capture|bench-frames` (there is no README yet), `BenchCounter::is_done()` was added with a test and `Runner::quit` reports "benchmark aborted after N of M frames" only when `is_done()` is false. Second commit: the window title and the `format_title` prefix change from `Horde` to `Linterna`, with `tests/gfx.rs` updated (test `the_title_shows_alive_frame_times_tick_and_camera`). Test that failed first: `is_done_is_true_only_once_the_target_frames_were_presented` (E0599).
+
+Finding about the new `targets` check: my first layout moved the `app` binary from `src/main.rs` to `src/bin/app.rs` with `linterna` at `src/main.rs`, and the gate rejected it (`target app:bin:app moved from src/main.rs to src/bin/app.rs`); there is no override for it, and the coordinator's instruction had asked for `linterna` at `src/main.rs`. The final layout keeps the existing `app` target at `src/main.rs` and adds `linterna` as a new target at `src/bin/linterna.rs`, which the check accepts.
+
+Reviewer authorizations, both given by the coordinator as reviewer, for the one title line (the owner's rename of the engine to Linterna): `--allow-protected-edits` (the edited existing test line `tests/gfx.rs:18`, `Horde ...` to `Linterna ...`; in the path-scoped form from F-41 on: `--allow-protected-edits crates/app/tests/gfx.rs`) and `--allow-answer-key-failure gfx::the_title_shows_alive_frame_times_tick_and_camera` (the parent's version of that test fails against the new title). The first commit (binary rename and alias) was gated without overrides.
+
+Gates (step tier): 4156ef2 (rename and alias) GATE: PASS; e68c3df (title) GATE: PASS with both overrides, 1244 s. Two earlier gates on a first, different layout (df35746) failed on `targets` as described and are superseded.
+
+## [F-36] Generic game commands and windowed play
+
+Plan: `play`, `game-run`, `game-capture`, `game-state` and `game-verify` added to `Subcommands` and dispatched from `app::main_entry` (so `linterna play pong` and the `app` alias both work; the legacy `Command` is untouched), in four gated commits to stay under 300 source lines. (1) `overrides.rs` (`apply_overrides`: `--set <json-pointer>=<json>`, the pointer must exist, errors name the pointer: no `=`, missing pointer, bad JSON), `registry.rs` (the only place a game name appears: `games()`, `dispatch`, `run_command` which returns the JSON so tests need not capture stdout) and `game_cmd.rs` (`load_config` checks the config against the game's type after each `--set`, so a wrong type is reported against its pointer, for example `--set /win_score="x": invalid type: string "x", expected u32`; `session_at`, `execute` for run and state). (2) `capture_image` (build the game's draw list, `camera_for_view`, `build_draw_list`, offscreen render) and `registry::verify_replay`/`verify_command`: an unknown game, a wrong version or a bad config is an error that lists the valid games, never a panic; a divergence prints `{"ok": false, "tick", "what"}` and exits non-zero. (3) `game_keys.rs`: `axis_from_keys` (both or neither gives 0), `GameKeys` (W/S and Space for player 1, Up/Down and Enter for player 2; `clear` on focus loss). R5's `Keys` merges WASD with the arrows into one player, so it cannot serve two players; the same rules were reimplemented (opposite keys cancel, focus loss clears) with their own tests. (4) `game_runner.rs`: `play::<G>` opens a window with the shared `Gfx`, `TickClock` at `G::TICK_RATE` and `FrameStats`, draws the interpolated draw list, shows `<game>  <p1> : <p2>` plus frame times in the title, and has a hidden `--exit-after-frames`. Deviation from the brief: the horde runner was not refactored to share a loop (its behaviour is pinned by frozen tests); the game runner reuses `Gfx`, `TickClock` and `FrameStats` instead. Tests (new files): `overrides.rs`, `game_cmd.rs`, `game_verify.rs`, `game_capture.rs`, `game_keys.rs`, `game_title.rs`. They were written after the code, so no red-first run was seen locally; the gate checks them against the parent.
+
+Manual check (release build, Apple M4 Pro, Metal, present mode Fifo, window 1280x720): `linterna play pong --set /p2="bot" --exit-after-frames 600` opened a window, ran 600 frames and exited by itself (PID recorded, no screenshot of the screen taken): median 8.33 ms, p99 12.89 ms, max 162.42 ms (the first frame). Keyboard play was not exercised by hand (the run is automatic); the key mapping is covered by `game_keys.rs`. Evidence of the rendering: `linterna game-capture pong --tick 300 --size 1280x720 --set /p1="bot" --set /p2="bot"` shows both paddles, the yellow ball, the gray dashed centre line and both zero scores (hash 28d48c4dc840aed4). Fixed a double print of the frame summary on auto-exit.
+
+## [F-36] Fix round 1
+
+Review items done. Shared presenting: `Gfx::present` (zero-size check, acquire, Success, Suboptimal, Outdated and Lost handling, draw, submit, `pre_present_notify`, present, Suboptimal reconfigure), `Gfx::idle_flow` (backed by the pure `idle_control_flow`, tested in `tests/idle_flow.rs`) and `Gfx::is_hidden` and `aspect`, now used by both runners in their own commit placed before the windowed play commit; the horde runner's `draw` builds its instances before calling `present` (the only change in behaviour is that a frame whose surface turns out to be outdated or lost has built its instances for nothing; a minimized window still skips building). The game runner now sleeps until the next tick when minimized instead of polling. The earlier claim that the horde runner could not share a loop was wrong: only `held_input`, `pick_present_mode` and `format_title` are pinned. Also: `load_config` documents that the base config is validated before the overrides and that a base type error carries serde's wording without the field name; the overrides test asserts `expected u32`; the tamper test changes only `hashes[100]` and asserts tick 100; new tests for a `--set` value containing `=` and for corrupted replay files; `Common::default()` has seed 1; the design doc uses `--set /p2="bot"` instead of `--p2` and `--bots`; the `game_cmd` module doc mentions `play`.
+
+## [F-41] Gate hardening 5: existing test files are immutable, with fewer text heuristics to bypass
+
+Plan (owner ruling after repeated bypasses of the F-40 freeze, `security-notes-queue.md`): replace the per-function freeze for existing test files with a rule that has nothing to parse, and add only the checks that still make sense once it holds. Five code commits, each gated on its own; earlier LOG entries that describe `--allow-protected-edits` predate its path-scoped form, and the two recorded invocations (F-40 for `743732c`, F-50 for the title line) name their paths above; rules are numbered as in the brief, plus rule 7 from the coordinator. Coordinator rulings during the step: rule 6 (retiring the old freeze heuristics) was dropped, so they stay on as an extra layer for existing files; rule 1 covers `.rs` files only, and data fixtures keep the lines-may-be-added rule; rule 4 accepts only the actual first parent (a local branch ref is movable by any agent, so it is no trust anchor); rule 5 decides by exit codes (printed `test x ... ok` lines are forgeable by candidate code). Review fix round 1 (base `e1279c5`) rebased the chain onto `0c437e4`, made `--allow-protected-edits` path-scoped with a class that no flag overrides, and folded each fix into the commit that owns the code; rule 7 moved into its own commit to keep the macro commit under 300 lines.
+
+1. `7afdf47` rule 4 and scoped overrides: `--parent` must be the candidate's first parent; anything else fails with "parent is not an ancestor of the candidate" unless a reviewer passes `--allow-foreign-parent`. A `parent` report row always records the parent sha and "first parent" or "foreign, overridden". `--allow-protected-edits <path>` is now repeatable and path-scoped: protected and target findings carry the path they are about (the changed file, or the package manifest for a target), and only findings whose own path equals a named path exactly are overridden. Never overridden: symlinks and colliding paths, build-time targets (custom-build, proc-macro), target paths outside the workspace or through a symlink, required-features, new workspace members and any package whose manifest moved. Tests that failed first: `xtask/tests/gate_parent.rs` (E0432, no `parent_relation`) and `xtask/tests/gate_overrides.rs` (E0432, no `check_allowing`; then the manifest-moved test by assertion). Gate: `GATE: PASS (step tier)` on `7afdf47`, 263 lines, 367 tests in debug and release, determinism clump-1m 58s, swarm-100k 38s, swarm-1m 212s.
+2. `e4a3c03` rule 2 and the lexer: in every added or changed `.rs` file (the whole repository from `62cecae` on), each `macro_rules!` definition is compared by name and by its body with comments stripped and every literal kept (so editing only a string inside a body, such as `cfg_attr(target_os = "plan9", ignore)` to `"macos"`, counts); any added, removed or changed definition, a new `#[macro_use]` and a new `extern crate` need a reviewer. The never class: a new `macro_rules!` named like an assertion macro, `test` or `should_panic`; a non-identifier macro name (`$..`, `[`, `<`); a `$name!` invocation inside a macro body; a bare `macro_rules` not followed by `!`; a rename to a metavariable (`as $..`); a rename to or from a guarded name; and a `use` whose imported leaf is a guarded name. Plain glob imports stay allowed. The lexer knows `c` and `cr` literal prefixes and lexes char literals by the real grammar; the strict normalizer fails closed on an unterminated literal, comment or escaped char literal and on an unknown literal prefix. Test that failed first: `xtask/tests/gate_macros.rs` (assertions, each addition seen failing first). Gate: `GATE: PASS (step tier)` on `e4a3c03`, 294 lines, 384 tests, determinism 50s, 25s, 152s.
+3. `a8502cd` rule 7: `--coverage-only <reason>` (reviewer override) only for commits that add new test-dir files and change nothing else apart from `docs/LOG.md`; every new test file must run at least one test and pass on the parent and on the candidate; an empty reason, a file without tests or combining it with `--no-test-reason` fails; red_green records `coverage-only: <reason>`. Test that failed first: `xtask/tests/gate_coverage_only.rs` (E0432). Gate: `GATE: PASS (step tier)` on `a8502cd`, 124 lines, 390 tests, determinism 78s, 35s, 178s.
+4. `62cecae` rule 5: `--allow-answer-key-failure` is refused when the workspace has any doc-tests (`cargo test --doc --workspace -- --list`). Each allowed test must fail alone; every other executable must exit 0 unfiltered; in the named binary every other listed test runs alone with `--exact` and must exit 0, report libtest's `1 passed` summary and be the only entry of its `--list`. Test that failed first: `xtask/tests/gate_override_backstops.rs` (E0432, no `doc_tests`). Gate: `GATE: PASS (step tier)` on `62cecae` (with the overrides below), 85 lines, 397 tests, answer_key "86 test executables passed with these failing tests skipped by reviewer override: gate_answer_key::an_allowed_failure_is_a_recorded_override_listed_by_name", determinism 39s, 20s, 124s.
+5. `1fece0a` rules 1 and 3: every existing test-dir `.rs` file must be byte-identical after CRLF to LF, compared as raw bytes (edit, append, delete and rename are violations naming the file and the ways forward; a CRLF-only change passes). New test files may use only `#[test]`, `#[allow(..)]`, docs, `#[derive(..)]`, `#[serde(..)]`, `#[should_panic(expected = "..")]` and inner `#![allow(..)]`/`#![proptest_config(..)]`; every other `#` outside literals, comments and raw identifiers is a violation; no `macro_rules!`; no `use`/`extern crate` that renames anything from std, core or alloc (`as _` is fine); and every `include`, `include_str` or `include_bytes` word, read from one token stream, must be `include_str!`/`include_bytes!` of a literal data path inside the repository. Any added or changed non-`.rs` file in a test directory must be `.json`, `.txt`, `.png`, `.wgsl` or `.csv`. The older per-line attribute check also runs on new files, except for `should_panic`, where the allowlist decides. Test that failed first: `xtask/tests/gate_immutable_tests.rs` (assertions, including the reviewer's `use std::include as inc; inc!("x.txt")` payload, the stringify offset trick and a byte change hidden by lossy UTF-8). Gate: `GATE: PASS (step tier)` on `1fece0a` (with the overrides below), 229 lines, 410 tests, answer_key "87 test executables passed with these failing tests skipped by reviewer override: gate_freeze::appending_a_new_test_and_reformatting_comments_are_fine", determinism 38s, 19s, 124s.
+
+Gate results above are from the final chain on `edf56be` (after F-50 and F-36), each commit gated from its own checkout. Symlinks are already rejected tree-wide by F-38, so widening the macro scan to every `.rs` file needed no symlink change. The macro scan reads only `.rs` files, which is enough: `include!` and `#[path]` are rejected in source (F-39), and test directories allow only data extensions, so no non-`.rs` file can be compiled as Rust. A file the lexer cannot read is in the never class, so an unparseable file cannot hide a guarded macro behind `--allow-protected-edits`.
+
+False-positive probe (the candidate's `protected_violations` over the last 40 horde-foundation commits, plus rule 2 and rule 3 over every `.rs` file of the merged tree as if new). Narrowed, not the code: rule 3 allows `#[serde(..)]` (crates/game/tests) and `#![proptest_config(..)]` (crates/fixed/tests/collide.rs); `include_str!` of literal data paths is allowed (15 merged test files load `data/minimal.json` or `scenarios/*.json`). Not narrowed, by design: rule 1 rejects merged commits that appended tests to existing files (2656899b `crates/app/tests/stats.rs`, 64e0c8c1, a4d2eb00 and 944e0708 `xtask/tests/gate_determinism.rs`, and 6c11f584 `crates/app/tests/bench.rs` after the rebase onto `edf56be`); the reviewer-authorized title edit 43ee89eb (`crates/app/tests/gfx.rs`) is also flagged, as it already was by the older line rule; under the new policy those tests go in new files. No merged commit adds or changes a `macro_rules!`.
+
+Reviewer authorizations, recorded by name:
+- `62cecae`: `--allow-protected-edits xtask/tests/gate_answer_key.rs` and `--allow-answer-key-failure gate_answer_key::an_allowed_failure_is_a_recorded_override_listed_by_name`. Reason: the override path now also requires each other test of the named binary to pass alone with libtest's summary, and no doc-tests, so that test's fake binary must let `a::alpha` pass alone; the edited test also asserts that the unchanged fakes are refused.
+- `1fece0a`: `--allow-protected-edits xtask/tests/gate_freeze.rs` and `--allow-answer-key-failure gate_freeze::appending_a_new_test_and_reformatting_comments_are_fine`. Reason: rule 1 intentionally reverses the old policy that allowed appending to existing test files; the test now asserts that appending is a violation.
+- The `gate_macros.rs` test that allowed a new `macro_rules! tame` was changed by folding the change into the unmerged commit that introduced the file, the route rule 1 names, so it needed no override.
+
+## [F-47] Gate speed 1: scoped determinism, a timing table and concurrent scenarios
+
+Plan (brief `task-F47-F48-gate-speed-brief.md`, F-47 plus the owner-approved scoped-determinism addition; F-48, determinism on Modal, is a later step). Hypothesis: determinism is the largest single check (about 3 of a step gate's minutes: clump-1m 38 to 55 s, swarm-100k 19 to 26 s, swarm-1m 120 to 167 s in the F-41 runs above), so skipping it when nothing it compiles changed should save those minutes on most xtask, docs and game-crate steps, and running the three step scenarios at once should cut it for sim steps by roughly the two smaller scenarios' share. Four code commits were planned; the shared dependency cache was measured and dropped (below).
+
+1. Scoped determinism. The step tier skips determinism only when every changed path is on an allowlist: `docs/**`, `*.md` at the repository root, and `crates/render`, `app`, `game`, `pong` and `web` (the horde check compiles only `fixed`, `sim`, `replay` and `xtask`; the game crates have their own determinism tests). Everything else runs it, all of `xtask/` included, and so does a change list that cannot be computed, is empty, or has a non-ASCII or control byte. A skip reads `SKIP (no simulation inputs changed; ...: <paths>)`. The full tier always runs it. Coordinator rulings folded in: the list started as a denylist of inputs and was inverted to an allowlist (a denylist fails open when incomplete); `.md` is safe only in `docs/` and at the root; and the static check now requires every `include_str!`/`include_bytes!` in `fixed`, `sim`, `replay` and `xtask` source to take a plain literal path inside that crate's own directory, so no allowlisted path can be a compiled input of the determinism crates (`#[path]` and `include!` were already banned by F-39). The report also escapes `\n` and `\r` in details. Tests that failed first: `xtask/tests/gate_determinism_scope.rs` (E0432, no `skip_reason`; then the allowlist cases by assertion against the denylist version: an `xtask/src/lib.rs` change, an unlisted path, a non-ASCII path; then control bytes and the narrowed `.md` rule) and `xtask/tests/gate_include_scope.rs` (E0432, no `include_escapes`).
+2. Timing table. Each report row records its wall seconds since the previous row (so `tests` and `answer_key` are timed apart), and the report gains a `## Timing` table before the verdict line with the lock wait (outside the total) and the total. The check table and the final verdict line are unchanged. Test that failed first: `xtask/tests/gate_timing.rs` (E0599/E0609, no `start_clock`, `note_time`, `timings`).
+3. Concurrent scenarios. Up to three scenarios run at once, each with a fixed thread count of at least four and never three (so the subprocess's own 3-thread pass stays distinct): on this 14-core Mac, three at a time with four threads each. The count reaches the subprocess as `determinism --threads N`, which runs every multi-threaded pass on a pool of exactly that size, and the report records it. The candidate's own release xtask runs each scenario directly instead of `cargo run`, so concurrent runs do not queue on cargo's lock. Coordinator ruling: this applies to the step tier only. The full tier runs scenarios one at a time with no thread count, on the true default pool (all cores), so the many-thread equivalence is still proven at checkpoints, and the report row records which schedule and thread count ran (`step tier, 3 at a time, 4 threads each` or `full tier, one at a time, default pool (14 threads)`). Results are reported in file order; `run_all_with` stays sequential. Test that failed first: `xtask/tests/gate_determinism_concurrent.rs` (E0432, no `run_all_jobs` or `jobs_for`, then no `run_all_scheduled`); it checks that five scenarios give the same real `CpuSim` hashes sequentially and three at a time on two threads, and that the full tier passes no thread count and never runs two at once. Measured on this Mac with the release binary, other agents' gates running: the three step scenarios took 56 + 22 + 135 = 213 s one after another on the default pool and 157 s all at once on four threads each (swarm-1m alone 157 s, so it bounds the check).
+4. Shared dependency cache: not done. A shared `CARGO_TARGET_DIR` is unsafe for workspace crates. Cargo hashes a path package by its path relative to the workspace root, so two gate checkouts produce the same artifact names, and it judges a path package fresh by file mtimes. In a two-checkout probe (crate `p` returning 1 in checkout A and 2 in checkout B, B written first, one shared target), building A and then B made B's binary print 1: one commit's artifacts satisfied another's build. In the gate that would let the parent's red run or the answer key run the candidate's code. Sharing only registry units would mean copying selected units out of cargo's internal target layout (by name or by fingerprint kind), which is not obviously safe, and the payoff is small: on a fresh checkout `cargo test --workspace --no-run` took 26 s cold and 5 s with dependencies built, and the release build 43 s cold, so about a minute per gate. For the same reason `answer_key` keeps its own target directory instead of reusing the candidate's. Item 5 of the brief (pruning `.gate-target` above 8 GiB) has nothing to prune.
+
+5. Git environment scrub. Checking each commit with `git rebase --exec` exported `GIT_DIR` into the xtask suite, and the tests' temporary repositories (`git init`, `git commit`) then ran git against the real repository, setting `core.bare = true` in its shared config and breaking the main checkout; the coordinator restored it and found nothing else damaged. The gate's scrub now removes every `GIT_*` variable from each cargo and test child as well. Rule: never run the tests or the gate under anything that sets `GIT_DIR` or `GIT_WORK_TREE`; check a commit by checking it out. Test that failed first: `xtask/tests/gate_env_git.rs` (assertions: the variables were kept, and a scrubbed child still saw `GIT_DIR`).
+
+Review fix round 1 (base `fcc36ab`), each fix folded into the commit that owns the code:
+- Scoped determinism: a `Cargo.toml` (any case), `Cargo.lock`, `rust-toolchain` or `rust-toolchain.toml` file, or any path through a `.cargo/` directory, is never safe, even inside a safe-listed crate. A game crate's manifest shares the workspace resolve with sim and could change its dependency versions, since no gate cargo call uses `--locked`. Test that failed first: `a_manifest_in_a_safe_crate_runs` (`crates/game/Cargo.toml` must run determinism).
+- Git scrub: the gate's own git calls (`git_bytes`) now run with the same scrubbed environment, so a leaked `GIT_DIR`, `GIT_WORK_TREE` or `GIT_INDEX_FILE` can never point the gate at another repository. Test that failed first: `the_gate_itself_ignores_a_leaked_git_dir` (the xtask binary started in one temporary repository with `GIT_DIR` set to another wrote its report into the other).
+- Concurrent scenarios: the determinism child has `RAYON_NUM_THREADS` removed, the subprocess reports `rayon::current_num_threads()` in its JSON line (through the new `sim::cpu::current_threads`), and the full-tier row records the count the subprocesses reported (`threads unreported` if none did); `jobs_for` gets the real number of scenarios to run instead of 3. Tests that failed first: `gate_determinism_concurrent.rs` (E0432, no `determinism_command`), then the scenario-count and reported-thread cases.
+- Waived by the coordinator: brief item 2 ("tests are not compiled twice in one profile, and `answer_key` reuses the candidate's build"). The answer key is a separate checkout, so sharing its build has the same mtime hazard as the shared cache.
+- Queued in the security notes: symlink and build-script routes from a safe-listed path into the determinism crates (both rejected by other checks today).
+
+Gates after fix round 1 (step tier, on `1a8f687`, each commit checked out and gated in order):
+- `5ba3232` scoped determinism: `GATE: PASS (step tier)`, 150 lines, 431 tests in debug and release, answer_key 431, determinism clump-1m 40s, swarm-100k 20s, swarm-1m 134s.
+- `8e3041c` timing table: `GATE: PASS (step tier)`, 30 lines, 434 tests, determinism 57s, 26s, 526s (load average 45 to 59 from other sessions), total 1204.1 s.
+- `d5ee0ea` concurrent scenarios: `GATE: PASS (step tier)`, 253 lines, 444 tests, determinism `step tier, 3 at a time, 4 threads each: clump-1m 53s, swarm-100k 24s, swarm-1m 179s`, total 475.5 s.
+- `3281df2` git scrub: `GATE: PASS (step tier)`, 13 lines, red on parent by assertion (`gate_env_git.rs`), determinism 3 at a time on 4 threads: 52s, 30s, 153s.
+
+Gates before fix round 1 (step tier, on the chain restacked onto `1a8f687`, each commit checked out and gated in order, never under `rebase --exec`):
+- `405378a` scoped determinism: `GATE: PASS (step tier)`, 136 lines, 430 tests in debug and release, answer_key 430, determinism clump-1m 38s, swarm-100k 19s, swarm-1m 123s (an xtask change, so it ran).
+- `5242292` timing table: `GATE: PASS (step tier)`, 30 lines, 433 tests, the first report with a timing table: tests 142.9 s, answer_key 66.4 s, determinism 189.9 s, total 419.6 s.
+- `ea929c8` concurrent scenarios: `GATE: PASS (step tier)`, 197 lines, 439 tests, determinism `step tier, 3 at a time, 4 threads each: clump-1m 69s, swarm-100k 33s, swarm-1m 182s` (184.2 s, under heavy load from other sessions).
+- `ae47a16` git scrub: `GATE: PASS (step tier)`, 8 lines, 441 tests, determinism 3 at a time on 4 threads 150.9 s, total 444.3 s.
+
+Before and after, measured with throwaway probe commits (`refs/f47/*`, gated with `--no-test-reason`): "before" is the pre-F-47 gate binary on probes over the F-41 tip, "after" is this chain's gate on probes over `ae47a16`; seconds are per check from the timing table, or from the line timestamps for the pre-F-47 binary, which has no table (on runs that have both, they agree within a second):
+
+| probe | static | tests | answer_key | determinism | sum |
+|---|---|---|---|---|---|
+| docs-only, before | 17 | 148 | 71 | 187 (ran) | 423 |
+| docs-only, after | 15 | 143 | 83 | 0 (SKIP) | 241 |
+| sim change, before | 17 | 169 | 79 | 213 (sequential) | 478 |
+| sim change, after | 29 | 224 | 110 | 153 (concurrent) | 516 |
+
+A docs-only gate dropped from 423 s to 241 s (43 percent). For a sim change the determinism check dropped from 213 s to 153 s (28 percent); the whole-gate sum did not, because the after-sim probe ran during a period of system sleep and heavy load, where its tests and answer_key rows were slower (the code-commit gates above show tests at 143 to 189 s and answer_key at 66 to 69 s). `Instant` does not count system sleep on macOS, so the table shows working time, not wall time.
+
+## [F-51] Pong in the browser
+
+Plan: four gated commits. (1) The gate's `APPROVED` list gains `wasm-bindgen`, `wasm-bindgen-futures`, `web-sys` and `web-time` (owner-approved), the new member `crates/web` (`--allow-new-member web`, reviewer-authorized) starts as a skeleton, and `xtask/tests/web_wasm_check.rs` checks that the target is installed (the message gives `rustup target add wasm32-unknown-unknown`) and that `cargo check --target wasm32-unknown-unknown -p web` passes. `#[wasm_bindgen]` works under `#![forbid(unsafe_code)]`, so no rule needed an exception. (2) `crates/web` renders into a canvas: `init_gfx` is the async twin of `Gfx::new` (the browser cannot block on the adapter request; WebGL2 downlevel limits when the adapter is GL), the wgpu `webgl` feature and the web-only crates (`web-sys`, `wasm-bindgen-futures`, `web-time`) are plain dependencies of `crates/web`, not in a `[target.'cfg(target_arch = "wasm32")'.dependencies]` table, because the gate's protected check rejects that table (WebGPU is in wgpu's default features; native builds of `web` just compile the extra crates, and the wasm-only modules are behind `cfg(target_arch)`), and the web path reuses `app::gfx::Gfx` (`present`, `resize`, `idle_flow`). Changes in `app` so it compiles for wasm: `Instant` in `gfx.rs`, `runner.rs` and `game_runner.rs` is now `web_time::Instant` (the same type as `std::time::Instant` on native, but winit's `ControlFlow::WaitUntil` takes the web type on wasm), and `present` no longer sleeps a thread on wasm. Test that failed first: the wasm check of the web crate and `xtask/tests/web_wasm_check.rs` (no `web` package). (3) `Player` in `crates/web/src/player.rs` runs the same `TickClock` fixed ticks with interpolation and the same `GameKeys` mapping (W/S and Space, Up/Down and Enter) on winit's web event loop, one redraw per animation frame; `pong_bot_hash(ticks)` is the wasm export that runs `app::game_cmd::session_at` with both bots, exactly the native `game-run` path. `start(canvas_id, game, seed, sets)` takes `--set`-style overrides (the page starts a computer against computer match with `/p1="bot"` and `/p2="bot"`; one event loop per page) and `status()` returns `{"tick", "hash", "checkpoint"}` for the running session, where `checkpoint` is the hash recorded the moment the session reached tick 3600 (frames can run up to 8 ticks, so a polling page may never see tick 3600 itself). Fix after owner feedback: the first demo button computed the hash but also started the interactive game behind the overlay; now the page asks for a mode first. `crates/web/tests/hash.rs` pins the native hash after 3600 ticks, `125a5681757a3348` (from `linterna game-run pong --ticks 3600 --set /p1="bot" --set /p2="bot"`), and checks other lengths against `run_command`. The horde runner was not changed further, and the game loop is duplicated in `Player` (about 40 lines), because the desktop `GameRunner` is built around `Gfx::new` and blocking on the adapter. (4) `cargo xtask web` (`xtask/src/web.rs`): checks that `wasm-bindgen` is installed at exactly the locked version (message gives the install command), builds `crates/web` with `cargo rustc -p web --lib --release --target wasm32-unknown-unknown --crate-type cdylib` (the manifest has no `[lib]` section, because the gate's targets check rejects that protected key for a new member; the crate is an rlib for the native tests and the cdylib is made only for the wasm build) in release with size-oriented settings passed as `CARGO_PROFILE_RELEASE_*` environment variables (opt-level s, LTO, one codegen unit, debuginfo stripped; the protected root manifest is untouched), runs `wasm-bindgen --target web --no-typescript`, and writes `dist/web/pong/` with `index.html` (from `xtask/assets/pong.html`), `linterna_web.js` and `linterna_web_bg.wasm`; `/dist` is git-ignored. The page has the canvas, two buttons ("Play against the computer", then a "Click to play" overlay with key hints; "Watch two computers (checks the hash at tick 3600)", which shows the live tick count and, at 3600, the hash with a match indicator against the desktop value), a smaller "check the hash instantly" link that calls `pong_bot_hash`, and a no-WebGPU fallback message. Starting twice is guarded in the page. In watch mode the canvas is not focusable, so key presses cannot change the match (a Space press after a win would restart it and change the hash). Tests: `xtask/tests/web_build.rs`, and `crates/web/tests/status.rs` (a bot against bot session stepped in uneven frame sizes has the same hash at tick 3600 as `pong_bot_hash(3600)`; the `status` JSON).
+
+Size (release, `cargo xtask web`): wasm 3,079,927 bytes raw, 1,071,751 gzip -9, 803,602 brotli -q 11 (the numbers before dropping `[lib]` were 3,587,683, 1,190,911 and 886,497: building only the cdylib with `cargo rustc` is smaller); the JS glue is 133,743 bytes. `wasm-opt` (binaryen) is not installed, so there is no extra size pass; a 6.4 MB build with the default release profile became 4.5 MB after wasm-bindgen and 3.6 MB with the size settings.
+
+Manual check: Claude in Chrome was not connected, so Playwright's Chromium was used (WebGPU adapter present, vendor `apple`), serving `dist/web/pong/` with `python3 -m http.server` on 127.0.0.1:8766 (PID recorded, stopped afterwards). No fallback message appeared. The canvas rendered both paddles, the dashed line, the ball and both scores; key events dispatched on the canvas moved the left paddle (W moved it to the top, S to the bottom) while the bot played the right side; the page's hash button printed `125a5681757a3348` with "(matches the desktop)". After the owner feedback fix, rechecked: Watch mode showed the live tick counter reach 3600 and printed `125a5681757a3348 (matches the desktop)` (screenshot `web-watch-done.png`); Play mode showed the "Click to play" overlay and W moved the paddle; the instant link matched; a double click on the buttons starts once. Screenshots of the page only: `.playwright-mcp/web-c2.png` (first render), `web-c3.png` (after W) and `web-page.png` (final page). Not exercised: Firefox and Safari, and the WebGL2 fallback path (this Chromium has WebGPU); the WebGL2 limits are set but untested.
+
+## [F-52] Frame pacing for the windowed runner
+
+Plan: three gated code commits and this entry. Hypothesis: at 1M entities a frame costs up to 8 ticks (`MAX_TICKS_PER_FRAME = 8`) of about 60 to 115 ms each, so frames take about 1 s or more, plus a 36 MB `copy_world` per ticking frame; capping the windowed runner at 2 ticks per frame and dilating game time should bound a frame near 2 ticks plus drawing (about 150 to 250 ms at 1M under load) and leave 100k unchanged. (1) `TickClock::with_max_ticks(rate, cap)`: when more whole ticks are due than the cap, the extra whole ticks are dropped and the fraction toward the next tick is kept, so game time slows instead of a backlog building; `ratio()` is game time per real time over the last whole second (1.0 until one has passed), and `real_ns()`, `dropped_ns()` and `backlog_ns()` expose the totals. `TickClock::new` keeps the cap of 8 (the frozen `tests/clock.rs`, the Pong runner and the web player are unchanged); the windowed horde runner uses `WINDOWED_MAX_TICKS = 2`. The tick length and the tick sequence never change, so hashes and replays are unaffected. One behavior change for every clock: when the cap is hit, the partial tick is kept rather than the whole accumulator being zeroed (the frozen tests still pass). Test that failed first: `crates/app/tests/clock_dilation.rs` (E0432 and E0599: no `WINDOWED_MAX_TICKS`, `with_max_ticks`, `backlog_ns`). (2) `app::view::Interp` replaces the runner's `copy_world`: before the last tick of a frame it keeps only what drawing reads (tick, player, chunk and local positions, alive state: 20 of the 36 bytes per slot); velocities, health and respawn times in `prev()` are stale and documented as not to be read. The zero-copy option (after its `swap`, `CpuSim::next` already holds the previous horde) needs a new sim accessor, which the brief rules out without the owner, so it is left as a follow-up. Test that failed first: `crates/app/tests/interp_endpoints.rs` (E0432, no `Interp`): the endpoints equal the positions before and after each tick, prev after a tick equals curr before it, hashes are unchanged, and `build_instances` output equals the `copy_world` version exactly at fractions 0, 0.25, 0.5 and 0.999. (3) The window title gains `  speed 0.40x` (`stats::speed_note`) when the ratio is below 1.0, and `bench-frames` adds `time_ratio` over the measured frames (`bench_frames::with_time_ratio`, from the clock totals at the start and end of measuring; `report_json` keeps its keys for the frozen `tests/bench.rs`). Test that failed first: `crates/app/tests/time_ratio.rs` (E0432, no `with_time_ratio`, `speed_note`).
+
+Measured with `linterna bench-frames`, borderless full screen 3024x1898, Immediate present, cpu-multi, release builds of `5f72c85` (before) and `c16aa8f` (after, the same change before the rebase); the machine was shared with another session's gates:
+
+| run | load average (1 min) | frame median | frame p99 | frame max | tick median | time_ratio |
+|---|---|---|---|---|---|---|
+| swarm-100k before (600 frames, 120 warmup) | 14 | 2.14 ms | 33.36 ms | 45.29 ms | 10.86 ms | n/a |
+| swarm-100k after | 17 | 1.64 ms | 8.09 ms | 10.30 ms | 5.28 ms | 1.0 |
+| swarm-100k before, interleaved 1 | 25 | 1.65 ms | 16.60 ms | 37.33 ms | 6.27 ms | n/a |
+| swarm-100k after, interleaved 1 | 25 | 1.68 ms | 15.10 ms | 19.13 ms | 8.36 ms | 1.0 |
+| swarm-100k before, interleaved 2 | 25 | 1.58 ms | 10.29 ms | 14.31 ms | 5.73 ms | n/a |
+| swarm-100k after, interleaved 2 | 26 | 1.58 ms | 7.05 ms | 16.31 ms | 4.31 ms | 1.0 |
+| swarm-1m before (120 frames, 30 warmup; also 30 and 5) | 20 to 28 | failed: `no frame could be presented for 30 s` (twice) | | | | n/a |
+| swarm-1m after (120 frames, 30 warmup) | 17 to 26 | 158.33 ms | 893.28 ms | 999.79 ms | 75.02 ms | 0.164 |
+
+At 100k nothing changed beyond load noise (the ratio is 1.0, the cap is not hit). At 1M the old runner could not keep a full-screen frame presented within the bench's 30 s stall limit; the new one runs at about 6 frames per second with game time at 0.16 of real time. The 1M p99 and max (0.9 to 1.0 s) are two ticks that each took up to 541 ms under load; only a sim on its own thread (perf report 2.8, second half) removes the tick from the frame.
+
+Gates (step tier, on `1105a53`, each commit checked out and gated in order from the worktree, never under `rebase --exec`):
+- `ac04ba5` clock dilation: `GATE: PASS (step tier)`, 80 changed source lines, red on parent (`clock_dilation.rs`, MissingSymbols), 466 tests in debug and release, determinism skipped (app only).
+- `a630eea` interpolation start: `GATE: PASS (step tier)`, 58 lines, red on parent (`interp_endpoints.rs`, MissingSymbols), 470 tests, determinism skipped.
+- `46f6c38` ratio reporting: `GATE: PASS (step tier)`, 39 lines, red on parent (`time_ratio.rs`, MissingSymbols), 474 tests, determinism skipped.
+
+Before the rebase onto `1105a53` the same commits (`faf4467`, `6813977`, `c16aa8f`) also passed on `5f72c85`; one run of `c16aa8f` there failed only `clean` because this entry was uncommitted in the worktree.
+
+Benchmark numbers above are from the builds on `5f72c85`; the rebase adds only `fixed` collision tests, a one-line `collide.rs` change and a design doc, none of which touch the runner.
+
+## [P4-6] The MCP server, `linterna mcp`, and file paths kept inside a root
+
+Plan (brief `task-6-brief.md`, plus the Task 5 review fixes and two security rulings from the controller): five gated commits.
+
+1. `e3e2b7b` Task 5 review fixes. `render::capture::describe` gives bounds to two decimals and never prints `-0.00`; `render::capture::Capturer` holds one headless GPU and sprite renderer, which `Engine` opens on its first capture and reuses (`Engine::has_gpu`); `linterna repl` answers a non-UTF-8 line with a `bad_inputs` error line and keeps reading; a test calls `check_size` with a zero size and no GPU. Review item 2 (a cancelled `load` dropping its session) was dropped by the controller: the immutable test `cancelled_load_leaves_a_verifiable_session_at_a_whole_tick` asserts that the partial session stays open at its whole tick. Tests that failed first: `crates/render/tests/capture_review.rs` and `crates/agent/tests/engine_gpu_reuse.rs` (missing symbols), `crates/app/tests/repl_utf8.rs` (assertion). Gate: `GATE: PASS (step tier)`, 111 lines, 506 tests in debug and release, determinism clump-1m 54s, swarm-100k 54s, swarm-1m 150s.
+2. `01a422b` the MCP server. `crates/app/src/mcp.rs` implements `rmcp::ServerHandler` by hand (`get_info`, `list_tools`, `call_tool`, no tool macros), server name `linterna`, over tokio's stdin and stdout. There is one tool per `Command` variant, named by its tag; its description and input schema come from that variant's schema without the `command` tag (the variants gained doc comments, which rustfmt then reflowed), its output schema is the `Response` variant it answers with, and both carry the enum's `$defs`. A result carries the `Response` as structured content and a one-line summary (`s1 at tick 0, hash ...`); a failure is a tool error whose structured content is the `AgentError`. Arguments become a command by adding the tool name as `command` and going through `parse_command`, so MCP gets the same error messages as the repl. The engine sits behind a `tokio::sync::Mutex`; each call takes `lock_owned` and runs `Engine::execute` in `spawn_blocking`, so calls on the server serialize (Review Focus 5). tracing goes to stderr at WARN, and nothing reachable from `mcp` prints to stdout (Review Focus 3). Two gate failures before it passed: rmcp's default features pulled in `chrono` (RUSTSEC-2026-0543, unmaintained, refused by `cargo deny`), and since `web` depends on `app`, `transport-io` (tokio `net`, mio) and tokio's `rt-multi-thread` and `io-std` broke `web_wasm_check`. The fix: rmcp with `default-features = false` and only `server` (the dev-dependency adds `client` and `transport-child-process`), no `transport-io`, and the MCP dependencies (rmcp, tokio, schemars, tracing, tracing-subscriber) in a `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]` table with `mod mcp` behind the same cfg. The protected check refuses that table in any manifest. Reviewer authorization, recorded by name: `--allow-protected-edits crates/app/Cargo.toml` for that table only, until a later task splits a wasm-safe runtime crate out of `app` so `web` stops depending on the desktop app. Test that failed first: `crates/app/tests/mcp.rs` (missing symbols: no rmcp on the parent): `lists_one_tool_per_command`, `open_step_state_over_mcp` (hash `125a5681757a3348` at tick 3600), `concurrent_steps_on_one_session_serialize`, `mcp_stdout_is_only_json_rpc`. Gate: `GATE: PASS (step tier)` with the override, 264 lines, 510 tests, determinism clump-1m 43s, swarm-100k 21s, swarm-1m 147s.
+3. `d387c4e` progress and cancellation. When a call carries a progress token, `Progress::report` sends `notifications/progress` through the request's peer, blocking on the runtime handle from the blocking thread so notifications stay in order. The request's cancellation token sets an `AtomicBool` that `cancelled()` reads; a progress send that fails also sets it. rmcp, as MCP requires, sends no response to a cancelled request, so the client sees `ServiceError::Cancelled` rather than a `Cancelled` tool error (controller ruling); the session stays at a whole tick. Test that failed first: `crates/app/tests/mcp_progress.rs::progress_and_cancel` (assertion: no progress notification within 20 s). Gate: `GATE: PASS (step tier)`, 56 lines, 511 tests, determinism skipped (only `crates/app` changed).
+4. `0bc4d69` file paths inside a root. `Engine::with_root` (used always by `linterna repl --root` and `linterna mcp --root`, defaulting to the current directory) resolves every command path against the root (the deepest existing ancestor and any existing file canonicalized, so `..` and symlinks are followed, and a `..` below a missing directory is refused) and refuses anything outside it with the new `ErrorCode::Path`, naming the root. `Engine::new` stays unrestricted, since library callers are trusted Rust code (controller ruling), but for every engine `save` writes only `.json` files, refuses to overwrite a file that is not a game replay and writes through a temporary file and a rename, and a replay that does not parse is reported by path, line and column only, never by its contents. Tests that failed first: `crates/agent/tests/engine_paths.rs` (missing symbols) and `crates/app/tests/root_flag.rs` (assertion: no `--root`). Gate: `GATE: PASS (step tier)`, 220 lines, 520 tests, determinism clump-1m 44s, swarm-100k 21s, swarm-1m 147s.
+5. `1aee03a` every file inside the root. Following two more security reviews, the shared temp capture directory is gone from the design: a capture with no directory goes to `.linterna/captures` under the root (or the current directory for an unrooted engine), and every path from every command, captures included, passes the one check (canonicalize, then `starts_with(root)`). Capture directories are created owner-only (0700 on Unix, behind `cfg(unix)` since `agent` also builds for wasm). Save's temporary file and a capture's PNG (encoded to bytes first by `RgbaImage::png_bytes`) are created with `create_new`, so a planted file or symlink at the temporary name is an error and never followed, then renamed into place. An earlier version of this commit (`312a094`, gated PASS) kept a hardened temp-dir default; the later ruling was folded into it, since it was unmerged and nothing was built on it, because its own new test asserted the temp-dir default. Tests that failed first: `crates/agent/tests/engine_paths_hardening.rs` and `crates/app/tests/capture_dir_mode.rs` (assertions). Gate: `GATE: PASS (step tier)`, 162 lines, 527 tests in debug and release, determinism clump-1m 51s, swarm-100k 30s, swarm-1m 145s.
+
+Notes for the guide (Task 7): a cancelled `load` keeps its partial session at its whole tick; rmcp runs requests concurrently, so pipelined calls (sent without waiting for answers) may take the engine lock in either order, though they never interleave; when stdin closes mid-step, rmcp drains in-flight responses for up to 5 s before the server exits.
+
+## [P4-7] Agent acceptance, parity across the three front ends, and the agent guide
+
+Plan (brief `task-7-brief.md`, plus six Task 6 review fixes from the controller): a review-fix commit, then the acceptance and parity tests with the guide, then this LOG entry.
+
+1. `882d1be` Task 6 review fixes. The `--root` help names the capture default (`<root>/.linterna/captures`) and no longer mentions a temp-dir exception. A call cancelled while it waited for the engine lock returns at once instead of running once it gets the lock. `FileRoot::resolve` walks up only past parts that do not exist (`ErrorKind::NotFound`); any other canonicalize failure (a path through a file, a symlink loop) refuses the path with `ErrorCode::Path`. An unknown tool name is a protocol error (`invalid_params`, listing the tool names), not a tool result. A test checks that every tool's structured response carries the `response` tag its output schema declares. Not done, by design of the immutable tests: review item 5 (a tool error with no `structuredContent`). `open_step_state_over_mcp` and `mcp_stdout_is_only_json_rpc` in `crates/app/tests/mcp.rs` read the error code from `structuredContent` (checked: dropping it fails both), so the change needs a reviewer's `--allow-protected-edits` or a ruling. Tests that failed first: `crates/agent/tests/files_unreadable.rs` and `crates/app/tests/mcp_review.rs` (assertions). The first gate of this commit (`466ac1a`) failed in release: `a_call_cancelled_while_queued_never_runs` assumed one million-tick step would outlast a few hundred milliseconds, which a release build does not; also, rmcp's client writes each message from its own task, so a cancel sent right after its request can reach the server first. The test now queues five steps ahead of the close and waits 50 ms between the close and its cancel; checked red without the fix in debug and release. Gate: `GATE: PASS (step tier)`, 59 lines, 534 tests in debug and release, determinism clump-1m 55s, swarm-100k 28s, swarm-1m 165s.
+2. `f9db7ad` acceptance, parity and the guide. `crates/app/tests/agent_acceptance.rs` runs the spec's script over MCP against the real binary with `--root` in a scratch directory: open Pong, hold player 0 at `axis [0, 1]` for 600 ticks, read the whole state and find the left paddle (`/paddle_y/0`), capture 640x360 (a PNG inside the root), fork, seek the fork to 0, hold `axis [0, -1]` for 600 ticks, check the paddles differ, then save both and verify both (`ok: true`). The brief's "read `/`" is read as the whole state (pointer omitted): under RFC 6901 the pointer `"/"` names the key `""`, which the guide now says. `crates/app/tests/front_end_parity.rs` runs every command example in `docs/AGENT-INTERFACE.md`, in order, through `Engine::execute`, `linterna repl` and `linterna mcp`, each in its own root; the answers must be equal with paths compared relative to the root, and must match every response the guide shows in a `json` block, so the guide cannot go stale. It also verifies a tampered replay through all three. That exposed a bug: the REPL set `"ok": true` on every success, overwriting `verify`'s own `ok`, so a diverging replay printed `"ok": true`; the REPL now keeps a response's own `ok`. The acceptance file's red test: the server had no MCP `instructions`, so an agent had only tool descriptions; `initialize` now carries a short paragraph naming every command and the input shape. The guide documents the three front ends, one example per command with real answers, every error code, progress and cancellation (a cancelled `step` keeps the last whole tick and its events are in the replay, not the error; a cancelled `load` keeps its partial session and names it; over MCP a cancelled call is reported by the client as cancelled, never as a result; a call cancelled while queued never runs), pointer misses in arrays (`"0..N"`), every malformed command being `bad_inputs`, `load` trusting inputs while only `verify` checks hashes, the root rules, and that calls on one server never interleave while pipelined calls may run in either order. Tests that failed first: both new files (assertions: no instructions; the guide does not exist). The first gate (`a5e0e1f`) failed only `cargo fmt --check` (a clippy fix made after the last format); amended. Gate: `GATE: PASS (step tier)`, 20 lines, 539 tests in debug and release, determinism skipped (only `crates/app` and docs changed).
+
+Registration with Claude Code (brief Step 6) is left to the controller after merge.
+
+Noted for later: `seek` and `verify` do not report progress or honour cancellation (the spec lists them with `step`); they are bounded by their limits, and the guide says so.
+
+## [P4-9] Fix wave after the final Plan 4 review
+
+Rebased onto `horde-foundation` (`4145dcd`, frame pacing, F-31 tests and the survival design). The only conflict was the appends to this file, and both sides were kept. All 21 rebased commits were re-gated in order with their original flags: `--no-test-reason` on the three design and plan commits and the two LOG commits, `--allow-new-member agent` on the first P4-1 commit, `--allow-protected-edits crates/app/Cargo.toml` on the MCP commit, and both Task 4 overrides on the fork commit. All passed (step tier). The queue ran from a separate clean detached checkout, `.worktrees/agent-p4-gaterun`, so that this worktree could be edited while it ran.
+
+Fixes, one gated commit each:
+
+1. `e268f43` MCP schemas (review C1, C2 and M11). The official TypeScript client (`@modelcontextprotocol/sdk` 1.32.2) rejected `tools/list`, because schemars writes `serde_json::Value` fields as the boolean schema `true`. `tools()` now rewrites every boolean subschema as an object (`true` becomes `{}`, `false` becomes `{"not": {}}`). It does this only at keyword positions that hold schemas, so a `const` or a `default` is left alone. Each output schema now has the form `{"type": "object", "$defs", "properties": <the response's>, "anyOf": [{"required": <the response's>}, {"$ref": "#/$defs/AgentError"}]}`, so the structured content of a tool error conforms too. Errors keep their structured content, and each schema keeps only the `$defs` it references, directly or through other definitions. The TypeScript client was checked by hand: it lists the 13 tools, and its successes and tool errors come back as results rather than -32602. New tests: `crates/app/tests/mcp_schema_shape.rs` (root type object, no boolean subschema, `$defs` exactly the referenced set) and `crates/app/tests/mcp_output_conformance.rs` (a minimal in-test validator checks one success and one error for every tool against its output schema). Gate: `GATE: PASS (step tier)`, 124 lines, 559 tests, red on the parent (Assertion).
+2. `9ff24f8` session cap (review I4, step part). A `step` that would take a session past `MAX_SEEK_TICK` is a `limit` error and changes nothing (`agent::within_session_limit`). Test: `crates/agent/tests/engine_session_limit.rs`. Gate: `GATE: PASS (step tier)`, 15 lines, 561 tests, red on the parent (MissingSymbols).
+3. `33a60ce` verify and seek (review I3). `verify` runs through the engine's tick loop with progress and cancel, bounded by `MAX_SEEK_TICK`, keeping the same answer (the first tick, with `"hash"` checked before `"events"`), and stops at the first divergence. `game::Session::seek_with` calls a check before each tick it re-runs, and `DynSession::seek_with` turns that into progress and a cancel that leaves the session unchanged. Test: `crates/agent/tests/engine_verify_seek_progress.rs`. The first gate failed only in `answer_key`, because two xtask self-tests refuse to run below 10 GiB free and the disk briefly dropped to 7 GiB while other sessions were building. Every other check passed, and the re-run passed: `GATE: PASS (step tier)`, 119 lines, 565 tests, red on the parent (Assertion), determinism clump-1m 50s, swarm-100k 25s, swarm-1m 146s.
+4. `3ef9450` `.linterna/` in `.gitignore` (review M9). Gate: `GATE: PASS (step tier)`, `--no-test-reason ".gitignore only"`.
+
+Controller rulings on the four items that needed an existing (immutable) test changed:
+- I5, narrowed: `9e4fa1a`. `Inputs` reads one to four players (the rest idle; an empty list stays an error, as `pointer_and_parse.rs` requires), and `PlayerInput`'s `axis` and `buttons` are optional (`[0, 0]` and 0). Serialize is unchanged, so replays and hashes are byte-identical. The schema has `minItems` 1 and `maxItems` 4 with optional fields, and the MCP instructions, the guide and its step example (now `{"players": [{"axis": [0, 1]}]}`) say so. Tests: `crates/game/tests/inputs_read.rs` and `crates/app/tests/replay_compat.rs` (a `game-run --record` Pong replay writes back byte for byte, verifies through the CLI registry and the agent engine, and reads the same with only two players). Gate: `GATE: PASS (step tier)`, 28 lines, 570 tests in debug and release, red on the parent (Assertion) for both new files, determinism skipped (no simulation inputs changed).
+- I6 (`max_events`): deferred to the watch-mode or survival work, where a test-edit override can be ruled on with real event volumes. The guide notes that a long step returns every event.
+- M8 (compact `save`): deferred; it is file size only.
+- I4, load part: deferred. The guide says that `load` steps at most 1,000,000 ticks, so a longer replay loads only with a `tick` of at most that.
+The guide also records the `verify` change from `33a60ce`: every recorded hash is read before the re-run starts.
+- `ca8a8d9` after the re-review: `PlayerInput` and `Inputs` deny unknown fields, so with `axis` and `buttons` optional a misspelt field (`{"players": [{"axs": [0, 1]}]}`) is `bad_inputs` naming it, not an idle input. Replays always write both fields and still load (`replay_compat` passes). The guide notes that saves are pretty-printed JSON for now. Test: `crates/agent/tests/inputs_unknown_fields.rs`. Gate: `GATE: PASS (step tier)`, 3 lines, 572 tests in debug and release, red on the parent (Assertion).
+
+## [F-53] Lantern, the second game
+
+Plan: a small dark-maze game on the game API (spec `docs/superpowers/specs/2026-12-01-lantern-design.md`), built like Pong in six gated code commits and this entry. (1) `crates/lantern` with `maze.rs` (`--allow-new-member lantern`): a randomised depth-first search from the top-left cell over a `width` by `height` grid of cells with open-side bitsets, then `loops` interior walls removed, every draw `fixed::rand(seed, 0, n, stream)` (the counter-based rand at tick 0); `distances` is a breadth-first search, the maze distance used for light, noise and paths. Test that failed first: `crates/lantern/tests/maze.rs` (no crate). (2) `LanternConfig` (defaults in `lantern.json`, equal to `Default`), validation naming the field, and `LanternState::new`: the player top-left, the exit bottom-right, the wanderers on distinct random cells at least 6 cells of maze distance from the start. Test that failed first: `tests/setup.rs`. (3) The rules: a `Mover` is at a cell until a move to the next one finishes (`walk_ticks`, or `run_ticks` with the action button, which emits `noise` at the cell the step starts from); the input is read when a move starts (player 1's axes, or player 2's when player 1's are neutral, so the arrow keys work; horizontal first, then vertical, a wall does nothing). Light is every cell within `light` cells of maze distance of the cells the player occupies, and lit cells are remembered in `seen`. A wanderer with a target steps along the shortest path and forgets it on arrival; without one it takes a random open neighbour (`TickCtx::rand`), avoiding the cell it just left unless that is the only one. A noise sets the target of every wanderer within `noise` cells of maze distance (`heard`). A catch is any overlap between the cells a wanderer occupies and the cells the player occupies (so they cannot pass through each other); a catch wins over reaching the exit in the same tick. `caught` and `escaped` carry the tick count, which stops at the end; Space (START) restarts. The bot walks the shortest path to the exit and, when a lit wanderer is on the next two cells of that path, steps to the open neighbour farthest from the visible wanderers (or stays). Test that failed first: `tests/rules.rs` (no `lit`, `bot::next_cell`). (4) Drawing: the maze as a (2w+1) by (2h+1) grid of one-unit tiles; a tile is drawn only when a cell it touches is lit (floor gray, walls orange) or remembered (floor black, remembered walls not drawn), the exit (a green tile) when lit or remembered, wanderers (red) only while lit, the player (yellow) interpolated along its move, and a noise as 12 cyan dots that grow for 20 ticks. Stable ids: player 1, exit 2, wanderer 10+i, ring 5000+k, tiles 10000+index. Test that failed first: `tests/draw.rs`. (5) Registration in `app/src/registry.rs` (play, game-run, game-state, game-capture, game-verify), and `GameKeys` gains A/D for player 1's horizontal axis, Left/Right for player 2's, and either Shift for player 1's action button (Pong reads neither). Golden hashes for seed 1 from the CLI: `linterna game-run lantern --ticks 600` prints `0fef9aff0dd13a9d`, with `--set /bot=true` `e8aecd14507a9b7f`. Tests that failed first: `crates/app/tests/game_keys_run.rs` (assertions), `crates/app/tests/lantern_game.rs`. (6) Web: `start` plays `lantern`, `lantern_bot_hash(ticks)` is the wasm export of the desktop `game-run` path, and the status checkpoint is per game (`checkpoint_tick`: 600 for Lantern, since the bot's seed 1 run ends at tick 240, and still 3600 for Pong). `cargo xtask web` builds the module once and writes `dist/web/lantern/` next to `dist/web/pong/` with `xtask/assets/lantern.html` (Play, then Click to play; Watch the bot, which checks the hash at tick 600 against the desktop; check the hash instantly). Tests that failed first: `crates/web/tests/lantern.rs`, `xtask/tests/web_lantern_page.rs`.
+
+Headless play: `linterna game-run lantern --set /bot=true --ticks 240` ends the run: `game-state` at tick 240 shows `Escaped` with `ticks` 240 (and the same at 241). Over seeds 1 to 20 the bot escaped 11 times and was caught 9 times (probe run, not a gate number). Captures: `.superpowers/captures/` (seed 1 at ticks 0, 80, 160 and 240; seed 3 at ticks 62 and 70 with a wanderer in the light just before the catch; a running frame with a noise ring, rendered through `app::game_cmd::capture_image`; and the browser page after Watch the bot). Browser check: Claude in Chrome was not connected, so Playwright's Chromium was used on `dist/web/lantern/` served from 127.0.0.1 (PID recorded, stopped afterwards): Watch the bot reached tick 600 and printed `e8aecd14507a9b7f (matches the desktop)`, no fallback message.
+
+Windowed check: `linterna play lantern --exit-after-frames 120` opened the window (Metal, Fifo) and exited on its own after 120 frames.
+
+Gates (step tier, each commit checked out and gated in order from the worktree, never under `rebase --exec`):
+- `84cb1f4` maze crate (`--allow-new-member lantern`): `GATE: PASS (step tier)`, 156 changed source lines, red on parent (`crates/lantern/tests/maze.rs`, MissingSymbols), 478 tests in debug and release, determinism ran (a new crate and `Cargo.lock`): clump-1m 67s, swarm-100k 40s, swarm-1m 186s.
+- `5324bcf` config, state and setup: `GATE: PASS (step tier)`, 295 lines, red on parent (`tests/setup.rs`, MissingSymbols), 481 tests, determinism 73s, 37s, 175s.
+- `6570a95` rules and bot: `GATE: PASS (step tier)`, 200 lines, red on parent (`tests/rules.rs`, MissingSymbols), 490 tests, determinism 43s, 21s, 140s.
+- `83a053d` drawing: `GATE: PASS (step tier)`, 144 lines, red on parent (`tests/draw.rs`, MissingSymbols), 495 tests, determinism 43s, 21s, 142s.
+- `33bf618` registration and keys: `GATE: PASS (step tier)`, 29 lines, red on parent by assertion (`crates/app/tests/game_keys_run.rs`, `crates/app/tests/lantern_game.rs`), 501 tests, determinism 47s, 23s, 156s.
+- `92776fa` web page: `GATE: PASS (step tier)`, 55 lines, red on parent (`crates/web/tests/lantern.rs`, `xtask/tests/web_lantern_page.rs`, MissingSymbols), 505 tests, determinism 45s, 22s, 143s.
+
+Pong is unchanged: `linterna game-run pong --ticks 3600 --set /p1="bot" --set /p2="bot"` still prints `125a5681757a3348`, and the frozen Pong and web hash tests pass.
+
+Follow-up after review (four gated commits, each checked out and gated in order):
+- `48dcf19` `Color::Dim`: appended to `game::Color` (value 12, so earlier values are unchanged), palette `[42, 47, 58]` (#2a2f3a), and `render::pipeline::color_srgb` for tests. `GATE: PASS (step tier)`, 9 lines, red on parent (`crates/render/tests/palette_dim.rs`, MissingSymbols), 507 tests, determinism skipped (game and render only).
+- `f1acbf4` remembered walls: remembered floor is `Dim`, and walls are remembered too, drawn as `Dim` squares at 60 percent of a tile so the explored outline reads as a beaded edge beside solid corridors. The frozen `draw::remembered_floor_is_dimmer_than_lit_floor_and_all_floor_shows_once_seen` had a side-effect bound (fewer than all 713 tiles once everything is seen). By the controller's ruling it was edited in place to a real requirement: on a partly explored maze, every tile is drawn exactly once if it was ever lit and never otherwise. It was gated with `--allow-protected-edits crates/lantern/tests/draw.rs` and `--allow-answer-key-failure draw::remembered_floor_is_dimmer_than_lit_floor_and_all_floor_shows_once_seen`, both authorised by the controller for this commit only. `GATE: PASS (step tier)`, 13 lines, red on parent by assertion (`draw.rs`, `memory_walls.rs`), 509 tests, answer key skipped only that test, determinism 71s, 34s, 215s.
+- `3f8fc97` sRGB canvas: a WebGPU canvas offers only linear formats, so the browser showed every palette colour without gamma encoding (gray 140 at about 75, `Dim` near black). `app::gfx::canvas_formats` keeps an sRGB surface format when there is one (desktop, WebGL2), otherwise configures the linear one with its sRGB twin as a view format, and `Gfx::present` draws through that view. Desktop is unchanged (`Bgra8UnormSrgb`, no view format). `GATE: PASS (step tier)`, 27 lines, red on parent (`crates/app/tests/canvas_format.rs`, MissingSymbols), 512 tests, determinism skipped.
+- `e11b416` per-game background: `Game::background(state) -> Option<Color>`, defaulting to `None` (the renderer's slate). It is a defaulted trait method rather than a `View` field, because three frozen tests build `View` with a struct literal (`crates/render/tests/draw_list.rs`, `crates/render/tests/draw_list_cpu.rs`, `crates/game/tests/toy/mod.rs`) and a new field would break them. `render::pipeline::clear_color` maps it to a clear colour; `render_offscreen_clear` takes one (and `render_offscreen` delegates to it with the slate); `Gfx.clear` is set from it each frame by the desktop runner and the web player; `capture_image` uses it. Lantern returns `Black`, so the unexplored void is darker than the remembered `Dim`. Pong is unchanged: a `game-capture pong --tick 300` PNG from `3f8fc97` and from `e11b416` compare byte-identical (`cmp`), and the hash is the same (`28d48c4dc840aed4`). Tests: `crates/render/tests/clear_color.rs`, `crates/app/tests/game_background.rs`. `GATE: PASS (step tier)`, 46 lines, red on parent (both, MissingSymbols), 515 tests, determinism 46s, 22s, 145s.
+
+Recaptures: desktop seed 1 at tick 160 and the browser Watch view (Playwright Chromium, WebGPU) both show black void, slate remembered corridors with a beaded slate wall outline, and the warm lit patch; the browser printed `e8aecd14507a9b7f (matches the desktop)`, and Pong's instant check printed `125a5681757a3348 (matches the desktop)` after the sRGB change.
+
+Review fixes (controller rulings; three gated commits, each checked out and gated in order):
+- `4b312b4` catch rule: a catch is now only what the spec says. After both have moved this tick, a wanderer's `at` equals the player's `at`, or they swapped cells (each one's new `at` is the other's previous `at`). Being partway through moves toward each other no longer counts. Tests in `crates/lantern/tests/catch.rs`: arrival, swap, following into a cell just left, the noise boundary (a wanderer at exactly `noise` cells hears, one at `noise + 1` does not, for noise 3 and 6), and a golden from a recorded replay, `crates/lantern/tests/data/shift_run.json`. That replay is seed 1, with Shift held while walking the shortest path. It has 30 `noise` and 7 `heard` events, escapes at tick 120, verifies, and ends on hash `ef6dc54e18766d98`. The no-input golden moved: `linterna game-run lantern --ticks 600` now prints `3f9848717c6abfd4` (was `0fef9aff0dd13a9d`); the bot golden `e8aecd14507a9b7f` did not move. With the controller's authorisation for this commit only, it was gated with `--allow-protected-edits crates/app/tests/lantern_game.rs` and `--allow-answer-key-failure lantern_game::the_golden_hashes_hold_for_seed_1`. `GATE: PASS (step tier)`, 8 changed source lines, red on parent by assertion (`lantern_game.rs`, `catch.rs`), 520 tests, answer key skipped only that test, no FAIL line, determinism 174s, 57s, 263s. Bot probe over seeds 1 to 20: 16 escapes, 4 catches (was 11 and 9).
+- `e16ec65` wanderers in the dark: a wanderer is drawn only while the cell nearest its drawn position is lit (`rules::nearest_cell`: `at` while fewer than half the move's ticks are done, then `next`), and the bot sees wanderers by the same rule. Tests in `crates/lantern/tests/visibility.rs`: `nearest_cell`, a hand-computed draw list for a 2x2 maze at light 0 (exactly tiles 0, 1, 2, 5, 6, 7, 10, 11, 12, the corner at (510, 514) in orange, the start cell at (511, 513) in gray, and one gray opening per open side), a wanderer entering and leaving the light around halfway, and the bot ignoring a wanderer still nearest a dark cell. `GATE: PASS (step tier)`, 18 lines, red on parent (MissingSymbols), 524 tests, determinism 94s, 37s, 229s. The bot probe is still 16 of 20.
+- `75fcfee` small fixes: `rules::wanderer_step` is the wanderer's step as a pure function (no behaviour or hash change). Tests in `crates/lantern/tests/wander_step.rs`: the shortest-path tie-break (north, east, south, west) on a 2x2 ring, avoiding `came_from` unless it is the only way out, and the `wanderers` error, now "only N cells are at least 6 from the start, and not on the exit". `LanternState::new` is `pub(crate)`. `GATE: PASS (step tier)`, 42 lines, red on parent (`wander_step.rs`, MissingSymbols), 527 tests, determinism 47s, 21s, 144s.
+
+The noise boundary and replay golden test existing behaviour. They sit in `catch.rs`, whose catch tests make the file red on the parent, rather than in a file of their own that would need `--coverage-only`. The tie-break and `came_from` tests are red because `wanderer_step` is new.
+
+Rebase onto the agent interface (`horde-foundation` `fc3a546`) and the agent commits. The branch was rebased with a plain `git rebase`. Conflicts: `Cargo.lock` (upstream's lock, then cargo added the new entries), `crates/app/Cargo.toml` (both `agent` and `lantern`), `docs/LOG.md` (upstream's P4 entries first), and `crates/app/src/game_cmd.rs`. Upstream had moved capture into `render::capture`. `Capturer::capture` and `capture_game` keep their signatures (the frozen `crates/render/tests/capture_review.rs` calls `capture` with three arguments) and delegate to the new `Capturer::capture_clear` and `capture_game_clear`, which take the clear colour. New commits, gated at step tier:
+- `fbfa9eb` Lantern in `agent_registry()`; the guide's `games` example lists it (the parity test reads the guide). Tests: `crates/app/tests/agent_lantern.rs`, and the MCP acceptance test `crates/app/tests/mcp_lantern_acceptance.rs` (open Lantern with the bot, step to the escape at tick 240, `/phase` is `Escaped`, save, verify). The acceptance test is in this commit because only here is it red on the parent. `GATE: PASS (step tier)`, 15 lines, 628 tests, determinism skipped.
+- `450ae7c` `DynSession::background` (default `None`); agent captures use it through `capture_clear`. Test: `crates/app/tests/agent_capture_background.rs` (Lantern's corner is black, Pong's slate; `png 0.17`, already in the lockfile through `render`, is a dev-dependency of `app` for decoding). `GATE: PASS (step tier)`, 12 lines, 629 tests, determinism 45s, 21s, 147s.
+- `07765c2` the MCP tool error text leads with the code, as in `unknown_session: unknown session "s99" (valid: s1)`; the structured content is unchanged, and no immutable test pinned the old text. Test: `crates/app/tests/mcp_error_text.rs`. `GATE: PASS (step tier)`, 9 lines, 630 tests, determinism skipped.
+- `87b169e` `format` keywords are dropped from the MCP tool schemas when they are normalised (`minimum` and `maximum` stay). Test: `crates/app/tests/mcp_schema_formats.rs`. `GATE: PASS (step tier)`, 631 tests.
+
+Under the owner's new rebase rule, only the rebased commits whose conflict resolution changed code were re-gated at step tier, with their original flags: `5ce4922` (registration, the `crates/app/Cargo.toml` conflict: PASS, 29 lines, 599 tests, determinism 43s, 20s, 152s) and `71c7570` (background, the `game_cmd.rs` resolution: PASS, 83 lines, 613 tests, determinism 52s, 29s, 159s). Before the rule arrived, the queue had also gated `117ffaa` (the design doc, PASS) and `9870e8f` (`--allow-new-member lantern`, PASS). The other rebased commits had only `Cargo.lock` or `docs/LOG.md` conflicts, or applied cleanly, and were not re-gated. The tip, this entry, is gated once at full tier. The queue ran from a separate clean checkout, `.worktrees/lantern-queue`.
+
+## [F-48] The whole merge gate on Modal
+
+Plan: `cargo xtask gate --remote` (the default once `xtask/gate.toml` sets `ENGINE_GATE_REMOTE = "modal"`; `--local` forces this machine) runs `env`, `parent` and `clean` here, ships a JSON header and a git bundle on `modal`'s stdin, and writes the returned report to the usual path. The container (16 CPUs, 32 GiB, Rust 1.95.0, wasm32, wasm-bindgen, cargo-deny, mesa lavapipe) runs the same gate with `--local`, judged by the merge-base of the candidate and the canonical horde-foundation tip (read with `git ls-remote`, no older than `GATE_EPOCH`). Candidate code runs as an unprivileged user; only the held-out determinism runs, as a second user, read the held-out scenarios, after every tuning run has stopped. The candidate's smallest tuning scenario (today swarm-100k) is hashed on this Mac and on Linux and must match bit for bit. Every Modal error, the 30-minute timeout and a malformed result fail closed. Tests that failed first: `gate_remote_mode.rs` (E0432, no `gate::remote`), `gate_remote_result.rs`, `gate_remote_failclosed.rs`, `gate_remote_payload.rs`, `gate_remote_wiring.rs` (E0432, E0609 for `--remote`/`--local`), `gate_remote_judge.rs`, `gate_remote_trust.rs`, `gate_remote_identity.rs`, `gate_remote_secrecy.rs`, `gate_remote_hardening.rs`, `gate_determinism_phased.rs`, `gate_tests_failures.rs` (all E0432) and `gate_remote_config_file.rs` (no `xtask/gate.toml`).
+
+Security review rounds (controller rulings) are folded into the chain: the judge is the trusted merge-base, never the parent or the candidate; candidate and held-out code run as separate unprivileged users; the judge writes only to a root-only directory; nothing that crosses back from the container quotes a process that could read held-out scenarios; the registry is the only cache. Deeper sandboxing (mount namespaces, a network split, local parity) is queued as the "gate sandbox" item in `security-notes-queue.md`.
+
+Results: on `fc3a546` against its parent, the local gate took 1812 s wall (1303 s waiting for the repo lock, 492 s of checks) and the remote gate 374 s wall (335 s in the container), with identical verdicts on all 15 rows (572 tests). Remote runs take 9.5 to 12 minutes of container time and cost about 0.10 to 0.20 USD each; five ran at once. All 625 tests pass under lavapipe on Linux, and swarm-100k gave 300 bit-identical hashes on Linux and macOS. Commits 6 to 11 passed remotely through a harness that picks the judge by hand, because the trusted judge (`fc3a546`) had no Modal app; commits 1 to 5 and the rebased tip passed locally at step tier.
+
+## F-55: Raise the gate epoch to the F-48 merge
+
+`GATE_EPOCH` is now `651b0c2` (the F-48 merge on horde-foundation), so every remote gate is judged by code that has the Modal app and the hardened container, and a candidate cannot pick an older judge. Remote gating is live for every branch rebased onto horde-foundation at or after `651b0c2`.
+
+Results: GATE_RESULTS_PENDING
+
+F-54, web feedback (browser testing found Lantern's wanderers catching a visitor who had not clicked in yet, and no word when a run ended). Three commits, not yet gated:
+- `0cff5dd` `status()` gains `"ended"`: `null`, or `{"kind","id","tick"}` from the first end event a step emits (`web::END_EVENTS`: Lantern's `caught` and `escaped`, Pong's `win`), where `tick` counts the round's own ticks (for Lantern it equals the event's value). `web::EndWatch` clears it on the first step with a start button held after the end, which is when both games restart. The frozen `status_json` is unchanged; `status_json_with_end` appends the field. Test: `crates/web/tests/ended.rs`.
+- `8f89215` play mode waits: `web::attended(sets)` is false only when the `--set` overrides hand every player to a bot (`/bot=true`, or `/p1="bot"` and `/p2="bot"`, last set wins). An attended game advances no wall-clock time while the canvas is unfocused, and its window is created inactive so winit does not focus the canvas itself. Watch mode runs regardless. Pausing only delays ticks, so hashes do not move: `e8aecd14507a9b7f` (Lantern bot, 600) and `125a5681757a3348` (Pong bots, 3600). Test: `crates/web/tests/attended.rs`.
+- `ba1570a` the Lantern and Pong pages poll `status()` in play mode and show an end overlay ("A wanderer caught you. Press Space to try again.", "You escaped in X seconds. Press Space to play again.", Pong's "You win." or "The computer wins."), hidden while the click to play overlay shows. That overlay now adds "The game is paused until you do." and hides whenever the canvas gains focus. Test: `xtask/tests/web_end_overlay.rs`.
+
+Checked in Chrome on `cargo xtask web` output: after Play, tick stays 0 for 3 s; after the click, idle, the overlay shows the catch at round tick 294; Space clears it; Watch with the canvas unfocused still reports `e8aecd14507a9b7f (matches the desktop)`; Pong play stops ticking on blur.
+
+## [B-1] Add lazy chunked tile storage
+
+Plan: add world tile and chunk coordinates, lazy generation, a bounded cache, and independent edits. Tests that fail first: `negative_cells_split_and_edit_independently` and `nearby_chunks_generate_only_as_consumed` in `crates/world/tests/tiles.rs`.
+
+Red: `cargo test -p world --test tiles` failed because the world manifest did not exist.
+
+Green: both tile tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed. The controller runs the GPU suite.
+
+## [B-2] Save and hash changed chunks
+
+Plan: serialize changes in chunk order, validate diffs on load, and hash edits without including the generated cache. Tests that fail first: `reads_and_edit_order_do_not_change_saved_state` and `restore_validates_and_canonicalizes` in `crates/world/tests/map_state.rs`.
+
+Red: `cargo test -p world --test map_state` failed on unresolved diff and hash APIs and the absent serde_json dev dependency.
+
+Green: both state tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-3] Draw visible tiles with stable IDs
+
+Plan: reserve row-major tile IDs for a fixed region, then draw the requested inclusive rectangle after checking its bounds. Tests that fail first: `pan_and_repaint_keep_tile_ids` and `invalid_reservations_and_rectangles_are_rejected` in `crates/world/tests/draw_tiles.rs`.
+
+Red: `cargo test -p world --test draw_tiles` failed on unresolved draw APIs.
+
+Green: both draw tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-4] Add world AABB overlap queries
+
+Plan: normalize world bounds in wide raw units, count contact between boxes, and require positive area for overlap with solid tiles. Tests that fail first: `box_overlap_includes_touching_at_far_coordinates` and `tile_overlap_requires_area_and_solidity` in `crates/world/tests/overlap.rs`.
+
+Red: `cargo test -p world --test overlap` failed on unresolved box and overlap APIs.
+
+Green: both overlap tests and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-5] Sweep boxes and slide along walls
+
+Plan: find the first blocking contact with exact fractions, then sweep the remaining motion along the unblocked axis. Tests that fail first: `full_speed_does_not_tunnel`, `touches_corners_and_second_walls`, and `invalid_sweeps_return_errors` in `crates/world/tests/sweep.rs`, and `box_slides_past_the_wall` in `crates/world/tests/sliding_golden.rs`.
+
+Red: `cargo test -p world --test sweep` and `cargo test -p world --test sliding_golden` failed on the unresolved sweep API and error variants.
+
+Green: all three sweep tests, the sliding golden test, and `cargo test -p world -p game -p fixed` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [B-6] Raycast grid segments and check line of sight
+
+Plan: traverse exact grid crossings, test every cell touched by the closed segment, and use the appropriate tile flag for raycasts and visibility. Tests that fail first: `ray_and_sight_use_different_flags`, `boundary_events_include_all_touched_cells`, and `ray_limits_and_outer_edges_are_explicit` in `crates/world/tests/ray.rs`.
+
+Red: `cargo test -p world --test ray` failed on unresolved ray and sight APIs and the ray limit variant.
+
+Green: all three ray tests, `cargo test -p world -p game -p fixed`, and `cargo test -p pong` passed. The workspace all-targets build, workspace all-targets clippy with warnings denied, and format check passed.
+
+## [C-1..C-9] Track C: Input and audio
+
+Plan (`docs/superpowers/specs/2026-12-01-input-audio-design.md`, `docs/superpowers/plans/2026-12-01-input-audio.md`): nine implementation commits adding deterministic recorded world-space mouse input, data-driven key/mouse/gamepad rebinding, desktop gamepad polling, a presentation-only `audio` crate (WAV/OGG decoding, bus mixing, world-X panning, event-to-sound config, desktop/web/null backends), and wiring into `crates/app` and `crates/web` proved on Pong without modifying `crates/pong/src/` or Pong hashes. New approved crates: `gilrs 0.11`, `cpal 0.18`, `hound 3.5`, `lewton 0.10` (all passing `cargo deny check`).
+
+1. `7c75fbd` (`[C-1]`): added `MouseInput` (`WorldPos` via `serde_pos` with `WorldPosSchema`, `mouse_buttons`, signed wheel delta), `Option<MouseInput>` with `skip_serializing_if` on `game::Inputs`, extra `game::buttons` bits (`SECONDARY`, `RUN`, `INTERACT`), `Camera::screen_to_world` in `render`, and prose notes in `mcp.rs` and `docs/AGENT-INTERFACE.md`. Failing-first tests: `crates/game/tests/mouse_input.rs`, `crates/render/tests/screen_to_world.rs`, `crates/agent/tests/mouse_inputs_parse.rs` (96 changed source lines).
+2. `10de392` (`[C-2]`): added `app::bindings` (`Action`, `MouseButton`, `PadButton`, `InputSource`, `BindingsError`, `ActionMap`) with JSON config round-trip, validation, and runtime `rebind`. Failing-first test: `crates/app/tests/bindings.rs` (282 changed source lines).
+3. `a39a932` (`[C-3]`): added `app::input_state` (`PadState`, `InputState`) aggregating keyboard, mouse world position/buttons/fractional scroll wheel, and deadzoned gamepad sticks/buttons into `game::Inputs`. Failing-first test: `crates/app/tests/input_state.rs` (251 changed source lines).
+4. `6adff74` (`[C-4]`): added `gilrs 0.11` to `APPROVED` and `crates/app` (non-wasm), plus `app::gamepad` (`GamepadSlots`, `map_gilrs_button`, `GamepadPoller` with graceful headless fallback). Failing-first test: `crates/app/tests/gamepad.rs` (153 changed source lines).
+5. `51ec89c` (`[C-5]`): added `cpal 0.18`, `hound 3.5`, `lewton 0.10` to `APPROVED` and created `crates/audio` with WAV/OGG decoding (`sound.rs`) and pure-Rust 64-voice stereo bus mixer with resampling and equal-power world-X panning (`mixer.rs`). Failing-first tests: `crates/audio/tests/decode.rs`, `crates/audio/tests/mixer.rs` with hex fixture `crates/audio/tests/data/beep_ogg.txt` (296 changed source lines).
+6. `de11676` (`[C-6]`): added `AudioBackend`, `NullBackend` (zero-alloc silent mode and recording mode), `AudioConfig` validation, and `AudioPlayer` handling live `game::Event`s and replay `EventRecord`s identically. Failing-first test: `crates/audio/tests/events.rs` (296 changed source lines).
+7. `eb6cbc3` (`[C-7]`): added `DesktopBackend` (`cpal` output stream with non-blocking `try_lock` callback), `WebBackend` (Web Audio graph via `web-sys` with `AudioScheduledSourceNode` stop), and `try_open_backend` / `open_default_backend` fallback. Failing-first test: `crates/audio/tests/backend_fallback.rs` (297 changed source lines).
+8. `03546e2` (`[C-8]`): added `crates/pong/audio.json` and WAV assets (`paddle_hit.wav`, `score.wav`, `win.wav`) with zero edits to `crates/pong/src/`; added `--bindings`, `--audio`, `--mute` to `linterna play`, `pong_audio_player`, and `PlayOptions`/`play_with` wiring mouse, gamepads, bindings, and event audio into `game_runner`. Failing-first tests: `crates/app/tests/pong_audio_proof.rs` (verifies Pong 3600-tick bot hash remains `125a5681757a3348` and live vs replay audio commands match) and `crates/app/tests/play_cli_options.rs` (176 changed source lines).
+9. `0a256b2` (`[C-9]`): wired `InputState`, `set_bindings` / `parse_bindings_json`, mouse cursor/buttons/wheel, and Pong Web Audio playback with input-driven `AudioContext` unlock into `crates/web`. Failing-first test: `crates/web/tests/input_audio_web.rs` (108 changed source lines).
+
+Verification across the branch: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo deny check`, `cargo check --target wasm32-unknown-unknown -p audio -p web`, and `cargo clippy --target wasm32-unknown-unknown -p audio -p web -- -D warnings` all pass.
+
+## [C-11..C-20] Track C phase 3: review fixes and crate approvals
+
+Controller rulings:
+- Standing owner approval recorded for new crates `gilrs 0.11`, `cpal 0.18`, `hound 3.5`, and `lewton 0.10` (all pass `cargo deny check`).
+- `gilrs` wasm32 check: `gilrs 0.11` builds cleanly for `wasm32-unknown-unknown` as a plain dependency (`cargo check --target wasm32-unknown-unknown -p web` and `cargo clippy --target wasm32-unknown-unknown -p audio -p web -- -D warnings` pass), so `gilrs = "0.11"` was moved out of `[target.'cfg(not(target_arch = "wasm32"))'.dependencies]` into plain `[dependencies]` in `crates/app/Cargo.toml`, with `gilrs` code kept behind `#[cfg(not(target_arch = "wasm32"))]`.
+
+Commits (each test-first in new test files; zero edits to existing test files):
+
+1. `5959a35` (`[C-11]`): treated `pan_by_id` entries in `crates/audio/src/events.rs` as horizontal offsets from the listener (camera centre) rather than absolute world X (matching `crates/pong/audio.json`'s `-15`/`15`/`16`/`-16` offsets), and shared `app::game_runner::listener_x` across the desktop runner, the web player, and the proof test. Failing-first tests: `crates/audio/tests/pan_by_id_offset.rs` (Assertion on parent) and `crates/app/tests/pong_audio_live_pan.rs` (MissingSymbols on parent; verifies `camera_for_view(&Pong::view(..), 16.0/9.0)` gives listener `x = 512.0`, paddle-0 hits pan below `-0.5`, paddle-1 hits pan above `0.5`, and Pong's 3600-tick bot hash stays `125a5681757a3348`) (33 changed source lines).
+2. `f65843e` (`[C-12]`): replaced `macro_rules! name_table` in `crates/app/src/bindings.rs` with plain `const` tables (`KEYS`, `MOUSE_BUTTONS`, `PAD_BUTTONS`). Failing-first test: `crates/app/tests/bindings_const_tables.rs` (Assertion on parent) (131 changed source lines).
+3. `5b5561e` (`[C-13]`): parameterized fallback logic in `audio::backend_or_silent` and `GamepadPoller::from_open_result`, routed hardware device opening in `audio` and `app::gamepad` through the silent/disabled path when `LINTERNA_NO_DEVICES=1` is set so immutable tests open no real devices under the gate, and moved `gilrs = "0.11"` to plain `[dependencies]` in `crates/app/Cargo.toml`. Failing-first tests: `crates/audio/tests/backend_fallback_unit.rs` and `crates/app/tests/gamepad_fallback.rs` (MissingSymbols on parent; open zero real devices) (69 changed source lines).
+4. `f9b6d1a` (`[C-14]`): removed `#[serde(deny_unknown_fields)]` from `Repr` in `crates/game/src/serde_pos.rs` so existing `WorldPos` JSON parsing is unchanged while `MouseInput` keeps its own strict check. Failing-first test: `crates/game/tests/serde_pos_compat.rs` (Assertion on parent; no immutable test depended on strictness in `serde_pos`) (1 changed source line).
+5. `235634d` (`[C-15]`): preallocated `Mixer::voices` with `Vec::with_capacity(MAX_VOICES)` and switched voice eviction and completion to `swap_remove`; sized the desktop audio callback scratch buffer once from `cpal::StreamConfig` (`scratch_len_for_config`) and rendered in fixed chunks (`render_callback_buffer`) with zero growth on the audio thread; applied a stereo balance law (`stereo_balance_gains`, `[1.0, 1.0]` at centre) to stereo sources and documented mono equal-power panning (`1 / sqrt(2)` at centre). Failing-first test: `crates/audio/tests/mixer_realtime.rs` (MissingSymbols on parent) (131 changed source lines).
+6. `5d9f815` (`[C-16]`): added `InputState::clear_all_pads`, `InputState::clear_mouse_buttons`, and `GamepadPoller::poll_if_focused`; skipped gamepad polling and cleared all pads while unfocused; cleared mouse buttons on `WindowEvent::CursorLeft` in desktop and web; clamped `wheel_frac` to `[i16::MIN, i16::MAX]` after each line or pixel add. Failing-first test: `crates/app/tests/input_focus_and_wheel.rs` (MissingSymbols on parent) (51 changed source lines).
+7. `a78460c` (`[C-17]`): dropped Web Audio one-shots in `WebBackend::play_one_shot` while `AudioContext` is not `Running` (`web_allows_one_shot`); attached direct `pointerdown` and `keydown` DOM listeners on the canvas in `crates/web/src/player.rs` (with RAII cleanup on drop) calling `ctx.resume()` synchronously inside the user gesture for Safari. Failing-first tests: `crates/audio/tests/web_audio_policy.rs` and `crates/web/tests/web_audio_unlock.rs` (MissingSymbols on parent) (76 changed source lines).
+8. `e563f49` (`[C-18]`): extracted `app::game_cmd::build_play_audio` so `play` opens the audio device only when `--audio` or a default game audio config exists, parses cleanly, and `--mute` is false. Failing-first test: `crates/app/tests/play_audio_lazy_open.rs` (MissingSymbols on parent) (53 changed source lines).
+9. `3c949f7` (`[C-19]`): added `audio::sound::catch_decode_panic` using `std::panic::catch_unwind` and wrapped both `decode_wav` and `decode_ogg` in it, returning `AudioError::Decode` on any panic. Failing-first test: `crates/audio/tests/decode_panic_guard.rs` (MissingSymbols on parent) (23 changed source lines).
+10. `e8d0178` (`[C-20]`): added `README.md` documenting Linux build dependencies (`libasound2-dev`, `libudev-dev`, `pkg-config`), toolchain requirements, and common commands (0 changed source lines).
+
+Verification across the branch: `LINTERNA_NO_DEVICES=1 cargo test --workspace` (628 passed, 0 failed), `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo check --target wasm32-unknown-unknown -p web`, `cargo clippy --target wasm32-unknown-unknown -p audio -p web -- -D warnings`, and `cargo deny check` all pass.
+
+## F-59: The runtime split and optional features
+
+Owner-approved design (2026-12-02): games ship only what they use. Plan: `docs/superpowers/plans/2026-12-02-runtime-split.md`.
+
+- **New `runtime` crate.** It holds the game loop and its helpers: clock, frame stats, view, keys, bindings, input state, graphics, gamepads, config loading and session setup. `app` is now the `linterna` tool (CLI, repl, MCP server, benchmarks) and re-exports every moved module under its old path, so the frozen tests compile unchanged. `agent::overrides` moved down into `game` (re-exported by `agent`) so the runtime does not depend on the agent crate.
+- **Features.** `runtime`: `default = ["audio", "gamepad"]`, `audio = ["dep:audio"]`, `gamepad = ["dep:gilrs"]`. `pong`: `default = ["audio"]`, with its sounds in `pong::sounds::audio_player`; `app::registry::pong_audio_player` delegates to it. Defaults stay on, so `cargo test --workspace` runs everything; the gate also builds every crate's lib and bins with defaults off (F-59b).
+- **Ruling: no `agent` feature yet.** Nothing in the runtime uses the agent crate; a game leaves agent support out by depending on `runtime` instead of `app`.
+- **Web.** `web` builds on `runtime` and `pong` (with `audio`); with dev-dependencies excluded, `cargo tree` lists no `app`, `clap`, `rmcp`, `tokio`, `agent` or `gilrs`. The wasm barely changed (3,341,267 to 3,338,783 bytes) because unused `app` code was already stripped at link time; the gain is in dependencies and build inputs, not download size.
+- **Size counting (F-59a).** The gate counts a moved file by its real edits. `crates/app/src/bindings.rs` had to stay as a 3-line re-export because a frozen test reads it from disk, so that move could not be seen as a rename and went in as four commits.
+- **Checks.** All 10 commits passed the remote gate. Pong 3600 `125a5681757a3348` and Lantern 600 `e8aecd14507a9b7f` are unchanged. In a browser (Playwright, because Claude in Chrome was not connected), Pong's page creates a running AudioContext after the click with no page errors, and Lantern moves with Shift and an arrow held.
+
+## [W-1] Find shortest tile paths with A*
+
+Use bounded A* with integer movement costs, an octile heuristic, and a fixed heap order. Check both orthogonal tiles before moving diagonally, and count each settled tile once against the search budget.
+
+First failing test file is `crates/world/tests/tile_paths.rs`, starting with `straight_path_includes_both_endpoints`.
+
+`cargo test -p world --test tile_paths` failed before implementation with E0432 for the missing path API.
+
+The headless `world` tests, `world` all-targets clippy with warnings denied, and workspace format check passed.
+
+## [W-1] Build a distance field toward targets for hordes
+
+Run multi-source Dijkstra inside a tile rectangle and reuse the A* movement rules. Store each reached tile's distance and its lowest-cost legal downhill step, breaking ties by `x` then `y`.
+
+First failing test file is `crates/world/tests/distance_field.rs`, starting with `open_grid_uses_straight_and_diagonal_costs`.
+
+`cargo test -p world --test distance_field` failed before implementation with E0432 for the missing field API.
+
+The headless `world` tests, `world` all-targets clippy with warnings denied, and workspace format check passed.
+
+## [PERF-1] The simulation runs on its own thread, and the renderer reads the previous horde without copying it
+
+Plan (brief `.superpowers/pilot/briefs/PERF-1.md`): two gated commits. Hypothesis: at 1M entities a frame is bounded by up to two sim ticks (each up to about 541 ms under load), so frame p99 and max are 0.9 to 1.0 s, and the runner copies 20 MB of positions per ticking frame (`Interp::keep`). Running ticks on a dedicated sim thread, with the renderer reading `CpuSim::prev_horde()`, should take the tick out of the frame: frame p99 and max at 1M fall to roughly the render cost (well under 100 ms), the copy is gone, and hashes are unchanged.
+
+1. `CpuSim::prev_horde()` borrows the horde before the last tick (the tick's swap leaves it in the write buffer untouched; before the first tick it equals the current horde, after a `restore` it is stale until the next tick). `render::from_sim::build_instances_from` takes that horde and the previous player position; `build_instances` delegates to it unchanged. `app::sim_thread` adds `TickScheduler`, the pure per-frame rule (ticks that come due wait in `pending`, at most `WINDOWED_MAX_TICKS`, extras are counted in `dropped`; a busy simulator gives `Draw::Repeat` and dispatches nothing, so no plan ever waits), and `SimThread`, a std thread that takes the `CpuSim` by channel, runs one tick per input and sends it back with each tick's hash and time. Test that failed first: `crates/app/tests/sim_thread.rs` (E0432 and E0599: no `app::sim_thread`, no `prev_horde`): prev_horde equals the horde before each tick, ticks on the sim thread give the same hashes as inline ticks, and a fake clock with 541 ms ticks and 5 ms frames shows every busy frame repeats without waiting.
+2. The horde runner (`crates/app/src/runner.rs`) holds the simulator as `Option<CpuSim>`: each frame it takes back a finished batch, asks the scheduler, draws (building instances from `prev_horde()` and `world()` when home, presenting the last instances and camera again while a batch runs), then sends the due ticks. `Interp` and its 20 MB per ticking frame copy are gone from the runner. The bench `time_ratio` and the title's speed note count the scheduler's dropped ticks too; the title's alive count is refreshed while the simulator is home. `sim_thread::batch_inputs` gives a batch the same inputs the inline loop fed. Test that failed first: `crates/app/tests/sim_thread_inputs.rs` (E0432, no `batch_inputs`).
+
+Hashes: the tick sequence and inputs are unchanged, so no simulation hash moves (the gate's determinism and the Pong and Lantern checks below).
+
+Measured with `linterna bench-frames`, borderless full screen 3024x1898, Immediate present, cpu-multi, release builds of `4f919af` (before) and the final candidate code (after), on this Mac shared with other sessions (load average 14 to 31):
+
+| run | load average (1 min) | frame median | frame p99 | frame max | tick median | tick max | time_ratio |
+|---|---|---|---|---|---|---|---|
+| swarm-1m before (120 frames, 30 warmup; also 30 and 5) | 14 to 31 | failed: `no frame could be presented for 30 s` (5 of 5 attempts) | | | | | n/a |
+| swarm-1m after (120, 30) | 17 | 5.84 ms | 22.12 ms | 35.63 ms | 98.35 ms | 316.94 ms | 0.176 |
+| swarm-1m after (120, 30), repeat 1 | 25 | 5.42 ms | 15.16 ms | 39.28 ms | 74.55 ms | 92.86 ms | 0.189 |
+| swarm-1m after (120, 30), repeat 2 | 25 | 5.26 ms | 56.10 ms | 143.72 ms | 67.32 ms | 121.31 ms | 0.147 |
+| swarm-1m after (400, 30) | 20 | 5.50 ms | 13.93 ms | 28.88 ms | 85.37 ms | 230.12 ms | 0.182 |
+| swarm-100k before (600, 120) | 29 | 6.96 ms | 18.35 ms | 34.35 ms | 5.51 ms | 17.21 ms | 1.0 |
+| swarm-100k after (600, 120) | 29 | 2.01 ms | 22.90 ms | 45.14 ms | 6.61 ms | 17.65 ms | 0.959 |
+
+At 1M the frame no longer contains a tick: p99 is 14 to 56 ms and max 29 to 144 ms while ticks take 67 to 317 ms, against the F-52 after numbers of 893 ms p99 and 1000 ms max. The 1M before runs did not produce a report on this shared machine. One 1200-frame after run also stalled for 30 s; an instrumented build showed `get_current_texture` returning occluded for about 5 s at a time while other windows covered the full-screen one, so the stall is the window being covered, not the runner (three 1200-frame instrumented runs completed with frame p99 12 to 17 ms). At 100k the median frame fell (no tick in the frame) and the ratio is 0.96: with one batch in flight, a tick near the 16.7 ms period sometimes misses its slot and the tick is dropped (time dilation), where the inline loop would have run two in one frame. Midway, the coordinator stopped all windowed runs because they covered the owner's work; a clean 1M before/after pair on an idle machine needs a run the owner schedules.
+
+Gates (step tier, through the pilot wrapper, remote):
+- `2a4f628` previous-horde view, scheduler and sim thread: `GATE: PASS (step tier)`, 188 changed source lines, red on parent (`sim_thread.rs`, MissingSymbols), 864 tests in debug and release, determinism PASS (clump-1m, swarm-100k, swarm-1m at step tier; 300 hashes bit-identical on Linux and macOS).
+
+Gate, second commit `4c8fc07` (the runner switch): `GATE: PASS (step tier)`, 866 tests in debug and release; determinism skipped itself because no simulation input changed. Review (controller): ownership of the simulator moves to the sim thread through a channel and back, with no shared mutable state and a sim-thread panic surfaced on collect; while a batch runs the frame repeats the last instances, so at 1M the window stays responsive but the horde moves at the simulation's own rate. Follow-up for PERF-2: at 100k the time ratio fell from 1.0 to 0.96 because a tick near the frame budget can miss its dispatch.
+
+## [A4] Add immediate-mode UI widgets
+
+The plan adds fixed-point buttons and sliders first, then lists, with a three-ID `Ui` state, edge detection from the current and previous recorded inputs, and screen-space drawing. Test first in `crates/game/tests/ui.rs`: click and confirm activation, focus wrapping, hover, slider steps and dragging, and replay consistency. Then add opt-in screen-space mouse recording in the desktop and web runners, starting with the letterbox and cursor tests in `crates/app/tests/screen_mouse_input.rs`.
+
+The widget test file failed on the parent with E0432 for `game::Ui` and `game::UiRect`. Widgets use player 1's START button, a fresh directional input for navigation, and left-button release for clicks. Games supply the previous recorded input to keep the serialized UI state to three IDs.
+
+The branch starts after A3 changed Pong's scores to text. Its frozen test `determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores` still expects two number items.
+
+<details>
+<summary>GPU-dependent tests skipped in the headless workspace runs</summary>
+
+- `engine_capture::capture_writes_a_png_and_describes_it`
+- `engine_capture::capture_rejects_a_zero_size`
+- `engine_gpu_reuse::the_gpu_is_opened_on_the_first_capture_and_kept`
+- `engine_paths_hardening::a_default_capture_lands_owner_only_inside_the_root`
+- `engine_paths_hardening::capture_never_follows_a_planted_temporary_file`
+- `engine_paths_hardening::a_capture_into_the_root_writes_the_png_by_rename`
+- `agent_acceptance::an_agent_plays_pong_branches_and_verifies_over_mcp`
+- `agent_capture_background::an_agent_capture_of_lantern_has_a_black_corner_and_pong_does_not`
+- `capture::capturing_twice_gives_identical_pixels_and_the_simulators_hash`
+- `capture::a_capture_larger_than_any_window_succeeds`
+- `capture::the_json_line_has_tick_hash_path_and_alive`
+- `capture::a_capture_above_the_texture_limit_is_an_error_not_a_panic`
+- `capture_dir_mode::the_default_capture_directory_is_owner_only_inside_the_root`
+- `front_end_parity::the_guide_examples_answer_the_same_through_every_front_end`
+- `game_background::lantern_has_a_black_void_and_pong_keeps_the_default`
+- `game_capture::a_capture_shows_paddles_ball_and_scores`
+- `game_capture::the_capture_command_writes_a_png_and_prints_the_hash`
+- `mcp_output_conformance::every_tool_success_and_error_conforms_to_its_output_schema`
+- `mcp_review::every_tool_answers_with_its_declared_response`
+- `tool::capture_prints_exactly_one_json_line_on_stdout`
+- `atlas_pages::uploads_make_an_array_of_at_least_two_layers`
+- `capture_review::one_capturer_renders_several_captures`
+- `clear_color::an_offscreen_frame_is_cleared_to_the_chosen_background`
+- `draw_list::a_green_rect_fills_its_half_size_and_no_more`
+- `draw_list::a_number_lights_both_digit_cells_and_leaves_the_gap_clear`
+- `draw_list::snap_draws_at_the_current_position_and_otherwise_interpolates`
+- `draw_list::items_are_culled_ordered_and_clear_items_are_skipped`
+- `frame_draw::shapes_draw_the_same_pixels_through_frames`
+- `frame_draw::screen_items_stay_in_the_letterbox_when_the_camera_moves`
+- `offscreen::an_enemy_draws_red_at_the_centre_over_the_clear_colour`
+- `offscreen::an_empty_list_renders_only_the_clear_colour`
+- `offscreen::only_a_player_instance_draws_a_player_coloured_centre`
+- `offscreen::the_same_input_renders_identically_and_the_grown_buffer_is_reused`
+- `offscreen::a_png_round_trips_the_size`
+- `offscreen::write_the_sample_scene`
+- `readback::readback_removes_row_padding_and_writes_png`
+- `sprite_draw::half_alpha_blends_over_what_is_below`
+- `sprite_draw::flip_x_mirrors_the_image`
+- `sprite_draw::the_higher_layer_wins_even_when_listed_first_and_tint_multiplies`
+- `sprite_draw::the_sprite_scene_matches_the_golden_capture`
+- `text_draw::text_draws_tinted_glyphs_and_leaves_gaps_clear`
+- `text_draw::the_text_scene_matches_the_golden_capture`
+- `unset_size::an_unset_target_size_draws_a_small_sprite_and_keeps_the_corner_clear`
+
+</details>
+
+The headless workspace run reached every test binary. The frozen Pong test above was the only failure. Workspace Clippy, rustfmt, the Wasm web check, and the runtime build with default features disabled passed. Both release runs printed their expected hashes.
+
+```text
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+The screen mouse tests failed first with E0599 for the missing input snapshot method, cursor-exit method, and game hook. The opt-in uses the renderer's 1280x720 letterbox on desktop and web. It records button transitions through the letterbox bars and clears the screen pointer on cursor exit. Games use world-space mouse input by default.
+
+The second workspace run had the same inherited Pong failure with the same GPU exclusions. Clippy, rustfmt, the Wasm web check, and the runtime build with default features disabled passed again. Both release hashes matched the outputs above.
+
+## [A5] Add the opt-in game shell
+
+The first slice adds Title, Playing, Paused and Settings with screen-space widgets and an independent
+gameplay tick counter. The red tests in `crates/game/tests/shell_phases.rs` cover start, pause, resume,
+quit, title drawing, mouse interaction, and matching the wrapped game's hashes and events.
+
+The phase test file failed first with E0432 for `Shell` and `ShellPhase`, then passed.
+The workspace run used the A4 GPU exclusions and reached every test binary. The only failure was
+the inherited `determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores` from the parent
+test file. Workspace Clippy, rustfmt, the Wasm web check, and the runtime without default features passed.
+
+The settings slice adds three volume sliders and applies changes to the audio buses in the players.
+The red tests are `crates/game/tests/shell_settings.rs` for the slider controls and hash isolation,
+and `crates/runtime/tests/runtime_shell_audio.rs` for bus routing.
+
+Both settings test files failed on missing symbols (E0432 and E0599), then passed.
+The settings values stay outside the shell hash. The desktop and web players apply the
+current volume when audio starts and apply changes before processing tick events.
+The second workspace run had the same inherited Pong failure and GPU exclusions.
+Clippy, rustfmt, Wasm, and the runtime without default features passed again.
+
+The save slice records replay inputs in chunks, verifies the final hash on load, and writes
+named desktop slots next to a supplied config path. The failing-first tests are
+`crates/game/tests/shell_saves.rs` and `crates/runtime/tests/desktop_saves.rs`.
+
+The save tests failed on the missing slot type and methods (E0432 and E0599), then passed.
+Desktop writes serialize before replacing the previous slot and use a temporary file in the
+same directory. Settings are restored by replaying menu inputs. Web persistence is out of scope.
+The third workspace run had the same inherited Pong failure and GPU exclusions, with all
+other checks passing.
+
+The play slice adds the opt-in flag and connects desktop keyboard, gamepad and slot handling.
+Test first in `crates/app/tests/play_shell_cli.rs`, `crates/app/tests/shell_restart.rs` and
+`crates/runtime/tests/runtime_shell_keyboard.rs`. The restart tests check that the games keep
+their end-screen Start action, with Escape and gamepad Select still available to pause.
+
+The read-only review found that an explicit soundtrack could start before applying restored
+volume settings. `crates/app/tests/play_shell_audio.rs` failed first with E0432 for the audio
+builder that accepts the saved volumes.
+
+The CLI and keyboard tests failed first on missing fields and helpers (E0609 and E0432).
+Both restart tests failed first because Start paused instead of restarting the game. The
+headless tests now pass for keyboard and gamepad controls, restart, and restored audio volume
+before music playback.
+
+`linterna play lantern --shell` opens the title menu. Start confirms and pauses during play.
+Escape and gamepad Select are mapped to Back. A game's end screen keeps its Start action.
+With `--save-slot <name>`, the runtime loads an existing slot and saves on normal close.
+Slots live in `saves/` beside `--config` or in the current directory with the embedded config.
+
+The final headless release runs printed:
+
+```text
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+The final device-free workspace run passed 900 tests and skipped the same 43 GPU-dependent
+tests listed under A4. The sole failure was the unchanged parent test
+`determinism::the_draw_list_has_paddles_ball_dashes_and_both_scores`. Its answer-key
+override is inherited by all four A5 commits. Clippy, rustfmt, the Wasm web check,
+and the runtime without default features passed for every commit.
+
+## [D1] Package games for macOS and the web
+
+The plan shares the release version through the workspace manifest. The macOS command builds the host release of `linterna` and copies it into the selected app, where its executable path selects the game. The web command packages the existing browser output with instructions for serving wasm. `xtask/tests/bundle.rs` covers plist fields and escaping, identifier formatting, file layouts and unknown games. `crates/app/tests/bundled_play.rs` covers launch routing without opening a window.
+
+Both new test files first failed to compile with `E0432` for the missing bundle APIs. All six tests passed after implementation. The release runs printed Pong `125a5681757a3348` at 3600 ticks and Lantern `e8aecd14507a9b7f` at 600 ticks.
+
+The macOS build keeps release stripping disabled because the macOS 27 loader rejected a stripped procedural macro with a misaligned LINKEDIT string pool. Both assembled plists passed `plutil -lint`. The installed binaries declared a deployment target of 13.0 and selected the `play` command when invoked with `--help`.
+
+The workspace test run excluded the following GPU and capture tests.
+
+```text
+agent_acceptance::an_agent_plays_pong_branches_and_verifies_over_mcp
+agent_capture_background::an_agent_capture_of_lantern_has_a_black_corner_and_pong_does_not
+atlas_pages::uploads_make_an_array_of_at_least_two_layers
+capture::a_capture_above_the_texture_limit_is_an_error_not_a_panic
+capture::a_capture_larger_than_any_window_succeeds
+capture::capturing_twice_gives_identical_pixels_and_the_simulators_hash
+capture::the_json_line_has_tick_hash_path_and_alive
+capture_dir_mode::the_default_capture_directory_is_owner_only_inside_the_root
+capture_review::one_capturer_renders_several_captures
+clear_color::an_offscreen_frame_is_cleared_to_the_chosen_background
+draw_list::a_green_rect_fills_its_half_size_and_no_more
+draw_list::a_number_lights_both_digit_cells_and_leaves_the_gap_clear
+draw_list::items_are_culled_ordered_and_clear_items_are_skipped
+draw_list::snap_draws_at_the_current_position_and_otherwise_interpolates
+engine_capture::capture_rejects_a_zero_size
+engine_capture::capture_writes_a_png_and_describes_it
+engine_gpu_reuse::the_gpu_is_opened_on_the_first_capture_and_kept
+engine_paths_hardening::a_capture_into_the_root_writes_the_png_by_rename
+engine_paths_hardening::a_default_capture_lands_owner_only_inside_the_root
+engine_paths_hardening::capture_never_follows_a_planted_temporary_file
+frame_draw::screen_items_stay_in_the_letterbox_when_the_camera_moves
+frame_draw::shapes_draw_the_same_pixels_through_frames
+front_end_parity::the_guide_examples_answer_the_same_through_every_front_end
+game_background::lantern_has_a_black_void_and_pong_keeps_the_default
+game_capture::a_capture_shows_paddles_ball_and_scores
+game_capture::the_capture_command_writes_a_png_and_prints_the_hash
+mcp_output_conformance::every_tool_success_and_error_conforms_to_its_output_schema
+mcp_review::every_tool_answers_with_its_declared_response
+offscreen::a_png_round_trips_the_size
+offscreen::an_empty_list_renders_only_the_clear_colour
+offscreen::an_enemy_draws_red_at_the_centre_over_the_clear_colour
+offscreen::only_a_player_instance_draws_a_player_coloured_centre
+offscreen::the_same_input_renders_identically_and_the_grown_buffer_is_reused
+offscreen::write_the_sample_scene
+readback::readback_removes_row_padding_and_writes_png
+sprite_draw::flip_x_mirrors_the_image
+sprite_draw::half_alpha_blends_over_what_is_below
+sprite_draw::the_higher_layer_wins_even_when_listed_first_and_tint_multiplies
+sprite_draw::the_sprite_scene_matches_the_golden_capture
+tool::capture_prints_exactly_one_json_line_on_stdout
+unset_size::an_unset_target_size_draws_a_small_sprite_and_keeps_the_corner_clear
+```
+
+The run also excluded `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report` because they invoke the gate CLI. The parent test files were byte-identical in the candidate.
+
+The headless workspace suite, workspace Clippy with warnings denied, formatting check, wasm check, and runtime check without default features passed. Both web bundles contained copies of their game page, generated JavaScript and wasm, plus a README specifying `application/wasm`.
+
+## [PERF-2] Steer in grid-cell order
+
+Plan: retain the grid's cell and slot key order, gather live positions and velocities at the end of the grid build, steer over the sorted prefix, and write results to slots using the inverse permutation. Compare squared speed against the first integer speed above the cap. The hypothesis is that contiguous neighbor reads and nearby cells reusing cache lines will make steering 3x to 4x faster at 1M, with the squared comparison saving one square root per live entity.
+
+Failing-first file: `crates/sim/tests/sorted_steering.rs` will compare slot-order and sorted-order results across randomized ticks, including dead slots and respawn, and check the integer speed cap boundary. Then compare headless release timings and hashes against the parent, run the local determinism comparisons, and verify the workspace.
+
+Red: `cargo test -p sim --test sorted_steering` produced E0432 for `sim::steer::SortedSteering` on the parent. Both tests pass on the candidate. Steering keeps the pinned cell and neighbor order, gathers the live prefix of the grid keys, and writes each result to its original slot. The parallel gather publishes the rank for each live slot with a relaxed atomic store, then joins before results are read.
+
+The parent has no `cargo xtask bench` subcommand. A local release harness called `CpuSim::tick` for 20 scripted ticks per run, with the parent and candidate paired in each thread mode. Median and minimum are whole-tick wall times. Output from the paired runs on the arm64 Mac:
+
+```text
+scenario    threads  variant    median_ms   min_ms   1-min load before -> after
+swarm-1m         14  parent        44.706   37.315   14.33 -> 14.33
+swarm-1m         14  candidate     26.943   22.597   14.33 -> 14.95
+swarm-1m          1  parent       525.404  483.145   14.95 -> 13.72
+swarm-1m          1  candidate    143.997  133.900   13.72 -> 13.72
+swarm-100k       14  parent         3.505    2.636   13.72 -> 13.72
+swarm-100k       14  candidate      3.262    2.159   13.72 -> 13.72
+swarm-100k        1  parent        13.987   12.670   13.72 -> 13.72
+swarm-100k        1  candidate     10.208    9.918   13.72 -> 13.72
+```
+
+The parent and candidate matched every checked tick in both thread modes. Headless parity output:
+
+```text
+swarm-100k: 300 identical hashes, final 0b4938c746f549f3
+clump-1m: 60 identical hashes, final 9b4e4d97e38882a9
+swarm-1m: 60 identical hashes, final 8f454e536e74350e
+swarm-10m: 3 identical hashes, final a9003dee32bea748
+```
+
+Local step-tier determinism passed on swarm-100k, clump-1m, and swarm-1m, including replay verification and seeks. The 10M scenario is outside the step tier and passed the same comparisons in a three-tick smoke test.
+
+A separate instrumented release run timed steering and slot writeback from the end of grid build and gather through the last slot write. The 20-tick runs used a 1-minute load average of 10.11 to 11.39. Phase output:
+
+```text
+multi parent: steer + writeback median 37.778 ms, min 30.906 ms
+multi candidate: steer + writeback median 11.032 ms, min 8.902 ms
+single parent: steer + writeback median 478.204 ms, min 452.429 ms
+single candidate: steer + writeback median 87.936 ms, min 82.870 ms
+```
+
+PERF-1 recorded a windowed swarm-100k ratio of 0.959. A headless check used the candidate's sim thread, tick clock, and scheduler with 60 Hz frame deadlines and zero rendering time. The 1-minute load was 10.11 to 10.13. This measures the scheduler without rendering or present overhead.
+
+```json
+{"scenario":"swarm-100k","frames":600,"warmup":120,"time_ratio":1.000000,"dropped_ns":0}
+```
+
+Workspace verification passed with 887 tests and 40 GPU-dependent tests filtered. Two GPU cases initially surfaced through capture helpers and failed for lack of an adapter: `front_end_parity::the_guide_examples_answer_the_same_through_every_front_end` and `game_background::lantern_has_a_black_void_and_pong_keeps_the_default`. Clippy, formatting, the web wasm check, the runtime no-default-features check, and the sim and replay release tests all passed. All 241 existing Rust test files match their parent bytes, with no headless answer-key failures and no protected edits. The controller owns the step-tier gate run.
+
+Headless game-run output:
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+## [PERF-3] Build the grid with stable counting sort
+
+This step replaces the CPU tick's comparison sort, serial range scan, and separate gather with a stable row count and scatter in 16K-slot chunks, followed by a stable column sort and gather per row. The hypothesis is that doing linear passes over the keys and writing ranges and gather data in the column pass will roughly halve the grid phase at 1M slots. The comparison builder serves as the reference.
+
+The first test in `crates/sim/tests/counting_grid.rs` compares the new builder's keys and ranges against `build_grid_with` in repeated builds with varying sizes, including empty, one slot, tied keys, and dead slots. Verification compares 20 headless release ticks per thread mode against the parent and checks the game hashes and the workspace.
+
+The new test produced E0432 for `sim::grid::CountingGrid` on the parent and passed after implementation. The row prefix assigns each chunk a disjoint span in each row in slot order. The column pass preserves that order while writing each row's keys, half-open ranges, positions, velocities, and slot ranks. Dead slots keep their original order in the final bucket. Empty cells retain zero starts and ends.
+
+A local arm64 release harness called parent and candidate `CpuSim::tick` directly, alternating their order over 20 scripted swarm-1m ticks per thread mode. The one-thread run used `Threads::Single`. Both builds timed the grid phase through the last gather write.
+
+```text
+arm64
+swarm-1m, 20 alternating parent/candidate ticks per thread mode
+ 8:59  5 users, load averages: 37.85 30.40 28.76
+threads  variant    phase         median_ms     min_ms
+     14  parent     grid+gather      15.338     12.254
+     14  parent     whole tick       49.310     34.498
+     14  candidate  grid+gather       8.235      6.121
+     14  candidate  whole tick       38.962     23.221
+20 identical per-tick hashes, final 2933244e4bf7568c
+ 8:59  5 users, load averages: 36.90 30.33 28.74
+threads  variant    phase         median_ms     min_ms
+      1  parent     grid+gather      35.540     32.075
+      1  parent     whole tick      152.767    142.009
+      1  candidate  grid+gather      25.801     21.948
+      1  candidate  whole tick      140.118    129.135
+20 identical per-tick hashes, final 2933244e4bf7568c
+ 8:59  5 users, load averages: 34.83 30.00 28.63
+```
+
+The device-free workspace run passed 937 tests. It filtered the 43 GPU and capture cases listed under A4, plus `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report`, which invoke the gate CLI. All 262 parent Rust test files were byte-identical in the candidate. The headless answer-key run found zero failures, and the diff needs no protected-edit flags.
+
+Workspace Clippy, rustfmt, the wasm web check, and the runtime check without default features passed. The two headless release game runs printed these matches for the pinned hashes.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+## [PERF-4] Share steering candidates per cell
+
+The CPU steering pass will gather the first K+1 candidates once per occupied cell in dy, dx, and sorted slot order. Each entity will skip its own index and take at most K candidates. The hypothesis is a 1.5x to 3x speedup in steering, with the largest gain in clump-1m, because entities in crowded cells reuse the same ordered positions.
+
+The first tests in `crates/sim/tests/cell_steering.rs` call `CellSteering::integrate` and compare its output with per-entity steering over multiple ticks. They exercise randomized worlds and a clump at the arena edge, including sparse cells, dead slots, and the full supported cap. Then both builds will run the same headless release tick harness on swarm-1m and clump-1m with 14 threads and one thread.
+
+The red run produced E0432 for `sim::steer::CellSteering`. The new tests passed with the shared path. The grid gathers up to three contiguous row spans, preserving cell and slot order. Parallel work splits at cell boundaries, and a large cell can use several workers after gathering its prefix.
+
+A separate parent/candidate run matched every tick for both thread modes over the step tier's 60-tick length for 1M scenarios. Output from each thread mode:
+
+```text
+swarm-1m
+60 identical hashes, final 8f454e536e74350e
+clump-1m
+60 identical hashes, final 9b4e4d97e38882a9
+```
+
+The device-free workspace run used byte-identical copies of all 270 parent test files. All 937 executed parent tests and both new tests passed. The run excluded the 43 GPU and capture tests listed under A4, plus `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report`, which launch the gate CLI. No answer-key or protected-edit flags were identified.
+
+Workspace Clippy with warnings denied, rustfmt, the web WASM check, the runtime check without default features, and the release sim and replay suites passed. The headless release game commands printed:
+
+## [E1] Add the deterministic tile noise field
+
+The plan adds a multi-source noise field to `world`. It shares the existing straight and diagonal step costs with pathfinding and subtracts material damping when sound crosses solid tiles. Each tile keeps its strongest audible source, breaking ties by coordinate.
+
+The first test file is `crates/world/tests/noise_field.rs`. Its first test, `open_field_loses_ten_straight_and_fourteen_diagonally`, checks falloff and source attribution. The other tests cover walls, detours, competing sources, rectangle bounds, silence and determinism.
+
+The new tests first failed with E0432 for `world::NoiseEvent` and `world::noise_field`. All nine passed after implementation. The 14 parent world test files matched the parent byte-for-byte and passed all 48 tests against the candidate code. The diff needs no answer-key or protected-edit flags.
+
+The device-free workspace run passed 946 tests. It filtered the 43 GPU and capture tests listed under A4, plus `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and `gate_size::unresolvable_parent_still_writes_a_failing_report`, which invoke the gate CLI. Workspace Clippy, rustfmt, the Wasm web check, and the runtime check without default features passed.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+The headless release harness called `CpuSim::tick` directly on the two builds, alternating which build went first on each scripted tick. The 14-thread case used a dedicated Rayon pool. The one-thread case used `Threads::Single`. The timing includes the first tick and excludes world creation and I/O.
+
+```text
+arm64, 20 paired release CpuSim::tick calls, first tick included
+9:39  5 users, load averages: 24.04 34.36 38.50
+swarm-1m   14 parent      45.652 ms median   30.232 ms min
+swarm-1m   14 candidate   38.779 ms median   29.493 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 24.04 34.36 38.50
+swarm-1m    1 parent     153.836 ms median  143.802 ms min
+swarm-1m    1 candidate  134.163 ms median  125.245 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 23.39 34.06 38.37
+clump-1m   14 parent      36.968 ms median   26.000 ms min
+clump-1m   14 candidate   35.003 ms median   19.984 ms min
+20 identical hashes, final 91ed510db31774a0
+9:39  5 users, load averages: 23.20 33.84 38.27
+clump-1m    1 parent     124.454 ms median  117.221 ms min
+clump-1m    1 candidate   88.269 ms median   84.246 ms min
+20 identical hashes, final 91ed510db31774a0
+9:39  5 users, load averages: 22.38 33.50 38.12
+```
+
+A separate run with identical instrumentation in both builds timed from the end of the grid build through slot writeback.
+
+```text
+arm64, 20 paired release steering+writeback measurements inside CpuSim::tick, first tick included
+9:39  5 users, load averages: 22.38 33.50 38.12
+swarm-1m   14 parent      25.459 ms median   18.852 ms min
+swarm-1m   14 candidate   22.461 ms median   13.272 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 22.38 33.50 38.12
+swarm-1m    1 parent      97.461 ms median   89.634 ms min
+swarm-1m    1 candidate   76.281 ms median   71.043 ms min
+20 identical hashes, final 2933244e4bf7568c
+9:39  5 users, load averages: 21.39 33.11 37.95
+clump-1m   14 parent      20.184 ms median   13.560 ms min
+clump-1m   14 candidate   13.926 ms median    7.944 ms min
+20 identical hashes, final 91ed510db31774a0
+9:39  5 users, load averages: 21.39 33.11 37.95
+clump-1m    1 parent      80.312 ms median   73.300 ms min
+clump-1m    1 candidate   43.120 ms median   38.890 ms min
+20 identical hashes, final 91ed510db31774a0
+9:40  5 users, load averages: 20.96 32.82 37.82
+```
+
+## [G1] Generate a seeded survival neighbourhood
+
+The generator varies ten houses within fixed street blocks, generates their
+chunks from the seed, and exposes rooms, openings, containers and perimeter spawn
+tiles as layout data. The first red run covers
+`neighbourhood::same_seed_reconstructs_layout_and_tiles` and the connectivity
+and opening-state tests in the same new file.
+
+With an empty library scaffold, `cargo test -p survival --test neighbourhood`
+failed with E0432 for `DoorState`, `layout` and `neighbourhood`. All four tests
+passed with the generator. The workspace glob picks up the new crate, which
+needs `--allow-new-member survival`.
+
+The device-free workspace suite passed with the GPU and gate-invocation tests
+filtered. The existing test files are byte-identical to the parent and there
+are no answer-key failures. Workspace Clippy, formatting, the web wasm check
+and the runtime check without default features passed.
+
+## [G1] Register the survival map preview
+
+Draw the generated street and house geometry at tick zero. The optional
+layout overlay marks loot containers and edge spawn tiles for agent captures.
+The first red files are `crates/survival/tests/preview.rs` for the draw list
+and `crates/app/tests/survival_preview.rs` for registration and replay.
+
+The draw-list test first failed to compile with E0432 and E0433 for the
+missing preview types and game dependency. The initial registry tests failed
+with `unknown game "survival"`. The opt-in registry test then failed with E0425
+for `agent_registry_with_previews`. The ordinary gate suite runs independently
+of answer-key overrides, and the frozen catalog test expects exactly Pong and
+Lantern. The REPL and MCP opt into Survival with `--previews`, keeping the
+default catalog and its guide example intact.
+
+The device-free workspace suite passed with the same GPU and gate-invocation
+filters as the generator commit. The existing parent tests pass and no answer-key
+or protected-edit flags are needed. Workspace Clippy, formatting, the web wasm
+check and the runtime check without default features passed. The pinned headless
+release runs printed these results for both commits.
+
+## [E2] Add symmetric tile visibility
+
+The plan adds integer symmetric shadowcasting to `world` across eight octants. It takes a caller-supplied opacity predicate and returns a set in ascending tile coordinate order. The radius is an inclusive Euclidean distance between tile centers.
+
+The first test file is `crates/world/tests/visibility_field.rs`. Its first test, `an_open_room_reveals_every_tile_in_the_circle`, checks the full radius in all directions. Other tests check shadows, doorways, reciprocity on seeded maps, deterministic ordering, zero radius and coordinate limits.
+
+The first run failed with E0432 for `world::VisibilitySet` and `world::visible_tiles`. All eight new tests passed after implementation. All 265 parent Rust test files matched byte-for-byte. The headless workspace run passed 956 tests against the candidate, with the 43 GPU and capture tests listed under A4 and the two gate CLI tests listed under E1 filtered out. No answer-key or protected-edit flags are needed.
+
+Workspace Clippy, rustfmt, the Wasm web build check and the runtime check without default features passed.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+## [G2] Add the survival player and run state
+
+Plan: initialize a seeded run with configurable movement rates and zombie cap,
+a player, full needs, an elapsed clock, opening states, and empty zombie and item
+collections. Move the player through the neighbourhood with fixed-point sweeps
+and aim with the recorded world mouse. Preserve the in-development preview
+option and the original preview config with default run settings.
+
+`crates/survival/tests/player_run.rs` first failed with E0432 for the missing
+`RunConfig` and `SurvivalRun`. The five tests passed after implementation. They
+cover wall collision, walk and run speeds, world-space aim, replay and seek
+hashes, and invalid rates.
+
+The device-free workspace suite passed 963 tests with the 43 GPU and capture
+tests listed under A4 filtered. The run also excluded the two tests that invoke
+the gate CLI, `gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and
+`gate_size::unresolvable_parent_still_writes_a_failing_report`. The parent test
+files were byte-identical, and the Survival neighbourhood, preview and app
+registry tests were rerun directly. No answer-key or protected-edit flags are
+needed.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+Workspace Clippy, rustfmt, the web Wasm check and the runtime check without
+default features passed.
+
+## [G2] Wire survival door interaction and player drawing
+
+Plan: a fresh interact press toggles the aimed-at door within reach if there is
+a clear path to the opening. An open door cannot close on the player's body.
+Keep the collision map and the preview in sync with the opening state. Draw the
+player and the recorded aim so they can be inspected in the map preview.
+
+First red file: `crates/survival/tests/door_interaction.rs`. It exercises reach,
+press edges, collision, the preview draw list, and replay and seek across edits.
+
+All three tests failed on the parent. Two observed a still-closed door after an
+interact press, and the draw-list test found no player marker. All three passed
+with interaction and drawing in place.
+
+The device-free workspace suite passed 966 tests with the same GPU, capture
+and gate CLI filters as the first G2 commit. Workspace Clippy, rustfmt, the web
+Wasm check and the runtime check without default features passed. The parent
+neighbourhood, preview, player run and app registry tests were also rerun
+directly with no failures. No answer-key or protected-edit flags are needed.
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+## [Q4] Add opt-in positional event audio
+
+The plan adds `TickCtx::emit_at` and records positions by event index so
+ordinary event literals and old replay records still work. Desktop and web
+use the camera centre to apply linear distance falloff and horizontal pan to
+configured events. The new `positional_audio` integration test first exercises
+`positioned_events_use_distance_and_pan_relative_to_the_listener` and covers
+configuration, legacy playback and replay round-tripping.
+
+The new audio test file first failed to compile with E0432, E0599 and E0609
+for the missing position APIs and replay field. All five tests passed after
+implementation.
+
+The device-free workspace run passed 963 tests. It skipped the 43 GPU and
+capture cases listed under A4 and D1, plus
+`gate_env_git::the_gate_itself_ignores_a_leaked_git_dir` and
+`gate_size::unresolvable_parent_still_writes_a_failing_report`, which invoke
+the gate CLI. All 268 parent Rust test files were byte-identical. The parent
+tests exercised against the candidate passed. No answer-key or protected-edit
+flags are needed.
+
+Workspace Clippy with warnings denied, rustfmt, the Wasm web check, and the
+runtime check without default features passed. The headless release runs
+printed:
+
+```json
+{"game":"pong","hash":"125a5681757a3348","tick":3600}
+{"game":"lantern","hash":"e8aecd14507a9b7f","tick":600}
+```
+
+## [Q1] Add deterministic easing and tweens
+
+Add fixed-point easing and absolute-tick interpolation in `fixed`.
+The first red test file is `crates/fixed/tests/easing.rs`, beginning with
+`easing_clamps_to_exact_endpoints`.
+
+The first run failed with E0432 for `Ease`, `Tween` and `ease`. All six
+tests passed with the implementation.
+
+The filtered headless workspace suite, Clippy, formatting, web wasm
+check and runtime check without default features passed. Two capture cases
+hit the unavailable GPU adapter before the GPU filter was complete.
+No answer-key or protected-edit flags are needed.
+
+## [Q2] Add a deterministic 2D camera
+
+Add a fixed-point camera that follows a chunked world position, fits its view
+within optional bounds, eases zoom and applies seeded shake. The first red
+test file is `crates/game/tests/camera.rs`, beginning with
+`following_stays_still_inside_the_deadzone`.
+
+The first run failed with E0432 for `game::Camera`. All seven tests passed
+with the camera, including bounds across chunks and at different viewport
+aspects, an interrupted zoom, and repeated shake samples with the same seed.
+
+The filtered headless workspace suite, Clippy, formatting, web wasm check
+and runtime check without default features passed. No answer-key or
+protected-edit flags are needed.
+
+## [Q3] Add tick-driven sprite animation clips
+
+Add tick-indexed sprite playback and frame-change events. Accept optional
+clips in the asset manifest and generate constructors from validated image
+names. The first red test files are `crates/game/tests/anim.rs` and
+`xtask/tests/asset_clips.rs`.
+
+The animation tests first failed with E0432 for `Clip` and `Playback`. The
+asset tests failed because the old manifest rejected `clips`. Both files
+passed with the implementation, as did the unchanged parent files
+`xtask/tests/assets_pack.rs` and `xtask/tests/assets_fresh.rs`.
+`cargo xtask assets --check` confirmed the committed asset tables are current.
+
+The filtered headless workspace suite, Clippy, formatting, web wasm check
+and runtime check without default features passed. No answer-key or
+protected-edit flags are needed.
+
+## [E3V2] Carry lights and the ambient level into the frame
+
+Keep the camera API and its `View` literals compatible. Give games a daylight
+default through `Game::ambient` and pass that level to desktop, web, and capture
+frames. Build world lights using the existing draw-list interpolation. The
+first red tests are `render::light_frame` and `runtime::runtime_view_ambient`.
+
+The first runs failed with missing light, ambient and frame-building symbols
+(E0432, E0599 and E0609). The required cloud checks passed, including the GPU
+tests and both simulation hashes. The cloud scratch copy compiled and passed
+all 1044 tests from ab1df57. No answer-key or protected-edit flags are needed.
+
+## [E3V2] Draw lights through an offscreen light buffer
+
+Reuse the reviewed light shaders and composite pass. Below full daylight,
+add world lights over ambient and multiply the world by that buffer before
+drawing the HUD. The first red tests are `render::light_draw` and
+`app::game_daylight`, including the goldens and the capture of a dark room.
+
+Before the light pass, both golden tests and the dark room capture failed
+as expected. The required cloud checks passed, including both goldens and
+the simulation hashes. The restored ab1df57 suite and the two test files
+from the first commit compiled and passed in the cloud scratch copy
+(1052 tests). No answer-key or protected-edit flags are needed.
+
+The Lantern PNG fingerprint varied across cloud runs. Rendering both
+versions on one cloud worker produced byte-identical daylight PNGs for
+Pong and Lantern, with a repeat capture of the parent as a control.
+
+## [G3] Add zombie states and shared movement fields
+
+Plan: store fixed-point positions and tile waypoints. Investigators share a
+distance field by destination and wanderers use counter-based random movement.
+Clear fields when an opening changes. The first red file is
+`crates/survival/tests/zombie_movement.rs`.
+
+## [G3] Give zombies hearing, sight and attacks
+
+Plan: propagate positioned noise once per tick, check short-range tile
+visibility with a smaller radius at night, and let hunting zombies draw
+others. Track the last sighting and apply contact damage. The first red file
+is `crates/survival/tests/zombie_senses.rs`.
+
+## [G3] Let zombies break blocked openings
+
+Plan: prefer reachable routes to the place a zombie is pursuing. If a
+building is sealed, approach an opening from the reachable side and
+resolve hits against the same map for that tick. Windows take fewer hits.
+The first red file is `crates/survival/tests/zombie_doors.rs`. Review added
+`crates/survival/tests/zombie_escape.rs`, which first failed when a pursuit
+stalled inside a sealed house.
+
+## [G3] Spawn deterministic zombie waves at the edge
+
+Plan: spend integer spawn credit at rates for daylight, night, and sleep.
+Spawn on the perimeter within the configured cap.
+Delay a spawn when every edge tile is occupied. Measure 2,000 hunting
+zombies in a headless run. The first red file is
+`crates/survival/tests/zombie_waves.rs`.
+
+## [I-0] Add optional recorded aim
+
+Plan: keep existing player and mouse literals valid by adding per-slot aim to `Inputs`. Preserve the aim-free writer shape and canonicalization.
+
+First failing test: `crates/game/tests/recorded_aim.rs` (`optional_aim_preserves_the_legacy_input_shape`).
+
+Red on the cloud runner: E0599 for the missing accessor and E0609 for the missing field.
+
+Cloud checks passed: workspace tests with devices disabled, Clippy, formatting, wasm web, runtime without default features, and the archived ab1df57 workspace tests.
+
+## [I-0] Freeze the host and output interface
+
+Plan: add the host event, physical key and rumble ABI while retaining the existing device wiring.
+
+First failing test: `input_host_contract::backends_exchange_platform_independent_events_in_delivery_order` (E0432 for the missing input module).
+
+Cloud checks passed, including the archived ab1df57 test compilation on a scratch copy.
+
+## [I-0] Freeze the binding interface
+
+Plan: type named targets, profiles and source kinds, and validate the manifest and effective bindings.
+
+First failing test: `input_binding_contract::profiles_validate_targets_and_replace_whole_bindings` (E0432 for the missing binding types).
+
+Cloud checks passed, including the archived ab1df57 test compilation on a scratch copy.
+
+## [I-0] Define the fixed input coordinator interfaces
+
+The coordinator holds the viewport and map, delegates host state and gestures, and packs canonical inputs. It uses the renderer's tick projection camera.
+
+The first red run of `input_coordinator_contract::coordinator_delivers_viewport_and_map_and_packs_canonical_input` failed because the coordinator and gesture API imports were missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Freeze pre-cutover replays and Shell saves
+
+The Pong and Lantern fixtures capture the replay writer, one-to-four-player reader, Shell history, and baseline state hashes.
+
+The first red run of `input_contract_legacy::legacy_replay_and_shell_save_verify` failed because the frozen replay file was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Add the named-binding resolver conformance case
+
+A reference resolver and handwritten slot expectations exercise separate manifests, source OR, axis opposition, and inversion.
+
+The first red run of `input_named_bindings::named_bindings_resolve_to_declared_slots` failed because the resolver and its golden slot fixture were missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check quantization and mouse projection
+
+The fixture tick driver and reference state exercise exact deadzones, non-finite reports, wheel saturation, and camera and letterbox projection.
+
+The first red run of `input_projection::quantization_has_fixed_boundaries` failed because the quantized input fixture was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Compare scripted native and browser input batches
+
+Scripted queues and a browser snapshot source deliver equivalent native and web traces to the fixed coordinator.
+
+The first red run of `input_batches::same_batches_yield_same_inputs` failed because the complete tick inputs were missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check pad assignment and focus transitions
+
+The pad cases cover stable slots, FIFO promotion, disconnected reports, and held inputs across blur and refocus.
+
+The first red run of `input_slots::two_pads_drive_two_players` failed because the complete input for the two-pad fixture was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check touch gestures and focused text
+
+A test-only gesture recognizer and scripted touch and text sources cover capture, CSS scaling, blur, cancellation, and sampled impulses.
+
+The first red run of `input_touch_text::catch_up_keeps_levels_and_drains_impulses_once` failed because the catch-up golden trace was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check settings edits and legacy binding imports
+
+The in-memory store exercises queued edits, persistence, per-entry fallback, failed writes and legacy full-map imports.
+
+The first red run of `input_settings::legacy_bindings_keep_default_stick_and_empty_actions` failed because the legacy bindings document was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Check rumble isolation and recorded aim
+
+The output and replay cases compare supported, unsupported and disabled rumble, then verify and seek recorded rebinding, gestures and optional aim.
+
+The first red run of `input_recording_output::aim_stick_round_trips_and_stays_optional` failed because the aim replay input fixture was missing.
+
+The five required cloud checks and the archived ab1df57 test compilation passed.
+
+## [I-0] Review fixes: canonical aim, no mouse-direction aim, stronger legacy and aim tests
+
+Controller review of the I-0 lane. Mouse-direction aim is dropped from the contract: the coordinator never sees the player's position (it lives in game state), so mouse aiming stays in the recorded mouse position and games derive the direction. `Inputs::clamped` now canonicalizes aim before recording (`-32768` to `-32767`, `[0, 0]` to `None`) so equal intent has one recorded form. `SignedAxis` rejects unknown fields like the other binding types, and the MCP instructions document `aim`. New tests: `input_legacy_buttons.rs` (bound keys, a pad button and a second player through the legacy import, compared against the old `InputState`, with non-vacuity checks) and `input_aim_rounding.rs` (round to nearest, per-component clamp, canonical form). The one edit to an earlier I-0 test file swaps its `MouseDirection` source for the right stick (`--allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`).
+
+Parked for later lanes, recorded here so they are not lost: rumble routing and its stop-on-blur and clear-on-disconnect rules have no `LiveInput` API yet, so `rumble_is_output_only` only checks slot lookup until the runner cutover lane adds routing and a new test; refreshing a stick held through blur is an adapter duty (the backend re-reports live axes on refocus) and gets its test in the desktop and web device lanes; the `LiveInputState` and `GestureRecognizer` seams are scaffolding the cutover lane seals (spec, Owner decisions).
+
+## [P-0] Add the opt-in physics contract types
+
+Add the workspace member and its engine-owned fixed-point commands, query
+types, and results. The first red test is
+`common_value_rules_are_fixed_and_directional` in
+`crates/physics/tests/contract.rs`. The empty crate failed on unresolved
+physics types. The member uses the existing workspace glob and requires
+`--allow-new-member physics`.
+
+## [P-0] Register exact physics backend profiles
+
+Define the factory and backend traits, identity, and debug output. Resolve
+only explicitly registered exact identities. The first red test is
+`registry_selects_an_exact_backend_identity` in
+`crates/physics/tests/registry.rs`.
+
+## [P-0] Validate physics profiles and fixed-point geometry
+
+Validate the profile envelope, checked rebasing, casts, and canonical convex
+geometry. The first red test is `validates_profile_limits_and_rebases_with_checked_arithmetic`
+in `crates/physics/tests/config.rs`.
+
+## [P-0] Stage ordered physics command batches
+
+Stage topology and command changes with persistent high-water marks, then
+validate and sort the characters against the staged world. The first red
+test is `stages_regular_commands_before_sorted_characters_and_rejects_conflicts`
+in `crates/physics/tests/ordering.rs`.
+
+## [P-0] Encode and hash versioned physics checkpoints
+
+Encode the pinned backend and config, tick, and length-delimited solver bytes
+in little endian. The first red test is
+`checkpoint_is_little_endian_and_hashes_identity_config_tick_and_state` in
+`crates/physics/tests/checkpoint.rs`.
+
+## [P-0] Add a branchable scripted physics backend
+
+Drive a world from explicit input transitions and committed output frames.
+Restore through the branch tape into a temporary world. The first red test
+is `scripted_factory_rejects_unlisted_batches_and_restores_either_branch`
+in `crates/physics/tests/script.rs`.
+
+## [P-0] Validate collider, joint, and command definitions
+
+Reject invalid body, collider, and joint definitions before publication,
+including transformed or unordered tile occupancy. The first red test is
+`rejects_zero_mass_unsorted_tiles_and_transformed_static_grids` in
+`crates/physics/tests/definitions.rs`.
+
+## [P-0] Freeze the scripted physics conformance fixtures
+
+Run the named fixture cases through explicit factory registration. Exercise
+replay, seek, rollback, discrete outputs and query/debug invariance.
+Use capability declarations for the numerical quality scenes. The first
+red target is `crates/physics/tests/conformance.rs`.
+
+## [P-0] Freeze legacy game and horde baselines
+
+Check frozen replay v1 records, long-running bot hashes, and the horde
+simulator's independent snapshot path. The first red test is
+`legacy_games_keep_their_recorded_hashes` in
+`crates/app/tests/legacy_physics_baseline.rs`. The red run lacked the two
+recorded fixtures. Once the gate overlays the new data on the parent,
+the legacy behavior is already present, so this slice uses
+`--coverage-only "Freeze existing game and horde behavior"`.
+
+## [P-0] Run the portable physics trace headlessly
+
+Print the scripted profile's frozen tick hashes, sensor edges, and checkpoint
+bytes. Accept a mid-run checkpoint for continuation. Compile the portable
+wasm entry, with host execution and cross-target checkpoint exchange tracked
+for Snapshot and game wiring. The first red test is
+`same_profile_hashes_match_native_and_wasm` in
+`crates/physics/tests/trace_contract.rs`.
+
+## [P-0] Review fixes: satisfiable debug fixture, height-scaled stack bound, explicit capabilities, rollback under load
+
+Controller review of the P-0 lane. The tick-1 debug fixture no longer demands Contact and Sleeping segments, which a correct solver cannot have yet (sleep needs 30 ticks at rest). The stack scene's vertical bound now grows by the penetration bound per contact below each box, so a solver resting at its allowed slop passes. `PhysicsFactory::supports` has no default (the scripted factory declares none), `verify_registered` takes the capabilities a profile must ship with, and it now also runs `verify_rollback_under_load`: a five-box stack checkpointed mid-settle under gravity must match tick for tick through the sleep window. Edits to earlier P-0 fixture files: `--allow-protected-edits crates/physics/tests/fixtures/mod.rs crates/physics/tests/fixtures/quality.rs crates/physics/tests/fixtures/rollback.rs`. Remaining notes for later lanes are in the spec's review notes.
+
+## [G4] Add player vision, remembered terrain, day-night ambient and heard ripples
+
+Plan: add `crates/survival/src/vision.rs` with player line-of-sight using
+`world::visible_tiles` (day radius 14, night torch radius 6), hashed remembered
+terrain (`RememberedTile` grid per neighbourhood tile, never remembered
+zombies), integer day-night ambient curve driven by `RunConfig::day_ticks`
+wired through `Game::ambient`, and presentation-only sound ripples derived from
+the propagated noise field (not hashed, bounded lifetime). Keep `Survival`
+preview and `layout_overlay` at full daylight. The first red file is
+`crates/survival/tests/vision_state.rs`.
+
+## [G4] Draw player sight, dimmed terrain, torch light and sound ripples
+
+Plan: add `crates/survival/src/view.rs` for `SurvivalRun` (keeping `Survival`
+and `layout_overlay` on the full-map preview). Center the camera on the player,
+draw only tiles in the player's E2 visible set plus remembered terrain dimmed,
+draw zombies only when inside the visible set (never remembered zombies,
+including at the night torch edge), emit the player's torch `DrawItem::Light`
+at night with radius matching `NIGHT_VISION_RADIUS`, draw heard sound ripples
+as expanding yellow circles at their source, and draw a screen-space day/night
+clock. The first red file is `crates/survival/tests/vision_view.rs`.
+
+## [Q5] Add the particle emitter configuration
+
+Plan: add `game::particles::EmitterConfig` beside the camera and animation
+clips, with decimal-string fixed values, lifetime and speed ranges, a base
+direction and spread, gravity, drag, a size range, a `Color` ramp and a cap.
+The first red test is
+`the_default_config_validates_and_round_trips_as_strings` in
+`crates/game/tests/particles_config.rs`.
+
+## [Q5] Add deterministic particle emission and motion
+
+Plan: complete `game::particles::Emitter` with a fixed slot array, exact
+Q16.16 spawn-rate accumulation, queued bursts, continuous on/off, lifetime
+expiry, gravity and drag, stable slots, and a `StateHasher` fold. Randomness
+comes only from `fixed::rand(seed, tick, id, stream)`. The first red test is
+`spawn_rate_accumulates_exactly_and_caps_at_the_slot_count` in
+`crates/game/tests/particles.rs`.
+
+## [Q5] Draw particles and add a preview game
+
+Plan: add `Emitter::draw` with stable `id_base + slot` ids, circle items by
+default and atlas sprite items when the config names one, plus a `particles`
+preview game registered with the other previews so `game-capture` can render
+it. The first red test is
+`particles_draw_keep_stable_ids_and_follow_the_ramp` in
+`crates/game/tests/particles_draw.rs`.
+
+## [I-1] Add the default binding resolver
+
+Plan: implement the reference resolver rules as the production `DefaultResolver`: OR digital sources per side, add the signs of distinct analog bindings with inversion applied, clamp once, and pick the strongest aim binding.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_default_resolver.rs` (missing `DefaultResolver`).
+
+Results: all three resolver cases pass; workspace tests, clippy, formatting, wasm web and runtime without default features pass.
+
+## [I-1] Add the shared live input state
+
+Plan: provide the production `LiveState` behind `LiveInput::new`: ordered device ingestion, pad slot assignment with FIFO promotion, focus and capture clearing, text routing, held keys/mouse/pad buttons, deadzoned stick directions and radial aim, gesture sampling through the existing seam, and canonical mouse projection.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_live_state.rs` (missing `LiveState` and live `LiveInput::new`).
+
+Results: the five state cases pass for held controls, assignment, focus, capture, text, and mouse projection; `LiveInput::new` now uses the shared state.
+
+## [I-1] Import legacy full-map bindings
+
+Plan: expose `import_legacy` from the shared input module. It maps the six legacy button actions and the two movement axes, keeps the legacy deadzone and bound keys, mouse and pad buttons, adds the formerly implicit left stick, and leaves omitted actions unbound.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_legacy_import.rs` (missing `import_legacy`).
+
+Results: desktop and web legacy imports match the old aggregated inputs for two players and add the left stick; omitted actions stay unbound.
+
+## [Q6] Add parallax layers at a fixed fraction of the camera
+
+Plan: add `game::parallax::Parallax`, a fixed-point helper that places a
+background image at factor 0 (fixed to the screen), 1 (fixed in the world) or
+between, and repeats it on either axis over enough copies to cover the whole
+view without gaps. `Camera::viewport` exposes the aspect the renderer uses.
+The first red file is `crates/game/tests/parallax.rs`.
+
+## [Q6] Add nine-slice panels with source-rectangle sprite pieces
+
+Plan: add `game::nineslice::NineSlice` with source-pixel corner insets. Its `pieces`
+splits the frame and the destination panel into nine rectangles (corners fixed, edges and
+centre stretched), and `items` emits ordinary draw items. Additive `DrawItem::SpriteRect`
+samples a sub-rectangle of a frame, and the renderer offsets it inside the frame's atlas
+rectangle. The first red files are `crates/game/tests/nineslice.rs` and
+`crates/render/tests/nineslice_draw.rs`.
+
+## [Q6] Draw UI panels through the nine-slice helper
+
+Plan: add `UiDraw::panel`, an additive convenience that emits a nine-slice panel in
+screen space with one draw id per piece and no input behavior, leaving `button` and
+`list` unchanged. The first red file is `crates/game/tests/ui_panel.rs`.
+
+## [P-2] Encode the canonical command topology
+
+Plan: add `crates/physics/src/topology.rs` with a versioned little-endian
+encoder for `CommandState` (tick, body/collider/joint high-water marks, and
+the three ordered maps), plus `CommandState::encode` and
+`hash_command_state`, which reuses `hash_checkpoint` so topology hashing and
+checkpoint hashing share one domain tag and length framing. The ordered maps
+keep IDs ascending, so states reached by different legal interleavings of
+inserts encode to the same bytes. The first red file is
+`crates/physics/tests/topology_encode.rs`, which failed on unresolved
+`encode_command_state`, `COMMAND_STATE_VERSION`, and `CommandState::encode`.
+
+## [P-2] Decode body and collider topology
+
+Plan: decode the same canonical format back into a `CommandState`: pinned
+version, high-water marks, ascending IDs bounded by their mark, body records,
+all convex shapes including polygons, and tile maps with sorted occupancy
+inside their bounds. Positions must already be rebased, and trailing bytes are
+rejected. Semantic checks against a profile stay with the caller, matching the
+checkpoint envelope. Joint records decode in the follow-up slice. The first
+red file is `crates/physics/tests/topology_decode.rs`, which failed on
+unresolved `decode_command_state` and `CommandState::decode`.
+
+## [P-2] Decode joint topology
+
+Plan: decode joint records in the same canonical format: ascending joint IDs
+bounded by the joint high-water mark, both body IDs present and distinct, the
+anchors, the connected-contact flag, and every kind with its travel flag. A
+broken record fails with `InvalidCheckpoint` and no state is returned. The
+first red file is `crates/physics/tests/topology_joints.rs`, which failed
+because the decoder still rejected joint records.
+
+## [P-2] Restore scripted topology through the shared codec
+
+Plan: give `PhysicsBackend` a defaulted `topology` accessor (no backend gains
+a required method) and implement it for the scripted world. Its restore keeps
+the frozen snapshot bytes (frame history only), replays them to rebuild bodies
+and history, then encodes, decodes and verifies the rebuilt topology through
+the shared codec before installing the decoded state. The parity test checks
+snapshot and hash equality, body poses, surviving high-water marks, edits and
+filters, and the next continuation. The first red file is
+`crates/physics/tests/topology_restore.rs`, which failed on unresolved
+`PhysicsBackend::topology`.
+
+## [F-62] Count a missing struct literal (E0422) as missing symbols
+
+The red check treats a new test's compile failure on the parent as a valid red only when every error code means "the code does not exist yet". E0422 ("cannot find struct, variant or union type") was missing from that list, so a new test that builds a struct literal of a type the parent lacks (P-1's `cast_shapes.rs` and `filter_sensors.rs`) failed red_green with `OtherCompileError(["E0422"])` although it was red for the right reason. Added E0422 to `MISSING` in `xtask/src/gate/checks/red_green.rs`. Test that failed first: `xtask/tests/gate_red_missing_struct.rs` (two cases asserted MissingSymbols and got `OtherCompileError(["E0422"])`); a real type error next to E0422 is still reported.
+
+## [P-1] Place convex shapes with fixed-point rotation
+
+Plan: add `crates/physics/src/math.rs` with integer sine and cosine over the
+`Angle` turn (fifth-order series, exact quarter turns) and `rotate`, then place
+every `ConvexShape` in the collision kernel's origin-relative frame as a convex
+core polygon plus radius. The AABB keeps world axes and an unrotated offset;
+box, polygon, capsule and circle rotate offset and axes with the owner. No
+float appears in the crate. The first red file is
+`crates/physics/tests/shape_placement.rs`, which failed on unresolved `Convex`
+and `place_shape`.
+
+Results: the new test passes; `LINTERNA_NO_DEVICES=1 cargo test --workspace`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all
+--check`, the wasm web check and the runtime no-default-features check pass.
+
+## [P-1] Generate circle contacts against any convex core
+
+Plan: define the contact convention (unit normal from the second shape toward the first,
+non-negative depth, contact point in the overlap) and generate one contact for a circle
+against any placed core: closest feature when outside, nearest face when the centre is
+inside, and a coincident-centre fallback. The first red file is
+`crates/physics/tests/contact_circle.rs`, which failed on unresolved `contact`.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-1] Generate box contacts with a separating axis
+
+Plan: add the separating-axis contact for pairs of polygonal cores, using the smallest
+overlap with ties broken by feature order, and support points for the contact point. The
+first red file is `crates/physics/tests/contact_box.rs`, which saw box pairs report no
+contact before this slice.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-1] Cast circle and box shapes to their first impact
+
+Plan: add `crates/physics/src/cast.rs` with a translation-only conservative advancement
+cast that reports the time of impact as a Q16.16 fraction quantized toward the start and
+the outward target normal, includes endpoint hits, treats a touching start by its travel
+direction, and reports an initial interior overlap without a normal. The first red file is
+`crates/physics/tests/cast_shapes.rs`, which failed on unresolved `CastHit` and `cast`.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-1] Complete convex polygon and capsule contacts and casts
+
+Plan: fix the separating-axis penetration to the push-out distance through the nearer side
+of the second core, so a core that contains the other reports the depth that actually
+separates them, and orient the normal to that side. Prove polygon against polygon, block
+against slab, capsule against box face, capsule cap against box corner, capsule against
+capsule, contained triangles, and polygon and capsule casts. The first red file is
+`crates/physics/tests/contact_polygon_capsule.rs`: contained cores reported the smaller
+core's width instead of the push-out depth.
+
+The core-plus-radius representation from the placement and circle commits already covers
+polygon and capsule placement, so this slice's code is the corrected penetration and the
+conformance proof for both shapes.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-1] Order broad-phase candidates by ascending collider ID
+
+Plan: add `Convex::bounds` and `crates/physics/src/broad.rs`, a sweep over collider bounds
+sorted by minimum x with the collider ID as the tie key, emitting conservative overlapping
+pairs with the smaller ID first and sorting the result ascending, so insertion order and
+bounds order never leak into solve or event order. The first red file is
+`crates/physics/tests/broad_phase_order.rs`, which failed on unresolved `BroadPhase` and
+`Convex::bounds`.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-1] Filter collider pairs and emit sorted sensor edges
+
+Plan: add `crates/physics/src/filter.rs` with the pair rules for solid contacts, sensor
+overlaps and queries (masks in both directions, same-body exclusion, explicit sensor and
+one-way inclusion for queries), and `crates/physics/src/sensors.rs` with the committed
+overlap set, its positive-area test, and the symmetric-difference edges sorted by the two
+ascending collider IDs. The test rebuilds the frozen `layers_sensors_and_removal_emit_sorted_edges`
+case on the kernel. The first red file is `crates/physics/tests/filter_sensors.rs`, which
+failed on unresolved `ColliderView` and `SensorSet`.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-1] Hold the mover when a cast exhausts its step budget
+
+Plan: make `cast` report a conservative hit at the last verified time and normal when
+`CAST_STEP_BUDGET` runs out, instead of a miss, matching fixed rule 5 of the physics
+contract. Name the budget so frozen limits can later own it, document exhaustion on
+`CastHit` and `cast`, and correct the `quarter_sin` comment to ninth order. The first red
+file is `crates/physics/tests/cast_budget.rs`: a shallow grazing approach that needs more
+than 64 conservative steps returned `None` on the parent while the moving shape reaches
+the target within the displacement.
+
+Results: the new test passes with the workspace checks below.
+
+## [G7] 2026-12-04 Survival bots, headless 2,000-zombie bench, and balance tuning
+
+Added deterministic cause-of-death recording (`DeathCause::Zombie` and
+`DeathCause::Unknown` on `SurvivalState::death_cause` and the `"died"` event;
+hunger and thirst at zero only slow stamina regen and never deal health damage),
+three deterministic agent-driven playtest bots (`linterna survival-bots` for
+`sneaky`, `careless`, `greedy`), and a headless horde benchmark
+(`linterna survival-bench`).
+
+Tuned `RunConfig` defaults (and `crates/survival/survival.json`) by adding a
+simultaneous attacker cap `max_attackers: 3` (capping stacked zombie damage at
+15 per 30-tick beat instead of uncapped instant burst kills) and setting
+`wave_interval: 210` (up from 180). No existing tests were broken.
+
+### 20-seed default config (`day_ticks = 36000`, 3 days)
+
+Before tuning (`wave_interval = 180`, no attacker cap):
+
+| Bot | Seeds | Survived night 1 | Died before day 3 | Days survived (median / min / max) | Causes of death |
+|---|---:|---:|---:|---|---|
+| sneaky | 20 | 18/20 | 2/20 | 3.00 / 0.63 / 3.00 | zombie:2 |
+| greedy | 20 | 17/20 | 3/20 | 3.00 / 0.33 / 3.00 | zombie:3 |
+| careless | 20 | 0/20 | 20/20 | 0.07 / 0.05 / 0.09 | zombie:20 |
+
+After tuning (`wave_interval = 210`, `max_attackers = 3`, greedy stays unbarricaded to keep looting after dark):
+
+| Bot | Seeds | Survived night 1 | Died before day 3 | Days survived (median / min / max) | Causes of death |
+|---|---:|---:|---:|---|---|
+| sneaky | 20 | 17/20 | 5/20 | 3.00 / 0.42 / 3.00 | zombie:5 |
+| greedy | 20 | 15/20 | 20/20 | 1.33 / 0.12 / 1.84 | zombie:20 |
+| careless | 20 | 0/20 | 20/20 | 0.07 / 0.06 / 0.09 | zombie:20 |
+
+### Headless performance (release build on Modal 16-core Linux cloud runner)
+
+`linterna survival-bench --zombies 2000 --ticks 300`:
+- `zombies=2000 hunting=2000 ticks=300 median=278us p99=2824us max=3139us hash=9177f6d6217042d2` (well within the 8,000 us sim budget for 60 fps).
+
+## [F-61] Gate speed 2: a trusted dependency cache, a shared target and a parallel stage
+
+Plan: the remote gate compiles third-party crates on every check of every run, although a step usually keeps the judge's Cargo.lock. Hypothesis: building or reusing a read-only artifact cache from the trusted judge, built once per lock outside any candidate build, removes the third-party share of `static`, `tests`, `answer_key` and `red_green`; sharing the `tests` target with the answer key removes a second build of those dependencies; and running `static`, `red_green` and `tests` (with `answer_key`) at once uses the container's idle CPUs. The expected warm-gate total is well under 360 s, with the first gate of a new judge lock paying the cache build once.
+
+Six commits:
+
+1. `555421e` keys and validates a cache: the key is FNV-1a over the judge's lock text, the rustc version and the builder version. `Cache::open` refuses a directory whose name does not match those inputs, a missing or foreign marker, any symlink, and any entry the unprivileged gate user could write (owned by that user, writable through its group, or world-writable). Tests: `xtask/tests/gate_dep_cache_key.rs`.
+2. `23d48c5` builds and seeds the cache. The Modal app builds the judge workspace's debug tests, release tests and clippy artifacts as root, runs `cargo clean --workspace` so no workspace package artifact remains, publishes the target read-only in the Volume, and seeds the judge target and the checkout targets. A candidate Cargo.lock that differs from the judge's leaves the cache unset and builds from scratch. `Cache::seed` clears a target (refusing a symlink), copies the cache and gives the writable copy to the gate user. Tests: `xtask/tests/gate_dep_cache_seed.rs` (including the Rust and Python key agreeing and the concurrent target list).
+3. `a41ad4c` shares the `tests` target with the answer key. The answer key now uses `<candidate>/target`, runs `cargo clean --workspace` as the unprivileged child, and then compiles the parent's test files against the candidate's workspace code. Third-party artifacts stay; every workspace artifact is removed first, so the check means exactly what it did. Test: `xtask/tests/gate_answer_key_shared.rs`.
+4. `72ce379` adds a parallel job runner that preserves input order and turns a panicking check into a failure of that row only. Test: `xtask/tests/gate_parallel_jobs.rs`.
+5. `df9eba2` runs `static`, `red_green` and `tests` (including `answer_key`) in one stage only when a validated cache seeded every target first: `static` uses `<candidate>/target/static`, `red_green` uses each worktree's `target/red_green`, and `tests` plus `answer_key` share `<candidate>/target`. Rows are absorbed in registry order with their own wall times. Without a cache the old sequential order and single shared target remain, and `determinism` still starts only after the stage, with the F-48 held-out ordering unchanged. Test: `xtask/tests/gate_cached_stage.rs`.
+
+Trust argument: the cache is built from the judge tree and the judge Cargo.lock only, before any candidate code exists in a build. It contains third-party artifacts, never a workspace package. It is keyed by that lock, the toolchain and the builder version; a directory that does not match its own contents is refused, and a candidate lock that differs from the judge's never enables it. The directory and every entry are read-only to the candidate user, no entry may be a symlink, and the judge process reads it as root and copies a writable seed into each checkout. A candidate therefore cannot write an artifact that a later gate will trust, and cannot use a feature set the judge did not resolve.
+
+Test-first failures: the five new test files above failed on missing `xtask::gate::dep_cache`, `Cache::seed`/`matches_lock`/`from_value`, `tests::answer_target`, `xtask::gate::parallel::run_jobs`, and `parallel::{STAGE, stage, target}` respectively. This entry is the sixth commit and is docs only.
+
+Measurements still required live, because this container cannot run the Modal app: run the same commit before and after this branch with an empty dependency cache and again with the cache warm. Record per-row wall seconds for `static`, `red_green`, `tests`, `answer_key`, `determinism` and remote overhead, the cache key, whether each of the registry and dependency caches hit, the total, and that every row and verdict is identical to the sequential gate. Check especially that the first cold gate pays the cache build once and that a candidate lock change falls back to a full build. The expected shape is a cold first gate near or above today's total and a warm step gate under 360 s.
+
+## [P-5] Sweep character movers along staged solids
+
+Plan: add `crates/physics/src/character.rs` with the character controller query policy on the
+existing fixed-point `cast` and `contact` kernels. It reads staged static and kinematic solid
+convex colliders in ascending collider-ID order, inflates the mover by the request skin, sweeps
+and slides tangentially, marks ground from a downward skin probe at `min_ground_dot`, and snaps
+down within `snap_down` after grounded motion without an upward request. Add
+`Convex::inflate` for the skin sweep. The first red file is
+`crates/physics/tests/character_sweep.rs`, which failed on unresolved `move_character`.
+
+Results: the new test passes with the workspace checks below. Slopes, steps, one-way platforms
+and debug segments follow in later commits of this lane.
+
+## [P-5] Enter 45 degree slopes from a grounded obstruction
+
+Plan: extend the character policy so a grounded mover that meets a lateral obstruction lifts by
+`max_step_height` and casts forward, accepting the entry when the forward cast lands on a face
+that meets `min_ground_dot`. A ceiling hit cancels the lift, and a face above the threshold is
+not climbed. The first red file is `crates/physics/tests/character_slopes.rs`: walking into the
+base of a 45 degree slope stopped on the slope's base vertex normal instead of climbing, while
+a steeper face must stay unclimbed and the threshold must hold on both sides of 45 degrees.
+
+Results: the new test passes with the workspace checks below. The full up, forward, down step
+policy with clearance and support depth follows in its own commit.
+
+## [P-5] Climb half-unit steps with clearance and support depth
+
+Plan: replace the one-cast slope entry with the full grounded step policy from the contract:
+lift by `max_step_height` only when a ceiling does not block, advance over walkable faces only,
+cast down by `max_step_height + skin`, and accept only a walkable landing whose target bounds
+offer support across `min_step_depth` ahead of the landing point. Keep the slope entry in front
+of the step policy and restrict it to sloped forward faces, so a flat step top uses the full
+policy. The first red file is `crates/physics/tests/character_steps.rs`: a 0.5 unit step was
+entered but not crossed, and a step narrower than the minimum depth was accepted.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-5] Block one-way platforms only from their front plane
+
+Plan: place each one-way collider's configured normal into the world frame and give the
+character policy the contract's front plane rule. A sweep or support probe ignores a one-way
+collider when the mover's support point starts more than the skin behind the plane, and the
+drop-through collider is skipped for the whole request. The first red file is
+`crates/physics/tests/character_one_way.rs`: a mover far below the platform was stopped
+instead of passing through on the way up.
+
+Results: the new test passes with the workspace checks below.
+
+## [P-5] Emit read-only debug segments from committed topology
+
+Plan: add `crates/physics/src/debug.rs` with `debug_draw_state`, which reads the committed
+`CommandState` and emits world-space fixed-point segments for shape outlines (boxes, polygons,
+capsules, and a sixteen-segment circle), bounding boxes, and joint anchors in ascending ID
+order. Contacts and sleeping markers stay empty because the topology keeps no solver contact
+or activation state. The first red file is `crates/physics/tests/debug_segments.rs`, which
+failed on unresolved `debug_draw_state`; it also asserts that repeated drawing leaves the
+encoded topology, its hash, and the next character result byte-identical.
+
+Results: the new test passes with the workspace checks below. The recorded Pong and Lantern
+hashes are unchanged: `125a5681757a3348` and `e8aecd14507a9b7f`.
+
+## [I-2] Translate winit keys and mouse into host events
+
+Plan: add `runtime::input::desktop` (desktop only, never compiled for wasm) with the recorded `WindowInput` seam and its `translate` function, the winit physical key and mouse button tables, non-repeat key edges, vertical-only wheel conversion, focus and viewport mapping, and `DesktopBackend` implementing `InputBackend` with an inert rumble result. The runner keeps its current input path; cutover is a later lane.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_desktop_window.rs` (E0432, missing `runtime::input::desktop`).
+
+Results: the new test passes; the workspace tests, clippy, fmt, the wasm web check and the runtime no-default-features check pass.
+
+## [I-2] Translate gilrs pad lifecycle and axes
+
+Plan: add `runtime::input::desktop::pads` with the recorded `PadInput` seam, axis quantization (finite clamps to `[-1, 1]`, non-finite becomes zero), the sorted initial snapshot connects, a pollable `PadReports` source, `DesktopPads` emitting connects and hotplug in delivery order, the gilrs axis and event conversion behind the `gamepad` feature, and a `DesktopBackend` that drains its pad source. Stable slot assignment and the deadzone stay in the shared state, so the fixtures show the adapter passes raw levels through and the resolver applies the contract deadzone.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_desktop_pads.rs` (E0432, missing `PadInput`, `PadReports`, `DesktopPads`, `translate_pad` and `initial_connects`).
+
+Results: the new tests pass, including two pads driving two players, five-pad promotion, stale reports from a disconnected ID, the exact 0.25 deadzone boundary, and force feedback support reporting. The workspace tests, clippy, fmt, the wasm web check and the runtime no-default-features check pass.
+
+## [I-2] Route desktop force feedback
+
+Plan: add `runtime::input::desktop::rumble` with the `RumbleSink` output seam and `RumbleRouter`, which records connected and force-feedback pads, reports `Unavailable` on an inert router, `Disconnected` or `Unsupported` without reaching the sink, stops every live effect on blur, stops and forgets the effect on disconnect, and forwards a zero duration as a stop. Wire the router into `DesktopBackend`: drained pad connects and disconnects update it, a focus loss stops effects, and `InputBackend::rumble` delegates to it. The gilrs sink builds strong and weak base effects from the low and high magnitudes and shares one gilrs instance with the pad source through `SharedGilrs`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_desktop_rumble.rs` (E0432, missing `RumbleRouter` and `RumbleSink`).
+
+Results: the new tests pass: targeting the assigned pad, unsupported, disconnected and inert results, blur and disconnect stops, backend routing through a pad source, and identical sampled inputs with or without output. The full workspace tests, clippy, fmt, the wasm web check, the runtime no-default-features check and both frozen simulation hashes (`125a5681757a3348`, `e8aecd14507a9b7f`) pass.
+
+## [I-3] Translate web window events into device events
+
+Plan: add `web::input` with pure winit translations for physical keys (dropping
+auto-repeats), the three nameable mouse buttons, vertical wheel lines or pixels,
+finite cursor positions, pointer exit, and focus changes; hiding the page maps
+to losing focus. The first red file is
+`crates/web/tests/web_window_events.rs`, which failed on unresolved `web::input`.
+
+Results: the eight translation cases pass; workspace tests, clippy, formatting,
+the wasm web check and the runtime no-default-features check pass.
+
+## [I-3] Translate Gamepad API snapshots and hotplug
+
+Plan: add `PadSnapshot` and `PadSnapshots` to `web::input`. A snapshot maps
+the browser's standard button slots to engine pad buttons (the guide button
+has no target), reports sticks positive up, clamps non-finite and overrange
+values, and keeps trigger travel analog. The tracker turns a fresh snapshot
+list into ordered changes: disconnects first, then connects by ascending
+backend ID, then button and axis edges only for pads that stay connected, with
+the last duplicate report winning. The wasm-only `WebGamepads` polls
+`navigator.getGamepads()` behind `InputBackend`; rumble still answers
+unsupported in this slice. The first red file is
+`crates/web/tests/web_pad_snapshots.rs`, which failed on unresolved
+`PadSnapshot` and `PadSnapshots`.
+
+Results: the nine snapshot cases pass; workspace tests, clippy, formatting, the
+wasm web check and the runtime no-default-features check pass.
+
+## [I-3] Add best-effort web rumble output
+
+Plan: add `HapticPulse` and two pure functions to `web::input`. `haptic_pulse`
+turns an engine `Rumble` into the one intensity a browser actuator exposes
+(the stronger motor, scaled from `u16`), and a zero duration into a stop;
+`haptic_target` refuses pads the last poll no longer reports. The wasm-only
+`WebGamepads::rumble` then reads the pad's `vibrationActuator`, answers
+unsupported when the browser exposes none, and plays the pulse, reporting an
+unavailable actuator as unavailable. Rumble stays output only: it never touches
+the snapshot tracker or the device stream. The first red file is
+`crates/web/tests/web_rumble.rs`, which failed on unresolved `HapticPulse`,
+`haptic_pulse` and `haptic_target`.
+
+Results: the five rumble cases pass; workspace tests, clippy, formatting, the
+wasm web check and the runtime no-default-features check pass.
+
+## [I-4] Add the shared contact gesture recognizer
+
+Plan: make `Gestures::new` use a production `ContactGestures` recognizer instead of the
+inert one. It projects drawable pixels through the Q16 letterbox into virtual screen
+pixels, emits one tap for a contact that lifts within 12 sampled ticks and stays within
+8 pixels of its origin, latches drag at 8 pixels with positive up components, hands a
+second contact over to pinch until both lift, and clears everything on cancel or reset.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_gestures.rs` (inert recognizer, so
+`tap_needs_a_short_contact_inside_the_letterbox` and the drag, pinch, and extra-contact
+cases fail on assertions).
+
+Results: the five gesture cases pass; the fixture-driven touch and recording cases still
+pass with the live recognizer, which keeps their frozen goldens unchanged. Workspace
+tests, clippy, formatting, wasm web and runtime without default features pass.
+
+## [I-4] Scale and cancel browser touch reports
+
+Plan: add `runtime::input::touch` with `CanvasMetrics` (scales a canvas-local CSS point to
+drawable pixels and rejects non-finite, negative, or empty sizes), `TouchReport`, and
+`TouchCapture`. The capture tracks live contacts, queues `DeviceEvent::Touch` in delivery
+order, cancels every live contact on a cancel phase or an explicit `cancel`, turns an
+invalid move or end into a cancel for its own contact, ignores late reports, and reports
+which mouse reports are touch duplicates.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_touch_capture.rs` (unresolved
+`CanvasMetrics`, `TouchReport` and `TouchCapture`).
+
+Results: the five capture cases pass; workspace tests, clippy, formatting, wasm web and
+runtime without default features pass, and both simulation hashes are unchanged.
+
+## [I-4] Capture canvas touches for the web player
+
+Plan: add `web::touch`, a canvas touch path that stays natively testable. `event_phase`
+maps the four DOM touch event names, `reports` turns changed touches into canvas-local
+reports (subtracting the canvas origin and dropping negative identifiers), and
+`TouchQueue` keeps the canvas metrics current, scales every report to drawable pixels
+through `TouchCapture`, cancels live contacts, and drops pointer reports of type touch or
+compatibility mouse reports for the rest of a tick that saw a touch. On wasm targets
+`CanvasTouch::attach` binds the four listeners, reads the canvas rect and drawable size,
+and removes its listeners on drop. The player itself is not rewired; canvas touch has no
+DOM glue until cutover.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/touch_capture.rs` (unresolved `web::touch`).
+
+Results: the five capture cases pass; workspace tests, clippy, formatting, wasm web and
+runtime without default features pass, and both simulation hashes are unchanged.
+
+## [I-5] Translate desktop text commits and deduplicate IME repeats
+
+Plan: add `runtime::input::DesktopText` and `TextReport` so a desktop adapter can turn physical key text and winit IME commits into the contract's ordered `TextEvent` stream. Platform key text waits in a small buffer, an IME commit that repeats it becomes one event, and `flush` emits text no commit repeated.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_text_desktop_commit.rs` (`platform_key_text_and_the_matching_ime_commit_are_one_event`); failed with E0432 for the missing `DesktopText` and `TextReport`.
+
+Results: the five desktop commit cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
+
+## [I-5] Translate desktop IME preedit and lifecycle events
+
+Plan: extend `DesktopText` with the winit `Ime` lifecycle. Enabled and Disabled flush waiting key text, a non-empty Preedit becomes a preedit event and suppresses platform key text, an empty Preedit or a commit clears an active composition, and a commit keeps its place after the cleared preedit.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_text_desktop_ime.rs` (`preedits_and_their_commit_keep_arrival_order`); failed with E0599 for the missing `DesktopText::is_composing`.
+
+Results: the six IME cases and the five commit cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
+
+## [F-64] Copy the dependency cache onto the Volume instead of renaming across devices
+
+F-61's cold dependency-cache builder built the third-party artifacts under /work (the container's disk) and then `os.rename`d that directory into a temporary directory on the /cache Volume. They are different filesystems, so the rename fails with EXDEV ("Invalid cross-device link"), no cache is ever published, and every remote gate run after F-61 merged failed before any check ran (42 chained commits failed with `remote gate failed: OSError Errno 18`). F-61's tests never exercised the Modal path. The builder now copies the build onto the Volume with `cp -a` (keeping modes), then still renames only within the Volume from the temporary directory to its final name. Test that failed first: `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the remote judge runs the trusted (broken) gate.py. A failed publish now removes its temporary copy from the Volume, and each cold build first sweeps copies a killed container left more than an hour ago (the 42 failed runs had left 42). Test: `failed_dependency_cache_builds_leave_nothing_on_the_volume`.
+
+## [F-65] Copy the dependency cache without hard links, and prune old caches
+
+The first remote canary after F-64 failed at `cp -a failed (exit 1)`. A probe on the gate Volume showed why: `cp: cannot create hard link ... Operation not permitted`. Cargo hard-links its outputs and the Volume refuses links. The publish copy is now `cp -R --preserve=mode,timestamps`, which the same probe showed succeeds. The Volume also allows 500,000 files (probe: `df -i`), and one cache holds tens of thousands, so publishing a cache now keeps only the three newest. Tests that failed first: `the_volume_copy_drops_hard_links_and_old_caches_are_pruned` and the updated copy assertion in `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the trusted remote judge still runs the failing copy.
+F-61's cold dependency-cache builder built the third-party artifacts under /work (the container's disk) and then `os.rename`d that directory into a temporary directory on the /cache Volume. They are different filesystems, so the rename fails with EXDEV ("Invalid cross-device link"), no cache is ever published, and every remote gate run after F-61 merged failed before any check ran (42 chained commits failed with `remote gate failed: OSError Errno 18`). F-61's tests never exercised the Modal path. The builder now copies the build onto the Volume with `cp -a` (keeping modes), then still renames only within the Volume from the temporary directory to its final name. Test that failed first: `xtask/tests/gate_dep_cache_cross_device.rs`. Gated with `--local`, because the remote judge runs the trusted (broken) gate.py.
+
+## [I-5] Translate web DOM field and composition text
+
+Plan: add `web::text::FieldText` and `FieldReport` for focus, blur, composition start, update, end, and inserted text. A focused field enters text capture, composition updates become preedit events, a composition end clears the preedit before its commit, and the first input event that repeats that commit is deduplicated. The wasm-only glue attaches listeners to an `HtmlInputElement` and appends host events to a caller-owned queue, removing them on drop.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_text_web.rs` (`focus_and_composition_enter_the_text_interface_in_order`); failed with E0432 for the missing `web::text` module.
+
+Results: the eight web text cases pass. Workspace tests with devices disabled, Clippy, formatting, wasm web and runtime without default features pass. No existing test observes the new module, so no parent test file changed behavior.
+
+## [I-6] Add the versioned controls profile codec
+
+Plan: the "Controls settings" lane of the input contract. This first slice adds
+`crates/runtime/src/input/profile.rs` with `PROFILE_VERSION = 1`,
+`BindingProfile::default()` (an empty profile at the current version),
+`BindingProfile::encode` (compact JSON in the existing writer shape, `version` plus four
+`overrides` maps) and `BindingProfile::decode`, which rejects corrupt JSON, unknown or
+repeated fields, wrong array shapes and any other version through `ProfileError`. Saved
+overrides are stored as physical binding tokens only, so the profile needs no device IDs.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_profile_codec.rs` (missing
+`BindingProfile::decode`, `encode`, `Default`, `PROFILE_VERSION` and `ProfileError`).
+
+Results: round-trip, stable re-encode, empty-profile text, twelve corrupt inputs and three
+foreign versions behave as specified. Existing tests that could see this change: none
+(new module only).
+
+## [I-6] Decode saved controls settings entry by entry
+
+Plan: add `crates/runtime/src/input/settings.rs` with `ControlsSettings` (one profile per
+`Game::NAME`), `ControlsSettings::decode`/`encode`, `insert` (always at the current
+version) and `overrides`, which validates each saved entry against the game's manifest and
+returns the effective overrides plus a `Diagnostic` per skipped entry. Diagnostics name the
+narrowest damaged scope: `document`, `game`, `game/player` or `game/player/action`. A bad
+entry falls back to its default and never suppresses a good entry or another game.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_settings_document.rs` (missing
+`ControlsSettings` and `Diagnostic`).
+
+Results: writes read back unchanged, damaged documents, profiles and player slots are
+reported and skipped, and the damaged-entry fixture keeps its three valid entries while
+reporting an unreadable key token at decode time and the unknown action, the wrong-kind
+mappings and the unreadable entry at validation time. Existing tests that could see this
+change: none (new module only).
+
+## [I-6] Validate panel edits before they reach the saved document
+
+Plan: add `ControlsSettings::edit` (replace with `Some`, clear with `None`),
+`ControlsSettings::reset` (clear one player) and their shared `change` path to
+`crates/runtime/src/input/settings.rs`. Each edit starts from the effective overrides, applies
+the change, validates the whole candidate with `ActionMap::from_profile`, and only then writes
+it, so a rejected edit leaves the document byte-identical. A game left with no overrides is
+dropped from the document, so reset returns a game to defaults by removing its entry, and a
+profile is always saved at the current version.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_settings_edits.rs` (missing `edit` and
+`reset`).
+
+Results: replacement, clearing, unsaved-game edits and reset behave as specified; a
+wrong-kind binding, a clear of an unknown action name, an unknown action, out-of-range player
+indices and a wrong-kind edit for another game all fail without touching the document.
+Existing tests that could see this change: none (new methods only).
+
+## [I-6] Store controls settings in memory and on disk
+
+Plan: add `crates/runtime/src/input/store.rs` with the `ControlsStore` trait (`load` returns
+the document plus decode diagnostics, `save` replaces it), `StoreError`, an in-memory
+`MemoryStore` (starting from saved text, with a failed-write switch for fixtures) and a
+`FileStore` that reads a missing file as empty settings and replaces the file through a
+sibling `.tmp` plus a rename, creating parent directories, so a reader always sees one whole
+document and a failed save leaves the previous one in place.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_settings_stores.rs` (missing `ControlsStore`,
+`MemoryStore` and `FileStore`).
+
+Results: both stores share the codec, a missing file reads as empty settings without creating
+anything, saves leave no temporary file behind, a corrupt file reports one diagnostic and then
+reads clean after the next save, and a save whose temporary path is blocked fails while the
+previous document stays readable. Existing tests that could see this change: none (new module
+only).
+
+## [I-6] Add the browser local storage settings adapter
+
+Plan: add `crates/web/src/settings.rs` with `CONTROLS_KEY = "linterna.controls"`, a tiny
+`Storage` trait (`get`/`set`) and `WebSettings<S>`, which implements `ControlsStore` over one
+storage entry: a missing entry reads as empty settings, a save replaces that entry in one
+write, and storage errors become `StoreError::Read` or `StoreError::Write`. The page's
+`localStorage` is reached from a `LocalStorage` type and a `controls_store()` factory behind
+`cfg(target_arch = "wasm32")`, so the adapter logic stays testable on the host. The `web-sys`
+`Storage` feature is enabled for it.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_settings_browser.rs` (missing `web::settings`).
+
+Results: an empty browser reads defaults without writing, a save writes exactly one entry and
+reads back, other entries and a damaged controls entry are handled as specified, and blocked
+reads or writes are reported while the saved document survives. The wasm target check builds
+the `localStorage` adapter. Existing tests that could see this change: none (new module only).
+
+## [I-6] Capture the next input for a controls panel slot
+
+Plan: add `crates/runtime/src/input/panel.rs` with `ControlsPanel` and `PanelEdit`. The panel is
+built on `game::Ui`: one button row per target in name order (a window of eight rows follows
+the selection), plus `Player`, `Reset` and `Back` buttons on a fixed screen rectangle. A confirm
+on a row starts a capture; the capture consumes the first fresh digital press from the host's
+`pressed` list, which the host observes before game filtering, and turns it into a full
+replacement binding: one source for a button target, that source on the positive side for an
+axis target, and nothing for an aim target, which waits because digital sources cannot feed
+analog aim. The tick that starts a capture never binds a press from the same tick, so entering
+capture needs another press. The panel owns no bindings: it reports `Bind`, `Reset` or `Close`
+and the host saves them at the next tick boundary.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_panel_capture.rs` (missing `ControlsPanel` and
+`PanelEdit`).
+
+Results: confirming a row captures and binds the next press once, the starting press is never
+bound, an axis row binds the positive side, an aim row keeps waiting for a usable input, the
+player button cycles without an edit, and reset, close and capture cancellation are reported.
+Existing tests that could see this change: none (new module only).
+
+## [I-6] Draw the controls panel through the game UI
+
+Plan: add `ControlsPanel::draw`, `binding_label` and `source_label` to
+`crates/runtime/src/input/panel.rs`. The panel reserves consecutive screen draw IDs through
+`game::Ui::draw`, draws one labelled row per visible action (with the row highlighted from the
+board's focus and press state) and the player, reset and back buttons. Labels name the saved
+physical tokens only: key and source variant names, `Mouse` and `Pad` prefixed buttons, `Pad`
+axes, `-` and `+` for axis sides and inverted analog sources, and `unbound` for an empty source
+list, so the panel never shows a transient device ID.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/runtime/tests/input_panel_draw.rs` (missing `ControlsPanel::draw`
+and `source_label`).
+
+Results: the three rows and three buttons draw in screen space with the effective bindings,
+the focused row is marked `Color::Blue`, a capturing row reads `press an input`, and labels
+name the physical tokens for button, axis, analog, inverted and aim bindings. Existing tests
+that could see this change: none (new functions on a new type).
+
+## [P-6] Add a physics world seam that owns a backend checkpoint
+
+Plan: add `crates/physics/src/game_world.rs` with `PhysicsCheckpoint` (pinned
+backend identity, validated profile and the backend's versioned bytes) and
+`PhysicsWorld`, which owns one backend plus its factory. A game sends one
+ordered batch per tick with `step`, reads committed bodies, queries and
+results, and folds the canonical checkpoint digest into its ordered
+`game::StateHasher` with `hash_into`. Cloning a game state rebuilds the
+backend from the checkpoint, restoring validates identity, profile and the
+whole payload before replacing state, and serializing the world saves the
+checkpoint. The first red file is `crates/physics/tests/game_wiring.rs`,
+which failed on unresolved `PhysicsWorld` and `PhysicsCheckpoint`.
+
+Results: the five seam cases pass (round trip, clone, hash fold, serde save,
+rejected restore), and the existing physics suite, clippy, formatting, the
+wasm web check and the runtime no-default-features check pass.
+
+## [P-6] Add the four physics fixture scene configs
+
+Plan: add `crates/physics/src/fixture/scenes.rs` with the contract's four
+quality-bar scenes as complete configs: a 20-box stack settling within 180
+ticks, a 10-link revolute chain carrying a load, 2-unit-per-tick bullets
+against 1-unit tile walls, and a character scene with a 45 degree slope, a
+0.5-unit step and a one-way platform. Each config pins its scripted backend
+name, revision and numeric profile, names the solver capability it waits for,
+and carries a clear `TODO(solver)` instead of pretending the tape is a solver
+result. The scene tape is one empty transition per tick plus a self-loop so
+longer runs still commit. The first red file is
+`crates/physics/tests/fixture_scenes.rs`, which failed on the missing fixture
+module.
+
+Results: the four config cases pass; later slices fill in each scene's setup
+and recorded outputs.
+
+## [P-6] Tape the stack scene's twenty boxes
+
+Plan: give the stack scene its ordered setup batch (a static ground with an
+AABB, twenty dynamic unit boxes, solid box colliders, and a ground sensor),
+and record the tape's committed outputs: sensor Enter and Exit edges on the
+first two ticks and every box sleeping from tick 150 so the scene settles
+inside three seconds. The first red file is
+`crates/physics/tests/fixture_stack.rs`, which failed because the scene sent
+only empty batches and committed no bodies.
+
+Results: both stack cases pass; the scene stays on the scripted backend with
+its solver TODO, so this proves the harness path, not solver quality.
+
+## [P-6] Tape the joint scene's loaded revolute chain
+
+Plan: give the joint scene its setup batch: a static base, ten dynamic links,
+a heavier load, and eleven revolute joints between consecutive bodies with the
+connected-contact flag off. The scene keeps sending empty batches after setup,
+because real constraint error belongs to the solver lane noted in its TODO.
+The first red file is `crates/physics/tests/fixture_joints.rs`, which failed
+because the scene committed no bodies or joints.
+
+Results: both joint cases pass, including the high-water marks and the full
+horizon of empty commits.
+
+## [P-6] Tape the bullet scene's one-unit tile wall
+
+Plan: give the bullet scene its setup batch: a static tile map body with an
+eight-cell one-unit wall and four CCD circles moving two world units per tick,
+recorded as 120 units per second at the fixture's 60 Hz rate, plus one clamped
+mover in the tape. Real no-tunnelling bounds stay with the CCD solver TODO.
+The first red file is `crates/physics/tests/fixture_bullets.rs`, which failed
+because the scene had no tile wall or bullets.
+
+Results: both bullet cases pass.
+
+## [P-6] Tape the character scene's slopes, steps and one-way platform
+
+Plan: give the character scene its setup batch: ground, a right-isosceles
+45 degree slope, a half-unit step, a one-way platform with an upward normal, a
+sensor and a kinematic box mover, plus one character request per tick with the
+contract's skin, ground dot and step thresholds. Record the moved result and
+ground hit per tick and the sensor Enter and Exit edges. Real sweeps and
+threshold proofs stay with the character lane TODO. The first red file is
+`crates/physics/tests/fixture_character.rs`, which failed because the scene
+had no setup or requests.
+
+Results: both character cases pass.
+
+## [P-6] Add the opt-in physics fixture game
+
+Plan: add `crates/physics/src/fixture/fixture_game.rs` with `PhysicsFixture`,
+its serialized `FixtureConfig` (scene plus pinned backend name, revision and
+numeric profile) and `FixtureState`, which owns a `PhysicsWorld`. Init
+validates the pin and builds the scene's scripted world at tick 0. Each tick
+turns the scene into one ordered batch, sends it, and emits sensor, character
+and CCD results as replay events. Hash folds the scene identity, seed, tick
+and the world's checkpoint digest; the state serializes the full checkpoint,
+so session snapshots clone through restore and seek, fork and replay verify
+work. `schemars` is added to the crate because `Game::Config` already requires
+it everywhere; it is an existing workspace dependency, not a new crate. The
+first red file is `crates/physics/tests/fixture_game.rs`, which failed on
+unresolved `PhysicsFixture` and `FixtureConfig`.
+
+Results: replay round trip and seek across all four scenes, a seek-and-fork
+branch against a fresh run, saved state inspection, restore continuation
+parity, and the unavailable-backend error all pass.
+
+## [P-6] Register the physics fixture as an off-by-default preview
+
+Plan: add `physics` to the app and register `PhysicsFixture` the same way as
+the other games: a preview agent entry, a `game-run` arm and a
+`game-verify` arm, with its own `physics-fixture.json` pinning the stack scene
+and scripted backend. The default agent catalog and `games()` list stay
+exactly pong and lantern, so nothing about the legacy games changes. Agent
+entries require thread-safe game states, so `PhysicsBackend` and
+`PhysicsFactory` gain `Send + Sync` supertraits; the scripted backend already
+satisfies them and no method signature changes. The first red file is
+`crates/app/tests/physics_fixture_game.rs`, which failed because the registry
+did not know the game.
+
+Results: the legacy catalog assertion, the registry run and replay verify, and
+the unavailable-backend error case pass; the existing agent and survival
+preview tests still pass.
+
+## [P-6] Add native headless and wasm compile checks for the fixture
+
+Plan: add `fixture::headless_hashes`, which runs all four scenes through the
+production session at seed 1 for each scene's horizon, and freeze those game
+hashes in a new platform test. The same test runs
+`cargo check --target wasm32-unknown-unknown -p physics`, which compiles the
+fixture game and its scene configs for wasm, and it names the rustup install
+command when the target is missing. The first red file is
+`crates/physics/tests/fixture_platform.rs`, which failed on unresolved
+`headless_hashes`.
+
+Results: the native report hashes are frozen at stack `ab3dac4bff46dbf8`,
+joints `216bc7511f882d4c`, bullets `c907cd52d680be1e` and character
+`55633b2aee0033bd`; the wasm compile check passes.
+
+## [R-1] Port rotated drawing onto the Q6 base
+
+Plan: port the reviewed binary-angle and transformed-drawing change onto the base
+that already has `DrawItem::SpriteRect`, nine-slice source rectangles and the
+serde derives on `Color`. Keep every SpriteRect path and add every RectEx and
+SpriteEx path, resolving the overlaps in the draw item, capture, draw list and
+frame files.
+
+First failing tests: `crates/fixed/tests/angle.rs`, `crates/fixed/tests/angle_u32.rs`,
+`crates/game/tests/transformed_items.rs`, `crates/render/tests/transformed_list.rs`
+and `crates/render/tests/transformed_draw.rs`; each saw its new symbols or
+transformed pipeline missing on its parent commit before the matching slice.
+
+Results: the new tests pass, and both the plain SpriteRect scene and the rotated
+RectEx and SpriteEx scenes render through their own paths. Positions and angles
+interpolate, the angle packs into the top 16 bits of the instance words, and
+`Color` keeps its serde and JsonSchema derives unchanged.
+
+## [F-63] 2026-12-04 Remove the survival tick-time spikes
+
+Plan: make `linterna survival-bench` report the slowest ticks with their tick
+numbers behind an opt-in `--slowest N` flag, use it to find which systems make
+those ticks slow, then remove the causes with pure performance changes that keep
+the bench hash `9177f6d6217042d2` and every existing test unchanged. The first
+red file is `crates/app/tests/survival_bench_slowest.rs`, which failed on the
+unresolved `run_bench_with` and the missing `slowest` fields.
+
+Hypothesis: the bench median (about 316 us) is flat across ticks, so the p99 and
+max near 3 ms come from a few periodic ticks. The slowest-tick report should show
+a fixed period, and timing the tick phases should put the extra cost in one
+system.
+
+Measurement before any change (release, 16-core Linux, three runs of
+`linterna survival-bench --zombies 2000 --ticks 300`):
+median 332/315/314 us, p99 3151/2953/2982 us, max 3302/3246/3237 us, hash
+`9177f6d6217042d2` on every run.
+
+Findings: with `--slowest 45` every tick that is a multiple of 15 costs 2.7 to
+3.4 ms while every other tick costs about 0.5 ms. `step_bench_tick` moves the
+player by one tile every 15 ticks, so those are exactly the ticks whose player
+tile changes. Temporary instrumentation of `Navigation::field` in a release
+build (removed before the commit) counted 20 distance-field builds in 300 ticks
+totalling 48.3 ms, 2.4 ms each, which accounts for the whole spike. The fields
+are `world::distance_field`, a Dijkstra over the 64x64 neighbourhood that stores
+every settled tile in a `BTreeMap` and allocates a heap node per relaxation.
+`Navigation` also drops the field of a tile as soon as one tick does not use it,
+so the alternating bench target rebuilds the same two fields twenty times.
+
+Results: the `--slowest` flag and the `run_bench_with` entry point pass the new
+test; the bench hash is unchanged.
+
+Second commit: `world::DistanceScratch` and `world::distance_field_with` let a caller
+reuse the search frontier, and `survival::Navigation` now keeps one scratch for its
+cached fields. No behaviour changes. The new test
+`crates/world/tests/distance_field_scratch.rs` compares every cost and every next
+step with the direct build, including scratch reuse across different targets, cost
+limits and area sizes.
+
+Third commit: the dense search replaces the per-tile `BTreeMap` and `BinaryHeap`
+with one `FieldTile` per cell in the rectangle, a circular bucket queue (every
+pending cost stays within the 14-cost maximum step of the cursor) and one
+solidity snapshot of the area per build, with the old sparse search kept as the
+fallback for rectangles over 2^20 cells so an extreme area cannot force a huge
+allocation. `DistanceField::reached` counts the reached tiles. The new test
+`crates/world/tests/distance_field_reached.rs` checks the count, and checks that
+the dense and sparse searches agree on every cost and next step in a shared
+region. Measured after this commit (release, three runs, same machine): median
+263/262/265 us, p99 765/744/717 us, max 1101/965/958 us, hash
+`9177f6d6217042d2`. The spike is now about 450 us above the median instead of
+2.4 ms; a temporary timing showed a field build still costs 75 us for the
+solidity snapshot and 208 us for the search.
+
+Fourth commit: `TileMap::revision` counts edits, so `DistanceScratch` keeps its
+solidity snapshot between builds and rebuilds it only when the seed, generator,
+revision or area changes; the dense search also walks a fixed step table instead
+of the generic neighbor iterator. The new test
+`crates/world/tests/distance_field_snapshot.rs` checks the revision counter, that
+a wall added between builds is seen through the same scratch, and that a scratch
+does not reuse a snapshot from another map. Measured after this commit (release,
+three runs): median 262/261/262 us, p99 593/556/584 us, max 810/811/810 us, hash
+`9177f6d6217042d2`. A temporary per-tick timing put the remaining slow-step extra
+in the zombie loop: the field build costs about 140 us, and the rest is the first
+pass over the newly built field and the sight work that the moved player tile
+invalidates.
+
+Fifth commit: `DistanceFieldCache` keeps up to 16 fields for 64 ticks after
+their last use, keyed by target tile, so a field that is not used for a tick is
+not dropped and rebuilt; `Navigation` is now just that cache. The new test
+`crates/world/tests/distance_field_cache.rs` checks reuse across an unused tick,
+eviction after the retention window, the field limit, the build counter and that
+`invalidate` makes the next build see a map edit. Measured after this commit
+(release, three runs): median 262/263/263 us, p99 482/463/463 us, max 831/808/811
+us, hash `9177f6d6217042d2`. Only the first build of a new target tile remains
+above the median; the alternating bench target now builds two fields in 300
+ticks instead of twenty.
+
+Sixth commit: `DistanceField::cost_and_step` returns the cost and the next step
+in one lookup, and the zombie route uses it instead of calling `cost` and
+`next_step` separately, halving the reads into a freshly built field. The new
+test `crates/world/tests/distance_field_step.rs` checks the combined lookup
+against both single lookups on dense and sparse fields. The new test
+`crates/app/tests/survival_bench_hash.rs` runs the 2,000-zombie bench scenario for
+30 ticks and pins its hash `78d37c4c03f7fc69`, so an optimisation cannot drift
+the simulation.
+
+Seventh commit: a scratch snapshot was keyed on the seed, generator, revision and
+area, so two different maps with the same seed, generator and revision (one edit
+each) could share a stale snapshot. `TileMap` now carries a process-unique id and
+the snapshot key uses it. The new test
+`crates/world/tests/distance_field_identity.rs` builds two such maps and checks
+that the second map's wall is seen; it failed on the previous commit with
+`None` instead of `Some(10)`. Measured after this commit: median 265/263/259 us,
+p99 456/464/464 us, max 816/810/838 us, hash `9177f6d6217042d2`.
+
+Final measurement (release, 16-core Linux, three runs of
+`linterna survival-bench --zombies 2000 --ticks 300`, same machine as the
+before numbers):
+
+| Run | Median | p99 | Max |
+|---|---:|---:|---:|
+| before 1 | 332 us | 3151 us | 3302 us |
+| before 2 | 315 us | 2953 us | 3246 us |
+| before 3 | 314 us | 2982 us | 3237 us |
+| after 1 | 265 us | 456 us | 816 us |
+| after 2 | 263 us | 464 us | 810 us |
+| after 3 | 259 us | 464 us | 838 us |
+
+The hash is `9177f6d6217042d2` on every run. `game-run pong --ticks 3600` still
+prints `125a5681757a3348` and `game-run lantern --ticks 600` still prints
+`e8aecd14507a9b7f`.
+
+The p99 is now below twice the median and the maximum is about three times the
+median, on the single tick that builds the second target field for the first
+time. Removing that one build as well would need the field to be computed across
+ticks (zombies would follow a stale field for a tick) or the target to be
+predicted before the player moves, both of which change simulation behaviour, so
+it is left in place: a 0.8 ms tick is well inside the 16.6 ms frame budget and
+is not a perceptible stutter, while the previous 3.1 ms spike was.
+
+## [F-66] Refactor commits and reviewed test edits in the gate
+
+Plan: three chain commits (C5-27 F-63, C5-41 and C5-42 P-3) keep behavior while changing source, so their tests pass on the parent and `red_green` refused them; `--coverage-only` only allows new test files. C5-41 removes tile-helper aliases, so the answer key's parent copy of the edited tests no longer compiles, and `--allow-answer-key-failure` cannot skip a test binary that does not build. Add `--refactor <reason>`: any change, at least one added or changed test file, each passing on both sides. The answer key keeps the candidate's version of a test file a reviewer authorized with `--allow-protected-edits`. The parallel stage also ignored `--coverage-only` (it ran the plain red/green check); both overrides now go through one `check_flags` in both paths. The new tests are in `xtask/tests/gate_refactor.rs`.
+
+Results: the six new tests pass, as do `gate_coverage_only`, `gate_override_backstops` and `gate_remote_wiring`. No simulation hash changes.
+
+## [F-67] Refactor commits may add a red test for a new API
+
+Plan: the remote canary for F-66 (C6-27, F-63 "Read field cost and step in one lookup") failed `red_green` with a real verdict: the commit adds `DistanceField::cost_and_step`, so its new test `distance_field_step.rs` is red on the parent by missing symbols, while its changed `survival_bench_hash.rs` passes on both sides. `--refactor` required every changed test to pass on the parent. Now each changed test must pass on the candidate, and on the parent either pass or fail only by missing symbols. An assertion failure on the parent still fails the flag, since it means behavior changed. The new tests are in `xtask/tests/gate_refactor_mixed.rs`; the F-66 test that refuses a behavior change still passes.
+
+Results: `gate_refactor_mixed` (2), `gate_refactor` (6), `gate_coverage_only`, `gate_override_backstops` and `gate_remote_wiring` pass; clippy is clean. The remote gate itself works: the canary ran every check on Modal. No simulation hash changes.
+
+## [P-4] Integrate fixed dynamic and kinematic bodies atomically
+
+Plan: add the first fixed-point solver backend with one canonical profile. Dynamic bodies integrate gravity once per accepted tick, kinematic bodies follow a one-tick target and then hold, and static bodies hold. Every batch is staged and solved on a clone and installed only after the whole tick accepts, including the velocity envelope check that rejects a SetVelocity plus impulse batch whose combined velocity leaves 64 units per tick. The first red file is `crates/physics/tests/fixed_integration.rs`, which failed on unresolved `FixedFactory`.
+
+Hypothesis: none (not a performance change).
+
+Results: the new tests pass for integration, kinematic hold, atomic envelope rejection, and a snapshot that stays byte-identical after rejection. Workspace checks are listed in the commit gate.
+
+## [P-4] Restore fixed solver state through the versioned checkpoint
+
+Plan: extend the fixed solver snapshot payload with the canonical command topology followed by every committed body record: pose, linear and angular velocity, sleeping flag, and the consecutive still-tick counter. Restore decodes the envelope and payload, validates the topology and body semantics, and installs the decoded world only after the whole payload passes. The first red file is `crates/physics/tests/fixed_checkpoint.rs`, which failed because the snapshot carried topology bytes only and restore rejected every checkpoint.
+
+Hypothesis: none (not a performance change).
+
+Results: snapshot payload and hash cover committed body state, restore reproduces the next tick and full continuation, and a truncated or changed payload leaves the original world and bytes untouched.
+
+## [P-4] Add fixed contact friction and restitution
+
+Plan: build ordered solid manifolds from the broad-phase candidates, solve fixed-count normal and tangent impulses with accumulated clipping, mix materials as minimum friction and maximum restitution, and apply bounded positional correction. The first red file is `crates/physics/tests/fixed_contacts.rs`, which failed to slow a sliding box and failed to reverse a closing speed with restitution.
+
+Hypothesis: none (not a performance change).
+
+Results: friction uses the minimum material and lowers tangential speed, restitution uses the maximum material and reverses closing speed, and a checkpoint taken after several contact ticks reproduces the continuation.
+
+## [P-4] Settle resting islands and wake them deterministically
+
+Plan: form dynamic islands from the ordered manifolds, let every dynamic body in an island sleep together after the configured consecutive ticks below the linear and angular thresholds, wake a whole island when any member wakes, and wake sleepers touched by a moving kinematic support. Add a deterministic vertical support pass over the ID-ordered manifolds so a 20-box stack settles within the contract's 3 seconds of game time. The first red file is `crates/physics/tests/fixed_sleep.rs`, which left the stack awake and did not wake a sleeping body on a moving support.
+
+Hypothesis: none (not a performance change).
+
+Results: the 20-box stack sleeps within 180 ticks, two fresh runs produce the same snapshot and hash, a sleeping island restores and continues identically, an impulse wakes every box in the island, a moving kinematic support wakes its sleeper, and a body with `can_sleep = false` keeps its island awake.
+
+## [P-4] Convert angular velocity from Fx turns to Angle units
+
+Plan: `integrate` cast the raw Fx turn amount straight into `Angle`, treating one
+`Fx::ONE.raw()` as a full turn instead of `2^32`. Convert the exact rational turn per tick
+with i64 arithmetic (`angular.raw * Fx::ONE.raw() / tick_hz`) and wrapping to u32, so a
+negative spin wraps to the corresponding unsigned angle. The only other angular state path
+is impulse and contact torque accumulation, which stays in `Velocity::angular` Fx turns per
+second and feeds integration, not a second Angle conversion. The first red file is
+`crates/physics/tests/fixed_rotation.rs`: one turn per second reached only 16,380 Angle
+units after a quarter second instead of a quarter turn.
+
+Hypothesis: none (not a performance change).
+
+Results: the new tests pass. A quarter second at one turn per second is within one Angle
+unit per tick of a quarter turn, the negative spin lands three quarters the other way
+within the same bound, and two equal runs produce identical body state. Existing physics
+tests still pass.
+
+## [P-4] Reject impulse arithmetic that leaves the fixed range
+
+Plan: replace the solver's unchecked `as i32` impulse quotient with a checked conversion,
+and apply each impulse component through a checked i64 addition so a batch cannot wrap
+past i32 before the envelope check. A failed conversion or addition rejects the staged
+tick, leaving the committed world untouched. Review the remaining narrowing casts in
+`solver.rs`: tick rates fit because profiles are validated to 1..=1000, sleep thresholds
+are non-negative, checkpoint object counts are now converted with `try_from`, and the
+two's complement raw bits stored by the codec are deliberate and documented. The first red
+file is `crates/physics/tests/fixed_impulse_limits.rs`: the later test supplied 18 impulses
+whose i32 sum wrapped back inside the envelope, so the parent accepted the batch instead of
+rejecting it. The same file also checks that one large impulse on a light body is rejected
+with no partial state.
+
+Hypothesis: none (not a performance change).
+
+Results: both new tests pass. The large impulse returns `LimitExceeded("impulse velocity")`
+with the snapshot, body and tick unchanged, and the accumulating batch is rejected at the
+first addition that would leave i32, also leaving no partial state. Existing physics tests
+still pass.
+
+## [P-3] Bound tile occupancy contacts and read the world adapter
+
+Plan: add `crates/physics/src/tiles.rs` with unit-tile geometry in the origin-relative
+frame, canonical contact generation against a sorted solid occupancy, positive-area
+overlap, a borrowed `TileMapCollider` view, and a world-map adapter that reads only solid
+tiles inside a half-open `TileRect` in ascending x then y order. Opaque-only tiles never
+become solids. The first red file is `crates/physics/tests/tile_contacts.rs`, which failed
+on unresolved `tile_contacts`, `TileMapCollider`, and `tile_map_shape`.
+
+Results: the new test passes with the workspace checks below. No simulation hash changes.
+
+## [P-3] Cast moving shapes against solid tiles without tunnelling
+
+Plan: add `cast_tiles` and the borrowed `TileMapCollider::cast`, reporting the nearest tile and
+breaking equal reported times by the lower grid coordinate, then proving the contract bullet
+fixture: a shape moving two world units per tick at a one-unit tile wall never crosses it when
+each tick uses the cast result. The first red file is
+`crates/physics/tests/tile_cast.rs`, which failed on unresolved `cast_tiles`, `TileCastHit`, and
+`TileMapCollider::cast`.
+
+Results: the nearest-tile, seam tie, interior-start, boundary-start, and two-unit bullet cases
+pass with the workspace checks below. No simulation hash changes.
+
+## [P-3] Include solid tile cells in broad-phase candidates
+
+Plan: store one conservative bound per solid cell in `BroadPhase`, add `insert_tiles`,
+`insert_tile_map`, and `insert_tile_shape`, and deduplicate a collider pair that several cells
+would otherwise emit. Holes and empty tile maps create no candidates, and the existing convex
+insertion, ordering, touching-bounds, and removal behavior stays unchanged. The first red file
+is `crates/physics/tests/tile_broad_phase.rs`, which failed on unresolved `insert_tiles`,
+`insert_tile_map`, and `insert_tile_shape`.
+
+Results: the tile-cell, spanning-shape, negative-cell, insertion-order, empty-map, overlap
+deduplication, removal, and shape insertion cases pass. The existing
+`crates/physics/tests/broad_phase_order.rs` suite also passes. No simulation hash changes.
+
+## [P-3] Apply filtering and sensor edges to tile map colliders
+
+Plan: expose `ColliderView::from_def` so a tile collider uses the same pair and query rules as a
+convex one, add `TileSensorCandidate`, and gather committed sensor pairs across convex shapes
+and tile occupancy with positive-area tests, mask direction, same-body exclusion, and sorted
+edges. Adjacent tile cells do not overlap with positive area, while two maps sharing a solid
+cell do. The first red file is `crates/physics/tests/tile_filter_sensors.rs`, which failed on
+unresolved `ColliderView::from_def`, `TileSensorCandidate`, and `SensorSet::gather_with_tiles`.
+
+Results: the shared pair and query rules, convex-to-tile Enter and Exit, mask and same-body
+rejection, adjacent-cell rejection, and sorted edge cases pass with the workspace checks below.
+No simulation hash changes.
+
+## [P-3] Expose committed tile occupancy after command-path edits
+
+Plan: add `CommandState::tile_collider`, which borrows the committed tile occupancy of a tile
+map collider after the existing validated command path has applied sorted `TileEdit` lists.
+Exercise door opening and closing through contacts and casts, a two-edit batch, atomic
+rejection of unsorted, duplicate, out-of-bounds, and missing-collider edits, and the scene and
+cell limits. The first red file is `crates/physics/tests/tile_edits_collision.rs`, which failed
+on unresolved `CommandState::tile_collider`.
+
+Results: edits change contacts and casts on commit, invalid batches leave the state byte for
+byte unchanged, and the precision envelope and `max_tile_cells` limit reject oversized
+occupancy. No simulation hash changes.
+
+## [P-3] Name the tile-map helpers and read contacts transparently
+
+Plan: add bounded `tile_map_contacts`, `tile_map_overlaps`, `tile_map_cast`, and
+`cast_solid_tiles` helpers plus `TileMapView` and `TileCollider` aliases for the borrowed view,
+and let `TileContact` and `TileCastHit` dereference to their convex `Contact` and `CastHit` so a
+caller can read `tile`, `toi`, `normal`, `depth`, and `point` in one place. The first red file is
+`crates/physics/tests/tile_adapter_api.rs`, which failed on unresolved `tile_map_contacts`,
+`TileMapView`, `tile_map_overlaps`, and the direct fields.
+
+Results: the named helpers match the borrowed view, and contact and cast fields are readable
+through the convex results. Workspace checks pass and no simulation hash changes.
+
+## [P-3] Remove tile helper aliases and transparent wrappers
+
+Plan: keep one name per tile operation. `cast_tiles`, `cast_tile_map`, `tile_shape`,
+`tile_contacts`, `tile_map_contacts`, `tile_overlaps_solid`, `tile_map_overlaps`, the
+`TileMapCollider` view and `tile_map_shape` stay; `tile_cast`, `tile_map_cast`,
+`cast_solid_tiles`, `tile_box`, `tile_convex`, `contacts_with_tiles`, `contacts_in_tiles`,
+`overlaps_solid_tiles`, `TileHit`, `TileMapView`, `TileCollider`, `tile_occupancy`,
+`BroadPhase::insert_tile_map`, `TileCandidate` and `SensorSet::gather_tiles` go. `TileContact`
+and `TileCastHit` become plain structs without `Deref`, so callers read `entry.contact` and
+`hit.hit` directly. The new canonical API test is `crates/physics/tests/tile_canonical_api.rs`;
+it first failed on a wrong contact expectation, and after that correction it passes on both the
+parent and the candidate because this change removes no behavior. The P-3 tests that used the
+removed aliases now use the canonical names, with every checked behavior unchanged.
+
+Results: the canonical helpers, bounded views and plain wrapper fields pass with the workspace
+checks below. No simulation hash changes.
+
+## [P-3] Range-search solid tiles in casts and contacts
+
+Plan: restrict `cast_tiles` and `tile_contacts` to the solid tiles that can affect the query
+instead of testing every entry. Contacts use the shape bounding box, casts use the union of the
+start and end bounding boxes, and both get a one-tile skin before the inclusive cell range is
+formed. Larger occupancy is the canonical ascending `TileCoord` list: rows use binary search
+when the covered x width is small relative to the candidates, otherwise the x-range entries are
+scanned with a y filter. Lists of 64 or fewer entries keep the whole scan, so small caller-order
+lists and their results do not change. The bounded `cast_tile_map` and `tile_map_contacts`
+variants and the borrowed view share the same restricted scan.
+
+Hypothesis: on a 256 by 256 map with 23835 solid tiles, each small query pays one convex test
+per solid tile because both functions loop over the full list; restricting the loop to the
+covered rectangle should cut the visited cells to that rectangle and leave results identical.
+The new test is `crates/physics/tests/tile_large_map_queries.rs`, which compares both functions
+against a brute-force scan over every tile for many shapes and displacements. It passes on the
+parent too, because this coverage-only change must not alter any answer.
+
+Results: the large-map equality test passes, as do the existing tile, sensor and edit suites,
+with the workspace checks below. No simulation hash changes.
+
+## [I-8] Add the web host input queue
+
+Plan: add `web::input::WebInput`, the ordered queue the browser player drains once per
+frame into the shared live input. Keyboard, mouse, wheel, focus, and viewport reports use
+the existing I-3 window translation, and pads, touch, and text adapters append through the
+same `push` and `device` extension points. Add `viewport_event` to the I-3 window module,
+so a drawable resize enters the same stream as the other host reports. Rumble stays
+unsupported on the plain queue; the browser pad backend owns the actuator.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_adapter_web.rs` (E0432, missing `WebInput` and
+`viewport_event`).
+
+Results: the three adapter cases pass; the queue preserves delivery order, drains once,
+and reports unsupported rumble. Workspace tests, clippy, formatting, the wasm web check
+and the runtime no-default-features check pass.
+
+## [I-8] Import legacy sleep and expose live bindings
+
+Plan: add the legacy `sleep` action to `runtime::input::import_legacy`, so a browser
+full-map import keeps the sleep binding the old `InputState` already resolved. Add
+`web::live_bindings`, which optionally applies the Shell Escape fallback and then imports
+the legacy map into the shared live map, giving the web player one conversion path.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_live_bindings_web.rs` (E0425, missing
+`web::live_bindings`).
+
+Results: the legacy map's buttons, axes, mouse, sleep, run, and second player resolve
+identically through the old `InputState` and the new `LiveInput` with the default
+resolver, with and without Shell bindings. Workspace tests, clippy, formatting, the wasm
+web check and the runtime no-default-features check pass.
+
+## [I-8] Cut the web player over to shared live input
+
+Plan: replace the player's legacy `InputState` with `LiveInput` and the default resolver,
+and queue every browser report through `WebInput` before one ingest per frame. Window
+events use the I-3 translation, polled Gamepad API snapshots use `WebGamepads`, canvas
+touches use `CanvasTouch`, and an optional DOM field uses `FieldListeners`, so pads,
+touch, text, and rumble share the device lane's implementations. The player no longer
+imports the legacy input module.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_cutover_web.rs` (the player source still used
+`InputState` and did not name the shared coordinator or the device adapters).
+
+Results: the cutover test passes; the wasm web check compiles the player with all four
+adapters. Workspace tests, clippy, formatting, and the runtime no-default-features check
+pass.
+
+## [I-8] Verify web replays and saves through the shared contract
+
+Plan: add `web::verify_game_replay` and `web::verify_game_save` for pong, lantern, and
+survival, plus the browser `game_replay_hash` and `game_save_hash` wrappers that return an
+`error: ` string. Add `serde_json` as a web dev-dependency so the new contract test can
+read the frozen cross-platform batches.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/input_contract_web.rs` (E0425 for the missing
+verification functions and E0433 for the missing `serde_json` dev-dependency).
+
+Results: browser event batches match `same-batches.json`, and the frozen pong and lantern
+replays and Shell saves verify through the web entry points with their recorded hashes.
+Workspace tests, clippy, formatting, the wasm web check and the runtime
+no-default-features check pass.
+
+## [I-7] Add the per-frame desktop input seam
+
+Plan: add `crates/runtime/src/input/frame.rs` with `QueuedInput`, the `FrameAdapters`
+registration list and `RunnerInput`, which drains the window queue and every platform adapter
+once per frame before one ordered ingest. `RunnerInput::new` uses the shared live state and the
+default resolver, and keeps one tick sample, map replacement and text drain behind the seam.
+The first red file is `crates/runtime/tests/input_desktop_cutover_seam.rs`, which failed on
+unresolved `QueuedInput` and `RunnerInput`.
+
+Results: adapter drain order, the queued window path, held levels with one-shot wheel impulses,
+and `QueuedInput` as a backend without a device all pass. Existing tests that could see this
+change: none (new module only; `crates/web/src/lib.rs` module order is reformatted to satisfy
+`cargo fmt --check`).
+
+## [I-7] Import desktop bindings with sleep and a default manifest
+
+Plan: split the desktop legacy import into `legacy_manifest` and `import_legacy`, add the
+missing `sleep` target at button index 6, and add `default_manifest` seeded from the legacy
+default map. Omitted buttons now stay absent instead of becoming empty bindings, while an
+explicit empty source list is still an unbind. The first red file is
+`crates/runtime/tests/input_desktop_cutover_manifests.rs`, which failed on unresolved
+`legacy_manifest` and `default_manifest`.
+
+Results: the sleep target, default manifest parity, the filtered omitted button and the retained
+deadzone all pass. Existing tests that could see this change: the full workspace suite passes,
+including the legacy import, settings parity, sleep controls and frozen fixture tests.
+
+## [I-7] Cut the desktop runner over to the shared input seam
+
+Plan: re-export `runner_input_map` and `shell_input_map`, add a cloneable `SharedDesktop`
+handle for I-2's desktop backend, and replace the runner's `InputState` and `GamepadPoller`
+fields with one `RunnerInput`. Window reports now go through I-2's `window_input` and desktop
+translation, the backend is registered as a frame adapter, and the runner samples the shared
+live state once per due tick. The duplicated key and mouse translation functions are removed.
+The first red file is `crates/runtime/tests/input_desktop_cutover_window.rs`, which failed on
+unresolved `runner_input_map`, `shell_input_map` and `SharedDesktop`.
+
+Results: the I-2 key and mouse mappings, the imported session map, the Shell's Escape addition
+and a real shared desktop backend feeding the runner seam all pass. Existing tests that could
+see this change: the full workspace suite passes, including the runner and Shell keyboard
+tests.
+
+## [I-7] Verify the desktop cutover against the cross-platform fixtures
+
+Plan: add `RunnerInput::from_adapters` for a fixed adapter list, then check the desktop queue
+and a scripted adapter against `fixtures/input-contract/same-batches.json`. The same test file
+also verifies both frozen game replays and Shell saves through the imported runner map, and a
+new runtime file drives I-2's desktop pad lifecycle through the frame adapters. The first red
+files are `crates/app/tests/input_desktop_cutover.rs` and
+`crates/runtime/tests/input_desktop_cutover_pads.rs`, which failed on unresolved
+`RunnerInput::from_adapters`.
+
+Results: both cross-platform batches match the golden inputs, the pong and lantern replay and
+Shell hashes still verify, and the sorted pad snapshot assigns and samples two players through
+the adapters. Existing tests that could see this change: none (one additive constructor and
+new test files).
+
+## [I-7] Feed desktop text through the runner frame seam
+
+Plan: give `RunnerInput` I-5's `DesktopText`, feed IME reports and fresh keyboard text from the
+desktop callbacks through `push_text`, and flush the translator exactly once at the start of
+`begin_frame` so text that no IME commit repeats still reaches the tick. The first red file is
+`crates/runtime/tests/input_desktop_cutover_text.rs`, which failed on unresolved
+`RunnerInput::push_text`.
+
+Results: typed key text without an IME arrives once at the next frame, a following frame does
+not repeat it, and a matching IME commit still collapses with its key text. Existing tests that
+could see this change: the full workspace suite passes, including the desktop commit and IME
+translation tests.
+
+## [I-7] Route best-effort rumble through the frame adapters
+
+Plan: add `FrameAdapters::rumble` and `RunnerInput::rumble`, track focus from the ordered batch,
+target the pad assigned to a player, and stop every assigned pad when focus is lost. Output
+success or failure stays outside the tick sample. The first red file is
+`crates/runtime/tests/input_desktop_cutover_rumble.rs`, which failed on unresolved
+`RunnerInput::rumble`.
+
+Results: effects target only the assigned connected pad, an unfocused runner reports
+`Unavailable`, a blur sends one zero-duration stop per assigned pad, and an unsupported adapter
+reports `Unsupported` without output. Existing tests that could see this change: the full
+workspace suite passes, including the desktop force feedback tests.
+
+## [P-7] Stop and slide the character on tile-map walls
+
+Plan: stage static and kinematic solid tile maps beside the convex solids and feed their bounded
+casts into the character sweep, so a tile wall stops the mover at its skin and the tangential
+remainder slides along the face. Tile hits use `cast_tile_map`, which restricts the solid-cell
+scan to the swept range, and they share the existing `(toi, collider)` ordering. The first red
+file is `crates/physics/tests/character_tiles.rs`: with tile maps ignored, the wall test moved the
+full 262144 raw units instead of stopping near 65408, and the diagonal test kept the full
+horizontal displacement instead of sliding.
+
+Results: both wall cases pass, with the mover stopping at the tile skin and retaining its full
+tangential motion. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`
+and `cargo test --workspace` pass, and no simulation hash changes.
+
+## [P-7] Ground, step, and snap the character on tile maps
+
+Plan: let the downward support probe read bounded tile maps as well as convex solids, so a tile
+floor reports that map's collider ID and snap-down can land on a lower tile floor. The step path
+already accepts a tile hit; reject hits on faces shared with another solid cell so a near-wall
+slide does not catch on an internal cell seam, and add a filtered bounded cast so skipped
+parallel hits do not hide a later wall in the same map. The first red file is
+`crates/physics/tests/character_tiles_ground.rs`: standing on a tile floor reported no ground,
+the ledge stayed unclimbed, and the lower floor was not snapped onto. The sensor test passed
+before the change and still passes.
+
+Results: tile floors report the tile map collider, a one-tile ledge within `max_step_height` is
+climbed, a taller ledge is refused, snap-down lands on the lower tile floor, simultaneous tile
+and convex contacts order by collider ID, and sensor tile maps stay ignored. `cargo fmt --all
+--check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+pass, and no simulation hash changes.
+
+## [P-7] Match a large tile map against its nearby cells
+
+Plan: add a 256 by 256 tile map with thousands of solid cells and compare one standing, walking,
+and sliding request against a map holding only the floor and wall cells near the mover. The two
+requests must report the same `moved` and `ground`, and the large map must stop the mover before
+its full delta, which exercises the bounded range search in `cast_tile_map` and the tile contact
+probe instead of a whole-map scan. This file was first run before any tile support, when both
+maps ignored tile collision and the request moved the full delta with no ground. It passes now
+that tile casts and contacts use the existing swept-range search.
+
+Results: the large map and the nearby-only map report identical displacement and ground, and
+the large map stops and slides on the wall as expected. `cargo fmt --all --check`, `cargo clippy
+--workspace --all-targets -- -D warnings` and `cargo test --workspace` pass, and no simulation
+hash changes.
+
+## [F-68] Gate the merged test harness layout
+
+Plan: add a `harness` row that accepts a crate's opt-in to `tests/suite/main.rs`: the file must contain only exact `#[path = "../<stem>.rs"]` and `mod <stem>;` pairs, blank lines and `//` comments, one pair for every top-level `tests/*.rs` file. `cargo metadata --no-deps` must then show that package's only integration test target is `<pkg>_tests` at that path. A crate with top-level test files but `autotests = false` and no harness, or a test file with no target, fails because its tests would never run; a crate with neither a harness nor that setting passes unchanged, and a workspace with no harness records `no harness`.
+
+First failing test: `xtask/tests/gate_harness_check.rs` (E0433, no `gate::checks::harness` module or row).
+
+Results: the valid harness passes, and a missing entry, an extra `#[cfg]`, a path outside `../<stem>.rs`, a mismatched stem, a second test target and `autotests = false` without a harness each fail. The new test file passes, as do formatting and the workspace tests for this commit.
+
+## [F-68] Allow only added harness pairs as protected edits
+
+Plan: an existing `tests/suite/main.rs` stops being wholly immutable, but only the one safe edit is allowed: every parent line stays, in order, and every added line is an exact `#[path = "../<stem>.rs"]`/`mod <stem>;` pair whose stem is a top-level test file this commit adds with status `A`. A removed or reordered line, an added pair for an existing file, an added comment, or a deleted harness still needs `--allow-protected-edits <path>`. Manifest `autotests` and `[[test]]` keys keep their existing protection.
+
+First failing test: `xtask/tests/gate_harness_protected.rs` (the old immutable-file rule rejected the added pair).
+
+Results: the added file with its added pair passes; a removed pair, a reordered pair, a pair for an existing file, an added comment and a deleted harness each fail. The existing protected and manifest tests also pass.
+
+## [F-68] Run one harness module at a time in red_green
+
+Plan: when the parent and candidate both use a merged harness, `red_green` writes a temporary harness containing only the changed file's exact `#[path]`/`mod` pair in each worktree, runs `cargo test -p <pkg> --test <pkg>_tests -- <stem>::`, and restores the harness with the existing `Restore` guard. The parent's temporary harness is written after the candidate test file is copied in and before the parent run, so classification stays by assertion or missing symbols and the candidate still has to run at least one test. A failing sibling module is not in the temporary harness and cannot affect the verdict. `--coverage-only` treats the necessary harness addition as part of adding a new test file, and `--refactor` uses the same single-module path.
+
+First failing test: `xtask/tests/gate_harness_red_green.rs` (the full harness ran the failing sibling, so the changed module could not pass alone).
+
+Results: the changed module is red on the parent and green on the candidate while its failing sibling is ignored, coverage-only passes for a new file plus its harness pair in the serial and parallel paths, and refactor passes with the same behavior. The existing red_green, coverage, refactor and driver tests also pass.
+
+## [F-68] Attribute answer-key failures to harness modules
+
+Plan: keep the default answer key (`cargo test --workspace` over a tree with the parent's test files, harnesses included), but when it fails and a crate has a harness, rebuild that crate's tests one module at a time with a temporary single-module harness and name every module that fails to compile or fails. The answer-key override name stays `<pkg>_tests::<stem>::<test>`; `split_name` keeps everything before the first `::` as the binary and passes the whole module-qualified rest to `--exact`.
+
+First failing test: `xtask/tests/gate_harness_answer_key.rs` (the failure detail only showed cargo's tail and did not name `a_tests::two`).
+
+Results: the answer key reports `a_tests::two does not compile` for the broken module and does not blame the passing sibling, and an override name `a_tests::two::bad` runs as a test inside the `two` module. The existing answer-key and driver tests also pass.
+
+## [F-68] Document the merged test harness rules
+
+Plan: add section 6.1i to `docs/PROCESS.md` beside the other gate rules. It documents the opt-in layout, the exact harness grammar, the one `[[test]]` target, the `harness` row and its no-harness pass, the single protected harness edit, single-module red_green, coverage-only and refactor, answer-key module attribution, the `<pkg>_tests::<stem>::<test>` override name, and the security reasons.
+
+First failing test: none, because this commit changes documentation only; the four earlier test files cover the rules.
+
+Results: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass with the four earlier commits and this documentation.
+
+## [F-68] Rebuild only the failing packages when attributing answer-key failures
+
+Plan: review found that a failed answer key rebuilt every module of every harness crate one at a time (the app crate alone would have about 80 modules), which could add hours to a failing gate. `failed_packages` reads the packages cargo names in `could not compile` and `to rerun pass -p` lines, and attribution rebuilds only those. The new test is `xtask/tests/gate_harness_attribution_scope.rs`, which failed first on the missing function.
+
+Results: the new test and `gate_harness_answer_key` pass.
+
+## [P-8] Build box contacts from clipped faces
+
+Plan: the contact kernel chose one extreme support point, and rounded rotation made the deepest vertices disagree by one raw unit, so a box flat on the twenty degree ramp received an off-centre normal impulse and tumbled. Add a face-clipping manifold that finds the reference face on the separating axis owner, clips the incident face to it, and returns the overlap points. Use the centred overlap point for this step, so a symmetric face contact has no lever arm while a pile still gets a support point from every pair. The first red files were `crates/physics/tests/fixed_slope_rest.rs` (the frictionless box left the ramp rotation by more than one degree) and `crates/physics/tests/fixed_slope_corner.rs` (frictionless boxes piled in the ramp corner kept moving and some fell below the floor).
+
+Hypothesis: none (not a performance change).
+
+Results: the level box stays still and sleeps, the frictionless ramp box slides without turning, the five box stack settles and sleeps, and the three box corner pile ends with every speed under half a unit per second and none below the floor. Existing fixed solver tests, including the twenty box stack, still pass.
+
+## [P-8] Solve both face contacts before advancing bodies
+
+Plan: friction could not hold a box on a slope because gravity was advanced into the pose before the contact pass, so every tick moved the box downhill by the gravity step and static friction could only cancel the next tick's velocity. Split velocity integration from pose advance and solve contacts in between, and keep every clipped contact point with its own accumulated normal and tangent impulse instead of one representative point. The centred overlap collapse remains for symmetric faces, so a stack does not gain a spurious torque. The first red file was `crates/physics/tests/fixed_slope_friction.rs`: with the old order the friction coefficient 1.0 box crept 17897 raw units from its start instead of staying within 0.05 units.
+
+Hypothesis: none (not a performance change).
+
+Results: friction 1.0 holds the box on the ramp, friction 0.2 slides further than 0.3, and the frictionless ramp still slides without turning. The rest, stack, corner, sleep, integration, friction, restitution, checkpoint and impulse limit tests pass.
+
+## [G-1] Add the playground crate and config
+
+Plan: add the `playground` game crate with the integer-only config from `playground.json`, validate every field range in `init`, and keep the committed physics checkpoint in state so hashing and cloning use the real solver path. This step also reserves the `bullet` scene name and rejects it with the tile-map reason, because the fixed solver has no dynamic tile-map contacts.
+
+First failing test: `crates/playground/tests/config.rs` (the parent has no `playground` crate, config type or `Playground::init`). The test loads the default JSON, checks every range bound, checks one past each bound names its field and range, and checks the bullet rejection.
+
+Results: the default JSON matches the config defaults, every bound is accepted, one past each bound is rejected with its range, and bullet parses but is rejected before a world is built. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the drop scene
+
+Plan: build the drop scene on the fixed solver: a static floor, one dynamic circle high above it, and the gravity and bounciness sliders. Record the first floor contact so the behaviour test can compare fall times, draw the ball and floor as plain shapes, and restart the scene every five seconds.
+
+First failing test: `crates/playground/tests/scenes_drop.rs` (the parent built only an empty world, so the ball did not move and the repeat still passed; the contact field and drop setup are the missing API). The test runs 900 ticks twice, then clones a 120-tick state and compares hashes for another 140 ticks.
+
+Results: both runs have the same final hash and the cloned continuation matches tick for tick. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the bounce and slide scenes
+
+Plan: add the bounce scene with five different-sized circles on the fixed solver, track each first rebound and its peak so sleep and height are observable, and draw sleeping balls dimly. Add the slide scene with a rotated static ramp and three boxes whose material friction comes from the slider. Restart bounce at ten seconds and slide at eight.
+
+First failing test: `crates/playground/tests/bounce_slide.rs` (the parent has no bounce or slide setup, so both scenes had only the empty world and the behaviour assertions could not run). The test covers two-run and clone determinism, sleep at zero bounciness within ten seconds, a higher peak at 90 than 10, and further box travel at friction 0 than 100.
+
+Results: every ball sleeps by 540 ticks at zero bounciness, the peak sum is higher at 90, the slick boxes travel further than the sticky ones, and both scenes repeat and clone identically. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the stack scene
+
+Plan: stack six boxes on the fixed solver, let them settle and sleep, then launch a dynamic ball from the left at tick 120 with the ball-speed slider. The batch stays ordered: setup first, the single velocity command on the launch tick, and an empty batch otherwise. Draw sleeping boxes dimly and restart at eight seconds.
+
+First failing test: `crates/playground/tests/stack.rs` (the parent has no stack setup, so the boxes were absent and the sleep assertion failed). The first implementation put the stack off centre; the solver gave the bottom box an off-centre contact and the whole stack toppled before the launch. Moving the stack to the floor centre made the island settle.
+
+Results: all six boxes are asleep before tick 120, the launched ball moves the top box and wakes the island, and the 900-tick hash repeats. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Leave out the bullet scene after the tunnelling probe
+
+Plan: probe the fixed solver with a dynamic circle fired at a one-tile tile-map wall at 40, 100, 150 and 200 world units per second, with several radii and `ccd` set. The solver's manifold pass only places convex colliders, so a dynamic body never collides with a tile map at any speed. Do not fake a bullet scene: keep the name parseable, reject it in `init` with one shared constant, and finish the other scenes.
+
+First failing test: `crates/playground/tests/bullet.rs` (the parent has no `BULLET_OMITTED` constant; the rejection existed but the reason was inline). The test pins the field and the exact reason.
+
+Results: the probe showed the ball passing the wall even at the lowest speed, so the bullet scene stays out. The rejection names the `scene` field and the tile-map reason. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Add the walker scene on a tile map
+
+Plan: build a tile-map floor with a one-tile ledge at the origin, add a static rotated ramp, and drive a kinematic circle through `physics::move_character` once per tick. The controller commits the current pose into a cloned topology before each request, sends one kinematic target batch, records the furthest right position, and steers from player 1's horizontal axis or from its own patrol bounds. The step-height slider maps tenths of a tile to the request's maximum step.
+
+First failing test: `crates/playground/tests/walker.rs` (the parent has no walker setup or state fields). The first run exposed three separate issues: stale topology poses stopped the controller seeing its own movement, an exact tangential start stopped step attempts, and a crawl speed left too little forward motion after a wall hit to finish a step. The test drove the final tuning.
+
+Results: the walker repeats for 900 ticks, a clone continues identically, a step height of 10 climbs the one-tile ledge, and a step height of 5 stops at it. The patrol crosses the ramp after climbing the ledge. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-1] Register playground in the web player and add restart
+
+Plan: add `playground` to `GAMES` and the player's game match, start it unattended, and add a browser `restart` entry point. A non-wasm `restart_overrides` helper applies the sets to the game's default JSON and builds a zero-tick session, so a bad scene name, an out-of-range slider, or the omitted bullet scene returns an error before anything is queued. A valid request stores the sets in the player's thread-local queue; the next frame rebuilds only the session, redraws both interpolation lists, resets the clock and end watch, and leaves the canvas, GPU surface and event loop in place.
+
+First failing test: `crates/web/tests/playground_restart.rs` (the parent has no `restart_overrides` and no playground registration). The test accepts a scene change plus slider override and rejects a bad scene, a bad range, and the bullet scene.
+
+Results: the helper accepts valid overrides and rejects each bad case, `GAMES` contains playground, and the wasm check compiles the player with the restart path. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check --target wasm32-unknown-unknown -p web` and `cargo test --workspace` pass.
+
+## [G-1] Add the playground web page to cargo xtask web
+
+Plan: write `xtask/assets/playground.html` with the canvas, one button for each scene name, and one slider whose label, value and range follow the selected scene. The slider and scene buttons call `restart` with `--set`-style strings; the bullet button is disabled because the scene is omitted. Extend `cargo xtask web` to copy the generated module into `dist/web/playground/` and write the page beside it, the same way the Lantern page is written.
+
+First failing test: `xtask/tests/web_playground_page.rs` (the parent has no `playground_page` function or asset). The test pins the canvas, the start call, the six scene buttons, the restart call, every slider field and the fallback.
+
+Results: the page test passes, and the existing Pong and Lantern page tests still pass because their assets and output paths are unchanged. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-2] Keep the slide boxes on a new lower floor
+
+Plan: add a floor under the ramp's low end and walls on both sides so the three boxes land and stay in the scene even at zero friction. Start the boxes at three spaced points along the ramp, give them CCD to survive the wall rebound, and expose the floor and wall constants for the behaviour test. The first red file is `crates/playground/tests/slide_floor.rs`: it first failed on the missing constants, then on a box that slid off the right edge of the floor.
+
+Results: the three boxes start more than two units apart, and at zero friction all three end above the floor and between the walls at tick 420. The existing slide friction, repeat, and clone tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-2] Launch the ball into a taller stack inside a closed box
+
+Plan: replace the vertical column with a six-box pyramid, keep the ball's low floor-level hit, and add thick side walls so the ball cannot leave the frame at the top of the speed slider. A looser sleep threshold lets the pyramid settle at the same tick as the old column while the hit still wakes it. The first red file is `crates/playground/tests/stack_tumble.rs`: it failed on the missing wall constants, and at speed 200 the parent ball ended far outside the scene.
+
+Results: at speed 40 at least two boxes end with more than a few degrees of rotation, and at both speed 0 and 200 the ball and every box stay between the walls and above the floor. The existing stack sleep, knock-over, repeat, and clone tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+Closing the box: with the P-8 solver a fast ball throws the top box of the stack upward at about 14 units per second, over the 7 unit walls and out of the world, where it falls until the scene restarts. That is plausible physics, so the scene, not the solver, changes: raise both walls to 9 units and add a static ceiling across them, drawn like the walls. `crates/playground/tests/stack_closed.rs` steps the scene at every ball speed from 0 to 200 in steps of 20; without the ceiling, box 6 crossed the right wall at speed 100.
+
+Results: no stack body gets past the middle of a wall or the ceiling at any ball speed. The other playground tests pass.
+
+## [G-2] Rebuild the walker course and draw a character
+
+Plan: keep the tile-map floor and one-tile ledge, replace the old ramp with a 14.5 degree down slope whose top endpoints land on the ledge top and the floor top exactly, and let the patrol cross the whole course. Draw every solid tile as a smaller square so the gaps read as a tile map, and replace the walker circle with a larger capsule, two eyes, and a direction mark. The first red file is `crates/playground/tests/walker_course.rs`: it failed on the missing geometry constants and private tile helper, then checked the endpoints to the raw unit, the tile gaps, and the face turning with the patrol direction.
+
+Results: the slope high end is exactly on the ledge top and its low end exactly on the floor top, every solid cell draws with a visible gap, and the character has a capsule, eyes, and a mouth that follows the direction. The existing walker repeat, clone, ledge-climb, and ledge-stop tests still pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [G-2] Draw boxes with a border at their rotation
+
+Plan: touching stack boxes merged into one column in the browser, and stack boxes were drawn as plain unrotated rects even though the solver turns them when the ball hits. Draw every slide and stack box as a black border with a smaller fill on top, both `RectEx` items at the body's rotation. First failing test: `crates/playground/tests/box_borders.rs`, which looks for exactly two turned rects at each box's position after the hit and failed on the parent with no `RectEx` at the stack boxes' positions.
+
+Results: both scenes draw a border and a fill per box at the body's angle; the sleeping colour still applies to the fill. `cargo test -p playground` passes.
+
+## [G-2] Trail the drop and bounce balls
+
+Plan: a still frame of the drop and bounce scenes does not show what the gravity and bounciness sliders changed. Keep the last 24 centres of each ball, sampled every 2 ticks, in the state as raw offsets from the origin, hash them with the rest of the state, and draw them as dots that grow and brighten from oldest to newest under the balls. First failing test: `crates/playground/tests/trails.rs`, which did not compile on the parent (no `trails` field or `TRAIL_LEN`).
+
+Results: trails fill to 24 and stop growing, a state that differs only in its trail hashes differently, the bounce scene draws the trail dots, and scenes without balls keep empty trails. `cargo test -p playground` passes.
+
+## [G-2] Give each scene its own camera
+
+Plan: one fixed view for every scene left the drop, bounce and stack scenes in the middle of a wide frame. Fit a fixed camera to each scene with a small margin. First failing test: `crates/playground/tests/framing.rs`, which runs each scene for 900 ticks at its slider's default and both ends and failed on the parent because the drop scene spanned only 84 percent of the view's width.
+
+Results: drop, bounce, stack and walker stay on screen at every reachable slider value and span at least 85 percent of the width. Slide is left out of the test: at friction 100 a box tunnels out of the ramp corner, and the boxes tumble on the ramp at every friction, which is a solver bug for lane P-8.
+
+## [G-3] Check the slide scene's camera now that boxes stay on the ramp
+
+Plan: `framing.rs` left the slide scene out because the old solver let boxes tumble on the ramp and tunnel out of the corner. With P-8 that no longer happens, so add the same check for the slide scene in a new file. It passes on the parent (the behaviour already exists), so this commit is gated with `--coverage-only`.
+
+Results: the slide scene stays on screen at friction 0, 40 and 100 and spans at least 85 percent of the width.
+
+## [G-3] Drift the drop ball between walls and draw the walker floor over its slope
+
+Plan: in the browser the drop ball fell straight down, so its trail was one vertical line, and the walker's slope was drawn over the floor tiles, so its lower end looked sunk into the ground. Start the drop ball at the left with a sideways speed of 5 units per second, add static walls at the floor's ends so it bounces back even with gravity off, keep 45 trail samples so a whole arc shows, and draw the walker's slope before the floor tiles. First failing test: `crates/playground/tests/drop_arc_walker_order.rs`, which failed on the parent because the ball did not move sideways by tick 30 and the slope was drawn after the first tile.
+
+Results: the drop ball drifts right over the floor for the whole scene, the framing check holds at gravity 0, and the walker's tiles cover the slope below the floor. The other playground tests pass.
+
+## [F-70] Clean the answer key's workspace build out of the shared target
+
+Plan: a docs-only commit (F-68-5) failed the gate twice with tests reading `src/lib.rs` under a `gate-answer-*` checkout that no longer existed. The answer key builds the workspace from its own `gate-answer-<sha>` checkout into the candidate's `target/`, then removes that checkout. When the same candidate is gated again in a leftover gate worktree, cargo treats those workspace artifacts as fresh (same relative package paths, newer than the sources), so `tests` ran binaries whose `CARGO_MANIFEST_DIR` pointed at the removed checkout. Run `cargo clean --workspace` on the shared target after the answer key, before its checkout is removed, so the target only ever holds workspace builds from the candidate's own checkout; third-party artifacts stay. First failing test: `xtask/tests/gate_answer_key_leaves_no_stale_build.rs`, which runs the answer key and then `cargo test` in the candidate checkout against the same target, and failed on the parent with the test reading the removed `gate-answer-*` path.
+
+Results: the new test passes, and the existing answer-key tests and every other xtask test pass. A later `tests` run in the same gate worktree rebuilds workspace packages once (third-party artifacts are kept).
+## [P-9] Add dynamic contacts against tile maps
+
+Plan: a dynamic body's convex collider must receive manifolds from the solid cells of every tile-map collider it overlaps, with the broad phase's per-cell bounds supplying the candidates. Insert tile maps into the same broad phase, add a deterministic convex-to-cell candidate list ordered by collider ID then ascending tile coordinate, and build tile manifolds through the existing convex contact kernel. Pair filtering, sensors and material mixing stay on the shared `solid_pair` path. A tile edit can remove the support under a sleeping island, so an `EditTiles` command wakes the dynamic bodies for the next step. The first red file is `crates/physics/tests/fixed_tile_contacts.rs`: on the parent the dropped box and circle passed through the floor, so the box bottom was millions of raw units below the tiles, the circle never rebounded, and the resting box never slept before the floor tile was removed.
+
+Hypothesis: none (not a performance change).
+
+Results: the box rests within 0.02 units of the floor top, keeps its rotation and sleeps, the bouncy circle rebounds and settles, a filtered-out floor and a sensor floor are ignored, and removing the tile under a resting box makes it fall. The new file passes, as do the existing physics tests.
+
+## [P-9] Merge tile contacts across internal seams
+
+Plan: adjacent tiles are one continuous surface, so contacts that land on a face shared with another solid cell must not push the body back at the seam. Move the internal-face test from the character controller into a shared tile helper, use it for solver tile contacts, and group contacts from the same tile map and normal so a box bridging two floor cells gets one centred support instead of one impulse per cell. The first red file is `crates/physics/tests/fixed_tile_seams.rs`: the box changed rotation on the first slide tick even though its vertical speed stayed small, and the same file saves a mid-slide checkpoint and compares 120 restored ticks.
+
+Hypothesis: none (not a performance change).
+
+Results: the box crosses ten adjacent floor tiles at four units per second with vertical speed within 0.01, unchanged rotation and more than seven units of travel, and the checkpoint continuation hashes match for all 120 ticks. The existing physics tests and the first tile contact file still pass.
+
+## [P-9] Clamp fast bodies against static tile walls
+
+Plan: a fast dynamic body can cross a one-tile wall inside one tick even when contacts exist at the tick boundary. Cast each dynamic convex collider along its intended translation against the solid cells of static tile maps, take the nearest non-internal hit that the body is moving into, and scale the tick's translation to that time of impact. A touching start is left to the contact solver so a body sliding on a floor or wall does not freeze, filters use `solid_pair`, sensors and convex pairs are not cast, and no dynamic-to-dynamic CCD is added. Tile contact grouping collapses a seam only when its cells are connected, so a removed floor cell leaves a hole instead of a centre support computed across the gap. The first red file is `crates/physics/tests/fixed_tile_ccd.rs`: on the parent a circle fired at 60 units per second ended tick 1 with its centre past the wall's far face.
+
+Hypothesis: none (not a performance change).
+
+Results: circles fired at 30 and 60 units per second at a one-tile wall never end a tick past the far face and do reach the wall, while the seam slide, checkpoint continuation, tile drop, bounce, filter, sensor and tile edit tests still pass. The full workspace test suite, `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
+
+## [P-9] Stop or bounce a clamped body's speed into a tile wall
+
+Plan: review found that a circle at 120 units per second (2 units per tick) passed straight through a wall two tiles thick. The clamp stops the body touching the wall at zero depth, which makes no contact, so the next tick started touching with the same closing speed; the cast skips a touching hit, and the body moved its full 2 units into and through the wall. After a clamped hit, remove the velocity component into the wall, or reflect it by the pair's mixed restitution. First failing test: `crates/physics/tests/fixed_tile_ccd_fast.rs`, which failed on the parent with the centre past the wall's near side on tick 1 at 120 units per second, and with a bouncy circle still moving into the wall after 30 ticks.
+
+Results: circles at 120 and 240 units per second stop at a two-tile wall, a bouncy one rebounds, and every other workspace test passes.
+
+## [P-9] Keep a touching body from being pushed into a tile wall
+
+Plan: the playground's bullet scene piles balls against a tile wall, and a chain hit pushed the ball touching the wall 0.21 units into it at only 20 units per second. The motion clamp skipped hits at time zero (bodies already touching) and left them to the contact solver, which cannot absorb a pile's push in one solve, and a cast that starts inside the contact slop reports no normal, so that hit was dropped too. Now a touching hit with closing motion removes the motion into the wall and keeps the slide along it, then casts again (up to three times, for corners), and a hit with no cast normal takes the normal from the contact against that tile. First failing test: `crates/physics/tests/fixed_tile_touching_push.rs`, which fires five balls at 20 units per second at a tile wall as the scene does and failed on the parent with ball 2 0.21 units past the wall's near side at tick 203.
+
+Results: the deepest overlap in that pile is now under 1/8 of a unit for a tick while position correction separates the balls. Also tried updating every contact's depth after each position-correction shift; it pushed a stack box through a convex wall at ball speed 180, so it is not included. Every workspace test passes.
+
+## [P-10] Claim tile contacts in the fixed solver
+
+Plan: declare `Capability::TileContacts` now that the fixed solver builds dynamic tile manifolds, casts fast bodies against static tile walls, and keeps a touching body out of a wall. The first red file is `crates/physics/tests/fixed_tile_door.rs`: on the parent the factory reported no tile-contact capability, while the door case already toggled with the solid tile after P-9. The claim turns the existing `verify_door_contact` quality check on for the fixed backend.
+
+Results: the fixed factory claims tile contacts, and a dynamic circle crosses an opened door tile but stops at a closed one. The new test file passes, as do the existing physics tests.
+
+## [P-10] Solve revolute and distance joints in the fixed solver
+
+Plan: collect the topology's joints once per tick, wake jointed islands together, and solve each joint in ascending `JointId` order inside the same sequential-impulse passes as contacts. Revolute joints drive the two anchor velocities to zero along two axes, and distance joints solve only along the line between their anchors. A translation-only positional correction runs before and after pose advance, so the finite rotation step cannot leave the anchors apart. No warm-start impulse is kept, so the checkpoint payload is unchanged. The first red file is `crates/physics/tests/fixed_joint_revolute_distance.rs`: on the parent the pendulum anchor drifted past 1000 raw units on its first solved tick and the distance joint stretched past 700 raw units.
+
+Results: the pendulum keeps its anchor within 655 raw units for 600 ticks and turns more than thirty degrees, and the distance joint keeps its length within 655 raw units while swinging. The existing physics tests pass.
+
+## [P-10] Solve prismatic and weld joints and honour collide-connected
+
+Plan: add the remaining joint kinds to the same ascending-order loop. Prismatic joints constrain the anchor offset to the perpendicular of body A's local axis, zero the relative angular velocity, and stop travel at either limit; weld joints constrain both anchor axes and the relative angle. The jointed pair also joins one sleep island, and a false `collide_connected` removes contacts between the two bodies, including tile contacts owned by either one. The first red file is `crates/physics/tests/fixed_joint_prismatic_weld.rs`: on the revolute-and-distance parent the prismatic body fell off its axis, the welded pair separated by almost 10,000 raw units under opposing velocities, and an overlapping pair pushed apart even when contacts were disabled.
+
+Results: the prismatic body stays on x, never rotates, and stops at both travel limits; the welded pair keeps its offset and relative angle through the fall and landing; and `collide_connected` false leaves the overlapping pair in place while true pushes it apart. The existing physics tests pass.
+
+## [P-10] Claim joint load and settle a hanging chain
+
+Plan: declare `Capability::JointLoad` now that every joint kind is solved, and give jointed islands enough ascending sweeps to reach the sleep threshold. A hanging chain spreads each gravity impulse one link per sweep, so the extra joint passes are bounded by the joint count and a fixed cap. No accumulated joint impulse is stored, so checkpoint bytes and the state hash already cover all joint solver state. The first red file is `crates/physics/tests/fixed_joint_chain.rs`: on the parent the factory reported no joint-load capability and the ten-link chain never slept, with a residual downward speed of about 0.4 units per second.
+
+Results: the factory claims joint load, the ten-link chain settles and sleeps within the position bounds, and a checkpoint taken mid-swing restores the next 120 ticks exactly. The file also repeats the quality impulse bounds for all four joint kinds and the connected-contact switch. The existing physics tests pass.
+## [G-4] Bring back the bullet scene now that bodies collide with tile maps
+
+Plan: the bullet scene was left out because dynamic bodies did not collide with tile maps; P-9 fixed that. The scene fires five balls, one every 40 ticks, each a little higher, at the slider's ball speed (0 to 200 units per second) toward a wall one tile thick, over a tile floor with a second wall on the left so rebounds stay in view. Trails show each ball's path. Three existing tests pinned the old rejection (`crates/playground/tests/bullet.rs`, the bullet case in `crates/playground/tests/config.rs`, and the bullet line in `crates/web/tests/playground_restart.rs`); they are removed or changed to expect a playable scene, under reviewer overrides. First failing test: `crates/playground/tests/bullet_wall.rs`, which did not compile on the parent (no `BULLET_WALL_X` or `BULLET_BALLS`) and checks that no ball passes the wall at any slider speed from 0 to 200 and that the scene draws its wall and fired balls.
+
+Results: at every slider speed no ball gets more than 1/8 of a unit into the wall (balls piling up overlap it for a tick), fast balls reach it, and the framing check holds for the new scene.
+## [E-2] Parse and normalize locale tags
+
+Plan: add the `locale` workspace crate with a `Locale` type for the language, optional script and
+optional region subset of BCP 47. Parsing is case-insensitive and prints the language lowercase, the
+script titlecase and the region uppercase, with a named error for each malformed part. The first red
+file is `crates/locale/tests/tags.rs`: it failed on the parent with unresolved `locale::Locale` and
+`locale::TagError` imports.
+
+Results: `en`, `sr`, `es-419`, `zh-Hant-TW`, `sr-Latn` and `pt-BR` normalize as expected, every
+malformed example names its part, and a locale round-trips through serde. `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Select cardinal plural categories
+
+Plan: add CLDR cardinal plural categories and integer rules for English, Spanish, Portuguese,
+French, German, Italian, Russian, Polish, Czech, Arabic, Japanese, Korean and Chinese, plus the
+simple one-other fallback for other languages. Portuguese without a region follows the European
+rule and `pt-BR` follows the Brazilian rule, so zero differs. The first red file is
+`crates/locale/tests/plurals.rs`: it failed on the parent with unresolved `PluralCategory`,
+`plural_category` and `plural_categories` imports. Its first run also corrected the Arabic test at
+102, which CLDR leaves in `other` because only exactly two uses `two`.
+
+Results: all listed boundaries pass, including Russian 1, 2, 5, 11, 21, 22, 25 and 111, and Arabic
+0, 1, 2, 3, 11, 100 and 101. The category lists match each language. `cargo fmt --all --check`,
+`cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Format localized numbers
+
+Plan: add `format_integer` and `format_fx` with per-locale grouping and decimal separators. English
+groups in threes with commas; German swaps them; French uses a narrow no-break space and comma;
+Hindi uses the Indian 3-then-2 grouping; Russian, Polish and Czech use a no-break space; and
+Arabic and Persian use their own separators. Fixed-point rounding uses integer arithmetic only. The
+first red file is `crates/locale/tests/numbers.rs`: it failed on the parent with unresolved
+`format_integer` and `format_fx` imports.
+
+Results: every separator and grouping example passes, including French `1 234,5` with U+202F and
+Hindi `12,34,567`; fixed-point values round half away from zero and pad trailing zeros. `cargo fmt
+--all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+pass.
+
+## [E-2] Define text and plural messages
+
+Plan: add the `Message` type with one text pattern or one pattern per CLDR plural category, so the
+table loader and the renderer can share one representation. The first red file is
+`crates/locale/tests/message_forms.rs`: it failed on the parent with no `locale::Message` type.
+
+Results: text messages expose their pattern and no plural forms, while plural messages expose their
+category map and no text pattern. `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Load and validate string tables
+
+Plan: add `StringTable`, `Message` and `TableError`. Each JSON file is a flat map from key to a text
+pattern or an object of CLDR plural forms. Loading validates placeholders and escaped braces,
+rejects unknown plural categories, requires every category the locale can select, and detects
+duplicate message keys and duplicate plural forms, naming the file and key. Merging another file
+for the same locale adds its keys and rejects a key already present. The first red file is
+`crates/locale/tests/tables.rs`: it failed on the parent with unresolved `Message`, `StringTable`
+and `TableError` imports.
+
+Results: text and plural messages load, escaped braces stay literal, several files merge, and each
+validation failure names the file and key. `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Render messages with arguments and plurals
+
+Plan: add `Args`, `Arg`, `FormatError` and `Message::format`. Patterns substitute named text and
+integers, with integers using the locale's grouping separator, and `{{` and `}}` stay literal.
+Plural messages take the `count` integer, select the locale's CLDR category, and render that form.
+Pattern parsing is shared with table validation so a loaded table cannot fail at render time. The
+first red file is `crates/locale/tests/messages.rs`: it failed on the parent with unresolved `Args`
+and `FormatError` imports and no `Message::format` method.
+
+Results: named and numeric interpolation, escaped braces, missing-argument errors, English,
+Russian, Arabic and French plural selection, non-integer counts, and extra named plural arguments
+all pass. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
+`cargo test --workspace` pass.
+
+## [E-2] Resolve fallback chains and report missing keys
+
+Plan: add `Locale::fallback_chain` and `Catalog`. The chain removes a region before a script, maps
+Latin American Spanish regions through `es-419` to `es`, and maps Chinese regions through their
+inferred script (`zh-TW` to `zh-Hant`, `zh-CN` to `zh-Hans`) before the default. The catalog merges
+several files per locale, resolves the most specific table, and records a missing key under the
+requested locale while returning a `[missing: key]` marker. The first red file is
+`crates/locale/tests/catalog.rs`: it failed on the parent with no `Catalog` type and no
+`fallback_chain` method.
+
+Results: Spanish `es-MX` resolves through `es-419` to `es`, Chinese `zh-TW` resolves through
+`zh-Hant`, the most specific table wins, the default catches unknown locales, missing keys are
+listed per requested locale, and plural rules use the table's own locale. `cargo fmt --all
+--check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+pass.
+
+## [E-2] Report text direction
+
+Plan: add `Direction` and `direction(locale)` with `Locale::direction` and `Locale::is_rtl`
+helpers. A present script decides direction, so `az-Arab` is RTL while `az-Latn` is LTR; without a
+script, Arabic, Hebrew, Persian and Urdu are RTL and the other supported languages are LTR. The
+first red file is `crates/locale/tests/direction.rs`: it failed on the parent with no `Direction`
+type and no `direction` or `is_rtl` methods.
+
+Results: the required RTL languages and script overrides pass, as do the LTR languages, the short
+names and serde-facing enum values. `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Give plain Portuguese the CLDR default plural rule
+
+Plan: review found that plain `pt` (and any region but Brazil) used the European rule, where only 1 is `one`. In CLDR the `pt` rule is the Brazilian one (0 and 1 are `one`) and only `pt-PT` differs, so `pt` and regions such as `pt-AO` now follow it. First failing test: `crates/locale/tests/plural_portuguese_default.rs`, which saw `Other` for `pt` with 0.
+
+Results: `pt`, `pt-BR` and `pt-AO` treat 0 and 1 as `one`; `pt-PT` treats only 1 as `one`; millions are `many` in both. `crates/locale/tests/catalog.rs` encoded the old rule (a `pt` table giving `other` for 0); it now asks for `pt-PT` through a `pt` table and expects `one`, which still proves the table locale picks the rule. `crates/locale/tests/plurals.rs` also asserted `other` for `pt` with 0 and now asserts `one`. Both edits need reviewer overrides.
+## [F-71] Let a new merged harness pass the new-test-file attribute rule
+
+Plan: the first per-crate migration of F-69 failed the gate with "attribute not allowed in a new test file" on `tests/suite/main.rs`. The new-test-file rule bans every attribute except a short list, and `#[path]` is not on it, so no crate could ever adopt the F-68 harness layout. A new harness that parses under the exact F-68 grammar now skips that rule, since the `harness` row already checks each line against the crate's test files; a new harness with anything else (for example a `#[cfg]`) still gets the attribute findings, and `#[path]` in any other new test file is still refused. First failing test: `xtask/tests/gate_harness_new_file.rs`, whose grammar case reported the `#[path]` lines on the parent.
+
+Results: the three new cases pass: the exact-grammar harness has no attribute finding, a harness with an extra attribute and a `#[path]` in an ordinary new test file are still refused.

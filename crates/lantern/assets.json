@@ -1,0 +1,9 @@
+{
+  "images": {
+    "exit": "art/exit.png",
+    "floor": "art/floor.png",
+    "player": { "path": "art/player.png", "frame": [16, 16] },
+    "wall": "art/wall.png",
+    "wanderer": { "path": "art/wanderer.png", "frame": [16, 16] }
+  }
+}

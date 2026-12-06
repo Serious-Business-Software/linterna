@@ -1,0 +1,5 @@
+[
+  {"players":[{"axis":[1,0],"buttons":1},{"axis":[0,0],"buttons":1},{"axis":[0,0],"buttons":0},{"axis":[0,0],"buttons":0}],"mouse":{"pos":{"chunk":[0,0],"local":[41943040,23592960]},"buttons":1,"wheel":0}},
+  {"players":[{"axis":[1,0],"buttons":1},{"axis":[0,0],"buttons":1},{"axis":[0,0],"buttons":0},{"axis":[0,0],"buttons":0}],"mouse":{"pos":{"chunk":[0,0],"local":[41943040,23592960]},"buttons":1,"wheel":1}},
+  {"players":[{"axis":[0,0],"buttons":1},{"axis":[0,0],"buttons":1},{"axis":[0,0],"buttons":0},{"axis":[0,0],"buttons":0}],"mouse":{"pos":{"chunk":[0,0],"local":[41943040,23592960]},"buttons":1,"wheel":1}}
+]

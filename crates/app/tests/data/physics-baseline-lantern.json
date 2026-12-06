@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "game": "lantern",
+  "config": {
+    "art": true,
+    "bot": true,
+    "height": 11,
+    "light": 3,
+    "loops": 6,
+    "noise": 6,
+    "run_ticks": 4,
+    "walk_ticks": 8,
+    "wander_ticks": 14,
+    "wanderers": 4,
+    "width": 15
+  },
+  "seed": 1,
+  "inputs": [
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    },
+    {
+      "players": [
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        },
+        {
+          "axis": [
+            0,
+            0
+          ],
+          "buttons": 0
+        }
+      ]
+    }
+  ],
+  "hashes": [
+    "849a74e4d9a339bd",
+    "f1960ea36f6e283a",
+    "315338b0ce51626d",
+    "b2ec181fab03fbc4"
+  ],
+  "events": [
+    [],
+    [],
+    [],
+    []
+  ]
+}

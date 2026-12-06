@@ -1,0 +1,18 @@
+//! The lean game runtime: the windowed loop and its helpers, without the `linterna` tool.
+#![forbid(unsafe_code)]
+
+pub mod bindings;
+pub mod clock;
+pub mod config;
+pub mod devices;
+pub mod game_keys;
+pub mod game_runner;
+#[cfg(feature = "gamepad")]
+pub mod gamepad;
+pub mod gfx;
+pub mod input;
+pub mod input_state;
+pub mod keys;
+pub mod saves;
+pub mod stats;
+pub mod view;

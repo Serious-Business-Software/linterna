@@ -1,0 +1,89 @@
+#![forbid(unsafe_code)]
+//! The game API: a deterministic `Game` trait, its inputs, tick context, state hasher and draw list.
+
+pub mod anim;
+pub mod camera;
+pub mod ctx;
+pub mod draw;
+pub mod event_position;
+pub mod input;
+pub mod nineslice;
+pub mod overrides;
+pub mod parallax;
+pub mod particles;
+pub mod replay;
+pub mod serde_pos;
+pub mod session;
+pub mod shell;
+pub mod text;
+pub mod ui;
+
+pub use anim::{Clip, Playback};
+pub use camera::Camera;
+pub use ctx::{Event, StateHasher, TickCtx};
+pub use draw::{
+    Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, SourceRect, Space,
+    SpriteId, View,
+};
+pub use event_position::{EventPosition, EventPositions};
+pub use fixed::{Angle, Fx, WorldPos};
+pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
+pub use nineslice::NineSlice;
+pub use parallax::Parallax;
+pub use particles::{Emitter, EmitterConfig, Particle};
+pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
+pub use ui::{Ui, UiDraw, UiRect, UiTick};
+
+/// A rejected configuration, naming the field and what is wrong with it.
+#[derive(thiserror::Error, Debug)]
+pub enum ConfigError {
+    #[error("{field}: {problem}")]
+    Invalid { field: String, problem: String },
+}
+
+/// A deterministic fixed-step game. All state arithmetic goes through `fixed`, and all randomness
+/// through `TickCtx::rand`, so the same config, seed and inputs always give the same hashes.
+pub trait Game: Sized {
+    type Config: serde::Serialize + serde::de::DeserializeOwned + schemars::JsonSchema;
+    type State: Clone + serde::Serialize;
+    const NAME: &'static str;
+    /// Fixed ticks per second; the runner's TickClock uses it.
+    const TICK_RATE: u32;
+    fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
+    fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
+    fn hash(state: &Self::State, h: &mut StateHasher);
+    fn draw(state: &Self::State, out: &mut DrawList);
+    fn view(state: &Self::State) -> View;
+    /// The coordinate space live input records for the mouse. UI games can choose
+    /// [`Space::Screen`] for virtual pixel coordinates.
+    fn mouse_space(_state: &Self::State) -> Space {
+        Space::World
+    }
+    /// Whether the game needs Start for its own action at this point, such as restarting
+    /// a finished match. The shell can still pause on Back.
+    fn reserves_start(_state: &Self::State) -> bool {
+        false
+    }
+    /// Optional audio volumes for the player to apply outside the game simulation.
+    fn audio_settings(_state: &Self::State) -> Option<Settings> {
+        None
+    }
+    /// The colour of everything nothing is drawn on; `None` keeps the renderer's default.
+    fn background(_state: &Self::State) -> Option<Color> {
+        None
+    }
+    /// The world's base light level, from 0 (dark) to 255 (daylight).
+    /// World lights add to this level. Screen items keep their original colours.
+    fn ambient(_state: &Self::State) -> u8 {
+        255
+    }
+    /// Simulation ticks to run per wall-clock tick slot (1 normally; greater than 1 for fast-forward).
+    /// Runners step the same fixed tick length multiple times so hashes and replays stay identical.
+    fn tick_scale(_state: &Self::State) -> u32 {
+        1
+    }
+    /// When a run ends (for example, player death), returns the summary for the shell's end screen.
+    fn run_end(_state: &Self::State) -> Option<RunEnd> {
+        None
+    }
+}

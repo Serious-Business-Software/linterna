@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern, in Linterna</title>
+<style>
+  :root { color-scheme: dark; --bg: #0d0e14; --fg: #e8e8ee; --dim: #9a9aa8; --line: #2a2c3a; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 16px; }
+  .stage { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--line); }
+  canvas { width: 100%; height: 100%; display: block; background: #0d0e14; outline: none; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap;
+    background: rgba(13, 14, 20, 0.72); font-size: 1.25rem; }
+  #focus { cursor: pointer; flex-direction: column; text-align: center; }
+  #ended { pointer-events: none; text-align: center; padding: 0 16px; }
+  .overlay[hidden], #fallback[hidden], #watching[hidden], #keys[hidden] { display: none; }
+  .small { font-size: 0.9rem; }
+  a { color: #8fb4ff; }
+  #fallback { color: #ffb4a8; border: 1px solid #ffb4a8; padding: 8px 12px; margin: 12px 0; }
+  .keys, .hash { color: var(--dim); }
+  button { font: inherit; padding: 4px 12px; color: var(--fg); background: var(--line); border: 1px solid var(--dim); border-radius: 4px; cursor: pointer; }
+  code { font-family: ui-monospace, monospace; color: var(--fg); }
+  .ok { color: #8fd694; }
+</style>
+</head>
+<body>
+<main>
+  <div class="stage">
+    <canvas id="game" tabindex="0" width="1280" height="720"></canvas>
+    <div id="picker" class="overlay">
+      <button id="play" type="button">Play</button>
+      <button id="watch" type="button">Watch the bot (checks the hash at tick 600)</button>
+    </div>
+    <div id="focus" class="overlay" hidden>Click to play<span class="small">The game is paused until you do.</span></div>
+    <div id="ended" class="overlay" hidden></div>
+  </div>
+  <p id="fallback" hidden></p>
+  <p class="keys" id="keys">Find the exit in the bottom-right corner. Move with W, A, S and D or the arrow keys. Hold Shift to run: twice as fast, but every step makes a noise that draws the wanderers (red) nearby. Space restarts after the end.</p>
+  <p class="hash" id="watching" hidden>
+    Tick <code id="tick">0</code> of 600. State hash after 600 ticks: <code id="hash">waiting</code>
+    <span id="verdict"></span><br>
+    The desktop build prints <code id="expected">e8aecd14507a9b7f</code> for the same run (the bot, seed 1), because the browser runs the exact same simulation.
+  </p>
+  <p class="hash small">
+    Or <a href="#" id="instant">check the hash instantly</a> without playing: <code id="instant-hash"></code> <span id="instant-verdict"></span>
+  </p>
+</main>
+<script type="module">
+  import init, { start, status, lantern_bot_hash } from "./linterna_web.js";
+  const $ = (id) => document.getElementById(id);
+  const expected = $("expected").textContent;
+  const verdictFor = (hash, el) => {
+    const same = hash === expected;
+    el.textContent = same ? "(matches the desktop)" : "(differs from the desktop)";
+    el.className = same ? "ok" : "";
+  };
+  let ready;
+  try {
+    await init();
+    ready = true;
+  } catch (e) {
+    $("fallback").textContent = "This browser cannot run the game: it needs WebGPU or WebGL2. " + e;
+    $("fallback").hidden = false;
+  }
+  // The end status counts ticks at 60 a second.
+  const endMessage = (ended) => ended.kind === "caught"
+    ? "A wanderer caught you. Press Space to try again."
+    : `You escaped in ${(ended.tick / 60).toFixed(1)} seconds. Press Space to play again.`;
+  let playing = false;
+  let started = false;
+  function begin(sets, watching) {
+    if (started) return;
+    started = true;
+    $("picker").hidden = true;
+    try {
+      start("game", "lantern", 1, sets);
+    } catch (e) {
+      $("fallback").textContent = "This browser cannot run the game: it needs WebGPU or WebGL2. " + e;
+      $("fallback").hidden = false;
+      return;
+    }
+    if (watching) {
+      $("game").tabIndex = -1;
+      $("keys").hidden = true;
+      $("watching").hidden = false;
+      const timer = setInterval(() => {
+        const s = JSON.parse(status());
+        $("tick").textContent = Math.min(s.tick, 600);
+        if (s.checkpoint) {
+          $("hash").textContent = s.checkpoint;
+          verdictFor(s.checkpoint, $("verdict"));
+          clearInterval(timer);
+        }
+      }, 100);
+    } else {
+      playing = true;
+      $("focus").hidden = document.activeElement === $("game");
+      setInterval(() => {
+        const ended = JSON.parse(status()).ended;
+        if (ended) $("ended").textContent = endMessage(ended);
+        $("ended").hidden = !ended || !$("focus").hidden;
+      }, 100);
+    }
+  }
+  if (ready) {
+    $("play").addEventListener("click", () => begin([], false));
+    $("watch").addEventListener("click", () => begin(['/bot=true'], true));
+  }
+  $("focus").addEventListener("click", () => { $("focus").hidden = true; $("game").focus(); });
+  $("game").addEventListener("focus", () => { $("focus").hidden = true; });
+  $("game").addEventListener("blur", () => { if (playing) $("focus").hidden = false; });
+  $("instant").addEventListener("click", (e) => {
+    e.preventDefault();
+    if (!ready) return;
+    const hash = lantern_bot_hash(600);
+    $("instant-hash").textContent = hash;
+    verdictFor(hash, $("instant-verdict"));
+  });
+</script>
+</body>
+</html>

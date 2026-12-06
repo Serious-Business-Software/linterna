@@ -1,0 +1,29 @@
+//! Deterministic tile worlds for games.
+#![forbid(unsafe_code)]
+
+mod coords;
+mod distance;
+mod draw;
+mod geometry;
+mod noise;
+mod path;
+mod ray;
+mod state;
+mod sweep;
+mod tiles;
+mod visibility;
+
+pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
+pub use distance::{
+    DistanceField, DistanceFieldCache, DistanceScratch, FIELD_RETENTION_TICKS, MAX_CACHED_FIELDS,
+    TileRect, distance_field, distance_field_with,
+};
+pub use draw::{DrawError, TileDrawIds, draw_tiles};
+pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
+pub use noise::{NoiseEvent, NoiseField, noise_field};
+pub use path::{PathError, PathLimits, find_path};
+pub use ray::{MAX_RAY_DELTA, RayHit, line_of_sight, raycast};
+pub use state::{ChunkChange, DiffError, TileMapDiff};
+pub use sweep::{MAX_SWEEP_DELTA, SweepResult, sweep_aabb};
+pub use tiles::{Chunk, ChunkGenerator, Tile, TileMap};
+pub use visibility::{VisibilitySet, visible_tiles};

@@ -1,0 +1,123 @@
+#![forbid(unsafe_code)]
+
+use clap::{Parser, Subcommand};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use xtask::Tier;
+use xtask::bundle::{Game, Target};
+use xtask::gate::{self, GateArgs};
+
+#[derive(Parser)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run the merge gate.
+    Gate(GateArgs),
+    /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
+    Web,
+    /// Package one game for macOS or the web.
+    Bundle {
+        game: Game,
+        #[arg(long, value_enum)]
+        target: Target,
+    },
+    /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
+    Fonts {
+        /// Write nothing; fail if any committed output differs from a fresh pack.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Pack every game's images (`crates/<game>/assets.json`) into `packed/` pages and a `src/sprites.rs` table.
+    Assets {
+        /// Only report packed files that do not match their inputs; fail if any.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Run the determinism comparisons for one scenario file (used by the gate).
+    #[command(hide = true)]
+    Determinism {
+        #[arg(long)]
+        scenario: PathBuf,
+        /// `step` or `full`.
+        #[arg(long, default_value = "step")]
+        tier: String,
+        /// Run every multi-threaded pass on a pool of exactly this many threads.
+        #[arg(long)]
+        threads: Option<usize>,
+    },
+    /// Print the candidate's cross-platform scenario hashes as one JSON line (used by the remote gate).
+    #[command(hide = true)]
+    XpHashes {
+        #[arg(long, default_value = "HEAD")]
+        candidate: String,
+        #[arg(long)]
+        full: bool,
+    },
+}
+
+fn main() -> anyhow::Result<ExitCode> {
+    let ok = match Cli::parse().command {
+        Command::Gate(args) => gate::run(&args)?,
+        Command::Web => {
+            xtask::web::build(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+            true
+        }
+        Command::Bundle { game, target } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::bundle::build(root, game, target)?;
+            true
+        }
+        Command::Fonts { check } => {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            if check {
+                let stale = xtask::fonts::stale(repo)?;
+                for path in &stale {
+                    eprintln!("stale: {} (run `cargo xtask fonts`)", path.display());
+                }
+                stale.is_empty()
+            } else {
+                for path in xtask::fonts::write_all(repo)? {
+                    println!("wrote {}", path.display());
+                }
+                true
+            }
+        }
+        Command::Assets { check } => xtask::assets::run(
+            Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+            check,
+        )?,
+        Command::Determinism {
+            scenario,
+            tier,
+            threads,
+        } => {
+            let tier = if tier == "full" {
+                Tier::Full
+            } else {
+                Tier::Step
+            };
+            xtask::gate::checks::determinism::run_one_on(&scenario, tier, threads)
+        }
+        Command::XpHashes { candidate, full } => {
+            let tier = if full { Tier::Full } else { Tier::Step };
+            let work =
+                std::env::current_dir()?.join(format!("target/gate/xp-{}", std::process::id()));
+            let line = match xtask::gate::remote::xp_hashes(Path::new("."), &candidate, tier, &work)
+            {
+                Ok(hashes) => serde_json::json!({ "hashes": hashes }),
+                Err(e) => serde_json::json!({ "error": e }),
+            };
+            println!("{line}");
+            line.get("hashes").is_some()
+        }
+    };
+    Ok(if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}

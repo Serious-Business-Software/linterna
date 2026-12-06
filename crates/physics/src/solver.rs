@@ -1,0 +1,1802 @@
+//! The fixed-point rigid-body solver. Every batch is staged and solved on a clone, then
+//! installed only when the whole tick accepts, so a rejected batch leaves no partial state.
+
+use crate::*;
+use std::collections::{BTreeMap, BTreeSet};
+
+const SOLVER_MAGIC: [u8; 4] = *b"LNFS";
+const SOLVER_VERSION: u32 = 1;
+
+#[derive(Clone, Debug)]
+struct FixedBody {
+    pose: Pose,
+    velocity: Velocity,
+    sleeping: bool,
+    still: u32,
+}
+
+impl FixedBody {
+    fn new(def: &BodyDef) -> Self {
+        Self {
+            pose: def.pose,
+            velocity: def.velocity,
+            sleeping: false,
+            still: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+struct ManifoldPoint {
+    point: Vec2Fx,
+    depth: Fx,
+    normal_impulse: Fx,
+    tangent_impulse: Fx,
+    bias: Fx,
+}
+
+#[derive(Clone, Debug)]
+struct Manifold {
+    a: BodyId,
+    b: BodyId,
+    normal: Vec2Fx,
+    friction: Fx,
+    restitution: Fx,
+    points: Vec<ManifoldPoint>,
+}
+
+struct TileContacts {
+    a: BodyId,
+    b: BodyId,
+    friction: Fx,
+    restitution: Fx,
+    normals: BTreeMap<(i32, i32), TileNormalPoints>,
+}
+
+struct TileNormalPoints {
+    normal: Vec2Fx,
+    points: Vec<crate::collide::ContactPoint>,
+    tiles: Vec<TileCoord>,
+}
+
+/// The canonical fixed-point profile. The solver lane starts with one registered identity.
+pub fn fixed_backend_id() -> BackendId {
+    BackendId::new("fixed", 1, 1)
+}
+
+#[derive(Clone, Debug)]
+pub struct FixedFactory {
+    id: BackendId,
+}
+
+impl Default for FixedFactory {
+    fn default() -> Self {
+        Self {
+            id: fixed_backend_id(),
+        }
+    }
+}
+
+impl FixedFactory {
+    pub fn new(id: BackendId) -> Self {
+        Self { id }
+    }
+    pub fn id(&self) -> &BackendId {
+        &self.id
+    }
+}
+
+impl PhysicsFactory for FixedFactory {
+    fn supports(&self, capability: Capability) -> bool {
+        matches!(
+            capability,
+            Capability::StackStability | Capability::TileContacts | Capability::JointLoad
+        )
+    }
+
+    fn create(
+        &self,
+        id: &BackendId,
+        config: &PhysicsConfig,
+    ) -> Result<Box<dyn PhysicsBackend>, PhysicsError> {
+        if id != &self.id {
+            return Err(PhysicsError::UnsupportedBackend(id.clone()));
+        }
+        Ok(Box::new(FixedWorld::new(id.clone(), config.validate()?)))
+    }
+}
+
+#[derive(Clone)]
+pub struct FixedWorld {
+    id: BackendId,
+    config: PhysicsConfig,
+    topology: CommandState,
+    bodies: BTreeMap<BodyId, FixedBody>,
+}
+
+impl FixedWorld {
+    fn new(id: BackendId, config: PhysicsConfig) -> Self {
+        Self {
+            id,
+            config,
+            topology: CommandState::default(),
+            bodies: BTreeMap::new(),
+        }
+    }
+
+    fn sync_bodies(&mut self, topology: &CommandState) {
+        self.bodies.retain(|id, _| topology.bodies.contains_key(id));
+        for (&id, def) in &topology.bodies {
+            self.bodies.entry(id).or_insert_with(|| FixedBody::new(def));
+        }
+    }
+
+    fn apply_commands(
+        &mut self,
+        commands: &[PhysicsCommand],
+    ) -> Result<BTreeSet<BodyId>, PhysicsError> {
+        let mut moving = BTreeSet::new();
+        for command in commands {
+            match command {
+                PhysicsCommand::SetVelocity(id, velocity) => {
+                    if let Some(body) = self.bodies.get_mut(id) {
+                        body.velocity = *velocity;
+                        body.sleeping = false;
+                        body.still = 0;
+                    }
+                }
+                PhysicsCommand::ApplyImpulse {
+                    body: id,
+                    linear,
+                    angular,
+                } => {
+                    if let (Some(body), Some(def)) =
+                        (self.bodies.get_mut(id), self.topology.body(*id))
+                        && let BodyKind::Dynamic { mass, inertia, .. } = def.kind
+                    {
+                        let quotient = |value: Fx, divisor: Fx| -> Result<Fx, PhysicsError> {
+                            let wide = i64::from(value.raw()) * i64::from(Fx::ONE.raw())
+                                / i64::from(divisor.raw());
+                            i32::try_from(wide)
+                                .map(Fx)
+                                .map_err(|_| PhysicsError::LimitExceeded("impulse velocity"))
+                        };
+                        let add = |base: Fx, delta: Fx| -> Result<Fx, PhysicsError> {
+                            i32::try_from(i64::from(base.raw()) + i64::from(delta.raw()))
+                                .map(Fx)
+                                .map_err(|_| PhysicsError::LimitExceeded("impulse velocity"))
+                        };
+                        body.velocity.linear = Vec2Fx::new(
+                            add(body.velocity.linear.x, quotient(linear.x, mass)?)?,
+                            add(body.velocity.linear.y, quotient(linear.y, mass)?)?,
+                        );
+                        body.velocity.angular =
+                            add(body.velocity.angular, quotient(*angular, inertia)?)?;
+                        body.sleeping = false;
+                        body.still = 0;
+                    }
+                }
+                PhysicsCommand::SetKinematicTarget(id, target) => {
+                    if let Some(body) = self.bodies.get_mut(id) {
+                        let start =
+                            relative_vec(&self.config, body.pose.position).unwrap_or_default();
+                        let end = relative_vec(&self.config, target.position).unwrap_or_default();
+                        // A validated profile keeps tick_hz in 1..=1000, inside i32.
+                        body.velocity.linear = end
+                            .sub(start)
+                            .scale(Fx::from_int(self.config.tick_hz as i32));
+                        body.pose = *target;
+                        moving.insert(*id);
+                    }
+                }
+                PhysicsCommand::InsertCollider(_, def) => {
+                    if let Some(body) = self.bodies.get_mut(&def.body) {
+                        body.sleeping = false;
+                        body.still = 0;
+                    }
+                }
+                PhysicsCommand::SetFilter(id, _) => {
+                    if let Some(def) = self.topology.collider(*id)
+                        && let Some(body) = self.bodies.get_mut(&def.body)
+                    {
+                        body.sleeping = false;
+                        body.still = 0;
+                    }
+                }
+                PhysicsCommand::EditTiles(id, _) => {
+                    if let Some(def) = self.topology.collider(*id)
+                        && let Some(body) = self.bodies.get_mut(&def.body)
+                    {
+                        body.sleeping = false;
+                        body.still = 0;
+                    }
+                    // An edited cell can remove the support under any sleeping island.
+                    let dynamic: Vec<BodyId> = self
+                        .bodies
+                        .keys()
+                        .copied()
+                        .filter(|body| self.is_dynamic(*body))
+                        .collect();
+                    for body_id in dynamic {
+                        if let Some(body) = self.bodies.get_mut(&body_id) {
+                            body.sleeping = false;
+                            body.still = 0;
+                        }
+                    }
+                }
+                _ => (),
+            }
+        }
+        Ok(moving)
+    }
+
+    fn integrate_velocities(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
+        // A validated profile keeps tick_hz in 1..=1000, inside i32.
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        for (&id, body) in &mut self.bodies {
+            let kind = self.topology.body(id).map(|def| def.kind);
+            match kind {
+                Some(BodyKind::Dynamic { .. }) if !body.sleeping => {
+                    body.velocity.linear = body.velocity.linear.add(self.config.gravity.scale(dt));
+                }
+                Some(BodyKind::Kinematic) if !moving.contains(&id) => {
+                    body.velocity = Velocity::default();
+                }
+                Some(BodyKind::Static) => body.velocity = Velocity::default(),
+                _ => (),
+            }
+        }
+        Ok(())
+    }
+
+    fn advance_positions(&mut self) -> Result<(), PhysicsError> {
+        let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
+        let advancing: Vec<BodyId> = self
+            .bodies
+            .iter()
+            .filter(|(id, body)| {
+                !body.sleeping
+                    && matches!(
+                        self.topology.body(**id).map(|def| def.kind),
+                        Some(BodyKind::Dynamic { .. })
+                    )
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for id in advancing {
+            let (pose, velocity) = {
+                let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+                (body.pose, body.velocity)
+            };
+            let (delta, wall) = self.clamp_tile_motion(id, velocity.linear.scale(dt))?;
+            // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
+            // as 2^32. Dividing by the tick rate keeps the exact rational
+            // turn per tick; the low 32 bits then wrap the signed turn.
+            let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
+                / i64::from(self.config.tick_hz);
+            let rotation = pose.rotation.wrapping_add(Angle(turn as u32));
+            let next = advance(&self.config, pose, delta, rotation)?;
+            let body = self
+                .bodies
+                .get_mut(&id)
+                .ok_or(PhysicsError::MissingBody(id))?;
+            body.pose = next;
+            // The clamp leaves the body touching the wall at zero depth, which makes no contact. Without this, the
+            // next tick starts touching with the same closing speed, the cast skips the touching hit, and the body
+            // passes through. Remove the speed into the wall, or reflect it by the pair's restitution.
+            for (normal, restitution) in wall {
+                let into = Fx((crate::collide::dot_raw(body.velocity.linear, normal) >> 16) as i32);
+                if into < Fx::ZERO {
+                    let change = into.mul(Fx::ONE.add(restitution));
+                    body.velocity.linear = body.velocity.linear.sub(normal.scale(change));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Shortens a dynamic body's translation to the first static tile wall it would cross.
+    ///
+    /// Only tile maps on static bodies take part; contacts still handle every convex pair. A body already touching
+    /// a wall and moving into it (a chain impact the contact solver could not absorb in one solve) keeps only the
+    /// part of its motion along the wall, then the cast runs again, up to three times for a corner. Returns the
+    /// motion and the walls whose closing speed must be removed (or reflected, for a hit ahead) with their
+    /// restitution.
+    fn clamp_tile_motion(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+    ) -> Result<(Vec2Fx, Vec<(Vec2Fx, Fx)>), PhysicsError> {
+        let mut delta = delta;
+        let mut walls = Vec::new();
+        for _ in 0..3 {
+            if delta == Vec2Fx::ZERO {
+                break;
+            }
+            let Some((toi, normal, restitution)) = self.first_tile_hit(id, delta)? else {
+                break;
+            };
+            if toi > Fx::ZERO {
+                walls.push((normal, restitution));
+                return Ok((delta.scale(toi), walls));
+            }
+            let into = Fx((crate::collide::dot_raw(delta, normal) >> 16) as i32);
+            delta = delta.sub(normal.scale(into));
+            walls.push((normal, Fx::ZERO));
+        }
+        Ok((delta, walls))
+    }
+
+    /// The earliest closing, non-internal hit of the body's solid colliders against static tile maps over
+    /// `delta`: its time of impact, normal and mixed restitution. Touching hits (time zero) are included.
+    fn first_tile_hit(
+        &self,
+        id: BodyId,
+        delta: Vec2Fx,
+    ) -> Result<Option<(Fx, Vec2Fx, Fx)>, PhysicsError> {
+        let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let mut best: Option<(Fx, Vec2Fx, Fx)> = None;
+        for (&collider, def) in &self.topology.colliders {
+            if def.body != id {
+                continue;
+            }
+            let ColliderShape::Convex(shape) = &def.shape else {
+                continue;
+            };
+            if matches!(def.kind, ColliderKind::Sensor) {
+                continue;
+            }
+            let position = relative_vec(&self.config, owner.pose.position)?;
+            let moving = place_shape(shape, position, owner.pose.rotation, def.local_pose);
+            let view = ColliderView {
+                id: collider,
+                body: id,
+                filter: def.filter,
+                kind: def.kind,
+            };
+            for (&tile_id, tile_def) in &self.topology.colliders {
+                let ColliderShape::TileMap { bounds, solid } = &tile_def.shape else {
+                    continue;
+                };
+                if matches!(tile_def.kind, ColliderKind::Sensor)
+                    || !matches!(
+                        self.topology.body(tile_def.body).map(|body| body.kind),
+                        Some(BodyKind::Static)
+                    )
+                {
+                    continue;
+                }
+                let tile_view = ColliderView {
+                    id: tile_id,
+                    body: tile_def.body,
+                    filter: tile_def.filter,
+                    kind: tile_def.kind,
+                };
+                if !solid_pair(view, tile_view) {
+                    continue;
+                }
+                // A cast that starts inside the contact slop reports no normal; take it from the contact instead.
+                let normal_of = |hit: TileCastHit| {
+                    hit.hit.normal.or_else(|| {
+                        contact_manifold(&moving, &tile_shape(hit.tile))
+                            .map(|contact| contact.normal)
+                    })
+                };
+                let Some(hit) = cast_tile_map_where(&moving, *bounds, solid, delta, |hit| {
+                    let Some(normal) = normal_of(hit) else {
+                        return false;
+                    };
+                    crate::collide::dot_raw(delta, normal) < 0
+                        && !tile_face_is_internal(solid, hit.tile, normal)
+                }) else {
+                    continue;
+                };
+                if let Some(normal) = normal_of(hit)
+                    && best.is_none_or(|(toi, _, _)| hit.hit.toi < toi)
+                {
+                    let restitution = def.material.mix(tile_def.material).restitution;
+                    best = Some((hit.hit.toi, normal, restitution));
+                }
+            }
+        }
+        Ok(best)
+    }
+
+    fn check_envelope(&self) -> Result<(), PhysicsError> {
+        for (&id, body) in &self.bodies {
+            if let Some(def) = self.topology.body(id)
+                && matches!(def.kind, BodyKind::Dynamic { .. })
+            {
+                self.config
+                    .validate_velocity(body.velocity.linear, body.velocity.angular)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn centered_contact(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        normal: Vec2Fx,
+        points: &[crate::collide::ContactPoint],
+    ) -> Result<bool, PhysicsError> {
+        if points.len() != 2 || points[0].depth.raw().abs_diff(points[1].depth.raw()) > 2 {
+            return Ok(false);
+        }
+        let midpoint = Vec2Fx::new(
+            points[0]
+                .point
+                .x
+                .add(points[1].point.x)
+                .div(Fx::from_int(2)),
+            points[0]
+                .point
+                .y
+                .add(points[1].point.y)
+                .div(Fx::from_int(2)),
+        );
+        let tangent = Vec2Fx::new(normal.y.neg(), normal.x);
+        for id in [a, b] {
+            if !self.is_dynamic(id) {
+                continue;
+            }
+            let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+            let center = relative_vec(&self.config, body.pose.position)?;
+            let offset = midpoint.sub(center);
+            let along = offset.x.mul(tangent.x).add(offset.y.mul(tangent.y));
+            if along.raw().abs() > 1 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn disabled_contact_pairs(&self) -> BTreeSet<(BodyId, BodyId)> {
+        let mut pairs = BTreeSet::new();
+        for joint in self.topology.joints.values() {
+            if !joint.collide_connected {
+                pairs.insert(ordered_pair(joint.bodies[0], joint.bodies[1]));
+            }
+        }
+        pairs
+    }
+
+    fn manifolds(&self) -> Result<Vec<Manifold>, PhysicsError> {
+        let disabled = self.disabled_contact_pairs();
+        let mut broad = BroadPhase::new();
+        let mut placed = BTreeMap::new();
+        for (&collider, def) in &self.topology.colliders {
+            match &def.shape {
+                ColliderShape::Convex(shape) => {
+                    let owner = self
+                        .bodies
+                        .get(&def.body)
+                        .ok_or(PhysicsError::MissingBody(def.body))?;
+                    let position = relative_vec(&self.config, owner.pose.position)?;
+                    let convex = place_shape(shape, position, owner.pose.rotation, def.local_pose);
+                    broad.insert(collider, def.body, &convex);
+                    placed.insert(
+                        collider,
+                        (def.body, convex, def.kind, def.filter, def.material),
+                    );
+                }
+                ColliderShape::TileMap { bounds, solid } => {
+                    broad.insert_tiles(collider, def.body, *bounds, solid);
+                }
+            }
+        }
+        let mut manifolds = Vec::new();
+        for (first, second) in broad.pairs() {
+            let (Some(a), Some(b)) = (placed.get(&first), placed.get(&second)) else {
+                continue;
+            };
+            let (body_a, shape_a, kind_a, filter_a, material_a) = a;
+            let (body_b, shape_b, kind_b, filter_b, material_b) = b;
+            let view_a = ColliderView {
+                id: first,
+                body: *body_a,
+                filter: *filter_a,
+                kind: *kind_a,
+            };
+            let view_b = ColliderView {
+                id: second,
+                body: *body_b,
+                filter: *filter_b,
+                kind: *kind_b,
+            };
+            if !solid_pair(view_a, view_b)
+                || (!self.is_dynamic(*body_a) && !self.is_dynamic(*body_b))
+                || disabled.contains(&ordered_pair(*body_a, *body_b))
+            {
+                continue;
+            }
+            let Some(contact) = contact_manifold(shape_a, shape_b) else {
+                continue;
+            };
+            let material = material_a.mix(*material_b);
+            let mut contact_points = contact.points;
+            if self.centered_contact(*body_a, *body_b, contact.normal, &contact_points)? {
+                let midpoint = Vec2Fx::new(
+                    contact_points[0]
+                        .point
+                        .x
+                        .add(contact_points[1].point.x)
+                        .div(Fx::from_int(2)),
+                    contact_points[0]
+                        .point
+                        .y
+                        .add(contact_points[1].point.y)
+                        .div(Fx::from_int(2)),
+                );
+                let depth = contact_points[0].depth.max(contact_points[1].depth);
+                contact_points = vec![crate::collide::ContactPoint {
+                    point: midpoint,
+                    depth,
+                }];
+            }
+            let points = contact_points
+                .into_iter()
+                .map(|point| ManifoldPoint {
+                    point: point.point,
+                    depth: point.depth,
+                    normal_impulse: Fx::ZERO,
+                    tangent_impulse: Fx::ZERO,
+                    bias: Fx::ZERO,
+                })
+                .collect();
+            manifolds.push(Manifold {
+                a: *body_a,
+                b: *body_b,
+                normal: contact.normal,
+                friction: material.friction,
+                restitution: material.restitution,
+                points,
+            });
+        }
+        let mut tile_contacts: BTreeMap<(ColliderId, ColliderId), TileContacts> = BTreeMap::new();
+        for (first, second, tile) in broad.tile_cell_pairs() {
+            let (convex_id, tile_id) = if placed.contains_key(&first) {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            let Some((body, shape, kind, filter, material)) = placed.get(&convex_id) else {
+                continue;
+            };
+            let Some(tile_def) = self.topology.collider(tile_id) else {
+                continue;
+            };
+            let ColliderShape::TileMap { solid, .. } = &tile_def.shape else {
+                continue;
+            };
+            let view = ColliderView {
+                id: convex_id,
+                body: *body,
+                filter: *filter,
+                kind: *kind,
+            };
+            let tile_view = ColliderView {
+                id: tile_id,
+                body: tile_def.body,
+                filter: tile_def.filter,
+                kind: tile_def.kind,
+            };
+            if !solid_pair(view, tile_view)
+                || !self.is_dynamic(*body)
+                || disabled.contains(&ordered_pair(*body, tile_def.body))
+            {
+                continue;
+            }
+            let Some(contact) = contact_manifold(shape, &tile_shape(tile)) else {
+                continue;
+            };
+            if tile_face_is_internal(solid, tile, contact.normal) {
+                continue;
+            }
+            let group = tile_contacts
+                .entry((convex_id, tile_id))
+                .or_insert_with(|| TileContacts {
+                    a: *body,
+                    b: tile_def.body,
+                    friction: material.mix(tile_def.material).friction,
+                    restitution: material.mix(tile_def.material).restitution,
+                    normals: BTreeMap::new(),
+                });
+            let normal_key = (contact.normal.x.raw(), contact.normal.y.raw());
+            let normal = group
+                .normals
+                .entry(normal_key)
+                .or_insert_with(|| TileNormalPoints {
+                    normal: contact.normal,
+                    points: Vec::new(),
+                    tiles: Vec::new(),
+                });
+            normal.points.extend(contact.points);
+            normal.tiles.push(tile);
+        }
+        for (_, group) in tile_contacts {
+            for (_, normal) in group.normals {
+                let normal_vector = normal.normal;
+                let tiles = normal.tiles;
+                let mut points = normal.points;
+                points.sort_unstable_by_key(|point| (point.point.x.0, point.point.y.0));
+                let mut unique: Vec<crate::collide::ContactPoint> = Vec::new();
+                for point in points {
+                    if let Some(last) = unique.last_mut()
+                        && last.point == point.point
+                    {
+                        last.depth = last.depth.max(point.depth);
+                    } else {
+                        unique.push(point);
+                    }
+                }
+                let tangent = Vec2Fx::new(normal_vector.y.neg(), normal_vector.x);
+                let projection = |point: &crate::collide::ContactPoint| {
+                    crate::collide::dot_raw(point.point, tangent)
+                };
+                let low = unique.iter().min_by_key(|point| projection(point)).copied();
+                let high = unique.iter().max_by_key(|point| projection(point)).copied();
+                if let (Some(low), Some(high)) = (low, high)
+                    && tiles_connected(&tiles)
+                    && self.centered_contact(group.a, group.b, normal_vector, &[low, high])?
+                {
+                    let midpoint = Vec2Fx::new(
+                        low.point.x.add(high.point.x).div(Fx::from_int(2)),
+                        low.point.y.add(high.point.y).div(Fx::from_int(2)),
+                    );
+                    unique = vec![crate::collide::ContactPoint {
+                        point: midpoint,
+                        depth: low.depth.max(high.depth),
+                    }];
+                }
+                let points = unique
+                    .into_iter()
+                    .map(|point| ManifoldPoint {
+                        point: point.point,
+                        depth: point.depth,
+                        normal_impulse: Fx::ZERO,
+                        tangent_impulse: Fx::ZERO,
+                        bias: Fx::ZERO,
+                    })
+                    .collect();
+                manifolds.push(Manifold {
+                    a: group.a,
+                    b: group.b,
+                    normal: normal_vector,
+                    friction: group.friction,
+                    restitution: group.restitution,
+                    points,
+                });
+            }
+        }
+        Ok(manifolds)
+    }
+
+    fn solve_contacts(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
+        let mut manifolds = self.manifolds()?;
+        let joints = self.joint_list();
+        self.wake_islands(&manifolds, &joints, moving);
+        if !manifolds.is_empty() {
+            for manifold in &mut manifolds {
+                if manifold.restitution > Fx::ZERO {
+                    for point in &mut manifold.points {
+                        let closing = self.relative_velocity(
+                            manifold.a,
+                            manifold.b,
+                            point.point,
+                            manifold.normal,
+                        )?;
+                        if closing < Fx(-65_536) {
+                            point.bias = manifold.restitution.mul(closing.neg());
+                        }
+                    }
+                }
+            }
+        }
+        if !manifolds.is_empty() || !joints.is_empty() {
+            let count = manifolds.len();
+            let passes = self.config.solver.iterations.saturating_mul(2).max(2);
+            for pass in 0..passes {
+                let reverse = pass % 2 == 1;
+                for step in 0..count {
+                    let index = if reverse { count - 1 - step } else { step };
+                    let manifold = &mut manifolds[index];
+                    if !self.active(manifold) {
+                        continue;
+                    }
+                    self.solve_normal(manifold)?;
+                    for point in 0..manifold.points.len() {
+                        self.solve_tangent(manifold, point)?;
+                    }
+                }
+                self.solve_joints(&joints)?;
+            }
+            // A hanging chain needs more joint sweeps than contacts: each ascending pass only
+            // spreads the gravity impulse one link further, so cap the extra work and let the
+            // jointed island reach the sleep threshold.
+            let extra = joints.len().saturating_mul(64).min(1024);
+            for _ in 0..extra {
+                self.solve_joints(&joints)?;
+            }
+            if !manifolds.is_empty() {
+                self.shock(&manifolds)?;
+                self.position_correct(&mut manifolds)?;
+            }
+            self.position_correct_joints(&joints)?;
+        }
+        self.update_sleep(&manifolds, &joints);
+        Ok(())
+    }
+
+    fn joint_list(&self) -> Vec<(JointId, JointDef)> {
+        self.topology
+            .joints
+            .iter()
+            .map(|(&id, &def)| (id, def))
+            .collect()
+    }
+
+    fn solve_joints(&mut self, joints: &[(JointId, JointDef)]) -> Result<(), PhysicsError> {
+        for (_, joint) in joints {
+            if !self.joint_active(joint) {
+                continue;
+            }
+            match joint.kind {
+                JointKind::Revolute => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    for axis in [
+                        Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                        Vec2Fx::new(Fx::ZERO, Fx::ONE),
+                    ] {
+                        self.solve_joint_axis(joint, first, second, axis)?;
+                    }
+                }
+                JointKind::Distance { length } => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    let axis = joint_axis(second.sub(first));
+                    let _ = length;
+                    self.solve_joint_axis(joint, first, second, axis)?;
+                }
+                JointKind::Prismatic {
+                    local_axis_a,
+                    travel,
+                    ..
+                } => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
+                    let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
+                    self.solve_joint_axis(joint, first, second, perpendicular)?;
+                    self.solve_joint_angular(joint.bodies[0], joint.bodies[1])?;
+                    if let Some([min, max]) = travel {
+                        let offset = dot(second.sub(first), axis);
+                        let along = self.relative_velocity_at(
+                            joint.bodies[0],
+                            first,
+                            joint.bodies[1],
+                            second,
+                            axis,
+                        )?;
+                        if (offset <= min && along > Fx::ZERO)
+                            || (offset >= max && along < Fx::ZERO)
+                        {
+                            self.solve_joint_axis(joint, first, second, axis)?;
+                        }
+                    }
+                }
+                JointKind::Weld { .. } => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    for axis in [
+                        Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                        Vec2Fx::new(Fx::ZERO, Fx::ONE),
+                    ] {
+                        self.solve_joint_axis(joint, first, second, axis)?;
+                    }
+                    self.solve_joint_angular(joint.bodies[0], joint.bodies[1])?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn solve_joint_axis(
+        &mut self,
+        joint: &JointDef,
+        first: Vec2Fx,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<(), PhysicsError> {
+        let relative =
+            self.relative_velocity_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
+        let mass = self.effective_mass_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
+        let lambda = relative.neg().mul(mass);
+        let impulse = axis.scale(lambda);
+        self.apply_contact(joint.bodies[0], first, impulse)?;
+        self.apply_contact(
+            joint.bodies[1],
+            second,
+            Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+        )?;
+        Ok(())
+    }
+
+    fn solve_joint_angular(&mut self, a: BodyId, b: BodyId) -> Result<(), PhysicsError> {
+        let inverse = self.inverse_inertia(a).add(self.inverse_inertia(b));
+        if inverse <= Fx::ZERO {
+            return Ok(());
+        }
+        let relative = self
+            .bodies
+            .get(&a)
+            .ok_or(PhysicsError::MissingBody(a))?
+            .velocity
+            .angular
+            .sub(
+                self.bodies
+                    .get(&b)
+                    .ok_or(PhysicsError::MissingBody(b))?
+                    .velocity
+                    .angular,
+            );
+        let lambda = relative.neg().div(inverse);
+        self.apply_angular(a, lambda)?;
+        self.apply_angular(b, lambda.neg())?;
+        Ok(())
+    }
+
+    fn apply_angular(&mut self, id: BodyId, impulse: Fx) -> Result<(), PhysicsError> {
+        let inverse = self.inverse_inertia(id);
+        if inverse == Fx::ZERO {
+            return Ok(());
+        }
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?;
+        body.velocity.angular = body.velocity.angular.add(impulse.mul(inverse));
+        Ok(())
+    }
+
+    fn joint_active(&self, joint: &JointDef) -> bool {
+        joint.bodies.iter().any(|id| {
+            self.is_dynamic(*id) && self.bodies.get(id).is_some_and(|body| !body.sleeping)
+        })
+    }
+
+    fn world_anchor(&self, id: BodyId, local: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let center = relative_vec(&self.config, body.pose.position)?;
+        let (sin, cos) = sin_cos(body.pose.rotation);
+        Ok(center.add(rotate(local, sin, cos)))
+    }
+
+    fn world_axis(&self, id: BodyId, local: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let (sin, cos) = sin_cos(body.pose.rotation);
+        Ok(rotate(local, sin, cos).normalize_or_zero())
+    }
+
+    fn relative_velocity_at(
+        &self,
+        a: BodyId,
+        first: Vec2Fx,
+        b: BodyId,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let relative = self
+            .point_velocity(a, first)?
+            .sub(self.point_velocity(b, second)?);
+        Ok(dot(relative, axis))
+    }
+
+    fn effective_mass_at(
+        &self,
+        a: BodyId,
+        first: Vec2Fx,
+        b: BodyId,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let cross = |r: Vec2Fx| r.x.mul(axis.y).sub(r.y.mul(axis.x));
+        let first_cross = cross(self.lever_arm(a, first)?);
+        let second_cross = cross(self.lever_arm(b, second)?);
+        let inverse = self
+            .inverse_mass(a)
+            .add(self.inverse_mass(b))
+            .add(self.inverse_inertia(a).mul(first_cross).mul(first_cross))
+            .add(self.inverse_inertia(b).mul(second_cross).mul(second_cross));
+        if inverse <= Fx::ZERO {
+            Ok(Fx::ZERO)
+        } else {
+            Ok(Fx::ONE.div(inverse))
+        }
+    }
+
+    fn position_correct_joints(
+        &mut self,
+        joints: &[(JointId, JointDef)],
+    ) -> Result<(), PhysicsError> {
+        let beta = Fx(32_768);
+        for _ in 0..8 {
+            for (_, joint) in joints {
+                if !self.joint_active(joint) {
+                    continue;
+                }
+                let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                let delta = second.sub(first);
+                match joint.kind {
+                    JointKind::Revolute => {
+                        self.correct_translation(joint, delta, beta)?;
+                    }
+                    JointKind::Distance { length } => {
+                        let current = delta.length_raw() as i32;
+                        let direction = joint_axis(delta);
+                        let error = Fx(current - length.raw());
+                        self.correct_translation(joint, direction.scale(error), beta)?;
+                    }
+                    JointKind::Prismatic {
+                        local_axis_a,
+                        reference_angle,
+                        travel,
+                    } => {
+                        let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
+                        let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
+                        let perpendicular_error = dot(delta, perpendicular);
+                        self.correct_translation(
+                            joint,
+                            perpendicular.scale(perpendicular_error),
+                            beta,
+                        )?;
+                        let offset = dot(delta, axis);
+                        if let Some([min, max]) = travel {
+                            let error = if offset < min {
+                                offset.sub(min)
+                            } else if offset > max {
+                                offset.sub(max)
+                            } else {
+                                Fx::ZERO
+                            };
+                            if error != Fx::ZERO {
+                                self.correct_translation(joint, axis.scale(error), beta)?;
+                            }
+                        }
+                        let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
+                        let error = reference_angle.0.wrapping_sub(current.0) as i32;
+                        self.correct_angle(joint, error, beta)?;
+                    }
+                    JointKind::Weld { reference_angle } => {
+                        self.correct_translation(joint, delta, beta)?;
+                        let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
+                        let error = reference_angle.0.wrapping_sub(current.0) as i32;
+                        self.correct_angle(joint, error, beta)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn correct_translation(
+        &mut self,
+        joint: &JointDef,
+        error: Vec2Fx,
+        beta: Fx,
+    ) -> Result<(), PhysicsError> {
+        let a = joint.bodies[0];
+        let b = joint.bodies[1];
+        let inverse = self.inverse_mass(a).add(self.inverse_mass(b));
+        if inverse <= Fx::ZERO || error == Vec2Fx::ZERO {
+            return Ok(());
+        }
+        let magnitude = beta.div(inverse);
+        let first = error.scale(self.inverse_mass(a).mul(magnitude));
+        let second = error.scale(self.inverse_mass(b).mul(magnitude));
+        self.shift(a, first)?;
+        self.shift(b, Vec2Fx::new(second.x.neg(), second.y.neg()))?;
+        Ok(())
+    }
+
+    fn correct_angle(
+        &mut self,
+        joint: &JointDef,
+        error: i32,
+        beta: Fx,
+    ) -> Result<(), PhysicsError> {
+        if error == 0 {
+            return Ok(());
+        }
+        let a = joint.bodies[0];
+        let b = joint.bodies[1];
+        let inverse = self.inverse_inertia(a).add(self.inverse_inertia(b));
+        if inverse <= Fx::ZERO {
+            return Ok(());
+        }
+        let magnitude = beta.div(inverse);
+        let first = Fx(error).mul(self.inverse_inertia(a).mul(magnitude)).raw();
+        let second = Fx(error).mul(self.inverse_inertia(b).mul(magnitude)).raw();
+        self.rotate_body(a, -first)?;
+        self.rotate_body(b, second)?;
+        Ok(())
+    }
+
+    fn relative_angle(&self, a: BodyId, b: BodyId) -> Angle {
+        let first = self
+            .bodies
+            .get(&a)
+            .map(|body| body.pose.rotation)
+            .unwrap_or_default();
+        let second = self
+            .bodies
+            .get(&b)
+            .map(|body| body.pose.rotation)
+            .unwrap_or_default();
+        Angle(second.0.wrapping_sub(first.0))
+    }
+
+    fn rotate_body(&mut self, id: BodyId, delta: i32) -> Result<(), PhysicsError> {
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?;
+        body.pose.rotation = body.pose.rotation.wrapping_add(Angle(delta as u32));
+        Ok(())
+    }
+
+    fn islands(&self, manifolds: &[Manifold], joints: &[(JointId, JointDef)]) -> Vec<Vec<BodyId>> {
+        let ids: Vec<BodyId> = self
+            .bodies
+            .keys()
+            .copied()
+            .filter(|id| self.is_dynamic(*id))
+            .collect();
+        let mut edges: BTreeMap<BodyId, BTreeSet<BodyId>> = BTreeMap::new();
+        for &id in &ids {
+            edges.insert(id, BTreeSet::new());
+        }
+        for manifold in manifolds {
+            if self.is_dynamic(manifold.a) && self.is_dynamic(manifold.b) {
+                edges.entry(manifold.a).or_default().insert(manifold.b);
+                edges.entry(manifold.b).or_default().insert(manifold.a);
+            }
+        }
+        for (_, joint) in joints {
+            if self.is_dynamic(joint.bodies[0]) && self.is_dynamic(joint.bodies[1]) {
+                edges
+                    .entry(joint.bodies[0])
+                    .or_default()
+                    .insert(joint.bodies[1]);
+                edges
+                    .entry(joint.bodies[1])
+                    .or_default()
+                    .insert(joint.bodies[0]);
+            }
+        }
+        let mut visited = BTreeSet::new();
+        let mut islands = Vec::new();
+        for id in ids {
+            if !visited.insert(id) {
+                continue;
+            }
+            let mut stack = vec![id];
+            let mut island = Vec::new();
+            while let Some(current) = stack.pop() {
+                island.push(current);
+                if let Some(neighbors) = edges.get(&current) {
+                    for &next in neighbors {
+                        if visited.insert(next) {
+                            stack.push(next);
+                        }
+                    }
+                }
+            }
+            island.sort_unstable();
+            islands.push(island);
+        }
+        islands
+    }
+
+    fn wake_islands(
+        &mut self,
+        manifolds: &[Manifold],
+        joints: &[(JointId, JointDef)],
+        moving: &BTreeSet<BodyId>,
+    ) {
+        let mut supported = BTreeSet::new();
+        for manifold in manifolds {
+            if moving.contains(&manifold.a) && self.is_dynamic(manifold.b) {
+                supported.insert(manifold.b);
+            }
+            if moving.contains(&manifold.b) && self.is_dynamic(manifold.a) {
+                supported.insert(manifold.a);
+            }
+        }
+        for (_, joint) in joints {
+            for [first, second] in [joint.bodies, [joint.bodies[1], joint.bodies[0]]] {
+                if moving.contains(&first) && self.is_dynamic(second) {
+                    supported.insert(second);
+                }
+            }
+        }
+        let islands = self.islands(manifolds, joints);
+        for island in islands {
+            let awake = island
+                .iter()
+                .any(|id| self.bodies.get(id).is_some_and(|body| !body.sleeping));
+            let carried = island.iter().any(|id| supported.contains(id));
+            if !awake && !carried {
+                continue;
+            }
+            for id in island {
+                if let Some(body) = self.bodies.get_mut(&id)
+                    && (body.sleeping || carried)
+                {
+                    body.sleeping = false;
+                    body.still = 0;
+                }
+            }
+        }
+    }
+
+    fn update_sleep(&mut self, manifolds: &[Manifold], joints: &[(JointId, JointDef)]) {
+        let linear = self.config.sleep.linear_threshold.raw();
+        let angular = self.config.sleep.angular_threshold.raw();
+        let needed = self.config.sleep.consecutive_ticks;
+        for island in self.islands(manifolds, joints) {
+            let settled = island.iter().all(|id| {
+                let body = &self.bodies[id];
+                let can_sleep = self.topology.body(*id).is_some_and(|def| {
+                    matches!(
+                        def.kind,
+                        BodyKind::Dynamic {
+                            can_sleep: true,
+                            ..
+                        }
+                    )
+                });
+                can_sleep
+                    // The threshold is validated non-negative, so its raw bits fit u32.
+                    && body.velocity.linear.length_raw() <= linear as u32
+                    && body.velocity.angular.raw().abs() <= angular
+            });
+            if settled {
+                let ready = island
+                    .iter()
+                    .all(|id| self.bodies[id].still.saturating_add(1) >= needed);
+                for id in &island {
+                    if let Some(body) = self.bodies.get_mut(id) {
+                        body.still = body.still.saturating_add(1);
+                        if ready {
+                            body.sleeping = true;
+                            body.velocity = Velocity::default();
+                        }
+                    }
+                }
+            } else {
+                for id in &island {
+                    if let Some(body) = self.bodies.get_mut(id) {
+                        body.still = 0;
+                        body.sleeping = false;
+                    }
+                }
+            }
+        }
+    }
+
+    fn solve_normal(&mut self, manifold: &mut Manifold) -> Result<(), PhysicsError> {
+        for index in 0..manifold.points.len() {
+            self.solve_normal_scalar(manifold, index)?;
+        }
+        Ok(())
+    }
+
+    fn solve_normal_scalar(
+        &mut self,
+        manifold: &mut Manifold,
+        index: usize,
+    ) -> Result<(), PhysicsError> {
+        let point = &mut manifold.points[index];
+        let velocity =
+            self.relative_velocity(manifold.a, manifold.b, point.point, manifold.normal)?;
+        let mass = self.effective_mass(manifold.a, manifold.b, point.point, manifold.normal)?;
+        let lambda = point.bias.sub(velocity).mul(mass);
+        let previous = point.normal_impulse;
+        point.normal_impulse = previous.add(lambda).max(Fx::ZERO);
+        let change = point.normal_impulse.sub(previous);
+        if change != Fx::ZERO {
+            let impulse = manifold.normal.scale(change);
+            self.apply_contact(manifold.a, point.point, impulse)?;
+            self.apply_contact(
+                manifold.b,
+                point.point,
+                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn solve_tangent(&mut self, manifold: &mut Manifold, index: usize) -> Result<(), PhysicsError> {
+        let point = &mut manifold.points[index];
+        let tangent = Vec2Fx::new(manifold.normal.y.neg(), manifold.normal.x);
+        let velocity = self.relative_velocity(manifold.a, manifold.b, point.point, tangent)?;
+        let mass = self.effective_mass(manifold.a, manifold.b, point.point, tangent)?;
+        let lambda = velocity.neg().mul(mass);
+        let limit = manifold.friction.mul(point.normal_impulse);
+        let previous = point.tangent_impulse;
+        point.tangent_impulse = previous.add(lambda).max(limit.neg()).min(limit);
+        let change = point.tangent_impulse.sub(previous);
+        if change != Fx::ZERO {
+            let impulse = tangent.scale(change);
+            self.apply_contact(manifold.a, point.point, impulse)?;
+            self.apply_contact(
+                manifold.b,
+                point.point,
+                Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+            )?;
+        }
+        Ok(())
+    }
+
+    fn shock(&mut self, manifolds: &[Manifold]) -> Result<(), PhysicsError> {
+        for manifold in manifolds {
+            if manifold.normal.y.raw() >= -16_384 || !self.is_dynamic(manifold.b) {
+                continue;
+            }
+            let point = manifold
+                .points
+                .first()
+                .map(|point| point.point)
+                .unwrap_or_default();
+            let velocity =
+                self.relative_velocity(manifold.a, manifold.b, point, manifold.normal)?;
+            if velocity >= Fx::ZERO {
+                continue;
+            }
+            let mass = self.body_mass(manifold.b, point, manifold.normal)?;
+            let impulse = manifold.normal.scale(velocity.mul(mass));
+            self.apply_contact(manifold.b, point, impulse)?;
+        }
+        Ok(())
+    }
+
+    fn body_mass(&self, id: BodyId, point: Vec2Fx, axis: Vec2Fx) -> Result<Fx, PhysicsError> {
+        let lever = self.lever_arm(id, point)?;
+        let cross = lever.x.mul(axis.y).sub(lever.y.mul(axis.x));
+        let inverse = self
+            .inverse_mass(id)
+            .add(self.inverse_inertia(id).mul(cross).mul(cross));
+        if inverse <= Fx::ZERO {
+            Ok(Fx::ZERO)
+        } else {
+            Ok(Fx::ONE.div(inverse))
+        }
+    }
+
+    fn position_correct(&mut self, manifolds: &mut [Manifold]) -> Result<(), PhysicsError> {
+        let beta = Fx(13_107);
+        for _ in 0..4 {
+            for manifold in manifolds.iter_mut() {
+                if !self.active(manifold) {
+                    continue;
+                }
+                let depth = manifold
+                    .points
+                    .iter()
+                    .map(|point| point.depth)
+                    .max()
+                    .unwrap_or(Fx::ZERO);
+                let correction = depth.sub(self.config.solver.contact_slop);
+                if correction <= Fx::ZERO {
+                    continue;
+                }
+                let inverse = self
+                    .inverse_mass(manifold.a)
+                    .add(self.inverse_mass(manifold.b));
+                if inverse <= Fx::ZERO {
+                    continue;
+                }
+                let magnitude = correction.mul(beta).div(inverse);
+                let first = magnitude.mul(self.inverse_mass(manifold.a));
+                let second = magnitude.mul(self.inverse_mass(manifold.b));
+                self.shift(manifold.a, manifold.normal.scale(first))?;
+                let back = manifold.normal.scale(second);
+                self.shift(manifold.b, Vec2Fx::new(back.x.neg(), back.y.neg()))?;
+                for point in &mut manifold.points {
+                    point.depth = point.depth.sub(first).sub(second);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn shift(&mut self, id: BodyId, delta: Vec2Fx) -> Result<(), PhysicsError> {
+        let pose = self
+            .bodies
+            .get(&id)
+            .ok_or(PhysicsError::MissingBody(id))?
+            .pose;
+        let pose = advance(&self.config, pose, delta, pose.rotation)?;
+        self.bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?
+            .pose = pose;
+        Ok(())
+    }
+
+    fn active(&self, manifold: &Manifold) -> bool {
+        let a = self
+            .bodies
+            .get(&manifold.a)
+            .is_some_and(|body| !body.sleeping && self.is_dynamic(manifold.a));
+        let b = self
+            .bodies
+            .get(&manifold.b)
+            .is_some_and(|body| !body.sleeping && self.is_dynamic(manifold.b));
+        a || b
+    }
+
+    fn relative_velocity(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        point: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let first = self.point_velocity(a, point)?;
+        let second = self.point_velocity(b, point)?;
+        let relative = first.sub(second);
+        Ok(relative.x.mul(axis.x).add(relative.y.mul(axis.y)))
+    }
+
+    fn point_velocity(&self, id: BodyId, point: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let center = relative_vec(&self.config, body.pose.position)?;
+        let lever = point.sub(center);
+        let angular = body.velocity.angular;
+        Ok(body.velocity.linear.add(Vec2Fx::new(
+            angular.mul(lever.y).neg(),
+            angular.mul(lever.x),
+        )))
+    }
+
+    fn effective_mass(
+        &self,
+        a: BodyId,
+        b: BodyId,
+        point: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let first = self.lever_arm(a, point)?;
+        let second = self.lever_arm(b, point)?;
+        let cross = |r: Vec2Fx| r.x.mul(axis.y).sub(r.y.mul(axis.x));
+        let term = |r: Vec2Fx| cross(r).mul(cross(r));
+        let inverse = self
+            .inverse_mass(a)
+            .add(self.inverse_mass(b))
+            .add(self.inverse_inertia(a).mul(term(first)))
+            .add(self.inverse_inertia(b).mul(term(second)));
+        if inverse <= Fx::ZERO {
+            Ok(Fx::ZERO)
+        } else {
+            Ok(Fx::ONE.div(inverse))
+        }
+    }
+
+    fn lever_arm(&self, id: BodyId, point: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        Ok(point.sub(relative_vec(&self.config, body.pose.position)?))
+    }
+
+    fn apply_contact(
+        &mut self,
+        id: BodyId,
+        point: Vec2Fx,
+        impulse: Vec2Fx,
+    ) -> Result<(), PhysicsError> {
+        let inverse = self.inverse_mass(id);
+        if inverse == Fx::ZERO {
+            return Ok(());
+        }
+        let lever = self.lever_arm(id, point)?;
+        let angular_inverse = self.inverse_inertia(id);
+        let body = self
+            .bodies
+            .get_mut(&id)
+            .ok_or(PhysicsError::MissingBody(id))?;
+        body.velocity.linear = body.velocity.linear.add(impulse.scale(inverse));
+        let torque = lever.x.mul(impulse.y).sub(lever.y.mul(impulse.x));
+        body.velocity.angular = body.velocity.angular.add(torque.mul(angular_inverse));
+        Ok(())
+    }
+
+    fn is_dynamic(&self, id: BodyId) -> bool {
+        self.topology
+            .body(id)
+            .is_some_and(|def| matches!(def.kind, BodyKind::Dynamic { .. }))
+    }
+
+    fn inverse_mass(&self, id: BodyId) -> Fx {
+        match self.topology.body(id).map(|def| def.kind) {
+            Some(BodyKind::Dynamic { mass, .. }) if mass > Fx::ZERO => Fx::ONE.div(mass),
+            _ => Fx::ZERO,
+        }
+    }
+
+    fn inverse_inertia(&self, id: BodyId) -> Fx {
+        match self.topology.body(id).map(|def| def.kind) {
+            Some(BodyKind::Dynamic { inertia, .. }) if inertia > Fx::ZERO => Fx::ONE.div(inertia),
+            _ => Fx::ZERO,
+        }
+    }
+
+    fn encode_state(&self) -> Result<Vec<u8>, PhysicsError> {
+        let topology = self.topology.encode()?;
+        let mut bytes = Vec::new();
+        bytes.extend(SOLVER_MAGIC);
+        put_u32(&mut bytes, SOLVER_VERSION);
+        put_u32(
+            &mut bytes,
+            u32::try_from(topology.len())
+                .map_err(|_| PhysicsError::LimitExceeded("checkpoint topology bytes"))?,
+        );
+        bytes.extend(topology);
+        put_u32(
+            &mut bytes,
+            u32::try_from(self.bodies.len())
+                .map_err(|_| PhysicsError::LimitExceeded("checkpoint body count"))?,
+        );
+        for (&id, body) in &self.bodies {
+            put_u64(&mut bytes, id.0);
+            put_pose(&mut bytes, body.pose)?;
+            put_vec(&mut bytes, body.velocity.linear);
+            put_fx(&mut bytes, body.velocity.angular);
+            bytes.push(body.sleeping as u8);
+            put_u32(&mut bytes, body.still);
+        }
+        Ok(bytes)
+    }
+
+    fn decode_state(
+        id: &BackendId,
+        config: &PhysicsConfig,
+        bytes: &[u8],
+    ) -> Result<(CommandState, BTreeMap<BodyId, FixedBody>), PhysicsError> {
+        let mut reader = Reader::new(bytes);
+        if reader.take(MAGIC_LEN)? != SOLVER_MAGIC || reader.word()? != SOLVER_VERSION {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let topology_len = reader.word()? as usize;
+        let topology = CommandState::decode(reader.take(topology_len)?)
+            .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        let count = reader.word()? as usize;
+        if count != topology.bodies.len() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let mut bodies = BTreeMap::new();
+        for _ in 0..count {
+            let body_id = BodyId(reader.long()?);
+            if !topology.bodies.contains_key(&body_id) || bodies.contains_key(&body_id) {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let body = FixedBody {
+                pose: reader.pose()?,
+                velocity: Velocity {
+                    linear: reader.vector()?,
+                    angular: reader.fx()?,
+                },
+                sleeping: reader.flag()?,
+                still: reader.word()?,
+            };
+            bodies.insert(body_id, body);
+        }
+        if !reader.is_empty() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        for (&body_id, def) in &topology.bodies {
+            config
+                .validate_body(*def)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+            let body = bodies
+                .get(&body_id)
+                .ok_or(PhysicsError::InvalidCheckpoint)?;
+            config
+                .validate_pose(body.pose)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+            match def.kind {
+                BodyKind::Dynamic { .. } | BodyKind::Kinematic => {
+                    config
+                        .validate_velocity(body.velocity.linear, body.velocity.angular)
+                        .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+                }
+                BodyKind::Static if body.velocity != Velocity::default() => {
+                    return Err(PhysicsError::InvalidCheckpoint);
+                }
+                BodyKind::Static => (),
+            }
+        }
+        for def in topology.colliders.values() {
+            let owner = topology
+                .body(def.body)
+                .ok_or(PhysicsError::InvalidCheckpoint)?;
+            config
+                .validate_collider(def, *owner)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        }
+        for def in topology.joints.values() {
+            config
+                .validate_joint(def)
+                .map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        }
+        if id.validate().is_err() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        Ok((topology, bodies))
+    }
+}
+
+impl PhysicsBackend for FixedWorld {
+    fn id(&self) -> &BackendId {
+        &self.id
+    }
+
+    fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
+        let staged = self.topology.stage(&self.config, commands)?;
+        let mut next = self.clone();
+        next.topology = staged.state.clone();
+        next.sync_bodies(&staged.state);
+        let moving = next.apply_commands(&staged.regular)?;
+        next.check_envelope()?;
+        next.integrate_velocities(&moving)?;
+        next.solve_contacts(&moving)?;
+        next.advance_positions()?;
+        let joints = next.joint_list();
+        next.position_correct_joints(&joints)?;
+        next.check_envelope()?;
+        next.topology = staged.state;
+        *self = next;
+        Ok(TickResult {
+            tick: self.topology.tick(),
+            ..TickResult::default()
+        })
+    }
+
+    fn body(&self, id: BodyId) -> Option<BodyState> {
+        self.bodies.get(&id).map(|body| BodyState {
+            pose: body.pose,
+            velocity: body.velocity,
+            sleeping: body.sleeping,
+        })
+    }
+
+    fn topology(&self) -> Option<&CommandState> {
+        Some(&self.topology)
+    }
+    fn raycast(
+        &self,
+        _start: WorldPos,
+        _delta: Vec2Fx,
+        _filter: QueryFilter,
+    ) -> Result<Option<Hit>, PhysicsError> {
+        Ok(None)
+    }
+
+    fn shape_cast(
+        &self,
+        _shape: &ConvexShape,
+        _start: Pose,
+        _delta: Vec2Fx,
+        _filter: QueryFilter,
+    ) -> Result<Option<Hit>, PhysicsError> {
+        Ok(None)
+    }
+
+    fn state_hash(&self) -> StateHash {
+        hash_checkpoint(&self.snapshot())
+    }
+
+    fn snapshot(&self) -> Vec<u8> {
+        let state = self
+            .encode_state()
+            .expect("validated solver state fits its checkpoint budget");
+        encode_checkpoint(&self.id, &self.config, self.topology.tick(), &state)
+            .expect("validated solver envelope fits its checkpoint budget")
+    }
+
+    fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
+        let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
+        let (topology, bodies) = Self::decode_state(&self.id, &self.config, checkpoint.state)?;
+        if topology.tick() != checkpoint.tick {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        *self = Self {
+            id: self.id.clone(),
+            config: self.config.clone(),
+            topology,
+            bodies,
+        };
+        Ok(())
+    }
+
+    fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}
+}
+
+fn ordered_pair(a: BodyId, b: BodyId) -> (BodyId, BodyId) {
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+fn dot(a: Vec2Fx, b: Vec2Fx) -> Fx {
+    a.x.mul(b.x).add(a.y.mul(b.y))
+}
+
+fn joint_axis(delta: Vec2Fx) -> Vec2Fx {
+    let direction = delta.normalize_or_zero();
+    if direction == Vec2Fx::ZERO {
+        Vec2Fx::new(Fx::ONE, Fx::ZERO)
+    } else {
+        direction
+    }
+}
+
+fn tiles_connected(tiles: &[TileCoord]) -> bool {
+    let set: BTreeSet<TileCoord> = tiles.iter().copied().collect();
+    let Some(&start) = set.iter().next() else {
+        return true;
+    };
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![start];
+    while let Some(at) = stack.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if let Some(x) = at.x.checked_add(dx)
+                && let Some(y) = at.y.checked_add(dy)
+            {
+                let next = TileCoord { x, y };
+                if set.contains(&next) {
+                    stack.push(next);
+                }
+            }
+        }
+    }
+    seen.len() == set.len()
+}
+
+fn relative_vec(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, PhysicsError> {
+    let [x, y] = config.relative_raw(position)?;
+    let axis = |value: i64| {
+        i32::try_from(value)
+            .map(Fx)
+            .map_err(|_| PhysicsError::LimitExceeded("relative position"))
+    };
+    Ok(Vec2Fx::new(axis(x)?, axis(y)?))
+}
+
+fn advance(
+    config: &PhysicsConfig,
+    pose: Pose,
+    delta: Vec2Fx,
+    rotation: Angle,
+) -> Result<Pose, PhysicsError> {
+    let [x, y] = config.relative_raw(pose.position)?;
+    let axis = |value: i64| {
+        i32::try_from(value)
+            .map(Fx)
+            .map_err(|_| PhysicsError::LimitExceeded("body position"))
+    };
+    let position = config.origin.offset(Vec2Fx::new(
+        axis(x + i64::from(delta.x.raw()))?,
+        axis(y + i64::from(delta.y.raw()))?,
+    ));
+    config.validate_pose(Pose { position, rotation })
+}
+
+const MAGIC_LEN: usize = 4;
+
+fn put_u32(bytes: &mut Vec<u8>, value: u32) {
+    bytes.extend(value.to_le_bytes());
+}
+
+fn put_u64(bytes: &mut Vec<u8>, value: u64) {
+    bytes.extend(value.to_le_bytes());
+}
+
+fn put_fx(bytes: &mut Vec<u8>, value: Fx) {
+    // Preserve the raw two's complement bits; the reader builds the same i32.
+    put_u32(bytes, value.raw() as u32);
+}
+
+fn put_vec(bytes: &mut Vec<u8>, value: Vec2Fx) {
+    put_fx(bytes, value.x);
+    put_fx(bytes, value.y);
+}
+
+fn put_pose(bytes: &mut Vec<u8>, pose: Pose) -> Result<(), PhysicsError> {
+    let position = checked_rebase(pose.position)?;
+    for chunk in position.chunk {
+        // The checkpoint stores each chunk index as its two's complement bits.
+        put_u32(bytes, chunk as u32);
+    }
+    for local in position.local {
+        put_fx(bytes, local);
+    }
+    put_u32(bytes, pose.rotation.0);
+    Ok(())
+}
+
+struct Reader<'a> {
+    input: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn new(input: &'a [u8]) -> Self {
+        Self { input }
+    }
+
+    fn take(&mut self, len: usize) -> Result<&'a [u8], PhysicsError> {
+        let (head, tail) = self
+            .input
+            .split_at_checked(len)
+            .ok_or(PhysicsError::InvalidCheckpoint)?;
+        self.input = tail;
+        Ok(head)
+    }
+
+    fn word(&mut self) -> Result<u32, PhysicsError> {
+        Ok(u32::from_le_bytes(
+            self.take(4)?.try_into().expect("word is four bytes"),
+        ))
+    }
+
+    fn long(&mut self) -> Result<u64, PhysicsError> {
+        Ok(u64::from_le_bytes(
+            self.take(8)?.try_into().expect("long is eight bytes"),
+        ))
+    }
+
+    fn fx(&mut self) -> Result<Fx, PhysicsError> {
+        Ok(Fx(self.signed()?))
+    }
+
+    fn signed(&mut self) -> Result<i32, PhysicsError> {
+        Ok(i32::from_le_bytes(
+            self.take(4)?.try_into().expect("signed is four bytes"),
+        ))
+    }
+
+    fn vector(&mut self) -> Result<Vec2Fx, PhysicsError> {
+        Ok(Vec2Fx::new(self.fx()?, self.fx()?))
+    }
+
+    fn flag(&mut self) -> Result<bool, PhysicsError> {
+        match self.take(1)?[0] {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(PhysicsError::InvalidCheckpoint),
+        }
+    }
+
+    fn pose(&mut self) -> Result<Pose, PhysicsError> {
+        let position = WorldPos {
+            chunk: [self.signed()?, self.signed()?],
+            local: [self.fx()?, self.fx()?],
+        };
+        let canonical = checked_rebase(position).map_err(|_| PhysicsError::InvalidCheckpoint)?;
+        if canonical != position {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        Ok(Pose {
+            position,
+            rotation: Angle(self.word()?),
+        })
+    }
+
+    fn is_empty(&self) -> bool {
+        self.input.is_empty()
+    }
+}

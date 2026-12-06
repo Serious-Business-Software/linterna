@@ -1,0 +1,33 @@
+[package]
+name = "runtime"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["audio", "gamepad"]
+audio = ["dep:audio"]
+gamepad = ["dep:gilrs"]
+
+[dependencies]
+sim = { path = "../sim" }
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+audio = { path = "../audio", optional = true }
+render = { path = "../render" }
+wgpu = "30.0"
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+serde_json = "1"
+anyhow = "1"
+pollster = "0.4"
+web-time = "1"
+gilrs = { version = "0.11", optional = true }
+
+[dev-dependencies]
+pong = { path = "../pong" }

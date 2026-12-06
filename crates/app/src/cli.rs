@@ -1,0 +1,284 @@
+//! Command line arguments.
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
+use std::path::{Path, PathBuf};
+
+/// Selects the game for an executable installed under an app bundle's `Contents/MacOS`.
+pub fn bundled_game(executable: &Path) -> Option<&str> {
+    let macos = executable.parent()?;
+    let contents = macos.parent()?;
+    let bundle = contents.parent()?;
+    let game = executable.file_name()?.to_str()?;
+    (macos.ends_with("MacOS")
+        && contents.ends_with("Contents")
+        && bundle.extension().is_some_and(|ext| ext == "app")
+        && crate::registry::games().contains(&game))
+    .then_some(game)
+}
+
+#[derive(Parser)]
+#[command(name = "linterna", about = "Linterna, a game engine for AI agents")]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// The `run` command alone; `Tool` is the full command line.
+#[derive(Subcommand)]
+pub enum Command {
+    /// Open a window and run a scenario.
+    Run(RunArgs),
+}
+
+/// The full command line of the `app` binary.
+#[derive(Parser)]
+#[command(name = "linterna", about = "Linterna, a game engine for AI agents")]
+pub struct Tool {
+    #[command(subcommand)]
+    pub command: Subcommands,
+}
+
+#[derive(Subcommand)]
+pub enum Subcommands {
+    /// Open a window and run a scenario.
+    Run(RunArgs),
+    /// Simulate headlessly to a tick and write one PNG.
+    Capture(CaptureArgs),
+    /// Run full screen with uncapped present for a fixed number of frames and print JSON timings.
+    BenchFrames(BenchArgs),
+    /// Play a game with W/S and Space for player 1, or Up/Down and Enter for player 2.
+    Play(PlayArgs),
+    /// Run a game headlessly for a number of ticks and print its hash (optionally recording a replay).
+    GameRun(GameRunArgs),
+    /// Run a game to a tick and write one PNG of it.
+    GameCapture(GameCaptureArgs),
+    /// Run a game to a tick and print its state as JSON.
+    GameState(GameStateArgs),
+    /// Re-run a game replay and report the first tick that differs.
+    GameVerify(GameVerifyArgs),
+    /// Read one JSON agent command per stdin line and print one JSON answer per line, until end of input.
+    Repl(RootArgs),
+    /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
+    Mcp(RootArgs),
+    /// Run deterministic survival playtest bots through the agent interface and print a summary table.
+    SurvivalBots(SurvivalBotsArgs),
+    /// Benchmark headless survival simulation tick time with hunting zombies.
+    SurvivalBench(SurvivalBenchArgs),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum BotChoice {
+    Sneaky,
+    Careless,
+    Greedy,
+    All,
+}
+
+#[derive(Args, Debug)]
+pub struct SurvivalBotsArgs {
+    #[arg(long, value_enum, default_value = "all")]
+    pub bot: BotChoice,
+    #[arg(long, default_value_t = 20)]
+    pub seeds: u32,
+    #[arg(long, default_value_t = 3)]
+    pub days: u32,
+    #[arg(long = "set")]
+    pub set: Vec<String>,
+    #[arg(long)]
+    pub json: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct SurvivalBenchArgs {
+    #[arg(long, default_value_t = 2000)]
+    pub zombies: u32,
+    #[arg(long, default_value_t = 300)]
+    pub ticks: u32,
+    #[arg(long, default_value_t = 42)]
+    pub seed: u32,
+    /// Print this many of the slowest ticks, with their tick numbers.
+    #[arg(long, default_value_t = 0)]
+    pub slowest: usize,
+    #[arg(long)]
+    pub json: bool,
+}
+
+/// Where the agent front ends may read and write files.
+#[derive(Args, Debug)]
+pub struct RootArgs {
+    /// Command paths resolve against this directory, and files outside it are refused. Captures default to
+    /// `<root>/.linterna/captures`.
+    #[arg(long, default_value = ".")]
+    pub root: PathBuf,
+    /// Include in-development game previews in agent sessions.
+    #[arg(long)]
+    pub previews: bool,
+}
+
+impl RootArgs {
+    pub(crate) fn agent_registry(&self) -> agent::Registry {
+        if self.previews {
+            crate::registry::agent_registry_with_previews()
+        } else {
+            crate::registry::agent_registry()
+        }
+    }
+}
+
+/// Options every game command shares.
+#[derive(Args, Debug, Clone)]
+pub struct GameOpts {
+    /// A config file; the game's built-in default when omitted.
+    #[arg(long)]
+    pub config: Option<PathBuf>,
+    /// Override one config value: `<json-pointer>=<json>`, for example `--set /p2="bot"`. The pointer must exist.
+    #[arg(long = "set")]
+    pub set: Vec<String>,
+    #[arg(long, default_value_t = 1)]
+    pub seed: u32,
+}
+
+#[derive(Args, Debug)]
+pub struct PlayArgs {
+    pub game: String,
+    #[command(flatten)]
+    pub opts: GameOpts,
+    /// Optional JSON key/mouse/gamepad bindings file.
+    #[arg(long)]
+    pub bindings: Option<PathBuf>,
+    /// Optional JSON audio config file overriding the game's built-in audio.
+    #[arg(long)]
+    pub audio: Option<PathBuf>,
+    /// Disable audio output and use the silent backend.
+    #[arg(long)]
+    pub mute: bool,
+    /// Open the title and pause menus. Escape pauses play.
+    #[arg(long)]
+    pub shell: bool,
+    /// Load this shell save slot if present and save to it on close.
+    #[arg(long, requires = "shell")]
+    pub save_slot: Option<String>,
+    /// Exit by itself after this many frames (for automated checks).
+    #[arg(long, hide = true)]
+    pub exit_after_frames: Option<u32>,
+}
+
+#[derive(Args, Debug)]
+pub struct GameRunArgs {
+    pub game: String,
+    #[arg(long)]
+    pub ticks: u32,
+    #[arg(long)]
+    pub record: Option<PathBuf>,
+    #[command(flatten)]
+    pub opts: GameOpts,
+}
+
+#[derive(Args, Debug)]
+pub struct GameCaptureArgs {
+    pub game: String,
+    #[arg(long)]
+    pub tick: u32,
+    #[arg(long)]
+    pub out: PathBuf,
+    #[arg(long, value_parser = parse_size, default_value = "1280x720")]
+    pub size: [u32; 2],
+    #[command(flatten)]
+    pub opts: GameOpts,
+}
+
+#[derive(Args, Debug)]
+pub struct GameStateArgs {
+    pub game: String,
+    #[arg(long)]
+    pub tick: u32,
+    #[command(flatten)]
+    pub opts: GameOpts,
+}
+
+#[derive(Args, Debug)]
+pub struct GameVerifyArgs {
+    pub replay: PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ThreadMode {
+    Single,
+    Multi,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum CameraMode {
+    Arena,
+    Follow,
+}
+
+impl CameraMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            CameraMode::Arena => "arena",
+            CameraMode::Follow => "follow",
+        }
+    }
+}
+
+#[derive(Args, Debug)]
+pub struct RunArgs {
+    #[arg(long)]
+    pub scenario: PathBuf,
+    #[arg(long, value_enum, default_value = "multi")]
+    pub threads: ThreadMode,
+    #[arg(long, value_enum, default_value = "arena")]
+    pub camera: CameraMode,
+    /// Present without waiting for vertical sync when the display allows it.
+    #[arg(long)]
+    pub uncapped: bool,
+    /// Ignore the keyboard and follow the scenario script.
+    #[arg(long)]
+    pub scripted: bool,
+    /// Exit by itself after this many frames (for automated checks).
+    #[arg(long, hide = true)]
+    pub exit_after_frames: Option<u32>,
+}
+
+/// Parses `WxH` with both sides above zero.
+fn parse_size(s: &str) -> Result<[u32; 2], String> {
+    let (w, h) = s.split_once('x').ok_or("expected WxH")?;
+    let side = |t: &str| {
+        t.parse::<u32>()
+            .ok()
+            .filter(|&n| n > 0)
+            .ok_or(format!("bad size {s:?}"))
+    };
+    Ok([side(w)?, side(h)?])
+}
+
+#[derive(Args, Debug)]
+pub struct CaptureArgs {
+    #[arg(long)]
+    pub scenario: PathBuf,
+    #[arg(long)]
+    pub tick: u32,
+    #[arg(long)]
+    pub out: PathBuf,
+    #[arg(long, value_parser = parse_size, default_value = "1920x1080")]
+    pub size: [u32; 2],
+    #[arg(long, value_enum, default_value = "arena")]
+    pub camera: CameraMode,
+    #[arg(long, value_enum, default_value = "multi")]
+    pub threads: ThreadMode,
+}
+
+#[derive(Args, Debug)]
+pub struct BenchArgs {
+    #[arg(long)]
+    pub scenario: PathBuf,
+    #[arg(long, default_value_t = 1200, value_parser = clap::value_parser!(u32).range(1..))]
+    pub frames: u32,
+    #[arg(long, default_value_t = 240)]
+    pub warmup: u32,
+    #[arg(long, value_enum, default_value = "arena")]
+    pub camera: CameraMode,
+    #[arg(long, value_enum, default_value = "multi")]
+    pub threads: ThreadMode,
+}

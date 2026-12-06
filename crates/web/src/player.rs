@@ -1,0 +1,553 @@
+//! The winit web event loop for one game: draws the game's draw list into the canvas.
+
+use crate::gfx::init_gfx;
+use crate::input::{
+    WebGamepads, WebInput, cursor_event, key_event, mouse_button_event, wheel_event,
+};
+use crate::text::{FieldListeners, FieldQueue};
+use crate::touch::CanvasTouch;
+use audio::{AudioBackend, AudioPlayer};
+use game::session::Session;
+use game::{DrawList, Game};
+use render::draw_list::camera_for_view;
+use render::frame::Frame;
+use runtime::bindings::ActionMap;
+use runtime::clock::TickClock;
+use runtime::config::{Common, session_at};
+use runtime::game_runner::{
+    apply_shell_settings, build_view_frame_with_ambient, frame_tick_budget,
+};
+use runtime::gfx::Gfx;
+use runtime::input::{DefaultResolver, InputBackend, LiveInput};
+use std::cell::RefCell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
+use web_time::Instant;
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
+use winit::window::{Window, WindowId};
+
+/// What `status` reports; the browser is single threaded, so a thread-local is shared with the event loop safely.
+#[derive(Default)]
+struct Status {
+    tick: u32,
+    hash: String,
+    checkpoint: Option<String>,
+    ended: Option<crate::Ended>,
+    sleeping: bool,
+}
+
+thread_local! {
+    static STATUS: RefCell<Status> = RefCell::new(Status::default());
+    static BINDINGS: RefCell<(u64, ActionMap)> = RefCell::new((0, ActionMap::default()));
+    static RUNNING_GAME: RefCell<Option<String>> = RefCell::new(None);
+    static RESTART: RefCell<Option<Vec<String>>> = RefCell::new(None);
+}
+
+/// Validates restart overrides against the running game and queues them for the next frame.
+pub fn restart(sets: Vec<String>) -> anyhow::Result<()> {
+    let game = RUNNING_GAME
+        .with(|game| game.borrow().clone())
+        .ok_or_else(|| anyhow::anyhow!("no game is running"))?;
+    crate::restart_overrides(&game, &sets).map_err(|e| anyhow::anyhow!(e))?;
+    RESTART.with(|pending| *pending.borrow_mut() = Some(sets));
+    Ok(())
+}
+
+fn take_restart() -> Option<Vec<String>> {
+    RESTART.with(|pending| pending.borrow_mut().take())
+}
+
+pub fn set_bindings(map: ActionMap) {
+    BINDINGS.with(|b| {
+        let mut slot = b.borrow_mut();
+        slot.0 = slot.0.wrapping_add(1);
+        slot.1 = map;
+    });
+}
+
+pub fn status() -> String {
+    STATUS.with(|s| {
+        let s = s.borrow();
+        crate::status_json_with_sleep(
+            s.tick,
+            &s.hash,
+            s.checkpoint.as_deref(),
+            s.ended,
+            s.sleeping,
+        )
+    })
+}
+
+/// Shows the fallback message when the page has an element with this id.
+const FALLBACK_ID: &str = "fallback";
+
+fn show_fallback(message: &str) {
+    web_sys::console::error_1(&message.into());
+    let element = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(FALLBACK_ID));
+    if let Some(e) = element {
+        e.set_text_content(Some(message));
+        let _ = e.remove_attribute("hidden");
+    }
+}
+
+/// Direct DOM `pointerdown`/`keydown` listeners on the canvas that synchronously call `AudioContext::resume()`.
+struct GestureUnlockGuard {
+    target: web_sys::EventTarget,
+    closure: Closure<dyn FnMut(web_sys::Event)>,
+}
+
+impl GestureUnlockGuard {
+    fn attach(canvas: &web_sys::HtmlCanvasElement, ctx: web_sys::AudioContext) -> Option<Self> {
+        let target: web_sys::EventTarget = canvas.clone().into();
+        let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_ev: web_sys::Event| {
+            if ctx.state() == web_sys::AudioContextState::Suspended {
+                let _ = ctx.resume();
+            }
+        });
+        for &event_name in crate::AUDIO_UNLOCK_EVENTS {
+            if target
+                .add_event_listener_with_callback(event_name, closure.as_ref().unchecked_ref())
+                .is_err()
+            {
+                for &attached in crate::AUDIO_UNLOCK_EVENTS {
+                    let _ = target.remove_event_listener_with_callback(
+                        attached,
+                        closure.as_ref().unchecked_ref(),
+                    );
+                }
+                return None;
+            }
+        }
+        Some(Self { target, closure })
+    }
+}
+
+impl Drop for GestureUnlockGuard {
+    fn drop(&mut self) {
+        for &event_name in crate::AUDIO_UNLOCK_EVENTS {
+            let _ = self.target.remove_event_listener_with_callback(
+                event_name,
+                self.closure.as_ref().unchecked_ref(),
+            );
+        }
+    }
+}
+
+struct Player<G: Game> {
+    canvas: web_sys::HtmlCanvasElement,
+    session: Session<G>,
+    gfx: Rc<RefCell<Option<Gfx>>>,
+    started: bool,
+    /// See `crate::attended`.
+    attended: bool,
+    focused: bool,
+    clock: TickClock,
+    input: LiveInput,
+    host: WebInput,
+    gamepads: Option<WebGamepads>,
+    touch: Option<CanvasTouch>,
+    _text: Option<FieldListeners>,
+    text_queue: FieldQueue,
+    use_shell_bindings: bool,
+    bindings_rev: u64,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    _audio_unlock: Option<GestureUnlockGuard>,
+    ends: crate::EndWatch,
+    /// The tick whose hash `status` keeps as the checkpoint.
+    checkpoint: u32,
+    /// The built-in default config and seed a restart re-initialises from.
+    default_config: &'static str,
+    seed: u32,
+    last_frame: Instant,
+    prev: DrawList,
+    curr: DrawList,
+    frame: Frame,
+}
+
+impl<G: Game> Player<G> {
+    /// Moves polled pads, canvas touches, and text field reports into the ordered host queue.
+    fn collect_devices(&mut self) {
+        if let Some(gamepads) = self.gamepads.as_mut() {
+            let mut events = Vec::new();
+            gamepads.drain(&mut events);
+            for event in events {
+                self.host.push(event);
+            }
+        }
+        if let Some(touch) = self.touch.as_ref() {
+            let mut events = Vec::new();
+            touch.drain(&mut events);
+            for event in events {
+                self.host.push(event);
+            }
+        }
+        let mut text = self.text_queue.borrow_mut();
+        for event in text.drain(..) {
+            self.host.push(event);
+        }
+    }
+
+    /// Replaces the session with a fresh one from the default config and overrides.
+    fn restart(&mut self, sets: Vec<String>) {
+        let common = Common {
+            seed: self.seed,
+            sets,
+            ..Common::default()
+        };
+        match session_at::<G>(self.default_config, &common, 0) {
+            Ok(session) => {
+                self.session = session;
+                self.prev.clear();
+                self.curr.clear();
+                G::draw(self.session.state(), &mut self.prev);
+                G::draw(self.session.state(), &mut self.curr);
+                self.ends = crate::EndWatch::default();
+                self.clock = TickClock::new(G::TICK_RATE);
+                self.last_frame = Instant::now();
+                STATUS.with(|s| {
+                    *s.borrow_mut() = Status {
+                        tick: 0,
+                        hash: self.session.hash().to_hex(),
+                        checkpoint: None,
+                        ended: None,
+                        sleeping: G::tick_scale(self.session.state()) > 1,
+                    }
+                });
+            }
+            Err(e) => show_fallback(&format!("restart failed: {e:#}")),
+        }
+    }
+
+    /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
+    fn frame(&mut self) {
+        if let Some(sets) = take_restart() {
+            self.restart(sets);
+        }
+        BINDINGS.with(|b| {
+            let slot = b.borrow();
+            if slot.0 != self.bindings_rev {
+                let map =
+                    crate::live_bindings(&slot.1, self.use_shell_bindings).unwrap_or_else(|_| {
+                        crate::live_bindings(&ActionMap::default(), false)
+                            .expect("built-in bindings import")
+                    });
+                self.input.set_map(map);
+                self.bindings_rev = slot.0;
+            }
+        });
+        self.collect_devices();
+        let mut events = Vec::new();
+        self.host.drain(&mut events);
+        self.input.ingest(&events);
+        let now = Instant::now();
+        let elapsed = now.duration_since(self.last_frame);
+        self.last_frame = now;
+        let ns = if crate::runs(self.attended, self.focused) {
+            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
+        } else {
+            0
+        };
+        let aspect = self
+            .gfx
+            .borrow()
+            .as_ref()
+            .map_or(16.0 / 9.0, |g| g.aspect());
+        let (ticks, frac) = self
+            .clock
+            .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
+        let scale = G::tick_scale(self.session.state()).max(1);
+        let mut ran = 0u32;
+        for _ in 0..frame_tick_budget(ticks, scale) {
+            let state = self.session.state();
+            let camera = camera_for_view(&G::view(state), aspect);
+            let inputs = self
+                .input
+                .sample(&DefaultResolver, &camera, G::mouse_space(state));
+            let settings = G::audio_settings(state);
+            self.session.step(&inputs);
+            ran += 1;
+            let tick = self.session.tick_index();
+            self.ends.after_step(&inputs, self.session.events(), tick);
+            if let Some(audio) = self.audio.as_mut() {
+                if let Some(next) =
+                    G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
+                {
+                    apply_shell_settings(audio, next);
+                }
+                audio.handle_events_at(
+                    self.session.events(),
+                    self.session.event_positions(),
+                    camera.center,
+                    camera.half_extent_units[0],
+                );
+            }
+            std::mem::swap(&mut self.prev, &mut self.curr);
+            self.curr.clear();
+            G::draw(self.session.state(), &mut self.curr);
+            if self.session.tick_index() == self.checkpoint {
+                let hash = self.session.hash().to_hex();
+                STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
+            }
+            if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
+                break;
+            }
+        }
+        if ran > 0 {
+            let (tick, hash) = (self.session.tick_index(), self.session.hash().to_hex());
+            let sleeping = G::tick_scale(self.session.state()) > 1;
+            STATUS.with(|s| {
+                let mut s = s.borrow_mut();
+                s.tick = tick;
+                s.hash = hash;
+                s.ended = self.ends.ended();
+                s.sleeping = sleeping;
+            });
+        }
+        let mut slot = self.gfx.borrow_mut();
+        let Some(g) = slot.as_mut() else { return };
+        if !g.is_hidden() {
+            let state = self.session.state();
+            let camera = build_view_frame_with_ambient(
+                &G::view(state),
+                &self.prev,
+                &self.curr,
+                frac,
+                g.aspect(),
+                G::ambient(state),
+                &mut self.frame,
+            );
+            g.clear = render::pipeline::clear_color(G::background(state));
+            if let Err(e) = g.present_frame(&camera, &self.frame) {
+                show_fallback(&format!("drawing failed: {e:#}"));
+            }
+        }
+        g.window.request_redraw();
+    }
+}
+
+impl<G: Game> ApplicationHandler for Player<G> {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        if self.started {
+            return;
+        }
+        self.started = true;
+        let attrs = Window::default_attributes()
+            .with_canvas(Some(self.canvas.clone()))
+            .with_prevent_default(true)
+            .with_active(!self.attended);
+        let window = match el.create_window(attrs) {
+            Ok(w) => Arc::new(w),
+            Err(e) => return show_fallback(&format!("could not create the window: {e}")),
+        };
+        let slot = self.gfx.clone();
+        // A player focuses the canvas by clicking it, which starts the game; a bot match takes focus at once. (An
+        // active window would focus the canvas as it is created, so only a bot match's is active.)
+        let take_focus = !self.attended;
+        wasm_bindgen_futures::spawn_local(async move {
+            match init_gfx(window.clone()).await {
+                Ok(g) => {
+                    *slot.borrow_mut() = Some(g);
+                    if take_focus {
+                        window.focus_window();
+                    }
+                    window.request_redraw();
+                }
+                Err(e) => show_fallback(&format!("{e:#}")),
+            }
+        });
+    }
+
+    fn window_event(&mut self, _el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        match event {
+            WindowEvent::Resized(s) => {
+                if let Some(g) = self.gfx.borrow_mut().as_mut() {
+                    g.resize([s.width, s.height]);
+                }
+                self.host.viewport([s.width, s.height]);
+            }
+            WindowEvent::RedrawRequested => self.frame(),
+            WindowEvent::Focused(focused) => {
+                self.focused = focused;
+                self.host.focus(focused);
+                if !focused && let Some(touch) = self.touch.as_ref() {
+                    touch.cancel();
+                }
+            }
+            WindowEvent::CursorLeft { .. } => self.host.pointer_left(),
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some(event) = cursor_event(position.x, position.y) {
+                    self.host.device(event);
+                }
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let down = state == ElementState::Pressed;
+                if down && let Some(audio) = self.audio.as_mut() {
+                    audio.unlock();
+                }
+                if let Some(event) = mouse_button_event(button, state) {
+                    self.host.device(event);
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                if let Some(event) = wheel_event(&delta) {
+                    self.host.device(event);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } => {
+                let down = event.state == ElementState::Pressed;
+                if down && let Some(audio) = self.audio.as_mut() {
+                    audio.unlock();
+                }
+                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
+                    self.host.device(event);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The optional DOM field that receives browser text and composition reports.
+const TEXT_FIELD_ID: &str = "linterna-text";
+
+fn text_field() -> Option<web_sys::HtmlInputElement> {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| document.get_element_by_id(TEXT_FIELD_ID))
+        .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run<G: Game + 'static>(
+    canvas: web_sys::HtmlCanvasElement,
+    checkpoint: u32,
+    default_config: &'static str,
+    seed: u32,
+    sets: Vec<String>,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    audio_unlock: Option<GestureUnlockGuard>,
+    use_shell_bindings: bool,
+    force_unattended: bool,
+) -> anyhow::Result<()> {
+    let attended = !force_unattended && crate::attended(&sets);
+    let common = Common {
+        seed,
+        sets,
+        ..Common::default()
+    };
+    let session = session_at::<G>(default_config, &common, 0)?;
+    let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
+    G::draw(session.state(), &mut prev);
+    G::draw(session.state(), &mut curr);
+    STATUS.with(|s| {
+        *s.borrow_mut() = Status {
+            tick: 0,
+            hash: session.hash().to_hex(),
+            checkpoint: None,
+            ended: None,
+            sleeping: G::tick_scale(session.state()) > 1,
+        }
+    });
+    let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
+    let map = crate::live_bindings(&map, use_shell_bindings)?;
+    let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
+    let text =
+        text_field().and_then(|field| FieldListeners::attach(&field, Rc::clone(&text_queue)).ok());
+    let touch = CanvasTouch::attach(&canvas).ok();
+    let audio = audio.map(|mut audio| {
+        if let Some(settings) = G::audio_settings(session.state()) {
+            apply_shell_settings(&mut audio, settings);
+        }
+        audio
+    });
+    let player = Player {
+        canvas,
+        session,
+        gfx: Rc::new(RefCell::new(None)),
+        started: false,
+        attended,
+        focused: false,
+        clock: TickClock::new(G::TICK_RATE),
+        input: LiveInput::new(map, [1280, 720]),
+        host: WebInput::new(),
+        gamepads: WebGamepads::new().ok(),
+        touch,
+        _text: text,
+        text_queue,
+        use_shell_bindings,
+        bindings_rev,
+        audio,
+        _audio_unlock: audio_unlock,
+        ends: crate::EndWatch::default(),
+        checkpoint,
+        default_config,
+        seed,
+        last_frame: Instant::now(),
+        prev,
+        curr,
+        frame: Frame::default(),
+    };
+    let el = EventLoop::new()?;
+    el.set_control_flow(ControlFlow::Wait);
+    el.spawn_app(player);
+    Ok(())
+}
+
+pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyhow::Result<()> {
+    let canvas = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(canvas_id))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlCanvasElement>().ok())
+        .ok_or_else(|| anyhow::anyhow!("no canvas with id {canvas_id:?}"))?;
+    let at = crate::checkpoint_tick(game);
+    RUNNING_GAME.with(|running| *running.borrow_mut() = Some(game.to_string()));
+    match game {
+        "pong" => {
+            let (backend, unlock_guard) = match audio::WebBackend::try_new() {
+                Ok(web_backend) => {
+                    let guard = GestureUnlockGuard::attach(&canvas, web_backend.context().clone());
+                    (Box::new(web_backend) as Box<dyn AudioBackend>, guard)
+                }
+                Err(err) => (audio::backend_or_silent(Err(err)), None),
+            };
+            let audio = pong::sounds::audio_player(backend).ok();
+            run::<pong::Pong>(
+                canvas,
+                at,
+                include_str!("../../pong/pong.json"),
+                seed,
+                sets,
+                audio,
+                unlock_guard,
+                false,
+                false,
+            )
+        }
+        "lantern" => {
+            let default = include_str!("../../lantern/lantern.json");
+            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false, false)
+        }
+        "survival" => {
+            let default = include_str!("../../survival/survival.json");
+            run::<game::Shell<survival::SurvivalRun>>(
+                canvas, at, default, seed, sets, None, None, true, false,
+            )
+        }
+        "playground" => {
+            let default = include_str!("../../playground/playground.json");
+            run::<playground::Playground>(canvas, at, default, seed, sets, None, None, false, true)
+        }
+        other => anyhow::bail!(
+            "unknown game {other:?}; valid games: {}",
+            crate::GAMES.join(", ")
+        ),
+    }
+}

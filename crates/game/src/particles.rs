@@ -1,0 +1,525 @@
+//! Deterministic fixed-point particles for games that keep their effects in the simulation.
+
+use std::borrow::Borrow;
+
+use fixed::{Fx, Vec2Fx, WorldPos, rand, rand_below};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::{Color, ConfigError, DrawItem, DrawList, SpriteId, StateHasher};
+
+const STREAM_LIFETIME: u32 = 0;
+const STREAM_SPEED: u32 = 1;
+const STREAM_DIRECTION: u32 = 2;
+const STREAM_STRIDE: u32 = 20;
+
+/// One live particle. The slot index is the stable draw id component.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Particle {
+    pub position: WorldPos,
+    pub velocity: Vec2Fx,
+    /// Ticks lived so far, zero on the tick it spawned.
+    pub age: u32,
+    /// Ticks it stays alive; it is removed once `age` reaches this.
+    pub lifetime: u32,
+    /// Start and end size in world units, sampled by age in [`Emitter::draw`].
+    pub size: [Fx; 2],
+}
+
+/// How a particle emitter spawns, moves and draws particles.
+///
+/// Fixed-point values use the usual decimal strings (`"0.25"` is a quarter).
+/// Colours and sprites are presentation only and are not part of [`Emitter::hash`].
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct EmitterConfig {
+    /// Particles spawned per tick, as a fraction; `"0.25"` spawns one every four ticks.
+    pub spawn_rate: String,
+    /// Inclusive `[minimum, maximum]` lifetime in ticks.
+    pub lifetime: [u32; 2],
+    /// Inclusive `[minimum, maximum]` initial speed in world units per tick.
+    pub speed: [String; 2],
+    /// The direction most particles travel in before `spread` is applied.
+    pub direction: [String; 2],
+    /// Radius of the random direction offset added to `direction`, in unit vectors.
+    pub spread: String,
+    /// Velocity added every tick, in world units per tick squared.
+    pub gravity: [String; 2],
+    /// Velocity multiplier applied every tick, from zero through one.
+    pub drag: String,
+    /// `[start, end]` size in world units across the lifetime.
+    pub size: [String; 2],
+    /// Colour stops sampled across the lifetime. At least one is required.
+    pub colors: Vec<Color>,
+    /// Maximum live particles. New particles are dropped when every slot is full.
+    pub cap: u32,
+    /// Ticks each sprite frame lasts when a sprite is configured.
+    pub sprite_ticks: u32,
+    /// An atlas sprite named by the game after config parsing; `None` draws circles.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub sprite: Option<SpriteId>,
+}
+
+impl Default for EmitterConfig {
+    fn default() -> EmitterConfig {
+        let text = |value: &str| value.to_string();
+        EmitterConfig {
+            spawn_rate: text("0.25"),
+            lifetime: [30, 60],
+            speed: [text("1"), text("3")],
+            direction: [text("0"), text("-1")],
+            spread: text("1"),
+            gravity: [text("0"), text("0.05")],
+            drag: text("0.98"),
+            size: [text("0.25"), text("0")],
+            colors: vec![Color::Yellow, Color::Orange, Color::Red],
+            cap: 256,
+            sprite_ticks: 1,
+            sprite: None,
+        }
+    }
+}
+
+impl EmitterConfig {
+    /// Parses and checks every fixed-point range. Drawing fields are checked too.
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.params().map(|_| ())
+    }
+
+    fn params(&self) -> Result<Params, ConfigError> {
+        let spawn_rate = parse_fx("spawn_rate", &self.spawn_rate)?;
+        if spawn_rate.0 < 0 {
+            return Err(invalid("spawn_rate", "must not be negative"));
+        }
+        if self.lifetime[0] == 0 || self.lifetime[1] < self.lifetime[0] {
+            return Err(invalid(
+                "lifetime",
+                "must be two positive ticks with the minimum no larger than the maximum",
+            ));
+        }
+        let speed = nonnegative_range("speed", parse_pair("speed", &self.speed)?)?;
+        let direction = parse_pair("direction", &self.direction)?;
+        let direction = Vec2Fx::new(direction[0], direction[1]);
+        if direction == Vec2Fx::ZERO {
+            return Err(invalid("direction", "must not be zero"));
+        }
+        let direction = direction.normalize_or_zero();
+        let spread = parse_fx("spread", &self.spread)?;
+        if spread.0 < 0 {
+            return Err(invalid("spread", "must not be negative"));
+        }
+        let gravity = parse_pair("gravity", &self.gravity)?;
+        let gravity = Vec2Fx::new(gravity[0], gravity[1]);
+        let drag = parse_fx("drag", &self.drag)?;
+        if !(0..=Fx::ONE.raw()).contains(&drag.0) {
+            return Err(invalid("drag", "must be from 0 through 1"));
+        }
+        let size = nonnegative_pair("size", parse_pair("size", &self.size)?)?;
+        if self.colors.is_empty() {
+            return Err(invalid("colors", "needs at least one colour stop"));
+        }
+        if self.cap == 0 {
+            return Err(invalid("cap", "must be at least 1"));
+        }
+        if self.sprite_ticks == 0 {
+            return Err(invalid("sprite_ticks", "must be at least 1"));
+        }
+        Ok(Params {
+            spawn_rate,
+            lifetime: self.lifetime,
+            speed,
+            direction,
+            spread,
+            gravity,
+            drag,
+            size,
+            colors: self.colors.clone(),
+            cap: self.cap,
+            sprite_ticks: self.sprite_ticks,
+            sprite: self.sprite,
+        })
+    }
+}
+
+fn invalid(field: &str, problem: impl ToString) -> ConfigError {
+    ConfigError::Invalid {
+        field: field.into(),
+        problem: problem.to_string(),
+    }
+}
+
+fn parse_fx(field: &str, text: &str) -> Result<Fx, ConfigError> {
+    Fx::parse(text).map_err(|error| invalid(field, error))
+}
+
+fn parse_pair(field: &str, values: &[String; 2]) -> Result<[Fx; 2], ConfigError> {
+    Ok([parse_fx(field, &values[0])?, parse_fx(field, &values[1])?])
+}
+
+fn nonnegative_range(field: &str, range: [Fx; 2]) -> Result<[Fx; 2], ConfigError> {
+    if range[0].0 < 0 || range[1].0 < range[0].0 {
+        return Err(invalid(
+            field,
+            "must be nonnegative with the minimum no larger than the maximum",
+        ));
+    }
+    Ok(range)
+}
+
+fn nonnegative_pair(field: &str, pair: [Fx; 2]) -> Result<[Fx; 2], ConfigError> {
+    if pair[0].0 < 0 || pair[1].0 < 0 {
+        return Err(invalid(field, "must not be negative"));
+    }
+    Ok(pair)
+}
+
+#[derive(Clone, Debug)]
+struct Params {
+    spawn_rate: Fx,
+    lifetime: [u32; 2],
+    speed: [Fx; 2],
+    direction: Vec2Fx,
+    spread: Fx,
+    gravity: Vec2Fx,
+    drag: Fx,
+    size: [Fx; 2],
+    colors: Vec<Color>,
+    cap: u32,
+    sprite_ticks: u32,
+    sprite: Option<SpriteId>,
+}
+
+/// A fixed-slot particle source. Slots are stable, so draw ids are `id_base + slot`.
+///
+/// Each tick advances every live particle, then emits queued bursts and the continuous
+/// spawn credit. A full emitter drops new particles and says so through [`Emitter::is_idle`]
+/// never becoming false for the dropped extras. Construction allocates the slot array once;
+/// ticking and drawing do not allocate.
+#[derive(Clone, Debug)]
+pub struct Emitter {
+    /// The spawn point for new particles. Movable while live particles keep their old path.
+    pub position: WorldPos,
+    config: EmitterConfig,
+    params: Params,
+    slots: Box<[Option<Particle>]>,
+    live: usize,
+    spawn_credit: i64,
+    burst_pending: u32,
+    continuous: bool,
+}
+
+impl Emitter {
+    /// Validates `config` and allocates its fixed slot array. Continuous emission starts
+    /// enabled when the configured spawn rate is positive.
+    pub fn new<C: Borrow<EmitterConfig>>(
+        config: C,
+        position: WorldPos,
+    ) -> Result<Emitter, ConfigError> {
+        let config = config.borrow().clone();
+        let params = config.params()?;
+        let slots = vec![None; params.cap as usize].into_boxed_slice();
+        let continuous = params.spawn_rate > Fx::ZERO;
+        Ok(Emitter {
+            position: position.rebase(),
+            config,
+            params,
+            slots,
+            live: 0,
+            spawn_credit: 0,
+            burst_pending: 0,
+            continuous,
+        })
+    }
+
+    /// The config this emitter was built from.
+    pub fn config(&self) -> &EmitterConfig {
+        &self.config
+    }
+
+    pub fn position(&self) -> WorldPos {
+        self.position
+    }
+
+    pub fn set_position(&mut self, position: WorldPos) {
+        self.position = position.rebase();
+    }
+
+    /// Queues `count` particles for the next [`Emitter::tick`].
+    pub fn burst(&mut self, count: u32) {
+        self.burst_pending = self.burst_pending.saturating_add(count);
+    }
+
+    /// Turns continuous spawning on or off. The exact fractional credit is kept.
+    pub fn set_continuous(&mut self, on: bool) {
+        self.continuous = on;
+    }
+
+    pub fn emit_continuously(&mut self, on: bool) {
+        self.set_continuous(on);
+    }
+
+    pub fn continuous(&self) -> bool {
+        self.continuous
+    }
+
+    pub fn is_emitting(&self) -> bool {
+        self.continuous && self.params.spawn_rate > Fx::ZERO
+    }
+
+    /// Advances every live particle, expires old ones, then emits new ones.
+    pub fn tick(&mut self, seed: u32, tick: u32, id: u32) {
+        self.advance();
+
+        let mut to_spawn = self.burst_pending;
+        self.burst_pending = 0;
+        if self.continuous {
+            self.spawn_credit += i64::from(self.params.spawn_rate.0);
+            let whole = self.spawn_credit >> 16;
+            if whole > 0 {
+                self.spawn_credit -= whole << 16;
+                to_spawn = to_spawn.saturating_add(whole.min(i64::from(u32::MAX)) as u32);
+            }
+        }
+
+        for _ in 0..to_spawn {
+            if self.live >= self.params.cap as usize {
+                break;
+            }
+            let Some(slot) = self.slots.iter().position(Option::is_none) else {
+                break;
+            };
+            self.slots[slot] = Some(spawn(
+                &self.params,
+                self.position,
+                seed,
+                tick,
+                id,
+                slot as u32,
+            ));
+            self.live += 1;
+        }
+    }
+
+    /// True when nothing is alive, no burst is queued and continuous emission cannot add more.
+    pub fn is_idle(&self) -> bool {
+        self.live == 0 && self.burst_pending == 0 && !self.is_emitting()
+    }
+
+    pub fn len(&self) -> usize {
+        self.live
+    }
+
+    pub fn live(&self) -> usize {
+        self.live
+    }
+
+    pub fn count(&self) -> usize {
+        self.live
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.live == 0
+    }
+
+    /// The particle in `slot`, alive or not, for inspection and tests.
+    pub fn particle(&self, slot: u32) -> Option<&Particle> {
+        self.slots.get(slot as usize)?.as_ref()
+    }
+
+    /// Every live particle paired with its stable slot index.
+    pub fn particles(&self) -> impl Iterator<Item = (u32, &Particle)> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, particle)| {
+                particle.as_ref().map(|particle| (slot as u32, particle))
+            })
+    }
+
+    pub fn slots(&self) -> &[Option<Particle>] {
+        &self.slots
+    }
+
+    /// Folds the simulation-relevant config and every live slot into the game state hash.
+    #[allow(clippy::should_implement_trait)]
+    pub fn hash(&self, h: &mut StateHasher) {
+        let p = &self.params;
+        h.write_fx(p.spawn_rate);
+        for v in p.lifetime {
+            h.write_u32(v);
+        }
+        for v in p.speed {
+            h.write_fx(v);
+        }
+        h.write_fx(p.direction.x);
+        h.write_fx(p.direction.y);
+        h.write_fx(p.spread);
+        h.write_fx(p.gravity.x);
+        h.write_fx(p.gravity.y);
+        h.write_fx(p.drag);
+        for v in p.size {
+            h.write_fx(v);
+        }
+        h.write_u32(p.cap);
+        h.write_u32(u32::from(self.continuous));
+        h.write_u32(self.spawn_credit as u32);
+        h.write_u32(self.burst_pending);
+        h.write_pos(self.position);
+        h.write_u32(self.live as u32);
+        for (slot, particle) in self.particles() {
+            h.write_u32(slot);
+            h.write_pos(particle.position);
+            h.write_fx(particle.velocity.x);
+            h.write_fx(particle.velocity.y);
+            h.write_u32(particle.age);
+            h.write_u32(particle.lifetime);
+            for v in particle.size {
+                h.write_fx(v);
+            }
+        }
+    }
+
+    /// Pushes one circle or sprite per live particle with ids `id_base + slot`.
+    /// Newly spawned particles snap so a reused slot never interpolates from its old particle.
+    pub fn draw(&self, out: &mut DrawList, id_base: u32) {
+        let sprite = self.params.sprite;
+        for (slot, particle) in self.particles() {
+            let color = self.color_for(particle);
+            let size = self.size_for(particle);
+            let id = id_base.wrapping_add(slot);
+            let snap = particle.age == 0;
+            if let Some(sprite) = sprite {
+                let frames = sprite.frames();
+                let frame = if frames == 0 {
+                    0
+                } else {
+                    ((particle.age / self.params.sprite_ticks.max(1)) % u32::from(frames)) as u16
+                };
+                let half = Vec2Fx::new(size, size);
+                out.push(
+                    id,
+                    snap,
+                    DrawItem::Sprite {
+                        center: particle.position,
+                        half,
+                        sprite,
+                        frame,
+                        flip_x: false,
+                        tint: color,
+                        layer: 0,
+                    },
+                );
+            } else {
+                out.push(
+                    id,
+                    snap,
+                    DrawItem::Circle {
+                        center: particle.position,
+                        radius: size,
+                        color,
+                    },
+                );
+            }
+        }
+    }
+
+    fn color_for(&self, particle: &Particle) -> Color {
+        let count = self.params.colors.len() as u64;
+        let index = (u64::from(particle.age) * count / u64::from(particle.lifetime.max(1)))
+            .min(count.saturating_sub(1));
+        self.params.colors[index as usize]
+    }
+
+    fn size_for(&self, particle: &Particle) -> Fx {
+        let fraction = if particle.lifetime <= 1 {
+            Fx::ZERO
+        } else {
+            Fx(((u64::from(particle.age) << 16) / u64::from(particle.lifetime - 1).max(1)) as i32)
+        };
+        let start = i64::from(particle.size[0].raw());
+        let end = i64::from(particle.size[1].raw());
+        Fx((start + (((end - start) * i64::from(fraction.raw())) >> 16)) as i32)
+    }
+
+    fn advance(&mut self) {
+        let gravity = self.params.gravity;
+        let drag = self.params.drag;
+        for slot in &mut *self.slots {
+            let Some(particle) = slot else {
+                continue;
+            };
+            particle.velocity = particle.velocity.add(gravity).scale(drag);
+            particle.position = particle.position.offset(particle.velocity);
+            particle.age = particle.age.saturating_add(1);
+            if particle.age >= particle.lifetime {
+                *slot = None;
+                self.live -= 1;
+            }
+        }
+    }
+}
+
+fn spawn(
+    params: &Params,
+    position: WorldPos,
+    seed: u32,
+    tick: u32,
+    id: u32,
+    slot: u32,
+) -> Particle {
+    let stream = |base: u32| base.wrapping_add(slot.wrapping_mul(STREAM_STRIDE));
+    let lifetime = pick_u32(
+        params.lifetime,
+        rand(seed, tick, id, stream(STREAM_LIFETIME)),
+    );
+    let speed = pick_fx(params.speed, rand(seed, tick, id, stream(STREAM_SPEED)));
+    let offset = random_unit(seed, tick, id, stream(STREAM_DIRECTION));
+    let direction = params.direction.add(offset.scale(params.spread));
+    let direction = if direction == Vec2Fx::ZERO {
+        params.direction
+    } else {
+        direction.normalize_or_zero()
+    };
+    Particle {
+        position,
+        velocity: direction.scale(speed),
+        age: 0,
+        lifetime,
+        size: params.size,
+    }
+}
+
+fn pick_u32(range: [u32; 2], random: u32) -> u32 {
+    let span = u64::from(range[1] - range[0]);
+    let choices = span.saturating_add(1).min(u64::from(u32::MAX)) as u32;
+    range[0].saturating_add(rand_below(random, choices))
+}
+
+fn pick_fx(range: [Fx; 2], random: u32) -> Fx {
+    let span = i64::from(range[1].0) - i64::from(range[0].0);
+    if span <= 0 {
+        return range[0];
+    }
+    let choices = (span as u64).saturating_add(1).min(u64::from(u32::MAX)) as u32;
+    range[0].add(Fx(rand_below(random, choices) as i32))
+}
+
+fn random_unit(seed: u32, tick: u32, id: u32, stream: u32) -> Vec2Fx {
+    let unit = i64::from(Fx::ONE.raw());
+    let choices = (2 * unit) as u32;
+    let limit = (unit * unit) as u64;
+    for attempt in 0..8u32 {
+        let sx = stream.wrapping_add(attempt.wrapping_mul(2));
+        let x = Fx(rand_below(rand(seed, tick, id, sx), choices) as i32 - Fx::ONE.raw());
+        let y = Fx(
+            rand_below(rand(seed, tick, id, sx.wrapping_add(1)), choices) as i32 - Fx::ONE.raw(),
+        );
+        let vector = Vec2Fx::new(x, y);
+        let length_sq = vector.length_sq_raw();
+        if length_sq > 0 && length_sq <= limit {
+            return vector.normalize_or_zero();
+        }
+    }
+    Vec2Fx::new(Fx::ONE, Fx::ZERO)
+}

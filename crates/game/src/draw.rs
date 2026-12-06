@@ -1,0 +1,292 @@
+//! What a game asks the renderer to draw, and where to look.
+
+use crate::text::{Align, FontId};
+use fixed::{Angle, Fx, Vec2Fx, WorldPos};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+/// A named palette entry. The renderer owns the actual RGB values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Color {
+    Clear = 0,
+    White,
+    Gray,
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Cyan,
+    Blue,
+    Purple,
+    Pink,
+    Black,
+    /// A dark slate between the background and `Gray`, for things remembered but not seen now.
+    Dim,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DrawItem {
+    Rect {
+        center: WorldPos,
+        half: Vec2Fx,
+        color: Color,
+    },
+    Circle {
+        center: WorldPos,
+        radius: Fx,
+        color: Color,
+    },
+    /// A rect turned by `angle` and stretched by `scale` on each axis before the turn. `half` is
+    /// the untransformed half extent.
+    RectEx {
+        center: WorldPos,
+        half: Vec2Fx,
+        angle: Angle,
+        scale: Vec2Fx,
+        color: Color,
+    },
+    /// `pos` is the centre of the digit run.
+    Number {
+        pos: WorldPos,
+        value: u32,
+        digit_height: Fx,
+        color: Color,
+    },
+    /// Frame `frame` of a packed image (wrapping past the last frame), stretched to `half` on each side of `center`,
+    /// mirrored left to right when `flip_x`, its colours multiplied by `tint` (`White` keeps them, `Clear` hides it).
+    /// Items draw by `layer`, lowest first, then in list order; the plain shapes above are layer 0.
+    Sprite {
+        center: WorldPos,
+        half: Vec2Fx,
+        sprite: SpriteId,
+        frame: u16,
+        flip_x: bool,
+        tint: Color,
+        layer: i8,
+    },
+    /// Like `Sprite`, but samples only `source` of the frame, stretched to `half` on each side of
+    /// `center`. A zero width or height samples nothing. Used by `game::nineslice` for panel pieces.
+    SpriteRect {
+        center: WorldPos,
+        half: Vec2Fx,
+        sprite: SpriteId,
+        frame: u16,
+        source: SourceRect,
+        flip_x: bool,
+        tint: Color,
+        layer: i8,
+    },
+    /// Like `Sprite`, but turned by `angle` and stretched by `scale` on each axis before the turn.
+    /// `half` is the untransformed half extent; both flips are applied after scale.
+    SpriteEx {
+        center: WorldPos,
+        half: Vec2Fx,
+        angle: Angle,
+        scale: Vec2Fx,
+        sprite: SpriteId,
+        frame: u16,
+        flip_x: bool,
+        flip_y: bool,
+        tint: Color,
+        layer: i8,
+    },
+    /// `text` in `font` at `px` pixels, laid out by `game::text::layout` (wrapped at `max_width` when given). `pos`
+    /// is the top of the text box and, by `align`, its left edge, centre or right edge; the box is `max_width` wide,
+    /// or as wide as the widest line. One layout pixel is one unit in either space. Glyphs are never interpolated:
+    /// only `pos` moves between ticks, and on screen every glyph lands on whole virtual pixels.
+    Text {
+        pos: WorldPos,
+        text: String,
+        font: FontId,
+        px: u16,
+        color: Color,
+        align: Align,
+        max_width: Option<Fx>,
+        layer: i8,
+    },
+    /// A world light that adds `color` at `intensity` (255 is full) at `center`, fading smoothly to nothing
+    /// at `radius`. Lights add up to full daylight and are ignored in screen space.
+    Light {
+        center: WorldPos,
+        radius: Fx,
+        color: Color,
+        intensity: u8,
+    },
+}
+
+/// A rectangle inside one packed frame, in source pixels from the frame's top-left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceRect {
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+impl SourceRect {
+    pub const fn new(x: u16, y: u16, w: u16, h: u16) -> SourceRect {
+        SourceRect { x, y, w, h }
+    }
+}
+
+/// Where a draw list entry is placed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Space {
+    /// In the world, under the game's `View`.
+    #[default]
+    World,
+    /// On a fixed `SCREEN_SIZE` virtual screen, one unit per virtual pixel, origin at the top left and y pointing
+    /// down, scaled to the window with letterboxing. Screen items draw after (above) every world item.
+    Screen,
+}
+
+/// The virtual screen size of `Space::Screen`, in units.
+pub const SCREEN_SIZE: [i32; 2] = [1280, 720];
+
+/// One packed frame: a rectangle of an atlas page, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtlasRect {
+    pub page: u16,
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+}
+
+impl AtlasRect {
+    pub const fn new(page: u16, x: u16, y: u16, w: u16, h: u16) -> AtlasRect {
+        AtlasRect { page, x, y, w, h }
+    }
+}
+
+/// A named image: `frames` consecutive rectangles from `first`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AtlasSprite {
+    pub name: &'static str,
+    pub first: u16,
+    pub frames: u16,
+}
+
+impl AtlasSprite {
+    pub const fn new(name: &'static str, first: u16, frames: u16) -> AtlasSprite {
+        AtlasSprite {
+            name,
+            first,
+            frames,
+        }
+    }
+}
+
+/// A game's packed images, generated by `cargo xtask assets`: PNG pages and the rectangle of every frame.
+pub struct Atlas {
+    pub pages: &'static [&'static [u8]],
+    pub rects: &'static [AtlasRect],
+    pub sprites: &'static [AtlasSprite],
+}
+
+impl Atlas {
+    /// The image called `name` in the manifest.
+    pub fn sprite(&'static self, name: &str) -> Option<SpriteId> {
+        let index = self.sprites.iter().position(|s| s.name == name)?;
+        Some(SpriteId::new(self, index as u16))
+    }
+}
+
+impl std::fmt::Debug for Atlas {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (p, s) = (self.pages.len(), self.sprites.len());
+        write!(f, "Atlas({p} pages, {s} sprites)")
+    }
+}
+
+/// An image in a game's atlas. Two ids are equal when they name the same index of the same atlas.
+#[derive(Clone, Copy)]
+pub struct SpriteId {
+    atlas: &'static Atlas,
+    index: u16,
+}
+
+impl SpriteId {
+    pub const fn new(atlas: &'static Atlas, index: u16) -> SpriteId {
+        SpriteId { atlas, index }
+    }
+
+    pub fn atlas(self) -> &'static Atlas {
+        self.atlas
+    }
+
+    fn entry(self) -> Option<&'static AtlasSprite> {
+        self.atlas.sprites.get(usize::from(self.index))
+    }
+
+    /// The manifest name, or `""` for an index past the end of the atlas.
+    pub fn name(self) -> &'static str {
+        self.entry().map_or("", |s| s.name)
+    }
+
+    pub fn frames(self) -> u16 {
+        self.entry().map_or(0, |s| s.frames)
+    }
+
+    /// The rectangle of `frame`, counted modulo the frame count; `None` for a broken id.
+    pub fn rect(self, frame: u16) -> Option<AtlasRect> {
+        let s = self.entry().filter(|s| s.frames > 0)?;
+        let i = usize::from(s.first) + usize::from(frame % s.frames);
+        self.atlas.rects.get(i).copied()
+    }
+}
+
+impl PartialEq for SpriteId {
+    fn eq(&self, other: &SpriteId) -> bool {
+        std::ptr::eq(self.atlas, other.atlas) && self.index == other.index
+    }
+}
+
+impl Eq for SpriteId {}
+
+impl std::fmt::Debug for SpriteId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SpriteId({:?})", self.name())
+    }
+}
+
+/// The camera a game wants: the point to centre on and the visible half height.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct View {
+    pub center: WorldPos,
+    pub half_height: Fx,
+}
+
+/// Items with a stable id (so the renderer can pair them across ticks to interpolate) and a `snap`
+/// flag meaning "do not interpolate from the previous position" (a teleport), each in a `Space`.
+#[derive(Default)]
+pub struct DrawList {
+    items: Vec<(u32, bool, DrawItem)>,
+    spaces: Vec<Space>,
+}
+
+impl DrawList {
+    pub fn clear(&mut self) {
+        self.items.clear();
+        self.spaces.clear();
+    }
+
+    /// Adds a world item.
+    pub fn push(&mut self, id: u32, snap: bool, item: DrawItem) {
+        self.push_in(Space::World, id, snap, item);
+    }
+
+    pub fn push_in(&mut self, space: Space, id: u32, snap: bool, item: DrawItem) {
+        self.items.push((id, snap, item));
+        self.spaces.push(space);
+    }
+
+    /// The space of item `index` (`World` past the end).
+    pub fn space(&self, index: usize) -> Space {
+        self.spaces.get(index).copied().unwrap_or_default()
+    }
+
+    pub fn items(&self) -> &[(u32, bool, DrawItem)] {
+        &self.items
+    }
+}
