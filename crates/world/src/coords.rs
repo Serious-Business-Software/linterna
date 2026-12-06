@@ -8,7 +8,7 @@ const MAX_CHUNK: i32 = i32::MAX / CHUNK_WIDTH;
 const POS_CHUNK: i64 = 1 << CHUNK_SHIFT;
 pub(crate) const UNIT: i64 = Fx::ONE.raw() as i64;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TileCoord {
     pub x: i32,
     pub y: i32,

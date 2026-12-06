@@ -13,12 +13,9 @@ fn only_missing_symbol_errors_are_missing_symbols() {
 }
 
 #[test]
-fn other_compile_errors_are_reported_by_code() {
+fn any_compile_error_is_red_and_a_codeless_failure_is_not() {
     let out = "error[E0308]: mismatched types\nerror[E0425]: no\nerror[E0308]: again\n";
-    assert_eq!(
-        classify_parent_run(out, false),
-        RedResult::OtherCompileError(vec!["E0308".into()])
-    );
+    assert_eq!(classify_parent_run(out, false), RedResult::MissingSymbols);
     assert_eq!(
         classify_parent_run("error: could not compile `a`\n", false),
         RedResult::OtherCompileError(vec![])

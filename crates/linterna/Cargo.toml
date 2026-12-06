@@ -1,0 +1,35 @@
+[package]
+name = "linterna"
+description = "Linterna in one dependency: the deterministic game API, the engine crates and a windowed runner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[features]
+default = ["window", "audio", "gamepad"]
+# Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
+window = ["dep:runtime"]
+audio = ["dep:audio", "runtime?/audio"]
+gamepad = ["runtime?/gamepad"]
+
+[dependencies]
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+world = { path = "../world" }
+physics = { path = "../physics" }
+scene = { path = "../scene" }
+locale = { path = "../locale" }
+serde = { version = "1", features = ["derive"] }
+schemars = "1"
+runtime = { path = "../runtime", default-features = false, optional = true }
+audio = { path = "../audio", optional = true }
+anyhow = "1"
+
+[dev-dependencies]
+hound = "3.5"
+serde = { version = "1", features = ["derive"] }
+schemars = "1"

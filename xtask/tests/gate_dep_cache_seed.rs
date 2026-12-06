@@ -53,7 +53,7 @@ fn cache(root: &Path, lock: &str) -> PathBuf {
 
 #[test]
 fn the_modal_app_uses_the_same_key_as_the_rust_side() {
-    assert_eq!(key("judge lock\n", "rustc 1"), "7be7beb49b2b8df2");
+    assert_eq!(key("judge lock\n", "rustc 1"), "bbd1b68295bb931c");
 }
 
 #[test]

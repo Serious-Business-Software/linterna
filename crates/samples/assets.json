@@ -1,0 +1,11 @@
+{
+  "images": {
+    "coin": { "path": "art/coin.png", "frame": [16, 16] },
+    "dirt": "art/dirt.png",
+    "dodge_chaser": { "path": "art/dodge_chaser.png", "frame": [16, 16] },
+    "dodge_floor": "art/dodge_floor.png",
+    "dodge_player": { "path": "art/dodge_player.png", "frame": [16, 16] },
+    "grass": "art/grass.png",
+    "hero": { "path": "art/hero.png", "frame": [16, 16] }
+  }
+}

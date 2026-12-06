@@ -24,6 +24,7 @@ impl Default for PhysicsConfig {
             },
             solver: SolverSettings {
                 iterations: 8,
+                position_iterations: 4,
                 ccd_budget: 64,
                 contact_slop: Fx(64),
             },
@@ -54,6 +55,7 @@ impl PhysicsConfig {
             || !bounded(self.limits.max_commands, 1_000_000)
             || !bounded(self.limits.max_checkpoint_bytes, 64 * 1024 * 1024)
             || !bounded(self.solver.iterations, 256)
+            || !bounded(self.solver.position_iterations, 256)
             || !bounded(self.solver.ccd_budget, 65_536)
             || !(Fx::ZERO..=self.limits.max_motion).contains(&self.solver.contact_slop)
             || !bounded(self.sleep.consecutive_ticks, 1_000_000)

@@ -1,0 +1,10 @@
+{
+  "name": "external",
+  "tilewidth": 16,
+  "tileheight": 16,
+  "tilecount": 4,
+  "columns": 4,
+  "properties": [
+    {"name": "kind", "type": "string", "value": "outside"}
+  ]
+}

@@ -228,12 +228,22 @@ pub struct SensorEvent {
     pub edge: SensorEdge,
 }
 
+/// Work the fixed solver did on the committed tick. Rows are contact normal and tangent rows plus
+/// joint constraint rows; a sleeping island contributes no solved rows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SolverStats {
+    pub awake_rows: u32,
+    pub sleeping_rows: u32,
+    pub solved_rows: u32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TickResult {
     pub tick: u64,
     pub sensors: Vec<SensorEvent>,
     pub characters: Vec<CharacterResult>,
     pub ccd_clamped: Vec<BodyId>,
+    pub solver: SolverStats,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

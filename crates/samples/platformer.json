@@ -1,0 +1,7 @@
+{
+  "gravity": 1310,
+  "jump_speed": 27525,
+  "run_speed": 7864,
+  "max_fall": 32768,
+  "start": [-10, 1]
+}

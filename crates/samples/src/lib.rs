@@ -1,0 +1,32 @@
+//! Small complete games built only on `linterna`. Each module is one game; `src/bin` plays it in a window
+//! (`cargo run -p samples --bin dodge`) and `tests/` drives it headlessly through a `Session`, which is how
+//! a Linterna game is tested: same config, seed and inputs, same hash.
+
+#![forbid(unsafe_code)]
+
+pub mod dodge;
+pub mod platformer;
+pub mod sprites;
+
+use linterna::game::SpriteId;
+use linterna::prelude::*;
+
+/// Frame `frame` of `sprite`, one unit square per 16 pixels when `half` is half a unit.
+pub(crate) fn sprite(
+    center: WorldPos,
+    half: Vec2Fx,
+    sprite: SpriteId,
+    frame: u16,
+    flip_x: bool,
+    layer: i8,
+) -> DrawItem {
+    DrawItem::Sprite {
+        center,
+        half,
+        sprite,
+        frame,
+        flip_x,
+        tint: Color::White,
+        layer,
+    }
+}

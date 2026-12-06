@@ -2,6 +2,8 @@
 
 Linterna is a deterministic fixed-point 2D game engine and agent workbench in Rust (edition 2024, pinned to Rust 1.95.0 in `rust-toolchain.toml`, `#![forbid(unsafe_code)]` across every crate).
 
+To make a game, start with [docs/GUIDE.md](docs/GUIDE.md). `cargo run -p samples --bin dodge` plays a sample.
+
 ## Build requirements
 
 ### Toolchain

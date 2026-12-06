@@ -181,6 +181,7 @@ impl PhysicsBackend for ScriptedWorld {
             sensors: frame.sensors.clone(),
             characters: frame.characters.clone(),
             ccd_clamped: frame.ccd_clamped.clone(),
+            solver: SolverStats::default(),
         };
         self.history.push(next);
         self.topology = topology;

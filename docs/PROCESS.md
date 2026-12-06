@@ -24,7 +24,7 @@ The gate cannot gate its own construction, so the milestone has phases, like Ham
 
 ## 6.1b Red then green for new APIs (my call)
 
-Most steps in a new codebase add functions, so a test cannot compile on the parent. The gate counts a compile failure on the parent as red only when every compiler error is an unresolved-name error (`E0425`, `E0433`, `E0412`, `E0432`, `E0599`, `E0560`, `E0609`) pointing at items that do not exist on the parent. Any other compile error does not count. A step that changes existing behavior still needs an assertion failure on the parent.
+Most steps in a new codebase add functions, so a test cannot compile on the parent. The gate counts any compile failure on the parent with at least one compiler error code as red (F-73). The same test must compile and pass on the candidate, so failing to compile on the parent means it needs code the candidate adds: a missing item, a missing trait impl or operator (`E0277`, `E0369`), a missing trait method (`E0407`) or a changed signature (`E0308`). Before F-73 only unresolved-name errors counted, which sent correct steps back for rework, such as a test of a new `+` operator or of a new default trait method. A parent failure with no error code (a linker or toolchain failure) still does not count. A step that changes existing behavior still needs an assertion failure on the parent.
 
 ## 6.1c Performance limits before and after the baseline (my call)
 

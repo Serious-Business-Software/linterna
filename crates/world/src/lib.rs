@@ -1,18 +1,27 @@
 //! Deterministic tile worlds for games.
 #![forbid(unsafe_code)]
 
+mod autotile;
 mod coords;
 mod distance;
 mod draw;
 mod geometry;
+#[cfg(feature = "import")]
+pub mod import;
 mod noise;
 mod path;
 mod ray;
+#[cfg(feature = "import")]
+mod serde_fx;
 mod state;
 mod sweep;
 mod tiles;
 mod visibility;
 
+pub use autotile::{
+    AutoTileMask, AutoTileRules, AutotileLayer, BLOB_MASKS, TerrainId, TerrainRule, blob_index,
+    blob_mask, edge_mask, reduce_blob, wang_mask,
+};
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
 pub use distance::{
     DistanceField, DistanceFieldCache, DistanceScratch, FIELD_RETENTION_TICKS, MAX_CACHED_FIELDS,

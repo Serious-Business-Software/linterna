@@ -1,0 +1,140 @@
+//! Linterna in one dependency.
+//!
+//! A game implements [`Game`](prelude::Game): a config, a state, and `init`, `tick`, `hash`, `draw` and
+//! `view`. All state arithmetic uses fixed-point numbers ([`Fx`](prelude::Fx)) and all randomness comes
+//! from [`TickCtx::rand`](prelude::TickCtx::rand), so the same config, seed and inputs always replay
+//! the same way. [`run`] opens a window and plays it.
+//!
+//! The engine crates are re-exported whole for anything the prelude leaves out: [`fixed`], [`game`],
+//! [`world`] (tile maps, paths, line of sight), [`physics`], [`scene`] (node trees and prefabs),
+//! [`locale`] (string tables and plurals), and with the `window` feature [`runtime`].
+
+#![forbid(unsafe_code)]
+
+pub use fixed;
+pub use game;
+pub use locale;
+pub use physics;
+pub use scene;
+pub use schemars;
+pub use serde;
+pub use world;
+
+#[cfg(feature = "audio")]
+pub use audio;
+#[cfg(feature = "window")]
+pub use runtime;
+
+/// The names nearly every game uses.
+pub mod prelude {
+    pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
+    pub use game::session::Session;
+    pub use game::{
+        Camera, Color, ConfigError, DrawItem, DrawList, Event, Game, Inputs, PlayerInput, Space,
+        StateHasher, TickCtx, View, buttons,
+    };
+
+    #[cfg(feature = "audio")]
+    pub use crate::Sounds;
+    #[cfg(feature = "window")]
+    pub use crate::{play, run};
+}
+
+/// Starts `G` from `config` and `seed` and plays it in a window until Escape or the window closes.
+/// The same as `linterna::play::<G>(config).seed(seed).run()`.
+#[cfg(feature = "window")]
+pub fn run<G: game::Game>(config: G::Config, seed: u32) -> anyhow::Result<()> {
+    play::<G>(config).seed(seed).run()
+}
+
+/// Starts building a windowed game: `linterna::play::<G>(config).seed(7).sounds(sounds).run()`.
+#[cfg(feature = "window")]
+pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
+    Play {
+        config,
+        seed: 1,
+        #[cfg(feature = "audio")]
+        sounds: None,
+    }
+}
+
+/// A game ready to play in a window. Made by [`play`].
+#[cfg(feature = "window")]
+pub struct Play<G: game::Game> {
+    config: G::Config,
+    seed: u32,
+    #[cfg(feature = "audio")]
+    sounds: Option<Sounds>,
+}
+
+#[cfg(feature = "window")]
+impl<G: game::Game> Play<G> {
+    /// The seed every `TickCtx::rand` draw derives from (1 by default).
+    pub fn seed(mut self, seed: u32) -> Self {
+        self.seed = seed;
+        self
+    }
+
+    /// Plays the events the game emits with `TickCtx::emit` as these sounds.
+    #[cfg(feature = "audio")]
+    pub fn sounds(mut self, sounds: Sounds) -> Self {
+        self.sounds = Some(sounds);
+        self
+    }
+
+    /// Opens the window and plays until Escape or the window closes. Sound uses the default output device,
+    /// or plays silently when there is none.
+    pub fn run(self) -> anyhow::Result<()> {
+        let session =
+            game::session::Session::<G>::new(self.config, self.seed, G::TICK_RATE.max(1))?;
+        let options = runtime::game_runner::PlayOptions {
+            exit_after_frames: None,
+            bindings: Default::default(),
+            #[cfg(feature = "audio")]
+            audio: match self.sounds {
+                Some(sounds) => Some(sounds.player(audio::open_default_backend())?),
+                None => None,
+            },
+        };
+        runtime::game_runner::play_with(session, options)
+    }
+}
+
+/// An audio config and the sound files it names, usually embedded with `include_str!` and `include_bytes!`.
+/// The config's `events` map an event kind from `TickCtx::emit` to a sound, a bus and a volume.
+#[cfg(feature = "audio")]
+pub struct Sounds {
+    config: String,
+    files: Vec<(String, Vec<u8>)>,
+}
+
+#[cfg(feature = "audio")]
+impl Sounds {
+    /// Sounds from an audio config's JSON text.
+    pub fn new(config_json: &str) -> Sounds {
+        Sounds {
+            config: config_json.to_string(),
+            files: Vec::new(),
+        }
+    }
+
+    /// Adds the WAV or Ogg Vorbis bytes for the sound the config calls `name`.
+    pub fn file(mut self, name: &str, bytes: &[u8]) -> Sounds {
+        self.files.push((name.to_string(), bytes.to_vec()));
+        self
+    }
+
+    /// Checks the config, decodes every file and starts any configured music on `backend`.
+    pub fn player<B: audio::AudioBackend>(
+        &self,
+        backend: B,
+    ) -> anyhow::Result<audio::AudioPlayer<B>> {
+        let config = audio::AudioConfig::from_json(&self.config)?;
+        let mut player = audio::AudioPlayer::new(backend, config);
+        for (name, bytes) in &self.files {
+            player.load_sound_bytes(name, bytes)?;
+        }
+        player.start_configured_music();
+        Ok(player)
+    }
+}

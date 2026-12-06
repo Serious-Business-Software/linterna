@@ -3293,3 +3293,367 @@ Results: `pt`, `pt-BR` and `pt-AO` treat 0 and 1 as `one`; `pt-PT` treats only 1
 Plan: the first per-crate migration of F-69 failed the gate with "attribute not allowed in a new test file" on `tests/suite/main.rs`. The new-test-file rule bans every attribute except a short list, and `#[path]` is not on it, so no crate could ever adopt the F-68 harness layout. A new harness that parses under the exact F-68 grammar now skips that rule, since the `harness` row already checks each line against the crate's test files; a new harness with anything else (for example a `#[cfg]`) still gets the attribute findings, and `#[path]` in any other new test file is still refused. First failing test: `xtask/tests/gate_harness_new_file.rs`, whose grammar case reported the `#[path]` lines on the parent.
 
 Results: the three new cases pass: the exact-grammar harness has no attribute finding, a harness with an extra attribute and a `#[path]` in an ordinary new test file are still refused.
+
+## [E-4] Add generational node ids and scene errors
+
+Plan: create the `scene` crate with stable generational `NodeId` values and a structured `SceneError` that names the node, path or field that failed. This is the identity layer the graph and prefab instancing build on. The first failing test is `crates/scene/tests/ids.rs`, which does not compile on the parent because the `scene` crate and `NodeId` do not exist.
+
+Results: ids keep their slot and generation, different generations compare unequal, and errors name the node. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add fixed-point scene transforms
+
+Plan: add local and world transforms, integer trigonometry and JSON adapters. Root positions use `WorldPos`, child positions are `Vec2Fx` offsets, and composition applies parent scale, then rotation, then translation. The first failing test is `crates/scene/tests/transforms.rs`, which does not compile on the parent because the transform API is missing.
+
+Results: translate, rotate and scale chains compose exactly at quarter turns, non-uniform scale and inverse local conversion agree, and transforms round trip through JSON. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add the scene graph and cached world transforms
+
+Plan: add `Node`, ordered roots and children, stable generational slots, and a top-down world-transform cache. Editing a node marks only it and its descendants dirty, so reading a clean sibling does not recompute it. Root world positions use `WorldPos`; adding a child with a world position converts it to a parent-relative offset. The first failing test is `crates/scene/tests/world_cache.rs`, which does not compile on the parent because `Scene`, `Node` and the world-transform cache are missing.
+
+Results: a parent move recomputes only its dirty subtree, a clean sibling keeps its cache, absolute and local positions convert correctly, and the tank example puts the barrel tip at the expected world position within one fixed-point step. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add reparenting, sibling order, removal and path lookup
+
+Plan: complete the edit surface with reparenting both while keeping local transforms and while keeping world transforms, sibling reordering, subtree removal with generation bumps, depth-first traversal, find by name and slash-separated path lookup. Cycles are rejected before the graph changes. The first failing test is `crates/scene/tests/hierarchy.rs`, which does not compile on the parent because the edit and traversal methods are missing.
+
+Results: stale ids stay stale after slot reuse, both reparent modes agree on world transforms, cycles are errors, sibling order and depth-first traversal are stable, subtree removal clears descendants, and good and bad path lookups return the expected result. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add typed components, serde restore and state hashing
+
+Plan: add a generic component store keyed by node id with iteration in node-id order, a `Component` trait whose default state hash uses the serde form, and a scene hash that covers slots, generations, local transforms, names, flags, z order, parents, children and components but not world caches. Serialization keeps the generational slots and cached transforms, so restore gives the same next ids and the same world transforms. The first failing test is `crates/scene/tests/components_hash.rs`, which does not compile on the parent because the component store and scene hash methods are missing.
+
+Results: component iteration is sorted, components follow node removal, a JSON round trip reproduces the same JSON, hash, world transforms and next id, and the hash ignores transform caches while covering component edits. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Let components remap prefab-local node references
+
+Plan: add a default `remap_node_ids` hook to `Component` so prefab instancing can rewrite references a component holds. The default does nothing, which is right for components without node ids. The first failing test is `crates/scene/tests/component_remap.rs`, which does not compile on the parent because the method is missing.
+
+Results: a component without references keeps its value after a remap.
+
+## [E-4] Instantiate prefabs with fresh ids and remapped references
+
+Plan: add serializable prefab nodes and instances, allocate every direct node before attaching components, build a prefab-local index to scene-id map, and call the `Component` remap hook with that map. Nested prefab instances recurse with their own map so an inner prefab can reference its own siblings. Prefabs also read and write JSON. The first failing test is `crates/scene/tests/prefabs.rs`, which does not compile on the parent because the prefab types and instantiation API are missing.
+
+Results: two instances get different ids, sibling references point at the matching instance, a prefab lands under a rotated parent at the expected local pose, nested prefabs remap their own references, JSON round trips, duplicate local ids are refused, and child order is preserved. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Apply per-instance prefab field overrides
+
+Plan: merge each override's JSON object into the selected prefab node's JSON form before allocation, so whole fields such as `z` and individual component fields can change without touching the stored prefab. Select nodes by local id, name or slash-separated path, including a path through a nested prefab, and apply nested instances' own overrides when they instantiate. The first failing test is `crates/scene/tests/prefab_overrides.rs`, which does not compile on the parent because `instantiate_with` and override application are missing.
+
+Results: two instances of one prefab keep different component fields and z order, nested prefabs combine their own override with an outer path override, and a missing node or malformed field is a structured error. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Keep a failed indexed reparent atomic
+
+Plan: `reparent_at` validated its sibling index after removing the node from the old list, so an out-of-range index left a detached node whose parent already pointed at the new parent. Compute the target list length and validate the index before any mutation, including the same-parent and root cases. The first failing test is `crates/scene/tests/reparent_errors.rs`, which failed on the parent because the rejected child moved under the new parent and the rejected root disappeared from the root list.
+
+Results: both out-of-range child and root index errors leave parents, child lists, roots and world transforms unchanged. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [F-72] Add the linterna facade crate
+
+Plan: a game should depend on one crate. Add `crates/linterna`, which re-exports `fixed`, `game`, `world`, `physics`, `scene`, `locale`, `serde` and `schemars`, plus `runtime` and `audio` behind the default `window`, `audio` and `gamepad` features. A `prelude` holds the names nearly every game uses, and `linterna::run::<G>(config, seed)` opens a window and plays a game. Without default features the crate is simulation only, for servers and tests. The first failing test is `crates/linterna/tests/facade.rs`, which does not compile on the parent because the crate is missing.
+
+Results: a small game written against `linterna::prelude` alone moves as expected and replays to the same hash, a bad config is refused by field name, and the engine crates are reachable through the facade. Tests pass with and without default features, and clippy, fmt and rustdoc are clean. Writing the test showed that `Fx` has no serde support and no arithmetic operators, so a game stores raw integers and calls `.mul`; both are follow-ups for the game-ready work.
+
+## [F-73] Count any compile failure on the parent as red
+
+Plan: the red-green check accepted a parent compile failure only when every error code was an unresolved name. That refused correct steps whose new test needs a new operator (`E0369`), trait impl (`E0277`), trait method (`E0407`) or function where a module stood (`E0423`); E-4-6 and E-5-2 were sent back for exactly this, and the `Fx` operators step could not be written at all. The candidate must still compile and pass the same test, so any parent compile failure with an error code means the test needs code the candidate adds. `classify_parent_run` now returns red for any error code and keeps refusing a codeless failure. The first failing test is `xtask/tests/gate_red_any_compile_error.rs`, which fails on the parent by assertion. Two existing tests pinned the old rule and are updated with `--allow-protected-edits`.
+
+Results: operator, trait-impl, trait-method and module-as-function errors are red, a codeless failure is still refused, and PROCESS.md describes the new rule.
+
+## [F-74] Add standard operators to the fixed-point types
+
+Plan: game code had to write `a.mul(b)` and `pos.offset(v)` because `Fx`, `Vec2Fx` and `WorldPos` had no operator impls. Add `+`, `-`, `*`, `/`, unary `-` and the assigning forms for `Fx`; `+`, `-`, unary `-` and `* Fx` for `Vec2Fx`; `WorldPos + Vec2Fx`, `WorldPos - Vec2Fx` and `WorldPos - WorldPos` (the vector between two positions). Each operator calls the existing named method, so the bits are identical and determinism is unchanged. The first failing test is `crates/fixed/tests/operators.rs`, which does not compile on the parent because the impls are missing (counted as red since F-73).
+
+Results: every operator matches its named method across normal, zero and extreme values, assigning forms match, and positions round-trip through vectors, including across chunks.
+
+## [F-81] Keep the judge's release builds out of the dependency cache
+
+Plan: F-74's remote gate failed twice only in `cargo test --release`, which compiled the new operator test against a `fixed` without the operators, while debug passed and the local gate passed. The cause: the remote dependency cache runs `cargo clean --workspace` after building the judge in both profiles, and that removes only the dev profile, so the judge's release builds of every workspace package stayed in the cache. A seeded copy gets fresh mtimes, so cargo treated those builds as newer than the candidate's sources and reused the judge's code. Release tests and the determinism check (which builds the release xtask in the seeded target) ran the judge's workspace code wherever the candidate changed an existing crate; debug tests and local gates were not affected. The cache build now also runs `cargo clean --workspace --release`, the builder version moves to `f81-1` so every old cache is rebuilt, and `Cache::open` fails closed when the cache holds a fingerprint of any workspace package (a lock entry with no `source`) in any profile or target. The first failing test is `xtask/tests/gate_dep_cache_workspace_builds.rs`, which does not compile on the parent because the checks are missing. `gate_dep_cache_seed.rs` pins the cache key, which the builder bump changes on purpose (the Python key gives the same new value); it is updated with `--allow-protected-edits`.
+
+Results: workspace packages are read from the lock, a cache with only third-party builds opens, and a cache holding a release or cross-target workspace build is refused with the paths named.
+
+## [F-75] Serialize fixed-point fields with game::serde_fx
+
+Plan: `Fx` and `Vec2Fx` live in `fixed`, which may not depend on serde, so game state and configs could not hold them and stored raw integers instead. Add `game::serde_fx` (with `vec2` and `option` submodules) for `#[serde(with = ...)]`, writing the raw Q16.16 `i32` so values round-trip exactly, the same form `serde_pos` uses. A config that derives `JsonSchema` adds `#[schemars(with = "i32")]`; the module doc shows this as a doctest, since new test files may not use `schemars` attributes. The first failing test is `crates/game/tests/serde_fx.rs`, which does not compile on the parent because the module is missing.
+
+Results: `Fx`, `Vec2Fx` and `Option<Fx>` round-trip through JSON as raw integers, a fractional JSON number is refused, and the doctest confirms the schema is an integer.
+
+## [F-76] Add the samples crate with Dodge
+
+Plan: someone starting a game needs a complete, small example to copy. Add `crates/samples`, a library of games built only on `linterna`, with a binary per game and headless tests. The first is Dodge, a top-down survival game: chasers spawn at the arena edge from `TickCtx::rand` and home in on the player, and the score is the time survived. It uses the F-74 operators and F-75 `serde_fx` in its config. `cargo run -p samples --bin dodge` plays it. The first failing test is `crates/samples/tests/dodge.rs`, which does not compile on the parent because the crate is missing.
+
+Results: the same seed and inputs give the same hash and a different seed does not, the player stops at the arena wall, a player who stands still is caught and Action restarts the run, and a bad config is refused by field name.
+
+## [F-77] Add a platformer sample
+
+Plan: the second sample is a side-on platformer, the other genre most starting projects need. Gravity, running and jumping use plain fixed-point AABB movement, moved one axis at a time and pushed out of solid boxes, so landing heights are exact. The level has a wall, two grounds with a gap, two floating platforms and three coins; falling below the level respawns at the configured start. `cargo run -p samples --bin platformer` plays it. The first failing test is `crates/samples/tests/platformer.rs`, which does not compile on the parent because the module is missing.
+
+Results: the player lands exactly on the ground, a jump peaks above four units and lands back at the same height, the wall stops the player, running into the gap falls and respawns, touching a coin collects it and the run replays to the same hash, and a start inside a solid is refused.
+
+## [F-78] Play a facade game with sound
+
+Plan: `linterna::run` passed no audio player, so a game built on the facade could not make a sound. Add `linterna::play::<G>(config)`, a builder with `.seed(n)`, `.sounds(Sounds)` and `.run()`, and `Sounds`, an audio config plus the WAV or Ogg bytes it names (usually `include_str!` and `include_bytes!`). `Sounds::player` checks the config, decodes every file and starts configured music on any backend; `run` uses the default device, or plays silently without one. `linterna::run` is now `play(config).seed(seed).run()`, and `anyhow` is a plain dependency. The first failing test is `crates/linterna/tests/sounds.rs`, which does not compile on the parent because `Sounds` and `play` are missing.
+
+Results: an emitted event plays its configured sound on a recording backend and an unmapped event plays nothing, a config naming a missing sound or a corrupt file is refused, and `play` is in the prelude. The crate builds with no default features and with only `audio`.
+
+## [F-79] Write the make-your-first-game guide
+
+Plan: add `docs/GUIDE.md`, one page from nothing to a tested game: running the samples, a new crate's manifest, a complete minimal game, what each `Game` method does, the determinism rules, a headless test, sound with `linterna::play` and `Sounds`, sprites through `cargo xtask assets`, a map of the other engine modules, and the known gaps (no hot reload, new games are not in the agent registry). The README links to it. Docs only, so no test; the guide's game and test were compiled and run as a temporary crate on the cloud builder before committing.
+
+Results: the guide's game builds, its test passes (60 ticks of holding right moves exactly 30 units and replays to the same hash), and clippy is clean.
+
+## [F-80] Register the samples as agent previews
+
+Plan: the samples should work with the same tools as the other games, so add `dodge` and `platformer` to the preview catalog (`linterna mcp --previews`), to the CLI dispatch (`linterna game-run dodge`, `game-capture`) and to replay verification, each with a default config file in `crates/samples`. They stay out of the default catalog, like the physics fixture. The first failing tests are `crates/app/tests/samples_registered.rs`, which fails on the parent because the games are unknown, and `crates/samples/tests/default_configs.rs`, which fails because the config files are missing.
+
+Results: both samples are previews and not in the default catalog, each runs 120 ticks from its default config and its recorded replay verifies, and each config file matches the game's `Default`. Headless 640x360 captures on the cloud builder show Dodge's arena, player, chasers and score, and the platformer's wall, grounds, platforms, coins and player.
+
+## [E-5] Add the nav crate and deterministic triangulation
+
+Plan: add the `nav` crate with fixed-point polygon predicates and a deterministic ear-clipping triangulator. Validate loops before clipping and reject too few corners, repeated or collinear corners, zero area and self-intersections with distinct errors. The first red test was `crates/nav/tests/triangulate.rs`: the parent has no `nav` crate or `triangulate_simple` symbol, so it failed to compile on the missing imports.
+
+Results: convex, concave and clockwise loops triangulate counterclockwise, their triangle area sums to the loop area, and the invalid cases return the expected errors. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Bridge holes into the triangulation
+
+Plan: extend the triangulator with holes. Validate each hole as a simple loop, require it inside the outer boundary, reject crossing or overlapping loops, orient the outer loop counterclockwise and holes clockwise, bridge each hole from its rightmost vertex to the nearest visible corner, then clip the merged loop. The first red test was `crates/nav/tests/holes.rs`: the parent exported no `triangulate` function taking holes, so the import failed to compile.
+
+Results: squares with one and two holes plus an uneven hole in a concave loop keep triangle area equal to outer area minus hole area, clockwise hole input is normalized, and overlapping holes return `SelfIntersecting`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Merge triangles into convex polygons and record portals
+
+Plan: add `NavMesh`, which greedily merges adjacent triangles while their union stays strictly convex, then records each shared edge as a portal and fills both polygons' neighbour slots. Pairs are tried in ascending polygon and edge order, so merging is deterministic. The first red test was `crates/nav/tests/mesh.rs`: the parent had no `NavMesh`, `Portal` or `merge_triangles` symbols.
+
+Results: a square merges to one quadrilateral, the L shape merges to two convex polygons joined by one portal, every polygon winds counterclockwise, and meshes with a hole have both neighbour slots filled. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Build a navmesh from a tile-map region
+
+Plan: add `tile_mesh`, which reads the walkable cells of an inclusive `TileMap` rectangle, shares one vertex per cell corner through a `BTreeMap`, emits two counterclockwise triangles per cell and runs the convex merge. Also make the merge find the longest shared edge chain rather than one directed edge, so merged rows keep their outer grid vertices and TileMap holes stay open. The first red test was `crates/nav/tests/tile_mesh.rs`: the parent had no `tile_mesh` function and the open three by two region did not merge into one polygon.
+
+Results: an open three by two region becomes one polygon, a solid centre cell keeps its area out and leaves several connected polygons, a fully solid or inverted region returns `Empty`, and a wall keeps both sides connected around its end. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Shrink walkable space by an agent radius
+
+Plan: add `shrink_polygons`, which normalizes the outer loop counterclockwise and holes clockwise, shifts every edge left by the radius, and joins consecutive shifted lines at their intersection. Reject a radius that reverses an edge, crosses the loop or collapses its area, and expose `NavMesh::from_polygons_with_radius` for path clearance. The first red test was `crates/nav/tests/clearance.rs`: the parent had no radius-aware constructor, so the import failed.
+
+Results: a hole expands by the radius, a square boundary shrinks by it, zero radius equals the base mesh, clockwise holes are normalized, and a radius larger than the room returns `RadiusTooLarge`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Search polygon corridors with A*
+
+Plan: add point location by convex edge tests and A* over polygon neighbours. Settle lower total cost first, break ties by lower remaining estimate then lower polygon index, count settled polygons against `NavLimits`, and return a partial corridor to the settled polygon closest to the goal when the limit is reached. The first red test was `crates/nav/tests/path_search.rs`: the parent had no `NavLimits`, `PathError`, `PolygonPath`, `locate` or `polygon_path`.
+
+Results: the L shape corridor crosses its portal, a disconnected goal is unreachable, points outside the mesh name the failing end, a one-node limit returns an incomplete corridor ending at the start polygon, and two runs give equal results. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] String-pull the polygon corridor
+
+Plan: add `NavPath` and `find_path`, which turns each corridor crossing into an oriented portal segment, appends the goal as a zero-width portal, and runs the funnel algorithm to remove unnecessary waypoints. A partial corridor ends at the closest point on its last polygon, and a finished corridor ends at the goal. The first red test was `crates/nav/tests/funnel_path.rs`: the parent had no `find_path` or `NavPath`, and the first funnel orientation chose the far portal endpoint instead of the inner corner.
+
+Results: the L-shape path rounds the inner corner at `(3, 3)`, a straight shot keeps only its ends, a one-node limit stops at the closest reachable corner, an open room gives the direct line, and two runs agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Add nearest-point and mesh raycast queries
+
+Plan: add `nearest_point`, which returns an inside point unchanged and otherwise scans polygons in index order for the closest boundary point, and `raycast`, which intersects the segment with every boundary edge, keeps the nearest crossing by rational time and breaks ties by polygon then edge. The first red test was `crates/nav/tests/queries.rs`: the parent had no `nearest_point`, `raycast` or `NavRayHit`.
+
+Results: outside points snap to the nearest square edge, a point inside a hole snaps to its boundary, a ray entering hits the left edge and a ray leaving hits the right edge at the expected distance, a miss returns `None`, and repeated queries agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Cut temporary obstacles into the mesh
+
+Plan: add `NavSource`, which holds the outer loop, permanent holes and clearance, and `DynamicNavMesh`, which keeps stable obstacle handles. Adding a polygon or box validates it into a fresh mesh before changing state; removing one rebuilds from the source with the remaining obstacles in handle order, so the result is identical to a full rebuild. The first red test was `crates/nav/tests/dynamic.rs`: the parent had no `NavSource` or `DynamicNavMesh`.
+
+Results: adding a box equals a full rebuild, removal equals a rebuild without it, two obstacles apply in handle order and one can be removed, an obstacle outside the boundary leaves the mesh unchanged, a degenerate box is rejected, and two runs build the same mesh. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Add fixed-point steering helpers
+
+Plan: add seek, flee, arrive, path following, separation and a reciprocal local avoidance velocity. Every vector goes through `Vec2Fx`, neighbours are read in input order, coincident separation picks one of four fixed directions by index, and head-on avoidance picks its side from relative motion so both agents turn apart. The first red test was `crates/nav/tests/steering.rs`: the parent had none of the steering symbols.
+
+Results: seek reaches its speed limit on the target ray, flee points away, arrive slows and stops inside its radius, path following skips reached waypoints, symmetric separation cancels, coincident neighbours separate deterministically, head-on agents avoid to opposite sides, and repeated queries agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Keep tile-map paths clear of solid cells by the agent radius
+
+Plan: add `tile_mesh_with_radius`, which traces the walkable union's boundary edges into loops, strips collinear corners, offsets outer loops inward and holes outward, and meshes each component. A zero radius defers to `tile_mesh`, and a radius that closes a corridor returns `RadiusTooLarge`. The first red test was `crates/nav/tests/tile_clearance.rs`: the parent had no radius-aware tile builder, so it failed on the missing symbol.
+
+Results: a path around a solid block keeps more than the radius from every cell, a zero radius matches the plain tile mesh, a corridor narrower than twice the radius is rejected, and a fully solid region returns `Empty`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add the ai crate and state machines
+
+Plan: add the `ai` workspace crate with no rendering or platform dependency, starting with a data-driven finite state machine. A shared `StateMachine` definition holds ordered guarded transitions and enter/exit hooks, while each agent owns a serializable `MachineState` with its current state, ticks in state, total ticks and a bounded transition history. Guards run in insertion order and the first match wins, a self transition runs both hooks and resets the state clock, and an event with no matching rule returns a clear `NoTransition` error without changing the runtime. The runtime hashes through `game::StateHasher` and round-trips through serde. The first failing test was `crates/ai/tests/state_machine.rs`, which failed on the parent because the crate and its three public types did not exist.
+
+Results: the state machine tests cover ordered transitions and guards, hook order, bounded history, the unknown-event error, time in state, and a serde round trip with an identical hash. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add the typed blackboard
+
+Plan: add a per-agent `Blackboard<K>` over `BTreeMap`, so iteration follows key order. Values are the closed `Value` enum with bool, i32, `Fx`, entity or body id as u64, and `WorldPos`; fixed values serialize as raw integers and positions use the game's serde helper. Typed getters keep game code from matching every read. Keys and values hash in order through `game::StateHasher`. The first failing test was `crates/ai/tests/blackboard.rs`, which failed on the parent because `Blackboard` and `Value` did not exist.
+
+Results: typed values round-trip, removal returns the old value, string and enum keys iterate in ascending order, and a serde round trip hashes identically while a changed boolean hashes differently. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add behaviour tree leaves and builder
+
+Plan: add the first half of the data-driven behaviour tree, a shared definition built in code and a small `TreeRuntime` per agent. This step covers the `Status` result, the `Leaf` trait, condition and action leaves supplied as closures, and a fluent builder that creates a single-leaf tree. The first failing test was `crates/ai/tests/behavior_tree_leaves.rs`, which failed on the parent because the `ai` crate had no behaviour module and its `BehaviorTree`, `Leaf` and `Status` symbols did not exist.
+
+Results: conditions map true to success and false to failure, action leaves run against the context, and a custom leaf resumes while it reports running. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add behaviour tree composites
+
+Plan: add sequence, selector and parallel nodes on top of the behaviour tree definition and leaf builder. Sequence and selector resume a running child on the next tick, parallel remembers which children already finished in the current activation, both succeed-on-one and succeed-on-all policies are covered, and an early parallel finish resets only the subtrees that were still running. The first failing test was `crates/ai/tests/behavior_tree_composites.rs`, which failed on the parent because the builder methods `sequence`, `selector` and `parallel` and the `ParallelPolicy` type did not exist.
+
+Results: a sequence stops at its first failure and does not rerun an earlier successful child after a later child returns running, a selector tries children in order and resumes, both parallel policies behave as specified, and empty composites return success for sequence and failure for selector. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add behaviour tree decorators
+
+Plan: add inverter, succeeder, repeat n times, repeat until failure, cooldown and timeout decorators. Repeat counts child successes and stops on a failure for the finite form, while the until-failure form succeeds when the child fails; a per-tick loop cap keeps a child that always succeeds from spinning forever. Cooldown blocks the child for exactly its tick count after the child finishes, and timeout gives the child that many ticks before failing and resetting the aborted subtree. The first failing test was `crates/ai/tests/behavior_tree_decorators.rs`, which failed on the parent because the six builder methods did not exist.
+
+Results: every decorator passes its tests, including running status passthrough, repeat failure handling, cooldown tick counting, timeout failure and restart, and a child that succeeds before its timeout. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Hash and serialize the behaviour tree runtime
+
+Plan: expose `TreeRuntime::with_tree` so an agent can create its runtime directly from a shared tree, and prove that the runtime alone carries all per-agent progress. The runtime round-trip test ticks into a running child and a cooldown timer, serializes the runtime, and resumes from the restored copy without rerunning completed siblings. The swarm test builds one tree, gives 1,000 agents their own runtimes, ticks all of them for 20 ticks and hashes every runtime. The first failing test was `crates/ai/tests/behavior_tree_runtime.rs`, which failed on the parent because `TreeRuntime::with_tree` did not exist.
+
+Results: the runtime round-trips through serde, hashes identically after the round trip, and resumes the running child without rerunning completed siblings. Two runs of 1,000 agents sharing one tree produce the same final hash. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add fixed-point utility scoring
+
+Plan: add response curves over `Fx` with linear, step and the quadratic and cubic families from `fixed::ease`, weighted considerations, multiply and average combination, and deterministic selection. Best selection scans scores in order and only replaces the winner on a strictly higher score, so ties keep the lowest index. Weighted selection takes the four deterministic random inputs already used by game code, sums only positive raw weights, and maps a 64-bit random draw onto the total. The first failing test was `crates/ai/tests/utility.rs`, which failed on the parent because the scoring types and functions did not exist.
+
+Results: every curve maps its test points, multiply and average agree with their empty-list identities, best picks keep the lowest index on ties, and weighted picks are stable for the same seed, use only positive weights, and return none when every weight is zero. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add the guard worked example
+
+Plan: write the same patrol, chase, search and return guard twice in one test, once as a state machine and once as a behaviour tree, and compare the decision history, mode, search timer and last known position on every tick. The scripted sighting windows exercise seeing a target during patrol, losing it, searching for three ticks, returning, and seeing it again during search and return. The behaviour tree spelling uses the British `BehaviourTree` alias so both spellings are available. The first failing test was `crates/ai/tests/guard_example.rs`, which failed on the parent because the `BehaviourTree` alias did not exist; after adding it, the test caught a search timer mismatch on the tick the tree left search, which the example action now clears.
+
+Results: the state machine and behaviour tree produce identical decisions and state for all 60 scripted ticks, and the run visits all four modes. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Add edge, blob and Wang mask rules
+
+Plan: add the always-on autotile mask primitives and rule types. The 4-bit edge mask and 4-corner Wang mask expose their bit order, the 8-bit blob mask reduces to the standard 47 connected neighbourhoods, and the rule types map a terrain to variant tile IDs, connecting terrains and solid and opaque flags. The first failing test was `crates/world/tests/autotile_masks_basic.rs`, which did not compile on the parent because the mask functions and rule types did not exist.
+
+Results: edge and Wang masks index every bit, the blob table has 47 unique canonical masks and every raw mask reduces into it, and terrain rules keep their variants, connections and flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Apply autotile variants to a layer
+
+Plan: add the `AutotileLayer` that stores terrain cells, applies the mask for the rule set, and writes the chosen variant into a tile map. It supports single-cell edits, a full `apply` rebuild, connected terrains and a deterministic state hash. The first failing test was `crates/world/tests/autotile_masks.rs`, which did not compile on the parent because `AutotileLayer` and its methods did not exist.
+
+Results: edge, blob and Wang layers pick lone, corner, T-junction, line and full-interior variants, solid and opaque flags reach every variant, and connected terrains share their edge masks. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Recompute only an edited tile and its neighbours
+
+Plan: make the incremental contract explicit with a `replace_terrain` batch entry point and prove that repeated single-cell edits, including clearing and changing terrain, end in exactly the same map as a fresh full rebuild. Also cover connected terrains: grass and tall grass treat each other as the same terrain through each rule's connection set, while an unrelated terrain does not connect. The first failing test was `crates/world/tests/autotile_incremental.rs`, which did not compile on the parent because `replace_terrain` did not exist.
+
+Results: 240 seeded random edits across three terrains and empty cells produce the same terrain layer, the same tile-map diff and the same sampled tile as a full recompute, and connected terrains pick the joined edge variants with their own solid and opaque flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Add import property values and named errors
+
+Plan: add the optional `import` feature (enabled by default so integration tests run under the default feature set, and removable with `--no-default-features`) with ordered property values and a named import error that carries a context and a message. Property floats stay as `Fx` and serialize through a local serde helper that stores the raw `i32`, so `fixed` needs no serde dependency. The first failing test was `crates/world/tests/import_error.rs`, which did not compile on the parent because `world::import` did not exist.
+
+Results: every property kind is available, errors keep their context and message and display as `context: message`, and property floats round trip as raw fixed-point integers. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import Tiled finite tile layers
+
+Plan: add a Tiled `.tmj` parser for orthogonal maps with embedded tilesets and finite layers. The parser reads map, layer and tileset properties, maps local tile indices to nonzero engine tile IDs, keeps layer offsets, and names the layer for bad data. The first failing test was `crates/world/tests/tiled_finite_layers.rs`, which did not compile on the parent because the Tiled types did not exist.
+
+Results: finite layers keep offsets, tile IDs and properties, and the error cases name the map or layer. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import Tiled chunked layers and flip flags
+
+Plan: extend the Tiled parser with infinite chunk layers and Tiled's three high-bit transform flags. Chunks keep their negative coordinates, each global tile ID is split into its base gid and flip flags, and every written cell records its transform. A fixture under the test directory has every flip combination and an infinite chunk with negative coordinates. The first failing test was `crates/world/tests/tiled_tiles.rs`, which did not compile on the parent because `TileTransform` and the chunked layer fields did not exist.
+
+Results: the finite layer keeps layer offsets and reads every flip flag, the infinite chunk keeps its negative coordinates, and the existing finite error cases still name the map or layer. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import Tiled objects and external tilesets
+
+Plan: extend the Tiled parser with object layers, a plain ordered object list, and the rectangle, point, polygon and polyline shapes. Objects carry their name, class (the newer `class` field or the older `type` field), layer, properties, position, size and rotation, and objects can be returned in tile units or in Tiled's pixel coordinates as world units. External JSON tilesets resolve relative to the map file and are selected by `firstgid`; malformed or ambiguous objects name the object and its layer. The first failing test was `crates/world/tests/tiled_objects.rs`, which did not compile on the parent because the object types, object layers and units did not exist.
+
+Results: the external tileset supplies the tile layer, every object shape and property comes through, the class field is read from either spelling, world units preserve pixel coordinates, a missing external tileset names its source, and an object with two shapes names itself. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import LDtk levels and IntGrid layers
+
+Plan: add the LDtk `.ldtk` JSON importer for embedded single-world and multi-level projects. Levels keep their identifier, iid, uid, pixel size and world position, `__neighbours` and the older `neighbours` array become an ordered neighbour list with direction, and IntGrid layers keep their nonzero values and offer terrain values and solid tile maps. The fixture has two levels and an IntGrid layer ready for later tile and entity steps. The first failing test was `crates/world/tests/ldtk_levels.rs`, which did not compile on the parent because the LDtk types did not exist.
+
+Results: both level positions and both neighbour directions read correctly, and the IntGrid gives terrain IDs and solid tiles for chosen values. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import LDtk tile and auto layers
+
+Plan: read LDtk `Tiles` and `AutoLayer` instances into a `TileMap`, combining both tile arrays in level order. Each tile's pixel position is divided by the layer grid size, the LDtk tile index `n` becomes engine ID `n + 1`, and the `f` flip bits are decoded into a transform per cell. The first failing test was `crates/world/tests/ldtk_tiles.rs`, which failed on the parent because the imported layers had no tiles or transforms.
+
+Results: Tiles and AutoLayer tiles keep their IDs, grid positions and flip flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import LDtk entities and fields
+
+Plan: import LDtk entity instances with their identifier, iid, layer, world position, size and typed fields. Field values cover ints, floats as `Fx`, strings, bools, enums, points and entity references, with a null value for empty fields, and an unsupported array field names both the entity and the field. Floats serialize through the local serde helper that stores the raw `i32`. The first failing test was `crates/world/tests/ldtk_import.rs`, which did not compile on the parent because the entity and field types did not exist.
+
+Results: every entity field type and the entity reference arrive, the level and IntGrid and tile cases continue to pass, and an unsupported array field names the entity and the field. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Decode Tiled rotations from transform flags
+
+Plan: make the Tiled transform helper's rotation consistent with the order Tiled applies transforms: the diagonal flip first, then the horizontal and vertical flips. Four flag combinations are pure rotations, while the other four are reflections that stay visible in the flip flags. The first failing test was `crates/world/tests/tiled_transform_rotation.rs`, which expected a vertical flip alone to contribute no quarter turn and failed on the parent because the old table returned a half turn for it.
+
+Results: all eight high-bit combinations keep their base gid, decode to the right flip and diagonal flags, and report the right pure quarter turns (identity 0, both flips 2, diagonal plus vertical 1, diagonal plus horizontal 3). `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [P-11] Add solver iteration settings and work stats
+
+Plan: make the fixed solver's pass counts configuration instead of constants and expose the work it did on the committed tick. Add `solver.position_iterations`, validate it against the same 256 bound as the velocity passes, use it for contact and joint position corrections, and add `SolverStats` with awake, sleeping and solved row counts to `TickResult`. Count normal, tangent and joint rows while the existing solver sweeps run; the per-island accounting replaces the flat row count in the next step. The first red file is `crates/physics/tests/fixed_solver_stats.rs`, which failed to compile on the parent because `SolverStats` and `TickResult::solver` did not exist.
+
+Results: a resting box reports awake and solved rows, the solved count stays within the velocity plus position pass budget times the awake rows, and the position iteration count default is 4. All physics tests pass.
+
+## [P-11] Solve and sleep per island
+
+Plan: solve each connected group of awake dynamic bodies on its own instead of sweeping every manifold in the world. Build islands from contacts and joints, map each manifold to the island of its dynamic body, count awake rows for awake islands and sleeping rows for the rest, and skip sleeping islands in the velocity and position passes. This keeps a sleeping stack out of the work a nearby moving island does. The first red file is `crates/physics/tests/fixed_island_sleep.rs`: on the parent a settled ten box stack reported no sleeping rows, because all rows were counted as awake.
+
+Results: the stack sleeps and its final tick reports sleeping rows with zero awake and solved rows. The existing physics tests pass.
+
+
+## [P-11] Solve joints per island
+
+Plan: map each joint to the island of its dynamic body, count its constrained rows as awake or sleeping with the contacts, and solve joints inside their island in the same ascending and descending passes as the contact manifolds. Position correction also runs per awake island. This keeps a sleeping jointed island out of the awake work while the existing extra joint sweeps remain for convergence. The first red file is `crates/physics/tests/fixed_island_joint_rows.rs`: on the parent a sleeping revolute island reported no joint rows because only contact rows were mapped to islands.
+
+Results: the hanging revolute body sleeps and its final tick reports the two joint rows as sleeping with no awake or solved rows. The existing joint, chain and sleep tests pass.
+
+
+## [P-11] Warm start joints within the iteration budget
+
+Plan: replace the joint count capped extra sweeps with the configured velocity passes and keep each joint's accumulated impulse per constrained axis, angular row, and prismatic limit row. Apply those stored rows before the passes and update them with the usual accumulated-impulse clamp so the fixed passes converge without brute force. Store the joint rows in the fixed solver checkpoint so an existing mid-swing chain continuation still matches after restore. The first red file is `crates/physics/tests/fixed_solver_budget.rs`: on the parent the ten-link chain's extra joint sweeps solved far more rows than the velocity plus position pass budget times the awake rows.
+
+Results: the ten-link chain still settles and sleeps, its mid-swing checkpoint continuation still matches, the forty sleeping boxes add no solved rows, and one tick solves no more than the configured velocity plus position passes times the awake rows. All physics tests pass.
+
+
+## [P-11] Warm start contacts by feature and tile cell
+
+Plan: keep each contact point's accumulated normal and tangent impulse from the previous tick, match it by collider pair plus clipped feature slot or tile cell, apply it before the velocity passes, and clamp the accumulated tangent impulse as sequential impulses requires. A changed contact set drops its old impulses instead of applying one stale point to a new face. Store the matched rows in the fixed solver checkpoint beside the joint rows so contact continuation still restores exactly. A five box stack with alternate cells offset by one unit and friction 4 never sleeps in the fixed iteration budget without these carried impulses, which is the measurable case the new test uses. The first red file is `crates/physics/tests/fixed_warm_start.rs`: on the parent the offset stack was still moving after 400 ticks, while the loaded chain case already held.
+
+Results: the offset stack sleeps by tick 234, the heavier ten-link chain settles with every anchor within 0.01 units, and the existing contact, checkpoint, stack and sleep tests pass.
+
+
+## [P-11] Restore warm-start rows and position iterations exactly
+
+Plan: the preceding commits already keep joint and contact rows in the fixed solver checkpoint, so make the iteration setting part of that saved state too and expose the restored row counts for the checkpoint test. Write `solver.position_iterations` into the checkpoint payload, reject a restore when the live config differs, and add a `warm_row_counts` accessor that reports both row maps. The new file is `crates/physics/tests/fixed_warm_checkpoint.rs`: its mid-swing chain and floor restore both warm row kinds non-empty and compare 120 continuation hashes, while the second case changes only `position_iterations` and requires a rejected restore. On the parent the file did not compile because the accessor was missing.
+
+Results: the restore keeps both warm row maps non-empty and continues with identical hashes for all 120 ticks, and a checkpoint from the default profile is rejected by a world whose position iteration count differs. All physics tests pass.
+
+## [P-11] Add time of impact for static convex and moving pairs
+
+Plan: after the velocity solve and before pose advance, give every `ccd: true` dynamic body a translation cast against static convex colliders and against the relative motion of other dynamic bodies. Scale the body's own translation to the earliest time of impact, remove the closing speed into the hit (or reflect it by the mixed restitution), and still run the existing tile clamp afterwards so P-9 wall behaviour is unchanged. The cast budget limits how many CCD bodies are advanced, and the clamped IDs are reported in tick order. The first red file is `crates/physics/tests/fixed_ccd_motion.rs`, where a 300 units per second circle crossed a 0.2 unit static wall and two approaching CCD bodies crossed each other.
+
+Results: the circle stops on the near side of the static convex wall, the two moving CCD bodies never cross, and the existing tile CCD, touching push, stack and contact tests still pass.
+
+## [P-11] Claim moving-body CCD and cover its quality checks
+
+Plan: add the kinematic and rotation parts of moving-body CCD. A kinematic target that has already teleported through a CCD body pushes that body ahead of its target, and a rotating CCD body samples its turn against static convex and tile geometry and keeps the last non-overlapping angle. Declare `Capability::CcdMotion` so the contract quality check runs against the fixed factory. The first red file is `crates/physics/tests/fixed_ccd_capability.rs`, which failed on the missing capability and then exercised the kinematic push, budget exhaustion and rotating ceiling cases from the existing quality fixture.
+
+Results: the factory claims CCD motion, the existing `verify_ccd_quality` path passes for the fixed backend with its static wall, moving pair, kinematic pair, budget exhaustion and rotation cases, and every physics test passes.
+
+## [P-11] Drop warm rows for removed joints
+
+Plan: a world with only joints and no contacts takes the empty-contact early return, which skipped the joint warm map cleanup. Removing the last joint then left a warm row for an id that no longer existed, so the next checkpoint carried an unknown joint and could not decode. Retain only live joint ids before that early return. The first red file is `crates/physics/tests/fixed_warm_cleanup.rs`, which warmed one revolute joint, removed it, and failed to restore the committed checkpoint.
+
+Results: the checkpoint after removing the only joint restores into a fresh world with the same state hash, and the existing physics tests still pass.
+
+## [F-82] Give the samples real sprites
+
+Plan: Dodge and Platformer drew coloured boxes and circles. Their art is now 16 by 16 pixel sprites drawn with the owner's sprite engine (run locally) from text grids in one shared palette and exported as horizontal sheets: Dodge has a two-frame player, a two-frame chaser and a floor tile; Platformer has a hero with stand, run and jump frames, grass and dirt tiles and a four-frame spinning coin. They are packed by `cargo xtask assets` like `lantern`'s. The generated table imported `game::`, which a game built only on the `linterna` facade does not depend on, so the packer now writes `linterna::game::` when the crate's `Cargo.toml` has a `linterna` dependency (first failing test: `xtask/tests/assets_facade.rs`, which does not compile on the parent because `uses_facade` and the facade path are missing). Platformer's state gains a tick count and the facing direction, for animation and mirroring; both are hashed. Collision and the configs are unchanged.
+
+Results: the facade and engine table tests pass, `cargo xtask assets --check` passes, every samples test passes, and headless captures of both games show the sprites at the expected places.
+
+## [F-83] Version 0.2.0
+
+Plan: the release after v0.1.0 adds backward-compatible features (the `linterna` facade with `run`, `play` and sounds, fixed-point operators, `serde_fx`, the samples with sprites and the guide, navigation meshes, the AI crate, autotiling with Tiled and LDtk import, scene prefabs and the island solver), so the workspace version moves to 0.2.0, a minor bump. No code changes.
+
+Results: `Cargo.toml` and `Cargo.lock` carry 0.2.0.

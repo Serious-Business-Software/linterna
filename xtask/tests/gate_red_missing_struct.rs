@@ -16,10 +16,7 @@ fn a_missing_struct_alongside_other_missing_symbols_is_missing_symbols() {
 }
 
 #[test]
-fn a_real_type_error_next_to_a_missing_struct_is_still_reported() {
+fn a_type_error_next_to_a_missing_struct_is_red_since_f73() {
     let out = "error[E0422]: cannot find struct `CastHit`\nerror[E0308]: mismatched types\n";
-    assert_eq!(
-        classify_parent_run(out, false),
-        RedResult::OtherCompileError(vec!["E0308".into()])
-    );
+    assert_eq!(classify_parent_run(out, false), RedResult::MissingSymbols);
 }

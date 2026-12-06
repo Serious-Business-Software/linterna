@@ -70,7 +70,10 @@ pub struct PhysicsLimits {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SolverSettings {
+    /// Velocity constraint passes per island and tick.
     pub iterations: u32,
+    /// Position constraint passes per island and tick.
+    pub position_iterations: u32,
     pub ccd_budget: u32,
     #[serde(with = "raw_fx")]
     pub contact_slop: Fx,
@@ -141,6 +144,10 @@ pub trait PhysicsBackend: Send + Sync {
     fn state_hash(&self) -> StateHash;
     fn snapshot(&self) -> Vec<u8>;
     fn restore(&mut self, snapshot: &[u8]) -> Result<(), PhysicsError>;
+    /// Number of joint and contact warm rows currently held, for checkpoint parity checks.
+    fn warm_row_counts(&self) -> (u32, u32) {
+        (0, 0)
+    }
     fn debug_draw(&self, flags: DebugFlags, sink: &mut dyn DebugSink);
 }
 
