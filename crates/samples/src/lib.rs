@@ -6,3 +6,27 @@
 
 pub mod dodge;
 pub mod platformer;
+pub mod sprites;
+
+use linterna::game::SpriteId;
+use linterna::prelude::*;
+
+/// Frame `frame` of `sprite`, one unit square per 16 pixels when `half` is half a unit.
+pub(crate) fn sprite(
+    center: WorldPos,
+    half: Vec2Fx,
+    sprite: SpriteId,
+    frame: u16,
+    flip_x: bool,
+    layer: i8,
+) -> DrawItem {
+    DrawItem::Sprite {
+        center,
+        half,
+        sprite,
+        frame,
+        flip_x,
+        tint: Color::White,
+        layer,
+    }
+}

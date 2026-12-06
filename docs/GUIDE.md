@@ -166,7 +166,7 @@ linterna::play::<MyGame>(config).seed(1).sounds(sounds).run()
 
 ## Sprites
 
-List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image. Draw one with `DrawItem::Sprite`. `crates/lantern` is a working example.
+List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`.
 
 ## The rest of the engine
 

@@ -2,6 +2,7 @@
 //! is plain fixed-point AABB movement, moved one axis at a time and pushed out of solid boxes, so every
 //! landing height is exact.
 
+use crate::sprites::{COIN, DIRT, GRASS, HERO};
 use linterna::game::serde_fx;
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -48,6 +49,9 @@ pub struct PlatformerState {
     /// One bit per entry of [`COINS`].
     pub coins: u32,
     pub falls: u32,
+    /// Ticks since the start, for animation.
+    pub ticks: u32,
+    pub facing_left: bool,
 }
 
 /// Solid boxes as `[left, bottom, right, top]` in whole units.
@@ -113,11 +117,17 @@ impl Game for Platformer {
             on_ground: false,
             coins: 0,
             falls: 0,
+            ticks: 0,
+            facing_left: false,
         })
     }
 
     fn tick(state: &mut PlatformerState, inputs: &Inputs, _ctx: &mut TickCtx) {
         let input = inputs.players[0];
+        state.ticks += 1;
+        if input.axis[0] != 0 {
+            state.facing_left = input.axis[0] < 0;
+        }
         let c = &state.config;
         state.vel.x = Fx::from_int(i32::from(input.axis[0])) * c.run_speed;
         if state.on_ground && input.buttons & buttons::ACTION != 0 {
@@ -170,44 +180,43 @@ impl Game for Platformer {
         h.write_u32(u32::from(state.on_ground));
         h.write_u32(state.coins);
         h.write_u32(state.falls);
+        h.write_u32(state.ticks);
+        h.write_u32(u32::from(state.facing_left));
     }
 
     fn draw(state: &PlatformerState, out: &mut DrawList) {
-        for (i, s) in SOLIDS.iter().enumerate() {
-            let [l, b, r, t] = s.map(Fx::from_int);
-            let center = world(Vec2Fx::new(l + r, b + t) * Fx(Fx::ONE.raw() / 2));
-            let half = Vec2Fx::new(r - l, t - b) * Fx(Fx::ONE.raw() / 2);
-            out.push(
-                i as u32,
-                false,
-                DrawItem::Rect {
-                    center,
-                    half,
-                    color: Color::Gray,
-                },
-            );
+        let tile = Vec2Fx::new(Fx(Fx::ONE.raw() / 2), Fx(Fx::ONE.raw() / 2));
+        let mut id = 0;
+        for [l, b, r, t] in SOLIDS {
+            for y in b..t {
+                for x in l..r {
+                    let center = world(units(x, y) + tile);
+                    let image = if y == t - 1 { GRASS } else { DIRT };
+                    out.push(id, true, crate::sprite(center, tile, image, 0, false, 0));
+                    id += 1;
+                }
+            }
         }
+        let spin = (state.ticks / 6 % 4) as u16;
         for (i, coin) in COINS.iter().enumerate() {
             if state.coins & (1 << i) == 0 {
                 let center = world(units(coin[0], coin[1]));
-                let radius = Fx(Fx::ONE.raw() * 3 / 10);
                 out.push(
-                    100 + i as u32,
+                    1000 + i as u32,
                     false,
-                    DrawItem::Circle {
-                        center,
-                        radius,
-                        color: Color::Yellow,
-                    },
+                    crate::sprite(center, tile, COIN, spin, false, 1),
                 );
             }
         }
-        let player = DrawItem::Rect {
-            center: world(state.pos),
-            half: HALF,
-            color: Color::Cyan,
+        let frame = if !state.on_ground {
+            2
+        } else if state.vel.x != Fx::ZERO {
+            (state.ticks / 6 % 2) as u16
+        } else {
+            0
         };
-        out.push(200, false, player);
+        let hero = crate::sprite(world(state.pos), tile, HERO, frame, state.facing_left, 2);
+        out.push(2000, false, hero);
     }
 
     fn view(state: &PlatformerState) -> View {

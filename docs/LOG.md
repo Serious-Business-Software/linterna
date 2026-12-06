@@ -3645,3 +3645,9 @@ Results: the factory claims CCD motion, the existing `verify_ccd_quality` path p
 Plan: a world with only joints and no contacts takes the empty-contact early return, which skipped the joint warm map cleanup. Removing the last joint then left a warm row for an id that no longer existed, so the next checkpoint carried an unknown joint and could not decode. Retain only live joint ids before that early return. The first red file is `crates/physics/tests/fixed_warm_cleanup.rs`, which warmed one revolute joint, removed it, and failed to restore the committed checkpoint.
 
 Results: the checkpoint after removing the only joint restores into a fresh world with the same state hash, and the existing physics tests still pass.
+
+## [F-82] Give the samples real sprites
+
+Plan: Dodge and Platformer drew coloured boxes and circles. Their art is now 16 by 16 pixel sprites drawn with the owner's sprite engine (run locally) from text grids in one shared palette and exported as horizontal sheets: Dodge has a two-frame player, a two-frame chaser and a floor tile; Platformer has a hero with stand, run and jump frames, grass and dirt tiles and a four-frame spinning coin. They are packed by `cargo xtask assets` like `lantern`'s. The generated table imported `game::`, which a game built only on the `linterna` facade does not depend on, so the packer now writes `linterna::game::` when the crate's `Cargo.toml` has a `linterna` dependency (first failing test: `xtask/tests/assets_facade.rs`, which does not compile on the parent because `uses_facade` and the facade path are missing). Platformer's state gains a tick count and the facing direction, for animation and mirroring; both are hashed. Collision and the configs are unchanged.
+
+Results: the facade and engine table tests pass, `cargo xtask assets --check` passes, every samples test passes, and headless captures of both games show the sprites at the expected places.

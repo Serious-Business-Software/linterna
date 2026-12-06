@@ -1,6 +1,7 @@
 //! Dodge: a top-down survival game. Chasers spawn at the arena's edge and home in on the player; the score
 //! is the number of ticks survived.
 
+use crate::sprites::{DODGE_CHASER, DODGE_FLOOR, DODGE_PLAYER};
 use linterna::game::serde_fx;
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -159,38 +160,29 @@ impl Game for Dodge {
 
     fn draw(state: &DodgeState, out: &mut DrawList) {
         let (w, h) = (state.config.half_width, state.config.half_height);
-        let arena = Vec2Fx::new(Fx::from_int(w), Fx::from_int(h));
-        out.push(
-            0,
-            false,
-            DrawItem::Rect {
-                center: origin(),
-                half: arena,
-                color: Color::Dim,
-            },
-        );
-        let player = if state.alive {
-            Color::White
-        } else {
-            Color::Gray
-        };
         let half = Vec2Fx::new(HALF, HALF);
-        out.push(
-            1,
-            false,
-            DrawItem::Rect {
-                center: state.player,
-                half,
-                color: player,
-            },
-        );
+        let mut id = 1000;
+        for y in -h..h {
+            for x in -w..w {
+                let center = origin() + Vec2Fx::new(Fx::from_int(x) + HALF, Fx::from_int(y) + HALF);
+                out.push(
+                    id,
+                    true,
+                    crate::sprite(center, half, DODGE_FLOOR, 0, false, -1),
+                );
+                id += 1;
+            }
+        }
+        let step = (state.survived / 8 % 2) as u16;
+        let mut player = crate::sprite(state.player, half, DODGE_PLAYER, step, false, 1);
+        if let (false, DrawItem::Sprite { tint, frame, .. }) = (state.alive, &mut player) {
+            (*tint, *frame) = (Color::Gray, 0);
+        }
+        out.push(1, false, player);
         for (i, chaser) in state.chasers.iter().enumerate() {
-            let circle = DrawItem::Circle {
-                center: chaser.pos,
-                radius: HALF,
-                color: Color::Red,
-            };
-            out.push(2 + i as u32, false, circle);
+            let wobble = ((state.survived / 6 + i as u32) % 2) as u16;
+            let item = crate::sprite(chaser.pos, half, DODGE_CHASER, wobble, false, 2);
+            out.push(2 + i as u32, false, item);
         }
         let top = origin() + Vec2Fx::new(Fx::ZERO, Fx::from_int(h + 2));
         let score = DrawItem::Number {
