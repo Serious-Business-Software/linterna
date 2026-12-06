@@ -3299,3 +3299,9 @@ Results: the three new cases pass: the exact-grammar harness has no attribute fi
 Plan: create the `scene` crate with stable generational `NodeId` values and a structured `SceneError` that names the node, path or field that failed. This is the identity layer the graph and prefab instancing build on. The first failing test is `crates/scene/tests/ids.rs`, which does not compile on the parent because the `scene` crate and `NodeId` do not exist.
 
 Results: ids keep their slot and generation, different generations compare unequal, and errors name the node. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add fixed-point scene transforms
+
+Plan: add local and world transforms, integer trigonometry and JSON adapters. Root positions use `WorldPos`, child positions are `Vec2Fx` offsets, and composition applies parent scale, then rotation, then translation. The first failing test is `crates/scene/tests/transforms.rs`, which does not compile on the parent because the transform API is missing.
+
+Results: translate, rotate and scale chains compose exactly at quarter turns, non-uniform scale and inverse local conversion agree, and transforms round trip through JSON. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.

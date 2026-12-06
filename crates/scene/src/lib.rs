@@ -4,6 +4,8 @@
 pub mod error;
 pub mod id;
 pub mod serde_helpers;
+pub mod transform;
 
 pub use error::SceneError;
 pub use id::NodeId;
+pub use transform::{Position, Transform, WorldTransform, rotate, sin_cos};
