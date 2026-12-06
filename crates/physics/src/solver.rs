@@ -112,6 +112,7 @@ pub struct FixedWorld {
     config: PhysicsConfig,
     topology: CommandState,
     bodies: BTreeMap<BodyId, FixedBody>,
+    stats: SolverStats,
 }
 
 impl FixedWorld {
@@ -121,6 +122,7 @@ impl FixedWorld {
             config,
             topology: CommandState::default(),
             bodies: BTreeMap::new(),
+            stats: SolverStats::default(),
         }
     }
 
@@ -674,6 +676,7 @@ impl FixedWorld {
     }
 
     fn solve_contacts(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
+        self.stats = SolverStats::default();
         let mut manifolds = self.manifolds()?;
         let joints = self.joint_list();
         self.wake_islands(&manifolds, &joints, moving);
@@ -695,6 +698,16 @@ impl FixedWorld {
             }
         }
         if !manifolds.is_empty() || !joints.is_empty() {
+            self.stats.awake_rows = manifolds
+                .iter()
+                .map(|manifold| manifold.points.len() as u32 * 2)
+                .sum::<u32>()
+                .saturating_add(
+                    joints
+                        .iter()
+                        .map(|(_, joint)| joint_row_count(joint))
+                        .sum::<u32>(),
+                );
             let count = manifolds.len();
             let passes = self.config.solver.iterations.saturating_mul(2).max(2);
             for pass in 0..passes {
@@ -705,6 +718,10 @@ impl FixedWorld {
                     if !self.active(manifold) {
                         continue;
                     }
+                    self.stats.solved_rows = self
+                        .stats
+                        .solved_rows
+                        .saturating_add(manifold.points.len() as u32 * 2);
                     self.solve_normal(manifold)?;
                     for point in 0..manifold.points.len() {
                         self.solve_tangent(manifold, point)?;
@@ -723,7 +740,8 @@ impl FixedWorld {
                 self.shock(&manifolds)?;
                 self.position_correct(&mut manifolds)?;
             }
-            self.position_correct_joints(&joints)?;
+            let joint_indices: Vec<usize> = (0..joints.len()).collect();
+            self.position_correct_joint_indices(&joints, &joint_indices)?;
         }
         self.update_sleep(&manifolds, &joints);
         Ok(())
@@ -742,6 +760,10 @@ impl FixedWorld {
             if !self.joint_active(joint) {
                 continue;
             }
+            self.stats.solved_rows = self
+                .stats
+                .solved_rows
+                .saturating_add(joint_row_count(joint));
             match joint.kind {
                 JointKind::Revolute => {
                     let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
@@ -921,62 +943,78 @@ impl FixedWorld {
         &mut self,
         joints: &[(JointId, JointDef)],
     ) -> Result<(), PhysicsError> {
-        let beta = Fx(32_768);
-        for _ in 0..8 {
+        for iteration in 0..self.config.solver.position_iterations.max(1) {
             for (_, joint) in joints {
-                if !self.joint_active(joint) {
-                    continue;
+                self.position_correct_joint(joint)?;
+            }
+            let _ = iteration;
+        }
+        Ok(())
+    }
+
+    fn position_correct_joint_indices(
+        &mut self,
+        joints: &[(JointId, JointDef)],
+        indices: &[usize],
+    ) -> Result<(), PhysicsError> {
+        for _ in 0..self.config.solver.position_iterations.max(1) {
+            for &index in indices {
+                self.position_correct_joint(&joints[index].1)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn position_correct_joint(&mut self, joint: &JointDef) -> Result<(), PhysicsError> {
+        if !self.joint_active(joint) {
+            return Ok(());
+        }
+        self.stats.solved_rows = self.stats.solved_rows.saturating_add(1);
+        let beta = Fx(32_768);
+        let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+        let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+        let delta = second.sub(first);
+        match joint.kind {
+            JointKind::Revolute => {
+                self.correct_translation(joint, delta, beta)?;
+            }
+            JointKind::Distance { length } => {
+                let current = delta.length_raw() as i32;
+                let direction = joint_axis(delta);
+                let error = Fx(current - length.raw());
+                self.correct_translation(joint, direction.scale(error), beta)?;
+            }
+            JointKind::Prismatic {
+                local_axis_a,
+                reference_angle,
+                travel,
+            } => {
+                let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
+                let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
+                let perpendicular_error = dot(delta, perpendicular);
+                self.correct_translation(joint, perpendicular.scale(perpendicular_error), beta)?;
+                let offset = dot(delta, axis);
+                if let Some([min, max]) = travel {
+                    let error = if offset < min {
+                        offset.sub(min)
+                    } else if offset > max {
+                        offset.sub(max)
+                    } else {
+                        Fx::ZERO
+                    };
+                    if error != Fx::ZERO {
+                        self.correct_translation(joint, axis.scale(error), beta)?;
+                    }
                 }
-                let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
-                let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
-                let delta = second.sub(first);
-                match joint.kind {
-                    JointKind::Revolute => {
-                        self.correct_translation(joint, delta, beta)?;
-                    }
-                    JointKind::Distance { length } => {
-                        let current = delta.length_raw() as i32;
-                        let direction = joint_axis(delta);
-                        let error = Fx(current - length.raw());
-                        self.correct_translation(joint, direction.scale(error), beta)?;
-                    }
-                    JointKind::Prismatic {
-                        local_axis_a,
-                        reference_angle,
-                        travel,
-                    } => {
-                        let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
-                        let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
-                        let perpendicular_error = dot(delta, perpendicular);
-                        self.correct_translation(
-                            joint,
-                            perpendicular.scale(perpendicular_error),
-                            beta,
-                        )?;
-                        let offset = dot(delta, axis);
-                        if let Some([min, max]) = travel {
-                            let error = if offset < min {
-                                offset.sub(min)
-                            } else if offset > max {
-                                offset.sub(max)
-                            } else {
-                                Fx::ZERO
-                            };
-                            if error != Fx::ZERO {
-                                self.correct_translation(joint, axis.scale(error), beta)?;
-                            }
-                        }
-                        let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
-                        let error = reference_angle.0.wrapping_sub(current.0) as i32;
-                        self.correct_angle(joint, error, beta)?;
-                    }
-                    JointKind::Weld { reference_angle } => {
-                        self.correct_translation(joint, delta, beta)?;
-                        let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
-                        let error = reference_angle.0.wrapping_sub(current.0) as i32;
-                        self.correct_angle(joint, error, beta)?;
-                    }
-                }
+                let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
+                let error = reference_angle.0.wrapping_sub(current.0) as i32;
+                self.correct_angle(joint, error, beta)?;
+            }
+            JointKind::Weld { reference_angle } => {
+                self.correct_translation(joint, delta, beta)?;
+                let current = self.relative_angle(joint.bodies[0], joint.bodies[1]);
+                let error = reference_angle.0.wrapping_sub(current.0) as i32;
+                self.correct_angle(joint, error, beta)?;
             }
         }
         Ok(())
@@ -1279,11 +1317,12 @@ impl FixedWorld {
 
     fn position_correct(&mut self, manifolds: &mut [Manifold]) -> Result<(), PhysicsError> {
         let beta = Fx(13_107);
-        for _ in 0..4 {
+        for _ in 0..self.config.solver.position_iterations.max(1) {
             for manifold in manifolds.iter_mut() {
                 if !self.active(manifold) {
                     continue;
                 }
+                self.stats.solved_rows = self.stats.solved_rows.saturating_add(1);
                 let depth = manifold
                     .points
                     .iter()
@@ -1553,14 +1592,17 @@ impl PhysicsBackend for FixedWorld {
         next.check_envelope()?;
         next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;
+        let stats = next.stats;
         next.advance_positions()?;
         let joints = next.joint_list();
         next.position_correct_joints(&joints)?;
+        next.stats = stats;
         next.check_envelope()?;
         next.topology = staged.state;
         *self = next;
         Ok(TickResult {
             tick: self.topology.tick(),
+            solver: self.stats,
             ..TickResult::default()
         })
     }
@@ -1618,6 +1660,7 @@ impl PhysicsBackend for FixedWorld {
             config: self.config.clone(),
             topology,
             bodies,
+            stats: SolverStats::default(),
         };
         Ok(())
     }
@@ -1631,6 +1674,15 @@ fn ordered_pair(a: BodyId, b: BodyId) -> (BodyId, BodyId) {
 
 fn dot(a: Vec2Fx, b: Vec2Fx) -> Fx {
     a.x.mul(b.x).add(a.y.mul(b.y))
+}
+
+fn joint_row_count(joint: &JointDef) -> u32 {
+    match joint.kind {
+        JointKind::Distance { .. } => 1,
+        JointKind::Revolute => 2,
+        JointKind::Prismatic { travel, .. } => 2 + u32::from(travel.is_some()),
+        JointKind::Weld { .. } => 3,
+    }
 }
 
 fn joint_axis(delta: Vec2Fx) -> Vec2Fx {

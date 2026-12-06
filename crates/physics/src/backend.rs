@@ -70,7 +70,10 @@ pub struct PhysicsLimits {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SolverSettings {
+    /// Velocity constraint passes per island and tick.
     pub iterations: u32,
+    /// Position constraint passes per island and tick.
+    pub position_iterations: u32,
     pub ccd_budget: u32,
     #[serde(with = "raw_fx")]
     pub contact_slop: Fx,

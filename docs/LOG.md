@@ -3587,3 +3587,9 @@ Results: every entity field type and the entity reference arrive, the level and 
 Plan: make the Tiled transform helper's rotation consistent with the order Tiled applies transforms: the diagonal flip first, then the horizontal and vertical flips. Four flag combinations are pure rotations, while the other four are reflections that stay visible in the flip flags. The first failing test was `crates/world/tests/tiled_transform_rotation.rs`, which expected a vertical flip alone to contribute no quarter turn and failed on the parent because the old table returned a half turn for it.
 
 Results: all eight high-bit combinations keep their base gid, decode to the right flip and diagonal flags, and report the right pure quarter turns (identity 0, both flips 2, diagonal plus vertical 1, diagonal plus horizontal 3). `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [P-11] Add solver iteration settings and work stats
+
+Plan: make the fixed solver's pass counts configuration instead of constants and expose the work it did on the committed tick. Add `solver.position_iterations`, validate it against the same 256 bound as the velocity passes, use it for contact and joint position corrections, and add `SolverStats` with awake, sleeping and solved row counts to `TickResult`. Count normal, tangent and joint rows while the existing solver sweeps run; the per-island accounting replaces the flat row count in the next step. The first red file is `crates/physics/tests/fixed_solver_stats.rs`, which failed to compile on the parent because `SolverStats` and `TickResult::solver` did not exist.
+
+Results: a resting box reports awake and solved rows, the solved count stays within the velocity plus position pass budget times the awake rows, and the position iteration count default is 4. All physics tests pass.
