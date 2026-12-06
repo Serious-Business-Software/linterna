@@ -3545,3 +3545,9 @@ Results: 240 seeded random edits across three terrains and empty cells produce t
 Plan: add the optional `import` feature (enabled by default so integration tests run under the default feature set, and removable with `--no-default-features`) with ordered property values and a named import error that carries a context and a message. Property floats stay as `Fx` and serialize through a local serde helper that stores the raw `i32`, so `fixed` needs no serde dependency. The first failing test was `crates/world/tests/import_error.rs`, which did not compile on the parent because `world::import` did not exist.
 
 Results: every property kind is available, errors keep their context and message and display as `context: message`, and property floats round trip as raw fixed-point integers. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
+
+## [E-3] Import Tiled finite tile layers
+
+Plan: add a Tiled `.tmj` parser for orthogonal maps with embedded tilesets and finite layers. The parser reads map, layer and tileset properties, maps local tile indices to nonzero engine tile IDs, keeps layer offsets, and names the layer for bad data. The first failing test was `crates/world/tests/tiled_finite_layers.rs`, which did not compile on the parent because the Tiled types did not exist.
+
+Results: finite layers keep offsets, tile IDs and properties, and the error cases name the map or layer. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo check -p world --no-default-features --lib` and `cargo test --workspace` pass.
