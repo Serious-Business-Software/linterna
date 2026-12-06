@@ -50,7 +50,13 @@ struct TileContacts {
     b: BodyId,
     friction: Fx,
     restitution: Fx,
-    normals: BTreeMap<(i32, i32), (Vec2Fx, Vec<crate::collide::ContactPoint>)>,
+    normals: BTreeMap<(i32, i32), TileNormalPoints>,
+}
+
+struct TileNormalPoints {
+    normal: Vec2Fx,
+    points: Vec<crate::collide::ContactPoint>,
+    tiles: Vec<TileCoord>,
 }
 
 /// The canonical fixed-point profile. The solver lane starts with one registered identity.
@@ -242,20 +248,109 @@ impl FixedWorld {
 
     fn advance_positions(&mut self) -> Result<(), PhysicsError> {
         let dt = Fx::ONE.div(Fx::from_int(self.config.tick_hz as i32));
-        for (&id, body) in &mut self.bodies {
-            let kind = self.topology.body(id).map(|def| def.kind);
-            if matches!(kind, Some(BodyKind::Dynamic { .. })) && !body.sleeping {
-                let delta = body.velocity.linear.scale(dt);
-                // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
-                // as 2^32. Dividing by the tick rate keeps the exact rational
-                // turn per tick; the low 32 bits then wrap the signed turn.
-                let turn = i64::from(body.velocity.angular.raw()) * i64::from(Fx::ONE.raw())
-                    / i64::from(self.config.tick_hz);
-                let rotation = body.pose.rotation.wrapping_add(Angle(turn as u32));
-                body.pose = advance(&self.config, body.pose, delta, rotation)?;
-            }
+        let advancing: Vec<BodyId> = self
+            .bodies
+            .iter()
+            .filter(|(id, body)| {
+                !body.sleeping
+                    && matches!(
+                        self.topology.body(**id).map(|def| def.kind),
+                        Some(BodyKind::Dynamic { .. })
+                    )
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        for id in advancing {
+            let (pose, velocity) = {
+                let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+                (body.pose, body.velocity)
+            };
+            let delta = self.clamp_tile_motion(id, velocity.linear.scale(dt))?;
+            // Fx stores one turn as Fx::ONE.raw(), while Angle stores one turn
+            // as 2^32. Dividing by the tick rate keeps the exact rational
+            // turn per tick; the low 32 bits then wrap the signed turn.
+            let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
+                / i64::from(self.config.tick_hz);
+            let rotation = pose.rotation.wrapping_add(Angle(turn as u32));
+            let next = advance(&self.config, pose, delta, rotation)?;
+            self.bodies
+                .get_mut(&id)
+                .ok_or(PhysicsError::MissingBody(id))?
+                .pose = next;
         }
         Ok(())
+    }
+
+    /// Shortens a dynamic body's translation to the first static tile wall it would cross.
+    ///
+    /// Only tile maps on static bodies take part; contacts still handle every convex pair and a
+    /// touching start is left to the contact solver, so a body sliding along a floor does not
+    /// freeze on the seam.
+    fn clamp_tile_motion(&self, id: BodyId, delta: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        if delta == Vec2Fx::ZERO {
+            return Ok(delta);
+        }
+        let owner = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let mut toi = Fx::ONE;
+        for (&collider, def) in &self.topology.colliders {
+            if def.body != id {
+                continue;
+            }
+            let ColliderShape::Convex(shape) = &def.shape else {
+                continue;
+            };
+            if matches!(def.kind, ColliderKind::Sensor) {
+                continue;
+            }
+            let position = relative_vec(&self.config, owner.pose.position)?;
+            let moving = place_shape(shape, position, owner.pose.rotation, def.local_pose);
+            let view = ColliderView {
+                id: collider,
+                body: id,
+                filter: def.filter,
+                kind: def.kind,
+            };
+            for (&tile_id, tile_def) in &self.topology.colliders {
+                let ColliderShape::TileMap { bounds, solid } = &tile_def.shape else {
+                    continue;
+                };
+                if matches!(tile_def.kind, ColliderKind::Sensor)
+                    || !matches!(
+                        self.topology.body(tile_def.body).map(|body| body.kind),
+                        Some(BodyKind::Static)
+                    )
+                {
+                    continue;
+                }
+                let tile_view = ColliderView {
+                    id: tile_id,
+                    body: tile_def.body,
+                    filter: tile_def.filter,
+                    kind: tile_def.kind,
+                };
+                if !solid_pair(view, tile_view) {
+                    continue;
+                }
+                let Some(hit) = cast_tile_map_where(&moving, *bounds, solid, delta, |hit| {
+                    let Some(normal) = hit.hit.normal else {
+                        return false;
+                    };
+                    hit.hit.toi > Fx::ZERO
+                        && crate::collide::dot_raw(delta, normal) < 0
+                        && !tile_face_is_internal(solid, hit.tile, normal)
+                }) else {
+                    continue;
+                };
+                if hit.hit.toi < toi {
+                    toi = hit.hit.toi;
+                }
+            }
+        }
+        Ok(if toi < Fx::ONE {
+            delta.scale(toi)
+        } else {
+            delta
+        })
     }
 
     fn check_envelope(&self) -> Result<(), PhysicsError> {
@@ -445,16 +540,22 @@ impl FixedWorld {
                     normals: BTreeMap::new(),
                 });
             let normal_key = (contact.normal.x.raw(), contact.normal.y.raw());
-            group
+            let normal = group
                 .normals
                 .entry(normal_key)
-                .or_insert_with(|| (contact.normal, Vec::new()))
-                .1
-                .extend(contact.points);
+                .or_insert_with(|| TileNormalPoints {
+                    normal: contact.normal,
+                    points: Vec::new(),
+                    tiles: Vec::new(),
+                });
+            normal.points.extend(contact.points);
+            normal.tiles.push(tile);
         }
         for (_, group) in tile_contacts {
-            for (_, (normal, points)) in group.normals {
-                let mut points = points;
+            for (_, normal) in group.normals {
+                let normal_vector = normal.normal;
+                let tiles = normal.tiles;
+                let mut points = normal.points;
                 points.sort_unstable_by_key(|point| (point.point.x.0, point.point.y.0));
                 let mut unique: Vec<crate::collide::ContactPoint> = Vec::new();
                 for point in points {
@@ -466,14 +567,15 @@ impl FixedWorld {
                         unique.push(point);
                     }
                 }
-                let tangent = Vec2Fx::new(normal.y.neg(), normal.x);
+                let tangent = Vec2Fx::new(normal_vector.y.neg(), normal_vector.x);
                 let projection = |point: &crate::collide::ContactPoint| {
                     crate::collide::dot_raw(point.point, tangent)
                 };
                 let low = unique.iter().min_by_key(|point| projection(point)).copied();
                 let high = unique.iter().max_by_key(|point| projection(point)).copied();
                 if let (Some(low), Some(high)) = (low, high)
-                    && self.centered_contact(group.a, group.b, normal, &[low, high])?
+                    && tiles_connected(&tiles)
+                    && self.centered_contact(group.a, group.b, normal_vector, &[low, high])?
                 {
                     let midpoint = Vec2Fx::new(
                         low.point.x.add(high.point.x).div(Fx::from_int(2)),
@@ -497,7 +599,7 @@ impl FixedWorld {
                 manifolds.push(Manifold {
                     a: group.a,
                     b: group.b,
-                    normal,
+                    normal: normal_vector,
                     friction: group.friction,
                     restitution: group.restitution,
                     points,
@@ -1098,6 +1200,31 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}
+}
+
+fn tiles_connected(tiles: &[TileCoord]) -> bool {
+    let set: BTreeSet<TileCoord> = tiles.iter().copied().collect();
+    let Some(&start) = set.iter().next() else {
+        return true;
+    };
+    let mut seen = BTreeSet::new();
+    let mut stack = vec![start];
+    while let Some(at) = stack.pop() {
+        if !seen.insert(at) {
+            continue;
+        }
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            if let Some(x) = at.x.checked_add(dx)
+                && let Some(y) = at.y.checked_add(dy)
+            {
+                let next = TileCoord { x, y };
+                if set.contains(&next) {
+                    stack.push(next);
+                }
+            }
+        }
+    }
+    seen.len() == set.len()
 }
 
 fn relative_vec(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, PhysicsError> {

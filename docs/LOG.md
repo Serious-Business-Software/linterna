@@ -3128,3 +3128,11 @@ Plan: adjacent tiles are one continuous surface, so contacts that land on a face
 Hypothesis: none (not a performance change).
 
 Results: the box crosses ten adjacent floor tiles at four units per second with vertical speed within 0.01, unchanged rotation and more than seven units of travel, and the checkpoint continuation hashes match for all 120 ticks. The existing physics tests and the first tile contact file still pass.
+
+## [P-9] Clamp fast bodies against static tile walls
+
+Plan: a fast dynamic body can cross a one-tile wall inside one tick even when contacts exist at the tick boundary. Cast each dynamic convex collider along its intended translation against the solid cells of static tile maps, take the nearest non-internal hit that the body is moving into, and scale the tick's translation to that time of impact. A touching start is left to the contact solver so a body sliding on a floor or wall does not freeze, filters use `solid_pair`, sensors and convex pairs are not cast, and no dynamic-to-dynamic CCD is added. Tile contact grouping collapses a seam only when its cells are connected, so a removed floor cell leaves a hole instead of a centre support computed across the gap. The first red file is `crates/physics/tests/fixed_tile_ccd.rs`: on the parent a circle fired at 60 units per second ended tick 1 with its centre past the wall's far face.
+
+Hypothesis: none (not a performance change).
+
+Results: circles fired at 30 and 60 units per second at a one-tile wall never end a tick past the far face and do reach the wall, while the seam slide, checkpoint continuation, tile drop, bounce, filter, sensor and tile edit tests still pass. The full workspace test suite, `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` pass.
