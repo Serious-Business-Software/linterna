@@ -90,7 +90,7 @@ impl PhysicsFactory for FixedFactory {
     fn supports(&self, capability: Capability) -> bool {
         matches!(
             capability,
-            Capability::StackStability | Capability::TileContacts
+            Capability::StackStability | Capability::TileContacts | Capability::JointLoad
         )
     }
 
@@ -710,6 +710,13 @@ impl FixedWorld {
                         self.solve_tangent(manifold, point)?;
                     }
                 }
+                self.solve_joints(&joints)?;
+            }
+            // A hanging chain needs more joint sweeps than contacts: each ascending pass only
+            // spreads the gravity impulse one link further, so cap the extra work and let the
+            // jointed island reach the sleep threshold.
+            let extra = joints.len().saturating_mul(64).min(1024);
+            for _ in 0..extra {
                 self.solve_joints(&joints)?;
             }
             if !manifolds.is_empty() {
