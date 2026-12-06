@@ -3431,3 +3431,9 @@ Results: a square merges to one quadrilateral, the L shape merges to two convex 
 Plan: add `tile_mesh`, which reads the walkable cells of an inclusive `TileMap` rectangle, shares one vertex per cell corner through a `BTreeMap`, emits two counterclockwise triangles per cell and runs the convex merge. Also make the merge find the longest shared edge chain rather than one directed edge, so merged rows keep their outer grid vertices and TileMap holes stay open. The first red test was `crates/nav/tests/tile_mesh.rs`: the parent had no `tile_mesh` function and the open three by two region did not merge into one polygon.
 
 Results: an open three by two region becomes one polygon, a solid centre cell keeps its area out and leaves several connected polygons, a fully solid or inverted region returns `Empty`, and a wall keeps both sides connected around its end. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Shrink walkable space by an agent radius
+
+Plan: add `shrink_polygons`, which normalizes the outer loop counterclockwise and holes clockwise, shifts every edge left by the radius, and joins consecutive shifted lines at their intersection. Reject a radius that reverses an edge, crosses the loop or collapses its area, and expose `NavMesh::from_polygons_with_radius` for path clearance. The first red test was `crates/nav/tests/clearance.rs`: the parent had no radius-aware constructor, so the import failed.
+
+Results: a hole expands by the radius, a square boundary shrinks by it, zero radius equals the base mesh, clockwise holes are normalized, and a radius larger than the room returns `RadiusTooLarge`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

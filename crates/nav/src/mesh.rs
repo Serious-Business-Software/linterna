@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::geom::{NavError, NavPolygon, Point, cross, polygon_area2};
+use crate::offset::shrink_polygons;
 use crate::triangulate::{Triangulation, triangulate};
 
 /// A shared edge between two convex polygons.
@@ -35,6 +36,16 @@ impl NavMesh {
     /// Builds a convex mesh from an existing triangulation.
     pub fn from_triangulation(triangulation: Triangulation) -> NavMesh {
         merge_triangles(triangulation)
+    }
+
+    /// Builds a mesh whose walkable space keeps `radius` clearance from every boundary.
+    pub fn from_polygons_with_radius(
+        outer: &[Point],
+        holes: &[Vec<Point>],
+        radius: fixed::Fx,
+    ) -> Result<NavMesh, NavError> {
+        let (outer, holes) = shrink_polygons(outer, holes, radius)?;
+        NavMesh::from_polygons(&outer, &holes)
     }
 
     /// Number of convex polygons in the mesh.

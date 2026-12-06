@@ -20,6 +20,8 @@ pub enum NavError {
     Empty,
     /// A coordinate does not fit the fixed-point world range.
     OutOfRange,
+    /// The clearance radius is larger than the walkable space.
+    RadiusTooLarge,
 }
 
 /// Returns twice the signed area of a loop, using raw coordinates. Counterclockwise is positive.
