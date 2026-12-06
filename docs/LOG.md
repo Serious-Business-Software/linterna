@@ -3335,3 +3335,9 @@ Results: a component without references keeps its value after a remap.
 Plan: add serializable prefab nodes and instances, allocate every direct node before attaching components, build a prefab-local index to scene-id map, and call the `Component` remap hook with that map. Nested prefab instances recurse with their own map so an inner prefab can reference its own siblings. Prefabs also read and write JSON. The first failing test is `crates/scene/tests/prefabs.rs`, which does not compile on the parent because the prefab types and instantiation API are missing.
 
 Results: two instances get different ids, sibling references point at the matching instance, a prefab lands under a rotated parent at the expected local pose, nested prefabs remap their own references, JSON round trips, duplicate local ids are refused, and child order is preserved. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Apply per-instance prefab field overrides
+
+Plan: merge each override's JSON object into the selected prefab node's JSON form before allocation, so whole fields such as `z` and individual component fields can change without touching the stored prefab. Select nodes by local id, name or slash-separated path, including a path through a nested prefab, and apply nested instances' own overrides when they instantiate. The first failing test is `crates/scene/tests/prefab_overrides.rs`, which does not compile on the parent because `instantiate_with` and override application are missing.
+
+Results: two instances of one prefab keep different component fields and z order, nested prefabs combine their own override with an outer path override, and a missing node or malformed field is a structured error. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.

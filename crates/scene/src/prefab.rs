@@ -74,6 +74,16 @@ pub struct PrefabOverride {
     pub fields: serde_json::Value,
 }
 
+impl PrefabOverride {
+    /// Selects a prefab node and merges an object of fields into it.
+    pub fn new(node: impl Into<String>, fields: serde_json::Value) -> PrefabOverride {
+        PrefabOverride {
+            node: node.into(),
+            fields,
+        }
+    }
+}
+
 /// Where an instantiated prefab landed and how its local ids were remapped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrefabIds {
@@ -176,13 +186,34 @@ impl<C: Component> Prefab<C> {
         self.instantiate_at(scene, None)
     }
 
+    /// Instantiates this prefab at the scene root with per-instance field overrides.
+    pub fn instantiate_with(
+        &self,
+        scene: &mut Scene<C>,
+        overrides: &[PrefabOverride],
+    ) -> Result<PrefabIds, SceneError> {
+        self.instantiate_with_at(scene, None, overrides)
+    }
+
     /// Instantiates this prefab under an existing parent, or at the scene root.
     pub fn instantiate_at(
         &self,
         scene: &mut Scene<C>,
         parent: Option<NodeId>,
     ) -> Result<PrefabIds, SceneError> {
-        self.instantiate_root(scene, parent, self.root.clone())
+        self.instantiate_with_at(scene, parent, &[])
+    }
+
+    /// Instantiates under a parent with per-instance field overrides.
+    pub fn instantiate_with_at(
+        &self,
+        scene: &mut Scene<C>,
+        parent: Option<NodeId>,
+        overrides: &[PrefabOverride],
+    ) -> Result<PrefabIds, SceneError> {
+        let mut root = self.root.clone();
+        apply_overrides(&mut root, overrides)?;
+        self.instantiate_root(scene, parent, root)
     }
 
     fn instantiate_root(
@@ -213,8 +244,115 @@ impl<C: Component> PrefabInstance<C> {
         parent: Option<NodeId>,
     ) -> Result<PrefabIds, SceneError> {
         self.prefab
-            .instantiate_root(scene, parent, self.prefab.root.clone())
+            .instantiate_with_at(scene, parent, &self.overrides)
     }
+}
+
+fn apply_overrides<C: Component>(
+    root: &mut PrefabNode<C>,
+    overrides: &[PrefabOverride],
+) -> Result<(), SceneError> {
+    let prefab = root.name.clone();
+    for over in overrides {
+        let node =
+            find_node_mut(root, &over.node).ok_or_else(|| SceneError::PrefabNodeNotFound {
+                prefab: prefab.clone(),
+                selector: over.node.clone(),
+            })?;
+        if !over.fields.is_object() {
+            return Err(SceneError::BadOverride {
+                node: over.node.clone(),
+                message: "fields must be a JSON object".to_string(),
+            });
+        }
+        let mut value = serde_json::to_value(&*node)?;
+        merge_json(&mut value, over.fields.clone());
+        let changed = serde_json::from_value(value).map_err(|error| SceneError::BadOverride {
+            node: over.node.clone(),
+            message: error.to_string(),
+        })?;
+        *node = changed;
+    }
+    Ok(())
+}
+
+fn merge_json(target: &mut serde_json::Value, patch: serde_json::Value) {
+    match (target, patch) {
+        (serde_json::Value::Object(target), serde_json::Value::Object(patch)) => {
+            for (key, value) in patch {
+                match target.get_mut(&key) {
+                    Some(slot) => merge_json(slot, value),
+                    None => {
+                        target.insert(key, value);
+                    }
+                }
+            }
+        }
+        (target, patch) => *target = patch,
+    }
+}
+
+fn find_node_mut<'a, C>(
+    root: &'a mut PrefabNode<C>,
+    selector: &str,
+) -> Option<&'a mut PrefabNode<C>> {
+    if let Ok(id) = selector.parse::<u32>() {
+        return find_id(root, id);
+    }
+    let segments: Vec<&str> = selector.split('/').collect();
+    if segments.iter().any(|segment| segment.is_empty()) {
+        return None;
+    }
+    let start = usize::from(segments.first() == Some(&root.name.as_str()));
+    find_path(root, &segments[start..])
+}
+
+fn find_id<C>(node: &mut PrefabNode<C>, id: u32) -> Option<&mut PrefabNode<C>> {
+    if node.id == id {
+        return Some(node);
+    }
+    for child in &mut node.children {
+        let found = match child {
+            PrefabChild::Node(child) => find_id(child, id),
+            PrefabChild::Prefab(instance) => find_id(&mut instance.prefab.root, id),
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
+}
+
+fn find_path<'a, C>(
+    node: &'a mut PrefabNode<C>,
+    segments: &[&str],
+) -> Option<&'a mut PrefabNode<C>> {
+    let Some((first, rest)) = segments.split_first() else {
+        return Some(node);
+    };
+    for child in &mut node.children {
+        let found = match child {
+            PrefabChild::Node(child) => {
+                if child.name == *first {
+                    find_path(child, rest)
+                } else {
+                    None
+                }
+            }
+            PrefabChild::Prefab(instance) => {
+                let root = &mut instance.prefab.root;
+                if root.name == *first {
+                    find_path(root, rest)
+                } else {
+                    find_path(root, segments)
+                }
+            }
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
 }
 
 fn allocate<C: Component>(
