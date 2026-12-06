@@ -3216,3 +3216,13 @@ Results: every separator and grouping example passes, including French `1 234,5`
 Hindi `12,34,567`; fixed-point values round half away from zero and pad trailing zeros. `cargo fmt
 --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
 pass.
+
+## [E-2] Define text and plural messages
+
+Plan: add the `Message` type with one text pattern or one pattern per CLDR plural category, so the
+table loader and the renderer can share one representation. The first red file is
+`crates/locale/tests/message_forms.rs`: it failed on the parent with no `locale::Message` type.
+
+Results: text messages expose their pattern and no plural forms, while plural messages expose their
+category map and no text pattern. `cargo fmt --all --check`, `cargo clippy --workspace
+--all-targets -- -D warnings` and `cargo test --workspace` pass.
