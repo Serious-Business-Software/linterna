@@ -3606,3 +3606,10 @@ Results: the stack sleeps and its final tick reports sleeping rows with zero awa
 Plan: map each joint to the island of its dynamic body, count its constrained rows as awake or sleeping with the contacts, and solve joints inside their island in the same ascending and descending passes as the contact manifolds. Position correction also runs per awake island. This keeps a sleeping jointed island out of the awake work while the existing extra joint sweeps remain for convergence. The first red file is `crates/physics/tests/fixed_island_joint_rows.rs`: on the parent a sleeping revolute island reported no joint rows because only contact rows were mapped to islands.
 
 Results: the hanging revolute body sleeps and its final tick reports the two joint rows as sleeping with no awake or solved rows. The existing joint, chain and sleep tests pass.
+
+
+## [P-11] Warm start joints within the iteration budget
+
+Plan: replace the joint count capped extra sweeps with the configured velocity passes and keep each joint's accumulated impulse per constrained axis, angular row, and prismatic limit row. Apply those stored rows before the passes and update them with the usual accumulated-impulse clamp so the fixed passes converge without brute force. Store the joint rows in the fixed solver checkpoint so an existing mid-swing chain continuation still matches after restore. The first red file is `crates/physics/tests/fixed_solver_budget.rs`: on the parent the ten-link chain's extra joint sweeps solved far more rows than the velocity plus position pass budget times the awake rows.
+
+Results: the ten-link chain still settles and sleeps, its mid-swing checkpoint continuation still matches, the forty sleeping boxes add no solved rows, and one tick solves no more than the configured velocity plus position passes times the awake rows. All physics tests pass.

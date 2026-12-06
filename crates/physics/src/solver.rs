@@ -26,6 +26,13 @@ impl FixedBody {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct JointWarm {
+    linear: [Fx; 2],
+    angular: Fx,
+    limit: Fx,
+}
+
 #[derive(Clone, Debug)]
 struct ManifoldPoint {
     point: Vec2Fx,
@@ -45,7 +52,11 @@ struct Manifold {
     points: Vec<ManifoldPoint>,
 }
 
-type DecodedState = (CommandState, BTreeMap<BodyId, FixedBody>);
+type DecodedState = (
+    CommandState,
+    BTreeMap<BodyId, FixedBody>,
+    BTreeMap<JointId, JointWarm>,
+);
 
 struct TileContacts {
     a: BodyId,
@@ -114,6 +125,7 @@ pub struct FixedWorld {
     config: PhysicsConfig,
     topology: CommandState,
     bodies: BTreeMap<BodyId, FixedBody>,
+    joint_warm: BTreeMap<JointId, JointWarm>,
     stats: SolverStats,
 }
 
@@ -124,6 +136,7 @@ impl FixedWorld {
             config,
             topology: CommandState::default(),
             bodies: BTreeMap::new(),
+            joint_warm: BTreeMap::new(),
             stats: SolverStats::default(),
         }
     }
@@ -761,6 +774,22 @@ impl FixedWorld {
             }
         }
 
+        self.joint_warm
+            .retain(|id, _| self.topology.joints.contains_key(id));
+        for (id, _) in &joints {
+            self.joint_warm.entry(*id).or_default();
+        }
+        let mut warm = std::mem::take(&mut self.joint_warm);
+        for island in 0..islands.len() {
+            if !awake[island] {
+                continue;
+            }
+            for &index in &joint_rows[island] {
+                let (id, joint) = &joints[index];
+                self.apply_joint_warm(*id, joint, &warm)?;
+            }
+        }
+
         let velocity_iterations = self.config.solver.iterations.max(1);
         for pass in 0..velocity_iterations {
             for step in 0..islands.len() {
@@ -777,27 +806,18 @@ impl FixedWorld {
                         self.solve_manifold(&mut manifolds, index)?;
                     }
                     for &index in joint_rows[island].iter().rev() {
-                        let (_, joint) = &joints[index];
-                        self.solve_joint(joint)?;
+                        let (id, joint) = &joints[index];
+                        self.solve_joint(*id, joint, &mut warm)?;
                     }
                 } else {
                     for &index in &contacts[island] {
                         self.solve_manifold(&mut manifolds, index)?;
                     }
                     for &index in &joint_rows[island] {
-                        let (_, joint) = &joints[index];
-                        self.solve_joint(joint)?;
+                        let (id, joint) = &joints[index];
+                        self.solve_joint(*id, joint, &mut warm)?;
                     }
                 }
-            }
-        }
-        // A hanging chain needs more joint sweeps than contacts: each ascending pass only
-        // spreads the gravity impulse one link further, so cap the extra work and let the
-        // jointed island reach the sleep threshold.
-        let extra = joints.len().saturating_mul(64).min(1024);
-        for _ in 0..extra {
-            for (_, joint) in &joints {
-                self.solve_joint(joint)?;
             }
         }
         for island in 0..islands.len() {
@@ -812,6 +832,7 @@ impl FixedWorld {
                 self.position_correct_joint_indices(&joints, &joint_rows[island])?;
             }
         }
+        self.joint_warm = warm;
         self.update_sleep(&manifolds, &joints);
         Ok(())
     }
@@ -844,7 +865,12 @@ impl FixedWorld {
             .collect()
     }
 
-    fn solve_joint(&mut self, joint: &JointDef) -> Result<(), PhysicsError> {
+    fn solve_joint(
+        &mut self,
+        id: JointId,
+        joint: &JointDef,
+        warm: &mut BTreeMap<JointId, JointWarm>,
+    ) -> Result<(), PhysicsError> {
         if !self.joint_active(joint) {
             return Ok(());
         }
@@ -852,15 +878,19 @@ impl FixedWorld {
             .stats
             .solved_rows
             .saturating_add(joint_row_count(joint));
+        let stored = warm.entry(id).or_default();
         match joint.kind {
             JointKind::Revolute => {
                 let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
                 let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
-                for axis in [
+                for (slot, axis) in [
                     Vec2Fx::new(Fx::ONE, Fx::ZERO),
                     Vec2Fx::new(Fx::ZERO, Fx::ONE),
-                ] {
-                    self.solve_joint_axis(joint, first, second, axis)?;
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    self.solve_joint_axis(joint, first, second, axis, &mut stored.linear[slot])?;
                 }
             }
             JointKind::Distance { length } => {
@@ -868,7 +898,7 @@ impl FixedWorld {
                 let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
                 let axis = joint_axis(second.sub(first));
                 let _ = length;
-                self.solve_joint_axis(joint, first, second, axis)?;
+                self.solve_joint_axis(joint, first, second, axis, &mut stored.linear[0])?;
             }
             JointKind::Prismatic {
                 local_axis_a,
@@ -879,8 +909,8 @@ impl FixedWorld {
                 let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
                 let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
                 let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
-                self.solve_joint_axis(joint, first, second, perpendicular)?;
-                self.solve_joint_angular(joint.bodies[0], joint.bodies[1])?;
+                self.solve_joint_axis(joint, first, second, perpendicular, &mut stored.linear[0])?;
+                self.solve_joint_angular(joint.bodies[0], joint.bodies[1], &mut stored.angular)?;
                 if let Some([min, max]) = travel {
                     let offset = dot(second.sub(first), axis);
                     let along = self.relative_velocity_at(
@@ -890,21 +920,123 @@ impl FixedWorld {
                         second,
                         axis,
                     )?;
-                    if (offset <= min && along > Fx::ZERO) || (offset >= max && along < Fx::ZERO) {
-                        self.solve_joint_axis(joint, first, second, axis)?;
+                    if offset <= min && along > Fx::ZERO {
+                        self.solve_joint_limit(
+                            joint,
+                            first,
+                            second,
+                            axis,
+                            &mut stored.limit,
+                            true,
+                        )?;
+                    } else if offset >= max && along < Fx::ZERO {
+                        self.solve_joint_limit(
+                            joint,
+                            first,
+                            second,
+                            axis,
+                            &mut stored.limit,
+                            false,
+                        )?;
+                    } else {
+                        stored.limit = Fx::ZERO;
                     }
                 }
             }
             JointKind::Weld { .. } => {
                 let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
                 let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
-                for axis in [
+                for (slot, axis) in [
                     Vec2Fx::new(Fx::ONE, Fx::ZERO),
                     Vec2Fx::new(Fx::ZERO, Fx::ONE),
-                ] {
-                    self.solve_joint_axis(joint, first, second, axis)?;
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    self.solve_joint_axis(joint, first, second, axis, &mut stored.linear[slot])?;
                 }
-                self.solve_joint_angular(joint.bodies[0], joint.bodies[1])?;
+                self.solve_joint_angular(joint.bodies[0], joint.bodies[1], &mut stored.angular)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_joint_warm(
+        &mut self,
+        id: JointId,
+        joint: &JointDef,
+        warm: &BTreeMap<JointId, JointWarm>,
+    ) -> Result<(), PhysicsError> {
+        if !self.joint_active(joint) {
+            return Ok(());
+        }
+        let stored = warm.get(&id).copied().unwrap_or_default();
+        match joint.kind {
+            JointKind::Revolute | JointKind::Weld { .. } => {
+                let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                for (slot, axis) in [
+                    Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                    Vec2Fx::new(Fx::ZERO, Fx::ONE),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let impulse = axis.scale(stored.linear[slot]);
+                    self.apply_contact(joint.bodies[0], first, impulse)?;
+                    self.apply_contact(
+                        joint.bodies[1],
+                        second,
+                        Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+                    )?;
+                }
+                if matches!(joint.kind, JointKind::Weld { .. }) {
+                    self.apply_angular(joint.bodies[0], stored.angular)?;
+                    self.apply_angular(joint.bodies[1], stored.angular.neg())?;
+                }
+            }
+            JointKind::Distance { .. } => {
+                let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                let axis = joint_axis(second.sub(first));
+                let impulse = axis.scale(stored.linear[0]);
+                self.apply_contact(joint.bodies[0], first, impulse)?;
+                self.apply_contact(
+                    joint.bodies[1],
+                    second,
+                    Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+                )?;
+            }
+            JointKind::Prismatic {
+                local_axis_a,
+                travel,
+                ..
+            } => {
+                let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                let axis = self.world_axis(joint.bodies[0], local_axis_a)?;
+                let perpendicular = Vec2Fx::new(axis.y.neg(), axis.x);
+                let impulse = perpendicular.scale(stored.linear[0]);
+                self.apply_contact(joint.bodies[0], first, impulse)?;
+                self.apply_contact(
+                    joint.bodies[1],
+                    second,
+                    Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+                )?;
+                self.apply_angular(joint.bodies[0], stored.angular)?;
+                self.apply_angular(joint.bodies[1], stored.angular.neg())?;
+                if let Some([min, max]) = travel {
+                    let offset = dot(second.sub(first), axis);
+                    if offset <= min || offset >= max {
+                        let impulse = axis.scale(stored.limit);
+                        self.apply_contact(joint.bodies[0], first, impulse)?;
+                        self.apply_contact(
+                            joint.bodies[1],
+                            second,
+                            Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+                        )?;
+                    }
+                }
             }
         }
         Ok(())
@@ -916,12 +1048,19 @@ impl FixedWorld {
         first: Vec2Fx,
         second: Vec2Fx,
         axis: Vec2Fx,
+        warm: &mut Fx,
     ) -> Result<(), PhysicsError> {
         let relative =
             self.relative_velocity_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
         let mass = self.effective_mass_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
-        let lambda = relative.neg().mul(mass);
-        let impulse = axis.scale(lambda);
+        let previous = *warm;
+        let lambda = previous.add(relative.neg().mul(mass));
+        *warm = lambda;
+        let change = lambda.sub(previous);
+        if change == Fx::ZERO {
+            return Ok(());
+        }
+        let impulse = axis.scale(change);
         self.apply_contact(joint.bodies[0], first, impulse)?;
         self.apply_contact(
             joint.bodies[1],
@@ -931,9 +1070,49 @@ impl FixedWorld {
         Ok(())
     }
 
-    fn solve_joint_angular(&mut self, a: BodyId, b: BodyId) -> Result<(), PhysicsError> {
+    fn solve_joint_limit(
+        &mut self,
+        joint: &JointDef,
+        first: Vec2Fx,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+        warm: &mut Fx,
+        lower: bool,
+    ) -> Result<(), PhysicsError> {
+        let relative =
+            self.relative_velocity_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
+        let mass = self.effective_mass_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
+        let previous = *warm;
+        let candidate = previous.add(relative.neg().mul(mass));
+        let lambda = if lower {
+            candidate.min(Fx::ZERO)
+        } else {
+            candidate.max(Fx::ZERO)
+        };
+        *warm = lambda;
+        let change = lambda.sub(previous);
+        if change == Fx::ZERO {
+            return Ok(());
+        }
+        let impulse = axis.scale(change);
+        self.apply_contact(joint.bodies[0], first, impulse)?;
+        self.apply_contact(
+            joint.bodies[1],
+            second,
+            Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+        )?;
+        Ok(())
+    }
+
+    fn solve_joint_angular(
+        &mut self,
+        a: BodyId,
+        b: BodyId,
+        warm: &mut Fx,
+    ) -> Result<(), PhysicsError> {
         let inverse = self.inverse_inertia(a).add(self.inverse_inertia(b));
         if inverse <= Fx::ZERO {
+            *warm = Fx::ZERO;
             return Ok(());
         }
         let relative = self
@@ -949,9 +1128,12 @@ impl FixedWorld {
                     .velocity
                     .angular,
             );
-        let lambda = relative.neg().div(inverse);
-        self.apply_angular(a, lambda)?;
-        self.apply_angular(b, lambda.neg())?;
+        let previous = *warm;
+        let lambda = previous.add(relative.neg().div(inverse));
+        *warm = lambda;
+        let change = lambda.sub(previous);
+        self.apply_angular(a, change)?;
+        self.apply_angular(b, change.neg())?;
         Ok(())
     }
 
@@ -1588,6 +1770,18 @@ impl FixedWorld {
             bytes.push(body.sleeping as u8);
             put_u32(&mut bytes, body.still);
         }
+        put_u32(
+            &mut bytes,
+            u32::try_from(self.joint_warm.len())
+                .map_err(|_| PhysicsError::LimitExceeded("checkpoint joint warm count"))?,
+        );
+        for (&id, warm) in &self.joint_warm {
+            put_u64(&mut bytes, id.0);
+            put_fx(&mut bytes, warm.linear[0]);
+            put_fx(&mut bytes, warm.linear[1]);
+            put_fx(&mut bytes, warm.angular);
+            put_fx(&mut bytes, warm.limit);
+        }
         Ok(bytes)
     }
 
@@ -1623,6 +1817,23 @@ impl FixedWorld {
                 still: reader.word()?,
             };
             bodies.insert(body_id, body);
+        }
+        let warm_count = reader.word()? as usize;
+        if warm_count > topology.joints.len() {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let mut joint_warm = BTreeMap::new();
+        for _ in 0..warm_count {
+            let joint_id = JointId(reader.long()?);
+            if !topology.joints.contains_key(&joint_id) || joint_warm.contains_key(&joint_id) {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let warm = JointWarm {
+                linear: [reader.fx()?, reader.fx()?],
+                angular: reader.fx()?,
+                limit: reader.fx()?,
+            };
+            joint_warm.insert(joint_id, warm);
         }
         if !reader.is_empty() {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -1665,7 +1876,7 @@ impl FixedWorld {
         if id.validate().is_err() {
             return Err(PhysicsError::InvalidCheckpoint);
         }
-        Ok((topology, bodies))
+        Ok((topology, bodies, joint_warm))
     }
 }
 
@@ -1742,7 +1953,8 @@ impl PhysicsBackend for FixedWorld {
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
-        let (topology, bodies) = Self::decode_state(&self.id, &self.config, checkpoint.state)?;
+        let (topology, bodies, joint_warm) =
+            Self::decode_state(&self.id, &self.config, checkpoint.state)?;
         if topology.tick() != checkpoint.tick {
             return Err(PhysicsError::InvalidCheckpoint);
         }
@@ -1751,6 +1963,7 @@ impl PhysicsBackend for FixedWorld {
             config: self.config.clone(),
             topology,
             bodies,
+            joint_warm,
             stats: SolverStats::default(),
         };
         Ok(())
