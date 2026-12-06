@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 pub const ENV: &str = "ENGINE_GATE_DEP_CACHE";
 
 /// Changing how the cache is built changes this string, which changes every key.
-pub const BUILDER: &str = "f61-1";
+pub const BUILDER: &str = "f81-1";
 
 const LOCK: &str = "Cargo.lock";
 const RUSTC: &str = "rustc-version";
@@ -160,6 +160,55 @@ fn copy_tree(source: &Path, destination: &Path, child: Option<(u32, u32)>) -> Re
     Ok(())
 }
 
+/// The workspace packages in `lock`: the entries with no `source`, which are built from the repository itself.
+pub fn workspace_packages(lock: &str) -> Vec<String> {
+    lock.split("[[package]]")
+        .skip(1)
+        .filter(|entry| {
+            !entry
+                .lines()
+                .any(|l| l.trim_start().starts_with("source ="))
+        })
+        .filter_map(|entry| {
+            let line = entry
+                .lines()
+                .find(|l| l.trim_start().starts_with("name ="))?;
+            Some(line.split('"').nth(1)?.to_string())
+        })
+        .collect()
+}
+
+/// Every fingerprint directory under `target`, in any profile and for any target triple, that belongs to a
+/// workspace package of `lock`, as a path relative to `target` (F-81). `cargo clean --workspace` removes only the
+/// dev profile, so a cache built with release builds kept the judge's release workspace code, and a seeded copy's
+/// fresh mtimes made it look newer than the candidate's sources.
+pub fn workspace_builds(target: &Path, lock: &str) -> Vec<String> {
+    let names = workspace_packages(lock);
+    let mut found = Vec::new();
+    let mut dirs = vec![(target.to_path_buf(), 0)];
+    while let Some((dir, depth)) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if dir.file_name().is_some_and(|n| n == ".fingerprint") {
+                let package = name.rsplit_once('-').map_or(name.as_str(), |(p, _)| p);
+                if names.iter().any(|n| n == package) {
+                    let rel = path.strip_prefix(target).unwrap_or(&path);
+                    found.push(rel.display().to_string());
+                }
+            } else if is_dir && depth < 3 {
+                dirs.push((path, depth + 1));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
 impl Cache {
     /// Opens and validates the cache at `root`. `child` is the unprivileged `(uid, gid)` every candidate process
     /// runs as in the remote container; with it, any entry that user could write fails the whole cache closed.
@@ -194,6 +243,14 @@ impl Cache {
         let target = root.join("target");
         if !fs::symlink_metadata(&target).is_ok_and(|m| m.is_dir()) {
             return Err("the dependency cache has no target directory".into());
+        }
+        let stale = workspace_builds(&target, &lock);
+        if !stale.is_empty() {
+            return Err(format!(
+                "the dependency cache holds workspace builds, which a seeded candidate would reuse as fresh instead of \
+                 compiling its own code: {}",
+                stale.join(", ")
+            ));
         }
         walk(root, child)?;
         Ok(Cache {

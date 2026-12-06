@@ -45,7 +45,7 @@ from pathlib import Path
 import modal
 
 RUST = "1.95.0"
-DEP_BUILDER = "f61-1"  # Must equal xtask::gate::dep_cache::BUILDER.
+DEP_BUILDER = "f81-1"  # Must equal xtask::gate::dep_cache::BUILDER.
 CARGO_DENY = "0.19.6"
 WASM_BINDGEN = os.environ.get("LINTERNA_WASM_BINDGEN") or "0.2.130"
 MUSL = "x86_64-unknown-linux-musl"
@@ -198,6 +198,8 @@ def dependency_cache(judge, renv, lock):
     run("cargo", "test", "-q", "--workspace", "--release", "--no-run", cwd=judge, env=env)
     run("cargo", "clippy", "-q", "--workspace", "--all-targets", "--", "-D", "warnings", cwd=judge, env=env)
     run("cargo", "clean", "-q", "--workspace", cwd=judge, env=env)
+    # `--workspace` alone cleans only the dev profile; the release workspace builds must go too (F-81).
+    run("cargo", "clean", "-q", "--workspace", "--release", cwd=judge, env=env)
     tmp = CACHE / f".deps-{key}.{os.getpid()}-{time.time_ns()}"
     tmp.mkdir(mode=0o755)
     try:
