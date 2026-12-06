@@ -178,12 +178,33 @@ impl FixedWorld {
                         body.still = 0;
                     }
                 }
-                PhysicsCommand::SetFilter(id, _) | PhysicsCommand::EditTiles(id, _) => {
+                PhysicsCommand::SetFilter(id, _) => {
                     if let Some(def) = self.topology.collider(*id)
                         && let Some(body) = self.bodies.get_mut(&def.body)
                     {
                         body.sleeping = false;
                         body.still = 0;
+                    }
+                }
+                PhysicsCommand::EditTiles(id, _) => {
+                    if let Some(def) = self.topology.collider(*id)
+                        && let Some(body) = self.bodies.get_mut(&def.body)
+                    {
+                        body.sleeping = false;
+                        body.still = 0;
+                    }
+                    // An edited cell can remove the support under any sleeping island.
+                    let dynamic: Vec<BodyId> = self
+                        .bodies
+                        .keys()
+                        .copied()
+                        .filter(|body| self.is_dynamic(*body))
+                        .collect();
+                    for body_id in dynamic {
+                        if let Some(body) = self.bodies.get_mut(&body_id) {
+                            body.sleeping = false;
+                            body.still = 0;
+                        }
                     }
                 }
                 _ => (),
@@ -283,38 +304,47 @@ impl FixedWorld {
         let mut broad = BroadPhase::new();
         let mut placed = BTreeMap::new();
         for (&collider, def) in &self.topology.colliders {
-            let ColliderShape::Convex(shape) = &def.shape else {
-                continue;
-            };
-            let owner = self
-                .bodies
-                .get(&def.body)
-                .ok_or(PhysicsError::MissingBody(def.body))?;
-            let position = relative_vec(&self.config, owner.pose.position)?;
-            let convex = place_shape(shape, position, owner.pose.rotation, def.local_pose);
-            broad.insert(collider, def.body, &convex);
-            placed.insert(
-                collider,
-                (def.body, convex, def.kind, def.filter, def.material),
-            );
+            match &def.shape {
+                ColliderShape::Convex(shape) => {
+                    let owner = self
+                        .bodies
+                        .get(&def.body)
+                        .ok_or(PhysicsError::MissingBody(def.body))?;
+                    let position = relative_vec(&self.config, owner.pose.position)?;
+                    let convex = place_shape(shape, position, owner.pose.rotation, def.local_pose);
+                    broad.insert(collider, def.body, &convex);
+                    placed.insert(
+                        collider,
+                        (def.body, convex, def.kind, def.filter, def.material),
+                    );
+                }
+                ColliderShape::TileMap { bounds, solid } => {
+                    broad.insert_tiles(collider, def.body, *bounds, solid);
+                }
+            }
         }
         let mut manifolds = Vec::new();
         for (first, second) in broad.pairs() {
-            let (a, shape_a, kind_a, filter_a, material_a) = &placed[&first];
-            let (b, shape_b, kind_b, filter_b, material_b) = &placed[&second];
+            let (Some(a), Some(b)) = (placed.get(&first), placed.get(&second)) else {
+                continue;
+            };
+            let (body_a, shape_a, kind_a, filter_a, material_a) = a;
+            let (body_b, shape_b, kind_b, filter_b, material_b) = b;
             let view_a = ColliderView {
                 id: first,
-                body: *a,
+                body: *body_a,
                 filter: *filter_a,
                 kind: *kind_a,
             };
             let view_b = ColliderView {
                 id: second,
-                body: *b,
+                body: *body_b,
                 filter: *filter_b,
                 kind: *kind_b,
             };
-            if !solid_pair(view_a, view_b) || (!self.is_dynamic(*a) && !self.is_dynamic(*b)) {
+            if !solid_pair(view_a, view_b)
+                || (!self.is_dynamic(*body_a) && !self.is_dynamic(*body_b))
+            {
                 continue;
             }
             let Some(contact) = contact_manifold(shape_a, shape_b) else {
@@ -322,7 +352,7 @@ impl FixedWorld {
             };
             let material = material_a.mix(*material_b);
             let mut contact_points = contact.points;
-            if self.centered_contact(*a, *b, contact.normal, &contact_points)? {
+            if self.centered_contact(*body_a, *body_b, contact.normal, &contact_points)? {
                 let midpoint = Vec2Fx::new(
                     contact_points[0]
                         .point
@@ -352,8 +382,81 @@ impl FixedWorld {
                 })
                 .collect();
             manifolds.push(Manifold {
-                a: *a,
-                b: *b,
+                a: *body_a,
+                b: *body_b,
+                normal: contact.normal,
+                friction: material.friction,
+                restitution: material.restitution,
+                points,
+            });
+        }
+        for (first, second, tile) in broad.tile_cell_pairs() {
+            let (convex_id, tile_id) = if placed.contains_key(&first) {
+                (first, second)
+            } else {
+                (second, first)
+            };
+            let Some((body, shape, kind, filter, material)) = placed.get(&convex_id) else {
+                continue;
+            };
+            let Some(tile_def) = self.topology.collider(tile_id) else {
+                continue;
+            };
+            let ColliderShape::TileMap { solid: _, .. } = &tile_def.shape else {
+                continue;
+            };
+            let view = ColliderView {
+                id: convex_id,
+                body: *body,
+                filter: *filter,
+                kind: *kind,
+            };
+            let tile_view = ColliderView {
+                id: tile_id,
+                body: tile_def.body,
+                filter: tile_def.filter,
+                kind: tile_def.kind,
+            };
+            if !solid_pair(view, tile_view) || !self.is_dynamic(*body) {
+                continue;
+            }
+            let Some(contact) = contact_manifold(shape, &tile_shape(tile)) else {
+                continue;
+            };
+            let material = material.mix(tile_def.material);
+            let mut contact_points = contact.points;
+            if self.centered_contact(*body, tile_def.body, contact.normal, &contact_points)? {
+                let midpoint = Vec2Fx::new(
+                    contact_points[0]
+                        .point
+                        .x
+                        .add(contact_points[1].point.x)
+                        .div(Fx::from_int(2)),
+                    contact_points[0]
+                        .point
+                        .y
+                        .add(contact_points[1].point.y)
+                        .div(Fx::from_int(2)),
+                );
+                let depth = contact_points[0].depth.max(contact_points[1].depth);
+                contact_points = vec![crate::collide::ContactPoint {
+                    point: midpoint,
+                    depth,
+                }];
+            }
+            let points = contact_points
+                .into_iter()
+                .map(|point| ManifoldPoint {
+                    point: point.point,
+                    depth: point.depth,
+                    normal_impulse: Fx::ZERO,
+                    tangent_impulse: Fx::ZERO,
+                    bias: Fx::ZERO,
+                })
+                .collect();
+            manifolds.push(Manifold {
+                a: *body,
+                b: tile_def.body,
                 normal: contact.normal,
                 friction: material.friction,
                 restitution: material.restitution,

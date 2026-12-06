@@ -8,6 +8,7 @@ type Bounds = (Vec2Fx, Vec2Fx);
 struct Entry {
     body: BodyId,
     boxes: Vec<Bounds>,
+    cells: Vec<Option<TileCoord>>,
 }
 
 /// Collider bounds for the broad phase.
@@ -33,6 +34,7 @@ impl BroadPhase {
             Entry {
                 body,
                 boxes: vec![shape.bounds()],
+                cells: vec![None],
             },
         );
     }
@@ -45,13 +47,20 @@ impl BroadPhase {
         bounds: TileRect,
         solid: &[TileCoord],
     ) {
-        let boxes = solid
+        let cells: Vec<TileCoord> = solid
             .iter()
             .copied()
             .filter(|&at| tile_in_bounds(bounds, at))
-            .map(tile_bounds)
             .collect();
-        self.entries.insert(id, Entry { body, boxes });
+        let boxes = cells.iter().copied().map(tile_bounds).collect();
+        self.entries.insert(
+            id,
+            Entry {
+                body,
+                boxes,
+                cells: cells.into_iter().map(Some).collect(),
+            },
+        );
     }
 
     /// Inserts a tile map collider shape. Returns false for a convex shape.
@@ -68,6 +77,42 @@ impl BroadPhase {
             }
             ColliderShape::Convex(_) => false,
         }
+    }
+
+    /// Candidate convex-to-tile cell pairs, one per overlapping solid cell.
+    ///
+    /// The pair lists the smaller collider ID first and orders cells by ascending tile coordinate,
+    /// so the solver sees the same rows whatever the insertion order.
+    pub fn tile_cell_pairs(&self) -> Vec<(ColliderId, ColliderId, TileCoord)> {
+        let mut boxes: Vec<(ColliderId, Vec2Fx, Vec2Fx, Option<TileCoord>)> = Vec::new();
+        for (&id, entry) in &self.entries {
+            for (&(min, max), &cell) in entry.boxes.iter().zip(&entry.cells) {
+                boxes.push((id, min, max, cell));
+            }
+        }
+        boxes.sort_unstable_by_key(|&(id, min, _, _)| (min.x.0, id.0, min.y.0));
+        let mut pairs = BTreeSet::new();
+        for i in 0..boxes.len() {
+            let (first, a_min, a_max, a_cell) = boxes[i];
+            for &(second, b_min, b_max, b_cell) in &boxes[i + 1..] {
+                if b_min.x.0 > a_max.x.0 {
+                    break;
+                }
+                if first == second || a_min.y.0 > b_max.y.0 || b_min.y.0 > a_max.y.0 {
+                    continue;
+                }
+                let tile = match (a_cell, b_cell) {
+                    (Some(tile), None) | (None, Some(tile)) => tile,
+                    _ => continue,
+                };
+                pairs.insert(if first < second {
+                    (first, second, tile)
+                } else {
+                    (second, first, tile)
+                });
+            }
+        }
+        pairs.into_iter().collect()
     }
 
     pub fn remove(&mut self, id: ColliderId) {
