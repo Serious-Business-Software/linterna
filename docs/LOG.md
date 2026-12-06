@@ -3620,3 +3620,10 @@ Results: the ten-link chain still settles and sleeps, its mid-swing checkpoint c
 Plan: keep each contact point's accumulated normal and tangent impulse from the previous tick, match it by collider pair plus clipped feature slot or tile cell, apply it before the velocity passes, and clamp the accumulated tangent impulse as sequential impulses requires. A changed contact set drops its old impulses instead of applying one stale point to a new face. Store the matched rows in the fixed solver checkpoint beside the joint rows so contact continuation still restores exactly. A five box stack with alternate cells offset by one unit and friction 4 never sleeps in the fixed iteration budget without these carried impulses, which is the measurable case the new test uses. The first red file is `crates/physics/tests/fixed_warm_start.rs`: on the parent the offset stack was still moving after 400 ticks, while the loaded chain case already held.
 
 Results: the offset stack sleeps by tick 234, the heavier ten-link chain settles with every anchor within 0.01 units, and the existing contact, checkpoint, stack and sleep tests pass.
+
+
+## [P-11] Restore warm-start rows and position iterations exactly
+
+Plan: the preceding commits already keep joint and contact rows in the fixed solver checkpoint, so make the iteration setting part of that saved state too and expose the restored row counts for the checkpoint test. Write `solver.position_iterations` into the checkpoint payload, reject a restore when the live config differs, and add a `warm_row_counts` accessor that reports both row maps. The new file is `crates/physics/tests/fixed_warm_checkpoint.rs`: its mid-swing chain and floor restore both warm row kinds non-empty and compare 120 continuation hashes, while the second case changes only `position_iterations` and requires a rejected restore. On the parent the file did not compile because the accessor was missing.
+
+Results: the restore keeps both warm row maps non-empty and continues with identical hashes for all 120 ticks, and a checkpoint from the default profile is rejected by a world whose position iteration count differs. All physics tests pass.

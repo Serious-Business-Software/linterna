@@ -1851,6 +1851,7 @@ impl FixedWorld {
         let mut bytes = Vec::new();
         bytes.extend(SOLVER_MAGIC);
         put_u32(&mut bytes, SOLVER_VERSION);
+        put_u32(&mut bytes, self.config.solver.position_iterations);
         put_u32(
             &mut bytes,
             u32::try_from(topology.len())
@@ -1915,6 +1916,9 @@ impl FixedWorld {
         let mut reader = Reader::new(bytes);
         if reader.take(MAGIC_LEN)? != SOLVER_MAGIC || reader.word()? != SOLVER_VERSION {
             return Err(PhysicsError::InvalidCheckpoint);
+        }
+        if reader.word()? != config.solver.position_iterations {
+            return Err(PhysicsError::IncompatibleCheckpoint);
         }
         let topology_len = reader.word()? as usize;
         let topology = CommandState::decode(reader.take(topology_len)?)
@@ -2126,6 +2130,13 @@ impl PhysicsBackend for FixedWorld {
             stats: SolverStats::default(),
         };
         Ok(())
+    }
+
+    fn warm_row_counts(&self) -> (u32, u32) {
+        (
+            u32::try_from(self.joint_warm.len()).unwrap_or(u32::MAX),
+            u32::try_from(self.contact_warm.len()).unwrap_or(u32::MAX),
+        )
     }
 
     fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}

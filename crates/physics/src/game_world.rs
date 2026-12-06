@@ -119,6 +119,11 @@ impl PhysicsWorld {
         }
     }
 
+    /// Number of joint and contact warm rows in the restored solver, for checkpoint parity checks.
+    pub fn warm_row_counts(&self) -> (u32, u32) {
+        self.backend.warm_row_counts()
+    }
+
     /// The canonical checkpoint digest: the same domain-tagged bytes every game folds into its hash.
     pub fn state_hash(&self) -> StateHash {
         hash_checkpoint(&self.snapshot())
