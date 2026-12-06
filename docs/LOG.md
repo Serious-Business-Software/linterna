@@ -3485,3 +3485,9 @@ Results: the state machine tests cover ordered transitions and guards, hook orde
 Plan: add a per-agent `Blackboard<K>` over `BTreeMap`, so iteration follows key order. Values are the closed `Value` enum with bool, i32, `Fx`, entity or body id as u64, and `WorldPos`; fixed values serialize as raw integers and positions use the game's serde helper. Typed getters keep game code from matching every read. Keys and values hash in order through `game::StateHasher`. The first failing test was `crates/ai/tests/blackboard.rs`, which failed on the parent because `Blackboard` and `Value` did not exist.
 
 Results: typed values round-trip, removal returns the old value, string and enum keys iterate in ascending order, and a serde round trip hashes identically while a changed boolean hashes differently. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-1] Add behaviour tree leaves and builder
+
+Plan: add the first half of the data-driven behaviour tree, a shared definition built in code and a small `TreeRuntime` per agent. This step covers the `Status` result, the `Leaf` trait, condition and action leaves supplied as closures, and a fluent builder that creates a single-leaf tree. The first failing test was `crates/ai/tests/behavior_tree_leaves.rs`, which failed on the parent because the `ai` crate had no behaviour module and its `BehaviorTree`, `Leaf` and `Status` symbols did not exist.
+
+Results: conditions map true to success and false to failure, action leaves run against the context, and a custom leaf resumes while it reports running. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
