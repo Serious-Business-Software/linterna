@@ -697,53 +697,111 @@ impl FixedWorld {
                 }
             }
         }
-        if !manifolds.is_empty() || !joints.is_empty() {
-            self.stats.awake_rows = manifolds
+        if manifolds.is_empty() && joints.is_empty() {
+            self.update_sleep(&manifolds, &joints);
+            return Ok(());
+        }
+
+        let islands = self.islands(&manifolds, &joints);
+        let mut island_of = BTreeMap::new();
+        for (index, island) in islands.iter().enumerate() {
+            for &body in island {
+                island_of.insert(body, index);
+            }
+        }
+        let awake: Vec<bool> = islands
+            .iter()
+            .map(|island| {
+                island
+                    .iter()
+                    .any(|id| self.bodies.get(id).is_some_and(|body| !body.sleeping))
+            })
+            .collect();
+        let mut contacts: Vec<Vec<usize>> = vec![Vec::new(); islands.len()];
+        for (index, manifold) in manifolds.iter().enumerate() {
+            let anchor = if self.is_dynamic(manifold.a) {
+                manifold.a
+            } else {
+                manifold.b
+            };
+            if let Some(&island) = island_of.get(&anchor) {
+                contacts[island].push(index);
+            }
+        }
+        for island in 0..islands.len() {
+            let rows = contacts[island]
                 .iter()
-                .map(|manifold| manifold.points.len() as u32 * 2)
-                .sum::<u32>()
-                .saturating_add(
-                    joints
-                        .iter()
-                        .map(|(_, joint)| joint_row_count(joint))
-                        .sum::<u32>(),
-                );
-            let count = manifolds.len();
-            let passes = self.config.solver.iterations.saturating_mul(2).max(2);
-            for pass in 0..passes {
-                let reverse = pass % 2 == 1;
-                for step in 0..count {
-                    let index = if reverse { count - 1 - step } else { step };
-                    let manifold = &mut manifolds[index];
-                    if !self.active(manifold) {
-                        continue;
+                .map(|&index| manifolds[index].points.len() as u32 * 2)
+                .sum::<u32>();
+            if awake[island] {
+                self.stats.awake_rows = self.stats.awake_rows.saturating_add(rows);
+            } else {
+                self.stats.sleeping_rows = self.stats.sleeping_rows.saturating_add(rows);
+            }
+        }
+
+        let velocity_iterations = self.config.solver.iterations.max(1);
+        for pass in 0..velocity_iterations {
+            for step in 0..islands.len() {
+                let island = if pass % 2 == 1 {
+                    islands.len() - 1 - step
+                } else {
+                    step
+                };
+                if !awake[island] {
+                    continue;
+                }
+                if pass % 2 == 1 {
+                    for &index in contacts[island].iter().rev() {
+                        self.solve_manifold(&mut manifolds, index)?;
                     }
-                    self.stats.solved_rows = self
-                        .stats
-                        .solved_rows
-                        .saturating_add(manifold.points.len() as u32 * 2);
-                    self.solve_normal(manifold)?;
-                    for point in 0..manifold.points.len() {
-                        self.solve_tangent(manifold, point)?;
+                } else {
+                    for &index in &contacts[island] {
+                        self.solve_manifold(&mut manifolds, index)?;
                     }
                 }
-                self.solve_joints(&joints)?;
             }
-            // A hanging chain needs more joint sweeps than contacts: each ascending pass only
-            // spreads the gravity impulse one link further, so cap the extra work and let the
-            // jointed island reach the sleep threshold.
-            let extra = joints.len().saturating_mul(64).min(1024);
-            for _ in 0..extra {
-                self.solve_joints(&joints)?;
-            }
-            if !manifolds.is_empty() {
-                self.shock(&manifolds)?;
-                self.position_correct(&mut manifolds)?;
-            }
-            let joint_indices: Vec<usize> = (0..joints.len()).collect();
-            self.position_correct_joint_indices(&joints, &joint_indices)?;
+            self.solve_joints(&joints)?;
         }
+        // A hanging chain needs more joint sweeps than contacts: each ascending pass only
+        // spreads the gravity impulse one link further, so cap the extra work and let the
+        // jointed island reach the sleep threshold.
+        let extra = joints.len().saturating_mul(64).min(1024);
+        for _ in 0..extra {
+            self.solve_joints(&joints)?;
+        }
+        for island in 0..islands.len() {
+            if !awake[island] {
+                continue;
+            }
+            if !contacts[island].is_empty() {
+                self.shock(&manifolds, &contacts[island])?;
+                self.position_correct(&mut manifolds, &contacts[island])?;
+            }
+        }
+        let joint_indices: Vec<usize> = (0..joints.len()).collect();
+        self.position_correct_joint_indices(&joints, &joint_indices)?;
         self.update_sleep(&manifolds, &joints);
+        Ok(())
+    }
+
+    fn solve_manifold(
+        &mut self,
+        manifolds: &mut [Manifold],
+        index: usize,
+    ) -> Result<(), PhysicsError> {
+        let manifold = &mut manifolds[index];
+        if !self.active(manifold) {
+            return Ok(());
+        }
+        self.stats.solved_rows = self
+            .stats
+            .solved_rows
+            .saturating_add(manifold.points.len() as u32 * 2);
+        self.solve_normal(manifold)?;
+        for point in 0..manifold.points.len() {
+            self.solve_tangent(manifold, point)?;
+        }
         Ok(())
     }
 
@@ -1280,8 +1338,9 @@ impl FixedWorld {
         Ok(())
     }
 
-    fn shock(&mut self, manifolds: &[Manifold]) -> Result<(), PhysicsError> {
-        for manifold in manifolds {
+    fn shock(&mut self, manifolds: &[Manifold], indices: &[usize]) -> Result<(), PhysicsError> {
+        for &index in indices {
+            let manifold = &manifolds[index];
             if manifold.normal.y.raw() >= -16_384 || !self.is_dynamic(manifold.b) {
                 continue;
             }
@@ -1315,14 +1374,19 @@ impl FixedWorld {
         }
     }
 
-    fn position_correct(&mut self, manifolds: &mut [Manifold]) -> Result<(), PhysicsError> {
+    fn position_correct(
+        &mut self,
+        manifolds: &mut [Manifold],
+        indices: &[usize],
+    ) -> Result<(), PhysicsError> {
         let beta = Fx(13_107);
         for _ in 0..self.config.solver.position_iterations.max(1) {
-            for manifold in manifolds.iter_mut() {
+            for &index in indices {
+                self.stats.solved_rows = self.stats.solved_rows.saturating_add(1);
+                let manifold = &mut manifolds[index];
                 if !self.active(manifold) {
                     continue;
                 }
-                self.stats.solved_rows = self.stats.solved_rows.saturating_add(1);
                 let depth = manifold
                     .points
                     .iter()

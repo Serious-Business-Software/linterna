@@ -3593,3 +3593,9 @@ Results: all eight high-bit combinations keep their base gid, decode to the righ
 Plan: make the fixed solver's pass counts configuration instead of constants and expose the work it did on the committed tick. Add `solver.position_iterations`, validate it against the same 256 bound as the velocity passes, use it for contact and joint position corrections, and add `SolverStats` with awake, sleeping and solved row counts to `TickResult`. Count normal, tangent and joint rows while the existing solver sweeps run; the per-island accounting replaces the flat row count in the next step. The first red file is `crates/physics/tests/fixed_solver_stats.rs`, which failed to compile on the parent because `SolverStats` and `TickResult::solver` did not exist.
 
 Results: a resting box reports awake and solved rows, the solved count stays within the velocity plus position pass budget times the awake rows, and the position iteration count default is 4. All physics tests pass.
+
+## [P-11] Solve and sleep per island
+
+Plan: solve each connected group of awake dynamic bodies on its own instead of sweeping every manifold in the world. Build islands from contacts and joints, map each manifold to the island of its dynamic body, count awake rows for awake islands and sleeping rows for the rest, and skip sleeping islands in the velocity and position passes. This keeps a sleeping stack out of the work a nearby moving island does. The first red file is `crates/physics/tests/fixed_island_sleep.rs`: on the parent a settled ten box stack reported no sleeping rows, because all rows were counted as awake.
+
+Results: the stack sleeps and its final tick reports sleeping rows with zero awake and solved rows. The existing physics tests pass.
