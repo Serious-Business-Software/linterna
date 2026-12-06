@@ -660,7 +660,8 @@ impl FixedWorld {
 
     fn solve_contacts(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
         let mut manifolds = self.manifolds()?;
-        self.wake_islands(&manifolds, moving);
+        let joints = self.joint_list();
+        self.wake_islands(&manifolds, &joints, moving);
         if !manifolds.is_empty() {
             for manifold in &mut manifolds {
                 if manifold.restitution > Fx::ZERO {
@@ -677,6 +678,8 @@ impl FixedWorld {
                     }
                 }
             }
+        }
+        if !manifolds.is_empty() || !joints.is_empty() {
             let count = manifolds.len();
             let passes = self.config.solver.iterations.saturating_mul(2).max(2);
             for pass in 0..passes {
@@ -692,15 +695,177 @@ impl FixedWorld {
                         self.solve_tangent(manifold, point)?;
                     }
                 }
+                self.solve_joints(&joints)?;
             }
-            self.shock(&manifolds)?;
-            self.position_correct(&mut manifolds)?;
+            if !manifolds.is_empty() {
+                self.shock(&manifolds)?;
+                self.position_correct(&mut manifolds)?;
+            }
+            self.position_correct_joints(&joints)?;
         }
-        self.update_sleep(&manifolds);
+        self.update_sleep(&manifolds, &joints);
         Ok(())
     }
 
-    fn islands(&self, manifolds: &[Manifold]) -> Vec<Vec<BodyId>> {
+    fn joint_list(&self) -> Vec<(JointId, JointDef)> {
+        self.topology
+            .joints
+            .iter()
+            .map(|(&id, &def)| (id, def))
+            .collect()
+    }
+
+    fn solve_joints(&mut self, joints: &[(JointId, JointDef)]) -> Result<(), PhysicsError> {
+        for (_, joint) in joints {
+            if !self.joint_active(joint) {
+                continue;
+            }
+            match joint.kind {
+                JointKind::Revolute => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    for axis in [
+                        Vec2Fx::new(Fx::ONE, Fx::ZERO),
+                        Vec2Fx::new(Fx::ZERO, Fx::ONE),
+                    ] {
+                        self.solve_joint_axis(joint, first, second, axis)?;
+                    }
+                }
+                JointKind::Distance { length } => {
+                    let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                    let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                    let axis = joint_axis(second.sub(first));
+                    let _ = length;
+                    self.solve_joint_axis(joint, first, second, axis)?;
+                }
+                _ => (),
+            }
+        }
+        Ok(())
+    }
+
+    fn solve_joint_axis(
+        &mut self,
+        joint: &JointDef,
+        first: Vec2Fx,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<(), PhysicsError> {
+        let relative =
+            self.relative_velocity_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
+        let mass = self.effective_mass_at(joint.bodies[0], first, joint.bodies[1], second, axis)?;
+        let lambda = relative.neg().mul(mass);
+        let impulse = axis.scale(lambda);
+        self.apply_contact(joint.bodies[0], first, impulse)?;
+        self.apply_contact(
+            joint.bodies[1],
+            second,
+            Vec2Fx::new(impulse.x.neg(), impulse.y.neg()),
+        )?;
+        Ok(())
+    }
+
+    fn joint_active(&self, joint: &JointDef) -> bool {
+        joint.bodies.iter().any(|id| {
+            self.is_dynamic(*id) && self.bodies.get(id).is_some_and(|body| !body.sleeping)
+        })
+    }
+
+    fn world_anchor(&self, id: BodyId, local: Vec2Fx) -> Result<Vec2Fx, PhysicsError> {
+        let body = self.bodies.get(&id).ok_or(PhysicsError::MissingBody(id))?;
+        let center = relative_vec(&self.config, body.pose.position)?;
+        let (sin, cos) = sin_cos(body.pose.rotation);
+        Ok(center.add(rotate(local, sin, cos)))
+    }
+
+    fn relative_velocity_at(
+        &self,
+        a: BodyId,
+        first: Vec2Fx,
+        b: BodyId,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let relative = self
+            .point_velocity(a, first)?
+            .sub(self.point_velocity(b, second)?);
+        Ok(dot(relative, axis))
+    }
+
+    fn effective_mass_at(
+        &self,
+        a: BodyId,
+        first: Vec2Fx,
+        b: BodyId,
+        second: Vec2Fx,
+        axis: Vec2Fx,
+    ) -> Result<Fx, PhysicsError> {
+        let cross = |r: Vec2Fx| r.x.mul(axis.y).sub(r.y.mul(axis.x));
+        let first_cross = cross(self.lever_arm(a, first)?);
+        let second_cross = cross(self.lever_arm(b, second)?);
+        let inverse = self
+            .inverse_mass(a)
+            .add(self.inverse_mass(b))
+            .add(self.inverse_inertia(a).mul(first_cross).mul(first_cross))
+            .add(self.inverse_inertia(b).mul(second_cross).mul(second_cross));
+        if inverse <= Fx::ZERO {
+            Ok(Fx::ZERO)
+        } else {
+            Ok(Fx::ONE.div(inverse))
+        }
+    }
+
+    fn position_correct_joints(
+        &mut self,
+        joints: &[(JointId, JointDef)],
+    ) -> Result<(), PhysicsError> {
+        let beta = Fx(32_768);
+        for _ in 0..8 {
+            for (_, joint) in joints {
+                if !self.joint_active(joint) {
+                    continue;
+                }
+                let first = self.world_anchor(joint.bodies[0], joint.anchors[0])?;
+                let second = self.world_anchor(joint.bodies[1], joint.anchors[1])?;
+                let delta = second.sub(first);
+                match joint.kind {
+                    JointKind::Revolute => {
+                        self.correct_translation(joint, delta, beta)?;
+                    }
+                    JointKind::Distance { length } => {
+                        let current = delta.length_raw() as i32;
+                        let direction = joint_axis(delta);
+                        let error = Fx(current - length.raw());
+                        self.correct_translation(joint, direction.scale(error), beta)?;
+                    }
+                    _ => (),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn correct_translation(
+        &mut self,
+        joint: &JointDef,
+        error: Vec2Fx,
+        beta: Fx,
+    ) -> Result<(), PhysicsError> {
+        let a = joint.bodies[0];
+        let b = joint.bodies[1];
+        let inverse = self.inverse_mass(a).add(self.inverse_mass(b));
+        if inverse <= Fx::ZERO || error == Vec2Fx::ZERO {
+            return Ok(());
+        }
+        let magnitude = beta.div(inverse);
+        let first = error.scale(self.inverse_mass(a).mul(magnitude));
+        let second = error.scale(self.inverse_mass(b).mul(magnitude));
+        self.shift(a, first)?;
+        self.shift(b, Vec2Fx::new(second.x.neg(), second.y.neg()))?;
+        Ok(())
+    }
+
+    fn islands(&self, manifolds: &[Manifold], joints: &[(JointId, JointDef)]) -> Vec<Vec<BodyId>> {
         let ids: Vec<BodyId> = self
             .bodies
             .keys()
@@ -715,6 +880,18 @@ impl FixedWorld {
             if self.is_dynamic(manifold.a) && self.is_dynamic(manifold.b) {
                 edges.entry(manifold.a).or_default().insert(manifold.b);
                 edges.entry(manifold.b).or_default().insert(manifold.a);
+            }
+        }
+        for (_, joint) in joints {
+            if self.is_dynamic(joint.bodies[0]) && self.is_dynamic(joint.bodies[1]) {
+                edges
+                    .entry(joint.bodies[0])
+                    .or_default()
+                    .insert(joint.bodies[1]);
+                edges
+                    .entry(joint.bodies[1])
+                    .or_default()
+                    .insert(joint.bodies[0]);
             }
         }
         let mut visited = BTreeSet::new();
@@ -741,7 +918,12 @@ impl FixedWorld {
         islands
     }
 
-    fn wake_islands(&mut self, manifolds: &[Manifold], moving: &BTreeSet<BodyId>) {
+    fn wake_islands(
+        &mut self,
+        manifolds: &[Manifold],
+        joints: &[(JointId, JointDef)],
+        moving: &BTreeSet<BodyId>,
+    ) {
         let mut supported = BTreeSet::new();
         for manifold in manifolds {
             if moving.contains(&manifold.a) && self.is_dynamic(manifold.b) {
@@ -751,7 +933,14 @@ impl FixedWorld {
                 supported.insert(manifold.a);
             }
         }
-        let islands = self.islands(manifolds);
+        for (_, joint) in joints {
+            for [first, second] in [joint.bodies, [joint.bodies[1], joint.bodies[0]]] {
+                if moving.contains(&first) && self.is_dynamic(second) {
+                    supported.insert(second);
+                }
+            }
+        }
+        let islands = self.islands(manifolds, joints);
         for island in islands {
             let awake = island
                 .iter()
@@ -771,11 +960,11 @@ impl FixedWorld {
         }
     }
 
-    fn update_sleep(&mut self, manifolds: &[Manifold]) {
+    fn update_sleep(&mut self, manifolds: &[Manifold], joints: &[(JointId, JointDef)]) {
         let linear = self.config.sleep.linear_threshold.raw();
         let angular = self.config.sleep.angular_threshold.raw();
         let needed = self.config.sleep.consecutive_ticks;
-        for island in self.islands(manifolds) {
+        for island in self.islands(manifolds, joints) {
             let settled = island.iter().all(|id| {
                 let body = &self.bodies[id];
                 let can_sleep = self.topology.body(*id).is_some_and(|def| {
@@ -1182,6 +1371,8 @@ impl PhysicsBackend for FixedWorld {
         next.integrate_velocities(&moving)?;
         next.solve_contacts(&moving)?;
         next.advance_positions()?;
+        let joints = next.joint_list();
+        next.position_correct_joints(&joints)?;
         next.check_envelope()?;
         next.topology = staged.state;
         *self = next;
@@ -1249,6 +1440,19 @@ impl PhysicsBackend for FixedWorld {
     }
 
     fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}
+}
+
+fn dot(a: Vec2Fx, b: Vec2Fx) -> Fx {
+    a.x.mul(b.x).add(a.y.mul(b.y))
+}
+
+fn joint_axis(delta: Vec2Fx) -> Vec2Fx {
+    let direction = delta.normalize_or_zero();
+    if direction == Vec2Fx::ZERO {
+        Vec2Fx::new(Fx::ONE, Fx::ZERO)
+    } else {
+        direction
+    }
 }
 
 fn tiles_connected(tiles: &[TileCoord]) -> bool {

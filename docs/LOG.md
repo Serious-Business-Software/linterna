@@ -3154,3 +3154,9 @@ Results: the deepest overlap in that pile is now under 1/8 of a unit for a tick 
 Plan: declare `Capability::TileContacts` now that the fixed solver builds dynamic tile manifolds, casts fast bodies against static tile walls, and keeps a touching body out of a wall. The first red file is `crates/physics/tests/fixed_tile_door.rs`: on the parent the factory reported no tile-contact capability, while the door case already toggled with the solid tile after P-9. The claim turns the existing `verify_door_contact` quality check on for the fixed backend.
 
 Results: the fixed factory claims tile contacts, and a dynamic circle crosses an opened door tile but stops at a closed one. The new test file passes, as do the existing physics tests.
+
+## [P-10] Solve revolute and distance joints in the fixed solver
+
+Plan: collect the topology's joints once per tick, wake jointed islands together, and solve each joint in ascending `JointId` order inside the same sequential-impulse passes as contacts. Revolute joints drive the two anchor velocities to zero along two axes, and distance joints solve only along the line between their anchors. A translation-only positional correction runs before and after pose advance, so the finite rotation step cannot leave the anchors apart. No warm-start impulse is kept, so the checkpoint payload is unchanged. The first red file is `crates/physics/tests/fixed_joint_revolute_distance.rs`: on the parent the pendulum anchor drifted past 1000 raw units on its first solved tick and the distance joint stretched past 700 raw units.
+
+Results: the pendulum keeps its anchor within 655 raw units for 600 ticks and turns more than thirty degrees, and the distance joint keeps its length within 655 raw units while swinging. The existing physics tests pass.
