@@ -243,3 +243,126 @@ pub fn closest_on_mesh_polygon(mesh: &NavMesh, polygon: u32, point: Point) -> Po
 fn inside_convex(points: &[Point], point: Point) -> bool {
     (0..points.len()).all(|i| cross(points[i], points[(i + 1) % points.len()], point) >= 0)
 }
+
+/// A string-pulled path in world space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NavPath {
+    /// Waypoints from the start to the goal, or to the closest reachable point.
+    pub points: Vec<Point>,
+    /// True when the last point is the requested goal.
+    pub complete: bool,
+}
+
+impl NavMesh {
+    /// Finds the shortest corridor path from `start` to `goal` and string-pulls it.
+    ///
+    /// A search limit returns an incomplete path ending at the closest reachable point. A start
+    /// or goal outside the mesh, or a goal in a disconnected polygon, returns `PathError`.
+    pub fn find_path(
+        &self,
+        start: Point,
+        goal: Point,
+        limits: NavLimits,
+    ) -> Result<NavPath, PathError> {
+        let corridor = self.polygon_path(start, goal, limits)?;
+        let last = *corridor.polygons.last().unwrap_or(&0);
+        let endpoint = if corridor.complete {
+            goal
+        } else {
+            closest_on_mesh_polygon(self, last, goal)
+        };
+        let mut portals = Vec::with_capacity(corridor.polygons.len().saturating_sub(1) + 1);
+        for pair in corridor.polygons.windows(2) {
+            let side = self
+                .portal_side(pair[0], pair[1])
+                .unwrap_or((endpoint, endpoint));
+            portals.push(side);
+        }
+        portals.push((endpoint, endpoint));
+        Ok(NavPath {
+            points: funnel(start, &portals),
+            complete: corridor.complete,
+        })
+    }
+
+    fn portal_side(&self, from: u32, to: u32) -> Option<(Point, Point)> {
+        let mut best: Option<(u128, Point, Point)> = None;
+        for portal in &self.portals {
+            let (left, right) = if portal.from_polygon == from && portal.to_polygon == to {
+                (portal.from, portal.to)
+            } else if portal.from_polygon == to && portal.to_polygon == from {
+                (portal.to, portal.from)
+            } else {
+                continue;
+            };
+            let a = self.vertices[left as usize];
+            let b = self.vertices[right as usize];
+            let dx = i128::from(a.x.raw()) - i128::from(b.x.raw());
+            let dy = i128::from(a.y.raw()) - i128::from(b.y.raw());
+            let length = (dx * dx + dy * dy) as u128;
+            if best.is_none_or(|(longest, _, _)| length > longest) {
+                best = Some((length, a, b));
+            }
+        }
+        best.map(|(_, left, right)| (left, right))
+    }
+}
+
+fn triarea2(a: Point, b: Point, c: Point) -> i128 {
+    let abx = i128::from(b.x.raw()) - i128::from(a.x.raw());
+    let aby = i128::from(b.y.raw()) - i128::from(a.y.raw());
+    let acx = i128::from(c.x.raw()) - i128::from(a.x.raw());
+    let acy = i128::from(c.y.raw()) - i128::from(a.y.raw());
+    abx * acy - aby * acx
+}
+
+fn funnel(start: Point, portals: &[(Point, Point)]) -> Vec<Point> {
+    let mut path = vec![start];
+    let mut apex = start;
+    let mut left = start;
+    let mut right = start;
+    let mut left_index = 0;
+    let mut right_index = 0;
+    let mut i = 0;
+    while i < portals.len() {
+        let (next_left, next_right) = portals[i];
+        if triarea2(apex, right, next_right) <= 0 {
+            if apex == right || triarea2(apex, left, next_right) > 0 {
+                right = next_right;
+                right_index = i;
+            } else {
+                path.push(left);
+                apex = left;
+                let apex_index = left_index;
+                left = apex;
+                right = apex;
+                left_index = apex_index;
+                right_index = apex_index;
+                i = apex_index + 1;
+                continue;
+            }
+        }
+        if triarea2(apex, left, next_left) >= 0 {
+            if apex == left || triarea2(apex, right, next_left) < 0 {
+                left = next_left;
+                left_index = i;
+            } else {
+                path.push(right);
+                apex = right;
+                let apex_index = right_index;
+                left = apex;
+                right = apex;
+                left_index = apex_index;
+                right_index = apex_index;
+                i = apex_index + 1;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let goal = portals.last().map(|(left, _)| *left).unwrap_or(start);
+    if path.last() != Some(&goal) {
+        path.push(goal);
+    }
+    path
+}

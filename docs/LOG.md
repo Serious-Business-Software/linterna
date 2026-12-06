@@ -3443,3 +3443,9 @@ Results: a hole expands by the radius, a square boundary shrinks by it, zero rad
 Plan: add point location by convex edge tests and A* over polygon neighbours. Settle lower total cost first, break ties by lower remaining estimate then lower polygon index, count settled polygons against `NavLimits`, and return a partial corridor to the settled polygon closest to the goal when the limit is reached. The first red test was `crates/nav/tests/path_search.rs`: the parent had no `NavLimits`, `PathError`, `PolygonPath`, `locate` or `polygon_path`.
 
 Results: the L shape corridor crosses its portal, a disconnected goal is unreachable, points outside the mesh name the failing end, a one-node limit returns an incomplete corridor ending at the start polygon, and two runs give equal results. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] String-pull the polygon corridor
+
+Plan: add `NavPath` and `find_path`, which turns each corridor crossing into an oriented portal segment, appends the goal as a zero-width portal, and runs the funnel algorithm to remove unnecessary waypoints. A partial corridor ends at the closest point on its last polygon, and a finished corridor ends at the goal. The first red test was `crates/nav/tests/funnel_path.rs`: the parent had no `find_path` or `NavPath`, and the first funnel orientation chose the far portal endpoint instead of the inner corner.
+
+Results: the L-shape path rounds the inner corner at `(3, 3)`, a straight shot keeps only its ends, a one-node limit stops at the closest reachable corner, an open room gives the direct line, and two runs agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
