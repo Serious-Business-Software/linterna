@@ -3657,3 +3657,9 @@ Results: the facade and engine table tests pass, `cargo xtask assets --check` pa
 Plan: the release after v0.1.0 adds backward-compatible features (the `linterna` facade with `run`, `play` and sounds, fixed-point operators, `serde_fx`, the samples with sprites and the guide, navigation meshes, the AI crate, autotiling with Tiled and LDtk import, scene prefabs and the island solver), so the workspace version moves to 0.2.0, a minor bump. No code changes.
 
 Results: `Cargo.toml` and `Cargo.lock` carry 0.2.0.
+
+## [G8] Build the survival game on the linterna facade
+
+Plan: the game-ready plan builds the survival slice using only the public API, so that anything missing or awkward becomes the next engine work. The survival crate now depends on `linterna` (without the window, audio and gamepad features, since it is a library the app runs) instead of `fixed`, `game` and `world`, and every engine path in its source goes through `linterna::`. The existing tests are unchanged and keep the engine crates as dev-dependencies. The first failing test is `crates/survival/tests/public_api_only.rs`, which reads the manifest and fails on the parent because the game lists the engine crates.
+
+Results: the port needed no facade change, because the facade re-exports `fixed`, `game` and `world` whole; every survival test passes, and clippy is clean for survival and app.

@@ -2819,6 +2819,7 @@ version = "0.2.0"
 dependencies = [
  "fixed",
  "game",
+ "linterna",
  "schemars",
  "serde",
  "world",
