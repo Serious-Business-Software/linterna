@@ -3383,3 +3383,9 @@ Results: `Fx`, `Vec2Fx` and `Option<Fx>` round-trip through JSON as raw integers
 Plan: someone starting a game needs a complete, small example to copy. Add `crates/samples`, a library of games built only on `linterna`, with a binary per game and headless tests. The first is Dodge, a top-down survival game: chasers spawn at the arena edge from `TickCtx::rand` and home in on the player, and the score is the time survived. It uses the F-74 operators and F-75 `serde_fx` in its config. `cargo run -p samples --bin dodge` plays it. The first failing test is `crates/samples/tests/dodge.rs`, which does not compile on the parent because the crate is missing.
 
 Results: the same seed and inputs give the same hash and a different seed does not, the player stops at the arena wall, a player who stands still is caught and Action restarts the run, and a bad config is refused by field name.
+
+## [F-77] Add a platformer sample
+
+Plan: the second sample is a side-on platformer, the other genre most starting projects need. Gravity, running and jumping use plain fixed-point AABB movement, moved one axis at a time and pushed out of solid boxes, so landing heights are exact. The level has a wall, two grounds with a gap, two floating platforms and three coins; falling below the level respawns at the configured start. `cargo run -p samples --bin platformer` plays it. The first failing test is `crates/samples/tests/platformer.rs`, which does not compile on the parent because the module is missing.
+
+Results: the player lands exactly on the ground, a jump peaks above four units and lands back at the same height, the wall stops the player, running into the gap falls and respawns, touching a coin collects it and the run replays to the same hash, and a start inside a solid is refused.

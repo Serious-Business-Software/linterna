@@ -5,3 +5,4 @@
 #![forbid(unsafe_code)]
 
 pub mod dodge;
+pub mod platformer;
