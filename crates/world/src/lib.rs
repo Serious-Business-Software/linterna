@@ -15,8 +15,8 @@ mod tiles;
 mod visibility;
 
 pub use autotile::{
-    AutoTileMask, AutoTileRules, BLOB_MASKS, TerrainId, TerrainRule, blob_index, blob_mask,
-    edge_mask, reduce_blob, wang_mask,
+    AutoTileMask, AutoTileRules, AutotileLayer, BLOB_MASKS, TerrainId, TerrainRule, blob_index,
+    blob_mask, edge_mask, reduce_blob, wang_mask,
 };
 pub use coords::{CHUNK_SIZE, ChunkCoord, TileCoord};
 pub use distance::{

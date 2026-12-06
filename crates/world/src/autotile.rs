@@ -1,11 +1,30 @@
-//! Autotiling: mask functions and per-terrain rules for choosing a tile variant.
+//! Autotiling: choose a tile variant for a cell from its neighbours, then write it to a [`TileMap`].
 //!
-//! The rules describe which tile IDs to use for each neighbour mask. A layer that applies them
-//! to a [`crate::TileMap`] is added on top of these building blocks.
+//! ```
+//! use std::collections::BTreeMap;
+//! use world::{
+//!     AutoTileMask, AutoTileRules, AutotileLayer, Chunk, ChunkCoord, TerrainRule, Tile,
+//!     TileCoord, TileMap,
+//! };
+//!
+//! fn empty(_: u32, _: ChunkCoord) -> Chunk {
+//!     Chunk::filled(Tile::EMPTY)
+//! }
+//!
+//! let mut rules = AutoTileRules::new(AutoTileMask::Edge);
+//! rules.add_terrain(1, TerrainRule::new(BTreeMap::from([(0, 10), (15, 11)])));
+//! let mut layer = AutotileLayer::new(rules);
+//! let mut map = TileMap::new(0, 0, empty);
+//! layer.set_terrain(&mut map, TileCoord { x: 0, y: 0 }, Some(1));
+//! assert_eq!(map.get(TileCoord { x: 0, y: 0 }).id, 10);
+//! ```
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use game::StateHasher;
 use serde::{Deserialize, Serialize};
+
+use crate::{Tile, TileCoord, TileMap};
 
 /// A terrain layer's value. Zero is a convenient "no terrain" marker.
 pub type TerrainId = u16;
@@ -168,4 +187,181 @@ impl AutoTileRules {
         self.add_terrain(terrain, rule);
         self
     }
+}
+
+/// A terrain layer that writes autotiled variants into a [`TileMap`].
+///
+/// [`Self::apply`] recomputes every cell it has touched, while [`Self::set_terrain`] recomputes
+/// only the edited cell and its eight neighbours.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutotileLayer {
+    rules: AutoTileRules,
+    terrain: BTreeMap<TileCoord, TerrainId>,
+    written: BTreeSet<TileCoord>,
+}
+
+impl AutotileLayer {
+    /// A layer with no terrain cells yet.
+    pub fn new(rules: AutoTileRules) -> Self {
+        Self {
+            rules,
+            terrain: BTreeMap::new(),
+            written: BTreeSet::new(),
+        }
+    }
+
+    /// The rule set this layer applies.
+    pub fn rules(&self) -> &AutoTileRules {
+        &self.rules
+    }
+
+    /// The terrain at a cell, or `None` for an empty cell.
+    pub fn terrain(&self, coord: TileCoord) -> Option<TerrainId> {
+        self.terrain.get(&coord).copied()
+    }
+
+    /// The whole terrain layer, in coordinate order.
+    pub fn terrain_map(&self) -> &BTreeMap<TileCoord, TerrainId> {
+        &self.terrain
+    }
+
+    /// Sets or clears one cell, then recomputes it and its eight neighbours.
+    ///
+    /// Returns the previous terrain value.
+    pub fn set_terrain(
+        &mut self,
+        map: &mut TileMap,
+        coord: TileCoord,
+        terrain: Option<TerrainId>,
+    ) -> Option<TerrainId> {
+        let previous = match terrain {
+            Some(terrain) => self.terrain.insert(coord, terrain),
+            None => self.terrain.remove(&coord),
+        };
+        let mut dirty = BTreeSet::new();
+        dirty.insert(coord);
+        for (dx, dy) in NEIGHBOURS {
+            if let Some(neighbour) = offset(coord, dx, dy) {
+                dirty.insert(neighbour);
+            }
+        }
+        self.refresh(map, dirty);
+        previous
+    }
+
+    /// Recomputes every cell that has terrain or touches terrain, plus every cell this layer
+    /// has written before. This is the deterministic full rebuild.
+    pub fn apply(&mut self, map: &mut TileMap) {
+        let mut dirty = self.written.clone();
+        for &coord in self.terrain.keys() {
+            dirty.insert(coord);
+            for (dx, dy) in NEIGHBOURS {
+                if let Some(neighbour) = offset(coord, dx, dy) {
+                    dirty.insert(neighbour);
+                }
+            }
+        }
+        self.refresh(map, dirty);
+    }
+
+    /// Writes the layer's terrain and rules to a state hasher.
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "Uses the engine's StateHasher"
+    )]
+    pub fn hash(&self, h: &mut StateHasher) {
+        h.write_u32(0x4155544f);
+        h.write_u32(match self.rules.mask {
+            AutoTileMask::Edge => 0,
+            AutoTileMask::Blob => 1,
+            AutoTileMask::Wang => 2,
+        });
+        h.write_u32(self.rules.terrains.len() as u32);
+        for (&terrain, rule) in &self.rules.terrains {
+            h.write_u32(u32::from(terrain));
+            h.write_u32(u32::from(rule.solid));
+            h.write_u32(u32::from(rule.opaque));
+            h.write_u32(rule.connects.len() as u32);
+            for &other in &rule.connects {
+                h.write_u32(u32::from(other));
+            }
+            h.write_u32(rule.variants.len() as u32);
+            for (&index, &tile) in &rule.variants {
+                h.write_u32(u32::from(index));
+                h.write_u32(u32::from(tile));
+            }
+        }
+        h.write_u32(self.terrain.len() as u32);
+        for (&coord, &terrain) in &self.terrain {
+            h.write_i32(coord.x);
+            h.write_i32(coord.y);
+            h.write_u32(u32::from(terrain));
+        }
+    }
+
+    fn refresh(&mut self, map: &mut TileMap, dirty: BTreeSet<TileCoord>) {
+        for coord in dirty {
+            match self.tile_at(coord) {
+                Some(tile) => {
+                    if map.get(coord) != tile {
+                        map.set(coord, tile);
+                    }
+                    self.written.insert(coord);
+                }
+                None => {
+                    if self.written.remove(&coord) {
+                        map.set(coord, Tile::EMPTY);
+                    }
+                }
+            }
+        }
+    }
+
+    fn tile_at(&self, coord: TileCoord) -> Option<Tile> {
+        let terrain = self.terrain.get(&coord).copied()?;
+        let rule = self.rules.terrains.get(&terrain)?;
+        let same = |dx, dy| {
+            offset(coord, dx, dy)
+                .and_then(|neighbour| self.terrain.get(&neighbour).copied())
+                .is_some_and(|other| other == terrain || rule.connects.contains(&other))
+        };
+        let mask = match self.rules.mask {
+            AutoTileMask::Edge => edge_mask([same(0, -1), same(1, 0), same(0, 1), same(-1, 0)]),
+            AutoTileMask::Blob => blob_mask([
+                same(0, -1),
+                same(1, -1),
+                same(1, 0),
+                same(1, 1),
+                same(0, 1),
+                same(-1, 1),
+                same(-1, 0),
+                same(-1, -1),
+            ]),
+            AutoTileMask::Wang => wang_mask([same(-1, -1), same(1, -1), same(1, 1), same(-1, 1)]),
+        };
+        let id = rule.variants.get(&self.rules.mask.index(mask)).copied()?;
+        Some(Tile {
+            id,
+            solid: rule.solid,
+            opaque: rule.opaque,
+        })
+    }
+}
+
+const NEIGHBOURS: [(i8, i8); 8] = [
+    (0, -1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+    (0, 1),
+    (-1, 1),
+    (-1, 0),
+    (-1, -1),
+];
+
+fn offset(coord: TileCoord, dx: i8, dy: i8) -> Option<TileCoord> {
+    Some(TileCoord {
+        x: coord.x.checked_add(i32::from(dx))?,
+        y: coord.y.checked_add(i32::from(dy))?,
+    })
 }

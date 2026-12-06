@@ -3527,3 +3527,9 @@ Results: the state machine and behaviour tree produce identical decisions and st
 Plan: add the always-on autotile mask primitives and rule types. The 4-bit edge mask and 4-corner Wang mask expose their bit order, the 8-bit blob mask reduces to the standard 47 connected neighbourhoods, and the rule types map a terrain to variant tile IDs, connecting terrains and solid and opaque flags. The first failing test was `crates/world/tests/autotile_masks_basic.rs`, which did not compile on the parent because the mask functions and rule types did not exist.
 
 Results: edge and Wang masks index every bit, the blob table has 47 unique canonical masks and every raw mask reduces into it, and terrain rules keep their variants, connections and flags. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-3] Apply autotile variants to a layer
+
+Plan: add the `AutotileLayer` that stores terrain cells, applies the mask for the rule set, and writes the chosen variant into a tile map. It supports single-cell edits, a full `apply` rebuild, connected terrains and a deterministic state hash. The first failing test was `crates/world/tests/autotile_masks.rs`, which did not compile on the parent because `AutotileLayer` and its methods did not exist.
+
+Results: edge, blob and Wang layers pick lone, corner, T-junction, line and full-interior variants, solid and opaque flags reach every variant, and connected terrains share their edge masks. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
