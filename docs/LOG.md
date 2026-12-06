@@ -3407,3 +3407,9 @@ Results: the guide's game builds, its test passes (60 ticks of holding right mov
 Plan: the samples should work with the same tools as the other games, so add `dodge` and `platformer` to the preview catalog (`linterna mcp --previews`), to the CLI dispatch (`linterna game-run dodge`, `game-capture`) and to replay verification, each with a default config file in `crates/samples`. They stay out of the default catalog, like the physics fixture. The first failing tests are `crates/app/tests/samples_registered.rs`, which fails on the parent because the games are unknown, and `crates/samples/tests/default_configs.rs`, which fails because the config files are missing.
 
 Results: both samples are previews and not in the default catalog, each runs 120 ticks from its default config and its recorded replay verifies, and each config file matches the game's `Default`. Headless 640x360 captures on the cloud builder show Dodge's arena, player, chasers and score, and the platformer's wall, grounds, platforms, coins and player.
+
+## [E-5] Add the nav crate and deterministic triangulation
+
+Plan: add the `nav` crate with fixed-point polygon predicates and a deterministic ear-clipping triangulator. Validate loops before clipping and reject too few corners, repeated or collinear corners, zero area and self-intersections with distinct errors. The first red test was `crates/nav/tests/triangulate.rs`: the parent has no `nav` crate or `triangulate_simple` symbol, so it failed to compile on the missing imports.
+
+Results: convex, concave and clockwise loops triangulate counterclockwise, their triangle area sums to the loop area, and the invalid cases return the expected errors. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
