@@ -43,7 +43,7 @@ fn spanish_french_german_and_italian_match_their_categories() {
 
 #[test]
 fn european_and_brazilian_portuguese_differ_at_zero() {
-    assert_eq!(cat("pt", 0), Other);
+    assert_eq!(cat("pt", 0), One);
     assert_eq!(cat("pt", 1), One);
     assert_eq!(cat("pt", 2), Other);
     assert_eq!(cat("pt-PT", 0), Other);

@@ -106,7 +106,6 @@ pub fn plural_categories(locale: &Locale) -> &'static [PluralCategory] {
         "cs" => CZECH,
         "ru" | "pl" => RUSSIAN,
         "fr" | "es" | "it" => ONE_MANY_OTHER,
-        "pt" if locale.region() == Some("BR") => ONE_MANY_OTHER,
         "pt" => ONE_MANY_OTHER,
         "ja" | "ko" | "zh" => OTHER,
         _ => ONE_OTHER,
@@ -192,7 +191,8 @@ pub fn plural_category(locale: &Locale, count: i64) -> PluralCategory {
                 PluralCategory::Other
             }
         }
-        "pt" if locale.region() == Some("BR") => {
+        // CLDR gives plain `pt` the Brazilian rule; only `pt-PT` counts exactly 1 as `one`.
+        "pt" if locale.region() != Some("PT") => {
             if n <= 1 {
                 PluralCategory::One
             } else if million(n) {

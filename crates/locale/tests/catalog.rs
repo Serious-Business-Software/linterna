@@ -182,7 +182,7 @@ fn a_catalog_keeps_the_table_locale_for_plural_rules() {
         .unwrap();
     let args = Args::new().with("count", 0);
     assert_eq!(
-        catalog.format(&loc("pt-BR"), "files", &args).unwrap(),
-        "0 ficheiros"
+        catalog.format(&loc("pt-PT"), "files", &args).unwrap(),
+        "0 ficheiro"
     );
 }

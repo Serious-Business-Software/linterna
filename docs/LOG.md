@@ -3282,3 +3282,9 @@ type and no `direction` or `is_rtl` methods.
 Results: the required RTL languages and script overrides pass, as do the LTR languages, the short
 names and serde-facing enum values. `cargo fmt --all --check`, `cargo clippy --workspace
 --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Give plain Portuguese the CLDR default plural rule
+
+Plan: review found that plain `pt` (and any region but Brazil) used the European rule, where only 1 is `one`. In CLDR the `pt` rule is the Brazilian one (0 and 1 are `one`) and only `pt-PT` differs, so `pt` and regions such as `pt-AO` now follow it. First failing test: `crates/locale/tests/plural_portuguese_default.rs`, which saw `Other` for `pt` with 0.
+
+Results: `pt`, `pt-BR` and `pt-AO` treat 0 and 1 as `one`; `pt-PT` treats only 1 as `one`; millions are `many` in both. `crates/locale/tests/catalog.rs` encoded the old rule (a `pt` table giving `other` for 0); it now asks for `pt-PT` through a `pt` table and expects `one`, which still proves the table locale picks the rule. `crates/locale/tests/plurals.rs` also asserted `other` for `pt` with 0 and now asserts `one`. Both edits need reviewer overrides.
