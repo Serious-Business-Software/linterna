@@ -61,6 +61,10 @@ pub struct PopfallState {
 
 pub struct Popfall;
 
+/// Points for each popped ball and for each ball that falls.
+pub const POP_POINTS: u32 = 10;
+pub const DROP_POINTS: u32 = 20;
+
 /// The board for `level`: the configured layout for level 1 when there is one, otherwise generated.
 fn board(config: &PopfallConfig, seed: u32, level: u32) -> Grid {
     match Grid::from_rows(&config.layout) {
@@ -115,7 +119,21 @@ impl Popfall {
         state.next = pick(state.seed, &mut state.draws, &state.grid);
     }
 
-    fn land(state: &mut PopfallState) {
+    /// Reloads any launcher colour that is no longer on the board.
+    fn refill(state: &mut PopfallState) {
+        let colors = state.grid.colors();
+        if colors.is_empty() {
+            return;
+        }
+        if !colors.contains(&state.current) {
+            state.current = pick(state.seed, &mut state.draws, &state.grid);
+        }
+        if !colors.contains(&state.next) {
+            state.next = pick(state.seed, &mut state.draws, &state.grid);
+        }
+    }
+
+    fn land(state: &mut PopfallState, ctx: &mut TickCtx) {
         let Some(shot) = state.shot.take() else {
             return;
         };
@@ -124,6 +142,12 @@ impl Popfall {
             return;
         };
         state.grid.set(row, col, shot.color);
+        let (popped, fell) = state.grid.settle(row, col);
+        state.score += popped * POP_POINTS + fell * DROP_POINTS;
+        if popped > 0 {
+            ctx.emit("pop", popped, fell as i32);
+        }
+        Popfall::refill(state);
     }
 }
 
@@ -161,7 +185,7 @@ impl Game for Popfall {
         Ok(Popfall::fresh(config, seed))
     }
 
-    fn tick(state: &mut PopfallState, inputs: &Inputs, _ctx: &mut TickCtx) {
+    fn tick(state: &mut PopfallState, inputs: &Inputs, ctx: &mut TickCtx) {
         let input = inputs.players[0];
         let pressed = input.buttons & buttons::ACTION != 0 && state.held & buttons::ACTION == 0;
         state.held = input.buttons;
@@ -172,7 +196,7 @@ impl Game for Popfall {
         state.aim = (state.aim - turn).clamp(AIM_MIN, AIM_MAX);
         if let Some(shot) = state.shot.as_mut() {
             if shot.fly(&state.grid, state.presses) {
-                Popfall::land(state);
+                Popfall::land(state, ctx);
             }
         } else if pressed {
             Popfall::fire(state);

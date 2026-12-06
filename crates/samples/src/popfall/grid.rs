@@ -152,6 +152,20 @@ impl Grid {
         found
     }
 
+    /// Pops the same-colour cluster through `(row, col)` when it holds at least three balls, then drops whatever
+    /// no longer hangs from the ceiling. Returns how many popped and how many fell.
+    pub fn settle(&mut self, row: usize, col: usize) -> (u32, u32) {
+        let color = self.get(row, col);
+        let cluster = self.flood(&[(row, col)], |c| c == color && c != 0);
+        if cluster.len() < 3 {
+            return (0, 0);
+        }
+        for &(r, c) in &cluster {
+            self.set(r, c, 0);
+        }
+        (cluster.len() as u32, self.drop_floating())
+    }
+
     /// Removes every ball no longer connected to the ceiling and returns how many fell.
     pub fn drop_floating(&mut self) -> u32 {
         let top: Vec<(usize, usize)> = (0..COLS).map(|c| (0, c)).collect();
