@@ -3419,3 +3419,9 @@ Results: convex, concave and clockwise loops triangulate counterclockwise, their
 Plan: extend the triangulator with holes. Validate each hole as a simple loop, require it inside the outer boundary, reject crossing or overlapping loops, orient the outer loop counterclockwise and holes clockwise, bridge each hole from its rightmost vertex to the nearest visible corner, then clip the merged loop. The first red test was `crates/nav/tests/holes.rs`: the parent exported no `triangulate` function taking holes, so the import failed to compile.
 
 Results: squares with one and two holes plus an uneven hole in a concave loop keep triangle area equal to outer area minus hole area, clockwise hole input is normalized, and overlapping holes return `SelfIntersecting`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Merge triangles into convex polygons and record portals
+
+Plan: add `NavMesh`, which greedily merges adjacent triangles while their union stays strictly convex, then records each shared edge as a portal and fills both polygons' neighbour slots. Pairs are tried in ascending polygon and edge order, so merging is deterministic. The first red test was `crates/nav/tests/mesh.rs`: the parent had no `NavMesh`, `Portal` or `merge_triangles` symbols.
+
+Results: a square merges to one quadrilateral, the L shape merges to two convex polygons joined by one portal, every polygon winds counterclockwise, and meshes with a hole have both neighbour slots filled. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

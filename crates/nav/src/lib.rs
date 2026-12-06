@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod geom;
+pub mod mesh;
 pub mod triangulate;
 
 pub use geom::{NavError, NavPolygon, point_in_polygon, polygon_area2};
+pub use mesh::{NavMesh, Portal, merge_triangles};
 pub use triangulate::{Triangulation, triangulate, triangulate_simple};
