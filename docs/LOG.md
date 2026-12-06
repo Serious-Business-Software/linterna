@@ -3437,3 +3437,9 @@ Results: an open three by two region becomes one polygon, a solid centre cell ke
 Plan: add `shrink_polygons`, which normalizes the outer loop counterclockwise and holes clockwise, shifts every edge left by the radius, and joins consecutive shifted lines at their intersection. Reject a radius that reverses an edge, crosses the loop or collapses its area, and expose `NavMesh::from_polygons_with_radius` for path clearance. The first red test was `crates/nav/tests/clearance.rs`: the parent had no radius-aware constructor, so the import failed.
 
 Results: a hole expands by the radius, a square boundary shrinks by it, zero radius equals the base mesh, clockwise holes are normalized, and a radius larger than the room returns `RadiusTooLarge`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Search polygon corridors with A*
+
+Plan: add point location by convex edge tests and A* over polygon neighbours. Settle lower total cost first, break ties by lower remaining estimate then lower polygon index, count settled polygons against `NavLimits`, and return a partial corridor to the settled polygon closest to the goal when the limit is reached. The first red test was `crates/nav/tests/path_search.rs`: the parent had no `NavLimits`, `PathError`, `PolygonPath`, `locate` or `polygon_path`.
+
+Results: the L shape corridor crosses its portal, a disconnected goal is unreachable, points outside the mesh name the failing end, a one-node limit returns an incomplete corridor ending at the start polygon, and two runs give equal results. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.

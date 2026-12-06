@@ -4,11 +4,13 @@
 pub mod geom;
 pub mod mesh;
 pub mod offset;
+pub mod path;
 pub mod tilemap;
 pub mod triangulate;
 
 pub use geom::{NavError, NavPolygon, point_in_polygon, polygon_area2};
 pub use mesh::{NavMesh, Portal, merge_triangles};
 pub use offset::shrink_polygons;
+pub use path::{NavLimits, PathError, PolygonPath, closest_on_polygon, closest_on_segment};
 pub use tilemap::tile_mesh;
 pub use triangulate::{Triangulation, triangulate, triangulate_simple};
