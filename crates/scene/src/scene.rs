@@ -1,21 +1,21 @@
 //! The scene graph, its node storage and its world-transform cache.
 
-use crate::{Node, NodeId, Position, SceneError, WorldTransform};
+use crate::{ComponentStore, Node, NodeId, Position, SceneError, WorldTransform};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Slot {
-    generation: u32,
-    value: Option<Node>,
+pub(crate) struct Slot {
+    pub(crate) generation: u32,
+    pub(crate) value: Option<Node>,
 }
 
 /// A deterministic scene graph. Nodes are stored in stable generational slots and children are
 /// ordered, so depth-first traversal has one fixed order.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Scene<C = ()> {
-    slots: Vec<Slot>,
+    pub(crate) slots: Vec<Slot>,
     roots: Vec<NodeId>,
-    pub(crate) components: Vec<(NodeId, C)>,
+    pub(crate) components: ComponentStore<C>,
     #[serde(skip)]
     recomputes: u64,
 }
@@ -32,7 +32,7 @@ impl<C> Scene<C> {
         Scene {
             slots: Vec::new(),
             roots: Vec::new(),
-            components: Vec::new(),
+            components: ComponentStore::new(),
             recomputes: 0,
         }
     }
@@ -218,6 +218,40 @@ impl<C> Scene<C> {
             .expect("computed above"))
     }
 
+    /// The component store.
+    pub fn components(&self) -> &ComponentStore<C> {
+        &self.components
+    }
+
+    /// The component store for direct edits.
+    pub fn components_mut(&mut self) -> &mut ComponentStore<C> {
+        &mut self.components
+    }
+
+    /// Attaches a component to a live node, returning the one it replaced.
+    pub fn set_component(&mut self, id: NodeId, component: C) -> Result<Option<C>, SceneError> {
+        self.live_index(id)?;
+        Ok(self.components.insert(id, component))
+    }
+
+    /// Borrows a node's component.
+    pub fn component(&self, id: NodeId) -> Result<Option<&C>, SceneError> {
+        self.live_index(id)?;
+        Ok(self.components.get(id))
+    }
+
+    /// Mutably borrows a node's component.
+    pub fn component_mut(&mut self, id: NodeId) -> Result<Option<&mut C>, SceneError> {
+        self.live_index(id)?;
+        Ok(self.components.get_mut(id))
+    }
+
+    /// Removes a node's component.
+    pub fn remove_component(&mut self, id: NodeId) -> Result<Option<C>, SceneError> {
+        self.live_index(id)?;
+        Ok(self.components.remove(id))
+    }
+
     /// Depth-first traversal in root order, then child order.
     pub fn walk(&self) -> Walk<'_, C> {
         Walk {
@@ -308,7 +342,7 @@ impl<C> Scene<C> {
                 slot.value = None;
                 slot.generation = slot.generation.wrapping_add(1).max(1);
             }
-            self.components.retain(|(owner, _)| *owner != id);
+            self.components.remove(id);
         }
         Ok(())
     }

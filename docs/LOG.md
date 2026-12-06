@@ -3317,3 +3317,9 @@ Results: a parent move recomputes only its dirty subtree, a clean sibling keeps 
 Plan: complete the edit surface with reparenting both while keeping local transforms and while keeping world transforms, sibling reordering, subtree removal with generation bumps, depth-first traversal, find by name and slash-separated path lookup. Cycles are rejected before the graph changes. The first failing test is `crates/scene/tests/hierarchy.rs`, which does not compile on the parent because the edit and traversal methods are missing.
 
 Results: stale ids stay stale after slot reuse, both reparent modes agree on world transforms, cycles are errors, sibling order and depth-first traversal are stable, subtree removal clears descendants, and good and bad path lookups return the expected result. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
+
+## [E-4] Add typed components, serde restore and state hashing
+
+Plan: add a generic component store keyed by node id with iteration in node-id order, a `Component` trait whose default state hash uses the serde form, and a scene hash that covers slots, generations, local transforms, names, flags, z order, parents, children and components but not world caches. Serialization keeps the generational slots and cached transforms, so restore gives the same next ids and the same world transforms. The first failing test is `crates/scene/tests/components_hash.rs`, which does not compile on the parent because the component store and scene hash methods are missing.
+
+Results: component iteration is sorted, components follow node removal, a JSON round trip reproduces the same JSON, hash, world transforms and next id, and the hash ignores transform caches while covering component edits. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test -p scene` pass.
