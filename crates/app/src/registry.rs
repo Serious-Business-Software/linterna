@@ -8,6 +8,8 @@ use std::path::Path;
 const SURVIVAL_CONFIG: &str = include_str!("../../survival/survival.json");
 const PARTICLES_CONFIG: &str = include_str!("../particles.json");
 const PHYSICS_FIXTURE_CONFIG: &str = include_str!("../../physics/physics-fixture.json");
+const DODGE_CONFIG: &str = include_str!("../../samples/dodge.json");
+const PLATFORMER_CONFIG: &str = include_str!("../../samples/platformer.json");
 
 /// The default catalog for agent sessions.
 pub fn agent_registry() -> agent::Registry {
@@ -43,6 +45,16 @@ pub fn agent_registry_with_previews() -> agent::Registry {
         PHYSICS_FIXTURE_CONFIG,
         "Physics fixture preview: stack, joints, bullets or character scene. Set /scene, and pin the matching scripted backend fields.",
     ));
+    registry.entries.push(agent::entry::<samples::dodge::Dodge>(
+        DODGE_CONFIG,
+        "Dodge sample: move with the axis and survive the chasers; Action restarts after being caught.",
+    ));
+    registry
+        .entries
+        .push(agent::entry::<samples::platformer::Platformer>(
+            PLATFORMER_CONFIG,
+            "Platformer sample: run with the x axis, jump with Action, collect three coins.",
+        ));
     registry
 }
 
@@ -79,6 +91,10 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
         "physics-fixture" => {
             game_cmd::execute::<physics::fixture::PhysicsFixture>(PHYSICS_FIXTURE_CONFIG, cmd)
         }
+        "dodge" => game_cmd::execute::<samples::dodge::Dodge>(DODGE_CONFIG, cmd),
+        "platformer" => {
+            game_cmd::execute::<samples::platformer::Platformer>(PLATFORMER_CONFIG, cmd)
+        }
         other => Err(unknown(other)),
     }
 }
@@ -99,6 +115,8 @@ pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
         "survival" => verify::<survival::SurvivalRun>(r)?,
         "particles" => verify::<crate::particles_preview::Particles>(r)?,
         "physics-fixture" => verify::<physics::fixture::PhysicsFixture>(r)?,
+        "dodge" => verify::<samples::dodge::Dodge>(r)?,
+        "platformer" => verify::<samples::platformer::Platformer>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {

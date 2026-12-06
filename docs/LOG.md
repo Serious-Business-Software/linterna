@@ -3401,3 +3401,9 @@ Results: an emitted event plays its configured sound on a recording backend and 
 Plan: add `docs/GUIDE.md`, one page from nothing to a tested game: running the samples, a new crate's manifest, a complete minimal game, what each `Game` method does, the determinism rules, a headless test, sound with `linterna::play` and `Sounds`, sprites through `cargo xtask assets`, a map of the other engine modules, and the known gaps (no hot reload, new games are not in the agent registry). The README links to it. Docs only, so no test; the guide's game and test were compiled and run as a temporary crate on the cloud builder before committing.
 
 Results: the guide's game builds, its test passes (60 ticks of holding right moves exactly 30 units and replays to the same hash), and clippy is clean.
+
+## [F-80] Register the samples as agent previews
+
+Plan: the samples should work with the same tools as the other games, so add `dodge` and `platformer` to the preview catalog (`linterna mcp --previews`), to the CLI dispatch (`linterna game-run dodge`, `game-capture`) and to replay verification, each with a default config file in `crates/samples`. They stay out of the default catalog, like the physics fixture. The first failing tests are `crates/app/tests/samples_registered.rs`, which fails on the parent because the games are unknown, and `crates/samples/tests/default_configs.rs`, which fails because the config files are missing.
+
+Results: both samples are previews and not in the default catalog, each runs 120 ticks from its default config and its recorded replay verifies, and each config file matches the game's `Default`. Headless 640x360 captures on the cloud builder show Dodge's arena, player, chasers and score, and the platformer's wall, grounds, platforms, coins and player.

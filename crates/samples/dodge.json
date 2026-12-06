@@ -1,0 +1,7 @@
+{
+  "half_width": 16,
+  "half_height": 10,
+  "player_speed": 10922,
+  "chaser_speed": 4681,
+  "spawn_every": 45
+}
