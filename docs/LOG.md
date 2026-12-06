@@ -3359,3 +3359,9 @@ Results: a small game written against `linterna::prelude` alone moves as expecte
 Plan: the red-green check accepted a parent compile failure only when every error code was an unresolved name. That refused correct steps whose new test needs a new operator (`E0369`), trait impl (`E0277`), trait method (`E0407`) or function where a module stood (`E0423`); E-4-6 and E-5-2 were sent back for exactly this, and the `Fx` operators step could not be written at all. The candidate must still compile and pass the same test, so any parent compile failure with an error code means the test needs code the candidate adds. `classify_parent_run` now returns red for any error code and keeps refusing a codeless failure. The first failing test is `xtask/tests/gate_red_any_compile_error.rs`, which fails on the parent by assertion. Two existing tests pinned the old rule and are updated with `--allow-protected-edits`.
 
 Results: operator, trait-impl, trait-method and module-as-function errors are red, a codeless failure is still refused, and PROCESS.md describes the new rule.
+
+## [F-74] Add standard operators to the fixed-point types
+
+Plan: game code had to write `a.mul(b)` and `pos.offset(v)` because `Fx`, `Vec2Fx` and `WorldPos` had no operator impls. Add `+`, `-`, `*`, `/`, unary `-` and the assigning forms for `Fx`; `+`, `-`, unary `-` and `* Fx` for `Vec2Fx`; `WorldPos + Vec2Fx`, `WorldPos - Vec2Fx` and `WorldPos - WorldPos` (the vector between two positions). Each operator calls the existing named method, so the bits are identical and determinism is unchanged. The first failing test is `crates/fixed/tests/operators.rs`, which does not compile on the parent because the impls are missing (counted as red since F-73).
+
+Results: every operator matches its named method across normal, zero and extreme values, assigning forms match, and positions round-trip through vectors, including across chunks.

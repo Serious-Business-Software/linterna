@@ -5,6 +5,7 @@ pub mod collide;
 pub mod ease;
 pub mod fx;
 pub mod hash;
+mod operators;
 pub mod ops;
 pub mod sqrt;
 pub mod vec2;
