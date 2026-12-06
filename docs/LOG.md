@@ -3202,3 +3202,17 @@ rule and `pt-BR` follows the Brazilian rule, so zero differs. The first red file
 Results: all listed boundaries pass, including Russian 1, 2, 5, 11, 21, 22, 25 and 111, and Arabic
 0, 1, 2, 3, 11, 100 and 101. The category lists match each language. `cargo fmt --all --check`,
 `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-2] Format localized numbers
+
+Plan: add `format_integer` and `format_fx` with per-locale grouping and decimal separators. English
+groups in threes with commas; German swaps them; French uses a narrow no-break space and comma;
+Hindi uses the Indian 3-then-2 grouping; Russian, Polish and Czech use a no-break space; and
+Arabic and Persian use their own separators. Fixed-point rounding uses integer arithmetic only. The
+first red file is `crates/locale/tests/numbers.rs`: it failed on the parent with unresolved
+`format_integer` and `format_fx` imports.
+
+Results: every separator and grouping example passes, including French `1 234,5` with U+202F and
+Hindi `12,34,567`; fixed-point values round half away from zero and pad trailing zeros. `cargo fmt
+--all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace`
+pass.
