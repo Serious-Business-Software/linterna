@@ -4,8 +4,10 @@
 //! No simulation state is mutated and every collection is ordered, so the same file always gives
 //! the same result.
 
+mod ldtk;
 mod tiled;
 
+pub use ldtk::{LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel, LdtkNeighbour, LdtkProject};
 pub use tiled::{TiledLayer, TiledMap, TiledObjectLayer, TiledTileset, TiledUnits};
 
 use std::collections::BTreeMap;
