@@ -64,6 +64,10 @@ pub struct Popfall;
 /// Points for each popped ball and for each ball that falls.
 pub const POP_POINTS: u32 = 10;
 pub const DROP_POINTS: u32 = 20;
+/// Points per level number for clearing a board.
+pub const CLEAR_POINTS: u32 = 100;
+/// A ball this many rows below the starting ceiling has crossed the danger line, and the run is over.
+pub const DANGER_ROW: u32 = 13;
 
 /// The board for `level`: the configured layout for level 1 when there is one, otherwise generated.
 fn board(config: &PopfallConfig, seed: u32, level: u32) -> Grid {
@@ -138,7 +142,7 @@ impl Popfall {
             return;
         };
         let Some((row, col)) = shot.snap(&state.grid, state.presses) else {
-            state.over = true;
+            Popfall::end(state, ctx);
             return;
         };
         state.grid.set(row, col, shot.color);
@@ -148,6 +152,37 @@ impl Popfall {
             ctx.emit("pop", popped, fell as i32);
         }
         Popfall::refill(state);
+        if state.grid.count() == 0 {
+            Popfall::advance(state, ctx);
+            return;
+        }
+        state.since_press += 1;
+        if state.since_press >= LevelParams::for_level(state.level).press_every {
+            state.since_press = 0;
+            state.presses += 1;
+            ctx.emit("press", state.presses, 0);
+        }
+        let lowest = state.grid.lowest_row().map_or(0, |r| r as u32);
+        if lowest + state.presses >= DANGER_ROW {
+            Popfall::end(state, ctx);
+        }
+    }
+
+    /// The board is clear: score it and hang the next level's board from a fresh ceiling.
+    fn advance(state: &mut PopfallState, ctx: &mut TickCtx) {
+        state.score += state.level * CLEAR_POINTS;
+        state.level += 1;
+        state.grid = board(&state.config, state.seed, state.level);
+        state.presses = 0;
+        state.since_press = 0;
+        state.current = pick(state.seed, &mut state.draws, &state.grid);
+        state.next = pick(state.seed, &mut state.draws, &state.grid);
+        ctx.emit("level", state.level, 0);
+    }
+
+    fn end(state: &mut PopfallState, ctx: &mut TickCtx) {
+        state.over = true;
+        ctx.emit("over", state.level, state.score as i32);
     }
 }
 
@@ -190,6 +225,9 @@ impl Game for Popfall {
         let pressed = input.buttons & buttons::ACTION != 0 && state.held & buttons::ACTION == 0;
         state.held = input.buttons;
         if state.over {
+            if pressed {
+                *state = Popfall::fresh(&state.config, state.seed);
+            }
             return;
         }
         let turn = i32::from(input.axis[0]) * state.config.aim_speed;
