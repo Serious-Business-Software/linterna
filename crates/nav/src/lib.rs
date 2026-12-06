@@ -20,5 +20,5 @@ pub use path::{
 };
 pub use query::NavRayHit;
 pub use steering::{SteeringAgent, arrive, avoid, flee, follow_path, seek, separation};
-pub use tilemap::tile_mesh;
+pub use tilemap::{tile_mesh, tile_mesh_with_radius};
 pub use triangulate::{Triangulation, triangulate, triangulate_simple};

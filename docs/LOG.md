@@ -3467,3 +3467,9 @@ Results: adding a box equals a full rebuild, removal equals a rebuild without it
 Plan: add seek, flee, arrive, path following, separation and a reciprocal local avoidance velocity. Every vector goes through `Vec2Fx`, neighbours are read in input order, coincident separation picks one of four fixed directions by index, and head-on avoidance picks its side from relative motion so both agents turn apart. The first red test was `crates/nav/tests/steering.rs`: the parent had none of the steering symbols.
 
 Results: seek reaches its speed limit on the target ray, flee points away, arrive slows and stops inside its radius, path following skips reached waypoints, symmetric separation cancels, coincident neighbours separate deterministically, head-on agents avoid to opposite sides, and repeated queries agree. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
+
+## [E-5] Keep tile-map paths clear of solid cells by the agent radius
+
+Plan: add `tile_mesh_with_radius`, which traces the walkable union's boundary edges into loops, strips collinear corners, offsets outer loops inward and holes outward, and meshes each component. A zero radius defers to `tile_mesh`, and a radius that closes a corridor returns `RadiusTooLarge`. The first red test was `crates/nav/tests/tile_clearance.rs`: the parent had no radius-aware tile builder, so it failed on the missing symbol.
+
+Results: a path around a solid block keeps more than the radius from every cell, a zero radius matches the plain tile mesh, a corridor narrower than twice the radius is rejected, and a fully solid region returns `Empty`. `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo test --workspace` pass.
