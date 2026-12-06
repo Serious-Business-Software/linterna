@@ -90,6 +90,13 @@ pub struct TreeRuntime {
 }
 
 impl TreeRuntime {
+    /// Creates an empty runtime for one agent of `tree`.
+    pub fn with_tree<C>(tree: &BehaviorTree<C>) -> TreeRuntime {
+        TreeRuntime {
+            nodes: vec![NodeRuntime::default(); tree.nodes.len()],
+        }
+    }
+
     /// The number of node slots in this runtime.
     pub fn len(&self) -> usize {
         self.nodes.len()
@@ -132,9 +139,7 @@ impl<C> BehaviorTree<C> {
 
     /// Creates an empty runtime for one agent.
     pub fn runtime(&self) -> TreeRuntime {
-        TreeRuntime {
-            nodes: vec![NodeRuntime::default(); self.nodes.len()],
-        }
+        TreeRuntime::with_tree(self)
     }
 
     /// Ticks the tree once, resuming any running child.
