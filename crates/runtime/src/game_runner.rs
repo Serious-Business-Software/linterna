@@ -7,7 +7,7 @@ use crate::gfx::Gfx;
 use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
-use crate::input::{self, RunnerInput};
+use crate::input::{self, RunnerInput, TouchPad, TouchPhase};
 use crate::plans::Plans;
 use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
@@ -143,6 +143,12 @@ struct GameRunner<G: Game> {
     #[cfg(not(target_arch = "wasm32"))]
     desktop: SharedDesktop,
     input: RunnerInput,
+    /// On-screen controls, shown on iOS from the start and elsewhere after the first touch (F-141).
+    touch: TouchPad,
+    /// The current draw list with the touch controls added, rebuilt each frame they are shown.
+    overlay: DrawList,
+    /// The app is in the background (iOS): no ticks and no drawing until it resumes.
+    suspended: bool,
     #[cfg(feature = "audio")]
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     stats: FrameStats,
@@ -167,6 +173,12 @@ impl<G: Game> GameRunner<G> {
         self.last_frame = now;
         let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
         self.input.set_viewport(viewport);
+        self.touch.set_viewport(viewport);
+        let mut touched = Vec::new();
+        self.touch.drain(&mut touched);
+        for event in touched {
+            self.input.push_device(event);
+        }
         self.input.begin_frame();
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.session.state()).max(1);
@@ -255,9 +267,18 @@ impl<G: Game> GameRunner<G> {
             return Ok(false);
         }
         let (state, tick) = (self.session.state(), self.session.tick_index());
-        let frame = self
-            .plans
-            .frame::<G>(state, [&self.prev, &self.curr], tick, t);
+        let curr = if self.touch.is_shown() {
+            self.overlay.clear();
+            for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
+                let space = self.curr.space(i);
+                self.overlay.push_in(space, *id, *snap, item.clone());
+            }
+            self.touch.draw(&mut self.overlay);
+            &self.overlay
+        } else {
+            &self.curr
+        };
+        let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
         g.present_game(&frame)
     }
 
@@ -339,6 +360,8 @@ impl<G: Game> GameRunner<G> {
 impl<G: Game> ApplicationHandler for GameRunner<G> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.gfx.is_some() {
+            self.suspended = false;
+            self.last_frame = Instant::now();
             return;
         }
         let attrs = Window::default_attributes()
@@ -347,6 +370,16 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         // On iOS the window is the whole screen; a requested size would shrink or overflow it (F-140).
         #[cfg(not(target_os = "ios"))]
         let attrs = attrs.with_inner_size(LogicalSize::new(1280.0, 720.0));
+        // Landscape, with the status bar and home indicator hidden and the screen edges given to the game first.
+        #[cfg(target_os = "ios")]
+        let attrs = {
+            use winit::platform::ios::{ScreenEdge, ValidOrientations, WindowAttributesExtIOS};
+            attrs
+                .with_valid_orientations(ValidOrientations::Landscape)
+                .with_prefers_home_indicator_hidden(true)
+                .with_prefers_status_bar_hidden(true)
+                .with_preferred_screen_edges_deferring_system_gestures(ScreenEdge::ALL)
+        };
         let made = el
             .create_window(attrs)
             .map_err(anyhow::Error::from)
@@ -370,8 +403,29 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         }
     }
 
+    fn suspended(&mut self, _el: &ActiveEventLoop) {
+        self.suspended = true;
+        self.touch.release_all();
+    }
+
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match &event {
+            WindowEvent::Touch(t) => {
+                let phase = match t.phase {
+                    winit::event::TouchPhase::Started => TouchPhase::Start,
+                    winit::event::TouchPhase::Moved => TouchPhase::Move,
+                    winit::event::TouchPhase::Ended => TouchPhase::End,
+                    winit::event::TouchPhase::Cancelled => TouchPhase::Cancel,
+                };
+                let px = [t.location.x as f32, t.location.y as f32];
+                self.touch.contact(t.id, phase, px);
+                #[cfg(feature = "audio")]
+                if let Some(audio) = self.audio.as_mut() {
+                    audio.unlock();
+                }
+                return;
+            }
+            WindowEvent::Focused(false) => self.touch.release_all(),
             WindowEvent::CloseRequested => {
                 el.exit();
                 return;
@@ -392,7 +446,9 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        if self.gfx.is_some() {
+        if self.suspended {
+            el.set_control_flow(ControlFlow::Wait);
+        } else if self.gfx.is_some() {
             self.frame(el);
         }
     }
@@ -483,6 +539,15 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         #[cfg(not(target_arch = "wasm32"))]
         desktop,
         input,
+        touch: {
+            let mut touch = TouchPad::new([1280, 720]);
+            if cfg!(target_os = "ios") {
+                touch.show();
+            }
+            touch
+        },
+        overlay: DrawList::default(),
+        suspended: false,
         #[cfg(feature = "audio")]
         audio,
         stats: FrameStats::with_window(WINDOW),
