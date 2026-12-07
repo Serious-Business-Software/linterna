@@ -1,0 +1,214 @@
+//! Package a game crate as an iOS app (F-142): `cargo xtask ios wickwood --run <simulator udid>`.
+//!
+//! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned:
+//! installing it needs the owner's signing team and a provisioning profile, which this task never touches.
+
+use crate::bundle::bundle_identifier;
+use anyhow::{Context, Result, bail};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const IOS_MIN_VERSION: &str = "16.0";
+const LANDSCAPE: [&str; 2] = [
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum IosTarget {
+    Simulator,
+    Device,
+}
+
+impl IosTarget {
+    pub fn triple(self) -> &'static str {
+        match self {
+            Self::Simulator => "aarch64-apple-ios-sim",
+            Self::Device => "aarch64-apple-ios",
+        }
+    }
+
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Simulator => "simulator",
+            Self::Device => "device",
+        }
+    }
+}
+
+/// The Info.plist of an iOS game: landscape only, full screen, iPhone and iPad.
+pub struct IosPlist<'a> {
+    pub name: &'a str,
+    pub identifier: &'a str,
+    pub executable: &'a str,
+    pub version: &'a str,
+}
+
+impl IosPlist<'_> {
+    pub fn to_xml(&self) -> String {
+        let mut xml = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\">\n<dict>\n",
+        );
+        for (key, value) in [
+            ("CFBundleName", self.name),
+            ("CFBundleDisplayName", self.name),
+            ("CFBundleIdentifier", self.identifier),
+            ("CFBundleExecutable", self.executable),
+            ("CFBundleShortVersionString", self.version),
+            ("CFBundleVersion", self.version),
+            ("CFBundlePackageType", "APPL"),
+            ("CFBundleInfoDictionaryVersion", "6.0"),
+            ("MinimumOSVersion", IOS_MIN_VERSION),
+        ] {
+            xml.push_str(&format!(
+                "    <key>{key}</key>\n    <string>{}</string>\n",
+                escape(value)
+            ));
+        }
+        let landscape: String = LANDSCAPE
+            .iter()
+            .map(|o| format!("        <string>{o}</string>\n"))
+            .collect();
+        for key in [
+            "UISupportedInterfaceOrientations",
+            "UISupportedInterfaceOrientations~ipad",
+        ] {
+            xml.push_str(&format!(
+                "    <key>{key}</key>\n    <array>\n{landscape}    </array>\n"
+            ));
+        }
+        xml.push_str(
+            "    <key>UIDeviceFamily</key>\n    <array>\n        <integer>1</integer>\n        \
+             <integer>2</integer>\n    </array>\n\
+             \x20   <key>UIRequiresFullScreen</key>\n    <true/>\n\
+             \x20   <key>UIStatusBarHidden</key>\n    <true/>\n\
+             \x20   <key>UILaunchScreen</key>\n    <dict/>\n</dict>\n</plist>\n",
+        );
+        xml
+    }
+}
+
+fn escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// `coin_rush` becomes `Coin Rush`.
+pub fn display_name(package: &str) -> String {
+    package
+        .split(['_', '-'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().collect::<String>() + chars.as_str()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The app bundle, relative to the workspace root.
+pub fn app_dir(package: &str, target: IosTarget) -> PathBuf {
+    Path::new("dist/ios")
+        .join(target.folder())
+        .join(format!("{}.app", display_name(package)))
+}
+
+fn build_binary(root: &Path, package: &str, target: IosTarget, release: bool) -> Result<PathBuf> {
+    let mut args = vec![
+        "build",
+        "--locked",
+        "--target",
+        target.triple(),
+        "-p",
+        package,
+    ];
+    args.extend(["--bin", package, "--message-format=json-render-diagnostics"]);
+    if release {
+        args.push("--release");
+    }
+    let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(root)
+        .args(&args)
+        .stderr(Stdio::inherit())
+        .output()
+        .context("could not start cargo")?;
+    if !output.status.success() {
+        bail!(
+            "the {} build of {package} failed ({}); if the target is missing, run `rustup target add {}` for the \
+             toolchain in rust-toolchain.toml",
+            target.triple(),
+            output.status,
+            target.triple()
+        );
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|msg| msg["reason"] == "compiler-artifact" && msg["target"]["name"] == package)
+        .find_map(|msg| msg["executable"].as_str().map(PathBuf::from))
+        .with_context(|| format!("cargo did not report the {package} executable"))
+}
+
+fn run_tool(program: &str, args: &[&str]) -> Result<()> {
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .with_context(|| format!("could not start {program}"))?;
+    if !status.success() {
+        bail!("{program} {} failed ({status})", args.join(" "));
+    }
+    Ok(())
+}
+
+/// Builds `package` for `target`, writes the app bundle under `dist/ios/`, signs a simulator build ad hoc, and with
+/// `run` installs and launches it on that booted simulator. Returns the bundle's path.
+pub fn build(
+    root: &Path,
+    package: &str,
+    target: IosTarget,
+    release: bool,
+    run: Option<&str>,
+) -> Result<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        bail!("building for iOS requires a macOS host with Xcode");
+    }
+    let binary = build_binary(root, package, target, release)?;
+    let app = root.join(app_dir(package, target));
+    let name = display_name(package);
+    let identifier = bundle_identifier(&name).context("the game has no bundle identifier")?;
+    let plist = IosPlist {
+        name: &name,
+        identifier: &identifier,
+        executable: package,
+        version: env!("CARGO_PKG_VERSION"),
+    };
+    fs::create_dir_all(&app)?;
+    fs::copy(&binary, app.join(package))
+        .with_context(|| format!("copying {}", binary.display()))?;
+    fs::write(app.join("Info.plist"), plist.to_xml())?;
+    let app_text = app.to_string_lossy().into_owned();
+    println!("wrote {app_text}");
+    match target {
+        IosTarget::Simulator => run_tool("codesign", &["--force", "--sign", "-", &app_text])?,
+        IosTarget::Device => println!(
+            "left unsigned: a device needs the owner's signing team and a provisioning profile for {identifier}"
+        ),
+    }
+    if let Some(udid) = run {
+        if target == IosTarget::Device {
+            bail!("--run installs on a simulator only");
+        }
+        run_tool("xcrun", &["simctl", "install", udid, &app_text])?;
+        run_tool("xcrun", &["simctl", "launch", udid, &identifier])?;
+    }
+    Ok(app)
+}

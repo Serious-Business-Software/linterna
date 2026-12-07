@@ -25,6 +25,18 @@ enum Command {
         #[arg(long, value_enum)]
         target: Target,
     },
+    /// Package a game crate as an iOS app in dist/ios/, optionally installing and launching it on a simulator.
+    Ios {
+        /// The game's package, which must have a binary of the same name.
+        package: String,
+        #[arg(long, value_enum, default_value = "simulator")]
+        target: xtask::ios::IosTarget,
+        #[arg(long)]
+        release: bool,
+        /// Install and launch on this booted simulator (its UDID from `xcrun simctl list devices booted`).
+        #[arg(long)]
+        run: Option<String>,
+    },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
         /// Write nothing; fail if any committed output differs from a fresh pack.
@@ -87,6 +99,16 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Bundle { game, target } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             xtask::bundle::build(root, game, target)?;
+            true
+        }
+        Command::Ios {
+            package,
+            target,
+            release,
+            run,
+        } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::ios::build(root, &package, target, release, run.as_deref())?;
             true
         }
         Command::Fonts { check } => {

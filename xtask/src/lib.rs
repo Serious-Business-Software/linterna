@@ -6,6 +6,7 @@ pub mod assets;
 pub mod audio;
 pub mod bundle;
 pub mod gate;
+pub mod ios;
 pub mod new_game;
 pub mod web;
 
