@@ -373,7 +373,7 @@ pub struct View {
 
 /// Items with a stable id (so the renderer can pair them across ticks to interpolate) and a `snap`
 /// flag meaning "do not interpolate from the previous position" (a teleport), each in a `Space`.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawList {
     items: Vec<(u32, bool, DrawItem)>,
     spaces: Vec<Space>,

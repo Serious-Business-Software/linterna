@@ -2,7 +2,7 @@
 //! material parameters and a fixed low resolution. Plain data with no GPU types; `Game::render` writes a
 //! `RenderPlan` for each tick and the renderer reads it. Nothing here feeds back into the simulation.
 
-use crate::draw::{Rgba, SpriteId};
+use crate::draw::{DrawList, Rgba, SpriteId, View};
 use fixed::Fx;
 use std::ops::RangeInclusive;
 
@@ -132,6 +132,174 @@ impl From<RangeInclusive<i8>> for LayerRange {
     }
 }
 
+/// One camera: a view of the world drawn into a rectangle of the scene.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CameraDesc {
+    pub view: View,
+    pub viewport: Viewport,
+    /// The world items drawn, by layer.
+    pub layers: LayerRange,
+    /// `None` uses `Game::ambient`.
+    pub ambient: Option<u8>,
+    /// `None` does not clear, so the scene's background shows.
+    pub clear: Option<Rgba>,
+    /// World-stage passes inside the viewport.
+    pub post: Vec<PostPass>,
+    /// Maps the mouse. With no camera marked, the lowest id does.
+    pub pointer: bool,
+    /// Places the audio listener. With no camera marked, the lowest id does.
+    pub listener: bool,
+}
+
+impl CameraDesc {
+    pub fn new(view: View) -> CameraDesc {
+        CameraDesc {
+            view,
+            viewport: Viewport::FULL,
+            layers: LayerRange::ALL,
+            ambient: None,
+            clear: None,
+            post: Vec::new(),
+            pointer: false,
+            listener: false,
+        }
+    }
+    pub fn viewport(self, viewport: Viewport) -> Self {
+        CameraDesc { viewport, ..self }
+    }
+    pub fn layers(self, r: impl Into<LayerRange>) -> Self {
+        CameraDesc {
+            layers: r.into(),
+            ..self
+        }
+    }
+    pub fn ambient(self, a: u8) -> Self {
+        CameraDesc {
+            ambient: Some(a),
+            ..self
+        }
+    }
+    pub fn clear(self, c: Rgba) -> Self {
+        CameraDesc {
+            clear: Some(c),
+            ..self
+        }
+    }
+    pub fn post(mut self, p: PostPass) -> Self {
+        self.post.push(p);
+        self
+    }
+    pub fn pointer(self) -> Self {
+        CameraDesc {
+            pointer: true,
+            ..self
+        }
+    }
+    pub fn listener(self) -> Self {
+        CameraDesc {
+            listener: true,
+            ..self
+        }
+    }
+}
+
+/// What a target draws: the game's world items in a layer range, or its own draw list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TargetContent {
+    Layers(LayerRange),
+    List,
+}
+
+/// How a drawn target is sampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    Nearest,
+    Linear,
+}
+
+/// An offscreen texture of `size` pixels, rendered through `view` every frame and drawn with `DrawItem::Target`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TargetDesc {
+    pub size: [u16; 2],
+    pub view: View,
+    pub content: TargetContent,
+    pub ambient: Option<u8>,
+    pub clear: Rgba,
+    pub filter: Filter,
+    pub post: Vec<PostPass>,
+}
+
+impl TargetDesc {
+    pub fn new(size: [u16; 2], view: View) -> TargetDesc {
+        TargetDesc {
+            size,
+            view,
+            content: TargetContent::Layers(LayerRange::ALL),
+            ambient: None,
+            clear: Rgba::new(0, 0, 0, 0),
+            filter: Filter::Nearest,
+            post: Vec::new(),
+        }
+    }
+    pub fn layers(self, r: impl Into<LayerRange>) -> Self {
+        TargetDesc {
+            content: TargetContent::Layers(r.into()),
+            ..self
+        }
+    }
+    pub fn list(self) -> Self {
+        TargetDesc {
+            content: TargetContent::List,
+            ..self
+        }
+    }
+    pub fn ambient(self, a: u8) -> Self {
+        TargetDesc {
+            ambient: Some(a),
+            ..self
+        }
+    }
+    pub fn clear(self, clear: Rgba) -> Self {
+        TargetDesc { clear, ..self }
+    }
+    pub fn filter(self, filter: Filter) -> Self {
+        TargetDesc { filter, ..self }
+    }
+    pub fn post(mut self, p: PostPass) -> Self {
+        self.post.push(p);
+        self
+    }
+}
+
+/// How the fixed low resolution scene fills the output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scale {
+    /// By the largest whole number that fits.
+    Integer,
+    /// By the largest factor that fits.
+    Fit,
+}
+
+/// Where screen items draw in the fixed low resolution mode.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudResolution {
+    /// After the upscale, at the output's resolution.
+    Native,
+    /// Into the low resolution scene, before the upscale.
+    Fixed,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Resolution {
+    #[default]
+    Native,
+    Fixed {
+        size: [u16; 2],
+        scale: Scale,
+        hud: HudResolution,
+    },
+}
+
 /// `World` runs over the scene after lighting and before screen items; `Final` runs over everything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PostStage {
@@ -193,6 +361,114 @@ pub enum PostPass {
 pub enum Quality {
     Full,
     Reduced,
+}
+
+/// The sixteen parameters and two extra textures of a material for one frame.
+pub type MaterialParams = ([[Fx; 4]; 4], [Option<TextureRef>; 2]);
+
+/// Everything a game asks of the renderer for one tick besides its draw list. The runner clears it and calls
+/// `Game::render` after `Game::draw` every tick. A default plan draws exactly as a game without one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RenderPlan {
+    cameras: Vec<(CameraId, CameraDesc)>,
+    targets: Vec<(TargetId, TargetDesc, DrawList)>,
+    world: Vec<PostPass>,
+    last: Vec<PostPass>,
+    params: Vec<(MaterialId, MaterialParams)>,
+    resolution: Resolution,
+    quality: Option<Quality>,
+}
+
+impl RenderPlan {
+    /// Declares camera `id`; a repeated id replaces the earlier camera in place.
+    pub fn camera(&mut self, id: CameraId, desc: CameraDesc) {
+        match self.cameras.iter_mut().find(|c| c.0 == id) {
+            Some(c) => c.1 = desc,
+            None => self.cameras.push((id, desc)),
+        }
+    }
+
+    /// Declares target `id` and returns its own draw list (used when its content is `List`). A repeated id
+    /// replaces the earlier target in place, with an empty list.
+    pub fn target(&mut self, id: TargetId, desc: TargetDesc) -> &mut DrawList {
+        let i = match self.targets.iter().position(|t| t.0 == id) {
+            Some(i) => {
+                self.targets[i] = (id, desc, DrawList::default());
+                i
+            }
+            None => {
+                self.targets.push((id, desc, DrawList::default()));
+                self.targets.len() - 1
+            }
+        };
+        &mut self.targets[i].2
+    }
+
+    /// Adds a pass to the end of a main stage.
+    pub fn post(&mut self, stage: PostStage, pass: PostPass) {
+        match stage {
+            PostStage::World => self.world.push(pass),
+            PostStage::Final => self.last.push(pass),
+        }
+    }
+
+    /// Sets the parameters of `material` for this frame, replacing any set before.
+    pub fn material_params(
+        &mut self,
+        material: MaterialId,
+        params: [[Fx; 4]; 4],
+        textures: [Option<TextureRef>; 2],
+    ) {
+        match self.params.iter_mut().find(|p| p.0 == material) {
+            Some(p) => p.1 = (params, textures),
+            None => self.params.push((material, (params, textures))),
+        }
+    }
+
+    pub fn resolution(&mut self, resolution: Resolution) {
+        self.resolution = resolution;
+    }
+
+    pub fn quality(&mut self, quality: Quality) {
+        self.quality = Some(quality);
+    }
+
+    /// Back to the default plan.
+    pub fn clear(&mut self) {
+        *self = RenderPlan::default();
+    }
+
+    /// Whether the plan asks for nothing, so the renderer can draw exactly as it does without one.
+    pub fn is_default(&self) -> bool {
+        *self == RenderPlan::default()
+    }
+
+    pub fn cameras(&self) -> &[(CameraId, CameraDesc)] {
+        &self.cameras
+    }
+
+    pub fn targets(&self) -> &[(TargetId, TargetDesc, DrawList)] {
+        &self.targets
+    }
+
+    pub fn passes(&self, stage: PostStage) -> &[PostPass] {
+        match stage {
+            PostStage::World => &self.world,
+            PostStage::Final => &self.last,
+        }
+    }
+
+    pub fn params(&self, material: MaterialId) -> Option<&MaterialParams> {
+        self.params.iter().find(|p| p.0 == material).map(|p| &p.1)
+    }
+
+    pub fn resolution_mode(&self) -> Resolution {
+        self.resolution
+    }
+
+    pub fn quality_override(&self) -> Option<Quality> {
+        self.quality
+    }
 }
 
 /// A material on one drawn item, with four numbers of its own (`custom` in the shader).
