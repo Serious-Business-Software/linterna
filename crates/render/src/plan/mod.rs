@@ -7,8 +7,8 @@ use crate::present::Camera;
 use game::Rgba;
 use game::View;
 use game::render::{
-    CameraId, HudResolution, LayerRange, PostPass, PostStage, Quality, RenderPlan, Resolution,
-    Scale, TargetId,
+    CameraId, Filter, HudResolution, LayerRange, PostPass, PostStage, Quality, RenderPlan,
+    Resolution, Scale, TargetContent, TargetId,
 };
 
 pub const MAX_CAMERAS: usize = 4;
@@ -16,6 +16,15 @@ pub const MAX_CAMERAS: usize = 4;
 pub const MAX_STAGE_PASSES: usize = 8;
 /// Post passes per camera and per target.
 pub const MAX_OWN_PASSES: usize = 4;
+pub const MAX_TARGETS: usize = 8;
+pub const MAX_TARGET_SIDE: u32 = 4096;
+pub const REDUCED_TARGET_SIDE: u32 = 2048;
+/// Target texture memory, counted at 4 bytes per pixel: 64 MiB, or 32 MiB on the web and iOS.
+pub const TARGET_POOL_BYTES: u64 = if cfg!(any(target_arch = "wasm32", target_os = "ios")) {
+    32 << 20
+} else {
+    64 << 20
+};
 
 /// What the device can do, as far as plan resolution cares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +74,7 @@ pub enum PlanWarning {
 /// Whose post passes a `Pass::Post` belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Owner {
+    Target(TargetId),
     Camera(CameraId),
     World,
     Final,
@@ -73,6 +83,16 @@ pub enum Owner {
 /// One GPU pass. Rectangles are `[x, y, w, h]` in whole pixels of the texture the pass draws into.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pass {
+    /// Renders target `id` into its own texture of `size` pixels, cleared to `clear`, then its lighting.
+    Target {
+        id: TargetId,
+        size: [u32; 2],
+        view: View,
+        content: TargetContent,
+        ambient: Option<u8>,
+        clear: Rgba,
+        filter: Filter,
+    },
     /// Draws the world through a camera into `rect` of the scene, then its lighting. `id` and `view` are `None`
     /// for the implicit camera of a plan without cameras, which uses `Game::view`.
     Camera {
@@ -105,7 +125,7 @@ pub enum Pass {
 
 impl Pass {
     /// The camera a world-drawing pass projects through: the camera's view (or `game_view` for the implicit
-    /// camera) at the aspect of its own rectangle.
+    /// camera) at the aspect of its own rectangle, or a target's view at the aspect of its size.
     pub fn projection(&self, game_view: &View) -> Option<Camera> {
         let aspect = |w: u32, h: u32| w as f32 / h as f32;
         match self {
@@ -113,6 +133,9 @@ impl Pass {
                 view.as_ref().unwrap_or(game_view),
                 aspect(rect[2], rect[3]),
             )),
+            Pass::Target { size, view, .. } => {
+                Some(camera_for_view(view, aspect(size[0], size[1])))
+            }
             _ => None,
         }
     }
@@ -133,6 +156,38 @@ impl Resolved {
 
     pub fn passes(&self) -> &[Pass] {
         &self.passes
+    }
+
+    /// Whether target `id` renders this frame (declared and not dropped).
+    pub fn has_target(&self, id: TargetId) -> bool {
+        let renders = |p: &Pass| matches!(p, Pass::Target { id: t, .. } if *t == id);
+        self.passes.iter().any(renders)
+    }
+}
+
+/// `Full` on desktop and in browsers with WebGPU; `Reduced` on WebGL2 (the GL backend) and on iOS.
+pub fn default_quality(caps: &DeviceCaps, os: &str) -> Quality {
+    if caps.backend == BackendKind::Gl || os == "ios" {
+        Quality::Reduced
+    } else {
+        Quality::Full
+    }
+}
+
+/// Remembers the warnings already reported, so each prints once for the life of a composer (Fixed rule 13).
+#[derive(Clone, Debug, Default)]
+pub struct WarnOnce {
+    seen: Vec<PlanWarning>,
+}
+
+impl WarnOnce {
+    /// Whether `warning` is new, remembering it.
+    pub fn first(&mut self, warning: &PlanWarning) -> bool {
+        let new = !self.seen.contains(warning);
+        if new {
+            self.seen.push(warning.clone());
+        }
+        new
     }
 }
 
@@ -167,21 +222,22 @@ impl Build {
 /// `world`, `final`, `camera 2` or `target 1`, as `PlanWarning::PassDropped` names a chain.
 pub fn stage_name(owner: Owner) -> String {
     match owner {
+        Owner::Target(t) => format!("target {}", t.0),
         Owner::Camera(c) => format!("camera {}", c.0),
         Owner::World => "world".to_string(),
         Owner::Final => "final".to_string(),
     }
 }
 
-/// Resolves `plan` for an output of `out_size` pixels (Fixed rules 5 to 9 and 13). Cameras come in ascending id,
-/// then the World stage, screen items, the Final stage and, for a fixed resolution, the upscale; the output copy is
+/// Resolves `plan` for an output of `out_size` pixels (Fixed rules 5 to 9 and 13). Targets come first in ascending
+/// id, then cameras in ascending id, the World stage, screen items, the Final stage and, for a fixed resolution, the upscale; the output copy is
 /// last. With `HudResolution::Native` the upscale comes before screen items, and screen items and the Final stage
 /// then draw at the output's size, so the Final stage still runs after the HUD (Fixed rule 11).
 pub fn resolve(
     plan: &RenderPlan,
     out_size: [u32; 2],
-    _caps: &DeviceCaps,
-    _quality: Quality,
+    caps: &DeviceCaps,
+    quality: Quality,
 ) -> (Resolved, Vec<PlanWarning>) {
     let mut b = Build::default();
     let fixed = match plan.resolution_mode() {
@@ -191,6 +247,7 @@ pub fn resolve(
         }
     };
     let scene = fixed.map_or(out_size, |f| f.0);
+    targets(plan, caps, quality, &mut b);
     cameras(plan, scene, &mut b);
     let world = plan.passes(PostStage::World);
     b.chain(
@@ -269,5 +326,56 @@ fn cameras(plan: &RenderPlan, scene: [u32; 2], b: &mut Build) {
             clear: desc.clear,
         });
         b.chain(Owner::Camera(*id), &desc.post, MAX_OWN_PASSES, rect);
+    }
+}
+
+/// Targets in ascending id: past the eighth dropped, each side clamped to the device and tier, then the highest
+/// ids dropped until the pool holds the rest (Fixed rule 13).
+fn targets(plan: &RenderPlan, caps: &DeviceCaps, quality: Quality, b: &mut Build) {
+    let mut kept: Vec<_> = plan.targets().iter().collect();
+    kept.sort_by_key(|t| t.0);
+    for t in kept.iter().skip(MAX_TARGETS) {
+        b.warnings.push(PlanWarning::TargetDropped(t.0));
+    }
+    kept.truncate(MAX_TARGETS);
+    let mut side = caps.max_texture_side.min(MAX_TARGET_SIDE);
+    if quality == Quality::Reduced {
+        side = side.min(REDUCED_TARGET_SIDE);
+    }
+    let side = side.max(1) as u16;
+    let sizes: Vec<[u16; 2]> = kept
+        .iter()
+        .map(|t| t.1.size.map(|n| n.clamp(1, side)))
+        .collect();
+    for (t, &to) in kept.iter().zip(&sizes) {
+        if t.1.size != to {
+            let (target, from) = (t.0, t.1.size);
+            b.warnings
+                .push(PlanWarning::TargetClamped { target, from, to });
+        }
+    }
+    let bytes = |s: &[u16; 2]| u64::from(s[0]) * u64::from(s[1]) * 4;
+    let mut n = kept.len();
+    while sizes[..n].iter().map(bytes).sum::<u64>() > TARGET_POOL_BYTES {
+        n -= 1;
+        b.warnings.push(PlanWarning::PoolFull(kept[n].0));
+    }
+    for ((id, desc, _), size) in kept[..n].iter().copied().zip(&sizes) {
+        let size = size.map(u32::from);
+        b.out.push(Pass::Target {
+            id: *id,
+            size,
+            view: desc.view,
+            content: desc.content,
+            ambient: desc.ambient,
+            clear: desc.clear,
+            filter: desc.filter,
+        });
+        b.chain(
+            Owner::Target(*id),
+            &desc.post,
+            MAX_OWN_PASSES,
+            [0, 0, size[0], size[1]],
+        );
     }
 }
