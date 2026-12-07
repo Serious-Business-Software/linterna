@@ -205,7 +205,8 @@ fn layer(item: &DrawItem) -> i8 {
         | DrawItem::SpriteEx { layer, .. }
         | DrawItem::Text { layer, .. }
         | DrawItem::StyledText { layer, .. }
-        | DrawItem::Fill { layer, .. } => *layer,
+        | DrawItem::Fill { layer, .. }
+        | DrawItem::Target { layer, .. } => *layer,
         _ => 0,
     }
 }

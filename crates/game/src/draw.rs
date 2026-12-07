@@ -1,5 +1,6 @@
 //! What a game asks the renderer to draw, and where to look.
 
+use crate::render::{MaterialUse, TargetId};
 use crate::text::{Align, FontId};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use schemars::JsonSchema;
@@ -226,6 +227,20 @@ pub enum DrawItem {
         color: Color,
         intensity: u8,
     },
+    /// A render target drawn like a sprite: `source` is in target pixels (`None` draws all of it), flipped,
+    /// turned by `angle` and multiplied by `tint`, in `layer` with sprites. A target the plan does not declare
+    /// draws nothing.
+    Target {
+        center: WorldPos,
+        half: Vec2Fx,
+        target: TargetId,
+        source: Option<SourceRect>,
+        angle: Angle,
+        flip_x: bool,
+        flip_y: bool,
+        tint: Rgba,
+        layer: i8,
+    },
 }
 
 /// A rectangle inside one packed frame, in source pixels from the frame's top-left.
@@ -377,12 +392,15 @@ pub struct View {
 pub struct DrawList {
     items: Vec<(u32, bool, DrawItem)>,
     spaces: Vec<Space>,
+    /// The items drawn with a material, by index, in ascending order.
+    materials: Vec<(usize, MaterialUse)>,
 }
 
 impl DrawList {
     pub fn clear(&mut self) {
         self.items.clear();
         self.spaces.clear();
+        self.materials.clear();
     }
 
     /// Adds a world item.
@@ -393,6 +411,26 @@ impl DrawList {
     pub fn push_in(&mut self, space: Space, id: u32, snap: bool, item: DrawItem) {
         self.items.push((id, snap, item));
         self.spaces.push(space);
+    }
+
+    /// Adds an item drawn with `material`. Materials apply to sprites, sprite rects, transformed sprites, targets
+    /// and fills; the renderer draws any other item plainly.
+    pub fn push_material(
+        &mut self,
+        space: Space,
+        id: u32,
+        snap: bool,
+        item: DrawItem,
+        material: MaterialUse,
+    ) {
+        self.materials.push((self.items.len(), material));
+        self.push_in(space, id, snap, item);
+    }
+
+    /// The material of item `index`: `None` for a plain item or past the end.
+    pub fn material(&self, index: usize) -> Option<MaterialUse> {
+        let i = self.materials.binary_search_by_key(&index, |m| m.0).ok()?;
+        Some(self.materials[i].1)
     }
 
     /// The space of item `index` (`World` past the end).

@@ -2,8 +2,8 @@
 
 use crate::text::{Align, FontId};
 use crate::{
-    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Space, StateHasher, TickCtx, Ui, UiDraw,
-    UiRect, View, buttons, mouse_buttons,
+    Color, ConfigError, DrawItem, DrawList, Game, Inputs, RenderPlan, ShaderSource, Space,
+    StateHasher, TickCtx, Ui, UiDraw, UiRect, View, buttons, mouse_buttons,
 };
 use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
@@ -509,5 +509,16 @@ impl<G: Game> Game for Shell<G> {
         } else {
             1
         }
+    }
+
+    /// The game's plan while it plays or replays, like its ambient light; the menus use the default plan.
+    fn render(state: &Self, plan: &mut RenderPlan) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::render(&state.inner, plan);
+        }
+    }
+
+    fn shaders() -> &'static [ShaderSource] {
+        G::shaders()
     }
 }

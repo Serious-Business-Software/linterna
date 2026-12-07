@@ -33,6 +33,7 @@ pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
+pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
@@ -94,5 +95,13 @@ pub trait Game: Sized {
     /// uses the ones below).
     fn draw_title(_state: &Self::State, out: &mut DrawList) {
         shell::draw_heading(out, Self::NAME);
+    }
+    /// Writes what the renderer needs beyond the draw list: cameras, render targets, post passes and material
+    /// parameters. Runners call it on a cleared plan right after `draw` for every tick; sessions, hashing and
+    /// replays never do. The default asks for nothing, so the game draws as it always has.
+    fn render(_state: &Self::State, _plan: &mut RenderPlan) {}
+    /// The game's WGSL materials and post passes, usually embedded with `include_str!`.
+    fn shaders() -> &'static [ShaderSource] {
+        &[]
     }
 }
