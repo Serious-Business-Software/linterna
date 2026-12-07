@@ -13,6 +13,10 @@ const STREAM_SPEED: u32 = 1;
 const STREAM_DIRECTION: u32 = 2;
 const STREAM_STRIDE: u32 = 20;
 
+/// The most particles one emitter may hold (`EmitterConfig::cap`), so a config or a save cannot ask for an
+/// unbounded slot array.
+pub const MAX_PARTICLES: u32 = 65_536;
+
 /// One live particle. The slot index is the stable draw id component.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -171,8 +175,11 @@ impl EmitterConfig {
         if self.colors.is_empty() {
             return Err(invalid("colors", "needs at least one colour stop"));
         }
-        if self.cap == 0 {
-            return Err(invalid("cap", "must be at least 1"));
+        if self.cap == 0 || self.cap > MAX_PARTICLES {
+            return Err(invalid(
+                "cap",
+                format!("must be from 1 through {MAX_PARTICLES}"),
+            ));
         }
         if self.sprite_ticks == 0 {
             return Err(invalid("sprite_ticks", "must be at least 1"));
@@ -293,12 +300,17 @@ impl<'de> Deserialize<'de> for Emitter {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Emitter, D::Error> {
         use serde::de::Error;
         let saved = SavedEmitter::deserialize(d)?;
-        let mut emitter = Emitter::new(saved.config, saved.position).map_err(D::Error::custom)?;
-        if saved.slots.len() != emitter.slots.len() {
+        // Check the config and the slot count before anything is allocated from them.
+        let params = saved.config.params().map_err(D::Error::custom)?;
+        if saved.slots.len() != params.cap as usize {
             return Err(D::Error::custom("slots: one per particle of the cap"));
         }
-        emitter.live = saved.slots.iter().flatten().count();
-        emitter.slots = saved.slots.into_boxed_slice();
+        let mut emitter = Emitter::from_parts(
+            saved.config,
+            params,
+            saved.position,
+            saved.slots.into_boxed_slice(),
+        );
         emitter.spawn_credit = saved.spawn_credit;
         emitter.burst_pending = saved.burst_pending;
         emitter.continuous = saved.continuous;
@@ -322,17 +334,27 @@ impl Emitter {
         let config = config.borrow().clone();
         let params = config.params()?;
         let slots = vec![None; params.cap as usize].into_boxed_slice();
+        Ok(Emitter::from_parts(config, params, position, slots))
+    }
+
+    /// An emitter over checked parameters and a slot array of `params.cap` slots, counting the live ones.
+    fn from_parts(
+        config: EmitterConfig,
+        params: Params,
+        position: WorldPos,
+        slots: Box<[Option<Particle>]>,
+    ) -> Emitter {
         let continuous = params.spawn_rate > Fx::ZERO;
-        Ok(Emitter {
+        Emitter {
             position: position.rebase(),
             config,
             params,
+            live: slots.iter().flatten().count(),
             slots,
-            live: 0,
             spawn_credit: 0,
             burst_pending: 0,
             continuous,
-        })
+        }
     }
 
     /// The config this emitter was built from.

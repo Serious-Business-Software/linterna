@@ -3996,3 +3996,9 @@ Plan: `world::draw_tiles` draws only coloured rectangles, so Wickwood picks its 
 
 Results: edge frames follow the four neighbours, fixed frames stay fixed, blob frames count a diagonal only between its two sides, a small map draws soil from sixteen variants and a ledge from its own frame with each cell's id, centre, half size, layer and white tint, a plain grid draws through closures, and reversed or unreserved bounds are errors that draw nothing. The world tests pass.
 
+## [F-109] An emitter save is checked before it allocates
+
+Plan: a security review of F-107 found that restoring an emitter called `Emitter::new` on the saved config, allocating `cap` slots from untrusted data, before checking the saved slot count, so a save with a huge cap and few slots forced a huge allocation. `EmitterConfig::cap` now has an upper bound, `game::particles::MAX_PARTICLES` (65536), checked by `validate` and `Emitter::new`; restoring validates the config and checks that there is exactly one saved slot per particle of the cap before building anything, and builds the emitter from the saved slots through a private `Emitter::from_parts` instead of a fresh zeroed array. The first failing test is `crates/game/tests/particles_save_bounds.rs`, which does not compile on the parent because `MAX_PARTICLES` is missing.
+
+Results: a cap of `MAX_PARTICLES` is accepted and one more is refused by both `validate` and `Emitter::new`, a save claiming a cap of `u32::MAX` is refused for its cap and one claiming the largest cap with two slots is refused for its slots, both without allocating, and a fitting save restores its own slots and live count. The game tests pass.
+
