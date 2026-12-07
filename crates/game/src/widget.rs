@@ -2,6 +2,12 @@
 //! values and layout hints, never a pixel position. The simulation checks recorded UI actions against it; the
 //! `ui` crate lays it out, draws it and resolves input outside the simulation.
 
+mod builder;
+mod tree;
+
+pub use builder::{Decl, Node};
+pub use tree::{UiState, UiTree};
+
 use crate::{SpriteId, WidgetId};
 use fixed::{Fx, WorldPos};
 

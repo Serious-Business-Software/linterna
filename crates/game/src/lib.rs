@@ -42,6 +42,7 @@ pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use state_hash::HashState;
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
+pub use widget::{UiState, UiTree};
 
 /// A rejected configuration, naming the field and what is wrong with it.
 #[derive(thiserror::Error, Debug)]
@@ -124,6 +125,10 @@ pub trait Game: Sized {
     /// parameters. Runners call it on a cleared plan right after `draw` for every tick; sessions, hashing and
     /// replays never do. The default asks for nothing, so the game draws as it always has.
     fn render(_state: &Self::State, _plan: &mut RenderPlan) {}
+    /// Declares the game's widgets from its state: structure only, no layout and no formatted strings. It must not
+    /// panic on any state. `Session::step` checks recorded UI actions against this tree, and hosts lay it out and
+    /// draw it. The default declares nothing.
+    fn ui(_state: &Self::State, _ui: &mut UiTree) {}
     /// The game's WGSL materials and post passes, usually embedded with `include_str!`.
     fn shaders() -> &'static [ShaderSource] {
         &[]
