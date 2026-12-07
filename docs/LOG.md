@@ -3604,13 +3604,11 @@ Plan: solve each connected group of awake dynamic bodies on its own instead of s
 
 Results: the stack sleeps and its final tick reports sleeping rows with zero awake and solved rows. The existing physics tests pass.
 
-
 ## [P-11] Solve joints per island
 
 Plan: map each joint to the island of its dynamic body, count its constrained rows as awake or sleeping with the contacts, and solve joints inside their island in the same ascending and descending passes as the contact manifolds. Position correction also runs per awake island. This keeps a sleeping jointed island out of the awake work while the existing extra joint sweeps remain for convergence. The first red file is `crates/physics/tests/fixed_island_joint_rows.rs`: on the parent a sleeping revolute island reported no joint rows because only contact rows were mapped to islands.
 
 Results: the hanging revolute body sleeps and its final tick reports the two joint rows as sleeping with no awake or solved rows. The existing joint, chain and sleep tests pass.
-
 
 ## [P-11] Warm start joints within the iteration budget
 
@@ -3618,13 +3616,11 @@ Plan: replace the joint count capped extra sweeps with the configured velocity p
 
 Results: the ten-link chain still settles and sleeps, its mid-swing checkpoint continuation still matches, the forty sleeping boxes add no solved rows, and one tick solves no more than the configured velocity plus position passes times the awake rows. All physics tests pass.
 
-
 ## [P-11] Warm start contacts by feature and tile cell
 
 Plan: keep each contact point's accumulated normal and tangent impulse from the previous tick, match it by collider pair plus clipped feature slot or tile cell, apply it before the velocity passes, and clamp the accumulated tangent impulse as sequential impulses requires. A changed contact set drops its old impulses instead of applying one stale point to a new face. Store the matched rows in the fixed solver checkpoint beside the joint rows so contact continuation still restores exactly. A five box stack with alternate cells offset by one unit and friction 4 never sleeps in the fixed iteration budget without these carried impulses, which is the measurable case the new test uses. The first red file is `crates/physics/tests/fixed_warm_start.rs`: on the parent the offset stack was still moving after 400 ticks, while the loaded chain case already held.
 
 Results: the offset stack sleeps by tick 234, the heavier ten-link chain settles with every anchor within 0.01 units, and the existing contact, checkpoint, stack and sleep tests pass.
-
 
 ## [P-11] Restore warm-start rows and position iterations exactly
 
@@ -4001,7 +3997,6 @@ Results: edge frames follow the four neighbours, fixed frames stay fixed, blob f
 Plan: a security review of F-107 found that restoring an emitter called `Emitter::new` on the saved config, allocating `cap` slots from untrusted data, before checking the saved slot count, so a save with a huge cap and few slots forced a huge allocation. `EmitterConfig::cap` now has an upper bound, `game::particles::MAX_PARTICLES` (65536), checked by `validate` and `Emitter::new`; restoring validates the config and checks that there is exactly one saved slot per particle of the cap before building anything, and builds the emitter from the saved slots through a private `Emitter::from_parts` instead of a fresh zeroed array. The first failing test is `crates/game/tests/particles_save_bounds.rs`, which does not compile on the parent because `MAX_PARTICLES` is missing.
 
 Results: a cap of `MAX_PARTICLES` is accepted and one more is refused by both `validate` and `Emitter::new`, a save claiming a cap of `u32::MAX` is refused for its cap and one claiming the largest cap with two slots is refused for its slots, both without allocating, and a fitting save restores its own slots and live count. The game tests pass.
-
 
 ## [B-55] Wickwood draws its ground through the engine and its dust as pixels
 
@@ -4389,3 +4384,9 @@ Results: conformance test 12 (3 tests) passes: `f16`, a `1.5h` literal, `vec4h` 
 Plan: conformance test 13, `crates/render/tests/engine_shaders_pass_the_portable_profile.rs`, as its own coverage-only step: the prelude and entry points already pass every stage after R1-4, so the test cannot fail on its parent; it guards them from here on. For each kind, a shader reaching every public helper passes `check`, its composed module has one vertex and one fragment entry point, and every entry point translates to GLSL ES 3.00 for WebGL, the module to MSL 2.1 and SPIR-V 1.0; the vertex stage passes between 1 and 8 locations (the ABI's limit); and the engine's part of the module samples only at an explicit level (`textureSampleLevel`, never `textureSample`, `textureSampleBias`, `textureSampleGrad` or `textureSampleCompare`). R-4 extends the test to the built-in passes in a file of its own. Gated with `--coverage-only`.
 
 Results: the 3 tests pass on this commit and on its parent. Only the test file and this entry change.
+
+## [F-153] The gate allows the one native crate
+
+Plan: the static check blocked `crates/ios_native` three ways. Each rule now has an exemption scoped to that one crate, recognised by both its package name `ios_native` and its folder `crates/ios_native` (a crate of that name anywhere else gets nothing): `missing_forbid_unsafe` accepts its `lib.rs` without `#![forbid(unsafe_code)]` only while it has `#![deny(unsafe_op_in_unsafe_fn)]`; `missing_workspace_lints` skips it, because the workspace lints forbid the unsafe code it exists for; and `unapproved_dependencies` lets it alone depend on `objc2`, `block2`, `objc2-foundation`, `objc2-game-controller` and `objc2-avf-audio`. The general `APPROVED` list is unchanged. The first failing test is `xtask/tests/gate_native_crate.rs`, which fails on the parent because the checks report the native crate.
+
+Results: only `ios_native`'s root is exempt and only with the deny, another crate with the same root is reported; the native crate skips the workspace lints and may use the five binding crates while another member using them is reported for all five; a crate named `ios_native` in another folder gets no exemption. On this repository the three checks now report nothing, and the existing static check tests pass. The new member still needs `--allow-new-member ios_native` on its first gate.

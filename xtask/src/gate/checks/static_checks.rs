@@ -7,6 +7,16 @@ use std::process::Command;
 
 const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc";
 const DEV_ONLY: &str = "proptest";
+/// The one crate allowed `unsafe` code, for Apple framework calls on iOS, and where it must live.
+const NATIVE_CRATE: &str = "ios_native";
+const NATIVE_DIR: &str = "crates/ios_native";
+/// Binding crates only the native crate may depend on.
+const NATIVE_APPROVED: &str = "objc2 block2 objc2-foundation objc2-game-controller objc2-avf-audio";
+
+/// Whether a package is the native crate: its name and its folder both match.
+fn is_native(name: &str, manifest: &Path, root: &Path) -> bool {
+    name == NATIVE_CRATE && manifest.parent() == Some(root.join(NATIVE_DIR).as_path())
+}
 const INSTALL: &str = "cargo install cargo-deny --locked";
 
 /// The source with comments and string, raw string and character literals blanked (newlines kept).
@@ -184,7 +194,11 @@ pub fn missing_forbid_unsafe(repo: &Path) -> Vec<PathBuf> {
                 continue;
             };
             let squeezed: String = code_only(&text).split_whitespace().collect();
-            if !squeezed.contains("#![forbid(unsafe_code)]") {
+            // The native crate may use `unsafe`, but only with unsafe operations confined to `unsafe` blocks.
+            let native = dir == repo.join(NATIVE_DIR).join("src")
+                && name == "lib.rs"
+                && squeezed.contains("#![deny(unsafe_op_in_unsafe_fn)]");
+            if !native && !squeezed.contains("#![forbid(unsafe_code)]") {
                 missing.push(relative(repo, &path));
             }
         }
@@ -230,6 +244,7 @@ pub(crate) fn metadata(root: &Path) -> Result<serde_json::Value> {
 /// dependency, and any path dependency outside the workspace.
 pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
     let meta = metadata(root)?;
+    let root_dir = PathBuf::from(meta["workspace_root"].as_str().unwrap_or_default());
     let packages = meta["packages"]
         .as_array()
         .context("no packages in metadata")?;
@@ -251,11 +266,14 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
         for dep in deps {
             let (name, kind) = (dep["name"].as_str().unwrap_or("?"), dep["kind"].as_str());
             let user = package["name"].as_str().unwrap_or("?");
+            let manifest = Path::new(package["manifest_path"].as_str().unwrap_or(""));
+            let native = is_native(user, manifest, &root_dir);
             let member = dep["path"]
                 .as_str()
                 .is_some_and(|p| dirs.iter().any(|d| d == Path::new(p)));
             let allowed = member
                 || APPROVED.split(' ').any(|a| a == name)
+                || (native && NATIVE_APPROVED.split(' ').any(|a| a == name))
                 || (kind == Some("dev") && DEV_ONLY == name);
             let git = dep["source"]
                 .as_str()
@@ -284,6 +302,7 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
 /// Workspace members without `[lints] workspace = true`, and a missing `unsafe_code = "forbid"` workspace lint.
 pub fn missing_workspace_lints(root: &Path) -> Result<Vec<String>> {
     let meta = metadata(root)?;
+    let root_dir = PathBuf::from(meta["workspace_root"].as_str().unwrap_or_default());
     let mut bad = Vec::new();
     // Whitespace-free text with TOML comments (an unquoted `#` to end of line) removed.
     let squeeze = |t: &str| -> String {
@@ -307,6 +326,14 @@ pub fn missing_workspace_lints(root: &Path) -> Result<Vec<String>> {
         .context("no packages in metadata")?
     {
         let path = package["manifest_path"].as_str().unwrap_or("");
+        // The workspace lints forbid unsafe code, which the native crate needs.
+        if is_native(
+            package["name"].as_str().unwrap_or(""),
+            Path::new(path),
+            &root_dir,
+        ) {
+            continue;
+        }
         let text = squeeze(&std::fs::read_to_string(path).unwrap_or_default());
         let section = text
             .split("[lints]")
