@@ -36,6 +36,12 @@ enum Command {
         /// Install and launch on this booted simulator (its UDID from `xcrun simctl list devices booted`).
         #[arg(long)]
         run: Option<String>,
+        /// Instead, write the Xcode project for running on a device into ios/<Name>/ (or --out) and run xcodegen.
+        #[arg(long, conflicts_with_all = ["run", "release", "target"])]
+        xcode: bool,
+        /// With --xcode, the folder for the project, inside the repository.
+        #[arg(long, requires = "xcode")]
+        out: Option<std::path::PathBuf>,
     },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
@@ -106,9 +112,15 @@ fn main() -> anyhow::Result<ExitCode> {
             target,
             release,
             run,
+            xcode,
+            out,
         } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-            xtask::ios::build(root, &package, target, release, run.as_deref())?;
+            if xcode {
+                xtask::ios_xcode::generate(root, &package, out.as_deref())?;
+            } else {
+                xtask::ios::build(root, &package, target, release, run.as_deref())?;
+            }
             true
         }
         Command::Fonts { check } => {
