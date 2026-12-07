@@ -3,25 +3,34 @@
 //! ([`super::builtin`]), on an image decoded from sRGB as an `Rgba8UnormSrgb` texture is and encoded back with
 //! rounding as a render target is. `ln_source_px` is [`Linear::fetch`] and `ln_source` is [`Linear::sample`].
 
-use super::{BloomStep, builtin};
+use super::{BloomStep, BloomTexture, bloom, builtin};
 use crate::plan::uniforms::fx_to_f32;
 use crate::readback::RgbaImage;
-use game::render::PostPass;
+use game::render::{PostPass, Quality};
 
 /// What a pass knows about the frame beyond its input.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Context<'a> {
     virtual_px: f32,
     extras: [Option<&'a RgbaImage>; 2],
+    quality: Quality,
 }
 
 impl<'a> Context<'a> {
-    /// `virtual_px` is `LnFrame::virtual_px`: output pixels per virtual pixel. No extra textures are bound.
+    /// `virtual_px` is `LnFrame::virtual_px`: output pixels per virtual pixel. No extra textures are bound, and
+    /// the quality is `Full`.
     pub fn new(virtual_px: f32) -> Context<'a> {
         Context {
             virtual_px,
             extras: [None, None],
+            quality: Quality::Full,
         }
+    }
+
+    /// The quality tier, which sets bloom's levels.
+    pub fn quality(mut self, quality: Quality) -> Context<'a> {
+        self.quality = quality;
+        self
     }
 
     /// Binds `image` to extra texture slot `slot & 1` (`ln_extra0` or `ln_extra1`), such as a LUT's sprite frame.
@@ -161,6 +170,9 @@ pub fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 
 /// `pass` applied to `input` on the CPU. `None` for a pass with no reference (a custom pass).
 pub fn apply(pass: &PostPass, input: &RgbaImage, cx: &Context) -> Option<RgbaImage> {
+    if let Some(steps) = bloom(pass, [input.width, input.height], cx.quality) {
+        return run_bloom(&steps, Linear::decode(input)).map(|out| out.encode());
+    }
     let b = builtin(pass)?;
     let p = b.params.map(|row| row.map(fx_to_f32));
     let src = Linear::decode(input);
@@ -288,10 +300,12 @@ fn crt(src: &Linear, p: &[[f32; 4]; 4], cx: &Context) -> Linear {
 
 /// One bloom step on the CPU, drawing `step.size` pixels: `input` is the step's input texture and `extra` the
 /// texture in slot 0 (transparent when `None`). `None` for a step whose shader is not part of bloom.
-pub fn bloom_step(step: &BloomStep, input: &Linear, _extra: Option<&Linear>) -> Option<Linear> {
+pub fn bloom_step(step: &BloomStep, input: &Linear, extra: Option<&Linear>) -> Option<Linear> {
     let p = step.params.map(|row| row.map(fx_to_f32));
     let [w, h] = step.size;
     let texel = [texel(w), texel(h)];
+    let transparent = Linear::transparent();
+    let extra = extra.unwrap_or(&transparent);
     match step.shader {
         "builtin-bloom-down" => Some(Linear::map(w, h, |i| {
             let o = texel.map(|t| t * p[0][1]);
@@ -307,8 +321,46 @@ pub fn bloom_step(step: &BloomStep, input: &Linear, _extra: Option<&Linear>) -> 
             );
             add(a, b).map(|v| v * 0.25)
         })),
+        "builtin-bloom-up" => Some(Linear::map(w, h, |i| {
+            let at =
+                |dx: f32, dy: f32| input.sample([i.uv[0] + dx * texel[0], i.uv[1] + dy * texel[1]]);
+            let corners = add(
+                add(at(-1.0, -1.0), at(1.0, 1.0)),
+                add(at(1.0, -1.0), at(-1.0, 1.0)),
+            );
+            let sides = add(
+                add(at(-1.0, 0.0), at(1.0, 0.0)),
+                add(at(0.0, -1.0), at(0.0, 1.0)),
+            );
+            let sum = add(
+                add(corners, sides.map(|v| v * 2.0)),
+                at(0.0, 0.0).map(|v| v * 4.0),
+            );
+            mix(extra.sample(i.uv), sum.map(|v| v / 16.0), p[0][0] / 255.0)
+        })),
+        "builtin-bloom-mix" => Some(Linear::map(w, h, |i| {
+            let s = input.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
+            let g = extra.sample(i.uv);
+            [
+                s[0] + g[0] * p[0][0],
+                s[1] + g[1] * p[0][0],
+                s[2] + g[2] * p[0][0],
+                s[3],
+            ]
+        })),
         _ => None,
     }
+}
+
+/// Runs a bloom chain from [`super::bloom`] on `input`, giving its output.
+fn run_bloom(steps: &[BloomStep], input: Linear) -> Option<Linear> {
+    let mut textures = std::collections::HashMap::from([(BloomTexture::Input, input)]);
+    for step in steps {
+        let extra = step.extra.and_then(|t| textures.get(&t));
+        let out = bloom_step(step, textures.get(&step.input)?, extra)?;
+        textures.insert(step.output, out);
+    }
+    textures.remove(&BloomTexture::Output)
 }
 
 fn add(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
