@@ -4245,3 +4245,9 @@ Results: values inside the range and on both ends come back unchanged (for `i32`
 Plan: WG-21 documented the AI pattern as it was on horde-foundation, a `thread_local` machine read with a `String` key and hashed by an inherent `hash` method. After WG-5, WG-6 and WG-7 the guide shows a `LazyLock` machine, `get_i32("alarms")` and a `HashState` impl, and a new "Small helpers" section points at `ConfigError::range`, `ButtonEdges`, `DrawIds`, the camera's serde and `set_keep_half_height`, `Session::with_state` and the new tile map helpers. Docs only; no test file.
 
 Results: the AI snippet, wrapped in a throwaway Warren test, compiles and moves a guard to Chase when it sees the player; every name in the helpers section exists.
+
+## [F-119] Approve vorbis-enc for compressed audio
+
+Plan: add `vorbis-enc` 0.1.2, a pure Rust Ogg Vorbis encoder, to the gate's approved dependency list under the owner's standing crate approval, as its own step before the compressed-audio chain uses it as a dev-dependency of `audio` (test fixtures) and a dependency of `xtask` (`cargo xtask audio`). Games never link it: they ship encoded Ogg files and decode with the already approved `lewton`. The first failing test is `xtask/tests/gate_approves_vorbis_enc.rs`, which fails on the parent with "depends on `vorbis-enc`: not approved".
+
+Results: the encoder is approved for both kinds of dependency and the new test passes.
