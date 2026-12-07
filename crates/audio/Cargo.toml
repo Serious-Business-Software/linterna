@@ -29,3 +29,7 @@ web-sys = { version = "0.3", features = [
     "GainNode",
     "StereoPannerNode",
 ] }
+
+[dev-dependencies]
+# A pure-Rust Vorbis encoder, so tests make their own Ogg files from known samples.
+vorbis-enc = "0.1.2"
