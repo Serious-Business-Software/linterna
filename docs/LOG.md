@@ -4020,3 +4020,9 @@ Results: each card draws exactly one see-through full-width band on the screen a
 Plan: with F-103 in, `audio.json` gains a `stop_events` entry that fades the music bus over 0.4 seconds on `gameover`, so the phrase of music still ringing when the last life is lost no longer plays over the game over sound (the game already wants silence on that screen, so no new phrase starts). Phrase changes stay on the phrase boundary, because the music tests pin that behaviour. The first failing test is `crates/wickwood/tests/game_over_hush.rs`, which fails on the parent because the event sends no command.
 
 Results: `gameover` fades the music bus over 0.4 seconds and still plays its own sound, hurt, victory, shrine and music events send no stop command, and the sound tests pass unchanged.
+
+## [B-58] One player gets the whole keyboard through the engine's bindings
+
+Plan: with F-101 in, the new `wickwood::play(config)` builds the windowed game (its config file and sounds, as `main` did) and binds the arrows, up, W and Enter to the first player on top of the engine's defaults, so a single player no longer relies on borrowing the second player's keys. `main` runs it. `controls` still merges the second player, for gamepads and because the screen tests pin it. The first failing test is `crates/wickwood/tests/one_player_keys.rs`, which does not compile on the parent because `wickwood::play` is missing.
+
+Results: the first player's map has the arrows, up and W, J, Enter and Space alongside A and D, the second player's bindings are untouched, and the Wickwood tests pass.
