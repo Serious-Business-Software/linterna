@@ -3717,3 +3717,9 @@ Results: quarter turns are exact, common angles are within three raw units, ever
 Plan: the `nav` (navigation meshes, paths, steering) and `ai` (state machines, behaviour trees, blackboard, utility scoring) crates landed after the facade, so a game built on `linterna` could not reach them. The facade now depends on both and re-exports them whole, like `world` and `physics`. The first failing test is `crates/linterna/tests/nav_ai_reexports.rs`, which does not compile on the parent because `linterna::nav` and `linterna::ai` are missing.
 
 Results: both crates are reachable as `linterna::nav` and `linterna::ai`, and the minimal build of the facade still compiles.
+
+## [F-86] Play a recording back in a window
+
+Plan: a recorded run could only be watched by rendering frames offline (the survival video needed a scratch tool, parallel capture workers and a separate audio mix), because the window always reads the keyboard. `PlayOptions` gains `replay: Option<ReplayInputs>`: one recorded `Inputs` per tick and a `speed`. When it is set, the runner feeds tick `n` the recording's input `n` instead of the live input, runs `speed` times as many ticks as real time asks for, and holds at the last tick once the recording ends; drawing and sound work exactly as in live play, so a replay shows and sounds like the run did. The existing callers pass `replay: None`. The first failing test is `crates/runtime/tests/replay_inputs.rs`, which does not compile on the parent because `ReplayInputs` is missing.
+
+Results: each tick gets its recorded input until the recording ends, and the speed multiplies the ticks due (zero means real time).

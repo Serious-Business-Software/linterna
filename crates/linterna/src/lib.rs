@@ -93,6 +93,7 @@ impl<G: game::Game> Play<G> {
         let options = runtime::game_runner::PlayOptions {
             exit_after_frames: None,
             bindings: Default::default(),
+            replay: None,
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

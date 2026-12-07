@@ -191,6 +191,7 @@ pub fn execute_with_audio<G: Game>(
                 Ok(PlayOptions {
                     exit_after_frames,
                     bindings: map,
+                    replay: None,
                     audio: player,
                 })
             };
