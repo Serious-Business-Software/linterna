@@ -3,8 +3,10 @@
 
 mod front;
 mod rules;
+mod set;
 
 pub use rules::MAX_SOURCE_BYTES;
+pub use set::{MAX_SHADERS, ShaderSet, ShaderState};
 
 use game::render::ShaderKind;
 use std::fmt;
