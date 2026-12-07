@@ -1,7 +1,7 @@
 //! Pure-Rust stereo bus mixer with linear resampling, mono equal-power panning, and stereo balance.
 
 use crate::sound::{SoundData, clamp_finite};
-use crate::stream::StreamDecoder;
+use crate::stream::{StreamDecoder, StreamedSound};
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::FRAC_PI_4, sync::Arc};
 
@@ -125,6 +125,28 @@ impl Fade {
             },
         }
     }
+    /// This frame's gain from an optional ramp, advancing it, and whether the voice plays on: a fade down ends the
+    /// voice at silence and a fade up stops ramping at one.
+    fn advance(fade: &mut Option<Fade>) -> (f32, bool) {
+        let Some(f) = fade.as_mut() else {
+            return (1.0, true);
+        };
+        let g = f.gain;
+        f.gain = (g + f.step).clamp(0.0, 1.0);
+        let (down, up) = (f.step < 0.0 && f.gain <= 0.0, f.step > 0.0 && f.gain >= 1.0);
+        if up {
+            *fade = None;
+        }
+        (g, !down)
+    }
+    /// A ramp from `fade`'s current gain (one without a ramp) down to silence over `seconds`.
+    fn down_from(fade: Option<Fade>, seconds: f32, rate: u32) -> Fade {
+        let gain = fade.map_or(1.0, |f| f.gain);
+        Fade {
+            gain,
+            step: Fade::over(seconds, rate, false).step,
+        }
+    }
 }
 
 fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
@@ -150,22 +172,13 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
         let (i0, frac) = (v.pos as usize, (v.pos - v.pos.floor()) as f32);
         let i1 = [(i0 + 1).min(frames - 1), (i0 + 1) % frames][usize::from(v.params.looping)];
         let (a, b) = (at(i0), at(i1));
-        let ramp = match v.fade.as_mut() {
-            Some(f) => {
-                let g = f.gain;
-                f.gain = (g + f.step).clamp(0.0, 1.0);
-                g
-            }
-            None => 1.0,
-        };
+        let (ramp, plays) = Fade::advance(&mut v.fade);
         for c in 0..2 {
             chunk[c] += (a[c] + (b[c] - a[c]) * frac) * pan[c] * ramp;
         }
         v.pos += step;
-        match v.fade {
-            Some(f) if f.step < 0.0 && f.gain <= 0.0 => return false,
-            Some(f) if f.step > 0.0 && f.gain >= 1.0 => v.fade = None,
-            _ => {}
+        if !plays {
+            return false;
         }
     }
     v.params.looping || v.pos < frames as f64
@@ -178,6 +191,7 @@ struct StreamVoice {
     frac: f64,
     a: Option<[f32; 2]>,
     b: Option<[f32; 2]>,
+    fade: Option<Fade>,
 }
 
 impl StreamVoice {
@@ -190,6 +204,7 @@ impl StreamVoice {
             frac,
             a,
             b,
+            fade: None,
         }
     }
 
@@ -207,8 +222,12 @@ impl StreamVoice {
         for chunk in out.chunks_exact_mut(2) {
             let Some(a) = self.a else { return false };
             let (b, f) = (self.b.unwrap_or(a), self.frac as f32);
+            let (ramp, plays) = Fade::advance(&mut self.fade);
             for c in 0..2 {
-                chunk[c] += (a[c] + (b[c] - a[c]) * f) * pan[c];
+                chunk[c] += (a[c] + (b[c] - a[c]) * f) * pan[c] * ramp;
+            }
+            if !plays {
+                return false;
             }
             self.frac += step;
             while self.frac >= 1.0 && self.a.is_some() {
@@ -251,10 +270,13 @@ impl Mixer {
     }
     /// Plays a streamed sound once (or looping, if `params.looping` and the decoder loops), decoding as it goes.
     pub fn play_stream(&mut self, decoder: StreamDecoder, params: PlayParams) {
+        self.push_stream(StreamVoice::new(decoder, params));
+    }
+    fn push_stream(&mut self, voice: StreamVoice) {
         if self.streams.len() >= MAX_STREAMS {
             self.streams.remove(0);
         }
-        self.streams.push(StreamVoice::new(decoder, params));
+        self.streams.push(voice);
     }
     /// Replaces the music with a looping streamed sound.
     pub fn play_music_stream(&mut self, decoder: StreamDecoder, volume: f32) {
@@ -266,6 +288,14 @@ impl Mixer {
         };
         self.music = None;
         self.music_stream = Some(StreamVoice::new(decoder, params));
+    }
+    /// Starts a looping streamed sound as the music, crossfading from the music before it like `crossfade_music`.
+    pub fn crossfade_music_stream(&mut self, decoder: StreamDecoder, volume: f32, seconds: f32) {
+        self.fade_music(seconds);
+        self.play_music_stream(decoder, volume);
+        if let Some(m) = self.music_stream.as_mut().filter(|_| seconds > 0.0) {
+            m.fade = Some(Fade::over(seconds, self.sample_rate, true));
+        }
     }
     /// Streamed voices playing, music included.
     pub fn active_streams(&self) -> usize {
@@ -322,13 +352,20 @@ impl Mixer {
             m.fade = Some(Fade::over(seconds, self.sample_rate, true));
         }
     }
-    /// Fades the music out over `seconds` (stopping it at once for zero), then drops it.
+    /// Fades the music out over `seconds` (stopping it at once for zero), then drops it. Streamed music fades
+    /// among the streamed voices, so it counts against `MAX_STREAMS` while it fades.
     pub fn fade_music(&mut self, seconds: f32) {
         if let Some(mut old) = self.music.take()
             && seconds > 0.0
         {
             old.fade = Some(Fade::over(seconds, self.sample_rate, false));
             self.voices.push(old);
+        }
+        if let Some(mut old) = self.music_stream.take()
+            && seconds > 0.0
+        {
+            old.fade = Some(Fade::down_from(old.fade, seconds, self.sample_rate));
+            self.push_stream(old);
         }
     }
     /// Fades every sound playing on `bus` (every sound for `Master`), the music included when it is on that bus,
@@ -338,15 +375,17 @@ impl Mixer {
             self.fade_music(seconds);
         }
         let rate = self.sample_rate;
-        let on_bus = |v: &Voice| bus == Bus::Master || v.params.bus == bus;
+        let on_bus = |p: &PlayParams| bus == Bus::Master || p.bus == bus;
         if seconds > 0.0 {
-            for v in self.voices.iter_mut().filter(|v| on_bus(v)) {
-                let gain = v.fade.map_or(1.0, |f| f.gain);
-                let step = Fade::over(seconds, rate, false).step;
-                v.fade = Some(Fade { gain, step });
+            for v in self.voices.iter_mut().filter(|v| on_bus(&v.params)) {
+                v.fade = Some(Fade::down_from(v.fade, seconds, rate));
+            }
+            for v in self.streams.iter_mut().filter(|v| on_bus(&v.params)) {
+                v.fade = Some(Fade::down_from(v.fade, seconds, rate));
             }
         } else {
-            self.voices.retain(|v| !on_bus(v));
+            self.voices.retain(|v| !on_bus(&v.params));
+            self.streams.retain(|v| !on_bus(&v.params));
         }
     }
     /// Stops every voice playing `sound` (the same decoded data), the music included.
@@ -358,6 +397,14 @@ impl Mixer {
             .is_some_and(|m| Arc::ptr_eq(&m.sound, sound))
         {
             self.music = None;
+        }
+    }
+    /// Stops every streamed voice decoding `sound` (the same compressed data), the streamed music included.
+    pub fn stop_stream(&mut self, sound: &Arc<StreamedSound>) {
+        let other = |v: &StreamVoice| !Arc::ptr_eq(v.dec.sound(), sound);
+        self.streams.retain(other);
+        if self.music_stream.as_ref().is_some_and(|m| !other(m)) {
+            self.music_stream = None;
         }
     }
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {

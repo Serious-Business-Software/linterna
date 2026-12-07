@@ -61,6 +61,19 @@ pub trait AudioBackend {
             self.play_music(name, &Arc::new(pcm), volume);
         }
     }
+    /// Stops every playing instance of the streamed sound called `name`. A backend that cannot does nothing.
+    fn stop_stream(&mut self, _name: &str, _sound: &Arc<StreamedSound>) {}
+    /// Switches the music to a streamed sound, fading over `seconds` like `crossfade_music`. A backend that cannot
+    /// fade switches at once.
+    fn crossfade_music_stream(
+        &mut self,
+        name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        _seconds: f32,
+    ) {
+        self.play_music_stream(name, sound, volume);
+    }
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
@@ -96,6 +109,18 @@ impl AudioBackend for Box<dyn AudioBackend> {
     }
     fn play_music_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, volume: f32) {
         (**self).play_music_stream(name, sound, volume);
+    }
+    fn stop_stream(&mut self, name: &str, sound: &Arc<StreamedSound>) {
+        (**self).stop_stream(name, sound);
+    }
+    fn crossfade_music_stream(
+        &mut self,
+        name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        (**self).crossfade_music_stream(name, sound, volume, seconds);
     }
 }
 
@@ -133,6 +158,12 @@ impl NullBackend {
         if self.record {
             self.commands.push(command);
         }
+    }
+    fn stop_named(&mut self, name: &str) {
+        if self.music.as_deref() == Some(name) {
+            self.music = None;
+        }
+        self.command(AudioCommand::StopSound { sound: name.into() });
     }
     pub fn music_playing(&self) -> Option<&str> {
         self.music.as_deref()
@@ -182,10 +213,10 @@ impl AudioBackend for NullBackend {
         self.volumes.get(bus)
     }
     fn stop_sound(&mut self, name: &str, _sound: &Arc<SoundData>) {
-        if self.music.as_deref() == Some(name) {
-            self.music = None;
-        }
-        self.command(AudioCommand::StopSound { sound: name.into() });
+        self.stop_named(name);
+    }
+    fn stop_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>) {
+        self.stop_named(name);
     }
     fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         if bus != Bus::Sfx {
@@ -195,6 +226,17 @@ impl AudioBackend for NullBackend {
     }
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         self.play_music(name, sound, volume);
+        let sound = name.into();
+        self.command(AudioCommand::CrossfadeMusic { sound, seconds });
+    }
+    fn crossfade_music_stream(
+        &mut self,
+        name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        self.play_music_stream(name, sound, volume);
         let sound = name.into();
         self.command(AudioCommand::CrossfadeMusic { sound, seconds });
     }

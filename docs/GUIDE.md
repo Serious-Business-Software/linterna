@@ -233,7 +233,7 @@ Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compresse
 "stream": { "sounds": ["theme"], "longer_than": 4 }
 ```
 
-`AudioPlayer::is_streamed` says which sounds stream. Short effects are better decoded at load, which is what happens to every other sound (and to WAV files always). Streaming changes only how a sound is decoded: what plays and when is still decided by your events.
+`AudioPlayer::is_streamed` says which sounds stream. Short effects are better decoded at load, which is what happens to every other sound (and to WAV files always). Streaming changes only how a sound is decoded: what plays and when is still decided by your events. Stops, fades and crossfades work the same on streamed sounds.
 
 ## Sprites
 

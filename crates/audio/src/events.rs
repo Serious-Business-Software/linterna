@@ -291,12 +291,17 @@ impl<B: AudioBackend> AudioPlayer<B> {
     pub fn crossfade_music(&mut self, name: &str, volume: f32, seconds: f32) {
         if let Some(data) = self.sounds.get(name) {
             self.backend.crossfade_music(name, data, volume, seconds);
+        } else if let Some(sound) = self.streams.get(name) {
+            self.backend
+                .crossfade_music_stream(name, sound, volume, seconds);
         }
     }
-    /// Stops every playing instance of the loaded sound `name`.
+    /// Stops every playing instance of the loaded sound `name`, streamed or not.
     pub fn stop_sound(&mut self, name: &str) {
         if let Some(data) = self.sounds.get(name) {
             self.backend.stop_sound(name, data);
+        } else if let Some(sound) = self.streams.get(name) {
+            self.backend.stop_stream(name, sound);
         }
     }
     /// Fades everything on `bus` to silence over `seconds` (at once for 0).

@@ -237,7 +237,7 @@ impl AudioBackend for WebBackend {
             old.fade_out(now, seconds);
         }
         if let Some(s) = &self.streams {
-            s.mixer.borrow_mut().stop_music();
+            s.mixer.borrow_mut().fade_music(seconds);
         }
         let Some(buf) = self.buffer_for(name, sound) else {
             return;
@@ -299,6 +299,9 @@ impl AudioBackend for WebBackend {
         {
             old.fade_out(now, seconds);
         }
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().fade_bus(bus, seconds);
+        }
     }
 
     fn set_volume(&mut self, bus: Bus, volume: f32) {
@@ -324,6 +327,27 @@ impl AudioBackend for WebBackend {
         self.stop_music();
         if let (Ok(dec), Some(m)) = (sound.decoder(true), self.stream_mixer()) {
             m.borrow_mut().play_music_stream(dec, volume);
+        }
+    }
+
+    fn stop_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>) {
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().stop_stream(sound);
+        }
+    }
+
+    fn crossfade_music_stream(
+        &mut self,
+        _name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        if let Some(old) = self.music_src.take() {
+            old.fade_out(self.ctx.current_time(), seconds);
+        }
+        if let (Ok(dec), Some(m)) = (sound.decoder(true), self.stream_mixer()) {
+            m.borrow_mut().crossfade_music_stream(dec, volume, seconds);
         }
     }
 

@@ -165,4 +165,18 @@ impl AudioBackend for DesktopBackend {
             self.with_mixer(|m| m.play_music_stream(dec, volume));
         }
     }
+    fn stop_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>) {
+        self.with_mixer(|m| m.stop_stream(sound));
+    }
+    fn crossfade_music_stream(
+        &mut self,
+        _name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        if let Ok(dec) = sound.decoder(true) {
+            self.with_mixer(|m| m.crossfade_music_stream(dec, volume, seconds));
+        }
+    }
 }
