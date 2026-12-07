@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wickwood, running in Linterna</title>
+<meta name="description" content="Wickwood is a small platformer built on Linterna. Carry a lantern through six levels of dark wood and caves and relight each shrine. It runs in your browser, with sound and music, on the same deterministic simulation as the desktop build.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+  /* The site's dark palette: text #eee7d8 on #0d1117 is 15.4:1, muted #c4bba9 is 9.9:1, ember #f4b25c is 10.2:1. */
+  :root { color-scheme: dark; --bg: #0d1117; --panel: #161b24; --fg: #eee7d8; --dim: #c4bba9; --ember: #f4b25c; --line: #2c3442; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px max(16px, 4vw) 64px; }
+  a { color: var(--ember); }
+  h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.1; margin: 8px 0; letter-spacing: -0.02em; }
+  h2 { font-size: 1.3rem; margin: 0 0 8px; }
+  .lede, .keys, .dim { color: var(--dim); }
+  .back { margin: 0; font-size: 0.95rem; }
+  .stage { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 20px 0 12px; }
+  canvas { width: 100%; height: 100%; display: block; background: #000; outline: none; }
+  .overlay { position: absolute; inset: 0; width: 100%; border: 0; font: inherit; font-size: 1.2rem; color: var(--fg); background: rgba(13, 17, 23, 0.78); }
+  button.overlay { cursor: pointer; }
+  button.overlay:focus-visible { outline: 3px solid var(--ember); outline-offset: -3px; }
+  #picker { display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #picker button { font: inherit; padding: 10px 22px; border-radius: 6px; cursor: pointer; color: var(--bg); background: var(--ember); border: 1px solid var(--ember); }
+  #picker button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  #fallback { color: #ffd0c4; border: 1px solid #ffd0c4; border-radius: 6px; padding: 8px 12px; }
+  kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; background: var(--panel); }
+</style>
+</head>
+<body>
+<main>
+  <p class="back"><a href="/devlog/2026-12-07-day-eight/">&larr; Back to the devlog</a></p>
+  <h1>Wickwood, running in Linterna</h1>
+  <p class="lede">Carry a lantern through six levels of dark wood and caves, and relight the shrine at the end of each one. Collect embers on the way, light the lamps to save your place, and jump on the creatures or keep clear of them. It has sound and music, so turn your volume up. It is about 3 MB to download, and it loads when you press Play.</p>
+  <div class="stage">
+    <canvas id="game" tabindex="0" width="1280" height="720" aria-label="Wickwood game"></canvas>
+    <div id="picker" class="overlay">
+      <button id="play" type="button">Play</button>
+    </div>
+    <button id="focus" type="button" class="overlay" hidden>Click to play. The game is paused until you do.</button>
+  </div>
+  <p id="fallback" hidden></p>
+  <section class="keys">
+    <h2>Controls</h2>
+    <p>Press <kbd>Space</kbd> or <kbd>Enter</kbd> to start. Run with <kbd>A</kbd> and <kbd>D</kbd> or the left and right arrow keys. Jump with <kbd>J</kbd>, <kbd>Shift</kbd>, <kbd>W</kbd> or the up arrow, and hold it to jump higher. <kbd>Space</kbd> or <kbd>Enter</kbd> pauses. A controller works too: the left stick or the D-pad runs, A jumps and Start pauses.</p>
+    <p class="dim">To start over, reload the page.</p>
+  </section>
+</main>
+<script type="module" src="play.js"></script>
+</body>
+</html>

@@ -8,6 +8,11 @@ use std::process::Command;
 const PAGE: &str = include_str!("../assets/pong.html");
 const LANTERN_PAGE: &str = include_str!("../assets/lantern.html");
 const PLAYGROUND_PAGE: &str = include_str!("../assets/playground.html");
+const WICKWOOD_PAGE: &str = include_str!("../assets/wickwood.html");
+/// Wickwood's canvas and Play button alone, for the devlog to frame.
+const WICKWOOD_EMBED: &str = include_str!("../assets/wickwood-embed.html");
+/// The script both Wickwood pages share: it loads the module when Play is pressed.
+const WICKWOOD_SCRIPT: &str = include_str!("../assets/wickwood.js");
 const TARGET: &str = "wasm32-unknown-unknown";
 /// The name of the generated module files: `linterna_web.js` and `linterna_web_bg.wasm`.
 const OUT_NAME: &str = "linterna_web";
@@ -24,6 +29,18 @@ pub fn lantern_page() -> &'static str {
 
 pub fn playground_page() -> &'static str {
     PLAYGROUND_PAGE
+}
+
+pub fn wickwood_page() -> &'static str {
+    WICKWOOD_PAGE
+}
+
+pub fn wickwood_embed() -> &'static str {
+    WICKWOOD_EMBED
+}
+
+pub fn wickwood_script() -> &'static str {
+    WICKWOOD_SCRIPT
 }
 
 /// The version of `package` in the text of a `Cargo.lock`.
@@ -136,6 +153,15 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
     }
     std::fs::write(playground_dir.join(index), PLAYGROUND_PAGE)?;
     println!("wrote {}", playground_dir.display());
+    let wickwood_dir = root.join("dist/web/wickwood");
+    std::fs::create_dir_all(&wickwood_dir)?;
+    for file in [js, wasm] {
+        std::fs::copy(out_dir.join(file), wickwood_dir.join(file))?;
+    }
+    std::fs::write(wickwood_dir.join(index), WICKWOOD_PAGE)?;
+    std::fs::write(wickwood_dir.join("embed.html"), WICKWOOD_EMBED)?;
+    std::fs::write(wickwood_dir.join("play.js"), WICKWOOD_SCRIPT)?;
+    println!("wrote {}", wickwood_dir.display());
     let wasm = out_dir.join(wasm);
     let raw = std::fs::metadata(&wasm)?.len();
     let gzip = compressed_size("gzip", &["-9", "-c"], &wasm);
