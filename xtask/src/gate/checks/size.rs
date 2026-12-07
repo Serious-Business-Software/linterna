@@ -129,8 +129,8 @@ fn depends_on_facade(manifest: &str) -> bool {
     false
 }
 
-/// A game crate is `crates/<name>`, not the facade itself, whose manifest (at the candidate, or at the parent if the
-/// step removed it) depends on the `linterna` facade. Everything else is engine code.
+/// A game crate is `crates/<name>`, not the facade itself, whose manifest (at the parent, or at the candidate if the
+/// step creates the crate, so a step cannot turn engine code into game code) depends on the `linterna` facade. Everything else is engine code.
 fn is_game_path(
     repo: &Path,
     parent: &str,
@@ -146,8 +146,8 @@ fn is_game_path(
         return false;
     }
     *known.entry((*name).to_string()).or_insert_with(|| {
-        manifest(repo, candidate, name)
-            .or_else(|| manifest(repo, parent, name))
+        manifest(repo, parent, name)
+            .or_else(|| manifest(repo, candidate, name))
             .is_some_and(|m| depends_on_facade(&m))
     })
 }

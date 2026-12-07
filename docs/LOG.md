@@ -4134,3 +4134,9 @@ Results: 600 lines in a game crate pass and 601 fail; 301 lines in an engine cra
 Plan: building Warren needed several things the guide did not mention, found by reading the code instead. `docs/GUIDE.md` gains short sections on `linterna::fixed::rand` and `rand_below` for seeded randomness outside a tick (such as level generation in `init`), the `background` and `ambient` methods and `DrawItem::Light`, `Space::Screen` (`SCREEN_SIZE`, 1280 by 720, one unit per virtual pixel, origin top left, y down, unaffected by light), and using `ai::StateMachine` with a `MachineState` and `Blackboard` per agent inside a `Game` (built once per thread with `thread_local!`, as the rules hold closures). The known gaps line now names the one-entry registration from WG-20. Docs only, so there is no new test. No test compiles the guide; every snippet was checked by compiling it in a throwaway game test against this revision (the AI example ran and counted its alarms), which was then removed.
 
 Results: the snippets compile and run as written against the current APIs.
+
+## [WG-9b] A step cannot make its own crate count as game code
+
+Plan: WG-9 read a crate's manifest at the candidate first, so a step could add a `linterna` dependency to an engine crate such as `app` and get the 600 line game budget in the same step. The size check now reads the manifest at the parent and falls back to the candidate only for a crate the step creates. The first failing test is `xtask/tests/gate_size_game_kind.rs`, where a 400 line change to a crate that gains the facade in the same step counted as game lines on the parent.
+
+Results: that change counts as 400 engine lines, a crate created with a facade dependency still counts as game code, and the xtask suite passes (414 tests).
