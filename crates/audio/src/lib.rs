@@ -35,7 +35,7 @@ pub use events::{
 };
 pub use mixer::{
     Bus, BusVolumes, MAX_STREAMS, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,
-    stereo_balance_gains,
+    render_planar, stereo_balance_gains,
 };
 pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, load_file};
 pub use spatial::Falloff;

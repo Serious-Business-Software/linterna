@@ -395,3 +395,23 @@ impl Mixer {
         out.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
     }
 }
+
+/// Renders `mixer` into separate left and right buffers, as Web Audio's script processor wants them, through the
+/// interleaved `scratch` (grown only when a longer block than before is asked for). Renders the shorter length.
+pub fn render_planar(
+    mixer: &mut Mixer,
+    scratch: &mut Vec<f32>,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    let frames = left.len().min(right.len());
+    if scratch.len() < frames * 2 {
+        scratch.resize(frames * 2, 0.0);
+    }
+    let stereo = &mut scratch[..frames * 2];
+    mixer.render_stereo(stereo);
+    for (i, lr) in stereo.chunks_exact(2).enumerate() {
+        left[i] = lr[0];
+        right[i] = lr[1];
+    }
+}

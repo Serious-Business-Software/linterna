@@ -1,15 +1,66 @@
 //! Browser Web Audio playback backend built on `web-sys`.
 
 use crate::backend::AudioBackend;
-use crate::mixer::{Bus, BusVolumes, PlayParams};
+use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams, render_planar};
 use crate::sound::{AudioError, SoundData, clamp_finite};
+use crate::stream::StreamedSound;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{
-    AudioBuffer, AudioBufferSourceNode, AudioContext, AudioContextState, AudioScheduledSourceNode,
-    GainNode,
+    AudioBuffer, AudioBufferSourceNode, AudioContext, AudioContextState, AudioProcessingEvent,
+    AudioScheduledSourceNode, GainNode, ScriptProcessorNode,
 };
+
+/// Frames per script processor callback: about 85 ms at 48 kHz, long enough that a busy frame does not starve it.
+const STREAM_BLOCK: u32 = 4096;
+
+/// Streamed sounds play through a `Mixer` that a script processor node pulls from, decoding a packet at a time on
+/// the page's thread. The node feeds the master gain, so the mixer applies only the music and effects volumes.
+struct Streams {
+    mixer: Rc<RefCell<Mixer>>,
+    _node: ScriptProcessorNode,
+    _on_process: Closure<dyn FnMut(AudioProcessingEvent)>,
+}
+
+impl Streams {
+    fn new(ctx: &AudioContext, master: &GainNode, volumes: BusVolumes) -> Result<Streams, JsValue> {
+        let mut mixer = Mixer::new(ctx.sample_rate() as u32);
+        mixer.set_volume(Bus::Music, volumes.music);
+        mixer.set_volume(Bus::Sfx, volumes.sfx);
+        let mixer = Rc::new(RefCell::new(mixer));
+        let node = ctx
+            .create_script_processor_with_buffer_size_and_number_of_input_channels_and_number_of_output_channels(
+                STREAM_BLOCK, 0, 2,
+            )?;
+        let shared = Rc::clone(&mixer);
+        let (mut scratch, mut left, mut right) = (Vec::new(), Vec::new(), Vec::new());
+        let on_process =
+            Closure::<dyn FnMut(AudioProcessingEvent)>::new(move |e: AudioProcessingEvent| {
+                let Ok(out) = e.output_buffer() else { return };
+                let frames = out.length() as usize;
+                left.resize(frames, 0.0);
+                right.resize(frames, 0.0);
+                if let Ok(mut m) = shared.try_borrow_mut() {
+                    render_planar(&mut m, &mut scratch, &mut left, &mut right);
+                } else {
+                    left.fill(0.0);
+                    right.fill(0.0);
+                }
+                let _ = out.copy_to_channel(&left, 0);
+                let _ = out.copy_to_channel(&right, 1);
+            });
+        node.set_onaudioprocess(Some(on_process.as_ref().unchecked_ref()));
+        node.connect_with_audio_node(master)?;
+        Ok(Streams {
+            mixer,
+            _node: node,
+            _on_process: on_process,
+        })
+    }
+}
 
 fn js_err(err: JsValue) -> AudioError {
     AudioError::Device(format!("Web Audio error: {err:?}"))
@@ -49,6 +100,7 @@ pub struct WebBackend {
     music_src: Option<Playing>,
     /// One-shots that may still be playing, pruned as they end.
     playing: Vec<Playing>,
+    streams: Option<Streams>,
 }
 
 impl WebBackend {
@@ -71,6 +123,7 @@ impl WebBackend {
             buffers: HashMap::new(),
             music_src: None,
             playing: Vec::new(),
+            streams: None,
         })
     }
 
@@ -102,6 +155,14 @@ impl WebBackend {
         }
         self.buffers.insert(name.to_string(), buf.clone());
         Some(buf)
+    }
+
+    /// The streaming mixer, made on first use so a game without streamed sounds runs no script processor.
+    fn stream_mixer(&mut self) -> Option<Rc<RefCell<Mixer>>> {
+        if self.streams.is_none() {
+            self.streams = Streams::new(&self.ctx, &self.master, self.volumes).ok();
+        }
+        self.streams.as_ref().map(|s| Rc::clone(&s.mixer))
     }
 
     fn bus_node(&self, bus: Bus) -> &GainNode {
@@ -165,12 +226,18 @@ impl AudioBackend for WebBackend {
         if let Some(old) = self.music_src.take() {
             old.fade_out(self.ctx.current_time(), 0.0);
         }
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().stop_music();
+        }
     }
 
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         let now = self.ctx.current_time();
         if let Some(old) = self.music_src.take() {
             old.fade_out(now, seconds);
+        }
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().stop_music();
         }
         let Some(buf) = self.buffer_for(name, sound) else {
             return;
@@ -237,6 +304,27 @@ impl AudioBackend for WebBackend {
     fn set_volume(&mut self, bus: Bus, volume: f32) {
         self.volumes.set(bus, volume);
         self.bus_node(bus).gain().set_value(self.volumes.get(bus));
+        if let Some(s) = &self.streams
+            && bus != Bus::Master
+        {
+            s.mixer.borrow_mut().set_volume(bus, self.volumes.get(bus));
+        }
+    }
+
+    fn play_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        if !crate::backend::web_allows_one_shot(self.ctx.state() == AudioContextState::Running) {
+            return;
+        }
+        if let (Ok(dec), Some(m)) = (sound.decoder(params.looping), self.stream_mixer()) {
+            m.borrow_mut().play_stream(dec, params);
+        }
+    }
+
+    fn play_music_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        self.stop_music();
+        if let (Ok(dec), Some(m)) = (sound.decoder(true), self.stream_mixer()) {
+            m.borrow_mut().play_music_stream(dec, volume);
+        }
     }
 
     fn volume(&self, bus: Bus) -> f32 {
