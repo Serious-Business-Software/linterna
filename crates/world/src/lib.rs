@@ -29,7 +29,7 @@ pub use distance::{
     DistanceField, DistanceFieldCache, DistanceScratch, FIELD_RETENTION_TICKS, MAX_CACHED_FIELDS,
     TileRect, distance_field, distance_field_with,
 };
-pub use draw::{DrawError, TileDrawIds, draw_tiles};
+pub use draw::{DrawError, TileDrawIds, draw_tiles, draw_tiles_in_view};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use noise::{NoiseEvent, NoiseField, noise_field};
 pub use path::{PathError, PathFollower, PathLimits, PathStep, find_path};
