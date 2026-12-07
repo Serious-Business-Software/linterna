@@ -4456,3 +4456,9 @@ Results: a test game with camera 2 and a world item drawing undeclared target 7 
 Plan: coverage only, no engine change: the window half of conformance test 15 (Fixed rule 14), which passes on its parent because every pass it uses has landed. `crates/render/tests/surface_copy_equals_the_readback.rs` draws one frame with two cameras (one with an ambient override, one with a clear colour), a lit target drawn turned, flipped and tinted, a fixed 200 by 120 resolution upscaled into 400 by 240 and a native HUD, once through a composer for a `Bgra8UnormSrgb` surface texture and once through `capture_frame`.
 
 Results: the surface texture's bytes, swapped from BGRA to RGBA, equal the readback exactly, and neither frame takes the legacy path or warns. The test passes on lavapipe; clippy and fmt are clean.
+
+## [M-1] Design for Garland, an endless Christmas match-3
+
+Plan: docs only. `docs/superpowers/specs/2026-12-07-garland-design.md` sets out the rules (six silhouetted colours, swaps, cascades, ribbons, lanterns, snow globes and their combinations), the blockers and goals (snow, ice, presents, score, colour counts), the endless levels generated from the seed and level number and checked by a headless bot before they are offered, the determinism rules, the portrait presentation in world space with a defined safe area, the art style guide, the sound plan and what to wire for iOS later. No test: a design commit.
+
+Results: the design note is written; the crate follows from M-2.
