@@ -149,6 +149,8 @@ struct GameRunner<G: Game> {
     overlay: DrawList,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
     suspended: bool,
+    #[cfg(all(target_os = "ios", feature = "audio"))]
+    audio_policy: audio::SessionPolicy,
     /// Set when a polled pad's button goes down, to hide the touch controls (iOS).
     pads_used: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     #[cfg(feature = "audio")]
@@ -188,6 +190,8 @@ impl<G: Game> GameRunner<G> {
         for event in touched {
             self.input.push_device(event);
         }
+        #[cfg(all(target_os = "ios", feature = "audio"))]
+        self.audio_session(None);
         self.input.begin_frame();
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.session.state()).max(1);
@@ -371,6 +375,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         if self.gfx.is_some() {
             self.suspended = false;
             self.last_frame = Instant::now();
+            #[cfg(all(target_os = "ios", feature = "audio"))]
+            self.audio_session(Some(audio::SessionEvent::Foreground));
             return;
         }
         let attrs = Window::default_attributes()
@@ -422,6 +428,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     fn suspended(&mut self, _el: &ActiveEventLoop) {
         self.suspended = true;
         self.touch.release_all();
+        #[cfg(all(target_os = "ios", feature = "audio"))]
+        self.audio_session(Some(audio::SessionEvent::Background));
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -573,6 +581,8 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         },
         overlay: DrawList::default(),
         suspended: false,
+        #[cfg(all(target_os = "ios", feature = "audio"))]
+        audio_policy: ios_audio_session(),
         pads_used,
         #[cfg(feature = "audio")]
         audio,
@@ -593,6 +603,66 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner.error.map_or(Ok(runner.session), Err)
+}
+
+/// Sets up the iOS audio session and starts watching it (F-147).
+#[cfg(all(target_os = "ios", feature = "audio"))]
+fn ios_audio_session() -> audio::SessionPolicy {
+    if let Err(e) = ios_native::audio_session::configure() {
+        eprintln!("audio session not configured: {e}");
+    }
+    ios_native::audio_session::observe();
+    audio::SessionPolicy::default()
+}
+
+#[cfg(all(target_os = "ios", feature = "audio"))]
+impl<G: Game> GameRunner<G> {
+    /// Feeds `event` (a lifecycle change) or, with none, the session notes queued since the last frame through the
+    /// session policy, and carries out what it says. Music follows other apps' audio from the start.
+    fn audio_session(&mut self, event: Option<audio::SessionEvent>) {
+        use audio::{RouteChange, SessionAction, SessionEvent};
+        use ios_native::audio_session::{self as native, Note};
+        let mut notes = Vec::new();
+        native::drain(&mut notes);
+        let mut events: Vec<SessionEvent> = notes
+            .into_iter()
+            .map(|note| match note {
+                Note::InterruptionBegan => SessionEvent::InterruptionBegan,
+                Note::InterruptionEnded => SessionEvent::InterruptionEnded,
+                Note::RouteChanged(r) => {
+                    SessionEvent::RouteChanged(RouteChange::from_apple_reason(r))
+                }
+                Note::MediaServicesReset => SessionEvent::MediaServicesReset,
+                Note::OtherAudio(on) => SessionEvent::OtherAudio(on),
+            })
+            .collect();
+        events.extend(event);
+        if matches!(event, Some(SessionEvent::Foreground)) || self.frames == 0 {
+            events.push(SessionEvent::OtherAudio(native::other_audio_playing()));
+        }
+        for event in events {
+            let Some(action) = self.audio_policy.handle(event) else {
+                continue;
+            };
+            let Some(audio) = self.audio.as_mut() else {
+                continue;
+            };
+            eprintln!("audio session: {event:?} -> {action:?}");
+            let restarted = match action {
+                SessionAction::SilenceMusic(on) => {
+                    audio.silence_music(on);
+                    Ok(())
+                }
+                SessionAction::Restart => audio.restart(),
+                SessionAction::Reconfigure => native::configure()
+                    .map_err(audio::AudioError::Device)
+                    .and_then(|()| audio.restart()),
+            };
+            if let Err(e) = restarted {
+                eprintln!("audio did not restart: {e}");
+            }
+        }
+    }
 }
 
 /// Game controllers through Apple's GameController framework, polled once a frame (F-145).

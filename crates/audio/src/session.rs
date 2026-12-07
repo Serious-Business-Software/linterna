@@ -17,6 +17,20 @@ pub enum RouteChange {
     Other,
 }
 
+impl RouteChange {
+    /// From an `AVAudioSessionRouteChangeReason` value: 1 new device, 2 old device unavailable, 3 category change,
+    /// 8 route configuration change, and anything else (override, wake from sleep, no suitable route) as other.
+    pub fn from_apple_reason(reason: usize) -> RouteChange {
+        match reason {
+            1 => RouteChange::NewDevice,
+            2 => RouteChange::OldDeviceUnavailable,
+            3 => RouteChange::CategoryChange,
+            8 => RouteChange::ConfigurationChange,
+            _ => RouteChange::Other,
+        }
+    }
+}
+
 /// A change to the app or its audio session, as reported by the platform.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionEvent {
