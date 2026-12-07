@@ -10,14 +10,29 @@ use game::render::PostPass;
 
 /// What a pass knows about the frame beyond its input.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Context {
+pub struct Context<'a> {
     virtual_px: f32,
+    extras: [Option<&'a RgbaImage>; 2],
 }
 
-impl Context {
-    /// `virtual_px` is `LnFrame::virtual_px`: output pixels per virtual pixel.
-    pub fn new(virtual_px: f32) -> Context {
-        Context { virtual_px }
+impl<'a> Context<'a> {
+    /// `virtual_px` is `LnFrame::virtual_px`: output pixels per virtual pixel. No extra textures are bound.
+    pub fn new(virtual_px: f32) -> Context<'a> {
+        Context {
+            virtual_px,
+            extras: [None, None],
+        }
+    }
+
+    /// Binds `image` to extra texture slot `slot & 1` (`ln_extra0` or `ln_extra1`), such as a LUT's sprite frame.
+    pub fn extra(mut self, slot: usize, image: &'a RgbaImage) -> Context<'a> {
+        self.extras[slot & 1] = Some(image);
+        self
+    }
+
+    /// The image in slot `slot & 1`, decoded; an unbound slot samples as transparent, as `ln_extra0` does.
+    fn extra_image(&self, slot: usize) -> Linear {
+        self.extras[slot & 1].map_or(Linear::transparent(), Linear::decode)
     }
 }
 
@@ -72,6 +87,15 @@ impl Linear {
             width: image.width,
             height: image.height,
             pixels: pixels.collect(),
+        }
+    }
+
+    /// A 1 by 1 transparent image.
+    fn transparent() -> Linear {
+        Linear {
+            width: 1,
+            height: 1,
+            pixels: vec![[0.0; 4]],
         }
     }
 
@@ -144,6 +168,8 @@ pub fn apply(pass: &PostPass, input: &RgbaImage, cx: &Context) -> Option<RgbaIma
         "builtin-vignette" => vignette(&src, &p),
         "builtin-pixelate" => pixelate(&src, &p, cx),
         "builtin-chromatic" => chromatic(&src, &p, cx),
+        "builtin-grade" => grade(&src, &p),
+        "builtin-lut" => lut(&src, &p, &cx.extra_image(0)),
         _ => return None,
     };
     Some(out.encode())
@@ -187,5 +213,47 @@ fn chromatic(src: &Linear, p: &[[f32; 4]; 4], cx: &Context) -> Linear {
         let r = src.sample([i.uv[0] + shift[0], i.uv[1] + shift[1]])[0];
         let b = src.sample([i.uv[0] - shift[0], i.uv[1] - shift[1]])[2];
         [r, s[1], b, s[3]]
+    })
+}
+
+fn grade(src: &Linear, p: &[[f32; 4]; 4]) -> Linear {
+    let [exposure, contrast, saturation, _] = p[0];
+    let tint = p[1];
+    Linear::map(src.width, src.height, |i| {
+        let s = src.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
+        let c: [f32; 3] = std::array::from_fn(|k| s[k] * exposure.exp2());
+        let c = c.map(|v| ((v - 0.18) * contrast + 0.18).max(0.0));
+        let luma = c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
+        let c = c.map(|v| (luma + (v - luma) * saturation).max(0.0));
+        let c: [f32; 3] = std::array::from_fn(|k| c[k] * (1.0 - tint[3] + tint[k]));
+        [c[0], c[1], c[2], s[3]]
+    })
+}
+
+/// The sRGB transfer function in `f32`, as `lut.wgsl` applies it.
+fn lut_encode(v: f32) -> f32 {
+    let c = v.clamp(0.0, 1.0);
+    if c <= 0.0031308 {
+        c * 12.92
+    } else {
+        1.055 * c.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+fn lut(src: &Linear, p: &[[f32; 4]; 4], strip: &Linear) -> Linear {
+    let at = |slice: f32, r: f32, g: f32| {
+        strip.sample([
+            (slice * 16.0 + r * 15.0 + 0.5) / 256.0,
+            (g * 15.0 + 0.5) / 16.0,
+        ])
+    };
+    Linear::map(src.width, src.height, |i| {
+        let s = src.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
+        let [r, g, b] = [s[0], s[1], s[2]].map(lut_encode);
+        let b = b * 15.0;
+        let lo = b.floor();
+        let graded = mix(at(lo, r, g), at((lo + 1.0).min(15.0), r, g), b - lo);
+        let out = mix(s, graded, p[0][0] / 255.0);
+        [out[0], out[1], out[2], s[3]]
     })
 }

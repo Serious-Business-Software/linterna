@@ -12,6 +12,11 @@
 //! | Vignette | `color` | any; its alpha scales the blend | alpha 0 |
 //! | Pixelate | `cell` | 1 to 64 virtual pixels, rounded to whole output pixels (at least 1) | 1 at 720 |
 //! | Chromatic | `offset` | -16 to 16 virtual pixels at the edges' midpoints, growing from 0 at the centre | 0 |
+//! | Grade | `exposure` | -8 to 8 stops (the colour times `2^exposure`) | 0 |
+//! | Grade | `contrast` | 0 to 4, around mid grey (0.18 in linear light) | 1 |
+//! | Grade | `saturation` | 0 to 4, around the Rec. 709 luma | 1 |
+//! | Grade | `tint` | any; multiplies the colour, its alpha scaling how much | alpha 0 or white |
+//! | Lut | `strength` | 0 to 255 (`n / 255` of the mapped colour); the frame is a 256 by 16 strip of 16 slices | 0 |
 
 pub mod reference;
 
@@ -29,9 +34,13 @@ pub const PIXELATE: ShaderSource =
 /// Red and blue sampled apart, further towards the edges.
 pub const CHROMATIC: ShaderSource =
     ShaderSource::post("builtin-chromatic", include_str!("chromatic.wgsl"));
+/// Exposure, contrast, saturation and a tint, in linear light.
+pub const GRADE: ShaderSource = ShaderSource::post("builtin-grade", include_str!("grade.wgsl"));
+/// Each colour mapped through a 16 by 16 by 16 colour cube in texture slot 0.
+pub const LUT: ShaderSource = ShaderSource::post("builtin-lut", include_str!("lut.wgsl"));
 
 /// Every built-in post shader, in a fixed order.
-pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC];
+pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC, GRADE, LUT];
 
 /// A single-pass built-in, ready to bind: its shader and its parameter block (`ln_param(0)` to `ln_param(3)`).
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +92,35 @@ pub fn builtin(pass: &PostPass) -> Option<Builtin> {
                 &CHROMATIC,
                 &[[offset, Fx::ZERO, Fx::ZERO, Fx::ZERO]],
             ))
+        }
+        PostPass::Grade {
+            exposure,
+            contrast,
+            saturation,
+            tint,
+        } => {
+            let factors = [
+                exposure.clamp(Fx::from_int(-8), Fx::from_int(8)),
+                contrast.clamp(Fx::ZERO, Fx::from_int(4)),
+                saturation.clamp(Fx::ZERO, Fx::from_int(4)),
+                Fx::ZERO,
+            ];
+            Some(Builtin::new(&GRADE, &[factors, color_row(tint)]))
+        }
+        PostPass::Lut {
+            lut,
+            frame,
+            strength,
+        } => {
+            let row = [
+                Fx::from_int(i32::from(strength)),
+                Fx::ZERO,
+                Fx::ZERO,
+                Fx::ZERO,
+            ];
+            let mut b = Builtin::new(&LUT, &[row]);
+            b.textures[0] = Some(TextureRef::Sprite { sprite: lut, frame });
+            Some(b)
         }
         _ => None,
     }
