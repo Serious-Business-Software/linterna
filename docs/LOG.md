@@ -4104,3 +4104,9 @@ Results: both tests pass on the Linux software adapter: the seven goldens are un
 Plan: `render::compare`, the contract's comparison classes for the GPU conformance tests that follow: `Class::{Exact, Near, Filtered}`, `diff` (the largest channel difference, the fraction of pixels with every channel within 4, and each channel's mean absolute error; an error for different sizes) and `check`, which names the difference when a class fails. Exact is byte-identical, Near is every channel within 3, and Filtered is at least 99% of pixels within 4, every pixel within 16 and each channel's mean at most 1.0. The first failing test is `crates/render/tests/images_compare_by_class.rs`, which does not compile on the parent because `render::compare` is missing.
 
 Results: the 4 tests pass: identical images pass every class; a difference of 3 is Near and 4 is not; Filtered allows one pixel in 1000 off by 16 but not 17, fails at 1.1% of pixels outside 4, and fails on a mean of 2.0 that Near accepts; different sizes never match. Clippy and fmt are clean.
+
+## [R0-12] The facade's render names do not collide
+
+Plan: move the guard test `crates/linterna/tests/render_names_do_not_collide.rs` out of R0-4 into its own step. It checks that the new render names reach games through `linterna::prelude` without colliding with existing names, and is meant to pass whenever the prelude stays unambiguous, so it cannot fail on its parent. It is gated as coverage only.
+
+Results: the test is unchanged from the version written for R0-4 and passes on this commit. R0-4 keeps its red test, `crates/runtime/tests/plans_follow_the_ticks.rs`.
