@@ -19,6 +19,7 @@ use runtime::game_runner::{
 };
 use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
+use runtime::plans::Plans;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -169,6 +170,7 @@ struct Player<G: Game> {
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
+    plans: Plans,
     frame: Frame,
 }
 
@@ -209,6 +211,7 @@ impl<G: Game> Player<G> {
                 self.curr.clear();
                 G::draw(self.session.state(), &mut self.prev);
                 G::draw(self.session.state(), &mut self.curr);
+                self.plans = Plans::new::<G>(self.session.state());
                 self.ends = crate::EndWatch::default();
                 self.clock = TickClock::new(G::TICK_RATE);
                 self.last_frame = Instant::now();
@@ -292,6 +295,7 @@ impl<G: Game> Player<G> {
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
+            self.plans.advance::<G>(self.session.state());
             if self.session.tick_index() == self.checkpoint {
                 let hash = self.session.hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
@@ -447,6 +451,7 @@ fn run<G: Game + 'static>(
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
     G::draw(session.state(), &mut prev);
     G::draw(session.state(), &mut curr);
+    let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
             tick: 0,
@@ -493,6 +498,7 @@ fn run<G: Game + 'static>(
         last_frame: Instant::now(),
         prev,
         curr,
+        plans,
         frame: Frame::default(),
     };
     let el = EventLoop::new()?;

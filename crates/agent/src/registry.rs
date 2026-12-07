@@ -5,7 +5,7 @@ use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
 use game::session::{Session, SessionError};
-use game::{Color, DrawList, Game, Inputs, View};
+use game::{Color, DrawList, Game, Inputs, RenderPlan, ShaderSource, View};
 
 /// Snapshot interval for sessions opened through the registry.
 pub const SNAPSHOT_EVERY: u32 = 60;
@@ -28,6 +28,12 @@ pub trait DynSession: Send {
     /// The colour behind everything drawn; `None` keeps the renderer's default.
     fn background(&self) -> Option<Color> {
         None
+    }
+    /// Writes the game's render plan for the current state (`Game::render`); the default asks for nothing.
+    fn render(&self, _plan: &mut RenderPlan) {}
+    /// The game's shaders (`Game::shaders`).
+    fn shaders(&self) -> &'static [ShaderSource] {
+        &[]
     }
 }
 
@@ -112,6 +118,12 @@ where
     }
     fn background(&self) -> Option<Color> {
         G::background(self.state())
+    }
+    fn render(&self, plan: &mut RenderPlan) {
+        G::render(self.state(), plan);
+    }
+    fn shaders(&self) -> &'static [ShaderSource] {
+        G::shaders()
     }
 }
 

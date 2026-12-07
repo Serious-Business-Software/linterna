@@ -8,6 +8,7 @@ use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput};
+use crate::plans::Plans;
 use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer, Bus};
@@ -145,6 +146,7 @@ struct GameRunner<G: Game> {
     stats: FrameStats,
     prev: DrawList,
     curr: DrawList,
+    plans: Plans,
     frame: Frame,
     last_frame: Instant,
     frames: u64,
@@ -202,6 +204,7 @@ impl<G: Game> GameRunner<G> {
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
+            self.plans.advance::<G>(self.session.state());
             if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
                 break;
             }
@@ -439,6 +442,7 @@ fn play_configured<G: Game>(
     G::draw(session.state(), &mut curr);
     let mut prev = DrawList::default();
     G::draw(session.state(), &mut prev);
+    let plans = Plans::new::<G>(session.state());
     #[cfg(feature = "audio")]
     let audio = opts.audio.map(|mut audio| {
         if let Some(settings) = G::audio_settings(session.state()) {
@@ -472,6 +476,7 @@ fn play_configured<G: Game>(
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,
+        plans,
         frame: Frame::default(),
         last_frame: Instant::now(),
         frames: 0,
