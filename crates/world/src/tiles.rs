@@ -24,9 +24,77 @@ impl Tile {
     };
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A square of tiles. It saves as `{"runs": [[count, id, flags], ...]}`: runs of equal
+/// tiles in row-major order, with `flags` bit 0 for solid and bit 1 for opaque. Older saves
+/// that list every tile (`{"tiles": [[tile; 16]; 16]}`) still load.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
     pub(crate) tiles: [[Tile; CHUNK_SIZE]; CHUNK_SIZE],
+}
+
+const CHUNK_TILES: usize = CHUNK_SIZE * CHUNK_SIZE;
+
+#[derive(Serialize)]
+struct ChunkRuns {
+    runs: Vec<(u16, u16, u8)>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedChunk {
+    Runs {
+        runs: Vec<(u16, u16, u8)>,
+    },
+    Tiles {
+        tiles: Box<[[Tile; CHUNK_SIZE]; CHUNK_SIZE]>,
+    },
+}
+
+impl Serialize for Chunk {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut runs: Vec<(u16, u16, u8)> = Vec::new();
+        for tile in self.tiles.iter().flatten() {
+            let flags = u8::from(tile.solid) | (u8::from(tile.opaque) << 1);
+            match runs.last_mut() {
+                Some((count, id, f)) if (*id, *f) == (tile.id, flags) => *count += 1,
+                _ => runs.push((1, tile.id, flags)),
+            }
+        }
+        ChunkRuns { runs }.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Chunk {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let runs = match SavedChunk::deserialize(deserializer)? {
+            SavedChunk::Tiles { tiles } => return Ok(Self { tiles: *tiles }),
+            SavedChunk::Runs { runs } => runs,
+        };
+        let mut tiles = [[Tile::EMPTY; CHUNK_SIZE]; CHUNK_SIZE];
+        let mut at = 0usize;
+        for (count, id, flags) in runs {
+            if count == 0 || flags > 3 || at + usize::from(count) > CHUNK_TILES {
+                return Err(serde::de::Error::custom(
+                    "a chunk run needs a positive count, flags 0 to 3 and at most 256 tiles in all",
+                ));
+            }
+            let tile = Tile {
+                id,
+                solid: flags & 1 != 0,
+                opaque: flags & 2 != 0,
+            };
+            for i in at..at + usize::from(count) {
+                tiles[i / CHUNK_SIZE][i % CHUNK_SIZE] = tile;
+            }
+            at += usize::from(count);
+        }
+        if at != CHUNK_TILES {
+            return Err(serde::de::Error::custom(format!(
+                "a chunk's runs cover {at} tiles, not 256"
+            )));
+        }
+        Ok(Self { tiles })
+    }
 }
 
 impl Chunk {
