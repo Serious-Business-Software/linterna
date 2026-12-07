@@ -6,7 +6,7 @@ use fixed::{Fx, Vec2Fx, WorldPos, rand, rand_below};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, ConfigError, DrawItem, DrawList, SpriteId, StateHasher};
+use crate::{Color, ConfigError, DrawItem, DrawList, FillShape, Rgba, SpriteId, StateHasher};
 
 const STREAM_LIFETIME: u32 = 0;
 const STREAM_SPEED: u32 = 1;
@@ -55,10 +55,28 @@ pub struct EmitterConfig {
     pub cap: u32,
     /// Ticks each sprite frame lasts when a sprite is configured.
     pub sprite_ticks: u32,
-    /// An atlas sprite named by the game after config parsing; `None` draws circles.
+    /// An atlas sprite named by the game after config parsing; `None` draws `shape`.
     #[serde(skip)]
     #[schemars(skip)]
     pub sprite: Option<SpriteId>,
+    /// The draw layer, ordered with sprites, text and fills (lowest first).
+    pub layer: i8,
+    /// What a particle without a sprite looks like.
+    pub shape: ParticleShape,
+    /// One art pixel in world units, such as `"0.0625"` for sixteen to a tile. Above zero, square particles snap
+    /// their size and edges to this grid so they match pixel art; `"0"` leaves them smooth.
+    pub pixel: String,
+}
+
+/// The look of a particle drawn without a sprite.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleShape {
+    /// A smooth disc.
+    #[default]
+    Circle,
+    /// A solid square, snapped to `pixel` when that is set.
+    Square,
 }
 
 impl Default for EmitterConfig {
@@ -77,6 +95,9 @@ impl Default for EmitterConfig {
             cap: 256,
             sprite_ticks: 1,
             sprite: None,
+            layer: 0,
+            shape: ParticleShape::Circle,
+            pixel: text("0"),
         }
     }
 }
@@ -125,6 +146,10 @@ impl EmitterConfig {
         if self.sprite_ticks == 0 {
             return Err(invalid("sprite_ticks", "must be at least 1"));
         }
+        let pixel = parse_fx("pixel", &self.pixel)?;
+        if pixel.0 < 0 {
+            return Err(invalid("pixel", "must not be negative"));
+        }
         Ok(Params {
             spawn_rate,
             lifetime: self.lifetime,
@@ -138,6 +163,9 @@ impl EmitterConfig {
             cap: self.cap,
             sprite_ticks: self.sprite_ticks,
             sprite: self.sprite,
+            layer: self.layer,
+            shape: self.shape,
+            pixel,
         })
     }
 }
@@ -188,6 +216,9 @@ struct Params {
     cap: u32,
     sprite_ticks: u32,
     sprite: Option<SpriteId>,
+    layer: i8,
+    shape: ParticleShape,
+    pixel: Fx,
 }
 
 /// A fixed-slot particle source. Slots are stable, so draw ids are `id_base + slot`.
@@ -380,7 +411,8 @@ impl Emitter {
         }
     }
 
-    /// Pushes one circle or sprite per live particle with ids `id_base + slot`.
+    /// Pushes one sprite, circle or square per live particle with ids `id_base + slot`. On layer 0 circles are
+    /// `DrawItem::Circle`s; on any other layer they and every square are `DrawItem::Fill`s on that layer.
     /// Newly spawned particles snap so a reused slot never interpolates from its old particle.
     pub fn draw(&self, out: &mut DrawList, id_base: u32) {
         let sprite = self.params.sprite;
@@ -407,9 +439,17 @@ impl Emitter {
                         frame,
                         flip_x: false,
                         tint: color,
-                        layer: 0,
+                        layer: self.params.layer,
                     },
                 );
+            } else if self.params.shape == ParticleShape::Square {
+                let (center, half) = snap_square(particle.position, size, self.params.pixel);
+                let half = Vec2Fx::new(half, half);
+                out.push(id, snap, self.fill(center, half, FillShape::Rect, color));
+            } else if self.params.layer != 0 {
+                let half = Vec2Fx::new(size, size);
+                let fill = self.fill(particle.position, half, FillShape::Ellipse, color);
+                out.push(id, snap, fill);
             } else {
                 out.push(
                     id,
@@ -421,6 +461,16 @@ impl Emitter {
                     },
                 );
             }
+        }
+    }
+
+    fn fill(&self, center: WorldPos, half: Vec2Fx, shape: FillShape, color: Color) -> DrawItem {
+        DrawItem::Fill {
+            center,
+            half,
+            shape,
+            color: Rgba::from(color),
+            layer: self.params.layer,
         }
     }
 
@@ -458,6 +508,24 @@ impl Emitter {
             }
         }
     }
+}
+
+/// A square of half size `half` at `center` with its width a whole number of `pixel`s (at least one) and its edges
+/// on the `pixel` grid; unchanged when `pixel` is zero.
+fn snap_square(center: WorldPos, half: Fx, pixel: Fx) -> (WorldPos, Fx) {
+    let p = i64::from(pixel.raw());
+    if p <= 0 {
+        return (center, half);
+    }
+    let round = |v: i64| (v + p / 2).div_euclid(p) * p;
+    let width = round(2 * i64::from(half.raw())).max(p);
+    let half = width / 2;
+    let mut snapped = center;
+    for axis in 0..2 {
+        let edge = round(i64::from(center.local[axis].raw()) - half);
+        snapped.local[axis] = Fx((edge + half) as i32);
+    }
+    (snapped.rebase(), Fx(half as i32))
 }
 
 fn spawn(

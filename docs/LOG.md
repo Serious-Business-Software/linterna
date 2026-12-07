@@ -3978,3 +3978,9 @@ Plan: a game that wants text to read over a busy background drew every line twic
 
 Results: a shadow is one moved copy of every glyph in its colour before the unmoved letters, an outline is eight copies at the eight offsets of its width, styled text is described like text, and on the GPU a white letter shows with its black shadow beside it over grey. The render and game tests pass, the golden text capture unchanged.
 
+## [F-106] Particles on a layer and as pixel squares
+
+Plan: `Emitter::draw` always drew smooth circles on layer 0, which sit oddly over pixel art and under layered sprites. `EmitterConfig` gains `layer`, `shape` (`ParticleShape::Circle` by default, or `Square`) and `pixel` (one art pixel in world units, `"0"` by default). A square draws as a `DrawItem::Fill` rectangle whose width is a whole number of pixels (at least one) and whose edges sit on the pixel grid; a circle on any layer but 0 draws as an ellipse fill on that layer, and a circle on layer 0 is still a `DrawItem::Circle`, so existing games draw the same. Sprites take the layer too. None of the three is part of the hash, which covers the simulation only. The first failing test is `crates/game/tests/particles_layer.rs`, which does not compile on the parent because `game::particles::ParticleShape` is missing.
+
+Results: the default is still a circle on layer 0, a layered circle is a smooth fill of the same size and colour on its layer, a square of 0.2 units on a sixteenth grid is three sixteenths wide with its left and bottom edges on the grid and its centre within a pixel of the particle, a tiny square is still one pixel, a square without a grid keeps its exact size and place, the hash ignores shape, layer and pixel, and a negative pixel is refused. The game tests pass.
+

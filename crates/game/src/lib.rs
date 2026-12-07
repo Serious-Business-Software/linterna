@@ -31,7 +31,7 @@ pub use fixed::{Angle, Fx, WorldPos};
 pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
-pub use particles::{Emitter, EmitterConfig, Particle};
+pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 

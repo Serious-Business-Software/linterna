@@ -162,6 +162,10 @@ out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
 });
 ```
 
+## Particles
+
+`linterna::game::particles::Emitter` keeps deterministic particles in your state; tick it, burst it from events and call `draw`. Its `EmitterConfig` sets the spawn rate, lifetimes, speeds, gravity, drag, sizes and colour stops, and how they look: a sprite, smooth circles (the default), or with `"shape": "square"` solid squares that snap to an art pixel grid (`"pixel": "0.0625"` for sixteen pixels to a tile) to match pixel art. `layer` puts them in front of or behind your sprites.
+
 ## Text that reads over anything
 
 `DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The default font (Atkinson Hyperlegible at 16, 24 and 48 px) is the only one so far; a frame draws text in one font.
