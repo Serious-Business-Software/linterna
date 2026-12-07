@@ -4002,3 +4002,9 @@ Plan: a security review of F-107 found that restoring an emitter called `Emitter
 
 Results: a cap of `MAX_PARTICLES` is accepted and one more is refused by both `validate` and `Emitter::new`, a save claiming a cap of `u32::MAX` is refused for its cap and one claiming the largest cap with two slots is refused for its slots, both without allocating, and a fitting save restores its own slots and live count. The game tests pass.
 
+
+## [B-55] Wickwood draws its ground through the engine and its dust as pixels
+
+Plan: with F-106 and F-108 in, Wickwood drops two workarounds. The ground and ledges now draw through `world::draw_cell_sprites` with a `TileSheet` from the new `scenery::tile_sheet` (the theme's sheet on the tile layer, one reserved id per cell from `ID_TILES`), `ground_frame` becomes `tile_frame(TileArt::Edge(0), ..)` and ledges `TileArt::Frame(LEDGE_FRAME)`; the drawn sprites, ids and frames are unchanged. Dust and the hurt burst become pixel-snapped squares (`ParticleShape::Square`, one sixteenth of a tile) on the new `sparks::LAYER_SPARKS` in front of the player, while the warm sparks stay soft circles. The first failing test is `crates/wickwood/tests/pixel_sparks.rs`, which does not compile on the parent because `scenery::tile_sheet` and `sparks::LAYER_SPARKS` are missing.
+
+Results: a jump raises dust drawn as squares on the sparks layer whose widths are whole art pixels, the ground's sheet reserves one id per cell from `ID_TILES` and nothing outside the level, and every existing Wickwood test (the tile frames, the ember sparks counted as circles and the bot beating the game) passes unchanged.
