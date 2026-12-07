@@ -6,6 +6,7 @@ pub mod camera;
 pub mod ctx;
 pub mod draw;
 pub mod event_position;
+pub mod haptics;
 pub mod input;
 pub mod nineslice;
 pub mod overrides;

@@ -52,7 +52,9 @@ pub mod prelude {
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
     pub use game::HashState;
     pub use game::draw::DrawIds;
+    pub use game::haptics::Rumble;
     pub use game::input::ButtonEdges;
+    pub use game::platform::{InputKind, Platform, SafeArea};
     pub use game::session::Session;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
@@ -65,6 +67,13 @@ pub mod prelude {
     pub use crate::Sounds;
     #[cfg(feature = "window")]
     pub use crate::{play, run};
+}
+
+/// The folder where `app` keeps its saves and data on this device: Application Support on macOS and iOS, the XDG
+/// data folder on Linux, `%APPDATA%` on Windows. `None` where there is none (the web keeps saves in the browser).
+#[cfg(feature = "window")]
+pub fn data_dir(app: &str) -> Option<std::path::PathBuf> {
+    runtime::platform::data_dir(app)
 }
 
 /// Starts `G` from `config` and `seed` and plays it in a window until the window closes, or Escape unless the game

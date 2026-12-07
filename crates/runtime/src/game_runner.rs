@@ -253,6 +253,9 @@ impl<G: Game> GameRunner<G> {
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
             self.session.step(&inputs);
+            if self.replay.is_none() {
+                self.send_rumbles();
+            }
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 if let Some(next) =
@@ -330,6 +333,32 @@ impl<G: Game> GameRunner<G> {
         let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
         g.composer.set_safe_area(self.safe);
         g.present_game(&frame)
+    }
+
+    /// Sends the rumbles the last tick asked for to the players' pads; on iOS a rumble for player one with no pad to
+    /// take it becomes a tap of the phone's haptics (F-160).
+    fn send_rumbles(&mut self) {
+        let asked: Vec<_> = self
+            .session
+            .events()
+            .iter()
+            .filter_map(game::haptics::Rumble::from_event)
+            .collect();
+        for (player, rumble) in asked {
+            let level = u16::try_from(u32::from(rumble.strength()) * u32::from(u16::MAX) / 100)
+                .unwrap_or(u16::MAX);
+            let effect = input::Rumble {
+                low: level,
+                high: level,
+                duration_ms: rumble.duration_ms(),
+            };
+            let sent = self.input.rumble(player as usize, effect);
+            #[cfg(target_os = "ios")]
+            if sent.is_err() && player == 0 {
+                ios_native::haptics::impact(f64::from(rumble.strength()) / 100.0);
+            }
+            let _ = sent;
+        }
     }
 
     /// Moves the current draw list to the previous one, draws the state again and advances the render plans.
