@@ -3,6 +3,7 @@
 
 pub mod atlas;
 pub mod capture;
+pub mod compose;
 pub mod draw_list;
 pub mod frame;
 pub mod from_sim;

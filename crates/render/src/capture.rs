@@ -1,11 +1,14 @@
 //! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
 
+use crate::compose::FrameReport;
 use crate::draw_list::camera_for_view;
 use crate::frame::{Frame, build_frame};
 use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_frame_offscreen};
+use crate::plan::{pass_text, scale_name};
 use crate::readback::RgbaImage;
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
+use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution};
 use game::text::Align;
 use game::{DrawItem, DrawList, Space, View};
 
@@ -116,7 +119,7 @@ pub fn capture_game_clear(
 }
 
 /// One axis of a world position in world units.
-fn units(pos: WorldPos, axis: usize) -> f64 {
+pub(crate) fn units(pos: WorldPos, axis: usize) -> f64 {
     let chunk_units = f64::from(1u32 << (CHUNK_SHIFT - 16));
     f64::from(pos.chunk[axis]) * chunk_units + fx(pos.local[axis])
 }
@@ -282,6 +285,61 @@ pub fn describe(draw: &DrawList) -> String {
     }
     for (index, (id, _, item)) in draw.items().iter().enumerate() {
         out.push_str(&describe_text(*id, tag(draw.space(index)), item, &r));
+    }
+    out
+}
+
+/// A summary of a frame's render plan and of what drawing it reported, for `game-capture` and agents:
+/// `plan: cameras 0, 1; targets 1 192x192; world: bloom ..; final: crt ..; resolution 320x180 integer, hud native;
+/// quality reduced`, then `; warning: ..` for each warning and `; fallback: <shader>` for each shader drawn with
+/// its fallback. A default plan is `plan: default`.
+pub fn describe_plan(plan: &RenderPlan, report: &FrameReport) -> String {
+    let mut parts = Vec::new();
+    let mut cams: Vec<u8> = plan.cameras().iter().map(|c| c.0.0).collect();
+    cams.sort_unstable();
+    if !cams.is_empty() {
+        let ids: Vec<String> = cams.iter().map(u8::to_string).collect();
+        parts.push(format!("cameras {}", ids.join(", ")));
+    }
+    let mut targets: Vec<_> = plan.targets().iter().collect();
+    targets.sort_by_key(|t| t.0);
+    if !targets.is_empty() {
+        let t = targets
+            .iter()
+            .map(|(id, d, _)| format!("{} {}x{}", id.0, d.size[0], d.size[1]));
+        parts.push(format!("targets {}", t.collect::<Vec<_>>().join(", ")));
+    }
+    for (name, stage) in [("world", PostStage::World), ("final", PostStage::Final)] {
+        let passes: Vec<String> = plan.passes(stage).iter().map(pass_text).collect();
+        if !passes.is_empty() {
+            parts.push(format!("{name}: {}", passes.join(", ")));
+        }
+    }
+    if let Resolution::Fixed { size, scale, hud } = plan.resolution_mode() {
+        let hud = match hud {
+            HudResolution::Native => "native",
+            HudResolution::Fixed => "fixed",
+        };
+        let (w, h, s) = (size[0], size[1], scale_name(scale));
+        parts.push(format!("resolution {w}x{h} {s}, hud {hud}"));
+    }
+    if let Some(q) = plan.quality_override() {
+        let q = if q == Quality::Full {
+            "full"
+        } else {
+            "reduced"
+        };
+        parts.push(format!("quality {q}"));
+    }
+    let mut out = match parts.is_empty() {
+        true => "plan: default".to_string(),
+        false => format!("plan: {}", parts.join("; ")),
+    };
+    for w in &report.warnings {
+        out.push_str(&format!("; warning: {w}"));
+    }
+    for f in &report.fallbacks {
+        out.push_str(&format!("; fallback: {f}"));
     }
     out
 }
