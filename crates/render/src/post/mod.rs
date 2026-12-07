@@ -11,6 +11,7 @@
 //! | Vignette | `radius` | 0 to 2, the distance from the centre where darkening starts (1 at the edges' midpoints) | 2 |
 //! | Vignette | `color` | any; its alpha scales the blend | alpha 0 |
 //! | Pixelate | `cell` | 1 to 64 virtual pixels, rounded to whole output pixels (at least 1) | 1 at 720 |
+//! | Chromatic | `offset` | -16 to 16 virtual pixels at the edges' midpoints, growing from 0 at the centre | 0 |
 
 pub mod reference;
 
@@ -25,9 +26,12 @@ pub const VIGNETTE: ShaderSource =
 /// Blocks of whole output pixels, each showing the input texel at its centre.
 pub const PIXELATE: ShaderSource =
     ShaderSource::post("builtin-pixelate", include_str!("pixelate.wgsl"));
+/// Red and blue sampled apart, further towards the edges.
+pub const CHROMATIC: ShaderSource =
+    ShaderSource::post("builtin-chromatic", include_str!("chromatic.wgsl"));
 
 /// Every built-in post shader, in a fixed order.
-pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE];
+pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC];
 
 /// A single-pass built-in, ready to bind: its shader and its parameter block (`ln_param(0)` to `ln_param(3)`).
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +75,13 @@ pub fn builtin(pass: &PostPass) -> Option<Builtin> {
             Some(Builtin::new(
                 &PIXELATE,
                 &[[cell, Fx::ZERO, Fx::ZERO, Fx::ZERO]],
+            ))
+        }
+        PostPass::Chromatic { offset } => {
+            let offset = offset.clamp(Fx::from_int(-16), Fx::from_int(16));
+            Some(Builtin::new(
+                &CHROMATIC,
+                &[[offset, Fx::ZERO, Fx::ZERO, Fx::ZERO]],
             ))
         }
         _ => None,

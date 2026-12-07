@@ -143,6 +143,7 @@ pub fn apply(pass: &PostPass, input: &RgbaImage, cx: &Context) -> Option<RgbaIma
     let out = match b.shader {
         "builtin-vignette" => vignette(&src, &p),
         "builtin-pixelate" => pixelate(&src, &p, cx),
+        "builtin-chromatic" => chromatic(&src, &p, cx),
         _ => return None,
     };
     Some(out.encode())
@@ -165,5 +166,26 @@ fn pixelate(src: &Linear, p: &[[f32; 4]; 4], cx: &Context) -> Linear {
     Linear::map(src.width, src.height, |i| {
         let [x, y] = i.px.map(|v| v.floor() as i32);
         src.fetch(x / cell * cell + cell / 2, y / cell * cell + cell / 2)
+    })
+}
+
+/// `1 / n` as `LnFrame::texel` holds it (0 for an empty side).
+fn texel(n: u32) -> f32 {
+    if n == 0 {
+        0.0
+    } else {
+        (1.0 / f64::from(n)) as f32
+    }
+}
+
+fn chromatic(src: &Linear, p: &[[f32; 4]; 4], cx: &Context) -> Linear {
+    let texel = [texel(src.width), texel(src.height)];
+    Linear::map(src.width, src.height, |i| {
+        let shift: [f32; 2] =
+            std::array::from_fn(|k| (i.uv[k] - 0.5) * 2.0 * p[0][0] * cx.virtual_px * texel[k]);
+        let s = src.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
+        let r = src.sample([i.uv[0] + shift[0], i.uv[1] + shift[1]])[0];
+        let b = src.sample([i.uv[0] - shift[0], i.uv[1] - shift[1]])[2];
+        [r, s[1], b, s[3]]
     })
 }
