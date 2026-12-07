@@ -1,27 +1,65 @@
 //! A fixed-step camera for games that draw through a [`View`].
 
 use fixed::{CHUNK_MASK, CHUNK_SHIFT, Ease, Fx, Tween, Vec2Fx, WorldPos, rand};
+use serde::{Deserialize, Serialize};
 
-use crate::{SCREEN_SIZE, View};
+use crate::{SCREEN_SIZE, StateHasher, View};
 
 const DEFAULT_VIEWPORT: [u32; 2] = [SCREEN_SIZE[0] as u32, SCREEN_SIZE[1] as u32];
 
 /// Smooth follow, eased zoom, and deterministic screen shake.
-#[derive(Clone, Debug)]
+///
+/// A camera is game state: it saves and loads exactly with serde (raw integers, like `serde_fx`) and
+/// `hash_into` writes every field, so a game that keeps one in its state can save and hash it like the rest.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Camera {
     center: [i64; 2],
     target: Option<[i64; 2]>,
+    #[serde(with = "crate::serde_fx::vec2")]
     deadzone: Vec2Fx,
+    #[serde(with = "crate::serde_fx")]
     follow_rate: Fx,
     bounds: Option<Bounds>,
+    #[serde(default)]
+    keep_height: bool,
     viewport: [u32; 2],
+    #[serde(with = "TweenDef")]
     zoom: Tween,
     last_tick: u64,
     shake_seed: u32,
+    #[serde(with = "crate::serde_fx")]
     shake_amplitude: Fx,
+    #[serde(with = "crate::serde_fx")]
     trauma_decay: Fx,
+    #[serde(with = "crate::serde_fx")]
     trauma: Fx,
     shake_offset: [i64; 2],
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Tween")]
+struct TweenDef {
+    #[serde(with = "crate::serde_fx")]
+    from: Fx,
+    #[serde(with = "crate::serde_fx")]
+    to: Fx,
+    start_tick: u64,
+    duration_ticks: u32,
+    #[serde(with = "EaseDef")]
+    ease: Ease,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Ease")]
+enum EaseDef {
+    Linear,
+    InQuad,
+    OutQuad,
+    InOutQuad,
+    InCubic,
+    OutCubic,
+    InOutCubic,
+    OutBack,
 }
 
 impl Camera {
@@ -34,6 +72,7 @@ impl Camera {
             deadzone: Vec2Fx::ZERO,
             follow_rate: Fx(Fx::ONE.raw() / 4),
             bounds: None,
+            keep_height: false,
             viewport: DEFAULT_VIEWPORT,
             zoom: Tween {
                 from: half_height,
@@ -64,7 +103,9 @@ impl Camera {
     }
 
     /// Sets two opposite corners of the world rectangle. The camera fits the
-    /// whole viewport within it, reducing the requested half height if necessary.
+    /// whole viewport within it, reducing the requested half height if necessary
+    /// (so bounds narrower than the viewport's aspect show less than asked; see
+    /// `requested_half_height` and `set_keep_half_height`).
     pub fn set_bounds(&mut self, corners: Option<[WorldPos; 2]>) {
         self.bounds = corners.map(|corners| {
             let [a, b] = corners.map(raw_position);
@@ -73,6 +114,63 @@ impl Camera {
                 max: std::array::from_fn(|i| a[i].max(b[i])),
             }
         });
+    }
+
+    /// With `true`, bounds never shrink the half height: on an axis the bounds are too small for, the view
+    /// centres on the bounds instead (showing past them). The default, `false`, shrinks the half height to fit.
+    pub fn set_keep_half_height(&mut self, keep: bool) {
+        self.keep_height = keep;
+    }
+
+    /// Whether bounds leave the half height alone (see `set_keep_half_height`).
+    pub fn keeps_half_height(&self) -> bool {
+        self.keep_height
+    }
+
+    /// The half height asked for at the last tick, before bounds shrink it. `view().half_height` is what is shown.
+    pub fn requested_half_height(&self) -> Fx {
+        self.requested_height()
+    }
+
+    /// Writes every field, so two cameras hash the same only when they show and go on to show the same views.
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        let mut i64s = |values: &[i64]| {
+            for v in values {
+                h.write_u32(*v as u32);
+                h.write_u32((*v >> 32) as u32);
+            }
+        };
+        i64s(&self.center);
+        i64s(&self.target.map_or([0; 3], |[x, y]| [1, x, y]));
+        let bounds = self
+            .bounds
+            .map_or([0; 5], |b| [1, b.min[0], b.min[1], b.max[0], b.max[1]]);
+        i64s(&bounds);
+        i64s(&self.shake_offset);
+        let zoom = self.zoom;
+        i64s(&[zoom.start_tick as i64, self.last_tick as i64]);
+        for fx in [
+            self.deadzone.x,
+            self.deadzone.y,
+            self.follow_rate,
+            zoom.from,
+            zoom.to,
+            self.shake_amplitude,
+            self.trauma_decay,
+            self.trauma,
+        ] {
+            h.write_fx(fx);
+        }
+        for v in [
+            zoom.duration_ticks,
+            zoom.ease as u32,
+            u32::from(self.keep_height),
+            self.viewport[0],
+            self.viewport[1],
+            self.shake_seed,
+        ] {
+            h.write_u32(v);
+        }
     }
 
     /// Supplies the width and height in pixels of the viewport used to draw
@@ -169,8 +267,8 @@ impl Camera {
     }
 
     fn framing(&self) -> Option<(Fx, Bounds)> {
-        self.bounds
-            .map(|bounds| bounds.fit(self.requested_height(), self.viewport))
+        let (height, viewport, keep) = (self.requested_height(), self.viewport, self.keep_height);
+        self.bounds.map(|bounds| bounds.fit(height, viewport, keep))
     }
 }
 
@@ -200,7 +298,7 @@ fn world_position(raw: [i64; 2]) -> WorldPos {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct Bounds {
     min: [i64; 2],
     max: [i64; 2],
@@ -211,18 +309,29 @@ impl Bounds {
         std::array::from_fn(|i| center[i].clamp(self.min[i], self.max[i]))
     }
 
-    fn fit(self, height: Fx, viewport: [u32; 2]) -> (Fx, Self) {
+    /// The half height shown and the rectangle the centre may move in. Unless `keep`, the height shrinks so the
+    /// view fits; an axis the view still does not fit pins the centre to the middle of the bounds.
+    fn fit(self, height: Fx, viewport: [u32; 2], keep: bool) -> (Fx, Self) {
         let ratios = viewport_ratios(viewport);
         let mut height = height.raw() as u128;
         for (i, [numerator, denominator]) in ratios.into_iter().enumerate() {
             let room = ((self.max[i] - self.min[i]) / 2) as u128;
-            height = height.min(room * denominator / numerator);
+            if !keep {
+                height = height.min(room * denominator / numerator);
+            }
         }
-        let inset = ratios.map(|[num, den]| (height * num).div_ceil(den) as i64);
-        let limits = Self {
-            min: std::array::from_fn(|i| self.min[i] + inset[i]),
-            max: std::array::from_fn(|i| self.max[i] - inset[i]),
+        let inset =
+            ratios.map(|[num, den]| (height * num).div_ceil(den).min(i64::MAX as u128) as i64);
+        let mut limits = Self {
+            min: std::array::from_fn(|i| self.min[i].saturating_add(inset[i])),
+            max: std::array::from_fn(|i| self.max[i].saturating_sub(inset[i])),
         };
+        for i in 0..2 {
+            if limits.min[i] > limits.max[i] {
+                let middle = (self.min[i] + self.max[i]).div_euclid(2);
+                (limits.min[i], limits.max[i]) = (middle, middle);
+            }
+        }
         (Fx(height as i32), limits)
     }
 }
