@@ -30,12 +30,24 @@ impl TileCoord {
         (chunk, local)
     }
 
+    /// The tile holding `pos`, or `None` when its tile coordinates do not fit in `i32`
+    /// (positions over two billion tiles from the origin).
     pub fn from_world_pos(pos: WorldPos) -> Option<Self> {
         let [x, y] = raw_pos(pos).map(|v| v.div_euclid(UNIT));
         Some(Self {
             x: x.try_into().ok()?,
             y: y.try_into().ok()?,
         })
+    }
+
+    /// The tile holding `pos`, clamping coordinates that do not fit in `i32` to its range.
+    /// It equals `from_world_pos` wherever that returns `Some`.
+    pub fn from_world_pos_saturating(pos: WorldPos) -> Self {
+        let [x, y] = raw_pos(pos).map(|v| {
+            v.div_euclid(UNIT)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        });
+        Self { x, y }
     }
 
     pub fn center(self) -> WorldPos {
