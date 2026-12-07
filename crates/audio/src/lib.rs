@@ -25,7 +25,7 @@ mod spatial;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-pub use backend::{AudioBackend, NullBackend, PlayedCommand, web_allows_one_shot};
+pub use backend::{AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_allows_one_shot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;
 pub use events::{AudioConfig, AudioPlayer, EventSound, MusicConfig, VolumeConfig};

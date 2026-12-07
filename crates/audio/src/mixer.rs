@@ -100,6 +100,28 @@ struct Voice {
     params: PlayParams,
     pos: f64,
     started_at: u64,
+    fade: Option<Fade>,
+}
+
+/// A gain ramp on one voice: `gain` changes by `step` every output frame. A voice fading down is dropped at zero;
+/// one fading up stops ramping at one.
+#[derive(Clone, Copy, Debug)]
+struct Fade {
+    gain: f32,
+    step: f32,
+}
+
+impl Fade {
+    fn over(seconds: f32, rate: u32, up: bool) -> Fade {
+        let step = 1.0 / (seconds * rate.max(1) as f32).max(1.0);
+        match up {
+            true => Fade { gain: 0.0, step },
+            false => Fade {
+                gain: 1.0,
+                step: -step,
+            },
+        }
+    }
 }
 
 fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
@@ -125,10 +147,23 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
         let (i0, frac) = (v.pos as usize, (v.pos - v.pos.floor()) as f32);
         let i1 = [(i0 + 1).min(frames - 1), (i0 + 1) % frames][usize::from(v.params.looping)];
         let (a, b) = (at(i0), at(i1));
+        let ramp = match v.fade.as_mut() {
+            Some(f) => {
+                let g = f.gain;
+                f.gain = (g + f.step).clamp(0.0, 1.0);
+                g
+            }
+            None => 1.0,
+        };
         for c in 0..2 {
-            chunk[c] += (a[c] + (b[c] - a[c]) * frac) * pan[c];
+            chunk[c] += (a[c] + (b[c] - a[c]) * frac) * pan[c] * ramp;
         }
         v.pos += step;
+        match v.fade {
+            Some(f) if f.step < 0.0 && f.gain <= 0.0 => return false,
+            Some(f) if f.step > 0.0 && f.gain >= 1.0 => v.fade = None,
+            _ => {}
+        }
     }
     v.params.looping || v.pos < frames as f64
 }
@@ -175,6 +210,7 @@ impl Mixer {
                 params,
                 pos: 0.0,
                 started_at,
+                fade: None,
             });
         }
     }
@@ -190,10 +226,58 @@ impl Mixer {
             params,
             pos: 0.0,
             started_at: 0,
+            fade: None,
         });
     }
     pub fn stop_music(&mut self) {
         self.music = None;
+    }
+    /// Starts `sound` as the music, fading it in over `seconds` while the music before it fades out over the same
+    /// time (zero seconds switches at once, like `play_music`).
+    pub fn crossfade_music(&mut self, sound: Arc<SoundData>, volume: f32, seconds: f32) {
+        self.fade_music(seconds);
+        self.play_music(sound, volume);
+        if let Some(m) = self.music.as_mut().filter(|_| seconds > 0.0) {
+            m.fade = Some(Fade::over(seconds, self.sample_rate, true));
+        }
+    }
+    /// Fades the music out over `seconds` (stopping it at once for zero), then drops it.
+    pub fn fade_music(&mut self, seconds: f32) {
+        if let Some(mut old) = self.music.take()
+            && seconds > 0.0
+        {
+            old.fade = Some(Fade::over(seconds, self.sample_rate, false));
+            self.voices.push(old);
+        }
+    }
+    /// Fades every sound playing on `bus` (every sound for `Master`), the music included when it is on that bus,
+    /// to silence over `seconds`, then drops them; zero seconds stops them at once. Sounds started later play as usual.
+    pub fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        if bus != Bus::Sfx {
+            self.fade_music(seconds);
+        }
+        let rate = self.sample_rate;
+        let on_bus = |v: &Voice| bus == Bus::Master || v.params.bus == bus;
+        if seconds > 0.0 {
+            for v in self.voices.iter_mut().filter(|v| on_bus(v)) {
+                let gain = v.fade.map_or(1.0, |f| f.gain);
+                let step = Fade::over(seconds, rate, false).step;
+                v.fade = Some(Fade { gain, step });
+            }
+        } else {
+            self.voices.retain(|v| !on_bus(v));
+        }
+    }
+    /// Stops every voice playing `sound` (the same decoded data), the music included.
+    pub fn stop_sound(&mut self, sound: &Arc<SoundData>) {
+        self.voices.retain(|v| !Arc::ptr_eq(&v.sound, sound));
+        if self
+            .music
+            .as_ref()
+            .is_some_and(|m| Arc::ptr_eq(&m.sound, sound))
+        {
+            self.music = None;
+        }
     }
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {
         self.volumes.set(bus, volume);

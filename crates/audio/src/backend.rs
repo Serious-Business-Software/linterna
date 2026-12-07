@@ -19,6 +19,14 @@ pub fn web_allows_one_shot(is_running: bool) -> bool {
     is_running
 }
 
+/// A stop or fade a backend was asked for, kept by a recording `NullBackend`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AudioCommand {
+    StopSound { sound: String },
+    FadeBus { bus: Bus, seconds: f32 },
+    CrossfadeMusic { sound: String, seconds: f32 },
+}
+
 pub trait AudioBackend {
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams);
     fn play_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32);
@@ -26,6 +34,20 @@ pub trait AudioBackend {
     fn set_volume(&mut self, bus: Bus, volume: f32);
     fn volume(&self, bus: Bus) -> f32;
     fn unlock(&mut self) {}
+    /// Stops every playing instance of the sound called `name`. A backend that cannot does nothing.
+    fn stop_sound(&mut self, _name: &str, _sound: &Arc<SoundData>) {}
+    /// Fades everything playing on `bus` (everything for `Master`) to silence over `seconds`, then stops it; zero
+    /// seconds stops it at once. A backend that cannot fade stops the music for the music and master buses.
+    fn fade_bus(&mut self, bus: Bus, _seconds: f32) {
+        if bus != Bus::Sfx {
+            self.stop_music();
+        }
+    }
+    /// Switches the music to `sound`, fading the old music out and the new one in over `seconds`. A backend that
+    /// cannot fade switches at once.
+    fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, _seconds: f32) {
+        self.play_music(name, sound, volume);
+    }
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
@@ -47,12 +69,22 @@ impl AudioBackend for Box<dyn AudioBackend> {
     fn unlock(&mut self) {
         (**self).unlock();
     }
+    fn stop_sound(&mut self, name: &str, sound: &Arc<SoundData>) {
+        (**self).stop_sound(name, sound);
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        (**self).fade_bus(bus, seconds);
+    }
+    fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        (**self).crossfade_music(name, sound, volume, seconds);
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct NullBackend {
     record: bool,
     recorded: Vec<PlayedCommand>,
+    commands: Vec<AudioCommand>,
     volumes: BusVolumes,
     music: Option<String>,
 }
@@ -72,6 +104,16 @@ impl NullBackend {
     }
     pub fn clear_recorded(&mut self) {
         self.recorded.clear();
+        self.commands.clear();
+    }
+    /// The stops and fades asked for while recording, in order.
+    pub fn commands(&self) -> &[AudioCommand] {
+        &self.commands
+    }
+    fn command(&mut self, command: AudioCommand) {
+        if self.record {
+            self.commands.push(command);
+        }
     }
     pub fn music_playing(&self) -> Option<&str> {
         self.music.as_deref()
@@ -108,5 +150,22 @@ impl AudioBackend for NullBackend {
     }
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+    fn stop_sound(&mut self, name: &str, _sound: &Arc<SoundData>) {
+        if self.music.as_deref() == Some(name) {
+            self.music = None;
+        }
+        self.command(AudioCommand::StopSound { sound: name.into() });
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        if bus != Bus::Sfx {
+            self.music = None;
+        }
+        self.command(AudioCommand::FadeBus { bus, seconds });
+    }
+    fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        self.play_music(name, sound, volume);
+        let sound = name.into();
+        self.command(AudioCommand::CrossfadeMusic { sound, seconds });
     }
 }
