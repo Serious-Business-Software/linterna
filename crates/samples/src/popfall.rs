@@ -2,9 +2,11 @@
 //! walls, and join three or more of one colour to pop them. Anything left hanging from nothing falls.
 
 mod grid;
+mod look;
 mod shot;
 
 pub use grid::{COLS, Grid, LevelParams, MAX_COLORS, ROWS, generate, neighbors, width};
+pub use look::PALETTE;
 pub use shot::{
     AIM_MAX, AIM_MIN, AIM_UP, LAUNCHER, RADIUS, ROW_HEIGHT, Shot, WIDTH, ceiling, cell_center, cos,
     direction, sin,
@@ -265,12 +267,18 @@ impl Game for Popfall {
         h.write_u32(u32::from(state.held));
     }
 
-    fn draw(_state: &PopfallState, _out: &mut DrawList) {}
+    fn draw(state: &PopfallState, out: &mut DrawList) {
+        look::draw(state, out);
+    }
+
+    fn background(_state: &PopfallState) -> Option<Color> {
+        Some(Color::Dim)
+    }
 
     fn view(_state: &PopfallState) -> View {
         View {
-            center: WorldPos::from_units(Fx(WIDTH.raw() / 2), Fx(-27 * Fx::ONE.raw() / 4)),
-            half_height: Fx(31 * Fx::ONE.raw() / 4),
+            center: WorldPos::from_units(Fx(WIDTH.raw() / 2), Fx::from_int(-7)),
+            half_height: Fx::from_int(8),
         }
     }
 }

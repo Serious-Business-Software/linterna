@@ -9,7 +9,8 @@ From the repository root:
 ```sh
 cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
-cargo test -p samples                   # both games, played headlessly
+cargo run -p samples --bin popfall      # aim, bank off the walls and pop three of a colour
+cargo test -p samples                   # every sample, played headlessly
 ```
 
 Keys for player one: WASD to move, J or Shift for Action, Space for Start, Escape to quit. Player two uses the arrow keys. Gamepads work too.
