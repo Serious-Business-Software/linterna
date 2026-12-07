@@ -3,7 +3,7 @@
 
 use app::registry;
 
-const ALL: [&str; 10] = [
+const ALL: [&str; 11] = [
     "pong",
     "lantern",
     "survival",
@@ -14,6 +14,7 @@ const ALL: [&str; 10] = [
     "popfall",
     "warren",
     "wickwood",
+    "garland",
 ];
 
 #[test]

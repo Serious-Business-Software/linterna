@@ -18,6 +18,7 @@ fn existing_games_build_and_pass_unchanged() {
         "popfall",
         "warren",
         "wickwood",
+        "garland",
     ] {
         assert!(names.contains(&name), "{name} is not registered: {names:?}");
     }

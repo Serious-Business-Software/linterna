@@ -94,6 +94,7 @@ fn every_registered_game_captures_identically_through_capture_frame() {
         "popfall",
         "warren",
         "wickwood",
+        "garland",
     ];
     covered.sort_unstable();
     assert_eq!(names, covered, "a registered game is not covered here");
@@ -108,4 +109,5 @@ fn every_registered_game_captures_identically_through_capture_frame() {
     check::<samples::popfall::Popfall>(&mut c, "popfall");
     check::<warren::Warren>(&mut c, "warren");
     check::<wickwood::Wickwood>(&mut c, "wickwood");
+    check::<garland::Garland>(&mut c, "garland");
 }
