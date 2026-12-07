@@ -7,11 +7,13 @@ use crate::frame::{Frame, build_frame, build_frame_items, screen_camera};
 use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
+use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
     BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights, resolve,
 };
+use crate::pool::{Pool, Slot, slot};
 use crate::present::Camera;
-use game::render::{Quality, RenderPlan, ShaderSource};
+use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
 use game::{Color, DrawItem, DrawList, View};
 
 /// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
@@ -102,27 +104,6 @@ pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
     }
 }
 
-/// A view of a texture of `size` in `OFFSCREEN_FORMAT` that the composer draws into and samples.
-fn texture(gpu: &Gpu, size: [u32; 2]) -> wgpu::TextureView {
-    let extent = wgpu::Extent3d {
-        width: size[0],
-        height: size[1],
-        depth_or_array_layers: 1,
-    };
-    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
-    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("composer"),
-        size: extent,
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: OFFSCREEN_FORMAT,
-        usage,
-        view_formats: &[],
-    });
-    texture.create_view(&Default::default())
-}
-
 /// Draws game frames into one output format: a window's surface format, or `OFFSCREEN_FORMAT` for captures.
 pub struct Composer {
     format: wgpu::TextureFormat,
@@ -134,7 +115,9 @@ pub struct Composer {
     scene_renderer: Option<SpriteRenderer>,
     copy: wgpu::RenderPipeline,
     copy_layout: wgpu::BindGroupLayout,
-    scene: Option<([u32; 2], wgpu::TextureView)>,
+    scene: Option<Slot>,
+    /// Target textures, and the area-sized copies a camera's post chain runs on (R-4).
+    pool: Pool,
     frame: Frame,
     warned: WarnOnce,
 }
@@ -180,6 +163,7 @@ impl Composer {
             copy,
             copy_layout,
             scene: None,
+            pool: Pool::default(),
             frame: Frame::default(),
             warned: WarnOnce::default(),
         }
@@ -230,55 +214,78 @@ impl Composer {
         let quality = frame.plan.quality_override().unwrap_or(self.quality);
         let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
         let scene_size = resolved.scene();
-        if self.scene.as_ref().is_none_or(|s| s.0 != scene_size) {
-            self.scene = Some((scene_size, texture(gpu, scene_size)));
+        if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
+            self.scene = Some(slot(gpu, scene_size));
         }
         let Some(scene) = self.scene.clone() else {
             return FrameReport::default();
         };
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        drop(begin(
-            &mut enc,
-            &scene.1,
-            wgpu::LoadOp::Clear(wgpu_color(clear)),
-            "scene",
-        ));
-        gpu.queue.submit([enc.finish()]);
+        fill(gpu, &scene.view, clear);
+        self.pool.recycle();
+        let mut drawn: Vec<(TargetId, Slot, Filter)> = Vec::new();
         for pass in resolved.passes() {
             match pass {
+                Pass::Target {
+                    id,
+                    size,
+                    content,
+                    ambient,
+                    clear,
+                    filter,
+                    ..
+                } => {
+                    let target = self.pool.take(gpu, *size);
+                    fill(
+                        gpu,
+                        &target.view,
+                        rgba_linear_premultiplied(*clear).map(f64::from),
+                    );
+                    let camera = pass.projection(&frame.view);
+                    if let (TargetContent::Layers(_), Some(camera)) = (content, camera) {
+                        let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
+                        idx.extend(lights(pass, frame.curr, &frame.view));
+                        let (rect, a) =
+                            ([0, 0, size[0], size[1]], ambient.unwrap_or(frame.ambient));
+                        self.world(gpu, &target, rect, &camera, frame, &idx, a, &drawn);
+                    }
+                    drawn.push((*id, target, *filter));
+                }
                 Pass::Camera { rect, .. } => {
                     let Some(camera) = pass.projection(&frame.view) else {
                         continue;
                     };
                     let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
                     idx.extend(lights(pass, frame.curr, &frame.view));
-                    self.world(gpu, &scene, *rect, &camera, frame, &idx, frame.ambient);
+                    let a = frame.ambient;
+                    self.world(gpu, &scene, *rect, &camera, frame, &idx, a, &drawn);
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
                     if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
-                        self.world(gpu, &scene, *rect, &screen_camera(), frame, &idx, 255);
+                        let camera = screen_camera();
+                        self.world(gpu, &scene, *rect, &camera, frame, &idx, 255, &drawn);
                     }
                 }
-                Pass::Output { .. } => self.copy_out(gpu, encoder, output, &scene.1),
+                Pass::Output { .. } => self.copy_out(gpu, encoder, output, &scene.view),
                 _ => {}
             }
         }
         self.report(warnings)
     }
 
-    /// Draws items `idx` of the frame's lists through `camera` into `rect` of `target`, lit at `ambient`, and
-    /// submits.
+    /// Draws items `idx` of the frame's lists through `camera` into `rect` of `target`, lit at `ambient`, with the
+    /// targets `drawn` so far, and submits.
     #[allow(clippy::too_many_arguments)]
     fn world(
         &mut self,
         gpu: &Gpu,
-        target: &([u32; 2], wgpu::TextureView),
+        target: &Slot,
         rect: [u32; 4],
         camera: &Camera,
         frame: &GameFrame,
         idx: &[usize],
         ambient: u8,
+        drawn: &[(TargetId, Slot, Filter)],
     ) {
         let mut f = std::mem::take(&mut self.frame);
         build_frame_items(frame.prev, frame.curr, idx, frame.alpha, camera, &mut f);
@@ -289,9 +296,11 @@ impl Composer {
                 .scene_renderer
                 .get_or_insert_with(|| SpriteRenderer::new(gpu, OFFSCREEN_FORMAT)),
         };
-        r.target_size = target.0;
+        let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
+        r.set_targets(gpu, &views);
+        r.target_size = target.size;
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        r.draw_in(gpu, &mut enc, &target.1, camera, &f, None, [rect, rect]);
+        r.draw_in(gpu, &mut enc, &target.view, camera, &f, None, [rect, rect]);
         gpu.queue.submit([enc.finish()]);
         self.frame = f;
     }
@@ -337,11 +346,11 @@ impl Composer {
     }
 }
 
-fn wgpu_color(c: [f64; 4]) -> wgpu::Color {
-    wgpu::Color {
-        r: c[0],
-        g: c[1],
-        b: c[2],
-        a: c[3],
-    }
+/// Clears `view` to `c` (linear RGBA) and submits.
+fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let [r, g, b, a] = c;
+    let clear = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
+    drop(begin(&mut enc, view, clear, "clear"));
+    gpu.queue.submit([enc.finish()]);
 }
