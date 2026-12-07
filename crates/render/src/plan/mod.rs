@@ -2,10 +2,12 @@
 //! warnings for anything dropped, clamped or not drawable (render contract, Fixed rules 5 to 9 and 13).
 
 mod describe;
+mod pointer;
 mod select;
 pub mod uniforms;
 
 pub use describe::{pass_text, scale_name};
+pub use pointer::{listener_camera, pointer_camera};
 pub use select::{items, kind_name, lights, takes_material, target_lists};
 
 use crate::draw_list::camera_for_view;

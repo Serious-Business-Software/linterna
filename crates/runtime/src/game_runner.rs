@@ -18,6 +18,7 @@ use game::session::Session;
 use game::{DrawList, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
+use render::plan::{listener_camera, pointer_camera};
 use render::present::Camera;
 use std::sync::Arc;
 use std::time::Duration;
@@ -163,10 +164,7 @@ impl<G: Game> GameRunner<G> {
         let elapsed_ns =
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
-        let (aspect, viewport) = self
-            .gfx
-            .as_ref()
-            .map_or((16.0 / 9.0, [1280, 720]), |g| (g.aspect(), g.size));
+        let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
         self.input.set_viewport(viewport);
         self.input.begin_frame();
         let (ticks, frac) = self.clock.advance(elapsed_ns);
@@ -174,7 +172,11 @@ impl<G: Game> GameRunner<G> {
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
         for _ in 0..frame_tick_budget(due, scale) {
             let state = self.session.state();
-            let camera = camera_for_view(&G::view(state), aspect);
+            let (plan, view) = (&self.plans.curr, G::view(state));
+            let (camera, listener) = (
+                pointer_camera(plan, &view, viewport),
+                listener_camera(plan, &view, viewport),
+            );
             let live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
             let inputs = match &self.replay {
                 Some(replay) => match replay.at(self.session.tick_index()) {
@@ -196,8 +198,8 @@ impl<G: Game> GameRunner<G> {
                 audio.handle_events_at(
                     self.session.events(),
                     self.session.event_positions(),
-                    camera.center,
-                    camera.half_extent_units[0],
+                    listener.center,
+                    listener.half_extent_units[0],
                 );
             }
             std::mem::swap(&mut self.prev, &mut self.curr);

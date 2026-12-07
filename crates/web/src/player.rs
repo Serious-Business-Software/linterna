@@ -9,7 +9,7 @@ use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
-use render::draw_list::camera_for_view;
+use render::plan::{listener_camera, pointer_camera};
 use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
@@ -254,11 +254,7 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
-        let aspect = self
-            .gfx
-            .borrow()
-            .as_ref()
-            .map_or(16.0 / 9.0, |g| g.aspect());
+        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -266,7 +262,11 @@ impl<G: Game> Player<G> {
         let mut ran = 0u32;
         for _ in 0..frame_tick_budget(ticks, scale) {
             let state = self.session.state();
-            let camera = camera_for_view(&G::view(state), aspect);
+            let (plan, view) = (&self.plans.curr, G::view(state));
+            let (camera, listener) = (
+                pointer_camera(plan, &view, size),
+                listener_camera(plan, &view, size),
+            );
             let inputs = self
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
@@ -284,8 +284,8 @@ impl<G: Game> Player<G> {
                 audio.handle_events_at(
                     self.session.events(),
                     self.session.event_positions(),
-                    camera.center,
-                    camera.half_extent_units[0],
+                    listener.center,
+                    listener.half_extent_units[0],
                 );
             }
             std::mem::swap(&mut self.prev, &mut self.curr);

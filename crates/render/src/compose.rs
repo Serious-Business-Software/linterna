@@ -16,6 +16,7 @@ use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
 use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
+use wgpu::util::DeviceExt;
 
 /// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
 /// and the tick, tick rate and interpolation fraction the shaders read.
@@ -115,6 +116,8 @@ pub struct Composer {
     /// Draws into the composer's textures when the output format differs, made on the first frame that needs it.
     scene_renderer: Option<SpriteRenderer>,
     copy: wgpu::RenderPipeline,
+    /// The same nearest copy into a pool texture, for `Resolution::Fixed`.
+    upscale: wgpu::RenderPipeline,
     copy_layout: wgpu::BindGroupLayout,
     scene: Option<Slot>,
     /// Target textures, and the area-sized copies a camera's post chain runs on (R-4).
@@ -137,16 +140,28 @@ impl Composer {
         let device = &gpu.device;
         let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("composer copy"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
                 },
-                count: None,
-            }],
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
@@ -155,6 +170,7 @@ impl Composer {
         });
         let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/compose.wgsl"));
         let copy = make_pipeline(device, &layout, &shader, 0, &[], output_format.into());
+        let upscale = make_pipeline(device, &layout, &shader, 0, &[], OFFSCREEN_FORMAT.into());
         Composer {
             format: output_format,
             quality,
@@ -162,6 +178,7 @@ impl Composer {
             renderer: SpriteRenderer::new(gpu, output_format),
             scene_renderer: None,
             copy,
+            upscale,
             copy_layout,
             scene: None,
             pool: Pool::default(),
@@ -222,6 +239,8 @@ impl Composer {
             return FrameReport::default();
         };
         fill(gpu, &scene.view, clear);
+        let mut current = scene.clone();
+        let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];
         self.pool.recycle();
         let mut drawn: Vec<(TargetId, Slot, Filter)> = Vec::new();
         for pass in resolved.passes() {
@@ -322,10 +341,24 @@ impl Composer {
                             rect: *rect,
                             ambient: 255,
                         };
-                        self.world(gpu, &scene, job, frame.alpha, &drawn);
+                        self.world(gpu, &current, job, frame.alpha, &drawn);
                     }
                 }
-                Pass::Output { .. } => self.copy_out(gpu, encoder, output, &scene.view),
+                Pass::Upscale { rect, .. } => {
+                    let out = self.pool.take(gpu, size);
+                    let mut enc = gpu.device.create_command_encoder(&Default::default());
+                    let [r, g, b, a] = clear;
+                    let (pipeline, bars) = (&self.upscale, wgpu::Color { r, g, b, a });
+                    let place = [*rect, out_size];
+                    self.copy_into(gpu, &mut enc, pipeline, &out.view, &current, place, bars);
+                    gpu.queue.submit([enc.finish()]);
+                    current = out;
+                }
+                Pass::Output { .. } => {
+                    let whole = [[0, 0, out_size[0], out_size[1]], out_size];
+                    let black = wgpu::Color::BLACK;
+                    self.copy_into(gpu, encoder, &self.copy, output, &current, whole, black);
+                }
                 _ => {}
             }
         }
@@ -361,27 +394,55 @@ impl Composer {
         self.frame = f;
     }
 
-    /// Records the copy of `source`, a texture of the output's size, into `output` (Fixed rule 14).
-    fn copy_out(
+    /// Records `source` drawn nearest into `rect` (`[x, y, w, h]`, which may reach past the edges) of `output`,
+    /// a view of `size` (`[w, h, 0, 0]`), over `clear`. A rectangle of the source's own size at the origin
+    /// is the copy into the window surface or the readback (Fixed rule 14).
+    #[allow(clippy::too_many_arguments)]
+    fn copy_into(
         &self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
         output: &wgpu::TextureView,
-        source: &wgpu::TextureView,
+        source: &Slot,
+        [rect, size]: [[i64; 4]; 2],
+        clear: wgpu::Color,
     ) {
+        let place = rect.map(|n| n as f32);
+        let buffer = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("composer copy"),
+                contents: bytemuck::bytes_of(&place),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
         let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
             layout: &self.copy_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::TextureView(source),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&source.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: buffer.as_entire_binding(),
+                },
+            ],
         });
-        let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
-        let mut pass = begin(encoder, output, clear, "output");
-        pass.set_pipeline(&self.copy);
-        pass.set_bind_group(0, &group, &[]);
-        pass.draw(0..3, 0..1);
+        let mut pass = begin(encoder, output, wgpu::LoadOp::Clear(clear), "copy");
+        // Only the part of the rectangle inside the output draws.
+        let [x0, y0] = [rect[0].clamp(0, size[0]), rect[1].clamp(0, size[1])];
+        let [x1, y1] = [
+            (rect[0] + rect[2]).clamp(0, size[0]),
+            (rect[1] + rect[3]).clamp(0, size[1]),
+        ];
+        if x1 > x0 && y1 > y0 {
+            pass.set_scissor_rect(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
     }
 
     /// The frame's report: each warning once, in the order found; one this composer has not seen before is printed.
