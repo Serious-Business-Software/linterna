@@ -46,6 +46,24 @@ pub enum ConfigError {
     Invalid { field: String, problem: String },
 }
 
+impl ConfigError {
+    /// `value` when it lies in `min..=max`, otherwise an error naming `field` and the range ("must be 1 to 40").
+    pub fn range<T: PartialOrd + std::fmt::Display>(
+        field: &str,
+        value: T,
+        min: T,
+        max: T,
+    ) -> Result<T, ConfigError> {
+        if min <= value && value <= max {
+            return Ok(value);
+        }
+        Err(ConfigError::Invalid {
+            field: field.into(),
+            problem: format!("must be {min} to {max}"),
+        })
+    }
+}
+
 /// A deterministic fixed-step game. All state arithmetic goes through `fixed`, and all randomness
 /// through `TickCtx::rand`, so the same config, seed and inputs always give the same hashes.
 pub trait Game: Sized {
