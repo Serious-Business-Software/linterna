@@ -4145,3 +4145,9 @@ Results: that change counts as 400 engine lines, a crate created with a facade d
 Plan: `ai::StateMachine` held its guards and hooks as `Box<dyn Fn>`, so a machine was neither `Clone` nor `Sync` and Warren kept its guard machine in a `thread_local` (`crates/warren/src/guard.rs`). Guards and hooks are now `Arc<dyn Fn ... + Send + Sync>`: `transition_if`, `on_enter` and `on_exit` ask for `Send + Sync` closures, the machine is `Clone` (clones share the closures) and is `Send + Sync` whenever its states and events are. Every closure in the workspace already met the new bound. Warren now keeps its machine in a `static LazyLock`; the machine is not part of the hash, so Warren's hash does not change. The first failing test is `crates/ai/tests/state_machine_shared.rs`, which did not compile on the parent because a machine in a `static` must be `Sync` and a boxed hook is not.
 
 Results: a machine in a `static LazyLock` runs on two threads, a clone keeps its guards and enter hooks, and the existing state machine and Warren tests pass unchanged.
+
+## [WG-6] Read a blackboard with a borrowed key
+
+Plan: `Blackboard::get` and its typed readers took `&K`, so a `Blackboard<String>` could only be read by allocating a `String` (`crates/warren/src/guard.rs`, `get_pos(&LAST_SEEN.to_string())`). `get`, `get_bool`, `get_i32`, `get_fx`, `get_id`, `get_pos`, `remove` and `contains_key` now take `&Q` where `K: Borrow<Q>` and `Q: Ord + ?Sized`, as `BTreeMap` does, so `board.get_pos("last_seen")` works and `&K` calls still compile. Inserts still take an owned key. Warren's two reads now pass the `&str` constants. The first failing test is `crates/ai/tests/blackboard_borrow.rs`, which did not compile on the parent because a `&str` is not a `&String`.
+
+Results: every reader, `remove` and `contains_key` accept a `&str` on a `Blackboard<String>`, `&String` and `&u32` keys still work, and the existing blackboard and Warren tests pass unchanged.
