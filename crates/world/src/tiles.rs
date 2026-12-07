@@ -49,6 +49,10 @@ impl Chunk {
 /// A pure function of the world seed and the chunk coordinates.
 pub type ChunkGenerator = fn(u32, ChunkCoord) -> Chunk;
 
+/// Hands out cache identities. An identity only keys a `DistanceScratch` snapshot together
+/// with the map's revision. It is never saved, hashed or compared, so it cannot affect a
+/// simulation. A clone takes a fresh one because a clone edited apart from its source can
+/// reach the same revision with different tiles.
 static NEXT_MAP_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct TileMap {
