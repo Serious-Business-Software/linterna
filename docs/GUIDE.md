@@ -164,7 +164,7 @@ out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
 
 ## Particles
 
-`linterna::game::particles::Emitter` keeps deterministic particles in your state; tick it, burst it from events and call `draw`. Its `EmitterConfig` sets the spawn rate, lifetimes, speeds, gravity, drag, sizes and colour stops, and how they look: a sprite, smooth circles (the default), or with `"shape": "square"` solid squares that snap to an art pixel grid (`"pixel": "0.0625"` for sixteen pixels to a tile) to match pixel art. `layer` puts them in front of or behind your sprites.
+`linterna::game::particles::Emitter` keeps deterministic particles in your state; tick it, burst it from events and call `draw`. Its `EmitterConfig` sets the spawn rate, lifetimes, speeds, gravity, drag, sizes and colour stops, and how they look: a sprite, smooth circles (the default), or with `"shape": "square"` solid squares that snap to an art pixel grid (`"pixel": "0.0625"` for sixteen pixels to a tile) to match pixel art. `layer` puts them in front of or behind your sprites. An `Emitter` is `Serialize` and `Deserialize`, so it can live in saved state and restore exactly; the sprite is not saved, so set it again with `set_sprite`.
 
 ## Text that reads over anything
 

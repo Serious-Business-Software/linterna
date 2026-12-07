@@ -3984,3 +3984,9 @@ Plan: `Emitter::draw` always drew smooth circles on layer 0, which sit oddly ove
 
 Results: the default is still a circle on layer 0, a layered circle is a smooth fill of the same size and colour on its layer, a square of 0.2 units on a sixteenth grid is three sixteenths wide with its left and bottom edges on the grid and its centre within a pixel of the particle, a tiny square is still one pixel, a square without a grid keeps its exact size and place, the hash ignores shape, layer and pixel, and a negative pixel is refused. The game tests pass.
 
+## [F-107] Particle emitters save and restore exactly
+
+Plan: `Emitter` had no serde, so a game keeping particles in its state had to `#[serde(skip)]` them (Wickwood's sparks) and lose them in saves. `Particle` derives `Serialize` and `Deserialize` with the raw fixed-point helpers, and `Emitter` implements both through a private `SavedEmitter`: position, config, every slot, the spawn credit, queued bursts and the continuous flag. Restoring parses the config again with `Emitter::new`, refuses a slot count that does not match the cap and counts the live particles from the slots. The config's sprite is a pointer into the game's atlas and is not saved, so `Emitter::set_sprite` sets it again. The first failing test is `crates/game/tests/particles_save.rs`, which does not compile on the parent because `Emitter` is not `Serialize`.
+
+Results: a busy emitter (continuous spawning with a fractional credit, a queued burst, particles of every age, square pixel art on a layer, past a chunk edge) restores with the same hash, slots, position and drawing, plays on for 83 ticks with the same hash every tick and saves to the same JSON; a stopped emitter stays stopped and draws its sprite again after `set_sprite`; and a save with a slot missing or a bad config is refused. The game particle tests pass.
+

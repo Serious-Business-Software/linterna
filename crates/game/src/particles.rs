@@ -14,16 +14,47 @@ const STREAM_DIRECTION: u32 = 2;
 const STREAM_STRIDE: u32 = 20;
 
 /// One live particle. The slot index is the stable draw id component.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Particle {
+    #[serde(with = "crate::serde_pos")]
     pub position: WorldPos,
+    #[serde(with = "crate::serde_fx::vec2")]
     pub velocity: Vec2Fx,
     /// Ticks lived so far, zero on the tick it spawned.
     pub age: u32,
     /// Ticks it stays alive; it is removed once `age` reaches this.
     pub lifetime: u32,
     /// Start and end size in world units, sampled by age in [`Emitter::draw`].
+    #[serde(with = "fx_pair")]
     pub size: [Fx; 2],
+}
+
+/// `[Fx; 2]` as two raw `i32`s.
+mod fx_pair {
+    use fixed::Fx;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[Fx; 2], s: S) -> Result<S::Ok, S::Error> {
+        v.map(Fx::raw).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[Fx; 2], D::Error> {
+        Ok(<[i32; 2]>::deserialize(d)?.map(Fx))
+    }
+}
+
+/// What an [`Emitter`] saves: everything but the parameters, which are parsed again from the config.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedEmitter {
+    #[serde(with = "crate::serde_pos")]
+    position: WorldPos,
+    config: EmitterConfig,
+    slots: Vec<Option<Particle>>,
+    spawn_credit: i64,
+    burst_pending: u32,
+    continuous: bool,
 }
 
 /// How a particle emitter spawns, moves and draws particles.
@@ -240,7 +271,48 @@ pub struct Emitter {
     continuous: bool,
 }
 
+/// Saves the position, config, every slot, the spawn credit, queued bursts and whether it emits continuously, so
+/// a restored emitter hashes and plays on exactly as the saved one. The config's sprite is not saved; set it again
+/// with [`Emitter::set_sprite`].
+impl Serialize for Emitter {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        SavedEmitter {
+            position: self.position,
+            config: self.config.clone(),
+            slots: self.slots.to_vec(),
+            spawn_credit: self.spawn_credit,
+            burst_pending: self.burst_pending,
+            continuous: self.continuous,
+        }
+        .serialize(s)
+    }
+}
+
+/// Checks the config as [`Emitter::new`] does and that there is one slot per particle of its cap.
+impl<'de> Deserialize<'de> for Emitter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Emitter, D::Error> {
+        use serde::de::Error;
+        let saved = SavedEmitter::deserialize(d)?;
+        let mut emitter = Emitter::new(saved.config, saved.position).map_err(D::Error::custom)?;
+        if saved.slots.len() != emitter.slots.len() {
+            return Err(D::Error::custom("slots: one per particle of the cap"));
+        }
+        emitter.live = saved.slots.iter().flatten().count();
+        emitter.slots = saved.slots.into_boxed_slice();
+        emitter.spawn_credit = saved.spawn_credit;
+        emitter.burst_pending = saved.burst_pending;
+        emitter.continuous = saved.continuous;
+        Ok(emitter)
+    }
+}
+
 impl Emitter {
+    /// Sets the sprite particles draw with (`None` draws the config's shape), such as after restoring a save.
+    pub fn set_sprite(&mut self, sprite: Option<SpriteId>) {
+        self.config.sprite = sprite;
+        self.params.sprite = sprite;
+    }
+
     /// Validates `config` and allocates its fixed slot array. Continuous emission starts
     /// enabled when the configured spawn rate is positive.
     pub fn new<C: Borrow<EmitterConfig>>(
