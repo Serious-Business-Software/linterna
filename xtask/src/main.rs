@@ -37,6 +37,12 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Encode every game's WAV sources (`crates/<game>/audio/source/*.wav`) to Ogg Vorbis in `audio/`.
+    Audio {
+        /// Write nothing; fail if any Ogg file does not match its source.
+        #[arg(long)]
+        check: bool,
+    },
     /// Start a new game from the starter: `crates/<name>`, or a standalone crate at `--path`.
     New {
         name: String,
@@ -94,6 +100,10 @@ fn main() -> anyhow::Result<ExitCode> {
             }
         }
         Command::Assets { check } => xtask::assets::run(
+            Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+            check,
+        )?,
+        Command::Audio { check } => xtask::audio::run(
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
             check,
         )?,

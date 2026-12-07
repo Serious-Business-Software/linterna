@@ -18,4 +18,8 @@ fixed = { path = "../crates/fixed" }
 sim = { path = "../crates/sim" }
 replay = { path = "../crates/replay" }
 # Scalar path only (no `simd`), so the glyph atlas is the same bytes on every CPU.
+# WAV in and Ogg Vorbis out for `cargo xtask audio`: hound reads, vorbis-enc (pure Rust, no unsafe outside its
+# tests, no dependencies) encodes.
+hound = "3.5"
+vorbis-enc = "0.1.2"
 fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }

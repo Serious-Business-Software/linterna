@@ -225,6 +225,16 @@ Music and stopping follow events too, so they stay in step with `tick` and with 
 
 `AudioPlayer` also has `crossfade_music`, `stop_sound` and `fade_bus` for tools that drive it directly.
 
+Sounds can be WAV or Ogg Vorbis. Ship Ogg: it is several times smaller in the binary and the browser download. Keep the WAV sources in `audio/source/<name>.wav` in your crate and run `cargo xtask audio`, which encodes each to `audio/<name>.ogg` with a pure-Rust Vorbis encoder and records what each file was made from in `audio/encoded.json`; `cargo xtask audio --check` fails if any file is stale. Then point the config and `.file(..)` at the `.ogg` files.
+
+Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compressed bytes and is decoded a packet at a time as it plays, on the desktop and in the browser, so a long track never sits in memory decoded, and looping music starts over without a gap. Pick other sounds to stream, or change the length, with a `stream` section:
+
+```json
+"stream": { "sounds": ["theme"], "longer_than": 4 }
+```
+
+`AudioPlayer::is_streamed` says which sounds stream. Short effects are better decoded at load, which is what happens to every other sound (and to WAV files always). Streaming changes only how a sound is decoded: what plays and when is still decided by your events.
+
 ## Sprites
 
 List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`.

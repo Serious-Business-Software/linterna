@@ -3942,11 +3942,13 @@ dependencies = [
  "clap",
  "fixed",
  "fontdue",
+ "hound",
  "png",
  "replay",
  "serde",
  "serde_json",
  "sim",
+ "vorbis-enc",
 ]
 
 [[package]]
