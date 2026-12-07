@@ -13,5 +13,5 @@ publish = false
 objc2 = "0.6"
 block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "NSArray", "NSDictionary", "NSEnumerator", "NSError", "NSNotification", "NSOperation", "NSSet", "NSString", "NSValue", "NSObject"] }
-objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCControllerElement", "GCControllerButtonInput", "GCControllerAxisInput", "GCControllerDirectionPad", "GCExtendedGamepad", "GCPhysicalInputProfile", "GCKeyboard", "GCKeyboardInput", "GCKeyCodes", "GCInputNames", "block2"] }
+objc2-game-controller = { version = "0.3", default-features = false, features = ["std", "GCController", "GCControllerElement", "GCControllerButtonInput", "GCControllerAxisInput", "GCControllerDirectionPad", "GCExtendedGamepad", "GCPhysicalInputProfile", "GCKeyboard", "GCKeyboardInput", "GCKeyCodes", "GCInputNames", "block2", "objc2-core-foundation"] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = ["std", "AVAudioSession", "AVAudioSessionTypes", "block2"] }

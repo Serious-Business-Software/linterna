@@ -151,6 +151,9 @@ struct GameRunner<G: Game> {
     suspended: bool,
     #[cfg(all(target_os = "ios", feature = "audio"))]
     audio_policy: audio::SessionPolicy,
+    /// A hardware keyboard's held keys, polled each frame (iOS).
+    #[cfg(target_os = "ios")]
+    keyboard: crate::input::HidKeys,
     /// Set when a polled pad's button goes down, to hide the touch controls (iOS).
     pads_used: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     #[cfg(feature = "audio")]
@@ -186,6 +189,12 @@ impl<G: Game> GameRunner<G> {
             self.touch.hide();
         }
         let mut touched = Vec::new();
+        #[cfg(target_os = "ios")]
+        {
+            let mut held = Vec::new();
+            ios_native::keyboard::held(&crate::input::HID_KEYS, &mut held);
+            self.keyboard.update(&held, &mut touched);
+        }
         self.touch.drain(&mut touched);
         for event in touched {
             self.input.push_device(event);
@@ -428,6 +437,12 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     fn suspended(&mut self, _el: &ActiveEventLoop) {
         self.suspended = true;
         self.touch.release_all();
+        #[cfg(target_os = "ios")]
+        {
+            let mut released = Vec::new();
+            self.keyboard.release_all(&mut released);
+            released.into_iter().for_each(|e| self.input.push_device(e));
+        }
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(Some(audio::SessionEvent::Background));
     }
@@ -581,6 +596,8 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         },
         overlay: DrawList::default(),
         suspended: false,
+        #[cfg(target_os = "ios")]
+        keyboard: crate::input::HidKeys::default(),
         #[cfg(all(target_os = "ios", feature = "audio"))]
         audio_policy: ios_audio_session(),
         pads_used,
