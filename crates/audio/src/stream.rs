@@ -15,6 +15,10 @@ type Reader = OggStreamReader<Cursor<Arc<[u8]>>>;
 /// channels after downmixing.
 pub const MAX_BUFFERED_SAMPLES: usize = 8192 * 2;
 
+/// The most frames one compressed byte can stand for: a Vorbis packet is at least a byte and decodes to at most
+/// 4096 frames, so a stream longer than this many frames per byte is lying about its length.
+const MAX_FRAMES_PER_BYTE: u64 = 4096;
+
 /// A compressed Ogg Vorbis sound, checked and measured at load but not decoded.
 #[derive(Debug)]
 pub struct StreamedSound {
@@ -67,6 +71,13 @@ impl StreamedSound {
         if rate == 0 || ch == 0 || frames == 0 {
             return Err(AudioError::Decode("empty or zero-rate audio stream".into()));
         }
+        let most = (bytes.len() as u64).saturating_mul(MAX_FRAMES_PER_BYTE);
+        if frames > most || usize::try_from(frames).is_err() {
+            return Err(AudioError::Decode(format!(
+                "OGG stream claims {frames} frames in {} bytes",
+                bytes.len()
+            )));
+        }
         Ok(StreamedSound {
             bytes,
             sample_rate: rate,
@@ -106,7 +117,7 @@ impl StreamedSound {
     /// Decodes the whole sound into memory, exactly `frames()` long.
     pub fn decode_all(self: &Arc<Self>) -> Result<SoundData, AudioError> {
         let mut dec = self.decoder(false)?;
-        let mut samples = Vec::with_capacity(self.frames as usize * usize::from(self.channels()));
+        let mut samples = Vec::new();
         while let Some(frame) = dec.next_frame() {
             samples.extend_from_slice(&frame[..usize::from(self.channels())]);
         }
@@ -143,13 +154,20 @@ impl StreamDecoder {
         self.packet.len() - self.at
     }
 
+    /// The next packet's interleaved samples, or `None` at the end, on an error or panic, or when a chained
+    /// stream changes its rate or channel count.
     fn decode_packet(&mut self) -> Option<Vec<f32>> {
         let reader = self.reader.as_mut()?;
         let read = catch_unwind(AssertUnwindSafe(|| {
             reader.read_dec_packet_generic::<InterleavedSamples<f32>>()
         }));
+        let (rate, ch) = (
+            reader.ident_hdr.audio_sample_rate,
+            reader.ident_hdr.audio_channels,
+        );
+        let same = rate == self.sound.sample_rate && u16::from(ch) == self.sound.source_channels;
         match read {
-            Ok(Ok(Some(p))) => Some(p.samples),
+            Ok(Ok(Some(p))) if same && p.samples.len() % usize::from(ch) == 0 => Some(p.samples),
             _ => None,
         }
     }
@@ -170,9 +188,9 @@ impl StreamDecoder {
                 self.reader = open(&self.sound.bytes).ok();
                 continue;
             };
-            let room = (self.sound.frames - self.emitted) as usize;
+            let room = usize::try_from(self.sound.frames - self.emitted).unwrap_or(usize::MAX);
             let mut raw = if ch > 2 { to_stereo(ch, &raw) } else { raw };
-            raw.truncate(room * ch.min(2));
+            raw.truncate(room.saturating_mul(ch.min(2)));
             if raw.is_empty() {
                 continue;
             }
@@ -189,7 +207,12 @@ impl StreamDecoder {
             return None;
         }
         let ch = usize::from(self.sound.channels());
-        let f = &self.packet[self.at..self.at + ch];
+        let Some(f) = self.packet.get(self.at..self.at + ch) else {
+            self.reader = None;
+            self.packet.clear();
+            self.at = 0;
+            return None;
+        };
         self.at += ch;
         let clean = |s: f32| crate::sound::clamp_finite(s, -1.0, 1.0);
         Some([clean(f[0]), clean(f[ch - 1])])
