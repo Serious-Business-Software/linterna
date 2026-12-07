@@ -36,7 +36,7 @@ pub use path::{PathError, PathLimits, find_path};
 pub use ray::{MAX_RAY_DELTA, RayHit, line_of_sight, raycast};
 pub use regions::{MAX_REGION_CELLS, StepField};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
-pub use sweep::{MAX_SWEEP_DELTA, SweepResult, sweep_aabb};
+pub use sweep::{BoxMove, MAX_SWEEP_DELTA, SweepResult, move_box, sweep_aabb};
 pub use tile_sprites::{TileArt, TileSheet, draw_cell_sprites, draw_tile_sprites, tile_frame};
 pub use tiles::{Chunk, ChunkGenerator, Tile, TileMap};
 pub use visibility::{VisibilitySet, visible_tiles};
