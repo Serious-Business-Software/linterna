@@ -3833,3 +3833,9 @@ Results: a report of a Pong run at tick 75 holds 75 inputs, the seed and the fin
 Plan: bind F-94's report to the window. `PlayOptions` gains `bug_reports: Option<PathBuf>`; when it is set, F9 calls `bug_report::save`, which draws the current state offscreen at 1280 by 720 for the screenshot (writing the report without one, and saying why, when there is no GPU), writes the folder and prints where it went. The key is not passed to the game. `linterna play` and the facade's `linterna::play(...).run()` turn it on with `bug-reports/` in the folder the game started from; `Play::bug_reports(None)` turns it off or `Some(dir)` moves it. The first failing test is `crates/runtime/tests/bug_report_save.rs`, which does not compile on the parent because `save`, `DEFAULT_DIR` and `SCREENSHOT_SIZE` are missing.
 
 Results: saving a Pong run at tick 30 writes `pong-t30` with its replay (and a PNG screenshot where a GPU is present), and the defaults are `bug-reports` at 1280 by 720.
+
+## [F-96] Fractions, abs, signum, dot and length for fixed point
+
+Plan: building Warren, the most repeated awkwardness was raw fixed-point arithmetic: fractions written as `Fx(Fx::ONE.raw() * 3 / 10)`, hand-rolled absolute values and signs, dot products from components, and distance checks as `length_raw() < X.raw() as u32`. `Fx::ratio(n, d)` makes fractions (truncated toward zero; a zero `d` gives `n`, as `div` returns the dividend), `Fx::abs` wraps like `i32::wrapping_abs`, `Fx::signum` gives -1, 0 or 1, `Vec2Fx::dot` floors like `Fx::mul`, and `Vec2Fx::length` returns an `Fx`, saturating. All are integer only. The first failing test is `crates/fixed/tests/fx_helpers.rs`, which does not compile on the parent because the functions are missing.
+
+Results: 0.3, a half and -1.5 come out exactly as truncated Q16.16 values, abs and signum handle zero, small fractions and the most negative value, and a 3-4-5 vector has dot 25 and length 5.

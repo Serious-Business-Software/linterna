@@ -74,6 +74,26 @@ impl Fx {
         Fx(ops::sub(0, self.0))
     }
 
+    /// `n / d` as a fixed-point number, truncated toward zero: `Fx::ratio(3, 10)` is 0.3. A zero `d` gives
+    /// `Fx::from_int(n)`, like `div`.
+    pub const fn ratio(n: i32, d: i32) -> Fx {
+        if d == 0 {
+            Fx::from_int(n)
+        } else {
+            Fx((((n as i64) << 16) / d as i64) as i32)
+        }
+    }
+
+    /// The absolute value, wrapping for the most negative value as `i32::wrapping_abs` does.
+    pub const fn abs(self) -> Fx {
+        Fx(self.0.wrapping_abs())
+    }
+
+    /// -1, 0 or 1 by the sign.
+    pub const fn signum(self) -> i32 {
+        self.0.signum()
+    }
+
     /// Parses `-?[0-9]+(\.[0-9]+)?` exactly. The integer part is at most 32767 and only the first 9 fraction digits count.
     pub fn parse(s: &str) -> Result<Fx, ParseFxError> {
         let (negative, body) = match s.strip_prefix('-') {
