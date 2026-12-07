@@ -9,6 +9,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const IOS_MIN_VERSION: &str = "16.0";
+/// One window scene whose delegate is `ios_native`'s `LinternaSceneDelegate`, which puts the game's window in it.
+/// Apps built with the iOS 27 SDK fail to launch without a scene (F-155).
+const SCENE_MANIFEST: &str = "    <key>UIApplicationSceneManifest</key>\n    <dict>\n        \
+    <key>UIApplicationSupportsMultipleScenes</key>\n        <false/>\n        \
+    <key>UISceneConfigurations</key>\n        <dict>\n            \
+    <key>UIWindowSceneSessionRoleApplication</key>\n            <array>\n                <dict>\n                    \
+    <key>UISceneConfigurationName</key>\n                    <string>Default</string>\n                    \
+    <key>UISceneDelegateClassName</key>\n                    <string>LinternaSceneDelegate</string>\n                \
+    </dict>\n            </array>\n        </dict>\n    </dict>\n";
 const LANDSCAPE: [&str; 2] = [
     "UIInterfaceOrientationLandscapeLeft",
     "UIInterfaceOrientationLandscapeRight",
@@ -84,8 +93,10 @@ impl IosPlist<'_> {
              <integer>2</integer>\n    </array>\n\
              \x20   <key>UIRequiresFullScreen</key>\n    <true/>\n\
              \x20   <key>UIStatusBarHidden</key>\n    <true/>\n\
-             \x20   <key>UILaunchScreen</key>\n    <dict/>\n</dict>\n</plist>\n",
+             \x20   <key>UILaunchScreen</key>\n    <dict/>\n",
         );
+        xml.push_str(SCENE_MANIFEST);
+        xml.push_str("</dict>\n</plist>\n");
         xml
     }
 }

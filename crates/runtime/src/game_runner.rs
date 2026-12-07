@@ -417,6 +417,21 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             Ok(g) => {
                 self.gfx = Some(g);
                 self.last_frame = Instant::now();
+                // Put the window in the UIKit window scene, which apps built with the iOS 27 SDK need (F-155).
+                #[cfg(target_os = "ios")]
+                {
+                    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                    match self
+                        .gfx
+                        .as_ref()
+                        .map(|g| g.window.window_handle().map(|h| h.as_raw()))
+                    {
+                        Some(Ok(RawWindowHandle::UiKit(h))) => {
+                            ios_native::scene::set_view(h.ui_view)
+                        }
+                        _ => eprintln!("no UIKit view for the game window"),
+                    }
+                }
                 // Apple's on-screen controller, for trying the controller path without a real pad (F-145).
                 #[cfg(target_os = "ios")]
                 if std::env::var_os("LINTERNA_VIRTUAL_PAD").is_some()
@@ -616,10 +631,18 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         bug_reports: opts.bug_reports,
         error: None,
     };
+    #[cfg(target_os = "ios")]
+    ios_scene_setup();
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner.error.map_or(Ok(runner.session), Err)
+}
+
+/// Registers the UIKit scene delegate before the event loop starts (F-155).
+#[cfg(target_os = "ios")]
+fn ios_scene_setup() {
+    ios_native::scene::register();
 }
 
 /// Sets up the iOS audio session and starts watching it (F-147).

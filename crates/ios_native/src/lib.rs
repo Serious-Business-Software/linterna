@@ -11,3 +11,4 @@
 pub mod audio_session;
 pub mod keyboard;
 pub mod pads;
+pub mod scene;
