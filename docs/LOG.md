@@ -3773,3 +3773,9 @@ Results: `cargo deny check` passes again.
 Plan: the release after v0.2.0 adds backward-compatible features (survival on the facade with sound, the Popfall sample, `Angle` sine and cosine, `nav` and `ai` through the facade, replay playback with `play --replay`, config reloading in `linterna play` and `Play::config_file`, the starter game and `cargo xtask new`), so the workspace version moves to 0.3.0, a minor bump. No code changes.
 
 Results: `Cargo.toml` and `Cargo.lock` carry 0.3.0.
+
+## [B-7] Warren starts as a copy of the starter
+
+Plan: Warren is a stealth-and-gather cave game built only on the `linterna` facade, to test that API from a game's side. This step copies `crates/starter` to `crates/warren` the way `cargo xtask new warren` does (crate, game type, `warren.json` and the test renamed) and changes nothing else in the game. The copied test file keeps only the starter tests that stay true while the game turns into Warren: the same inputs give the same game, a speed of zero is refused, and the built-in default matches `warren.json` (compared as whole JSON values, so the check survives new config fields). The coin and round tests are left out because later steps remove coins and rounds, and committed tests are frozen. The first failing test is `crates/warren/tests/warren.rs`, which does not compile on the parent because the crate is missing.
+
+Results: the three tests pass, and fmt and clippy (with and without default features) are clean.
