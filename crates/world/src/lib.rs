@@ -38,5 +38,5 @@ pub use regions::{MAX_REGION_CELLS, StepField};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
 pub use sweep::{BoxMove, MAX_SWEEP_DELTA, SweepResult, move_box, sweep_aabb};
 pub use tile_sprites::{TileArt, TileSheet, draw_cell_sprites, draw_tile_sprites, tile_frame};
-pub use tiles::{Chunk, ChunkGenerator, Tile, TileMap};
+pub use tiles::{Chunk, ChunkGenerator, DEFAULT_CHUNK_CACHE, Tile, TileMap};
 pub use visibility::{VisibilitySet, visible_tiles};

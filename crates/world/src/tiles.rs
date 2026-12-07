@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CHUNK_SIZE, ChunkCoord, TileCoord};
 
-const CACHE_CAPACITY: usize = 64;
+/// How many generated chunks a map keeps by default.
+pub const DEFAULT_CHUNK_CACHE: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tile {
@@ -130,6 +131,7 @@ pub struct TileMap {
     generate: ChunkGenerator,
     pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
     cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
+    cache_capacity: usize,
     revision: u64,
 }
 
@@ -148,6 +150,7 @@ impl Clone for TileMap {
         Self {
             edits: self.edits.clone(),
             revision: self.revision,
+            cache_capacity: self.cache_capacity,
             ..Self::new(self.seed, self.generator_id, self.generate)
         }
     }
@@ -162,6 +165,7 @@ impl TileMap {
             generate,
             edits: BTreeMap::new(),
             cache: RefCell::new(BTreeMap::new()),
+            cache_capacity: DEFAULT_CHUNK_CACHE,
             revision: 0,
         }
     }
@@ -204,6 +208,19 @@ impl TileMap {
             }
         }
         map
+    }
+
+    /// Keeps up to `chunks` generated chunks (at least one) instead of the default 64, so a
+    /// large world read over wide areas, such as a town-sized map, does not generate the same
+    /// chunks again and again. Generation stays a pure function, so this changes only speed.
+    pub fn with_chunk_cache(mut self, chunks: usize) -> Self {
+        self.cache_capacity = chunks.max(1);
+        self
+    }
+
+    /// How many generated chunks the map keeps.
+    pub fn chunk_cache(&self) -> usize {
+        self.cache_capacity
     }
 
     pub fn generator_id(&self) -> u32 {
@@ -263,7 +280,7 @@ impl TileMap {
         if !self.cache.borrow().contains_key(&coord) {
             let chunk = (self.generate)(self.seed, coord);
             let mut cache = self.cache.borrow_mut();
-            if cache.len() == CACHE_CAPACITY {
+            while cache.len() >= self.cache_capacity {
                 cache.pop_first();
             }
             cache.insert(coord, chunk);
