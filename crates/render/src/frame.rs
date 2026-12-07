@@ -143,6 +143,8 @@ pub struct Frame {
     pub lights: Vec<LightInstance>,
     /// The game's ambient level (see `game::Game::ambient`), reset to 255 by `clear`.
     pub ambient: u8,
+    /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
+    pub screen: Option<Camera>,
     order: Vec<(Space, i8, usize)>,
 }
 
@@ -157,6 +159,7 @@ impl Default for Frame {
             font: None,
             lights: Vec::new(),
             ambient: 255,
+            screen: None,
             order: Vec::new(),
         }
     }
@@ -172,6 +175,7 @@ impl Frame {
         self.font = None;
         self.lights.clear();
         self.ambient = 255;
+        self.screen = None;
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -261,6 +265,19 @@ pub fn build_frame_items(
     fill(prev, curr, t, camera, indices.iter().copied(), out);
 }
 
+/// `build_frame_items` with screen items placed through `screen` instead of the virtual screen.
+pub fn build_frame_items_on(
+    [prev, curr]: [&DrawList; 2],
+    indices: &[usize],
+    t: f32,
+    [camera, screen]: [&Camera; 2],
+    out: &mut Frame,
+) {
+    out.clear();
+    out.screen = Some(*screen);
+    fill(prev, curr, t, camera, indices.iter().copied(), out);
+}
+
 fn fill(
     prev: &DrawList,
     curr: &DrawList,
@@ -269,7 +286,7 @@ fn fill(
     indices: impl Iterator<Item = usize>,
     out: &mut Frame,
 ) {
-    let screen = screen_camera();
+    let screen = out.screen.unwrap_or_else(screen_camera);
     for i in indices {
         let space = curr.space(i);
         let cam = if space == Space::Screen {

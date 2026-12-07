@@ -3,18 +3,19 @@
 //! which the last pass copies into the output (a window surface or a texture to read back).
 
 use crate::draw_list::camera_for_view;
-use crate::frame::{Frame, build_frame, build_frame_items, screen_camera};
+use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
 use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
     BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights, resolve,
+    target_lists,
 };
 use crate::pool::{Pool, Slot, slot};
 use crate::present::Camera;
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
-use game::{Color, DrawItem, DrawList, View};
+use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
 
 /// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
 /// and the tick, tick rate and interpolation fraction the shaders read.
@@ -240,13 +241,33 @@ impl Composer {
                         &target.view,
                         rgba_linear_premultiplied(*clear).map(f64::from),
                     );
-                    let camera = pass.projection(&frame.view);
-                    if let (TargetContent::Layers(_), Some(camera)) = (content, camera) {
-                        let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
-                        idx.extend(lights(pass, frame.curr, &frame.view));
-                        let (rect, a) =
-                            ([0, 0, size[0], size[1]], ambient.unwrap_or(frame.ambient));
-                        self.world(gpu, &target, rect, &camera, frame, &idx, a, &drawn);
+                    let lists = match content {
+                        TargetContent::Layers(_) => Some((frame.prev, frame.curr)),
+                        TargetContent::List => target_lists(frame.prev_plan, frame.plan, *id),
+                    };
+                    if let (Some((prev, curr)), Some(camera)) =
+                        (lists, pass.projection(&frame.view))
+                    {
+                        let mut idx = items(&resolved, pass, curr, &mut warnings);
+                        idx.extend(lights(pass, curr, &frame.view));
+                        let [w, h] = *size;
+                        let pixels = Camera {
+                            // The target's centre: `w * 32768` is `w / 2` units in 16.16 fixed point.
+                            center: WorldPos::from_units(
+                                Fx(w as i32 * 32768),
+                                Fx(h as i32 * 32768),
+                            ),
+                            half_extent_units: [w as f32 / 2.0, h as f32 / 2.0],
+                        };
+                        let ambient = ambient.unwrap_or(frame.ambient);
+                        let job = Job {
+                            lists: [prev, curr],
+                            idx,
+                            cameras: [camera, pixels],
+                            rect: [0, 0, w, h],
+                            ambient,
+                        };
+                        self.world(gpu, &target, job, frame.alpha, &drawn);
                     }
                     drawn.push((*id, target, *filter));
                 }
@@ -256,14 +277,28 @@ impl Composer {
                     };
                     let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
                     idx.extend(lights(pass, frame.curr, &frame.view));
-                    let a = frame.ambient;
-                    self.world(gpu, &scene, *rect, &camera, frame, &idx, a, &drawn);
+                    let (lists, ambient) = ([frame.prev, frame.curr], frame.ambient);
+                    let job = Job {
+                        lists,
+                        idx,
+                        cameras: [camera, screen_camera()],
+                        rect: *rect,
+                        ambient,
+                    };
+                    self.world(gpu, &scene, job, frame.alpha, &drawn);
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
                     if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
-                        let camera = screen_camera();
-                        self.world(gpu, &scene, *rect, &camera, frame, &idx, 255, &drawn);
+                        let (lists, cameras) = ([frame.prev, frame.curr], [screen_camera(); 2]);
+                        let job = Job {
+                            lists,
+                            idx,
+                            cameras,
+                            rect: *rect,
+                            ambient: 255,
+                        };
+                        self.world(gpu, &scene, job, frame.alpha, &drawn);
                     }
                 }
                 Pass::Output { .. } => self.copy_out(gpu, encoder, output, &scene.view),
@@ -273,23 +308,19 @@ impl Composer {
         self.report(warnings)
     }
 
-    /// Draws items `idx` of the frame's lists through `camera` into `rect` of `target`, lit at `ambient`, with the
-    /// targets `drawn` so far, and submits.
-    #[allow(clippy::too_many_arguments)]
+    /// Draws `job` at interpolation fraction `alpha` into `target`, with the targets `drawn` so far, and submits.
     fn world(
         &mut self,
         gpu: &Gpu,
         target: &Slot,
-        rect: [u32; 4],
-        camera: &Camera,
-        frame: &GameFrame,
-        idx: &[usize],
-        ambient: u8,
+        job: Job,
+        alpha: f32,
         drawn: &[(TargetId, Slot, Filter)],
     ) {
         let mut f = std::mem::take(&mut self.frame);
-        build_frame_items(frame.prev, frame.curr, idx, frame.alpha, camera, &mut f);
-        f.ambient = ambient;
+        let cameras = [&job.cameras[0], &job.cameras[1]];
+        build_frame_items_on(job.lists, &job.idx, alpha, cameras, &mut f);
+        f.ambient = job.ambient;
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
             false => self
@@ -300,6 +331,7 @@ impl Composer {
         r.set_targets(gpu, &views);
         r.target_size = target.size;
         let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let (camera, rect) = (&job.cameras[0], job.rect);
         r.draw_in(gpu, &mut enc, &target.view, camera, &f, None, [rect, rect]);
         gpu.queue.submit([enc.finish()]);
         self.frame = f;
@@ -344,6 +376,16 @@ impl Composer {
             ..FrameReport::default()
         }
     }
+}
+
+/// Items `idx` of `lists` (previous and current) drawn into `rect`: world items through `cameras[0]`, lit at
+/// `ambient`, and screen items through `cameras[1]`.
+struct Job<'a> {
+    lists: [&'a DrawList; 2],
+    idx: Vec<usize>,
+    cameras: [Camera; 2],
+    rect: [u32; 4],
+    ambient: u8,
 }
 
 /// Clears `view` to `c` (linear RGBA) and submits.

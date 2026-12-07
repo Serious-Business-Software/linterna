@@ -355,7 +355,10 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.targets));
         let size = self.target_size;
         let known = size[0] > 0 && size[1] > 0;
-        let (screen, [world_wh, screen_wh]) = (screen_camera(), areas.map(|r| [r[2], r[3]]));
+        let (screen, [world_wh, screen_wh]) = (
+            frame.screen.unwrap_or_else(screen_camera),
+            areas.map(|r| [r[2], r[3]]),
+        );
         for (i, (cam, [w, h])) in [(camera, world_wh), (&screen, screen_wh)]
             .into_iter()
             .enumerate()
