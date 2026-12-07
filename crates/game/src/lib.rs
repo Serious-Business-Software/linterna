@@ -11,6 +11,7 @@ pub mod nineslice;
 pub mod overrides;
 pub mod parallax;
 pub mod particles;
+pub mod render;
 pub mod replay;
 pub mod serde_fx;
 pub mod serde_pos;
