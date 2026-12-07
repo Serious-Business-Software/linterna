@@ -62,6 +62,15 @@ pub const SCREENSHOT_SIZE: [u32; 2] = [1280, 720];
 /// What the window does on [`REPORT_KEY`]: draws the current state offscreen for the screenshot (left out,
 /// with the reason on stderr, when there is no GPU) and writes the report. Prints where it went.
 pub fn save<G: Game>(session: &Session<G>, dir: &Path) -> anyhow::Result<PathBuf> {
+    save_with(session, dir, None)
+}
+
+/// `save` with the screenshot drawn at the window's quality tier (`Full` when `None`).
+pub fn save_with<G: Game>(
+    session: &Session<G>,
+    dir: &Path,
+    quality: Option<game::render::Quality>,
+) -> anyhow::Result<PathBuf> {
     let state = session.state();
     let mut list = game::DrawList::default();
     G::draw(state, &mut list);
@@ -70,7 +79,7 @@ pub fn save<G: Game>(session: &Session<G>, dir: &Path) -> anyhow::Result<PathBuf
     let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
     let tick = session.tick_index();
     let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
-    let shot = render::capture::Capturer::with_shaders(G::shaders(), None)
+    let shot = render::capture::Capturer::with_shaders(G::shaders(), quality)
         .and_then(|mut c| Ok(c.capture_frame(&frame, SCREENSHOT_SIZE)?.0));
     let shot = match shot {
         Ok(image) => Some(image),

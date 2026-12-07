@@ -147,7 +147,6 @@ struct GameRunner<G: Game> {
     prev: DrawList,
     curr: DrawList,
     plans: Plans,
-    frame: Frame,
     last_frame: Instant,
     frames: u64,
     exit_after_frames: Option<u32>,
@@ -252,18 +251,11 @@ impl<G: Game> GameRunner<G> {
         if g.is_hidden() {
             return Ok(false);
         }
-        let state = self.session.state();
-        let camera = build_view_frame_with_ambient(
-            &G::view(state),
-            &self.prev,
-            &self.curr,
-            t,
-            g.aspect(),
-            G::ambient(state),
-            &mut self.frame,
-        );
-        g.clear = render::pipeline::clear_color(G::background(state));
-        g.present_frame(&camera, &self.frame)
+        let (state, tick) = (self.session.state(), self.session.tick_index());
+        let frame = self
+            .plans
+            .frame::<G>(state, [&self.prev, &self.curr], tick, t);
+        g.present_game(&frame)
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -318,7 +310,8 @@ impl<G: Game> GameRunner<G> {
             && code == crate::bug_report::REPORT_KEY
             && let Some(dir) = &self.bug_reports
         {
-            if let Err(e) = crate::bug_report::save(&self.session, dir) {
+            let quality = self.gfx.as_ref().map(|g| g.composer.quality());
+            if let Err(e) = crate::bug_report::save_with(&self.session, dir, quality) {
                 eprintln!("bug report not saved: {e:#}");
             }
             return;
@@ -356,7 +349,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 let w = Arc::new(w);
                 w.set_visible(true);
                 w.focus_window();
-                Gfx::new(w, false)
+                Gfx::with_shaders(w, false, G::shaders(), None)
             });
         match made {
             Ok(g) => {
@@ -477,7 +470,6 @@ fn play_configured<G: Game>(
         prev,
         curr,
         plans,
-        frame: Frame::default(),
         last_frame: Instant::now(),
         frames: 0,
         exit_after_frames: opts.exit_after_frames,

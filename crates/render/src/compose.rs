@@ -191,7 +191,7 @@ impl Composer {
     }
 
     /// The renderer that draws legacy frames straight to the output.
-    pub(crate) fn renderer(&mut self) -> &mut SpriteRenderer {
+    pub fn renderer(&mut self) -> &mut SpriteRenderer {
         &mut self.renderer
     }
 

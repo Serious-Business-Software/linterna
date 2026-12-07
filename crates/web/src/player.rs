@@ -10,13 +10,10 @@ use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
 use render::draw_list::camera_for_view;
-use render::frame::Frame;
 use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
-use runtime::game_runner::{
-    apply_shell_settings, build_view_frame_with_ambient, frame_tick_budget,
-};
+use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
 use runtime::plans::Plans;
@@ -171,7 +168,6 @@ struct Player<G: Game> {
     prev: DrawList,
     curr: DrawList,
     plans: Plans,
-    frame: Frame,
 }
 
 impl<G: Game> Player<G> {
@@ -318,18 +314,10 @@ impl<G: Game> Player<G> {
         let mut slot = self.gfx.borrow_mut();
         let Some(g) = slot.as_mut() else { return };
         if !g.is_hidden() {
-            let state = self.session.state();
-            let camera = build_view_frame_with_ambient(
-                &G::view(state),
-                &self.prev,
-                &self.curr,
-                frac,
-                g.aspect(),
-                G::ambient(state),
-                &mut self.frame,
-            );
-            g.clear = render::pipeline::clear_color(G::background(state));
-            if let Err(e) = g.present_frame(&camera, &self.frame) {
+            let (state, tick) = (self.session.state(), self.session.tick_index());
+            let lists = [&self.prev, &self.curr];
+            let frame = self.plans.frame::<G>(state, lists, tick, frac);
+            if let Err(e) = g.present_game(&frame) {
                 show_fallback(&format!("drawing failed: {e:#}"));
             }
         }
@@ -356,7 +344,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
         // active window would focus the canvas as it is created, so only a bot match's is active.)
         let take_focus = !self.attended;
         wasm_bindgen_futures::spawn_local(async move {
-            match init_gfx(window.clone()).await {
+            match init_gfx(window.clone(), G::shaders()).await {
                 Ok(g) => {
                     *slot.borrow_mut() = Some(g);
                     if take_focus {
@@ -499,7 +487,6 @@ fn run<G: Game + 'static>(
         prev,
         curr,
         plans,
-        frame: Frame::default(),
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);
