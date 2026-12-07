@@ -5,11 +5,13 @@
 mod builder;
 mod check;
 mod describe;
+mod state;
 mod tree;
 mod values;
 
 pub use builder::{Decl, Node};
 pub use check::Rejection;
+pub use state::{UiEvent, ui_tick};
 pub use tree::{MAX_DEPTH, MAX_WIDGETS, TreeWarning, UiState, UiTree};
 
 use crate::{SpriteId, WidgetId};

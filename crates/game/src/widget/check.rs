@@ -73,8 +73,14 @@ impl UiTree {
 
     /// The declared state's focus, repaired by Fixed rule 6.
     pub fn focus(&self) -> Option<WidgetId> {
+        self.repair_focus(self.state.focus)
+    }
+
+    /// `focus` if it is still focusable in scope, else the first of the focus order when the tree captures
+    /// navigation or a modal is open, else `None`.
+    pub(super) fn repair_focus(&self, focus: Option<WidgetId>) -> Option<WidgetId> {
         let order = self.focus_order();
-        match self.state.focus {
+        match focus {
             Some(id) if order.contains(&id) => Some(id),
             _ if self.captures_navigation() || self.scope().is_some() => order.first().copied(),
             _ => None,
@@ -83,7 +89,11 @@ impl UiTree {
 
     /// The declared state's held slot, cleared when it no longer names a filled slot.
     pub fn held(&self) -> Option<WidgetId> {
-        let id = self.state.held?;
+        self.repair_held(self.state.held)
+    }
+
+    pub(super) fn repair_held(&self, held: Option<WidgetId>) -> Option<WidgetId> {
+        let id = held?;
         self.get(id)
             .filter(|w| w.role == Role::Slot && w.slot.is_some())
             .map(|_| id)
