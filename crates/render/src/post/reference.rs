@@ -3,7 +3,7 @@
 //! ([`super::builtin`]), on an image decoded from sRGB as an `Rgba8UnormSrgb` texture is and encoded back with
 //! rounding as a render target is. `ln_source_px` is [`Linear::fetch`] and `ln_source` is [`Linear::sample`].
 
-use super::builtin;
+use super::{BloomStep, builtin};
 use crate::plan::uniforms::fx_to_f32;
 use crate::readback::RgbaImage;
 use game::render::PostPass;
@@ -284,4 +284,33 @@ fn crt(src: &Linear, p: &[[f32; 4]; 4], cx: &Context) -> Linear {
             c[3],
         ]
     })
+}
+
+/// One bloom step on the CPU, drawing `step.size` pixels: `input` is the step's input texture and `extra` the
+/// texture in slot 0 (transparent when `None`). `None` for a step whose shader is not part of bloom.
+pub fn bloom_step(step: &BloomStep, input: &Linear, _extra: Option<&Linear>) -> Option<Linear> {
+    let p = step.params.map(|row| row.map(fx_to_f32));
+    let [w, h] = step.size;
+    let texel = [texel(w), texel(h)];
+    match step.shader {
+        "builtin-bloom-down" => Some(Linear::map(w, h, |i| {
+            let o = texel.map(|t| t * p[0][1]);
+            let tap = |dx: f32, dy: f32| {
+                let c = input.sample([i.uv[0] + dx * o[0], i.uv[1] + dy * o[1]]);
+                let b = c[0].max(c[1]).max(c[2]);
+                let kept = c.map(|v| v * ((b - p[0][0]).max(0.0) / b.max(0.0001)));
+                if p[0][2] > 0.5 { kept } else { c }
+            };
+            let (a, b) = (
+                add(tap(-1.0, -1.0), tap(1.0, -1.0)),
+                add(tap(-1.0, 1.0), tap(1.0, 1.0)),
+            );
+            add(a, b).map(|v| v * 0.25)
+        })),
+        _ => None,
+    }
+}
+
+fn add(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    std::array::from_fn(|c| a[c] + b[c])
 }

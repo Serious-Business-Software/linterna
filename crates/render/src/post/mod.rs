@@ -20,13 +20,14 @@
 //! | Crt | `curvature` | 0 to 1 (at 1 the picture's corners bend in by about half) | 0 |
 //! | Crt | `scanlines` | 0 to 255, the depth of a dark line every three virtual pixels | 0 |
 //! | Crt | `mask` | 0 to 255, the depth of red, green and blue stripes one virtual pixel wide (whole pixels) | 0 |
+//! | Bloom | `threshold` | 0 to 255, compared in linear light with each colour's brightest channel | 255 |
 
 pub mod reference;
 
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use fixed::Fx;
 use game::Rgba;
-use game::render::{PostPass, ShaderSource, TextureRef};
+use game::render::{PostPass, Quality, ShaderSource, TextureRef};
 
 /// Blends towards a colour away from the centre.
 pub const VIGNETTE: ShaderSource =
@@ -43,9 +44,12 @@ pub const GRADE: ShaderSource = ShaderSource::post("builtin-grade", include_str!
 pub const LUT: ShaderSource = ShaderSource::post("builtin-lut", include_str!("lut.wgsl"));
 /// Barrel distortion, scanlines and an aperture mask.
 pub const CRT: ShaderSource = ShaderSource::post("builtin-crt", include_str!("crt.wgsl"));
+/// Bloom's downsampling, with the threshold on the first level.
+pub const BLOOM_DOWN: ShaderSource =
+    ShaderSource::post("builtin-bloom-down", include_str!("bloom_down.wgsl"));
 
 /// Every built-in post shader, in a fixed order.
-pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC, GRADE, LUT, CRT];
+pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC, GRADE, LUT, CRT, BLOOM_DOWN];
 
 /// A single-pass built-in, ready to bind: its shader and its parameter block (`ln_param(0)` to `ln_param(3)`).
 #[derive(Clone, Debug, PartialEq)]
@@ -147,4 +151,76 @@ pub fn builtin(pass: &PostPass) -> Option<Builtin> {
 /// A colour as a parameter row: linear and premultiplied, each channel rounded to the nearest raw `Fx`.
 pub fn color_row(c: Rgba) -> [Fx; 4] {
     rgba_linear_premultiplied(c).map(|v| Fx((f64::from(v) * 65536.0).round() as i32))
+}
+
+/// A texture in a bloom chain: the pass's input, a downsampled or upsampled level, or the pass's output.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BloomTexture {
+    Input,
+    Down(usize),
+    Up(usize),
+    Output,
+}
+
+/// One shader run in a bloom chain, drawing all of `output`, which is `size` pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BloomStep {
+    pub shader: &'static str,
+    pub params: [[Fx; 4]; 4],
+    /// Read with `ln_source`, its uv spanning the whole texture.
+    pub input: BloomTexture,
+    /// Bound to texture slot 0, read with `ln_extra0`.
+    pub extra: Option<BloomTexture>,
+    pub output: BloomTexture,
+    pub size: [u32; 2],
+}
+
+/// The bloom levels' sizes for an area: five from half size on `Full` and three from quarter size on `Reduced`
+/// (Fixed rule 16), each side halved per level, rounded down and at least 1.
+pub fn bloom_levels(area: [u32; 2], quality: Quality) -> Vec<[u32; 2]> {
+    let (first, count) = match quality {
+        Quality::Full => (1, 5),
+        Quality::Reduced => (2, 3),
+    };
+    (first..first + count)
+        .map(|k| area.map(|n| (n >> k).max(1)))
+        .collect()
+}
+
+/// The steps that run a bloom over an area, in order; `None` for any other pass. Each level is downsampled from
+/// the one before with taps one input texel from each output texel's centre: a quarter of an output texel on the
+/// first `Reduced` level (four times smaller), half of one everywhere else.
+pub fn bloom(pass: &PostPass, area: [u32; 2], quality: Quality) -> Option<Vec<BloomStep>> {
+    let PostPass::Bloom { threshold, .. } = *pass else {
+        return None;
+    };
+    let threshold = color_row(Rgba::new(threshold, threshold, threshold, 255))[0];
+    let first_offset = match quality {
+        Quality::Full => Fx::ratio(1, 2),
+        Quality::Reduced => Fx::ratio(1, 4),
+    };
+    let levels = bloom_levels(area, quality);
+    let downs = levels.iter().enumerate().map(|(k, &size)| {
+        let (input, row) = match k {
+            0 => (
+                BloomTexture::Input,
+                [threshold, first_offset, Fx::ONE, Fx::ZERO],
+            ),
+            _ => (
+                BloomTexture::Down(k - 1),
+                [Fx::ZERO, Fx::ratio(1, 2), Fx::ZERO, Fx::ZERO],
+            ),
+        };
+        let mut params = [[Fx::ZERO; 4]; 4];
+        params[0] = row;
+        BloomStep {
+            shader: BLOOM_DOWN.name,
+            params,
+            input,
+            extra: None,
+            output: BloomTexture::Down(k),
+            size,
+        }
+    });
+    Some(downs.collect())
 }
