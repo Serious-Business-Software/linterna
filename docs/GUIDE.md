@@ -75,6 +75,74 @@ Every rule below keeps a replay identical:
 
 To store `Fx` or `Vec2Fx` in state or config, add `#[serde(with = "linterna::game::serde_fx")]` (or `serde_fx::vec2`). Positions use `linterna::game::serde_pos`. A config field also needs `#[schemars(with = "i32")]`. Values are written as raw integers, so `65536` is one unit.
 
+## Random numbers outside a tick
+
+`ctx.rand(stream, id)` is `linterna::fixed::rand(seed, tick, id, stream)` with the session's seed and the current tick. Where there is no `TickCtx`, such as building a level in `init`, call it yourself with the seed `init` receives. `rand_below(r, n)` maps a random `u32` to `0..n`:
+
+```rust
+use linterna::fixed::{rand, rand_below};
+
+fn init(config: &Config, seed: u32) -> Result<State, ConfigError> {
+    // Each of 64 cells holds a rock with a 30 percent chance, the same for the same seed.
+    let rocks: Vec<bool> = (0..64)
+        .map(|cell| rand_below(rand(seed, 0, cell, 1), 100) < 30)
+        .collect();
+    // ...
+}
+```
+
+The same four numbers always give the same result, so pass a different `stream` for each kind of draw and a different `id` for each thing drawn.
+
+## Light and background
+
+Two optional `Game` methods set the scene's base look. `background` is the colour wherever nothing is drawn (`None`, the default, keeps the renderer's). `ambient` is the world's base light level, from 0 (dark) to 255 (full daylight, the default):
+
+```rust
+fn background(_state: &State) -> Option<Color> {
+    Some(Color::Black)
+}
+
+fn ambient(_state: &State) -> u8 {
+    40
+}
+```
+
+With a low ambient level, `DrawItem::Light` brightens the world around a point. `intensity` 255 is full strength, and the light fades smoothly to nothing at `radius` (in world units). Lights add up, to at most full daylight. Give each light a stable id like any other item:
+
+```rust
+out.push(
+    10,
+    false,
+    DrawItem::Light {
+        center: state.player,
+        radius: Fx::from_int(5),
+        color: Color::Yellow,
+        intensity: 200,
+    },
+);
+```
+
+`crates/warren` lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
+
+## Screen space
+
+`out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel, the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them.
+
+```rust
+// A score 64 pixels from the left and 40 down from the top.
+out.push_in(
+    Space::Screen,
+    20,
+    false,
+    DrawItem::Number {
+        pos: WorldPos::from_units(Fx::from_int(64), Fx::from_int(40)),
+        value: state.coins,
+        digit_height: Fx::from_int(32),
+        color: Color::White,
+    },
+);
+```
+
 ## Test it
 
 A `Session` runs the game without a window. A new game starts with `tests/coin_rush.rs`, checks that hold for any game (the same inputs give the same hash, the config survives JSON, the default matches `coin_rush.json`); the starter's own coin tests are not copied, so nothing turns false as your gameplay changes. Add your gameplay tests in new files. The pattern:
@@ -198,7 +266,69 @@ Everything is reachable through `linterna`:
 
 `Angle` (in the prelude) gives fixed-point `sin`, `cos` and a unit vector with `to_vec`, and `Angle::from_degrees(90)`.
 
+## AI in a game
+
+`linterna::ai` has a `StateMachine` for modes and a `Blackboard` for what an agent remembers. The machine is the rules, built once; each agent keeps a `MachineState` (its current mode) and its own `Blackboard`, both of which serialize and hash, so they live in your state:
+
+```rust
+use linterna::ai::{Blackboard, MachineState, StateMachine};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode { Patrol, Chase }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cue { Spotted, Lost }
+
+fn rules() -> StateMachine<Mode, Cue, Blackboard> {
+    StateMachine::new()
+        .transition(Mode::Patrol, Cue::Spotted, Mode::Chase)
+        .transition(Mode::Chase, Cue::Lost, Mode::Patrol)
+        .on_enter(Mode::Chase, |board: &mut Blackboard| {
+            let alarms = board.get_i32(&"alarms".to_string()).unwrap_or(0);
+            board.insert("alarms".to_string(), alarms + 1);
+        })
+}
+
+thread_local! {
+    // The rules hold closures, so they are not `Clone` or `Sync`: build them once per thread.
+    static RULES: StateMachine<Mode, Cue, Blackboard> = rules();
+}
+
+#[derive(Clone, Serialize)]
+pub struct Guard {
+    pub mind: MachineState<Mode, Cue>,
+    pub board: Blackboard,
+}
+
+impl Guard {
+    pub fn new() -> Guard {
+        Guard {
+            mind: RULES.with(|rules| rules.start(Mode::Patrol)),
+            board: Blackboard::new(),
+        }
+    }
+
+    /// Call from `tick`.
+    pub fn think(&mut self, sees_player: bool) {
+        let cue = if sees_player { Cue::Spotted } else { Cue::Lost };
+        // `send` refuses a cue with no rule from the current mode (Spotted while chasing); that is fine here.
+        RULES.with(|rules| {
+            let _ = rules.send(&mut self.mind, cue, &mut self.board);
+        });
+        self.mind.tick();
+    }
+
+    /// Call from `hash`.
+    pub fn hash(&self, h: &mut StateHasher) {
+        self.mind.hash(h);
+        self.board.hash(h);
+    }
+}
+```
+
+`self.mind.state()` is the current mode and `ticks_in_state()` how long it has lasted. `transition_if` adds a rule with a guard that reads the blackboard. `crates/warren/src/guard.rs` is a full example.
+
 ## Known gaps
 
 - Images and sounds are embedded at build time and do not reload while the game runs; configs do.
-- New games are not yet listed in the `linterna mcp` agent server; that needs an entry in `crates/app/src/registry.rs`.
+- New games are not yet listed in the `linterna mcp` agent server; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`.
