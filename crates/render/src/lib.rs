@@ -10,6 +10,7 @@ pub mod gpu;
 pub mod instance;
 mod light;
 pub mod pipeline;
+pub mod plan;
 pub mod present;
 pub mod readback;
 pub mod sprites;
