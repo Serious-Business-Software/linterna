@@ -4014,3 +4014,9 @@ Results: a jump raises dust drawn as squares on the sparks layer whose widths ar
 Plan: with F-104 and F-105 in, the screen overlay drops two workarounds. The cards' band was an opaque black `Rect` and every text was drawn twice, a black copy on layer 9 under the coloured one on layer 10. The band becomes a screen-space `DrawItem::Fill` of `Color::Black.with_alpha(BAND_ALPHA)` (216; blending is in linear light, so a lower alpha barely darkens a night scene) on `hud::LAYER_BAND` (8), so the level shows faintly behind the intro, pause, game over and victory cards, and each text becomes one `DrawItem::StyledText` with `TextEffect::Shadow` in black at the same offset as before (a twelfth of the size, at least 2 pixels). `hud::lines` reads styled text too. The first failing test is `crates/wickwood/tests/card_bands.rs`, which does not compile on the parent because `hud::BAND_ALPHA` is missing.
 
 Results: each card draws exactly one see-through full-width band on the screen and no opaque rectangle, the pause screen's four texts are styled text with the engine's shadow above the band and no plain text is left, and the existing screen tests that read the texts pass unchanged.
+
+## [B-57] Losing the game fades out the music
+
+Plan: with F-103 in, `audio.json` gains a `stop_events` entry that fades the music bus over 0.4 seconds on `gameover`, so the phrase of music still ringing when the last life is lost no longer plays over the game over sound (the game already wants silence on that screen, so no new phrase starts). Phrase changes stay on the phrase boundary, because the music tests pin that behaviour. The first failing test is `crates/wickwood/tests/game_over_hush.rs`, which fails on the parent because the event sends no command.
+
+Results: `gameover` fades the music bus over 0.4 seconds and still plays its own sound, hurt, victory, shrine and music events send no stop command, and the sound tests pass unchanged.
