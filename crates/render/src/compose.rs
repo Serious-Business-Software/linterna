@@ -1,7 +1,17 @@
-//! A game frame and what drawing it reports. The GPU composer that draws plans lands in R-2.
+//! The composer: draws a game frame and its render plan. A legacy frame (Fixed rule 2) draws straight to the output
+//! as the sprite renderer always has; any other frame draws pass by pass into an `Rgba8UnormSrgb` scene texture,
+//! which the last pass copies into the output (a window surface or a texture to read back).
 
-use crate::plan::PlanWarning;
-use game::render::RenderPlan;
+use crate::draw_list::camera_for_view;
+use crate::frame::{Frame, build_frame, build_frame_items, screen_camera};
+use crate::gpu::Gpu;
+use crate::light::begin;
+use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
+use crate::plan::{
+    BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights, resolve,
+};
+use crate::present::Camera;
+use game::render::{Quality, RenderPlan, ShaderSource};
 use game::{Color, DrawItem, DrawList, View};
 
 /// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
@@ -65,4 +75,268 @@ pub struct FrameReport {
     pub legacy_path: bool,
     pub warnings: Vec<PlanWarning>,
     pub fallbacks: Vec<String>,
+}
+
+/// What plan resolution needs to know about `gpu`'s device.
+pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
+    use wgpu::Backend as B;
+    let backend = match gpu.adapter.get_info().backend {
+        B::Metal => BackendKind::Metal,
+        B::Vulkan => BackendKind::Vulkan,
+        B::Dx12 => BackendKind::Dx12,
+        B::Gl => BackendKind::Gl,
+        B::BrowserWebGpu => BackendKind::BrowserWebGpu,
+        _ => BackendKind::Other,
+    };
+    let float = gpu
+        .adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
+    let float_render = float
+        .allowed_usages
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
+    let max_texture_side = gpu.device.limits().max_texture_dimension_2d;
+    DeviceCaps {
+        max_texture_side,
+        float_render,
+        backend,
+    }
+}
+
+/// A view of a texture of `size` in `OFFSCREEN_FORMAT` that the composer draws into and samples.
+fn texture(gpu: &Gpu, size: [u32; 2]) -> wgpu::TextureView {
+    let extent = wgpu::Extent3d {
+        width: size[0],
+        height: size[1],
+        depth_or_array_layers: 1,
+    };
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("composer"),
+        size: extent,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: OFFSCREEN_FORMAT,
+        usage,
+        view_formats: &[],
+    });
+    texture.create_view(&Default::default())
+}
+
+/// Draws game frames into one output format: a window's surface format, or `OFFSCREEN_FORMAT` for captures.
+pub struct Composer {
+    format: wgpu::TextureFormat,
+    quality: Quality,
+    caps: DeviceCaps,
+    /// Draws legacy frames straight to the output, and everything else when the output is `OFFSCREEN_FORMAT`.
+    renderer: SpriteRenderer,
+    /// Draws into the composer's textures when the output format differs, made on the first frame that needs it.
+    scene_renderer: Option<SpriteRenderer>,
+    copy: wgpu::RenderPipeline,
+    copy_layout: wgpu::BindGroupLayout,
+    scene: Option<([u32; 2], wgpu::TextureView)>,
+    frame: Frame,
+    warned: WarnOnce,
+}
+
+impl Composer {
+    /// A composer drawing into `output_format`. `quality` is the game's or player's override; without one the
+    /// device decides (`default_quality`).
+    pub fn new(
+        gpu: &Gpu,
+        output_format: wgpu::TextureFormat,
+        _shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> Composer {
+        let caps = device_caps(gpu);
+        let quality = quality.unwrap_or_else(|| default_quality(&caps, std::env::consts::OS));
+        let device = &gpu.device;
+        let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("composer copy"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            }],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&copy_layout)],
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/compose.wgsl"));
+        let copy = make_pipeline(device, &layout, &shader, 0, &[], output_format.into());
+        Composer {
+            format: output_format,
+            quality,
+            caps,
+            renderer: SpriteRenderer::new(gpu, output_format),
+            scene_renderer: None,
+            copy,
+            copy_layout,
+            scene: None,
+            frame: Frame::default(),
+            warned: WarnOnce::default(),
+        }
+    }
+
+    /// The quality tier chosen when the composer was made.
+    pub fn quality(&self) -> Quality {
+        self.quality
+    }
+
+    /// Records `frame` for `output`, a view of `size` pixels in the composer's format, and reports how it was drawn.
+    /// A legacy frame records `SpriteRenderer::draw_frame` into `encoder`. Otherwise each pass is submitted as it is
+    /// drawn and only the copy into `output` goes into `encoder`, so submit it after. Never fails: whatever the plan
+    /// asks for that cannot be drawn is a warning.
+    pub fn draw(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::TextureView,
+        size: [u32; 2],
+        frame: &GameFrame,
+    ) -> FrameReport {
+        let clear = clear_color(frame.background);
+        if frame.is_legacy() {
+            let camera = camera_for_view(&frame.view, size[0] as f32 / size[1] as f32);
+            build_frame(
+                frame.prev,
+                frame.curr,
+                frame.alpha,
+                &camera,
+                &mut self.frame,
+            );
+            self.frame.ambient = frame.ambient;
+            self.renderer.target_size = size;
+            let f = &self.frame;
+            self.renderer
+                .draw_frame(gpu, encoder, output, &camera, f, clear);
+            return FrameReport {
+                legacy_path: true,
+                ..FrameReport::default()
+            };
+        }
+        let quality = frame.plan.quality_override().unwrap_or(self.quality);
+        let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
+        let scene_size = resolved.scene();
+        if self.scene.as_ref().is_none_or(|s| s.0 != scene_size) {
+            self.scene = Some((scene_size, texture(gpu, scene_size)));
+        }
+        let Some(scene) = self.scene.clone() else {
+            return FrameReport::default();
+        };
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        drop(begin(
+            &mut enc,
+            &scene.1,
+            wgpu::LoadOp::Clear(wgpu_color(clear)),
+            "scene",
+        ));
+        gpu.queue.submit([enc.finish()]);
+        for pass in resolved.passes() {
+            match pass {
+                Pass::Camera { rect, .. } => {
+                    let Some(camera) = pass.projection(&frame.view) else {
+                        continue;
+                    };
+                    let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
+                    idx.extend(lights(pass, frame.curr, &frame.view));
+                    self.world(gpu, &scene, *rect, &camera, frame, &idx, frame.ambient);
+                }
+                Pass::Screen { rect } => {
+                    let idx = items(&resolved, pass, frame.curr, &mut warnings);
+                    if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
+                        self.world(gpu, &scene, *rect, &screen_camera(), frame, &idx, 255);
+                    }
+                }
+                Pass::Output { .. } => self.copy_out(gpu, encoder, output, &scene.1),
+                _ => {}
+            }
+        }
+        self.report(warnings)
+    }
+
+    /// Draws items `idx` of the frame's lists through `camera` into `rect` of `target`, lit at `ambient`, and
+    /// submits.
+    #[allow(clippy::too_many_arguments)]
+    fn world(
+        &mut self,
+        gpu: &Gpu,
+        target: &([u32; 2], wgpu::TextureView),
+        rect: [u32; 4],
+        camera: &Camera,
+        frame: &GameFrame,
+        idx: &[usize],
+        ambient: u8,
+    ) {
+        let mut f = std::mem::take(&mut self.frame);
+        build_frame_items(frame.prev, frame.curr, idx, frame.alpha, camera, &mut f);
+        f.ambient = ambient;
+        let r = match self.format == OFFSCREEN_FORMAT {
+            true => &mut self.renderer,
+            false => self
+                .scene_renderer
+                .get_or_insert_with(|| SpriteRenderer::new(gpu, OFFSCREEN_FORMAT)),
+        };
+        r.target_size = target.0;
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        r.draw_in(gpu, &mut enc, &target.1, camera, &f, None, [rect, rect]);
+        gpu.queue.submit([enc.finish()]);
+        self.frame = f;
+    }
+
+    /// Records the copy of `source`, a texture of the output's size, into `output` (Fixed rule 14).
+    fn copy_out(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::TextureView,
+        source: &wgpu::TextureView,
+    ) {
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.copy_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(source),
+            }],
+        });
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        let mut pass = begin(encoder, output, clear, "output");
+        pass.set_pipeline(&self.copy);
+        pass.set_bind_group(0, &group, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// The frame's report: each warning once, in the order found; one this composer has not seen before is printed.
+    fn report(&mut self, warnings: Vec<PlanWarning>) -> FrameReport {
+        let mut seen: Vec<PlanWarning> = Vec::new();
+        for w in warnings {
+            if self.warned.first(&w) {
+                eprintln!("render: {w}");
+            }
+            if !seen.contains(&w) {
+                seen.push(w);
+            }
+        }
+        FrameReport {
+            warnings: seen,
+            ..FrameReport::default()
+        }
+    }
+}
+
+fn wgpu_color(c: [f64; 4]) -> wgpu::Color {
+    wgpu::Color {
+        r: c[0],
+        g: c[1],
+        b: c[2],
+        a: c[3],
+    }
 }
