@@ -3735,3 +3735,9 @@ Results: playing a recorded Dodge run's inputs back reaches the recorded final h
 Plan: there is no hot reload, so tuning a game means quitting, editing its config and starting again. `runtime::config::ConfigWatch` remembers the config file's modification time; the runner polls it twice a second (every 30 frames) and, when the file has changed, reloads it with the same `--set` overrides into a fresh session on the same seed, starting again at tick 0 so the run stays a pure function of config, seed and inputs. A file that no longer loads is reported on the terminal and the running session is kept. `linterna play <game> --config <file>` watches the file; replays and the shell do not. The first failing test is `crates/runtime/tests/config_watch.rs`, which does not compile on the parent because `ConfigWatch` is missing.
 
 Results: an unchanged file does nothing, a changed one gives the same session as starting fresh on it, a broken one is reported, and with no file nothing reloads.
+
+## [F-89] Tune a facade game's config in a file while it runs
+
+Plan: F-88 gave `linterna play` hot reload, but a game started from its own `main` with `linterna::play` had none. `Play::config_file(path)` keeps the config in a JSON file: when the file is missing it is written from the config the code passed, so there is always something to edit; when it exists it wins. `run` then watches it with F-88's `ConfigWatch`, restarting on each save and reporting a file that does not load. `Play::session` builds the starting session the same way, so it can be checked without a window. `serde_json` becomes a dependency of the facade's `window` feature. The first failing test is `crates/linterna/tests/config_file.rs`, which does not compile on the parent because `config_file` and `session` are missing.
+
+Results: a missing file is written from the code's config, an existing file overrides it, a broken file is an error, and with no file the code's config is used.
