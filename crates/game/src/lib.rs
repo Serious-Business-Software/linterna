@@ -23,8 +23,8 @@ pub use anim::{Clip, Playback};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
-    Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, SourceRect, Space,
-    SpriteId, View,
+    Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, FillShape, Rgba, SCREEN_SIZE,
+    SourceRect, Space, SpriteId, View,
 };
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Angle, Fx, WorldPos};

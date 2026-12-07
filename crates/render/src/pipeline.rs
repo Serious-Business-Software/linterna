@@ -401,25 +401,16 @@ pub(crate) fn make_pipeline(
     })
 }
 
-/// The 16 sRGB palette colours, in `game::Color` order (entry 0 is `Clear`, never drawn), as linear RGBA.
-const PALETTE_SRGB: [[u8; 3]; 16] = [
-    [0, 0, 0],
-    [255, 255, 255],
-    [140, 140, 150],
-    [230, 60, 60],
-    [245, 150, 50],
-    [245, 220, 70],
-    [70, 200, 90],
-    [60, 210, 230],
-    [70, 110, 235],
-    [160, 90, 220],
-    [240, 130, 190],
-    [10, 10, 12],
-    [42, 47, 58],
-    [0, 0, 0],
-    [0, 0, 0],
-    [0, 0, 0],
-];
+/// The 16 sRGB palette colours, in `game::Color` order (entry 0 is `Clear`, never drawn), padded with black.
+const PALETTE_SRGB: [[u8; 3]; 16] = {
+    let mut out = [[0; 3]; 16];
+    let mut i = 0;
+    while i < game::draw::PALETTE_SRGB.len() {
+        out[i] = game::draw::PALETTE_SRGB[i];
+        i += 1;
+    }
+    out
+};
 
 /// The clear colour for a game's background: `CLEAR_COLOR` for `None`, else the palette entry in linear space.
 pub fn clear_color(background: Option<game::Color>) -> [f64; 4] {

@@ -42,6 +42,7 @@ fn item_pos(item: &DrawItem) -> WorldPos {
         | DrawItem::Sprite { center, .. }
         | DrawItem::SpriteRect { center, .. }
         | DrawItem::SpriteEx { center, .. }
+        | DrawItem::Fill { center, .. }
         | DrawItem::Light { center, .. } => *center,
         DrawItem::Number { pos, .. } | DrawItem::Text { pos, .. } => *pos,
     }
@@ -155,6 +156,7 @@ pub(crate) fn push_shape(
         | DrawItem::SpriteEx { .. }
         | DrawItem::RectEx { .. }
         | DrawItem::Text { .. }
+        | DrawItem::Fill { .. }
         | DrawItem::Light { .. } => {}
     }
 }

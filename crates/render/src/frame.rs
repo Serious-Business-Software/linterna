@@ -87,6 +87,9 @@ impl AtlasInstance {
 
 /// Set in `AtlasInstance::packed` for a text glyph.
 pub const GLYPH_PAGE_BIT: u32 = 1 << 17;
+/// Set in `AtlasInstance::packed` for a `DrawItem::Fill`, which samples nothing: `rect` is then the colour
+/// (`Rgba::packed`) and the shape (0 a rectangle, 1 an ellipse).
+pub const FILL_BIT: u32 = 1 << 18;
 
 /// Which pipeline draws a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -200,7 +203,8 @@ fn layer(item: &DrawItem) -> i8 {
         DrawItem::Sprite { layer, .. }
         | DrawItem::SpriteRect { layer, .. }
         | DrawItem::SpriteEx { layer, .. }
-        | DrawItem::Text { layer, .. } => *layer,
+        | DrawItem::Text { layer, .. }
+        | DrawItem::Fill { layer, .. } => *layer,
         _ => 0,
     }
 }
@@ -235,9 +239,10 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
         let pipe = match item {
             DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
-            DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } | DrawItem::Text { .. } => {
-                Pipe::Atlas
-            }
+            DrawItem::Sprite { .. }
+            | DrawItem::SpriteRect { .. }
+            | DrawItem::Text { .. }
+            | DrawItem::Fill { .. } => Pipe::Atlas,
             _ => Pipe::Shapes,
         };
         let start = out.len(pipe);
@@ -254,6 +259,7 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
                 push_rect_ex(cam, out, rel, item, angle)
             }
             DrawItem::Text { .. } => push_text(cam, out, rel, space == Space::Screen, item),
+            DrawItem::Fill { .. } => push_fill(cam, out, rel, item),
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
         let end = out.len(pipe);
@@ -290,6 +296,26 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
         pos: rel,
         radius: r,
         packed: *color as u32 | u32::from(*intensity) << 8,
+    });
+}
+
+fn push_fill(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
+    let DrawItem::Fill {
+        half, shape, color, ..
+    } = item
+    else {
+        return;
+    };
+    let half = [fx_units(half.x), fx_units(half.y)];
+    if color.a == 0 || half[0] <= 0.0 || half[1] <= 0.0 || !visible(camera, rel, half) {
+        return;
+    }
+    let shape = u32::from(*shape == game::FillShape::Ellipse);
+    out.sprites.push(AtlasInstance {
+        pos: rel,
+        half,
+        rect: [color.packed(), shape],
+        packed: FILL_BIT,
     });
 }
 

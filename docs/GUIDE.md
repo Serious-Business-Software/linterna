@@ -62,7 +62,7 @@ Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Spa
 - **`init`** builds the starting state from the config. Return `ConfigError::Invalid` with the field name for a bad config; agents and tools show it.
 - **`tick`** advances one fixed step. `inputs.players[0]` holds the axis (`-1..=1` on each) and a button bitset; test buttons with `input.buttons & buttons::ACTION != 0`.
 - **`hash`** folds the state into a hash. Include everything that affects play. Replays and tests compare these hashes.
-- **`draw`** lists what to show: rects, circles, sprites, text and numbers in world units. The id (the first argument of `push`) should stay the same for the same thing across ticks, so the renderer can smooth motion between ticks.
+- **`draw`** lists what to show: rects, circles, see-through fills, sprites, text and numbers in world units. The id (the first argument of `push`) should stay the same for the same thing across ticks, so the renderer can smooth motion between ticks.
 - **`view`** says where the camera looks and how many world units fit half the screen height.
 
 ## The determinism rules
@@ -147,6 +147,20 @@ Music and stopping follow events too, so they stay in step with `tick` and with 
 ## Sprites
 
 List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`.
+
+## Colour and see-through shapes
+
+`Color` names the engine's thirteen palette colours. For any other colour, or one you can see through, use `Rgba` (sRGB bytes and alpha, 255 opaque): `Rgba::new(20, 30, 60, 160)`, or `Color::Black.with_alpha(128)` from a palette colour. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:
+
+```rust
+out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
+    center: WorldPos::from_units(Fx::from_int(640), Fx::from_int(360)),
+    half: Vec2Fx::new(Fx::from_int(640), Fx::from_int(110)),
+    shape: FillShape::Rect,
+    color: Color::Black.with_alpha(150),
+    layer: 5,
+});
+```
 
 ## The rest of the engine
 

@@ -14,6 +14,11 @@ struct VOut {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) page: u32,
     @location(2) @interpolate(flat) tint: u32,
+    // The quad corner from -1 to 1 on each axis, for an ellipse fill's edge.
+    @location(3) local: vec2<f32>,
+    // 0 for an atlas sprite or glyph, 1 for a rectangle fill, 2 for an ellipse fill.
+    @location(4) @interpolate(flat) fill: u32,
+    @location(5) @interpolate(flat) rgba: u32,
 };
 
 @vertex
@@ -33,12 +38,27 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1)
     // A glyph samples the glyph page, always the last layer.
     o.page = select(packed & 0xffu, textureNumLayers(pages) - 1u, ((packed >> 17u) & 1u) == 1u);
     o.tint = (packed >> 8u) & 0xffu;
+    o.local = corner;
+    // A fill carries its colour in `rect.x` and its shape in `rect.y`.
+    o.fill = select(0u, 1u + min(rect.y, 1u), ((packed >> 18u) & 1u) == 1u);
+    o.rgba = rect.x;
     return o;
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
 }
 
 // Premultiplies in linear space; the pipeline blends with `One, OneMinusSrcAlpha`.
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
     let c = textureSample(pages, samp, i.uv, i.page);
+    let d = length(i.local);
+    let edge = clamp((1.0 - d) / max(fwidth(d), 0.0001), 0.0, 1.0);
+    if (i.fill != 0u) {
+        let f = unpack4x8unorm(i.rgba);
+        let a = f.a * select(1.0, edge, i.fill == 2u);
+        return vec4(srgb_to_linear(f.rgb) * a, a);
+    }
     return vec4(c.rgb * u.palette[i.tint & 15u].rgb * c.a, c.a);
 }

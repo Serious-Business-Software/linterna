@@ -24,6 +24,87 @@ pub enum Color {
     Dim,
 }
 
+/// The sRGB values the renderer draws each [`Color`] with, in its order (`Clear` is black, but never drawn).
+pub const PALETTE_SRGB: [[u8; 3]; 13] = [
+    [0, 0, 0],
+    [255, 255, 255],
+    [140, 140, 150],
+    [230, 60, 60],
+    [245, 150, 50],
+    [245, 220, 70],
+    [70, 200, 90],
+    [60, 210, 230],
+    [70, 110, 235],
+    [160, 90, 220],
+    [240, 130, 190],
+    [10, 10, 12],
+    [42, 47, 58],
+];
+
+impl Color {
+    /// The sRGB value the renderer draws this colour with.
+    pub const fn srgb(self) -> [u8; 3] {
+        PALETTE_SRGB[self as usize]
+    }
+
+    /// This colour with `alpha` (255 is opaque); `Clear` stays invisible.
+    pub const fn with_alpha(self, alpha: u8) -> Rgba {
+        let [r, g, b] = self.srgb();
+        let a = if matches!(self, Color::Clear) {
+            0
+        } else {
+            alpha
+        };
+        Rgba { r, g, b, a }
+    }
+}
+
+/// Any colour, with alpha: sRGB bytes and straight (not premultiplied) alpha, 255 opaque and 0 invisible.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Rgba {
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Rgba {
+        Rgba { r, g, b, a }
+    }
+
+    /// An opaque colour.
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
+        Rgba { r, g, b, a: 255 }
+    }
+
+    /// The same colour with `alpha`.
+    pub const fn with_alpha(self, alpha: u8) -> Rgba {
+        Rgba { a: alpha, ..self }
+    }
+
+    /// `r | g << 8 | b << 16 | a << 24`, the form the renderer passes to the GPU.
+    pub const fn packed(self) -> u32 {
+        self.r as u32 | (self.g as u32) << 8 | (self.b as u32) << 16 | (self.a as u32) << 24
+    }
+}
+
+impl From<Color> for Rgba {
+    fn from(color: Color) -> Rgba {
+        color.with_alpha(255)
+    }
+}
+
+/// The outline of a [`DrawItem::Fill`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum FillShape {
+    /// The whole `half` box.
+    #[default]
+    Rect,
+    /// The ellipse inside the `half` box (a circle when both halves match), with a smooth edge.
+    Ellipse,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum DrawItem {
     Rect {
@@ -102,6 +183,16 @@ pub enum DrawItem {
         color: Color,
         align: Align,
         max_width: Option<Fx>,
+        layer: i8,
+    },
+    /// A rectangle or ellipse filled with any colour, see-through when `color.a` is below 255, in either space.
+    /// Fills draw by `layer` with sprites and text (lowest first, then in list order), so a translucent band can
+    /// sit between a world and the text over it.
+    Fill {
+        center: WorldPos,
+        half: Vec2Fx,
+        shape: FillShape,
+        color: Rgba,
         layer: i8,
     },
     /// A world light that adds `color` at `intensity` (255 is full) at `center`, fading smoothly to nothing

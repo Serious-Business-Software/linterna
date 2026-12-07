@@ -3966,3 +3966,9 @@ Plan: a game could only start one music loop from its audio config, so Wickwood 
 
 Results: an event crossfades the title music to the caves at its volume, an event fades the music bus and then plays its own sound, an event in a replay record stops one sound, unknown sounds are ignored by the direct calls, and bad music and stop events are refused. The audio tests pass.
 
+## [F-104] Colours with alpha and see-through fills
+
+Plan: `Color` is thirteen opaque palette entries, so Wickwood's level cards sit on solid black bands. `Color` stays as it is (its numbers are part of the renderer's packing and of existing tests) and `game` gains `Rgba` (sRGB bytes with straight alpha, `new`, `rgb`, `with_alpha`, `packed`, and `From<Color>`), `Color::srgb` and `Color::with_alpha` from the palette, which moves to `game::draw::PALETTE_SRGB` and is read by the renderer from there, and a new `DrawItem::Fill { center, half, shape, color: Rgba, layer }` with `FillShape::Rect` or `FillShape::Ellipse`. The renderer draws a fill through the blended atlas pipeline with a new `FILL_BIT`, carrying the colour and shape in the instance's rect words, so fills sort by layer with sprites and text in both spaces; the atlas shader converts the colour to linear, premultiplies it, and gives an ellipse a one-pixel smooth edge from the screen-space derivative. The first failing test is `crates/render/tests/fill_draw.rs`, which does not compile on the parent because `game::Rgba` and `render::frame::FILL_BIT` are missing.
+
+Results: palette colours convert to `Rgba` with their renderer values and `Clear` stays invisible, fills become atlas instances in layer order with their colour and shape and an invisible fill is skipped, and on the GPU a half-black band over white reads as an even middle grey while an ellipse fills its middle and its box's edge but leaves the box's corners clear. The render and game tests pass, the golden captures unchanged.
+

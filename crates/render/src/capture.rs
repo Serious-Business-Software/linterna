@@ -198,7 +198,8 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
         | DrawItem::RectEx { center, half, .. }
         | DrawItem::Sprite { center, half, .. }
         | DrawItem::SpriteRect { center, half, .. }
-        | DrawItem::SpriteEx { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
+        | DrawItem::SpriteEx { center, half, .. }
+        | DrawItem::Fill { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
         DrawItem::Circle { center, radius, .. } | DrawItem::Light { center, radius, .. } => {
             (*center, [fx(*radius), fx(*radius)])
         }
