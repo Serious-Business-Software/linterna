@@ -3990,3 +3990,9 @@ Plan: `Emitter` had no serde, so a game keeping particles in its state had to `#
 
 Results: a busy emitter (continuous spawning with a fractional credit, a queued burst, particles of every age, square pixel art on a layer, past a chunk edge) restores with the same hash, slots, position and drawing, plays on for 83 ticks with the same hash every tick and saves to the same JSON; a stopped emitter stays stopped and draws its sprite again after `set_sprite`; and a save with a slot missing or a bad config is refused. The game particle tests pass.
 
+## [F-108] Tile maps drawn from a sprite sheet with autotiling
+
+Plan: `world::draw_tiles` draws only coloured rectangles, so Wickwood picks its sixteen ground variants and pushes the sprites itself. `world` gains `TileArt` (`Frame(n)`, `Edge(first)` for sixteen variants from the four neighbours, `Blob(first)` for the 47 blob variants from all eight), `TileSheet` (the sprite, its layer and the reserved draw ids), `tile_frame` for one cell, `draw_cell_sprites` for any grid through two closures (how a cell is drawn, whether a neighbour joins it) and `draw_tile_sprites` over a `TileMap`. Neighbour bits are as seen on screen, up being `y + 1` (1 above, 2 right, 4 below, 8 left), the order `edge_mask` and `blob_mask` already use; each sprite fills its cell at `TileCoord::center` with the cell's id and no interpolation. Bounds are checked like `draw_tiles`. The first failing test is `crates/world/tests/tile_sprites.rs`, which does not compile on the parent because `world::TileArt` is missing.
+
+Results: edge frames follow the four neighbours, fixed frames stay fixed, blob frames count a diagonal only between its two sides, a small map draws soil from sixteen variants and a ledge from its own frame with each cell's id, centre, half size, layer and white tint, a plain grid draws through closures, and reversed or unreserved bounds are errors that draw nothing. The world tests pass.
+

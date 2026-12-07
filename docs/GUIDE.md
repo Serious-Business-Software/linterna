@@ -113,6 +113,18 @@ cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
 
+## Tile maps from a sprite sheet
+
+`world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
+
+```rust
+use linterna::world::{TileArt, TileSheet, draw_tile_sprites};
+let art = |t: Tile| match t.id { 1 => Some(TileArt::Edge(0)), 2 => Some(TileArt::Frame(16)), _ => None };
+draw_tile_sprites(&map, min, max, &sheet, art, |a, b| a.id == b.id, out)?;
+```
+
+`TileArt::Frame(n)` always draws frame `n`; `TileArt::Edge(first)` picks one of sixteen frames from the four neighbours (add 1 for the one above, 2 right, 4 below, 8 left, as seen on screen); `TileArt::Blob(first)` picks one of the 47 blob frames from all eight. `draw_cell_sprites` does the same for any grid of your own, and `tile_frame` gives one cell's frame.
+
 ## A title screen
 
 `game::Shell<G>` wraps a game in a title screen, pause, settings and an end screen. By default the title is the game's name; implement `Game::draw_title` to draw your own logo, art or world behind the Play and Settings buttons (they sit in the middle of the screen from y 280 down, and use draw ids below 100). `game::shell::draw_heading` writes a heading the way the shell does.
