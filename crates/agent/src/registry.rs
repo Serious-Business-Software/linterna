@@ -5,7 +5,8 @@ use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
 use game::session::{Session, SessionError};
-use game::{Color, DrawList, Game, Inputs, RenderPlan, ShaderSource, View};
+use game::widget::Rejection;
+use game::{Color, DrawList, Game, Inputs, RenderPlan, ShaderSource, UiTree, View};
 
 /// Snapshot interval for sessions opened through the registry.
 pub const SNAPSHOT_EVERY: u32 = 60;
@@ -42,6 +43,14 @@ pub trait DynSession: Send {
     /// The game's shaders (`Game::shaders`).
     fn shaders(&self) -> &'static [ShaderSource] {
         &[]
+    }
+    /// The game's widget tree for the current state (`Game::ui`); the default declares nothing.
+    fn ui_tree(&self) -> UiTree {
+        UiTree::default()
+    }
+    /// Why the last step's UI action was dropped, if it was.
+    fn ui_rejection(&self) -> Option<Rejection> {
+        None
     }
 }
 
@@ -138,6 +147,12 @@ where
     }
     fn shaders(&self) -> &'static [ShaderSource] {
         G::shaders()
+    }
+    fn ui_tree(&self) -> UiTree {
+        UiTree::of::<G>(self.state())
+    }
+    fn ui_rejection(&self) -> Option<Rejection> {
+        Session::ui_rejection(self)
     }
 }
 

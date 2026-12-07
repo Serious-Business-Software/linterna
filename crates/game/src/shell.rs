@@ -521,4 +521,11 @@ impl<G: Game> Game for Shell<G> {
     fn shaders() -> &'static [ShaderSource] {
         G::shaders()
     }
+
+    /// The game's widgets while it plays or replays; the shell's own menus declare none.
+    fn ui(state: &Self, ui: &mut crate::UiTree) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::ui(&state.inner, ui);
+        }
+    }
 }

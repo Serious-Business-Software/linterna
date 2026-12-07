@@ -2,7 +2,8 @@
 
 use crate::ctx::TickEvents;
 use crate::replay::{EventRecord, GAME_REPLAY_VERSION, GameReplay};
-use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx};
+use crate::widget::Rejection;
+use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiTree};
 use fixed::StateHash;
 
 /// Why a session or replay operation failed.
@@ -35,6 +36,7 @@ pub struct Session<G: Game> {
     events_log: Vec<TickEvents>,
     snapshots: Vec<(u32, G::State)>,
     edited_at: Option<u32>,
+    rejection: Option<Rejection>,
 }
 
 /// Snapshots kept at most; past this every other one is dropped and the interval doubles.
@@ -85,14 +87,23 @@ impl<G: Game> Session<G> {
             hashes: Vec::new(),
             events_log: Vec::new(),
             edited_at: None,
+            rejection: None,
         })
     }
 
-    /// Runs one tick and records its inputs, hash and events. Each axis is clamped to `-1..=1` first,
-    /// and the clamped inputs are what is recorded. After a `seek` this replaces the recorded future
-    /// from the current tick on.
+    /// Runs one tick and records its inputs, hash and events. Each axis is clamped to `-1..=1` first, and a UI
+    /// action is checked against the tree of the current state (Fixed rule 3 of the UI contract): it is made
+    /// canonical, or dropped with the reason kept for [`Session::ui_rejection`]. The clamped and checked inputs are
+    /// what is recorded. After a `seek` this replaces the recorded future from the current tick on.
     pub fn step(&mut self, inputs: &Inputs) -> StateHash {
-        let inputs = &inputs.clamped();
+        let mut inputs = inputs.clamped();
+        self.rejection = None;
+        if let Some(action) = inputs.ui {
+            let checked = UiTree::of::<G>(&self.state).check(action);
+            inputs.ui = checked.ok();
+            self.rejection = checked.err();
+        }
+        let inputs = &inputs;
         if (self.tick as usize) < self.inputs.len() {
             self.truncate_future();
         }
@@ -152,6 +163,11 @@ impl<G: Game> Session<G> {
     /// The first tick whose state was changed by `with_state`, or `None` when the state only ever came from ticking.
     pub fn edited_at(&self) -> Option<u32> {
         self.edited_at
+    }
+
+    /// Why the last step's UI action was dropped, if it was.
+    pub fn ui_rejection(&self) -> Option<Rejection> {
+        self.rejection
     }
 
     pub fn tick_index(&self) -> u32 {
@@ -276,6 +292,7 @@ impl<G: Game> Clone for Session<G> {
             events_log: self.events_log.clone(),
             snapshots: self.snapshots.clone(),
             edited_at: self.edited_at,
+            rejection: self.rejection,
         }
     }
 }
