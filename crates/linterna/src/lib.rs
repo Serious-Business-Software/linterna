@@ -8,7 +8,8 @@
 //! The engine crates are re-exported whole for anything the prelude leaves out: [`fixed`], [`game`],
 //! [`world`] (tile maps, paths, line of sight), [`physics`], [`scene`] (node trees and prefabs),
 //! [`locale`] (string tables and plurals), [`nav`] (navigation meshes from tile maps, paths and steering),
-//! [`ai`] (state machines, behaviour trees and utility scoring), and with the `window` feature [`runtime`].
+//! [`ai`] (state machines, behaviour trees and utility scoring), [`ui`] (UI layout, theme and strings), and
+//! with the `window` feature [`runtime`].
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ pub use physics;
 pub use scene;
 pub use schemars;
 pub use serde;
+pub use ui;
 pub use world;
 
 #[cfg(feature = "audio")]
@@ -43,10 +45,12 @@ pub mod prelude {
     pub use game::draw::DrawIds;
     pub use game::input::ButtonEdges;
     pub use game::session::Session;
+    pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, Event, Game, Inputs, PlayerInput, Space,
         StateHasher, TickCtx, View, buttons,
     };
+    pub use game::{UiAction, UiState, UiTree, WidgetId};
 
     #[cfg(feature = "audio")]
     pub use crate::Sounds;

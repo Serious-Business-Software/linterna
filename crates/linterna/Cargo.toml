@@ -25,6 +25,7 @@ scene = { path = "../scene" }
 locale = { path = "../locale" }
 nav = { path = "../nav" }
 ai = { path = "../ai" }
+ui = { path = "../ui" }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 runtime = { path = "../runtime", default-features = false, optional = true }

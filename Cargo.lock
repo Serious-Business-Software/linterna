@@ -1426,6 +1426,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "ui",
  "world",
 ]
 
@@ -3099,6 +3100,9 @@ dependencies = [
  "fixed",
  "game",
  "locale",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
