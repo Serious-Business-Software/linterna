@@ -1,6 +1,8 @@
 //! Per-tick player and mouse input.
 
 use fixed::WorldPos;
+
+use crate::StateHasher;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -60,6 +62,63 @@ impl PlayerInput {
         PlayerInput {
             axis: self.axis.map(|a| a.clamp(-1, 1)),
             buttons: self.buttons,
+        }
+    }
+
+    /// The buttons down in this input that were up in `previous`, such as last tick's input.
+    pub fn pressed_since(self, previous: PlayerInput) -> u16 {
+        self.buttons & !previous.buttons
+    }
+}
+
+/// Remembers every player's buttons from the last tick, so a game can ask what went down ("pressed this tick"),
+/// came up or is held. Keep one in the game's state, call `update` once at the start of each tick, and save and hash
+/// it with the rest of the state (`hash_into`), so replays and seeks see the same presses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ButtonEdges {
+    previous: [u16; 4],
+    current: [u16; 4],
+}
+
+impl ButtonEdges {
+    /// Moves on to this tick's inputs.
+    pub fn update(&mut self, inputs: &Inputs) {
+        self.previous = self.current;
+        self.current = inputs.players.map(|p| p.buttons);
+    }
+
+    /// Whether any of `button`'s bits went down for `player` this tick (false past the fourth player).
+    pub fn pressed(&self, player: usize, button: u16) -> bool {
+        self.pressed_bits(player) & button != 0
+    }
+
+    /// Every button that went down for `player` this tick.
+    pub fn pressed_bits(&self, player: usize) -> u16 {
+        let [previous, current] = self.of(player);
+        current & !previous
+    }
+
+    /// Whether any of `button`'s bits came up for `player` this tick.
+    pub fn released(&self, player: usize, button: u16) -> bool {
+        let [previous, current] = self.of(player);
+        previous & !current & button != 0
+    }
+
+    /// Whether any of `button`'s bits is down for `player` this tick.
+    pub fn held(&self, player: usize, button: u16) -> bool {
+        self.of(player)[1] & button != 0
+    }
+
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        for v in self.previous.into_iter().chain(self.current) {
+            h.write_u32(u32::from(v));
+        }
+    }
+
+    fn of(&self, player: usize) -> [u16; 2] {
+        match (self.previous.get(player), self.current.get(player)) {
+            (Some(p), Some(c)) => [*p, *c],
+            _ => [0, 0],
         }
     }
 }
