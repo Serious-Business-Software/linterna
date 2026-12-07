@@ -11,6 +11,7 @@ const PHYSICS_FIXTURE_CONFIG: &str = include_str!("../../physics/physics-fixture
 const DODGE_CONFIG: &str = include_str!("../../samples/dodge.json");
 const PLATFORMER_CONFIG: &str = include_str!("../../samples/platformer.json");
 const POPFALL_CONFIG: &str = include_str!("../../samples/popfall.json");
+const WARREN_CONFIG: &str = include_str!("../../warren/warren.json");
 
 /// The default catalog for agent sessions.
 pub fn agent_registry() -> agent::Registry {
@@ -59,6 +60,10 @@ pub fn agent_registry_with_previews() -> agent::Registry {
     registry.entries.push(agent::entry::<samples::popfall::Popfall>(
         POPFALL_CONFIG,
         "Popfall sample: aim with the x axis, fire with Action, join three of a colour to pop them; Action restarts after the ceiling comes down.",
+    ));
+    registry.entries.push(agent::entry::<warren::Warren>(
+        WARREN_CONFIG,
+        "Warren: sneak through a cave with the axis, gather every gem, then reach the exit before a guard catches you; Action restarts after being caught.",
     ));
     registry
 }
@@ -112,6 +117,7 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
             game_cmd::execute::<samples::platformer::Platformer>(PLATFORMER_CONFIG, cmd)
         }
         "popfall" => game_cmd::execute::<samples::popfall::Popfall>(POPFALL_CONFIG, cmd),
+        "warren" => game_cmd::execute::<warren::Warren>(WARREN_CONFIG, cmd),
         other => Err(unknown(other)),
     }
 }
@@ -135,6 +141,7 @@ pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
         "dodge" => verify::<samples::dodge::Dodge>(r)?,
         "platformer" => verify::<samples::platformer::Platformer>(r)?,
         "popfall" => verify::<samples::popfall::Popfall>(r)?,
+        "warren" => verify::<warren::Warren>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {
