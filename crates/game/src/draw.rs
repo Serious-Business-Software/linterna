@@ -95,6 +95,17 @@ impl From<Color> for Rgba {
     }
 }
 
+/// What [`DrawItem::StyledText`] draws under its letters. Offsets and widths are in layout pixels (screen
+/// pixels on the screen, world units in the world), with `x` to the right and `y` down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum TextEffect {
+    /// A copy of the text in `color`, moved by `offset`.
+    Shadow { color: Color, offset: [i8; 2] },
+    /// Copies of the text in `color` moved `width` pixels in each of the eight directions, so the letters have a
+    /// rim (1 or 2 reads best; wider rims show gaps at the corners).
+    Outline { color: Color, width: u8 },
+}
+
 /// The outline of a [`DrawItem::Fill`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum FillShape {
@@ -184,6 +195,18 @@ pub enum DrawItem {
         align: Align,
         max_width: Option<Fx>,
         layer: i8,
+    },
+    /// [`DrawItem::Text`] with a drop shadow or an outline drawn under its letters, in the same layer.
+    StyledText {
+        pos: WorldPos,
+        text: String,
+        font: FontId,
+        px: u16,
+        color: Color,
+        align: Align,
+        max_width: Option<Fx>,
+        layer: i8,
+        effect: TextEffect,
     },
     /// A rectangle or ellipse filled with any colour, see-through when `color.a` is below 255, in either space.
     /// Fills draw by `layer` with sprites and text (lowest first, then in list order), so a translucent band can

@@ -8,7 +8,7 @@ use crate::sprites::SpriteKind;
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::text::{Align, FontId};
-use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space};
+use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
 use std::ops::Range;
 
 /// One atlas sprite for the GPU.
@@ -204,6 +204,7 @@ fn layer(item: &DrawItem) -> i8 {
         | DrawItem::SpriteRect { layer, .. }
         | DrawItem::SpriteEx { layer, .. }
         | DrawItem::Text { layer, .. }
+        | DrawItem::StyledText { layer, .. }
         | DrawItem::Fill { layer, .. } => *layer,
         _ => 0,
     }
@@ -242,6 +243,7 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
             DrawItem::Sprite { .. }
             | DrawItem::SpriteRect { .. }
             | DrawItem::Text { .. }
+            | DrawItem::StyledText { .. }
             | DrawItem::Fill { .. } => Pipe::Atlas,
             _ => Pipe::Shapes,
         };
@@ -258,7 +260,9 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
                 push_rect_ex(cam, out, rel, item, angle)
             }
-            DrawItem::Text { .. } => push_text(cam, out, rel, space == Space::Screen, item),
+            DrawItem::Text { .. } | DrawItem::StyledText { .. } => {
+                push_text(cam, out, rel, space == Space::Screen, item)
+            }
             DrawItem::Fill { .. } => push_fill(cam, out, rel, item),
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
@@ -452,17 +456,27 @@ fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawIt
 /// Pushes one glyph instance per placed glyph of a text item whose text box anchor is at `rel` (y up). On screen,
 /// glyph corners round to whole virtual pixels so the 1:1 glyph bitmaps stay sharp.
 fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: &DrawItem) {
-    let DrawItem::Text {
-        text,
-        font,
-        px,
-        color,
-        align,
-        max_width,
-        ..
-    } = item
-    else {
-        return;
+    let (text, font, px, color, align, max_width, effect) = match item {
+        DrawItem::Text {
+            text,
+            font,
+            px,
+            color,
+            align,
+            max_width,
+            ..
+        } => (text, font, px, color, align, max_width, None),
+        DrawItem::StyledText {
+            text,
+            font,
+            px,
+            color,
+            align,
+            max_width,
+            effect,
+            ..
+        } => (text, font, px, color, align, max_width, Some(*effect)),
+        _ => return,
     };
     if *color == Color::Clear || *out.font.get_or_insert(*font) != *font {
         return;
@@ -478,19 +492,54 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
             Align::Right => room,
         };
     let round = |v: f32| if snap { v.round() } else { v };
-    for g in &laid.glyphs {
-        let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
-        let corner = [round(left + fx_units(g.x)), round(rel[1] - fx_units(g.y))];
-        let center = [corner[0] + half[0], corner[1] - half[1]];
-        if !visible(camera, center, half) {
+    // The effect's copies first, so the letters draw over them: offsets are right and down, and `rel` is y up.
+    let mut passes = [([0.0f32; 2], *color); 9];
+    let count = match effect {
+        None => 0,
+        Some(TextEffect::Shadow { color, offset }) => {
+            passes[0] = ([f32::from(offset[0]), -f32::from(offset[1])], color);
+            1
+        }
+        Some(TextEffect::Outline { color, width }) => {
+            let w = f32::from(width);
+            let rim = [
+                [-1, -1],
+                [0, -1],
+                [1, -1],
+                [-1, 0],
+                [1, 0],
+                [-1, 1],
+                [0, 1],
+                [1, 1],
+            ];
+            for (pass, [dx, dy]) in passes.iter_mut().zip(rim) {
+                *pass = ([dx as f32 * w, dy as f32 * w], color);
+            }
+            8
+        }
+    };
+    passes[count] = ([0.0; 2], *color);
+    for &(shift, tint) in &passes[..=count] {
+        if tint == Color::Clear {
             continue;
         }
-        let pair = |a: u32, b: u32| (a & 0xffff) | (b & 0xffff) << 16;
-        out.sprites.push(AtlasInstance {
-            pos: center,
-            half,
-            rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
-            packed: (*color as u32) << 8 | GLYPH_PAGE_BIT,
-        });
+        for g in &laid.glyphs {
+            let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
+            let corner = [
+                round(left + fx_units(g.x)) + shift[0],
+                round(rel[1] - fx_units(g.y)) + shift[1],
+            ];
+            let center = [corner[0] + half[0], corner[1] - half[1]];
+            if !visible(camera, center, half) {
+                continue;
+            }
+            let pair = |a: u32, b: u32| (a & 0xffff) | (b & 0xffff) << 16;
+            out.sprites.push(AtlasInstance {
+                pos: center,
+                half,
+                rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
+                packed: (tint as u32) << 8 | GLYPH_PAGE_BIT,
+            });
+        }
     }
 }

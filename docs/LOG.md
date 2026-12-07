@@ -3972,3 +3972,9 @@ Plan: `Color` is thirteen opaque palette entries, so Wickwood's level cards sit 
 
 Results: palette colours convert to `Rgba` with their renderer values and `Clear` stays invisible, fills become atlas instances in layer order with their colour and shape and an invisible fill is skipped, and on the GPU a half-black band over white reads as an even middle grey while an ellipse fills its middle and its box's edge but leaves the box's corners clear. The render and game tests pass, the golden captures unchanged.
 
+## [F-105] Text with a drop shadow or an outline
+
+Plan: a game that wants text to read over a busy background drew every line twice, as Wickwood's HUD does with a black copy one layer down. `game` gains `DrawItem::StyledText`, the fields of `Text` plus an `effect`: `TextEffect::Shadow { color, offset }` or `TextEffect::Outline { color, width }`, in layout pixels with y down. The renderer lays the text out once and pushes the effect's glyph copies first (one for a shadow, eight around for an outline) and then the letters, all in the item's layer; `describe` reports styled text like text. Custom fonts stay out: a frame uploads one font's glyph page, so a second font needs a multi-font atlas, which is more than this step. The first failing test is `crates/render/tests/text_effects.rs`, which does not compile on the parent because `game::TextEffect` is missing.
+
+Results: a shadow is one moved copy of every glyph in its colour before the unmoved letters, an outline is eight copies at the eight offsets of its width, styled text is described like text, and on the GPU a white letter shows with its black shadow beside it over grey. The render and game tests pass, the golden text capture unchanged.
+

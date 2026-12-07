@@ -128,7 +128,7 @@ fn fx(v: Fx) -> f64 {
 /// The text box of a text item as `[x0, x1, y0, y1]` (a point at `pos` when it does not lay out): `pos` is its top,
 /// and y grows down on screen and up in the world.
 fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
-    let DrawItem::Text {
+    let (DrawItem::Text {
         pos,
         text,
         font,
@@ -136,7 +136,16 @@ fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
         align,
         max_width,
         ..
-    } = item
+    }
+    | DrawItem::StyledText {
+        pos,
+        text,
+        font,
+        px,
+        align,
+        max_width,
+        ..
+    }) = item
     else {
         return None;
     };
@@ -162,14 +171,22 @@ fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
 
 /// `; text id 3 (screen): 16 px, "the text" in 2 lines: "the" 21.50, "text" 30.00`, the widths in layout pixels.
 fn describe_text(id: u32, tag: &str, item: &DrawItem, r: &dyn Fn(f64) -> String) -> String {
-    let DrawItem::Text {
+    let (DrawItem::Text {
         text,
         font,
         px,
         align,
         max_width,
         ..
-    } = item
+    }
+    | DrawItem::StyledText {
+        text,
+        font,
+        px,
+        align,
+        max_width,
+        ..
+    }) = item
     else {
         return String::new();
     };
@@ -213,7 +230,7 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             let digits = f64::from(value.checked_ilog10().unwrap_or(0) + 1);
             (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
         }
-        DrawItem::Text { pos, .. } => (*pos, [0.0; 2]),
+        DrawItem::Text { pos, .. } | DrawItem::StyledText { pos, .. } => (*pos, [0.0; 2]),
     }
 }
 

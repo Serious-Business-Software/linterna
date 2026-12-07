@@ -162,6 +162,10 @@ out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
 });
 ```
 
+## Text that reads over anything
+
+`DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The default font (Atkinson Hyperlegible at 16, 24 and 48 px) is the only one so far; a frame draws text in one font.
+
 ## The rest of the engine
 
 Everything is reachable through `linterna`:
