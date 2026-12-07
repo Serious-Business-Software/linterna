@@ -43,6 +43,18 @@ linterna::play::<coin_rush::CoinRush>(coin_rush::Config::default())
     .run()
 ```
 
+To change the default keys for your game, add to them with `bind` or replace them with `bindings`:
+
+```rust
+use linterna::bindings::Action;
+linterna::play::<CoinRush>(config)
+    .bind(0, Action::MoveLeft, "key:ArrowLeft")   // player one also runs with the arrows
+    .bind(0, Action::Action, "key:ArrowUp")
+    .run()
+```
+
+Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Space`), `mouse:Left` or `pad:South`. `linterna::bindings::ActionMap::default()` holds the engine's defaults.
+
 `config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on.
 
 ## What each part does

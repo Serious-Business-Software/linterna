@@ -3948,3 +3948,9 @@ Plan: the shell's title screen was the game's name in plain text. `Game` gains `
 
 Results: a game's own title art and words draw behind the Play and Settings buttons, a game without one still shows its name as the heading with draw id 0 in screen space, and the pause screen still says Paused. The existing shell tests pass unchanged.
 
+## [F-101] A game sets its own default key bindings
+
+Plan: `linterna::play` always played with the engine's default bindings, so a one-player game that wants the arrows had to merge both players' input (Wickwood's `controls`). `Play` gains `bindings(map)` to replace the defaults, `bind(player, action, "key:ArrowLeft")` to add a source on top of them, and `action_map()` to read the result that `run` plays with; a source that does not parse or a player past four is an error from `action_map` and `run`. `runtime::bindings::ActionMap` gains `bind`, which adds one source and keeps the rest, and the facade re-exports `Action`, `ActionMap`, `BindingsError` and `InputSource` as `linterna::bindings`. The first failing test is `crates/linterna/tests/play_bindings.rs`, which does not compile on the parent because `linterna::bindings` is missing.
+
+Results: without bindings the map equals the engine defaults, `bind` adds sources after the existing ones without duplicates and leaves the other players alone, a whole map replaces the defaults and still takes `bind` on top, and a bad source or player is an error. The linterna and runtime tests pass.
+

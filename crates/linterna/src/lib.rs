@@ -28,6 +28,13 @@ pub use audio;
 #[cfg(feature = "window")]
 pub use runtime;
 
+/// Which keys, mouse buttons and gamepad buttons drive each player's actions, for [`Play::bindings`] and
+/// [`Play::bind`].
+#[cfg(feature = "window")]
+pub mod bindings {
+    pub use runtime::bindings::{Action, ActionMap, BindingsError, InputSource};
+}
+
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
@@ -58,6 +65,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         seed: 1,
         config_file: None,
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
+        bindings: bindings::ActionMap::default(),
+        binds: Vec::new(),
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -70,6 +79,8 @@ pub struct Play<G: game::Game> {
     seed: u32,
     config_file: Option<std::path::PathBuf>,
     bug_reports: Option<std::path::PathBuf>,
+    bindings: bindings::ActionMap,
+    binds: Vec<(usize, bindings::Action, String)>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -96,6 +107,30 @@ impl<G: game::Game> Play<G> {
     pub fn bug_reports(mut self, dir: Option<std::path::PathBuf>) -> Self {
         self.bug_reports = dir;
         self
+    }
+
+    /// Replaces the engine's default bindings (WASD, J or Shift and Space for player one, the arrows, `/` and Enter
+    /// for player two, and gamepads) with `map`.
+    pub fn bindings(mut self, map: bindings::ActionMap) -> Self {
+        self.bindings = map;
+        self
+    }
+
+    /// Adds one more source for `player`'s `action`, keeping the ones it has: `.bind(0, Action::MoveLeft,
+    /// "key:ArrowLeft")` lets the first player run with the arrows too. Sources are written `key:<KeyCode>`,
+    /// `mouse:<Left|Right|Middle>` or `pad:<button>`; a bad one is reported by [`Play::action_map`] and `run`.
+    pub fn bind(mut self, player: usize, action: bindings::Action, source: &str) -> Self {
+        self.binds.push((player, action, source.to_string()));
+        self
+    }
+
+    /// The bindings `run` plays with: [`Play::bindings`] (or the defaults) plus every [`Play::bind`].
+    pub fn action_map(&self) -> anyhow::Result<bindings::ActionMap> {
+        let mut map = self.bindings.clone();
+        for (player, action, source) in &self.binds {
+            map.bind(*player, *action, bindings::InputSource::parse(source)?)?;
+        }
+        Ok(map)
     }
 
     /// The session `run` starts: from the config file when there is one (writing it first if missing), else
@@ -148,7 +183,7 @@ impl<G: game::Game> Play<G> {
             .then(|| runtime::config::ConfigWatch::new("{}", self.common()));
         let options = runtime::game_runner::PlayOptions {
             exit_after_frames: None,
-            bindings: Default::default(),
+            bindings: self.action_map()?,
             replay: None,
             watch_config,
             bug_reports: self.bug_reports.clone(),
