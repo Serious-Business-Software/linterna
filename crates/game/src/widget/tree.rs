@@ -3,7 +3,30 @@
 use super::{Node, Place, Role, TextRef, Widget};
 use crate::{Game, WidgetId};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Widgets per tree; later ones are left out with one [`TreeWarning::TooMany`].
+pub const MAX_WIDGETS: usize = 4096;
+/// Nesting levels per tree, a root panel being the first; deeper widgets are left out with one
+/// [`TreeWarning::TooDeep`].
+pub const MAX_DEPTH: usize = 32;
+
+/// A mistake in a declared tree. Each is reported once per id, or once per tree for the limits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TreeWarning {
+    /// A second widget with this id; it and its children were left out.
+    DuplicateId {
+        id: WidgetId,
+        key: &'static str,
+    },
+    TooMany,
+    TooDeep,
+    /// A declared value outside its rule: `range`, `value`, `max_bytes` or `text`.
+    BadValue {
+        id: WidgetId,
+        field: &'static str,
+    },
+}
 
 /// Engine-owned UI state that a game keeps in its state and hashes: the focused widget, the slot picked up with
 /// keys or a gamepad, and committed text still arriving in chunks.
@@ -30,6 +53,8 @@ pub struct UiTree {
     ids: BTreeMap<WidgetId, usize>,
     state: UiState,
     capture: bool,
+    warnings: Vec<TreeWarning>,
+    warned: BTreeSet<WidgetId>,
 }
 
 impl UiTree {
@@ -59,12 +84,13 @@ impl UiTree {
         let mut w = Widget::new(role);
         w.id = Some(id);
         w.place = Some(place);
-        let parent = self.push(None, 0, w);
-        f(&mut Node {
-            tree: self,
-            parent,
-            depth: 1,
-        });
+        if let Some(parent) = self.push(None, 0, w) {
+            f(&mut Node {
+                tree: self,
+                parent,
+                depth: 1,
+            });
+        }
     }
 
     /// Whether directions, confirm and back drive the UI (Fixed rule 10).
@@ -94,14 +120,49 @@ impl UiTree {
         self.ids.get(&id).copied()
     }
 
-    /// Adds `w` under `parent` and returns its index.
+    /// Every warning of the declaration, in the order found.
+    pub fn warnings(&self) -> &[TreeWarning] {
+        &self.warnings
+    }
+
+    fn warn_once(&mut self, warning: TreeWarning) {
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+    }
+
+    /// Adds `w` under `parent` at nesting `depth` (0 for a root) and returns its index, or `None` when Fixed rule 4
+    /// leaves it out.
     pub(super) fn push(
         &mut self,
         parent: Option<usize>,
-        _depth: usize,
+        depth: usize,
         mut w: Widget,
     ) -> Option<usize> {
         let index = self.widgets.len();
+        if index >= MAX_WIDGETS {
+            self.warn_once(TreeWarning::TooMany);
+            return None;
+        }
+        if depth >= MAX_DEPTH {
+            self.warn_once(TreeWarning::TooDeep);
+            return None;
+        }
+        if let Some(id) = w.id.filter(|id| self.ids.contains_key(id)) {
+            let key = match &w.label {
+                Some(TextRef::Key { key, .. }) => key,
+                _ => "",
+            };
+            if self.warned.insert(id) {
+                self.warnings.push(TreeWarning::DuplicateId { id, key });
+            }
+            return None;
+        }
+        if let Some(id) = w.id {
+            for field in super::values::bad_values(&mut w) {
+                self.warnings.push(TreeWarning::BadValue { id, field });
+            }
+        }
         w.parent = parent;
         if let Some(TextRef::Key { key, .. }) = &w.label {
             w.key = key;

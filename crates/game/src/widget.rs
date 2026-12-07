@@ -4,9 +4,10 @@
 
 mod builder;
 mod tree;
+mod values;
 
 pub use builder::{Decl, Node};
-pub use tree::{UiState, UiTree};
+pub use tree::{MAX_DEPTH, MAX_WIDGETS, TreeWarning, UiState, UiTree};
 
 use crate::{SpriteId, WidgetId};
 use fixed::{Fx, WorldPos};

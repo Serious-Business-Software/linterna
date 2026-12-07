@@ -1,8 +1,10 @@
 //! The builder a game declares widgets with: containers take a closure for their children, and every method returns
 //! a [`Decl`] whose modifiers chain.
 
-use super::{Axis, Role, SliderRange, SlotContent, Span, TextRef, UiTree, Widget};
-use crate::{SpriteId, WidgetId};
+use super::{
+    Anchor, Axis, Justify, Role, Size, SliderRange, SlotContent, Span, TextRef, UiTree, Widget,
+};
+use crate::{SpriteId, UiDir, WidgetId};
 use fixed::Fx;
 
 /// Returned by every builder method; modifiers chain on it. A widget left out of the tree (Fixed rule 4) gives a
@@ -21,6 +23,48 @@ impl Decl<'_> {
     pub fn enabled(&mut self, on: bool) -> &mut Self {
         self.set(|w| w.enabled = on)
     }
+    pub fn tooltip(&mut self, t: TextRef) -> &mut Self {
+        self.set(|w| w.tooltip = Some(t))
+    }
+    pub fn nav(&mut self, dir: UiDir, to: WidgetId) -> &mut Self {
+        self.set(|w| w.nav[dir as usize] = Some(to))
+    }
+    pub fn wrap(&mut self) -> &mut Self {
+        self.set(|w| w.wrap = true)
+    }
+    pub fn class(&mut self, c: &'static str) -> &mut Self {
+        self.set(|w| w.class = Some(c))
+    }
+    pub fn width(&mut self, s: Size) -> &mut Self {
+        self.set(|w| w.width = s)
+    }
+    pub fn height(&mut self, s: Size) -> &mut Self {
+        self.set(|w| w.height = s)
+    }
+    pub fn min(&mut self, width: u16, height: u16) -> &mut Self {
+        self.set(|w| w.min = [width, height])
+    }
+    pub fn max(&mut self, width: u16, height: u16) -> &mut Self {
+        self.set(|w| w.max = [width, height])
+    }
+    pub fn padding(&mut self, p: [u16; 4]) -> &mut Self {
+        self.set(|w| w.padding = p)
+    }
+    pub fn gap(&mut self, g: u16) -> &mut Self {
+        self.set(|w| w.gap = g)
+    }
+    pub fn justify(&mut self, j: Justify) -> &mut Self {
+        self.set(|w| w.justify = j)
+    }
+    pub fn align(&mut self, a: Anchor) -> &mut Self {
+        self.set(|w| w.align = a)
+    }
+    pub fn max_lines(&mut self, n: u8) -> &mut Self {
+        self.set(|w| w.max_lines = n)
+    }
+    pub fn alternate(&mut self) -> &mut Self {
+        self.set(|w| w.alternate = true)
+    }
     pub fn selected(&mut self, on: bool) -> &mut Self {
         self.set(|w| w.selected = on)
     }
@@ -32,7 +76,7 @@ impl Decl<'_> {
 /// Where children are declared: a root panel or a container.
 pub struct Node<'a> {
     pub(super) tree: &'a mut UiTree,
-    pub(super) parent: Option<usize>,
+    pub(super) parent: usize,
     pub(super) depth: usize,
 }
 
@@ -45,20 +89,22 @@ fn named(role: Role, id: WidgetId, label: Option<TextRef>) -> Widget {
 
 impl Node<'_> {
     fn leaf(&mut self, w: Widget) -> Decl<'_> {
-        let index = self.tree.push(self.parent, self.depth, w);
+        let index = self.tree.push(Some(self.parent), self.depth, w);
         Decl {
             widget: index.map(|i| self.tree.widget_mut(i)),
         }
     }
 
+    /// A container's children run only when it is in the tree; a left-out container leaves them all out.
     fn container(&mut self, w: Widget, f: impl FnOnce(&mut Node)) -> Decl<'_> {
-        let index = self.tree.push(self.parent, self.depth, w);
-        let mut child = Node {
-            tree: &mut *self.tree,
-            parent: index,
-            depth: self.depth + 1,
-        };
-        f(&mut child);
+        let index = self.tree.push(Some(self.parent), self.depth, w);
+        if let Some(parent) = index {
+            f(&mut Node {
+                tree: &mut *self.tree,
+                parent,
+                depth: self.depth + 1,
+            });
+        }
         Decl {
             widget: index.map(|i| self.tree.widget_mut(i)),
         }
