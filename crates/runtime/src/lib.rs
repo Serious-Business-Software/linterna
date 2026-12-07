@@ -15,6 +15,7 @@ pub mod input;
 pub mod input_state;
 pub mod keys;
 pub mod plans;
+pub mod platform;
 pub mod saves;
 pub mod screenshot;
 pub mod stats;
