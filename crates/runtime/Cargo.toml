@@ -29,5 +29,9 @@ pollster = "0.4"
 web-time = "1"
 gilrs = { version = "0.11", optional = true }
 
+# Apple frameworks (game controllers, audio session, keyboard) for the iOS runner; the crate is empty elsewhere.
+[target.'cfg(target_os = "ios")'.dependencies]
+ios_native = { path = "../ios_native" }
+
 [dev-dependencies]
 pong = { path = "../pong" }

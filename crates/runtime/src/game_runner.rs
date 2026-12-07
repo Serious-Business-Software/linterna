@@ -149,6 +149,8 @@ struct GameRunner<G: Game> {
     overlay: DrawList,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
     suspended: bool,
+    /// Set when a polled pad's button goes down, to hide the touch controls (iOS).
+    pads_used: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     #[cfg(feature = "audio")]
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     stats: FrameStats,
@@ -174,6 +176,13 @@ impl<G: Game> GameRunner<G> {
         let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
         self.input.set_viewport(viewport);
         self.touch.set_viewport(viewport);
+        if self
+            .pads_used
+            .as_ref()
+            .is_some_and(|used| used.replace(false))
+        {
+            self.touch.hide();
+        }
         let mut touched = Vec::new();
         self.touch.drain(&mut touched);
         for event in touched {
@@ -393,6 +402,13 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             Ok(g) => {
                 self.gfx = Some(g);
                 self.last_frame = Instant::now();
+                // Apple's on-screen controller, for trying the controller path without a real pad (F-145).
+                #[cfg(target_os = "ios")]
+                if std::env::var_os("LINTERNA_VIRTUAL_PAD").is_some()
+                    && !ios_native::pads::show_virtual_controller()
+                {
+                    eprintln!("the virtual game controller is not available");
+                }
             }
             Err(e) => {
                 // iOS ignores `exit`, so say why the screen stays empty.
@@ -517,14 +533,23 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         }
         audio
     });
-    #[cfg(not(target_arch = "wasm32"))]
-    let desktop = {
+    #[cfg(target_os = "ios")]
+    let (desktop, pads_used) = {
+        let pads = ios_pads();
+        let used = pads.used();
+        let backend = crate::input::desktop::DesktopBackend::with_pads(pads);
+        (SharedDesktop::new(backend), Some(used))
+    };
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    let (desktop, pads_used) = {
         #[cfg(feature = "gamepad")]
         let backend = crate::input::desktop::DesktopBackend::with_gilrs();
         #[cfg(not(feature = "gamepad"))]
         let backend = crate::input::desktop::DesktopBackend::new();
-        SharedDesktop::new(backend)
+        (SharedDesktop::new(backend), None)
     };
+    #[cfg(target_arch = "wasm32")]
+    let pads_used = None;
     let bindings = window_bindings::<G>(opts.bindings)?;
     let mut input = RunnerInput::new(runner_input_map(&bindings)?, [1280, 720]);
     #[cfg(not(target_arch = "wasm32"))]
@@ -548,6 +573,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         },
         overlay: DrawList::default(),
         suspended: false,
+        pads_used,
         #[cfg(feature = "audio")]
         audio,
         stats: FrameStats::with_window(WINDOW),
@@ -567,6 +593,38 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner.error.map_or(Ok(runner.session), Err)
+}
+
+/// Game controllers through Apple's GameController framework, polled once a frame (F-145).
+#[cfg(target_os = "ios")]
+fn ios_pads() -> crate::input::desktop::SnapshotPads {
+    use crate::input::desktop::{AppleGamepad, SnapshotPads};
+    ios_native::pads::log_connections();
+    let mut read = Vec::new();
+    SnapshotPads::new(move |out| {
+        read.clear();
+        ios_native::pads::poll(&mut read);
+        out.extend(read.iter().map(|p| {
+            let pad = AppleGamepad {
+                a: p.a,
+                b: p.b,
+                x: p.x,
+                y: p.y,
+                dpad: p.dpad,
+                left_shoulder: p.left_shoulder,
+                right_shoulder: p.right_shoulder,
+                left_trigger: p.left_trigger,
+                right_trigger: p.right_trigger,
+                menu: p.menu,
+                options: p.options,
+                left_thumb: p.left_thumb,
+                right_thumb: p.right_thumb,
+                left_stick: p.left_stick,
+                right_stick: p.right_stick,
+            };
+            (p.id, pad.snapshot())
+        }));
+    })
 }
 
 /// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
