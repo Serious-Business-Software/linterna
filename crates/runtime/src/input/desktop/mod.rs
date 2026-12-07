@@ -4,10 +4,12 @@
 
 mod pads;
 mod rumble;
+mod snapshot;
 mod window;
 
 pub use pads::*;
 pub use rumble::*;
+pub use snapshot::*;
 pub use window::*;
 
 use std::cell::RefCell;
