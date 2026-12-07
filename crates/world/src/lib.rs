@@ -11,6 +11,7 @@ pub mod import;
 mod noise;
 mod path;
 mod ray;
+mod regions;
 #[cfg(feature = "import")]
 mod serde_fx;
 mod state;
@@ -33,6 +34,7 @@ pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use noise::{NoiseEvent, NoiseField, noise_field};
 pub use path::{PathError, PathLimits, find_path};
 pub use ray::{MAX_RAY_DELTA, RayHit, line_of_sight, raycast};
+pub use regions::{MAX_REGION_CELLS, StepField};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
 pub use sweep::{MAX_SWEEP_DELTA, SweepResult, sweep_aabb};
 pub use tile_sprites::{TileArt, TileSheet, draw_cell_sprites, draw_tile_sprites, tile_frame};
