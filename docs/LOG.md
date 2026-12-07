@@ -3960,3 +3960,9 @@ Plan: once a sound started nothing could stop it, and the music could only be sw
 
 Results: a stopped sound falls silent while another keeps playing, a faded music bus ramps down, drops its voices and leaves the effects bus alone, a sound started after the fade plays at full volume, a zero-second fade stops at once and the master bus fades everything, a crossfade settles on the new tune alone, and the recording backend lists the crossfade, the fade and the stop. The audio tests pass and `cargo check -p audio --target wasm32-unknown-unknown` builds.
 
+## [F-103] Events switch the music and stop sounds
+
+Plan: a game could only start one music loop from its audio config, so Wickwood emits a phrase event every 4.8 seconds to change tunes. The audio config gains `music_events`, which make an event crossfade the music to a sound (`sound`, `volume`, `fade` seconds), and `stop_events`, which make an event stop every copy of a `sound` or fade a whole `bus` over `fade` seconds. Both run from `AudioPlayer`'s event handling, live and from replay records alike, before the event's own sound, so the change is driven by `tick` and replays hear the same thing. The config checks that sounds exist, volumes are 0 to 1, fades are finite and not negative, and a stop names exactly one of `sound` and `bus`. `AudioPlayer` gains `crossfade_music`, `stop_sound` and `fade_bus` by sound name. The first failing test is `crates/audio/tests/music_events.rs`, which does not compile on the parent because `AudioConfig::stop_events` and `AudioPlayer::stop_sound` are missing.
+
+Results: an event crossfades the title music to the caves at its volume, an event fades the music bus and then plays its own sound, an event in a replay record stops one sound, unknown sounds are ignored by the direct calls, and bad music and stop events are refused. The audio tests pass.
+

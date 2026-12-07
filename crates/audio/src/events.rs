@@ -89,6 +89,31 @@ pub struct MusicConfig {
     #[serde(default = "default_one")]
     pub volume: f32,
 }
+/// An event that switches the music: `sound` becomes the looping music, crossfading from what played before over
+/// `fade` seconds (at once for 0).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MusicEvent {
+    pub sound: String,
+    #[serde(default = "default_one")]
+    pub volume: f32,
+    #[serde(default)]
+    pub fade: f32,
+}
+
+/// An event that stops sound: every playing instance of `sound` at once, or everything on `bus` (the music with it
+/// on the music and master buses) faded out over `fade` seconds (at once for 0). Name one of `sound` and `bus`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StopEvent {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus: Option<Bus>,
+    #[serde(default)]
+    pub fade: f32,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AudioConfig {
@@ -96,6 +121,19 @@ pub struct AudioConfig {
     pub sounds: BTreeMap<String, String>,
     pub music: Option<MusicConfig>,
     pub events: BTreeMap<String, EventSound>,
+    /// Events that switch the music track, so a game changes it from `tick` like any other sound.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub music_events: BTreeMap<String, MusicEvent>,
+    /// Events that stop a sound or fade out a bus. They run before the event's own sound, if it has one.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub stop_events: BTreeMap<String, StopEvent>,
+}
+
+fn check_fade(v: f32, field: &str) -> Result<(), AudioError> {
+    if v.is_finite() && v >= 0.0 {
+        return Ok(());
+    }
+    Err(AudioError::Config(format!("{field}: fade {v}")))
 }
 
 impl AudioConfig {
@@ -122,6 +160,23 @@ impl AudioConfig {
                 return Err(AudioError::Config(format!(
                     "{kind}: falloff.inner must be at most falloff.outer"
                 )));
+            }
+        }
+        for (kind, ev) in &cfg.music_events {
+            check_vol(ev.volume, kind)?;
+            check_fade(ev.fade, kind)?;
+            check_sound(&cfg.sounds, &ev.sound, kind)?;
+        }
+        for (kind, ev) in &cfg.stop_events {
+            check_fade(ev.fade, kind)?;
+            match (&ev.sound, ev.bus) {
+                (Some(sound), None) => check_sound(&cfg.sounds, sound, kind)?,
+                (None, Some(_)) => {}
+                _ => {
+                    return Err(AudioError::Config(format!(
+                        "{kind}: a stop event names one of sound and bus"
+                    )));
+                }
             }
         }
         Ok(cfg)
@@ -170,7 +225,36 @@ impl<B: AudioBackend> AudioPlayer<B> {
     pub fn stop_music(&mut self) {
         self.backend.stop_music();
     }
+    /// Makes the loaded sound `name` the music, crossfading over `seconds` (at once for 0).
+    pub fn crossfade_music(&mut self, name: &str, volume: f32, seconds: f32) {
+        if let Some(data) = self.sounds.get(name) {
+            self.backend.crossfade_music(name, data, volume, seconds);
+        }
+    }
+    /// Stops every playing instance of the loaded sound `name`.
+    pub fn stop_sound(&mut self, name: &str) {
+        if let Some(data) = self.sounds.get(name) {
+            self.backend.stop_sound(name, data);
+        }
+    }
+    /// Fades everything on `bus` to silence over `seconds` (at once for 0).
+    pub fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        self.backend.fade_bus(bus, seconds);
+    }
+    fn commands(&mut self, kind: &str) {
+        if let Some(stop) = self.config.stop_events.get(kind).cloned() {
+            match (stop.sound, stop.bus) {
+                (Some(sound), _) => self.stop_sound(&sound),
+                (None, Some(bus)) => self.fade_bus(bus, stop.fade),
+                (None, None) => {}
+            }
+        }
+        if let Some(music) = self.config.music_events.get(kind).cloned() {
+            self.crossfade_music(&music.sound, music.volume, music.fade);
+        }
+    }
     fn trigger(&mut self, kind: &str, gain_pan: impl FnOnce(&EventSound) -> Option<(f32, f32)>) {
+        self.commands(kind);
         if let Some(ev) = self.config.events.get(kind)
             && let Some(data) = self.sounds.get(&ev.sound)
             && let Some((gain, pan)) = gain_pan(ev)

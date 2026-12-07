@@ -134,6 +134,16 @@ linterna::play::<MyGame>(config).seed(1).sounds(sounds).run()
 
 `crates/pong/audio.json` shows music, panning and falloff.
 
+Music and stopping follow events too, so they stay in step with `tick` and with replays. `music_events` switch the looping music, crossfading over `fade` seconds; `stop_events` stop every playing copy of a `sound`, or fade out a whole `bus` (`music`, `sfx` or `master`; the music bus takes the music with it). An event can do both and still play its own sound, after the stop:
+
+```json
+{ "music": { "sound": "title" },
+  "music_events": { "enter_caves": { "sound": "caves", "volume": 0.8, "fade": 1.5 } },
+  "stop_events": { "game_over": { "bus": "music", "fade": 0.5 } } }
+```
+
+`AudioPlayer` also has `crossfade_music`, `stop_sound` and `fade_bus` for tools that drive it directly.
+
 ## Sprites
 
 List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`.

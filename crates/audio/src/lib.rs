@@ -28,7 +28,9 @@ pub mod web;
 pub use backend::{AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_allows_one_shot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;
-pub use events::{AudioConfig, AudioPlayer, EventSound, MusicConfig, VolumeConfig};
+pub use events::{
+    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, StopEvent, VolumeConfig,
+};
 pub use mixer::{
     Bus, BusVolumes, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,
     stereo_balance_gains,
