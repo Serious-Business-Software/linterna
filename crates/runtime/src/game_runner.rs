@@ -14,7 +14,7 @@ use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
 use game::session::Session;
-use game::{DrawList, Game, Shell, View};
+use game::{DrawList, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
 use render::present::Camera;
@@ -35,8 +35,33 @@ const TITLE_EVERY: u64 = 30;
 pub struct PlayOptions {
     pub exit_after_frames: Option<u32>,
     pub bindings: ActionMap,
+    /// Recorded inputs to play back in place of the keyboard, mouse and gamepad.
+    pub replay: Option<ReplayInputs>,
+    /// Reload the config file when it changes, restarting the session on the new config.
+    pub watch_config: Option<crate::config::ConfigWatch>,
+    /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
+    pub bug_reports: Option<std::path::PathBuf>,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+}
+
+/// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReplayInputs {
+    pub inputs: Vec<Inputs>,
+    pub speed: u32,
+}
+
+impl ReplayInputs {
+    /// The recorded input for `tick`, or `None` once the recording has ended (playback then holds there).
+    pub fn at(&self, tick: u32) -> Option<Inputs> {
+        self.inputs.get(tick as usize).copied()
+    }
+
+    /// Ticks to run for `due` real-time ticks: `speed` (at least one) times as many.
+    pub fn ticks_for(&self, due: u32) -> u32 {
+        due.saturating_mul(self.speed.max(1))
+    }
 }
 
 /// Applies the shell's percentages to the corresponding audio buses.
@@ -125,6 +150,9 @@ struct GameRunner<G: Game> {
     frames: u64,
     exit_after_frames: Option<u32>,
     escape_quits: bool,
+    replay: Option<ReplayInputs>,
+    watch_config: Option<crate::config::ConfigWatch>,
+    bug_reports: Option<std::path::PathBuf>,
     error: Option<anyhow::Error>,
 }
 
@@ -142,10 +170,18 @@ impl<G: Game> GameRunner<G> {
         self.input.begin_frame();
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.session.state()).max(1);
-        for _ in 0..frame_tick_budget(ticks, scale) {
+        let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
+        for _ in 0..frame_tick_budget(due, scale) {
             let state = self.session.state();
             let camera = camera_for_view(&G::view(state), aspect);
-            let inputs = self.input.take_tick_inputs(&camera, G::mouse_space(state));
+            let live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
+            let inputs = match &self.replay {
+                Some(replay) => match replay.at(self.session.tick_index()) {
+                    Some(recorded) => recorded,
+                    None => break,
+                },
+                None => live,
+            };
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
             self.session.step(&inputs);
@@ -187,6 +223,14 @@ impl<G: Game> GameRunner<G> {
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {
             self.update_title();
+            match self.watch_config.as_mut().and_then(|w| w.poll::<G>()) {
+                Some(Ok(session)) => {
+                    self.session = session;
+                    println!("config reloaded; restarted at tick 0");
+                }
+                Some(Err(e)) => eprintln!("config not reloaded: {e:#}"),
+                None => {}
+            }
         }
         if self
             .exit_after_frames
@@ -261,6 +305,19 @@ impl<G: Game> GameRunner<G> {
             && self.escape_quits
         {
             el.exit();
+            return;
+        }
+        if let WindowInput::Key {
+            code,
+            down: true,
+            repeat: false,
+        } = report
+            && code == crate::bug_report::REPORT_KEY
+            && let Some(dir) = &self.bug_reports
+        {
+            if let Err(e) = crate::bug_report::save(&self.session, dir) {
+                eprintln!("bug report not saved: {e:#}");
+            }
             return;
         }
         self.desktop.push(report);
@@ -420,6 +477,9 @@ fn play_configured<G: Game>(
         frames: 0,
         exit_after_frames: opts.exit_after_frames,
         escape_quits,
+        replay: opts.replay,
+        watch_config: opts.watch_config,
+        bug_reports: opts.bug_reports,
         error: None,
     };
     let el = EventLoop::new()?;
@@ -435,6 +495,9 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
         PlayOptions {
             exit_after_frames,
             bindings: ActionMap::default(),
+            replay: None,
+            watch_config: None,
+            bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             #[cfg(feature = "audio")]
             audio: None,
         },

@@ -7,13 +7,16 @@
 //!
 //! The engine crates are re-exported whole for anything the prelude leaves out: [`fixed`], [`game`],
 //! [`world`] (tile maps, paths, line of sight), [`physics`], [`scene`] (node trees and prefabs),
-//! [`locale`] (string tables and plurals), and with the `window` feature [`runtime`].
+//! [`locale`] (string tables and plurals), [`nav`] (navigation meshes from tile maps, paths and steering),
+//! [`ai`] (state machines, behaviour trees and utility scoring), and with the `window` feature [`runtime`].
 
 #![forbid(unsafe_code)]
 
+pub use ai;
 pub use fixed;
 pub use game;
 pub use locale;
+pub use nav;
 pub use physics;
 pub use scene;
 pub use schemars;
@@ -53,6 +56,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
     Play {
         config,
         seed: 1,
+        config_file: None,
+        bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -63,6 +68,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
 pub struct Play<G: game::Game> {
     config: G::Config,
     seed: u32,
+    config_file: Option<std::path::PathBuf>,
+    bug_reports: Option<std::path::PathBuf>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -75,6 +82,55 @@ impl<G: game::Game> Play<G> {
         self
     }
 
+    /// Keeps the config in this JSON file so it can be tuned while the game runs (F-89). The file is written
+    /// from the config given to [`play`] if it does not exist yet; otherwise the file wins. Saving the file while
+    /// the window is open restarts the game on the new values; a file that does not load is reported and play
+    /// goes on.
+    pub fn config_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.config_file = Some(path.into());
+        self
+    }
+
+    /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key
+    /// off. By default `bug-reports/` in the folder the game was started from (F-95).
+    pub fn bug_reports(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.bug_reports = dir;
+        self
+    }
+
+    /// The session `run` starts: from the config file when there is one (writing it first if missing), else
+    /// from the config given to [`play`].
+    pub fn session(&self) -> anyhow::Result<game::session::Session<G>> {
+        use anyhow::Context as _;
+        let snapshot_every = G::TICK_RATE.max(1);
+        let Some(path) = &self.config_file else {
+            let config = serde_json::to_value(&self.config)?;
+            return Ok(game::session::Session::<G>::from_json(
+                config,
+                self.seed,
+                snapshot_every,
+            )?);
+        };
+        if !path.exists() {
+            let text = serde_json::to_string_pretty(&self.config)? + "\n";
+            std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;
+        }
+        let config = runtime::config::load_config::<G>("{}", &self.common())?;
+        Ok(game::session::Session::<G>::from_json(
+            config,
+            self.seed,
+            snapshot_every,
+        )?)
+    }
+
+    fn common(&self) -> runtime::config::Common {
+        runtime::config::Common {
+            config: self.config_file.clone(),
+            sets: Vec::new(),
+            seed: self.seed,
+        }
+    }
+
     /// Plays the events the game emits with `TickCtx::emit` as these sounds.
     #[cfg(feature = "audio")]
     pub fn sounds(mut self, sounds: Sounds) -> Self {
@@ -85,11 +141,17 @@ impl<G: game::Game> Play<G> {
     /// Opens the window and plays until Escape or the window closes. Sound uses the default output device,
     /// or plays silently when there is none.
     pub fn run(self) -> anyhow::Result<()> {
-        let session =
-            game::session::Session::<G>::new(self.config, self.seed, G::TICK_RATE.max(1))?;
+        let session = self.session()?;
+        let watch_config = self
+            .config_file
+            .is_some()
+            .then(|| runtime::config::ConfigWatch::new("{}", self.common()));
         let options = runtime::game_runner::PlayOptions {
             exit_after_frames: None,
             bindings: Default::default(),
+            replay: None,
+            watch_config,
+            bug_reports: self.bug_reports.clone(),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

@@ -12,7 +12,7 @@ workspace = true
 [features]
 default = ["window", "audio", "gamepad"]
 # Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
-window = ["dep:runtime"]
+window = ["dep:runtime", "dep:serde_json"]
 audio = ["dep:audio", "runtime?/audio"]
 gamepad = ["runtime?/gamepad"]
 
@@ -23,11 +23,14 @@ world = { path = "../world" }
 physics = { path = "../physics" }
 scene = { path = "../scene" }
 locale = { path = "../locale" }
+nav = { path = "../nav" }
+ai = { path = "../ai" }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 runtime = { path = "../runtime", default-features = false, optional = true }
 audio = { path = "../audio", optional = true }
 anyhow = "1"
+serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 hound = "3.5"

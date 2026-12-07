@@ -158,6 +158,12 @@ pub struct PlayArgs {
     /// Load this shell save slot if present and save to it on close.
     #[arg(long, requires = "shell")]
     pub save_slot: Option<String>,
+    /// Watch a recorded replay (from `game-run --record`) instead of playing.
+    #[arg(long, conflicts_with = "shell")]
+    pub replay: Option<PathBuf>,
+    /// Replay speed: ticks of the recording per real-time tick.
+    #[arg(long, default_value_t = 1, requires = "replay")]
+    pub speed: u32,
     /// Exit by itself after this many frames (for automated checks).
     #[arg(long, hide = true)]
     pub exit_after_frames: Option<u32>,

@@ -5,6 +5,7 @@ pub mod fonts;
 pub mod assets;
 pub mod bundle;
 pub mod gate;
+pub mod new_game;
 pub mod web;
 
 pub use gate::assertions::assertion_lines;

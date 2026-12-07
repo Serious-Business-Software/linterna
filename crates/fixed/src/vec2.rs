@@ -47,6 +47,18 @@ impl Vec2Fx {
         (x * x).wrapping_add(y * y) as u64
     }
 
+    /// The dot product `x * x' + y * y'`, flooring like `Fx::mul` and wrapping to 32 bits.
+    pub const fn dot(self, o: Vec2Fx) -> Fx {
+        let sum = self.x.0 as i64 * o.x.0 as i64 + self.y.0 as i64 * o.y.0 as i64;
+        Fx((sum >> 16) as i32)
+    }
+
+    /// The length as a fixed-point number (saturating at the largest `Fx`), for comparing with distances:
+    /// `gap.length() < Fx::ONE`.
+    pub fn length(self) -> Fx {
+        Fx(self.length_raw().min(i32::MAX as u32) as i32)
+    }
+
     /// Length in raw Q16.16 units.
     pub fn length_raw(self) -> u32 {
         isqrt_u64(self.length_sq_raw())

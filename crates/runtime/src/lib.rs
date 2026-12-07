@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod bindings;
+pub mod bug_report;
 pub mod clock;
 pub mod config;
 pub mod devices;

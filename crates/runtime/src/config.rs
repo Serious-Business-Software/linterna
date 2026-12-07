@@ -69,3 +69,42 @@ pub fn session_at<G: Game>(
     }
     Ok(session)
 }
+
+/// Watches a game's config file while it plays, so a designer can tune it live (F-88). Each poll that finds a
+/// newer file reloads it (with the same `--set` overrides) into a fresh session on the same seed; a file that no
+/// longer loads is reported and the running session is kept.
+#[derive(Clone, Debug)]
+pub struct ConfigWatch {
+    default_json: String,
+    common: Common,
+    stamp: Option<std::time::SystemTime>,
+}
+
+impl ConfigWatch {
+    /// Watches `common.config` (no file means nothing ever changes), starting from its current version.
+    pub fn new(default_json: &str, common: Common) -> ConfigWatch {
+        let stamp = modified(&common);
+        ConfigWatch {
+            default_json: default_json.to_string(),
+            common,
+            stamp,
+        }
+    }
+
+    /// `None` while the file is unchanged; otherwise the reloaded session, or why the new file does not load.
+    pub fn poll<G: Game>(&mut self) -> Option<anyhow::Result<Session<G>>> {
+        let stamp = modified(&self.common);
+        if stamp.is_none() || stamp == self.stamp {
+            return None;
+        }
+        self.stamp = stamp;
+        Some(session_at::<G>(&self.default_json, &self.common, 0))
+    }
+}
+
+fn modified(common: &Common) -> Option<std::time::SystemTime> {
+    std::fs::metadata(common.config.as_ref()?)
+        .ok()?
+        .modified()
+        .ok()
+}

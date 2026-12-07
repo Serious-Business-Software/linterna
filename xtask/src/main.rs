@@ -37,6 +37,13 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Start a new game from the starter: `crates/<name>`, or a standalone crate at `--path`.
+    New {
+        name: String,
+        /// Put it here, outside this repository, as a crate of its own.
+        #[arg(long)]
+        path: Option<PathBuf>,
+    },
     /// Run the determinism comparisons for one scenario file (used by the gate).
     #[command(hide = true)]
     Determinism {
@@ -90,6 +97,15 @@ fn main() -> anyhow::Result<ExitCode> {
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
             check,
         )?,
+        Command::New { name, path } => {
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let dest = xtask::new_game::create(repo, &name, path.as_deref())?;
+            println!(
+                "made {}; play it with `cargo run` there (or `cargo run -p {name}` in this repository)",
+                dest.display()
+            );
+            true
+        }
         Command::Determinism {
             scenario,
             tier,

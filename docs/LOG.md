@@ -3113,6 +3113,7 @@ Results: the drop ball drifts right over the floor for the whole scene, the fram
 Plan: a docs-only commit (F-68-5) failed the gate twice with tests reading `src/lib.rs` under a `gate-answer-*` checkout that no longer existed. The answer key builds the workspace from its own `gate-answer-<sha>` checkout into the candidate's `target/`, then removes that checkout. When the same candidate is gated again in a leftover gate worktree, cargo treats those workspace artifacts as fresh (same relative package paths, newer than the sources), so `tests` ran binaries whose `CARGO_MANIFEST_DIR` pointed at the removed checkout. Run `cargo clean --workspace` on the shared target after the answer key, before its checkout is removed, so the target only ever holds workspace builds from the candidate's own checkout; third-party artifacts stay. First failing test: `xtask/tests/gate_answer_key_leaves_no_stale_build.rs`, which runs the answer key and then `cargo test` in the candidate checkout against the same target, and failed on the parent with the test reading the removed `gate-answer-*` path.
 
 Results: the new test passes, and the existing answer-key tests and every other xtask test pass. A later `tests` run in the same gate worktree rebuilds workspace packages once (third-party artifacts are kept).
+
 ## [P-9] Add dynamic contacts against tile maps
 
 Plan: a dynamic body's convex collider must receive manifolds from the solid cells of every tile-map collider it overlaps, with the broad phase's per-cell bounds supplying the candidates. Insert tile maps into the same broad phase, add a deterministic convex-to-cell candidate list ordered by collider ID then ascending tile coordinate, and build tile manifolds through the existing convex contact kernel. Pair filtering, sensors and material mixing stay on the shared `solid_pair` path. A tile edit can remove the support under a sleeping island, so an `EditTiles` command wakes the dynamic bodies for the next step. The first red file is `crates/physics/tests/fixed_tile_contacts.rs`: on the parent the dropped box and circle passed through the floor, so the box bottom was millions of raw units below the tiles, the circle never rebounded, and the resting box never slept before the floor tile was removed.
@@ -3172,11 +3173,13 @@ Results: the prismatic body stays on x, never rotates, and stops at both travel 
 Plan: declare `Capability::JointLoad` now that every joint kind is solved, and give jointed islands enough ascending sweeps to reach the sleep threshold. A hanging chain spreads each gravity impulse one link per sweep, so the extra joint passes are bounded by the joint count and a fixed cap. No accumulated joint impulse is stored, so checkpoint bytes and the state hash already cover all joint solver state. The first red file is `crates/physics/tests/fixed_joint_chain.rs`: on the parent the factory reported no joint-load capability and the ten-link chain never slept, with a residual downward speed of about 0.4 units per second.
 
 Results: the factory claims joint load, the ten-link chain settles and sleeps within the position bounds, and a checkpoint taken mid-swing restores the next 120 ticks exactly. The file also repeats the quality impulse bounds for all four joint kinds and the connected-contact switch. The existing physics tests pass.
+
 ## [G-4] Bring back the bullet scene now that bodies collide with tile maps
 
 Plan: the bullet scene was left out because dynamic bodies did not collide with tile maps; P-9 fixed that. The scene fires five balls, one every 40 ticks, each a little higher, at the slider's ball speed (0 to 200 units per second) toward a wall one tile thick, over a tile floor with a second wall on the left so rebounds stay in view. Trails show each ball's path. Three existing tests pinned the old rejection (`crates/playground/tests/bullet.rs`, the bullet case in `crates/playground/tests/config.rs`, and the bullet line in `crates/web/tests/playground_restart.rs`); they are removed or changed to expect a playable scene, under reviewer overrides. First failing test: `crates/playground/tests/bullet_wall.rs`, which did not compile on the parent (no `BULLET_WALL_X` or `BULLET_BALLS`) and checks that no ball passes the wall at any slider speed from 0 to 200 and that the scene draws its wall and fired balls.
 
 Results: at every slider speed no ball gets more than 1/8 of a unit into the wall (balls piling up overlap it for a tick), fast balls reach it, and the framing check holds for the new scene.
+
 ## [E-2] Parse and normalize locale tags
 
 Plan: add the `locale` workspace crate with a `Locale` type for the language, optional script and
@@ -3288,6 +3291,7 @@ names and serde-facing enum values. `cargo fmt --all --check`, `cargo clippy --w
 Plan: review found that plain `pt` (and any region but Brazil) used the European rule, where only 1 is `one`. In CLDR the `pt` rule is the Brazilian one (0 and 1 are `one`) and only `pt-PT` differs, so `pt` and regions such as `pt-AO` now follow it. First failing test: `crates/locale/tests/plural_portuguese_default.rs`, which saw `Other` for `pt` with 0.
 
 Results: `pt`, `pt-BR` and `pt-AO` treat 0 and 1 as `one`; `pt-PT` treats only 1 as `one`; millions are `many` in both. `crates/locale/tests/catalog.rs` encoded the old rule (a `pt` table giving `other` for 0); it now asks for `pt-PT` through a `pt` table and expects `one`, which still proves the table locale picks the rule. `crates/locale/tests/plurals.rs` also asserted `other` for `pt` with 0 and now asserts `one`. Both edits need reviewer overrides.
+
 ## [F-71] Let a new merged harness pass the new-test-file attribute rule
 
 Plan: the first per-crate migration of F-69 failed the gate with "attribute not allowed in a new test file" on `tests/suite/main.rs`. The new-test-file rule bans every attribute except a short list, and `#[path]` is not on it, so no crate could ever adopt the F-68 harness layout. A new harness that parses under the exact F-68 grammar now skips that rule, since the `harness` row already checks each line against the crate's test files; a new harness with anything else (for example a `#[cfg]`) still gets the attribute findings, and `#[path]` in any other new test file is still refused. First failing test: `xtask/tests/gate_harness_new_file.rs`, whose grammar case reported the `#[path]` lines on the parent.
@@ -3657,3 +3661,283 @@ Results: the facade and engine table tests pass, `cargo xtask assets --check` pa
 Plan: the release after v0.1.0 adds backward-compatible features (the `linterna` facade with `run`, `play` and sounds, fixed-point operators, `serde_fx`, the samples with sprites and the guide, navigation meshes, the AI crate, autotiling with Tiled and LDtk import, scene prefabs and the island solver), so the workspace version moves to 0.2.0, a minor bump. No code changes.
 
 Results: `Cargo.toml` and `Cargo.lock` carry 0.2.0.
+
+## [G8] Build the survival game on the linterna facade
+
+Plan: the game-ready plan builds the survival slice using only the public API, so that anything missing or awkward becomes the next engine work. The survival crate now depends on `linterna` (without the window, audio and gamepad features, since it is a library the app runs) instead of `fixed`, `game` and `world`, and every engine path in its source goes through `linterna::`. The existing tests are unchanged and keep the engine crates as dev-dependencies. The first failing test is `crates/survival/tests/public_api_only.rs`, which reads the manifest and fails on the parent because the game lists the engine crates.
+
+Results: the port needed no facade change, because the facade re-exports `fixed`, `game` and `world` whole; every survival test passes, and clippy is clean for survival and app.
+
+## [G9] Give the survival slice sound
+
+Plan: the slice spec lists audio (footsteps, doors, glass, zombies, ambience), and the game already emits an event for every noise, but nothing played them. `crates/survival/assets` now holds synthesized placeholder effects (footstep, door creak, bang and break, breaking glass, zombie moan and attack, swing, hit, kill, gunshot, empty click, loot rustle, barricade work and finish, death) and a six-second seamless wind loop, generated by a small script rather than recorded. `crates/survival/audio.json` maps each event to its sound with a distance falloff from the camera, so a gunshot carries across the neighbourhood and a moan only nearby, and plays the wind as quiet music. `survival::sounds::sounds()` builds them through the facade's `Sounds`, behind a default `audio` feature, and the app's survival entry plays them in a window. Sound is presentation only and never changes the hash. The first failing test is `crates/survival/tests/sounds.rs`, which does not compile on the parent because `survival::sounds` is missing.
+
+Results: every file decodes, the wind starts looping on the music bus, nearby events play their sounds in order and a moan 40 units away is silent.
+
+## [B-1] Add the Popfall grid and level generation
+
+Plan: Popfall is a new sample, an endless bubble-shooter puzzle built only on the `linterna` facade. This first step adds its board: an offset-row hex grid of coloured balls hanging from the ceiling, hex neighbours, text layouts, removal of balls cut off from the ceiling, and level generation. Level `n` is generated from the run seed and `n` alone by drawing from `TickCtx::rand` with the level as the counter; difficulty rises with `n` (3 to 7 colours, 4 to 9 starting rows, a ceiling drop every 8 down to every 4 shots), and from level 3 on some boards hang as columns or a centre curtain that leave pockets for bank shots. The first failing test is `crates/samples/tests/popfall_grid.rs`, which does not compile on the parent because `samples::popfall` does not exist.
+
+Results: the grid parses layouts, finds neighbours on both row parities, drops floating balls, and generates boards that depend only on seed and level, use only the level's colours, always hang from the ceiling, and never get easier as levels rise.
+
+## [B-2] Add Popfall aiming and shot flight
+
+Plan: the launcher needs a direction for an aim angle and the shot needs exact motion. Angles are tenths of a degree, from 10 to 170 degrees, turned into a unit direction with Bhaskara's rational sine in integers (exact at the axes, within 0.002 elsewhere), because the engine's `Angle` has no trigonometry. A shot moves in substeps of at most a fifth of a unit, whose shares add up to its velocity exactly, so it cannot pass through a ball; it mirrors off the side walls, stops when it reaches the ceiling or comes within 0.85 units of a ball, and snaps to the nearest empty cell that hangs from the ceiling or a ball, the first in row order on a tie. The first failing test is `crates/samples/tests/popfall_flight.rs`, which does not compile on the parent because `Shot`, `sin`, `direction` and the playfield constants do not exist.
+
+Results: shots fly straight, bounce off a wall with the same speed, stop under the ceiling or below a ball even at two units per tick, and snap to the expected cell; the ceiling's drop moves every cell down exactly one row.
+
+## [B-3] Add the Popfall game loop
+
+Plan: make Popfall a `Game`. The config holds the shot speed, the launcher's turn rate and an optional fixed first board as text rows (used by tests and for hand-made puzzles); the state holds the run seed, level, grid, aim, the loaded and next colours, the shot in flight and the counters, and `hash` writes all of it. Each tick the horizontal axis turns the launcher within 10 to 170 degrees, Action fires once per press (the previous tick's buttons are kept for the edge), and a shot in flight moves until it lands in its snapped cell. Launcher colours come only from colours on the board, drawn by a counter through `TickCtx::rand`, so the sequence depends only on the seed. Drawing comes later. The first failing test is `crates/samples/tests/popfall_play.rs`, which does not compile on the parent because `Popfall` and `PopfallConfig` do not exist.
+
+Results: through a `Session` the launcher turns and stops at its limits, holding Action fires one shot, a shot bounces off the left wall and sticks, a straight shot sticks under the ceiling, bad configs are refused by field, and the same seed and inputs give the same hash while another seed does not.
+
+## [B-4] Pop matching clusters and drop what falls
+
+Plan: a landed ball now pops the same-colour cluster it joins when the cluster holds three or more, and then every ball no longer connected to the ceiling falls. Pops score 10 points a ball and falls 20, a `pop` event carries both counts for sound later, and a launcher colour no longer on the board is redrawn from the colours that remain. The first failing test is `crates/samples/tests/popfall_pop.rs`, which does not compile on the parent because `Grid::settle` does not exist (and on the parent a shot never pops anything).
+
+Results: three of a colour pop and the cluster hanging from them falls, two stay, a straight shot into a pair pops it for 30 points, popping a support drops the two balls below it for 70 points in all, and the launcher reloads with the only colour left.
+
+## [B-5] Add the ceiling press, game over, restart and endless levels
+
+Plan: give a run its pressure and its end. Every landed shot counts toward the level's press interval, and when it is reached the ceiling and the whole grid drop one row. A ball whose row plus the drops reaches the danger row (13 rows below the starting ceiling), or a shot with no free cell, ends the run; while it is over nothing moves, and Action starts a new run with the same seed at level 1. Clearing the board scores 100 points per level number and hangs level n+1's board from a fresh ceiling, generated from the seed and n, with no last level. Each of these emits an event (`press`, `over`, `level`). The first failing test is `crates/samples/tests/popfall_rules.rs`, which does not compile on the parent because `CLEAR_POINTS` and `DANGER_ROW` do not exist (and on the parent the ceiling never drops and a cleared board stays empty).
+
+Results: clearing a one-pair board moves to the generated level 2 with the clear bonus and launcher colours from the new board, the ceiling drops exactly one row after level 1's eight shots, firing straight up until the danger line ends the run with the launcher always loaded from colours on the board, input is ignored while the run is over, and Action restarts at level 1 on the seed's first board.
+
+## [B-6] Draw Popfall and register it as a sample
+
+Plan: make Popfall visible and playable. It draws a dark playfield between grey walls, the lowered ceiling as a grey block with a white edge, a red danger line, every ball as a circle in one of seven palette colours (grey once the run is over), the shot, the launcher with its loaded ball and a smaller next ball, a dotted aim guide that folds at the walls the way a bank shot travels, and the level (left) and score (right) as numbers. `cargo run -p samples --bin popfall` plays it, `crates/samples/popfall.json` is its default config, and the app registry runs, captures and verifies it and lists it as an agent preview like Dodge and Platformer; the guide lists it with the other samples. The first failing tests are `crates/samples/tests/popfall_look.rs`, which does not compile on the parent because `PALETTE` and `popfall.json` do not exist (and on the parent nothing is drawn), and `crates/app/tests/popfall_registered.rs`, which fails on the parent because the registry does not know `popfall`.
+
+Results: the default config file matches `Default`, the draw list holds every ball, both launcher balls, the aim guide, the walls and the two numbers, a finished run draws grey, and Popfall runs from its default config through the registry and its replay verifies. Headless captures show the board, the press block coming down over a run, and the generated column and curtain patterns on later levels.
+
+## [F-84] Give angles sine, cosine and a unit vector
+
+Plan: Popfall had to write its own integer sine because `Angle` has none, while `physics` and `scene` each keep a private copy of the same ninth-order Taylor series. `Angle` now has `sin`, `cos`, `sin_cos`, `to_vec` (the unit vector) and `from_degrees` (wrapped, rounded to the nearest unit), using that same series in integer arithmetic only, so a game reaches them through the prelude. Moving `physics` and `scene` onto it is a later refactor. The first failing test is `crates/fixed/tests/angle_trig.rs`, which does not compile on the parent because the methods are missing.
+
+Results: quarter turns are exact, common angles are within three raw units, every whole degree gives a vector of unit length within one part in ten thousand, and degrees wrap and round.
+
+## [F-85] Re-export navigation and AI from the facade
+
+Plan: the `nav` (navigation meshes, paths, steering) and `ai` (state machines, behaviour trees, blackboard, utility scoring) crates landed after the facade, so a game built on `linterna` could not reach them. The facade now depends on both and re-exports them whole, like `world` and `physics`. The first failing test is `crates/linterna/tests/nav_ai_reexports.rs`, which does not compile on the parent because `linterna::nav` and `linterna::ai` are missing.
+
+Results: both crates are reachable as `linterna::nav` and `linterna::ai`, and the minimal build of the facade still compiles.
+
+## [F-86] Play a recording back in a window
+
+Plan: a recorded run could only be watched by rendering frames offline (the survival video needed a scratch tool, parallel capture workers and a separate audio mix), because the window always reads the keyboard. `PlayOptions` gains `replay: Option<ReplayInputs>`: one recorded `Inputs` per tick and a `speed`. When it is set, the runner feeds tick `n` the recording's input `n` instead of the live input, runs `speed` times as many ticks as real time asks for, and holds at the last tick once the recording ends; drawing and sound work exactly as in live play, so a replay shows and sounds like the run did. The existing callers pass `replay: None`. The first failing test is `crates/runtime/tests/replay_inputs.rs`, which does not compile on the parent because `ReplayInputs` is missing.
+
+Results: each tick gets its recorded input until the recording ends, and the speed multiplies the ticks due (zero means real time).
+
+## [F-87] Watch a replay with play --replay
+
+Plan: F-86 lets the window play recorded inputs; this exposes it. `linterna play <game> --replay <file> [--speed N]` reads a replay written by `game-run --record` (or an agent `save`), refuses one recorded from another game, starts a session from the replay's own config and seed rather than the game's defaults, and plays its inputs back at the given speed with the game's sound. `--replay` cannot be combined with `--shell`. `game_cmd::replay_playback` builds the session and inputs. The first failing test is `crates/app/tests/play_replay.rs`, which does not compile on the parent because `replay_playback` is missing.
+
+Results: playing a recorded Dodge run's inputs back reaches the recorded final hash, and a Dodge replay is refused as Platformer.
+
+## [F-88] Reload a game's config while it plays
+
+Plan: there is no hot reload, so tuning a game means quitting, editing its config and starting again. `runtime::config::ConfigWatch` remembers the config file's modification time; the runner polls it twice a second (every 30 frames) and, when the file has changed, reloads it with the same `--set` overrides into a fresh session on the same seed, starting again at tick 0 so the run stays a pure function of config, seed and inputs. A file that no longer loads is reported on the terminal and the running session is kept. `linterna play <game> --config <file>` watches the file; replays and the shell do not. The first failing test is `crates/runtime/tests/config_watch.rs`, which does not compile on the parent because `ConfigWatch` is missing.
+
+Results: an unchanged file does nothing, a changed one gives the same session as starting fresh on it, a broken one is reported, and with no file nothing reloads.
+
+## [F-89] Tune a facade game's config in a file while it runs
+
+Plan: F-88 gave `linterna play` hot reload, but a game started from its own `main` with `linterna::play` had none. `Play::config_file(path)` keeps the config in a JSON file: when the file is missing it is written from the config the code passed, so there is always something to edit; when it exists it wins. `run` then watches it with F-88's `ConfigWatch`, restarting on each save and reporting a file that does not load. `Play::session` builds the starting session the same way, so it can be checked without a window. `serde_json` becomes a dependency of the facade's `window` feature. The first failing test is `crates/linterna/tests/config_file.rs`, which does not compile on the parent because `config_file` and `session` are missing.
+
+Results: a missing file is written from the code's config, an existing file overrides it, a broken file is an error, and with no file the code's config is used.
+
+## [F-90] A starter game to copy
+
+Plan: the guide's "Start a game" section was a code listing to retype, and nothing checked that it still compiled. `crates/starter` is a small complete game on the facade alone: move with the arrows or a stick, collect coins before the clock runs out, press the action button to go again. It shows the whole shape of a game (a config checked in `init`, state changed only in `tick`, a hash, drawing, an event with a position) and its `main` plays it with `config_file("starter.json")`, so its numbers can be tuned while it runs. Being a workspace member, the gate builds and tests it on every change, so the template cannot rot. The first failing test is `crates/starter/tests/starter.rs`, which does not compile on the parent because the crate is missing.
+
+Results: the same inputs give the same game, walking into the coin collects it and emits `coin`, the round ends and the action button restarts it, a bad speed is refused, and the built-in default matches `starter.json`.
+
+## [F-91] cargo xtask new makes a game from the starter
+
+Plan: F-90's starter is meant to be copied, and copying by hand means renaming the crate, the game type, the config file and the test. `cargo xtask new <name>` does it: every starter file is copied with `starter` replaced by the name and `Starter` by its CamelCase form (`coin_rush` becomes `CoinRush`), into `crates/<name>` where it is a workspace member at once. With `--path <dir>` the game goes outside the repository as a crate of its own: plain version and edition instead of the workspace's, no workspace lints, an empty `[workspace]` table, and an absolute path to this checkout's `crates/linterna`. Names must be lowercase identifiers, not `starter`, `linterna` or a few others, and an existing folder is never overwritten. The first failing test is `xtask/tests/new_game.rs`, which does not compile on the parent because `new_game` is missing.
+
+Results: a standalone copy is renamed throughout and points at this checkout, a copy inside a repository keeps its workspace keys, and bad names, taken names and existing folders are refused.
+
+## [F-92] The guide starts from cargo xtask new
+
+Plan: docs only. "Start a game" now begins with `cargo xtask new` (inside the workspace or standalone with `--path`) and explains the starter and `config_file` reloading, instead of a listing to retype. "Test it" follows the starter's own test, a new "Watch a run" section shows `game-run --record` and `play --replay --speed`, the engine table gains `nav` and `ai`, `Angle` trigonometry is mentioned, and the known gap about hot reload now says only images and sounds stay embedded.
+
+## [F-97] Update serde_json past RUSTSEC-2026-0649 and 0650
+
+Plan: two advisories published against serde_json 1.0.154 (a `RawValue` read from a `Map` can skip JSON validation, and a crafted `RawValue` input can bypass the nesting limit and overflow the stack) make `cargo deny check` fail for every change. `cargo update -p serde_json -p pin-project-lite` moves serde_json to 1.0.157, which fixes both, and pin-project-lite from the yanked 0.2.18 to 0.2.19. Only `Cargo.lock` changes. No test: a lock file update with no behaviour change.
+
+Results: `cargo deny check` passes again.
+
+## [F-93] Version 0.3.0
+
+Plan: the release after v0.2.0 adds backward-compatible features (survival on the facade with sound, the Popfall sample, `Angle` sine and cosine, `nav` and `ai` through the facade, replay playback with `play --replay`, config reloading in `linterna play` and `Play::config_file`, the starter game and `cargo xtask new`), so the workspace version moves to 0.3.0, a minor bump. No code changes.
+
+Results: `Cargo.toml` and `Cargo.lock` carry 0.3.0.
+
+## [B-7] Warren starts as a copy of the starter
+
+Plan: Warren is a stealth-and-gather cave game built only on the `linterna` facade, to test that API from a game's side. This step copies `crates/starter` to `crates/warren` the way `cargo xtask new warren` does (crate, game type, `warren.json` and the test renamed) and changes nothing else in the game. The copied test file keeps only the starter tests that stay true while the game turns into Warren: the same inputs give the same game, a speed of zero is refused, and the built-in default matches `warren.json` (compared as whole JSON values, so the check survives new config fields). The coin and round tests are left out because later steps remove coins and rounds, and committed tests are frozen. The first failing test is `crates/warren/tests/warren.rs`, which does not compile on the parent because the crate is missing.
+
+Results: the three tests pass, and fmt and clippy (with and without default features) are clean.
+
+## [B-8] Connected caves grown from the seed and the level
+
+Plan: `warren::cave::generate(seed, level)` makes one level. A cellular automaton (55 percent random floor from `linterna::fixed::rand`, then four smoothing passes) grows rounded caverns inside a rock border. Every pocket that the first floor tile cannot reach by four-way steps is joined by an L-shaped tunnel to its nearest reached tile, repeated until nothing is cut off, so every level is one connected cave. The start is the floor tile nearest the bottom-left corner, the exit the floor tile farthest from it by walking distance, gems sit on distinct floor tiles more than three steps from the start, and each guard gets a post more than ten steps from the start and up to two route points near it. Level size, gem count and guard count grow with the level number up to level 12. The cave becomes a `linterna::world::TileMap` whose generator is solid rock and whose carved floor is stored as edits, because a `ChunkGenerator` is a plain function of the seed and one chunk and cannot see the whole level. The first failing test is `crates/warren/tests/cave.rs`, which does not compile on the parent because `warren::cave` is missing.
+
+Results: across four seeds and levels 1 to 8 all floor is reachable from the start and so are the exit, gems and route points; the border is rock; gems are distinct and avoid the start and exit; the same seed and level give the same cave while another seed or level gives another; level 5 is bigger than level 1 with more gems and guards.
+
+## [B-9] Walk the cave, gather gems and take the exit
+
+Plan: `warren::play::Run` is one run through the levels: the seed, an attempt counter (each restart digs different caves), the player's speed, the current level and the score. `walk` moves the player's box with `linterna::world::sweep_aabb`, so rock stops it flush and it slides along walls. `tick` walks, picks up a gem whose centre is within 0.6 units (one point, a `gem` event at the gem), and once no gems are left takes the exit the same way: five points times the level number, a `level` event, and the next level generated from the same cave seed with the player on its start. `hash` folds the seed, attempt, speed, level number, player, score and remaining gems; the cave is a pure function of the first three and is not hashed tile by tile. The game itself still plays the starter until guards exist. The first failing test is `crates/warren/tests/play.rs`, which does not compile on the parent because `warren::play` is missing.
+
+Results: a run starts on level one's start tile; rock stops the player exactly at the start tile's corner; walking moves a quarter unit at speed 4; touching a gem removes it, scores and emits `gem`, and changes the hash; the exit stays shut while gems remain and, once open, leads to a wider level two with the player on its start; a second attempt digs a different cave.
+
+## [B-10] Guards patrol, see, chase, search and return
+
+Plan: `warren::guard::Guard` drives its mode with a `linterna::ai::StateMachine` (Patrol, Chase, Search, Return; cues Spotted, Lost, GaveUp, Home) and keeps a `linterna::ai::Blackboard` with the last seen position and how long it has searched; an enter hook on Search resets that count. The machine holds boxed closures and is neither `Clone` nor `Sync`, so it lives in a `thread_local!` and each guard keeps only its `MachineState`. A guard sees the player within its sight radius when the player is in front of it (or within 1.5 units whichever way it faces) and `linterna::world::line_of_sight` is clear. Each tick it looks, sends the cue, picks the goal tile for its mode (next route point, the player, the last seen spot, or its route point again) and follows a `linterna::world::find_path` path at full speed when chasing or searching and half speed otherwise. Searching turns a quarter every half second and gives up after two seconds. The first failing test is `crates/warren/tests/guards.rs`, which does not compile on the parent because `warren::guard` is missing.
+
+Results: an undisturbed guard walks its route to the far end and back; it sees ahead, not behind (except very close) and not through a rock pillar; seeing the player starts a chase along a path ending on the player's tile and closes the distance; losing the player behind the pillar gives Search, then Return, then Patrol, with that history recorded by the machine; and the hash changes as the guard thinks.
+
+## [B-11] Guards join the run and catching the player ends it
+
+Plan: `Run` now holds the level's guards (made from its patrol routes when a level starts), their `Senses` (six tiles of sight and two sixteenths of a unit a tick by default; `Run::new` keeps its signature and the senses are a public field), the best score and a `caught` flag. Each tick, after the player's move, gem and exit, every guard thinks; one whose centre comes within 0.7 units of the player's catches it and emits `caught`. A caught run ignores movement, and Action starts the next attempt (a different cave) on level one, keeping the senses and the best score. The hash adds the best score, senses, caught flag and every guard. The first failing test is `crates/warren/tests/caught.rs`, which does not compile on the parent because `Run` has no `guards`, `caught` or `best`.
+
+Results: a level starts with one patrolling guard per route at its post; a guard on the player catches it, emits `caught` and freezes the player; Action then starts attempt one with the score reset and the best kept; level two brings two guards; and 900 ticks of scripted walking give the same hash twice while the first guard moves off its post. The B-9 play tests still pass.
+
+## [B-12] Draw a run in a dark cave with a following camera
+
+Plan: `warren::look` draws a `Run` and makes its camera, ahead of the game switching over to it. Rock near the camera is drawn with `linterna::world::draw_tiles` (one reserved id per cave tile); the exit is a grey square that turns green once it is open; gems are cyan circles with ids taken from their tile so a pickup does not shift the others; guards are squares coloured by mode (orange on patrol or returning, red chasing, yellow searching) with a lamp light as wide as their sight; the player is a white square (grey when caught) carrying a lantern light. The score, gems left and level are `DrawItem::Number`s on the virtual screen, and a caught run adds its best score large in the middle. `look::camera` is a `linterna::game::Camera` on the player with a one unit deadzone, an eighth-per-tick follow and bounds one tile past the cave on each side, eight units of half height. The first failing test is `crates/warren/tests/look.rs`, which does not compile on the parent because `warren::look` is missing.
+
+Results: a fresh run draws more than fifty rects, one circle per gem, one light per guard plus the lantern, the screen numbers 0, gems left and 1, and no draw id twice (the first try reused the lantern's id for the exit; nothing in the engine reports a repeated id); a caught run shows its best score last; the camera starts within the cave with the player in view and eight units of half height.
+
+## [B-13] Warren plays as a game
+
+Plan: the `Warren` game now plays a `Run` instead of the starter's coins. The config is the player's speed, the guards' chase speed and their sight (3, 2 and 6 by default, also in `warren.json`), each checked in `init` with its field named. The state is the run plus a `Camera` that is skipped when saving and hashing because it only changes what is shown; `tick` runs the run, makes a fresh camera when a level or attempt starts, shakes it when the player is caught, then follows the player. `draw` is `look::draw` around the camera, the background is black and the ambient light is low so the lanterns matter. The first failing test is `crates/warren/tests/game.rs`, which does not compile on the parent because `Config` has no `guard_speed` or `sight` and `State` has no `run`.
+
+Results: the config reaches the run's speeds and sight; a zero guard speed, a zero sight and a sight of 31 are refused; the camera starts over the cave with eight units of half height and stays over it, with the player in view, after four seconds of walking; the game draws its run on a black background with low ambient light. The B-7 tests (determinism, a refused zero speed, the default matching `warren.json`) still pass.
+
+## [B-14] Register Warren with the app
+
+Plan: like Popfall, Warren joins `crates/app/src/registry.rs` as an agent preview (listed by `agent_registry_with_previews`, not the default catalog) with its `warren.json` embedded, and is added to `run_command` and `verify_replay`, so `linterna game-run warren`, `linterna play warren --replay` and the agent server can run it. `crates/app/Cargo.toml` gains `warren` (without default features, as the app opens its own window). The first failing test is `crates/app/tests/warren_registered.rs`, which fails on the parent because `warren` is not a known game.
+
+Results: Warren is a preview but not in the default catalog, and 240 ticks from its default config run, record and verify. The Popfall registration test still passes and clippy on `app` is clean.
+
+## [F-94] Write a bug report from a running game
+
+Plan: the first of the approved standout features. A run is a pure function of its config, seed and inputs, so a replay reproduces any bug exactly; the player only needs a way to save one at the moment something goes wrong. `runtime::bug_report::write` saves a folder `<game>-t<tick>` (`-2`, `-3` and so on when taken) with the run's `replay.json`, the state at that tick as `state.json`, a `screenshot.png` when one is given, and a README with the commands to watch (`linterna play <game> --replay`) and check (`linterna game-verify`) it. `REPORT_KEY` is F9; the next step binds it in the window. The first failing test is `crates/runtime/tests/bug_report.rs`, which does not compile on the parent because `bug_report` is missing.
+
+Results: a report of a Pong run at tick 75 holds 75 inputs, the seed and the final hash, its state matches the session's, its README names the replay command, and a second report at the same tick goes to `pong-t75-2` with its screenshot.
+
+## [F-95] F9 saves a bug report while playing
+
+Plan: bind F-94's report to the window. `PlayOptions` gains `bug_reports: Option<PathBuf>`; when it is set, F9 calls `bug_report::save`, which draws the current state offscreen at 1280 by 720 for the screenshot (writing the report without one, and saying why, when there is no GPU), writes the folder and prints where it went. The key is not passed to the game. `linterna play` and the facade's `linterna::play(...).run()` turn it on with `bug-reports/` in the folder the game started from; `Play::bug_reports(None)` turns it off or `Some(dir)` moves it. The first failing test is `crates/runtime/tests/bug_report_save.rs`, which does not compile on the parent because `save`, `DEFAULT_DIR` and `SCREENSHOT_SIZE` are missing.
+
+Results: saving a Pong run at tick 30 writes `pong-t30` with its replay (and a PNG screenshot where a GPU is present), and the defaults are `bug-reports` at 1280 by 720.
+
+## [F-96] Fractions, abs, signum, dot and length for fixed point
+
+Plan: building Warren, the most repeated awkwardness was raw fixed-point arithmetic: fractions written as `Fx(Fx::ONE.raw() * 3 / 10)`, hand-rolled absolute values and signs, dot products from components, and distance checks as `length_raw() < X.raw() as u32`. `Fx::ratio(n, d)` makes fractions (truncated toward zero; a zero `d` gives `n`, as `div` returns the dividend), `Fx::abs` wraps like `i32::wrapping_abs`, `Fx::signum` gives -1, 0 or 1, `Vec2Fx::dot` floors like `Fx::mul`, and `Vec2Fx::length` returns an `Fx`, saturating. All are integer only. The first failing test is `crates/fixed/tests/fx_helpers.rs`, which does not compile on the parent because the functions are missing.
+
+Results: 0.3, a half and -1.5 come out exactly as truncated Q16.16 values, abs and signum handle zero, small fractions and the most negative value, and a 3-4-5 vector has dot 25 and length 5.
+
+## [B-40] Wickwood levels load from text
+
+Plan: the start of Wickwood, a complete platformer on the facade alone: carry the last flame through a dark forest and its caves and relight a shrine at the end of each level. `crates/wickwood` is a new member made the way `cargo xtask new` makes one (its only engine dependency is `linterna`, with sound always built so the audio config can be tested headlessly). Levels are text grids in `levels/*.txt`, embedded with `include_str!`: a `theme|Title` line, then one character per tile for ground, one-way ledges, thorns, embers, the start, the shrine, checkpoint lamps, crawlers and moths. `Level::parse` names the first problem in a bad map; the sides of a level are walls and below it is a fall. Six levels, three in the woods and three in the caves, with more creatures as they go. The game itself only loads the chosen level and draws its ground so far. The first failing test is `crates/wickwood/tests/levels.rs`, which does not compile on the parent because the crate is missing.
+
+Results: every level parses with its start and shrine on solid ground, the woods come before the caves, creature counts never drop from one level to the next, bad maps are refused with a reason, and a game starts on any level but not a missing one.
+
+## [B-41] The lantern-bearer runs and jumps with coyote time and buffering
+
+Plan: Wickwood's player moves as fixed-point box movement against the tile grid, one axis at a time, so every landing and wall stop is exact. Running accelerates and slows by separate ground, air and friction rates; rising gravity is lighter than falling gravity so a jump floats at the top and lands with weight. The game-feel touches are all here: a jump still works for six ticks after running off a ledge (coyote time), a press up to seven ticks before landing jumps on landing (buffering), and letting go early caps the upward speed for a lower hop. Ledges (`=`) are solid only from above. `State::with_level` starts a game on any parsed map, which is how the tests bring their own small maps. The first failing test is `crates/wickwood/tests/movement.rs`, which does not compile on the parent because `wickwood::player` and `State::player` are missing.
+
+Results: she rests exactly on the ground, runs up to speed and stops flush against a wall, a held jump clears three tiles while a tap is under half that, coyote time and buffering work inside their windows and not after, and she jumps up through a ledge to stand on it.
+
+## [B-42] Embers, thorns, falls, lives, checkpoints and the shrine
+
+Plan: a level now has stakes. `wickwood::play` runs one tick of a level: the player moves, embers are picked up once each (ten points, and every fiftieth ember is an extra life), touching a checkpoint lamp lights it, thorns and a fall below the level cost a life, and the shrine ends the level. A death pauses play for a moment (`Mode::Dying`), then she comes back at the last lit checkpoint with a short safe time, or the game is over when no lives are left. Embers taken before a death stay taken. Each happening is an event with a position (`jump`, `land`, `ember`, `checkpoint`, `hurt`, `shrine`, `gameover`, `life`) for the sounds to come. Everything new is in the state and folded into the hash, the picked-up embers as bit words. The first failing test is `crates/wickwood/tests/hazards.rs`, which does not compile on the parent because `wickwood::play` and `Mode` are missing.
+
+Results: three embers are picked up once each for thirty points, thorns cost a life and she returns at the lit checkpoint with her embers kept, a pit costs a life, the shrine clears the level, the last life lost ends the game, and a dying player does not move.
+
+## [B-43] Crawlers and moths, and stomping them
+
+Plan: the creatures of the gloom. `wickwood::creatures` has two kinds. A crawler walks the ground and turns around at a wall, at thorns and at a drop, so it patrols its stretch forever; a moth roams two tiles either side of its roost on a triangle wave and bobs on a fixed-point sine (`Angle::sin`), each moth offset in phase so they do not move in step. Landing on either from above stomps it for fifty points and bounces her up (as high as a jump when jump is held); any other touch costs a life unless she is still safe after a respawn. A stomped creature lingers squashed for a moment and then vanishes. Creatures keep moving while she is dying, are built from the level's `g` and `m` tiles, and their positions, facing and squash timers are in the hash. The first failing test is `crates/wickwood/tests/creatures.rs`, which does not compile on the parent because `wickwood::creatures` and `State::creatures` are missing.
+
+Results: crawlers stay between their wall, thorns and drops and turn often; a moth stays within its range, covers most of it and bobs; landing on a crawler stomps it, bounces her up and scores; walking into one costs a life; a safe player walks through; and every level starts with its crawlers and moths.
+
+## [B-44] Title, level cards, pause, level progression, game over and victory
+
+Plan: Wickwood becomes a whole game. `wickwood::flow` adds the screens around the levels as modes of the game's own state, because the engine's `Shell` draws a fixed title of plain text and cannot show the game's art or name it in its own style. A game opens on the title; Action or Start begins a new game (full lives, no embers or score) on the configured level after a title card naming the level, which a press skips. Start pauses and resumes, and nothing moves while paused. A lit shrine waits a moment and then loads the next level with a fresh player, its embers and creatures; after the last shrine comes the victory screen. Game over and victory return to the title on a press. Each screen ignores presses for a moment, so a button held from the screen before does not skip it, and the press that skips a card is not also a jump. `skip_title` starts straight in play for tools. The first failing test is `crates/wickwood/tests/flow.rs`, which does not compile on the parent because `wickwood::flow` and the new modes are missing.
+
+Results: the title waits for a fresh press, Action leads through the first level's card into play, pause freezes the player and creatures, all six shrines lead level to level and then to victory and back to the title, game over returns to the title and the next game starts with full lives, and a session from the title replays to the same hash.
+
+## [B-45] A bot proves every level can be finished
+
+Plan: hand-designed levels need proof that they can be beaten. `wickwood::bot::solve` is a beam search over the game itself: from a level in play it tries eight held inputs (run, jump held or tapped, wait, back off) for eight ticks at a time, drops every try that loses a life, merges tries in nearly the same place and motion, keeps at most four per tile column so the beam does not all crowd into one dead end, and keeps the 48 that got furthest right. It returns the inputs of the first try to light the shrine. Writing it found a six-tile gap in level 3 that no jump crosses, so that level gains two stepping ledges. The first failing test is `crates/wickwood/tests/beatable.rs`, which does not compile on the parent because `wickwood::bot` is missing.
+
+Results: the bot reaches all six shrines without losing a life (754 to 1525 ticks each), and replaying its inputs through a fresh `Session` on each level lights the shrine; on a map walled off from its shrine it gives up.
+
+## [B-46] Animated sprites for the lantern-bearer, creatures and items
+
+Plan: Wickwood's things get pixel art. The characters are hand-drawn one character per pixel in `art/sprites.txt` with one shared palette (warm lantern ambers, a red cloak, gloom purples, moth dust and lamp bronze); `art/make_art.py` turns each sheet into a PNG strip and `cargo xtask assets` packs them into the atlas and `src/sprites.rs`. The lantern-bearer has nine 16 by 16 frames (two of breathing, four of running, jump, fall, hurt), crawlers walk on three frames and flatten when stomped, moths beat their wings on four, embers flicker and float, checkpoint lamps and the shrine are 16 by 32 and light up when touched or cleared, and thorns have a bramble and a crystal look per theme. `wickwood::draw` picks each frame from the state, mirrors whatever faces the other way, blinks the player while she is safe, and gives everything a stable draw id. The ground is still plain rectangles. The first failing test is `crates/wickwood/tests/sprites.rs`, which does not compile on the parent because `wickwood::draw` and `wickwood::sprites` are missing.
+
+Results: the atlas holds every sheet with its frame counts and sizes; the player's frame follows idle, running, jumping, falling and dying; crawlers and moths animate and a stomped crawler is flat; a level draws its player, creatures and items; she faces where she runs; a lit lamp and a lit shrine change frame; and no two things share a draw id.
+
+## [B-47] A following camera and autotiled ground
+
+Plan: the ground stops being rectangles and the view starts following her. `make_art.py` now draws a 16 by 16 tile sheet per theme: soil with grass on top for the woods and fitted mossy stone for the caves, sixteen variants each for which of the four neighbours are ground (outlined on the open sides, grassed or mossed only when open above), and a one-way ledge as the seventeenth frame. `wickwood::scenery` picks each tile's variant with `linterna::world::edge_mask`, draws only the tiles near the view, and builds a `linterna::game::Camera` per level: a one-tile deadzone, a tenth of the distance per tick, bounds at the level's edges so nothing past them shows, and trauma shake when she is hurt. The view is fifteen tiles tall so the 16 pixel art lands on exactly three screen pixels at 720 lines. The title screen's camera drifts along the first level. The camera itself is not serialized; its view centre is in the hash. The first failing test is `crates/wickwood/tests/scenery.rs`, which does not compile on the parent because `wickwood::scenery` is missing.
+
+Results: tile variants follow their neighbours (with the level's sides counting as ground), each theme draws from its own sheet with ledges on the last frame, only ground near the view is drawn, the camera follows a run smoothly and never shows past the left edge, and the title drifts.
+
+## [B-48] Parallax backgrounds for the woods and the caves
+
+Plan: the flat backdrop gets depth. `make_art.py` paints two 384 by 256 images per theme: for the woods a starry night sky with a large moon and far hills, then a nearer ragged line of dark pines with fireflies; for the caves a far wall of hanging rock with drips, then nearer stalactites, rocky mounds and glowing mushrooms. `wickwood::scenery` draws each with `linterna::game::Parallax`, the far one at a sixth of the camera's motion and the near one at two fifths, repeated side by side to fill the view, on layers behind the ground. The first failing test is `crates/wickwood/tests/backgrounds.rs`, which does not compile on the parent because `wickwood::scenery::backgrounds` and the background layers are missing.
+
+Results: each theme draws its own far and near images, both cover the whole view on layers behind the ground, and while she runs the far layer slides past slower than the near one; offscreen captures of levels 1, 3 and 4 show both themes reading clearly.
+
+## [B-49] Title logo, level cards, the playing HUD and friendlier keys
+
+Plan: the screens get words and pictures. `make_art.py` draws a WICKWOOD logo from ten by twelve pixel letters in `sprites.txt` with a warm gradient, an outline, a drop shadow and an ember for the dot of the I. `wickwood::hud` draws on the engine's 1280 by 720 screen space: the logo, a line of story, a blinking "Press Space or Enter" and the keys on the title (over the first level drifting by, with its items hidden); a card with "Shrine N of 6" and the level's name; lantern icons for lives, an ember count and a six digit score while playing; and its own words for pause, a lost game (with the prompt held back a moment so a held button does not skip it) and victory, all with drop shadows. The engine binds the arrows to the second player, so `wickwood::controls` merges both halves of the keyboard into one player and lets up jump too. The first failing test is `crates/wickwood/tests/screens.rs`, which does not compile on the parent because `wickwood::hud` and `wickwood::controls` are missing.
+
+Results: the title shows the logo with a blinking prompt and the keys, each level opens on a card naming it, play shows three life icons, the ember count and the score, pause, game over and victory show their words, and the arrows and up play the game; an offscreen capture of the title and of level 1 reads cleanly.
+
+## [B-50] Sound effects
+
+Plan: every event the game already emits gets a sound. `audio/make_audio.py` synthesizes eleven short effects with numpy (mono, 22050 Hz, 16 bit): a rising square chirp to jump, a soft thud to land, a two-note bell for an ember, a chime chord for a checkpoint lamp, a falling buzz to be hurt, a squelch to stomp, a bright arpeggio with a shimmer for a lit shrine, a falling four-note line for a lost game, a blip to select, a rising jingle for an extra life and a little fanfare for victory. `audio.json` maps each event to its sound on the effects bus, `wickwood::sounds` embeds them as `linterna::Sounds`, and `main.rs` hands them to `linterna::play`. The first failing test is `crates/wickwood/tests/sounds.rs`, which does not compile on the parent because `wickwood::sounds` is missing.
+
+Results: every sound decodes and nothing plays until the game asks, each effect plays its own sound once on the effects bus, and a bot playing level 1 from the title (then a pit level until the game is lost) emits only events that have sounds, including select, jump, land, ember, shrine, hurt and game over.
+
+## [B-51] Music for the title, the woods and the caves
+
+Plan: three looping tunes, though the engine's audio config plays one fixed music loop for a whole game. `make_audio.py` now writes each tune as two eight-beat phrases at 100 beats a minute (4.8 seconds, exactly 288 ticks) with a 1.2 second tail that rings into the next: a slow bell arpeggio in D minor for the title, a bouncing triangle-wave tune in A minor with soft hats for the woods, and a sparse, echoing E minor line for the caves. `wickwood::music` keeps the track, phrase count and ticks to the next phrase in the state; each phrase boundary it emits the next phrase as an event on the music bus. A track starts at once from silence, otherwise changes only at a boundary so two tunes never clash; the title tune also plays on victory and a lost game falls silent. The first failing test is `crates/wickwood/tests/music.rs`, which does not compile on the parent because `wickwood::music` is missing.
+
+Results: the title tune starts on the first tick and alternates its phrases every 288 ticks, a level's tune waits for the title phrase to end, the caves have their own tune, a lost game falls silent, every phrase plays once on the music bus, and the music is folded into the state hash; the audio files total 1.9 MB.
+
+## [B-52] Lantern light and feedback particles
+
+Plan: the wood should feel dark and every action should answer back. `wickwood::glow` sets the world's ambient light (dim under the moon, darker in the caves, brighter behind the title and on victory) and lights it with `DrawItem::Light`: her flickering lantern, a small glow on each ember not yet taken, lamps that brighten when lit, and a faint purple glow on the shrine that blazes and grows once it is lit. `wickwood::sparks` keeps three `linterna::game::particles::Emitter`s (warm sparks, dust and a red burst) and each tick bursts them from the game's own positioned events: sparks for an ember, a checkpoint or a shrine, dust from her feet when she jumps, lands or stomps, and a red burst when she is hurt. The emitters are folded into the hash but not serialized. The first failing test is `crates/wickwood/tests/feedback.rs`, which does not compile on the parent because `wickwood::glow` and `wickwood::sparks` are missing.
+
+Results: the caves are darker than the wood and the title brightest with no lights; the lantern, embers, lamps and shrine give light, taken embers stop glowing, a lit lamp is brighter and a lit shrine blazes; the lantern flickers; an ember bursts into sparks that die out and a jump kicks up dust; two identical runs hash the same with particles live. The bot proof still passes (27 s with the larger state to clone).
+
+## [B-53] Wickwood is registered with the app
+
+Plan: register Wickwood like Popfall and Survival so `linterna game-capture`, `game-state`, `game-verify`, the REPL and the MCP tools can run it. `crates/app/src/registry.rs` gains a preview entry with a short description, a `wickwood_audio_player` built from `wickwood::sounds`, a `run_command` arm with audio and a `verify_replay` arm; `crates/app/Cargo.toml` depends on `wickwood`. The first failing test is `crates/app/tests/wickwood_registered.rs`, which does not compile on the parent because `registry::wickwood_audio_player` is missing.
+
+Results: Wickwood is a preview but not in the default catalog, runs 400 ticks from its default config, records a replay that verifies, has a silent-until-asked audio player, and `--set /skip_title=true --set /start_level=5` starts the last level in play; `linterna game-capture wickwood` renders the title, a forest level and a cave level offscreen.
+
+## [B-54] Backgrounds wider than the screen
+
+Plan: the first captures through `linterna game-capture` showed two moons at once, because a 384 pixel background tiled at three screen pixels per art pixel is narrower than the 1280 pixel screen. `make_art.py` now paints all four backgrounds 512 pixels wide (with a few more stars), and `wickwood::scenery` draws them 32 tiles wide, so a landmark repeats only after 1536 screen pixels. The first failing test is `crates/wickwood/tests/wide_backgrounds.rs`, which fails on the parent because the packed backgrounds are 384 pixels wide and drawn 24 tiles wide.
+
+Results: every background frame is 512 by 256 and each copy is drawn 32 tiles wide, wider than the view, in both themes.
+
+## [F-98] Wickwood plays in the browser with its sounds and music
+
+Plan: the browser build learns Wickwood. `crates/web` depends on `wickwood` without its window feature, lists it in `GAMES`, validates its restart overrides, verifies its replays and saves, and starts it in the canvas on Web Audio. A new `web::game_audio_player` builds the audio player for the games that have sounds (Pong and Wickwood), and the player's shared `web_audio` puts it on Web Audio with the gesture listeners that unlock it, logging to the console and staying silent if a sound fails to load. Wickwood is attended, so it runs only while the canvas has focus, and it uses the same default bindings as the desktop, so `wickwood::controls` merges the arrows, Enter and `/` from the second player as before. The first failing test is `crates/web/tests/wickwood_web.rs`, which does not compile on the parent because `web::game_audio_player` is missing.
+
+Results: Wickwood is a web game a person plays, its audio player loads every effect and music phrase and stays silent until the game asks, Pong still has its player and Lantern has none, restarts accept `/skip_title=true` and `/start_level=5` and refuse `/start_level=9`, and a 300 tick desktop replay verifies in the web build with the same final hash.
+
+## [F-99] A Wickwood page and embed in the browser build
+
+Plan: `cargo xtask web` also writes `dist/web/wickwood/`: the shared module, an `index.html` titled "Wickwood, running in Linterna" in the site's dark palette with a plain lede, the download size, a Play button that loads the module only when pressed, a Controls section and a link back to the day eight devlog, an `embed.html` with only the canvas and its Play button that fills its frame for the devlog to show at `/play/wickwood/embed`, and the `play.js` both pages share. The pages are inline so the folder works on its own. The first failing test is `xtask/tests/web_wickwood_page.rs`, which does not compile on the parent because `xtask::web::wickwood_page`, `wickwood_embed` and `wickwood_script` are missing.
+
+Results: the page has its title, lede, size, Play button, Controls and back link and no em dash, the embed has the canvas, the Play button and the fallback but no heading, controls or devlog link, and the script loads the module on Play and starts Wickwood. `cargo xtask web` reports the shared module at 6434830 bytes (gzip 3356404, brotli 2723226), so the page says about 3 MB. Served locally in Chrome, both pages load on Play, the title runs with its music, a held Enter starts the first level, the arrows run and jump, and the console stays empty.

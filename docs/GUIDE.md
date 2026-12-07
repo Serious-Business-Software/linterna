@@ -9,7 +9,8 @@ From the repository root:
 ```sh
 cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
-cargo test -p samples                   # both games, played headlessly
+cargo run -p samples --bin popfall      # aim, bank off the walls and pop three of a colour
+cargo test -p samples                   # every sample, played headlessly
 ```
 
 Keys for player one: WASD to move, J or Shift for Action, Space for Start, Escape to quit. Player two uses the arrow keys. Gamepads work too.
@@ -18,87 +19,31 @@ Keys for player one: WASD to move, J or Shift for Action, Space for Start, Escap
 
 ## Start a game
 
-Make a crate next to the samples, for example `crates/mygame`:
+Make a new game from the starter:
 
-```toml
-# crates/mygame/Cargo.toml
-[package]
-name = "mygame"
-version.workspace = true
-edition.workspace = true
-publish = false
-
-[dependencies]
-linterna = { path = "../linterna" }
-serde = { version = "1", features = ["derive"] }
-schemars = "1"
-anyhow = "1"
+```sh
+cargo xtask new coin_rush                       # crates/coin_rush, part of this workspace
+cargo xtask new coin_rush --path ~/games/coin_rush   # a crate of its own, outside this repository
 ```
 
-A project outside this repository uses the same dependency with a path to `crates/linterna` in your checkout.
+Both copy `crates/starter`, a small complete game: move with the arrows or a stick, collect coins before the clock runs out, press Action to play again. Everything named `starter` is renamed (`coin_rush`, and `CoinRush` for the game type). Then:
 
-A game is a type that implements `Game`. Put the game in `src/lib.rs`, so tests can use it, and a tiny `src/main.rs` that plays it:
+```sh
+cargo run -p coin_rush      # play it (inside this repository)
+cargo test -p coin_rush     # its tests, headless
+```
+
+Outside the repository, run `cargo run` and `cargo test` in its folder; it depends on this checkout's `crates/linterna` by path.
+
+The game lives in `src/lib.rs`, so tests can use it, and `src/main.rs` plays it:
 
 ```rust
-// src/lib.rs
-use linterna::prelude::*;
-use serde::{Deserialize, Serialize};
-
-#[derive(Serialize, Deserialize, schemars::JsonSchema)]
-pub struct Config {
-    /// Quarter units per tick.
-    pub speed: i32,
-}
-
-#[derive(Clone, Serialize)]
-pub struct State {
-    #[serde(with = "linterna::game::serde_pos")]
-    pub pos: WorldPos,
-    pub speed: i32,
-}
-
-pub struct MyGame;
-
-impl Game for MyGame {
-    type Config = Config;
-    type State = State;
-    const NAME: &'static str = "mygame";
-    const TICK_RATE: u32 = 60;
-
-    fn init(config: &Config, _seed: u32) -> Result<State, ConfigError> {
-        let origin = WorldPos::from_units(Fx::ZERO, Fx::ZERO);
-        Ok(State { pos: origin, speed: config.speed })
-    }
-
-    fn tick(state: &mut State, inputs: &Inputs, _ctx: &mut TickCtx) {
-        let [x, y] = inputs.players[0].axis;
-        let step = Vec2Fx::new(Fx::from_int(x.into()), Fx::from_int(y.into()));
-        state.pos += step * Fx(Fx::ONE.raw() / 4 * state.speed);
-    }
-
-    fn hash(state: &State, h: &mut StateHasher) {
-        h.write_pos(state.pos);
-    }
-
-    fn draw(state: &State, out: &mut DrawList) {
-        let half = Vec2Fx::new(Fx::ONE, Fx::ONE);
-        out.push(1, false, DrawItem::Rect { center: state.pos, half, color: Color::White });
-    }
-
-    fn view(state: &State) -> View {
-        View { center: state.pos, half_height: Fx::from_int(10) }
-    }
-}
+linterna::play::<coin_rush::CoinRush>(coin_rush::Config::default())
+    .config_file(concat!(env!("CARGO_MANIFEST_DIR"), "/coin_rush.json"))
+    .run()
 ```
 
-```rust
-// src/main.rs
-fn main() -> anyhow::Result<()> {
-    linterna::run::<mygame::MyGame>(mygame::Config { speed: 1 }, 1)
-}
-```
-
-`cargo run -p mygame` opens the window.
+`config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on.
 
 ## What each part does
 
@@ -120,32 +65,41 @@ To store `Fx` or `Vec2Fx` in state or config, add `#[serde(with = "linterna::gam
 
 ## Test it
 
-A `Session` runs the game without a window:
+A `Session` runs the game without a window. The starter's `tests/` file shows the pattern:
 
 ```rust
-// tests/mygame.rs
 use linterna::prelude::*;
-use mygame::{Config, MyGame};
+use coin_rush::{Config, CoinRush};
 
 #[test]
-fn holding_right_moves_right_and_replays_the_same() {
+fn the_same_inputs_give_the_same_game() {
     let mut right = Inputs::default();
-    right.players[0] = PlayerInput { axis: [1, 0], buttons: 0 };
+    right.players[0].axis = [1, 0];
     let play = || {
-        let mut session = Session::<MyGame>::new(Config { speed: 2 }, 1, 60).unwrap();
-        for _ in 0..60 {
+        let mut session = Session::<CoinRush>::new(Config::default(), 7, 60).unwrap();
+        for _ in 0..300 {
             session.step(&right);
         }
-        session
+        session.hash()
     };
-    let (a, b) = (play(), play());
-    assert_eq!(a.hash(), b.hash());
-    let origin = WorldPos::from_units(Fx::ZERO, Fx::ZERO);
-    assert_eq!((a.state().pos - origin).x, Fx::from_int(30));
+    assert_eq!(play(), play());
 }
 ```
 
-`session.seek(tick)` jumps back to any earlier tick, and `session.record()` saves a replay.
+`session.state()` reads the state, `session.events()` the events of the last tick, `session.seek(tick)` jumps back to any earlier tick, and `session.record()` saves a replay.
+
+## Watch a run
+
+A game listed in `crates/app/src/registry.rs` can be recorded and played back in a window, with sound:
+
+```sh
+cargo run -p app --bin linterna -- game-run survival --ticks 3600 --record run.json
+cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
+```
+
+`linterna play <game> --config file.json` also reloads the config file when it changes.
+
+Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
 
 ## Sound
 
@@ -179,10 +133,12 @@ Everything is reachable through `linterna`:
 | `linterna::scene` | Node trees with transforms, components and prefabs |
 | `linterna::locale` | String tables, plurals, number formatting and text direction |
 | `linterna::game` | Cameras, animation clips, particles, parallax, UI panels and text |
+| `linterna::nav` | Navigation meshes and path finding on them, including meshes that change |
+| `linterna::ai` | Behaviour trees, state machines and a blackboard |
 
-Path finding on navigation meshes, behaviour trees and state machines, autotiling, and Tiled and LDtk import are landing next.
+`Angle` (in the prelude) gives fixed-point `sin`, `cos` and a unit vector with `to_vec`, and `Angle::from_degrees(90)`.
 
 ## Known gaps
 
-- Assets are embedded at build time; there is no hot reload yet.
+- Images and sounds are embedded at build time and do not reload while the game runs; configs do.
 - New games are not yet listed in the `linterna mcp` agent server; that needs an entry in `crates/app/src/registry.rs`.

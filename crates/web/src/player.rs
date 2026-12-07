@@ -501,6 +501,32 @@ fn run<G: Game + 'static>(
     Ok(())
 }
 
+/// The game's audio player on Web Audio (silent when the browser has none), with the gesture listeners that unlock it.
+fn web_audio(
+    canvas: &web_sys::HtmlCanvasElement,
+    game: &str,
+) -> (
+    Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    Option<GestureUnlockGuard>,
+) {
+    let (backend, unlock_guard) = match audio::WebBackend::try_new() {
+        Ok(web_backend) => {
+            let guard = GestureUnlockGuard::attach(canvas, web_backend.context().clone());
+            (Box::new(web_backend) as Box<dyn AudioBackend>, guard)
+        }
+        Err(err) => (audio::backend_or_silent(Err(err)), None),
+    };
+    let audio = match crate::game_audio_player(game, backend) {
+        Some(Ok(player)) => Some(player),
+        Some(Err(e)) => {
+            web_sys::console::error_1(&format!("sound is off: {e:#}").into());
+            None
+        }
+        None => None,
+    };
+    (audio, unlock_guard)
+}
+
 pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyhow::Result<()> {
     let canvas = web_sys::window()
         .and_then(|w| w.document())
@@ -511,14 +537,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
     RUNNING_GAME.with(|running| *running.borrow_mut() = Some(game.to_string()));
     match game {
         "pong" => {
-            let (backend, unlock_guard) = match audio::WebBackend::try_new() {
-                Ok(web_backend) => {
-                    let guard = GestureUnlockGuard::attach(&canvas, web_backend.context().clone());
-                    (Box::new(web_backend) as Box<dyn AudioBackend>, guard)
-                }
-                Err(err) => (audio::backend_or_silent(Err(err)), None),
-            };
-            let audio = pong::sounds::audio_player(backend).ok();
+            let (audio, unlock_guard) = web_audio(&canvas, game);
             run::<pong::Pong>(
                 canvas,
                 at,
@@ -544,6 +563,21 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
         "playground" => {
             let default = include_str!("../../playground/playground.json");
             run::<playground::Playground>(canvas, at, default, seed, sets, None, None, false, true)
+        }
+        "wickwood" => {
+            let (audio, unlock_guard) = web_audio(&canvas, game);
+            let default = crate::WICKWOOD_CONFIG;
+            run::<wickwood::Wickwood>(
+                canvas,
+                at,
+                default,
+                seed,
+                sets,
+                audio,
+                unlock_guard,
+                false,
+                false,
+            )
         }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
