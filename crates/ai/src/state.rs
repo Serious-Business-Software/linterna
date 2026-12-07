@@ -1,18 +1,32 @@
 //! A data-driven finite state machine with guarded transitions, hooks and bounded history.
 
 use std::fmt;
+use std::sync::Arc;
 
 use game::StateHasher;
 use serde::{Deserialize, Serialize};
 
-type Guard<C> = Box<dyn Fn(&C) -> bool>;
-type Hook<C> = Box<dyn Fn(&mut C)>;
+// Shared, thread-safe closures make a machine definition plain data: it is `Clone`, and it is
+// `Send + Sync` whenever its states and events are, so it can live in a `static`.
+type Guard<C> = Arc<dyn Fn(&C) -> bool + Send + Sync>;
+type Hook<C> = Arc<dyn Fn(&mut C) + Send + Sync>;
 
 struct Rule<S, E, C> {
     from: S,
     event: E,
     to: S,
     guard: Option<Guard<C>>,
+}
+
+impl<S: Clone, E: Clone, C> Clone for Rule<S, E, C> {
+    fn clone(&self) -> Self {
+        Self {
+            from: self.from.clone(),
+            event: self.event.clone(),
+            to: self.to.clone(),
+            guard: self.guard.clone(),
+        }
+    }
 }
 
 /// One transition that happened, with the tick it happened at.
@@ -154,11 +168,26 @@ pub(crate) fn hash_json<T: Serialize + ?Sized>(value: &T, h: &mut StateHasher) {
 /// Guards run in insertion order and the first matching rule wins. Enter hooks run after
 /// the state changes, exit hooks before it, and a self transition runs both and resets the
 /// time in state.
+///
+/// Guards and hooks must be `Send + Sync`, so a machine is `Clone` (clones share the closures)
+/// and is `Send + Sync` whenever `S` and `E` are. Keep one in a `static` with
+/// [`std::sync::LazyLock`] and every agent can use it.
 pub struct StateMachine<S, E, C> {
     rules: Vec<Rule<S, E, C>>,
     enters: Vec<(S, Hook<C>)>,
     exits: Vec<(S, Hook<C>)>,
     history_limit: u32,
+}
+
+impl<S: Clone, E: Clone, C> Clone for StateMachine<S, E, C> {
+    fn clone(&self) -> Self {
+        Self {
+            rules: self.rules.clone(),
+            enters: self.enters.clone(),
+            exits: self.exits.clone(),
+            history_limit: self.history_limit,
+        }
+    }
 }
 
 impl<S, E, C> Default for StateMachine<S, E, C> {
@@ -201,26 +230,26 @@ impl<S, E, C> StateMachine<S, E, C> {
         from: S,
         event: E,
         to: S,
-        guard: impl Fn(&C) -> bool + 'static,
+        guard: impl Fn(&C) -> bool + Send + Sync + 'static,
     ) -> Self {
         self.rules.push(Rule {
             from,
             event,
             to,
-            guard: Some(Box::new(guard)),
+            guard: Some(Arc::new(guard)),
         });
         self
     }
 
     /// Runs `hook` after entering `state`.
-    pub fn on_enter(mut self, state: S, hook: impl Fn(&mut C) + 'static) -> Self {
-        self.enters.push((state, Box::new(hook)));
+    pub fn on_enter(mut self, state: S, hook: impl Fn(&mut C) + Send + Sync + 'static) -> Self {
+        self.enters.push((state, Arc::new(hook)));
         self
     }
 
     /// Runs `hook` before leaving `state`.
-    pub fn on_exit(mut self, state: S, hook: impl Fn(&mut C) + 'static) -> Self {
-        self.exits.push((state, Box::new(hook)));
+    pub fn on_exit(mut self, state: S, hook: impl Fn(&mut C) + Send + Sync + 'static) -> Self {
+        self.exits.push((state, Arc::new(hook)));
         self
     }
 

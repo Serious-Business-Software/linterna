@@ -4140,3 +4140,8 @@ Results: the snippets compile and run as written against the current APIs.
 Plan: WG-9 read a crate's manifest at the candidate first, so a step could add a `linterna` dependency to an engine crate such as `app` and get the 600 line game budget in the same step. The size check now reads the manifest at the parent and falls back to the candidate only for a crate the step creates. The first failing test is `xtask/tests/gate_size_game_kind.rs`, where a 400 line change to a crate that gains the facade in the same step counted as game lines on the parent.
 
 Results: that change counts as 400 engine lines, a crate created with a facade dependency still counts as game code, and the xtask suite passes (414 tests).
+## [WG-5] A state machine is shareable data
+
+Plan: `ai::StateMachine` held its guards and hooks as `Box<dyn Fn>`, so a machine was neither `Clone` nor `Sync` and Warren kept its guard machine in a `thread_local` (`crates/warren/src/guard.rs`). Guards and hooks are now `Arc<dyn Fn ... + Send + Sync>`: `transition_if`, `on_enter` and `on_exit` ask for `Send + Sync` closures, the machine is `Clone` (clones share the closures) and is `Send + Sync` whenever its states and events are. Every closure in the workspace already met the new bound. Warren now keeps its machine in a `static LazyLock`; the machine is not part of the hash, so Warren's hash does not change. The first failing test is `crates/ai/tests/state_machine_shared.rs`, which did not compile on the parent because a machine in a `static` must be `Sync` and a boxed hook is not.
+
+Results: a machine in a `static LazyLock` runs on two threads, a clone keeps its guards and enter hooks, and the existing state machine and Warren tests pass unchanged.
