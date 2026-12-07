@@ -4462,3 +4462,9 @@ Results: the surface texture's bytes, swapped from BGRA to RGBA, equal the readb
 Plan: docs only. `docs/superpowers/specs/2026-12-07-garland-design.md` sets out the rules (six silhouetted colours, swaps, cascades, ribbons, lanterns, snow globes and their combinations), the blockers and goals (snow, ice, presents, score, colour counts), the endless levels generated from the seed and level number and checked by a headless bot before they are offered, the determinism rules, the portrait presentation in world space with a defined safe area, the art style guide, the sound plan and what to wire for iOS later. No test: a design commit.
 
 Results: the design note is written; the crate follows from M-2.
+
+## [M-2] The Garland crate and its board
+
+Plan: new crate `crates/garland` on the `linterna` facade only (`--allow-new-member garland`), laid out like Wickwood (a `window` default feature, sound always built). `board.rs` holds the grid of cells (open or a hole, snow layers, ice strength, an optional piece), pieces with unique ids (a gem of one of six colours with an optional power, a snow globe, or a present), the counter-based random draws (`fixed::rand` keyed by seed, level and a draw counter, with separate streams), and `fill`, which gives every empty free cell a gem whose colour completes no run of three with the two cells left of it or above it. Rows count down from the top so gravity goes to larger `y`. The first failing test is `crates/garland/tests/board.rs` (no `garland` crate on the parent).
+
+Results: filled boards with a hole and an ice cell have no runs of three over 200 seeds and a gem in exactly the free cells; the same seed and level give the same board and a different seed or level gives another; ids are unique and swaps exchange pieces.
