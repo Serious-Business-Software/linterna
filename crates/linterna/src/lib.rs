@@ -38,6 +38,7 @@ pub mod bindings {
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
+    pub use game::HashState;
     pub use game::session::Session;
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, Event, Game, Inputs, PlayerInput, Space,

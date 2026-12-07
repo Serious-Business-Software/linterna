@@ -62,6 +62,7 @@ Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Spa
 - **`init`** builds the starting state from the config. Return `ConfigError::Invalid` with the field name for a bad config; agents and tools show it.
 - **`tick`** advances one fixed step. `inputs.players[0]` holds the axis (`-1..=1` on each) and a button bitset; test buttons with `input.buttons & buttons::ACTION != 0`.
 - **`hash`** folds the state into a hash. Include everything that affects play. Replays and tests compare these hashes.
+  `h.write(&value)` writes any `HashState` value in one call: integers, `bool`, `Fx`, `WorldPos`, `TileCoord`, and `Vec`, `Option`, arrays, tuples and `BTreeMap`s of them. For your own types, `impl HashState for Guard { fn hash(&self, h: &mut StateHasher) { ... } }` rather than an inherent `pub fn hash`, which clippy's `should_implement_trait` flags.
 - **`draw`** lists what to show: rects, circles, see-through fills, sprites, text and numbers in world units. The id (the first argument of `push`) should stay the same for the same thing across ticks, so the renderer can smooth motion between ticks.
 - **`view`** says where the camera looks and how many world units fit half the screen height.
 

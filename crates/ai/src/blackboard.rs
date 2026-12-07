@@ -237,3 +237,15 @@ impl<K: Ord + Serialize> Blackboard<K> {
         }
     }
 }
+
+impl game::HashState for Value {
+    fn hash(&self, h: &mut StateHasher) {
+        Value::hash(self, h);
+    }
+}
+
+impl<K: Ord + Serialize> game::HashState for Blackboard<K> {
+    fn hash(&self, h: &mut StateHasher) {
+        Blackboard::hash(self, h);
+    }
+}

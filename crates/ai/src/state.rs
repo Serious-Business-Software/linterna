@@ -312,3 +312,9 @@ where
         Ok(record)
     }
 }
+
+impl<S: Serialize, E: Serialize> game::HashState for MachineState<S, E> {
+    fn hash(&self, h: &mut StateHasher) {
+        MachineState::hash(self, h);
+    }
+}

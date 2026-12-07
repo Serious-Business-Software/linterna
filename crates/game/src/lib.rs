@@ -17,6 +17,7 @@ pub mod serde_fx;
 pub mod serde_pos;
 pub mod session;
 pub mod shell;
+pub mod state_hash;
 pub mod text;
 pub mod ui;
 
@@ -35,6 +36,7 @@ pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
+pub use state_hash::HashState;
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 
 /// A rejected configuration, naming the field and what is wrong with it.

@@ -601,3 +601,9 @@ fn compile<C>(node: BuildNode<C>, nodes: &mut Vec<Node<C>>) -> usize {
         }
     }
 }
+
+impl game::HashState for TreeRuntime {
+    fn hash(&self, h: &mut StateHasher) {
+        TreeRuntime::hash(self, h);
+    }
+}

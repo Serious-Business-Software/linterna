@@ -69,3 +69,11 @@ pub(crate) fn world_pos(raw: [i64; 2]) -> WorldPos {
         local: raw.map(|v| Fx(v.rem_euclid(POS_CHUNK) as i32)),
     }
 }
+
+/// `x` then `y`.
+impl game::HashState for TileCoord {
+    fn hash(&self, h: &mut game::StateHasher) {
+        h.write_i32(self.x);
+        h.write_i32(self.y);
+    }
+}

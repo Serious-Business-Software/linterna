@@ -111,3 +111,9 @@ impl Serialize for TileMap {
         self.diff().serialize(serializer)
     }
 }
+
+impl game::HashState for TileMap {
+    fn hash(&self, h: &mut StateHasher) {
+        TileMap::hash(self, h);
+    }
+}
