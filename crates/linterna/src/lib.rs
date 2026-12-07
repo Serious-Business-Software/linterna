@@ -37,6 +37,7 @@ pub mod bindings {
 
 /// The names nearly every game uses.
 pub mod prelude {
+    pub use fixed::Rng;
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
     pub use game::HashState;
     pub use game::session::Session;

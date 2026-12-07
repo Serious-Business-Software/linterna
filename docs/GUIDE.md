@@ -71,7 +71,7 @@ Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Spa
 Every rule below keeps a replay identical:
 
 1. **No floats in game state or logic.** Use `Fx`, a fixed-point number (`Fx::ONE` is one unit), with `+ - * /`, and `Vec2Fx` and `WorldPos` for vectors and positions. Build values with `Fx::from_int(3)` or `Fx::parse("1.5")`.
-2. **All randomness comes from `ctx.rand(stream, id)`.** It is seeded from the session seed. Give each kind of draw its own `stream` and a changing `id`, such as a spawn counter.
+2. **All randomness comes from `ctx.rand(stream, id)`.** It is seeded from the session seed. Give each kind of draw its own `stream` and a changing `id`, such as a spawn counter. Outside a tick, such as building a level in `init`, use `Rng::new(seed)` (or `Rng::with_stream(seed, stream)`) for `below`, `range`, `chance`, `fraction`, `choose` and `shuffle`; it is integer only and replays the same draws for the same seed.
 3. **No `HashMap` iteration, clocks or threads in `tick`.** Use `Vec` or `BTreeMap`.
 
 To store `Fx` or `Vec2Fx` in state or config, add `#[serde(with = "linterna::game::serde_fx")]` (or `serde_fx::vec2`). Positions use `linterna::game::serde_pos`. A config field also needs `#[schemars(with = "i32")]`. Values are written as raw integers, so `65536` is one unit.
