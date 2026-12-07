@@ -4946,3 +4946,9 @@ Results: `xcodebuild -scheme Wickwood -destination 'generic/platform=iOS Simulat
 Plan: add the Xcode steps to `docs/ios.md` (open `ios/Wickwood/Wickwood.xcodeproj`, pick the iPhone, Run), what the project does and how to change it, the command-line builds, the new bundle id, and what TestFlight still needs now that signing works. Documentation only, so there is no failing test.
 
 Results: `docs/ios.md` updated.
+
+## [F-154] What a game may know about its device
+
+Plan: a new `game::platform` module with `Platform` (touch, mobile, the `InputKind` used last, and the `SafeArea` insets in virtual screen pixels), `InputKind` and `Lifecycle`. `Platform` is not state: it reaches only a new `Game::draw_on(state, platform, out)`, which defaults to `draw`, so it changes prompts and HUD placement but never a hash; `Shell` forwards it to the wrapped game. Going to the background and returning do change state (a game pauses), so they are recorded input: two new player one button bits, `buttons::BACKGROUNDED` (the last tick before the app stops) and `buttons::RESUMED` (the first tick back), read with `Inputs::lifecycle`. Replays store them like any button and old replays never set them, so determinism holds with no format change. `Shell` pauses on `BACKGROUNDED` as it does on Back. The first failing test is `crates/game/tests/platform_api.rs`, which does not compile on the parent because `game::platform` and the new bits are missing.
+
+Results: the default platform is a desktop with a keyboard and no insets; touch prompts follow the last input (a pad in hand wants pad prompts); the safe rect is the screen less its insets; the lifecycle bits are read from player one only and survive a JSON round trip; `draw_on` falls back to `draw`; and a playing `Shell` pauses when backgrounded. The whole game suite passes.

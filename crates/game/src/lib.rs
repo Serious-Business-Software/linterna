@@ -11,6 +11,7 @@ pub mod nineslice;
 pub mod overrides;
 pub mod parallax;
 pub mod particles;
+pub mod platform;
 pub mod render;
 pub mod replay;
 pub mod serde_fx;
@@ -95,6 +96,13 @@ pub trait Game: Sized {
     fn hash(state: &Self::State, h: &mut StateHasher);
     fn draw(state: &Self::State, out: &mut DrawList);
     fn view(state: &Self::State) -> View;
+    /// Draws for the device the game is on, such as "Tap" prompts on a touch screen or a HUD kept inside the safe
+    /// area. Runners call this; by default it is `draw`. `platform` is not state, so it must change only what is
+    /// drawn.
+    fn draw_on(state: &Self::State, platform: &platform::Platform, out: &mut DrawList) {
+        let _ = platform;
+        Self::draw(state, out);
+    }
     /// The coordinate space live input records for the mouse. UI games can choose
     /// [`Space::Screen`] for virtual pixel coordinates.
     fn mouse_space(_state: &Self::State) -> Space {

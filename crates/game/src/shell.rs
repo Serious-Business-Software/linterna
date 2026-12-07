@@ -336,7 +336,8 @@ impl<G: Game> Game for Shell<G> {
 
     fn tick(state: &mut Self, inputs: &Inputs, ctx: &mut TickCtx) {
         let pressed = inputs.players[0].buttons & !state.previous.players[0].buttons;
-        let back = pressed & buttons::BACK != 0;
+        // Going to the background pauses play, as Back does (F-154).
+        let back = pressed & (buttons::BACK | buttons::BACKGROUNDED) != 0;
         match state.phase {
             ShellPhase::Playing
                 if back || (pressed & buttons::START != 0 && !G::reserves_start(&state.inner)) =>
@@ -408,12 +409,16 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn draw(state: &Self, out: &mut DrawList) {
+        Self::draw_on(state, &crate::platform::Platform::default(), out);
+    }
+
+    fn draw_on(state: &Self, platform: &crate::platform::Platform, out: &mut DrawList) {
         if state.phase == ShellPhase::Playing {
-            G::draw(&state.inner, out);
+            G::draw_on(&state.inner, platform, out);
             return;
         }
         if state.phase == ShellPhase::Replaying {
-            G::draw(&state.inner, out);
+            G::draw_on(&state.inner, platform, out);
             push_text(
                 out,
                 u32::MAX - 10,

@@ -18,6 +18,11 @@ pub mod buttons {
     pub const RUN: u16 = 16;
     pub const INTERACT: u16 = 32;
     pub const SLEEP: u16 = 64;
+    /// Set on player one for the last tick before the app goes to the background (F-154). Recorded like any
+    /// button, so replays see it on the same tick.
+    pub const BACKGROUNDED: u16 = 1 << 14;
+    /// Set on player one for the first tick after the app returns to the foreground.
+    pub const RESUMED: u16 = 1 << 15;
 }
 
 /// Button bits for `MouseInput::buttons`.
@@ -169,6 +174,19 @@ fn one_to_four<'de, D: Deserializer<'de>>(d: D) -> Result<[PlayerInput; 4], D::E
 }
 
 impl Inputs {
+    /// The app going to the background or returning on this tick, from player one's lifecycle bits.
+    pub fn lifecycle(&self) -> Option<crate::platform::Lifecycle> {
+        use crate::platform::Lifecycle;
+        let held = self.players[0].buttons;
+        if held & buttons::BACKGROUNDED != 0 {
+            Some(Lifecycle::Backgrounded)
+        } else if held & buttons::RESUMED != 0 {
+            Some(Lifecycle::Resumed)
+        } else {
+            None
+        }
+    }
+
     /// The recorded aim for a player slot, if present.
     pub fn aim(&self, player: usize) -> Option<[i16; 2]> {
         self.aim.get(player).copied().flatten()
