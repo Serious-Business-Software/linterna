@@ -462,3 +462,52 @@ About 44 steps. After U-0, U-1 and U-2 run in parallel; U-3 and U-4 follow U-1 i
 ## Decisions
 
 The determinism boundary was decided by the owner on 2026-12-07, as recorded at the top of this contract. The owner approved this contract on 2026-12-07 with the recommended answer to all eleven open questions in the design, so the contract stands as written.
+
+## Clarifications (2026-12-07, after U-0)
+
+The coordinator approved these after U-0 landed. They settle what the contract left open, and the numbers below are now frozen: layout, describe and golden tests depend on them, so changing one is a contract change.
+
+### Default theme metrics
+
+All values are virtual pixels at 100% text scale on the 1280 by 720 virtual screen. They are chosen so the default text is at least 12 output pixels at a 640 by 360 output (half scale) and about 13 points on a phone held sideways.
+
+- **Text styles.** `small` 20, `body` 24, `heading` 32, `title` 48. A label, rich text, button, toggle, slider label, tabs and text field use `body`; tooltips and slot counts use `small`. A widget whose class names a text style (`small`, `body`, `heading`, `title`) uses that style instead. Rule 13 picks the packed size.
+- **Packed sizes.** The default font (Atkinson Hyperlegible) is packed at 12, 16, 20, 24, 32, 40, 48 and 64 px in an atlas 1024 wide, well inside 2048 by 2048.
+- **Containers.** Screens, modals, rows, columns, grids, stacks, scrolls and lists take their padding and gap only from the widget (`padding`, `gap`, default 0). The theme never adds space to a container, so container arithmetic does not depend on the theme. Scroll bars are 6 wide, drawn over the content inside the viewport's edge, and take no layout space.
+- **Leaf controls.** Fit size is the content plus the theme padding, plus the widget's own `padding` on top, then the minimum. Theme padding is top, right, bottom, left.
+
+| Role | Content | Theme padding | Minimum (w by h) |
+| --- | --- | --- | --- |
+| Label, rich text | The text, wrapped to the width it is given | 0 | none |
+| Image | The sprite's frame size | 0 | none |
+| Button | The label | 12, 24, 12, 24 | 96 by 48 |
+| Toggle | A 32 by 32 box, a gap of 12, then the label | 8, 8, 8, 8 | 0 by 48 |
+| Slider | The label above a 240 by 32 track row, with a gap of 8 | 8, 8, 8, 8 | 0 by 48 |
+| Progress | 200 by 16 | 0 | none |
+| Tabs | Each tab's label with 10, 20, 10, 20 around it, tabs 4 apart, and a 4 high selection bar under them | 0 | each tab 0 by 48 |
+| Slot | 64 by 64, the sprite drawn at the largest whole multiple that fits | 0 | none |
+| Text field | 320 wide, one `body` line tall | 12, 12, 12, 12 | 0 by 48 |
+| Spacer | Nothing | 0 | none |
+
+- **Rich text.** An icon span is a square as tall as the line. A prompt span is its label in `small`, boxed with 0, 8, 0, 8 around it, as tall as the line. Both are unbreakable.
+- **Not layout.** The focus ring is 3 wide, drawn outside the widget's rectangle. A tooltip is `small` text with 8, 12, 8, 12 around it, at most 360 wide, placed 8 below its widget and moved into the safe area. The modal scrim covers the whole virtual screen. None of these take layout space.
+
+### Host types
+
+- **`UiEnv` and `UiView`.** Both are small structs that later lanes only add to. Tests build them from `UiEnv::headless()` and `UiView::new()`, with struct update syntax (`..`) when they change a field, so added fields never break a frozen test.
+- **Safe area.** Until the iOS platform API merges, `UiEnv` has no `platform` or `prompts` field. The safe area is a plain inset in virtual pixels: `UiEnv::safe_area: Insets { top, right, bottom, left }`, zero by default. The safe-area fixtures of test 11 are defined in the test.
+- **`PromptTable`.** It stays in crate `ui` as plain data: a control or action name maps to its prompt label per input kind. Its builder from `ActionMap` and `ActionManifest` lives on the host side (runtime or app), so `ui` never depends on runtime. `ActionMap` stays where it is.
+- **World anchors.** `layout` takes the pointer camera as `Option<&View>` (the `game::View` the pointer camera was built from). A world point maps to the virtual screen in fixed point: x is `640 + dx * 360 / half_height` and y is `360 - dy * 360 / half_height`, where `dx` and `dy` are the point's offset from the view's centre, each floored to a whole virtual pixel. With no view, a world-anchored panel is placed against the screen frame.
+
+### Landing order
+
+U-2's theme step and its `Catalog::lookup` and `Strings` step land before U-1's text steps. U-1's container and placement steps do not need them. Test 9 lands as a coverage-only commit after U-2.
+
+### Rulings on U-0 questions
+
+1. Not every frozen `Inputs` literal used `..`: `crates/runtime/tests/input_coordinator_contract.rs` needed a protected edit adding `ui: None`.
+2. `Widget::key` is the label's string key when the label is a `TextRef::Key`, else empty.
+3. A slider value snapped by rule 3 that lands past `max` steps back by one `step`, so it never exceeds the range.
+4. Rule 5's unnamed simulation event kinds are `ui.alternate` (Alternate), `ui.edit` (EditStarted) and `ui.put_down` (PutDown). `ui.move` carries the target slot's id. An activation rule 5 ignores gives no event but still sets focus.
+5. Under rule 3, a `Text` chunk is rejected once the pending text has reached `max_bytes`. So the host side (the resolver, U-4) cuts committed text to the field's `max_bytes` at a character boundary before chunking. Rule 5's truncation still applies to a final chunk that crosses the limit.
+7. Test 40's new-names check is `crates/linterna/tests/ui_names_do_not_collide.rs`. The render lane's existing `existing_games_build_and_pass_unchanged` is rerun unchanged.
