@@ -648,10 +648,8 @@ fn ios_scene_setup() {
 /// Sets up the iOS audio session and starts watching it (F-147).
 #[cfg(all(target_os = "ios", feature = "audio"))]
 fn ios_audio_session() -> audio::SessionPolicy {
-    if let Err(e) = ios_native::audio_session::configure() {
-        eprintln!("audio session not configured: {e}");
-    }
     ios_native::audio_session::observe();
+    ios_native::audio_session::configure();
     audio::SessionPolicy::default()
 }
 
@@ -674,11 +672,16 @@ impl<G: Game> GameRunner<G> {
                 }
                 Note::MediaServicesReset => SessionEvent::MediaServicesReset,
                 Note::OtherAudio(on) => SessionEvent::OtherAudio(on),
+                Note::Configured(Err(e)) => {
+                    eprintln!("audio session not configured: {e}");
+                    SessionEvent::Configured
+                }
+                Note::Configured(Ok(())) => SessionEvent::Configured,
             })
             .collect();
         events.extend(event);
-        if matches!(event, Some(SessionEvent::Foreground)) || self.frames == 0 {
-            events.push(SessionEvent::OtherAudio(native::other_audio_playing()));
+        if matches!(event, Some(SessionEvent::Foreground)) {
+            native::check_other_audio();
         }
         for event in events {
             let Some(action) = self.audio_policy.handle(event) else {
@@ -694,9 +697,11 @@ impl<G: Game> GameRunner<G> {
                     Ok(())
                 }
                 SessionAction::Restart => audio.restart(),
-                SessionAction::Reconfigure => native::configure()
-                    .map_err(audio::AudioError::Device)
-                    .and_then(|()| audio.restart()),
+                // The stream restarts when the policy sees `Configured`.
+                SessionAction::Reconfigure => {
+                    native::configure();
+                    Ok(())
+                }
             };
             if let Err(e) = restarted {
                 eprintln!("audio did not restart: {e}");

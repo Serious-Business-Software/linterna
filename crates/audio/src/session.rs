@@ -46,14 +46,17 @@ pub enum SessionEvent {
     OtherAudio(bool),
     Background,
     Foreground,
+    /// The session finished being set up. Setting it up can block, so the platform does it off the main thread
+    /// and reports here when it is done (F-156).
+    Configured,
 }
 
-/// What the platform layer should do. `Reconfigure` includes a restart.
+/// What the platform layer should do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SessionAction {
     /// Open the output stream again.
     Restart,
-    /// Set the session's category up again, activate it and open the output stream again.
+    /// Set the session's category up again and activate it, then report `Configured`; the stream restarts then.
     Reconfigure,
     /// Silence the music bus (true) or give it back its volume (false).
     SilenceMusic(bool),
@@ -66,6 +69,8 @@ pub struct SessionPolicy {
     background: bool,
     interrupted: bool,
     pending: Option<SessionAction>,
+    /// A reconfigure was asked for and its `Configured` has not come yet.
+    awaiting: bool,
 }
 
 impl SessionPolicy {
@@ -85,7 +90,14 @@ impl SessionPolicy {
                 | RouteChange::ConfigurationChange,
             ) => self.want(SessionAction::Restart),
             SessionEvent::RouteChanged(_) => None,
-            SessionEvent::MediaServicesReset => self.want(SessionAction::Reconfigure),
+            SessionEvent::MediaServicesReset => {
+                self.awaiting = true;
+                self.want(SessionAction::Reconfigure)
+            }
+            SessionEvent::Configured if std::mem::take(&mut self.awaiting) => {
+                self.want(SessionAction::Restart)
+            }
+            SessionEvent::Configured => None,
             SessionEvent::OtherAudio(playing) => Some(SessionAction::SilenceMusic(playing)),
             SessionEvent::Background => {
                 self.background = true;

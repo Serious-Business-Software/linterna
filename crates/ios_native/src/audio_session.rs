@@ -17,9 +17,10 @@ use objc2_foundation::{
 };
 use std::cell::RefCell;
 use std::ptr::NonNull;
+use std::sync::Mutex;
 
 /// A change to the audio session, as the system reported it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Note {
     InterruptionBegan,
     InterruptionEnded,
@@ -29,21 +30,54 @@ pub enum Note {
     MediaServicesReset,
     /// Another app's audio started (true) or stopped (false), and game music should give way to it.
     OtherAudio(bool),
+    /// `configure` finished, with the error text if the system refused.
+    Configured(Result<(), String>),
+}
+
+/// Notes from the notification blocks (main thread) and from `configure`'s worker thread.
+static NOTES: Mutex<Vec<Note>> = Mutex::new(Vec::new());
+
+fn push(note: Note) {
+    if let Ok(mut notes) = NOTES.lock() {
+        notes.push(note);
+    }
 }
 
 thread_local! {
-    static NOTES: RefCell<Vec<Note>> = const { RefCell::new(Vec::new()) };
     static OBSERVERS: RefCell<Vec<Retained<ProtocolObject<dyn NSObjectProtocol>>>> =
         const { RefCell::new(Vec::new()) };
 }
 
-/// Sets the Ambient category and activates the session. Ambient is the usual choice for a game whose sound is
-/// not the point of the app: the Ring/Silent switch and the screen lock silence it, and it mixes with whatever
-/// the player is listening to rather than stopping it. Returns the error text if the system refused.
-pub fn configure() -> Result<(), String> {
-    // SAFETY: `sharedInstance` returns the process's session; the category is a framework constant valid for the
-    // life of the process; `setCategory:error:` and `setActive:error:` take those arguments and report failure
-    // through the returned error. Called on the main thread.
+/// Sets the Ambient category and activates the session on a worker thread, then queues `Note::Configured` and
+/// the current `Note::OtherAudio`. Ambient is the usual choice for a game whose sound is not the point of the app:
+/// the Ring/Silent switch and the screen lock silence it, and it mixes with whatever the player is listening to
+/// rather than stopping it. These calls can block while the system sets up audio, so they stay off the main thread
+/// (iOS 27 reports them as a hang risk there); `AVAudioSession` may be used from any thread.
+pub fn configure() {
+    std::thread::spawn(|| {
+        let result = set_up();
+        push(Note::Configured(result));
+        // SAFETY: a read-only property of the process's shared session, which is thread safe.
+        let other =
+            unsafe { AVAudioSession::sharedInstance().secondaryAudioShouldBeSilencedHint() };
+        push(Note::OtherAudio(other));
+    });
+}
+
+/// Queues `Note::OtherAudio` with whether another app's audio is playing now, read on a worker thread.
+pub fn check_other_audio() {
+    std::thread::spawn(|| {
+        // SAFETY: as in `configure`.
+        let other =
+            unsafe { AVAudioSession::sharedInstance().secondaryAudioShouldBeSilencedHint() };
+        push(Note::OtherAudio(other));
+    });
+}
+
+fn set_up() -> Result<(), String> {
+    // SAFETY: `sharedInstance` returns the process's session, which is thread safe; the category is a framework
+    // constant valid for the life of the process; `setCategory:error:` and `setActive:error:` take those arguments
+    // and report failure through the returned error.
     unsafe {
         let session = AVAudioSession::sharedInstance();
         if let Some(ambient) = AVAudioSessionCategoryAmbient {
@@ -55,12 +89,6 @@ pub fn configure() -> Result<(), String> {
             .setActive_error(true)
             .map_err(|e| e.localizedDescription().to_string())
     }
-}
-
-/// Whether another app's audio is playing that game music should give way to, now.
-pub fn other_audio_playing() -> bool {
-    // SAFETY: a read-only property of the process's shared session.
-    unsafe { AVAudioSession::sharedInstance().secondaryAudioShouldBeSilencedHint() }
 }
 
 fn number(note: &NSNotification, key: Option<&NSString>) -> Option<usize> {
@@ -114,12 +142,12 @@ pub fn observe() {
             // SAFETY: the notification center passes a live notification for the duration of the call.
             let note = unsafe { note.as_ref() };
             if let Some(n) = read(note) {
-                NOTES.with(|q| q.borrow_mut().push(n));
+                push(n);
             }
         });
         // SAFETY: `name` is a valid notification name and no sender is given. The main queue runs the block on
-        // the main thread (some session notifications are posted from others), so it reaches the same
-        // thread-local queue `drain` reads. The token is retained in `OBSERVERS` so the registration stays valid.
+        // the main thread (some session notifications are posted from others), in order with the frames that
+        // drain the queue. The token is retained in `OBSERVERS` so the registration stays valid.
         let token = unsafe {
             center.addObserverForName_object_queue_usingBlock(Some(name), None, Some(&main), &block)
         };
@@ -129,5 +157,7 @@ pub fn observe() {
 
 /// Moves the notes queued since the last call into `out`, oldest first.
 pub fn drain(out: &mut Vec<Note>) {
-    NOTES.with(|q| out.append(&mut q.borrow_mut()));
+    if let Ok(mut notes) = NOTES.lock() {
+        out.append(&mut notes);
+    }
 }
