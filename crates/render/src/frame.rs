@@ -7,6 +7,7 @@ use crate::present::Camera;
 use crate::sprites::SpriteKind;
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
+use game::render::TargetId;
 use game::text::{Align, FontId};
 use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
 use std::ops::Range;
@@ -102,6 +103,23 @@ pub enum Pipe {
     TransformedShapes,
     /// Rotated atlas sprites (`AtlasInstance` with the transformed packing).
     TransformedAtlas,
+    /// Render target `TargetId` drawn as sprites (`TargetInstance`).
+    Target(TargetId),
+}
+
+/// One render target drawn like a sprite, for the GPU.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
+pub struct TargetInstance {
+    /// Centre relative to the camera, and half size, in units.
+    pub pos: [f32; 2],
+    pub half: [f32; 2],
+    /// The source rectangle `[x0, y0, x1, y1]` in target pixels; the shader clamps it to the target.
+    pub source: [f32; 4],
+    /// The top 16 bits of the angle, then `flip_x | flip_y << 1` in the low bits.
+    pub packed: u32,
+    /// The tint, `Rgba::packed`.
+    pub tint: u32,
 }
 
 /// A run of instances drawn with one pipeline and one camera: `range` indexes `Frame::shapes` or `Frame::sprites`.
@@ -115,6 +133,7 @@ pub struct Batch {
 pub struct Frame {
     pub shapes: Vec<SpriteInstance>,
     pub sprites: Vec<AtlasInstance>,
+    pub targets: Vec<TargetInstance>,
     pub batches: Vec<Batch>,
     /// The atlas of the first sprite in the list. Sprites from any other atlas are skipped.
     pub atlas: Option<&'static Atlas>,
@@ -132,6 +151,7 @@ impl Default for Frame {
         Frame {
             shapes: Vec::new(),
             sprites: Vec::new(),
+            targets: Vec::new(),
             batches: Vec::new(),
             atlas: None,
             font: None,
@@ -146,6 +166,7 @@ impl Frame {
     pub fn clear(&mut self) {
         self.shapes.clear();
         self.sprites.clear();
+        self.targets.clear();
         self.batches.clear();
         self.atlas = None;
         self.font = None;
@@ -174,6 +195,7 @@ impl Frame {
         match pipe {
             Pipe::Shapes | Pipe::TransformedShapes => self.shapes.len() as u32,
             Pipe::Atlas | Pipe::TransformedAtlas => self.sprites.len() as u32,
+            Pipe::Target(_) => self.targets.len() as u32,
         }
     }
 }
@@ -269,6 +291,7 @@ fn fill(
         let pipe = match item {
             DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
+            DrawItem::Target { target, .. } => Pipe::Target(*target),
             DrawItem::Sprite { .. }
             | DrawItem::SpriteRect { .. }
             | DrawItem::Text { .. }
@@ -293,6 +316,10 @@ fn fill(
                 push_text(cam, out, rel, space == Space::Screen, item)
             }
             DrawItem::Fill { .. } => push_fill(cam, out, rel, item),
+            DrawItem::Target { .. } => {
+                let angle = place_angle(prev, curr, i, t).unwrap_or_default();
+                push_target(cam, out, rel, item, angle)
+            }
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
         let end = out.len(pipe);
@@ -328,6 +355,37 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
         pos: rel,
         radius: r,
         packed: *color as u32 | u32::from(*intensity) << 8,
+    });
+}
+
+fn push_target(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem, angle: Angle) {
+    let DrawItem::Target {
+        half,
+        source,
+        flip_x,
+        flip_y,
+        tint,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let half = [fx_units(half.x), fx_units(half.y)];
+    if tint.a == 0 || !visible(camera, rel, [reach(half); 2]) {
+        return;
+    }
+    let s = source.map_or([0.0, 0.0, 65535.0, 65535.0], |s| {
+        let [x, y, w, h] = [s.x, s.y, s.w, s.h].map(f32::from);
+        [x, y, x + w, y + h]
+    });
+    let flips = u32::from(*flip_x) | u32::from(*flip_y) << 1;
+    let packed = (angle.bits() & 0xffff_0000) | flips;
+    out.targets.push(TargetInstance {
+        pos: rel,
+        half,
+        source: s,
+        packed,
+        tint: tint.packed(),
     });
 }
 

@@ -84,7 +84,9 @@ pub(crate) fn place(
 
 fn angle_of(item: &DrawItem) -> Option<Angle> {
     match item {
-        DrawItem::RectEx { angle, .. } | DrawItem::SpriteEx { angle, .. } => Some(*angle),
+        DrawItem::RectEx { angle, .. }
+        | DrawItem::SpriteEx { angle, .. }
+        | DrawItem::Target { angle, .. } => Some(*angle),
         _ => None,
     }
 }
