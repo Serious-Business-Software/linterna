@@ -1,9 +1,8 @@
 //! Package a game crate as an iOS app (F-142): `cargo xtask ios wickwood --run <simulator udid>`.
 //!
-//! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned:
-//! installing it needs the owner's signing team and a provisioning profile, which this task never touches.
+//! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned;
+//! to run on a phone, use the Xcode project in `ios/<Name>/`, where Xcode signs with the owner's team.
 
-use crate::bundle::bundle_identifier;
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -115,6 +114,15 @@ pub fn display_name(package: &str) -> String {
         .join(" ")
 }
 
+/// The bundle id registered under the owner's team ($(DEVELOPMENT_TEAM)): `wickwood` is `dev.seriousbusiness.Wickwood`.
+pub fn ios_bundle_identifier(package: &str) -> String {
+    let name: String = display_name(package)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    format!("dev.seriousbusiness.{name}")
+}
+
 /// The app bundle, relative to the workspace root.
 pub fn app_dir(package: &str, target: IosTarget) -> PathBuf {
     Path::new("dist/ios")
@@ -184,7 +192,7 @@ pub fn build(
     let binary = build_binary(root, package, target, release)?;
     let app = root.join(app_dir(package, target));
     let name = display_name(package);
-    let identifier = bundle_identifier(&name).context("the game has no bundle identifier")?;
+    let identifier = ios_bundle_identifier(package);
     let plist = IosPlist {
         name: &name,
         identifier: &identifier,
@@ -200,7 +208,7 @@ pub fn build(
     match target {
         IosTarget::Simulator => run_tool("codesign", &["--force", "--sign", "-", &app_text])?,
         IosTarget::Device => println!(
-            "left unsigned: a device needs the owner's signing team and a provisioning profile for {identifier}"
+            "left unsigned: open ios/{name}/{name}.xcodeproj in Xcode to sign {identifier} and run it on a device"
         ),
     }
     if let Some(udid) = run {

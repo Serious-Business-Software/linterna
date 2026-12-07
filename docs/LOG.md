@@ -4928,3 +4928,9 @@ Results: usages map to letters, digits, Enter, Escape, Space, punctuation, funct
 Plan: bring `docs/ios.md` up to date with F-144 to F-148: what the native crate does, the Ambient audio session choice and why, what was verified in the simulator and what needs a device, why safe areas for the world view were left, and the exact gate rules that block `crates/ios_native` (`missing_forbid_unsafe`, `missing_workspace_lints`, `unapproved_dependencies`, plus `--allow-new-member`), without changing the gate. Documentation only, so there is no failing test.
 
 Results: `docs/ios.md` updated; the new screenshots it names are in the worktree's `.scratch/ios/` and not committed.
+
+## [F-150] iOS bundle ids under the owner's team
+
+Plan: the owner registered `dev.seriousbusiness.Wickwood` under team $(DEVELOPMENT_TEAM) with a development profile for their iPhone, so iOS builds use the owner's prefix instead of `dev.linterna.<name>`. A new `xtask::ios::ios_bundle_identifier` runs the display name's words together in their own case after `dev.seriousbusiness.`, and `cargo xtask ios` writes it into the Info.plist and launches by it. The macOS bundle id is unchanged. A device build's message now points at the Xcode project for signing. The first failing test is `xtask/tests/ios_bundle_id.rs`, which does not compile on the parent because `ios_bundle_identifier` is missing.
+
+Results: `wickwood` is `dev.seriousbusiness.Wickwood`, `coin_rush` is `dev.seriousbusiness.CoinRush` and `pong-2` is `dev.seriousbusiness.Pong2`; the existing iOS bundle tests still pass.
