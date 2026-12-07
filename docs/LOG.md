@@ -3821,3 +3821,9 @@ Results: the config reaches the run's speeds and sight; a zero guard speed, a ze
 Plan: like Popfall, Warren joins `crates/app/src/registry.rs` as an agent preview (listed by `agent_registry_with_previews`, not the default catalog) with its `warren.json` embedded, and is added to `run_command` and `verify_replay`, so `linterna game-run warren`, `linterna play warren --replay` and the agent server can run it. `crates/app/Cargo.toml` gains `warren` (without default features, as the app opens its own window). The first failing test is `crates/app/tests/warren_registered.rs`, which fails on the parent because `warren` is not a known game.
 
 Results: Warren is a preview but not in the default catalog, and 240 ticks from its default config run, record and verify. The Popfall registration test still passes and clippy on `app` is clean.
+
+## [F-94] Write a bug report from a running game
+
+Plan: the first of the approved standout features. A run is a pure function of its config, seed and inputs, so a replay reproduces any bug exactly; the player only needs a way to save one at the moment something goes wrong. `runtime::bug_report::write` saves a folder `<game>-t<tick>` (`-2`, `-3` and so on when taken) with the run's `replay.json`, the state at that tick as `state.json`, a `screenshot.png` when one is given, and a README with the commands to watch (`linterna play <game> --replay`) and check (`linterna game-verify`) it. `REPORT_KEY` is F9; the next step binds it in the window. The first failing test is `crates/runtime/tests/bug_report.rs`, which does not compile on the parent because `bug_report` is missing.
+
+Results: a report of a Pong run at tick 75 holds 75 inputs, the seed and the final hash, its state matches the session's, its README names the replay command, and a second report at the same tick goes to `pong-t75-2` with its screenshot.
