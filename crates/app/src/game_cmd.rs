@@ -8,7 +8,7 @@ use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
 use game::{DrawList, Game, Settings, Shell};
 use render::capture::Capturer;
-use render::pipeline::clear_color;
+use render::compose::GameFrame;
 use render::readback::RgbaImage;
 use runtime::config::SNAPSHOT_EVERY;
 pub use runtime::config::{Common, load_config, session_at};
@@ -105,8 +105,14 @@ pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::R
     let state = session.state();
     let mut list = DrawList::default();
     G::draw(state, &mut list);
-    let clear = clear_color(G::background(state));
-    Capturer::new()?.capture_with_ambient(&list, &G::view(state), size, clear, G::ambient(state))
+    let mut plan = game::RenderPlan::default();
+    G::render(state, &mut plan);
+    let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
+    let tick = session.tick_index();
+    let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
+    Ok(Capturer::with_shaders(G::shaders(), None)?
+        .capture_frame(&frame, size)?
+        .0)
 }
 
 pub type DefaultAudioBuilder =

@@ -190,6 +190,11 @@ impl Composer {
         self.quality
     }
 
+    /// The renderer that draws legacy frames straight to the output.
+    pub(crate) fn renderer(&mut self) -> &mut SpriteRenderer {
+        &mut self.renderer
+    }
+
     /// Records `frame` for `output`, a view of `size` pixels in the composer's format, and reports how it was drawn.
     /// A legacy frame records `SpriteRenderer::draw_frame` into `encoder`. Otherwise each pass is submitted as it is
     /// drawn and only the copy into `output` goes into `encoder`, so submit it after. Never fails: whatever the plan

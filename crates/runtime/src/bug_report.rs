@@ -7,6 +7,7 @@
 use anyhow::Context;
 use game::Game;
 use game::session::Session;
+use render::compose::GameFrame;
 use render::readback::RgbaImage;
 use std::path::{Path, PathBuf};
 
@@ -64,16 +65,13 @@ pub fn save<G: Game>(session: &Session<G>, dir: &Path) -> anyhow::Result<PathBuf
     let state = session.state();
     let mut list = game::DrawList::default();
     G::draw(state, &mut list);
-    let clear = render::pipeline::clear_color(G::background(state));
-    let shot = render::capture::Capturer::new().and_then(|mut c| {
-        c.capture_with_ambient(
-            &list,
-            &G::view(state),
-            SCREENSHOT_SIZE,
-            clear,
-            G::ambient(state),
-        )
-    });
+    let mut plan = game::RenderPlan::default();
+    G::render(state, &mut plan);
+    let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
+    let tick = session.tick_index();
+    let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
+    let shot = render::capture::Capturer::with_shaders(G::shaders(), None)
+        .and_then(|mut c| Ok(c.capture_frame(&frame, SCREENSHOT_SIZE)?.0));
     let shot = match shot {
         Ok(image) => Some(image),
         Err(e) => {

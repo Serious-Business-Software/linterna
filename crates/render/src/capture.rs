@@ -1,16 +1,14 @@
 //! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
 
-use crate::compose::{FrameReport, GameFrame};
+use crate::compose::{Composer, FrameReport, GameFrame};
 use crate::draw_list::camera_for_view;
 use crate::frame::{Frame, build_frame};
 use crate::gpu::Gpu;
-use crate::pipeline::{
-    CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, clear_color, render_frame_offscreen,
-};
+use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
 use crate::plan::{pass_text, scale_name};
-use crate::readback::RgbaImage;
+use crate::readback::{Readback, RgbaImage};
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
-use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution};
+use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource};
 use game::text::Align;
 use game::{DrawItem, DrawList, Space, View};
 
@@ -46,18 +44,27 @@ pub fn check_size(
     Ok(())
 }
 
-/// A headless GPU and sprite renderer, opened once and kept for any number of captures.
+/// A headless GPU and composer, opened once and kept for any number of captures.
 pub struct Capturer {
     gpu: Gpu,
-    renderer: SpriteRenderer,
+    composer: Composer,
 }
 
 impl Capturer {
-    /// Opens a headless GPU and builds the offscreen renderer on it.
+    /// Opens a headless GPU and builds the offscreen composer on it, for a game without shaders.
     pub fn new() -> anyhow::Result<Capturer> {
+        Capturer::with_shaders(&[], None)
+    }
+
+    /// `new` for a game's shaders, at `quality` (`Full` when `None`, as headless captures default to).
+    pub fn with_shaders(
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> anyhow::Result<Capturer> {
         let gpu = Gpu::new_headless()?;
-        let renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
-        Ok(Capturer { gpu, renderer })
+        let quality = Some(quality.unwrap_or(Quality::Full));
+        let composer = Composer::new(&gpu, OFFSCREEN_FORMAT, shaders, quality);
+        Ok(Capturer { gpu, composer })
     }
 
     /// Renders `draw` through the camera for `view` offscreen at `size`, on the default background.
@@ -93,26 +100,42 @@ impl Capturer {
         self.legacy([draw, draw], 1.0, view, size, clear, ambient)
     }
 
-    /// Captures `frame` at `size` and reports how it was drawn. A legacy frame (Fixed rule 2) draws exactly as
-    /// `capture_with_ambient` does, with `legacy_path` set. Frames that need the composer fail until it lands
-    /// in R-2.
+    /// Captures `frame` at `size` through the composer into an `OFFSCREEN_FORMAT` texture that is read back, and
+    /// reports how it was drawn. A legacy frame (Fixed rule 2) draws exactly as `capture_with_ambient` does.
     pub fn capture_frame(
         &mut self,
         frame: &GameFrame,
         size: [u32; 2],
     ) -> anyhow::Result<(RgbaImage, FrameReport)> {
-        anyhow::ensure!(
-            frame.is_legacy(),
-            "this frame uses cameras, targets, post passes or materials, which the composer draws (not built yet)"
-        );
-        let clear = clear_color(frame.background);
-        let (lists, view) = ([frame.prev, frame.curr], &frame.view);
-        let image = self.legacy(lists, frame.alpha, view, size, clear, frame.ambient)?;
-        let report = FrameReport {
-            legacy_path: true,
-            ..FrameReport::default()
-        };
-        Ok((image, report))
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )?;
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: OFFSCREEN_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        let report = self
+            .composer
+            .draw(&self.gpu, &mut encoder, &view, size, frame);
+        let readback = Readback::new(&self.gpu, size);
+        readback.encode_copy(&mut encoder, &texture);
+        self.gpu.queue.submit([encoder.finish()]);
+        Ok((readback.finish(&self.gpu)?, report))
     }
 
     /// The legacy path: `lists` (previous and current) interpolated at `alpha` through the camera for `view`.
@@ -135,7 +158,7 @@ impl Capturer {
         let mut frame = Frame::default();
         build_frame(lists[0], lists[1], alpha, &camera, &mut frame);
         frame.ambient = ambient;
-        let (gpu, renderer) = (&self.gpu, &mut self.renderer);
+        let (gpu, renderer) = (&self.gpu, self.composer.renderer());
         render_frame_offscreen(gpu, renderer, size, &camera, &frame, clear)
     }
 }

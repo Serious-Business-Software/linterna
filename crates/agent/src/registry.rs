@@ -29,6 +29,14 @@ pub trait DynSession: Send {
     fn background(&self) -> Option<Color> {
         None
     }
+    /// The game's ambient light level (`Game::ambient`); the default is full daylight.
+    fn ambient(&self) -> u8 {
+        255
+    }
+    /// The game's ticks per second (`Game::TICK_RATE`).
+    fn tick_rate(&self) -> u32 {
+        60
+    }
     /// Writes the game's render plan for the current state (`Game::render`); the default asks for nothing.
     fn render(&self, _plan: &mut RenderPlan) {}
     /// The game's shaders (`Game::shaders`).
@@ -118,6 +126,12 @@ where
     }
     fn background(&self) -> Option<Color> {
         G::background(self.state())
+    }
+    fn ambient(&self) -> u8 {
+        G::ambient(self.state())
+    }
+    fn tick_rate(&self) -> u32 {
+        G::TICK_RATE
     }
     fn render(&self, plan: &mut RenderPlan) {
         G::render(self.state(), plan);
