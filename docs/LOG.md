@@ -4239,3 +4239,9 @@ Results: `pressed_since` gives Start for Action plus Back then Action plus Start
 Plan: every game checks its config by building `ConfigError::Invalid { field, problem }` by hand, and Warren wrote its own `check(field, value, range)` for it. `ConfigError::range(field, value, min, max)` returns the value when it lies in `min..=max` and otherwise the error "<field>: must be <min> to <max>", the message Warren already gave, for any ordered, printable value. Warren's `init` now uses it and its `check` is gone. `Fx` has no `Display`, so fixed-point fields still check by hand or by their raw value. The first failing test is `crates/game/tests/config_range.rs`, which does not compile on the parent because `ConfigError::range` is missing.
 
 Results: values inside the range and on both ends come back unchanged (for `i32` and `u32`); zero, 41 and -5 against 1 to 40 give "guard_speed: must be 1 to 40" with the field and problem split as before. Warren's refusal tests and determinism test still pass.
+
+## [WG-21b] The guide catches up with the gap fixes
+
+Plan: WG-21 documented the AI pattern as it was on horde-foundation, a `thread_local` machine read with a `String` key and hashed by an inherent `hash` method. After WG-5, WG-6 and WG-7 the guide shows a `LazyLock` machine, `get_i32("alarms")` and a `HashState` impl, and a new "Small helpers" section points at `ConfigError::range`, `ButtonEdges`, `DrawIds`, the camera's serde and `set_keep_half_height`, `Session::with_state` and the new tile map helpers. Docs only; no test file.
+
+Results: the AI snippet, wrapped in a throwaway Warren test, compiles and moves a guard to Chase when it sees the player; every name in the helpers section exists.

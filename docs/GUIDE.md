@@ -285,15 +285,13 @@ fn rules() -> StateMachine<Mode, Cue, Blackboard> {
         .transition(Mode::Patrol, Cue::Spotted, Mode::Chase)
         .transition(Mode::Chase, Cue::Lost, Mode::Patrol)
         .on_enter(Mode::Chase, |board: &mut Blackboard| {
-            let alarms = board.get_i32(&"alarms".to_string()).unwrap_or(0);
+            let alarms = board.get_i32("alarms").unwrap_or(0);
             board.insert("alarms".to_string(), alarms + 1);
         })
 }
 
-thread_local! {
-    // The rules hold closures, so they are not `Clone` or `Sync`: build them once per thread.
-    static RULES: StateMachine<Mode, Cue, Blackboard> = rules();
-}
+// The rules are shareable data (`Clone`, and `Send + Sync`), so build them once in a static.
+static RULES: std::sync::LazyLock<StateMachine<Mode, Cue, Blackboard>> = std::sync::LazyLock::new(rules);
 
 #[derive(Clone, Serialize)]
 pub struct Guard {
@@ -304,7 +302,7 @@ pub struct Guard {
 impl Guard {
     pub fn new() -> Guard {
         Guard {
-            mind: RULES.with(|rules| rules.start(Mode::Patrol)),
+            mind: RULES.start(Mode::Patrol),
             board: Blackboard::new(),
         }
     }
@@ -313,21 +311,30 @@ impl Guard {
     pub fn think(&mut self, sees_player: bool) {
         let cue = if sees_player { Cue::Spotted } else { Cue::Lost };
         // `send` refuses a cue with no rule from the current mode (Spotted while chasing); that is fine here.
-        RULES.with(|rules| {
-            let _ = rules.send(&mut self.mind, cue, &mut self.board);
-        });
+        let _ = RULES.send(&mut self.mind, cue, &mut self.board);
         self.mind.tick();
     }
+}
 
-    /// Call from `hash`.
-    pub fn hash(&self, h: &mut StateHasher) {
-        self.mind.hash(h);
-        self.board.hash(h);
+/// Your game's `hash` calls `h.write(&guard)`.
+impl HashState for Guard {
+    fn hash(&self, h: &mut StateHasher) {
+        h.write(&self.mind);
+        h.write(&self.board);
     }
 }
 ```
 
 `self.mind.state()` is the current mode and `ticks_in_state()` how long it has lasted. `transition_if` adds a rule with a guard that reads the blackboard. `crates/warren/src/guard.rs` is a full example.
+
+## Small helpers
+
+- `ConfigError::range("speed", config.speed, 1, 40)?` checks an integer config field and names it in the error.
+- `ButtonEdges` lives in your state and tells you whether a button was pressed or released this tick, not only held.
+- `DrawIds` hands out blocks of draw ids, and `DrawList::duplicate_ids()` lists ids used twice in one frame.
+- `Camera` saves with serde; `set_keep_half_height(true)` keeps the zoom when the bounds are narrower than the screen.
+- `Session::with_state` edits a session's state in a test; a replay saved afterwards only verifies up to that tick.
+- In `linterna::world`: `TileMap::from_grid` builds a map from a whole generated grid, `reachable` and `regions` flood fill it, `move_box` slides a box through it, `PathFollower` walks a `find_path` result, `in_view_cone` checks a vision cone, and `draw_tiles_in_view` draws only what a view overlaps.
 
 ## Known gaps
 
