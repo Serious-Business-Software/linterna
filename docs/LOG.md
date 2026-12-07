@@ -3923,3 +3923,9 @@ Results: the caves are darker than the wood and the title brightest with no ligh
 Plan: register Wickwood like Popfall and Survival so `linterna game-capture`, `game-state`, `game-verify`, the REPL and the MCP tools can run it. `crates/app/src/registry.rs` gains a preview entry with a short description, a `wickwood_audio_player` built from `wickwood::sounds`, a `run_command` arm with audio and a `verify_replay` arm; `crates/app/Cargo.toml` depends on `wickwood`. The first failing test is `crates/app/tests/wickwood_registered.rs`, which does not compile on the parent because `registry::wickwood_audio_player` is missing.
 
 Results: Wickwood is a preview but not in the default catalog, runs 400 ticks from its default config, records a replay that verifies, has a silent-until-asked audio player, and `--set /skip_title=true --set /start_level=5` starts the last level in play; `linterna game-capture wickwood` renders the title, a forest level and a cave level offscreen.
+
+## [B-54] Backgrounds wider than the screen
+
+Plan: the first captures through `linterna game-capture` showed two moons at once, because a 384 pixel background tiled at three screen pixels per art pixel is narrower than the 1280 pixel screen. `make_art.py` now paints all four backgrounds 512 pixels wide (with a few more stars), and `wickwood::scenery` draws them 32 tiles wide, so a landmark repeats only after 1536 screen pixels. The first failing test is `crates/wickwood/tests/wide_backgrounds.rs`, which fails on the parent because the packed backgrounds are 384 pixels wide and drawn 24 tiles wide.
+
+Results: every background frame is 512 by 256 and each copy is drawn 32 tiles wide, wider than the view, in both themes.
