@@ -40,6 +40,7 @@ pub mod prelude {
     pub use fixed::Rng;
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
     pub use game::HashState;
+    pub use game::draw::DrawIds;
     pub use game::session::Session;
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, Event, Game, Inputs, PlayerInput, Space,

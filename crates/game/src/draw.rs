@@ -386,8 +386,42 @@ pub struct View {
     pub half_height: Fx,
 }
 
+/// Hands out draw ids in blocks, in call order, so a game need not reserve id ranges by hand. Making the same calls
+/// in the same order every tick gives every item the same id every tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawIds {
+    next: u32,
+}
+
+impl DrawIds {
+    /// Starts handing out ids at `first`.
+    pub const fn new(first: u32) -> DrawIds {
+        DrawIds { next: first }
+    }
+
+    /// One id.
+    pub fn one(&mut self) -> u32 {
+        self.take(1)
+    }
+
+    /// The first of `count` consecutive ids. Panics when fewer than `count` ids are left below `u32::MAX`.
+    pub fn take(&mut self, count: u32) -> u32 {
+        let first = self.next;
+        self.next = first.checked_add(count).expect("no draw ids left");
+        first
+    }
+
+    /// The id the next call will start at.
+    pub const fn next_id(&self) -> u32 {
+        self.next
+    }
+}
+
 /// Items with a stable id (so the renderer can pair them across ticks to interpolate) and a `snap`
 /// flag meaning "do not interpolate from the previous position" (a teleport), each in a `Space`.
+///
+/// The renderer pairs items by id, kind and space, so an id should appear once per space for each kind of item.
+/// A repeat is kept (it draws, but may not interpolate), and `duplicate_ids` lists them, for example in a test.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawList {
     items: Vec<(u32, bool, DrawItem)>,
@@ -401,6 +435,21 @@ impl DrawList {
         self.items.clear();
         self.spaces.clear();
         self.materials.clear();
+    }
+
+    /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.
+    pub fn duplicate_ids(&self) -> Vec<(Space, u32)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (i, (id, _, item)) in self.items.iter().enumerate() {
+            let space = self.space(i);
+            if !seen.insert((space, *id, std::mem::discriminant(item)))
+                && !out.contains(&(space, *id))
+            {
+                out.push((space, *id));
+            }
+        }
+        out
     }
 
     /// Adds a world item.
