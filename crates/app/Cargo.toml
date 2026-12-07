@@ -33,6 +33,7 @@ physics = { path = "../physics" }
 survival = { path = "../survival" }
 samples = { path = "../samples" }
 warren = { path = "../warren", default-features = false }
+wickwood = { path = "../wickwood" }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }
 wgpu = "30.0"

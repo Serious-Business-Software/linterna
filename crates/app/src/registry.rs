@@ -12,6 +12,7 @@ const DODGE_CONFIG: &str = include_str!("../../samples/dodge.json");
 const PLATFORMER_CONFIG: &str = include_str!("../../samples/platformer.json");
 const POPFALL_CONFIG: &str = include_str!("../../samples/popfall.json");
 const WARREN_CONFIG: &str = include_str!("../../warren/warren.json");
+const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
 
 /// The default catalog for agent sessions.
 pub fn agent_registry() -> agent::Registry {
@@ -65,6 +66,10 @@ pub fn agent_registry_with_previews() -> agent::Registry {
         WARREN_CONFIG,
         "Warren: sneak through a cave with the axis, gather every gem, then reach the exit before a guard catches you; Action restarts after being caught.",
     ));
+    registry.entries.push(agent::entry::<wickwood::Wickwood>(
+        WICKWOOD_CONFIG,
+        "Wickwood: carry a lantern through six levels of dark wood and caves to relight their shrines. Run with the x axis, jump with Action (hold to jump higher), Start pauses. Set /skip_title=true and /start_level (0..5) to begin in a level.",
+    ));
     registry
 }
 
@@ -88,6 +93,13 @@ pub fn survival_audio_player<B: audio::AudioBackend>(
     backend: B,
 ) -> anyhow::Result<audio::AudioPlayer<B>> {
     survival::sounds::sounds().player(backend)
+}
+
+/// Builds Wickwood's audio player from its embedded effects and music phrases (see `wickwood::sounds`).
+pub fn wickwood_audio_player<B: audio::AudioBackend>(
+    backend: B,
+) -> anyhow::Result<audio::AudioPlayer<B>> {
+    wickwood::sounds::sounds().player(backend)
 }
 
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).
@@ -118,6 +130,11 @@ pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_
         }
         "popfall" => game_cmd::execute::<samples::popfall::Popfall>(POPFALL_CONFIG, cmd),
         "warren" => game_cmd::execute::<warren::Warren>(WARREN_CONFIG, cmd),
+        "wickwood" => game_cmd::execute_with_audio::<wickwood::Wickwood>(
+            WICKWOOD_CONFIG,
+            cmd,
+            Some(wickwood_audio_player),
+        ),
         other => Err(unknown(other)),
     }
 }
@@ -142,6 +159,7 @@ pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
         "platformer" => verify::<samples::platformer::Platformer>(r)?,
         "popfall" => verify::<samples::popfall::Popfall>(r)?,
         "warren" => verify::<warren::Warren>(r)?,
+        "wickwood" => verify::<wickwood::Wickwood>(r)?,
         other => return Err(unknown(other)),
     };
     Ok(match found {

@@ -197,6 +197,7 @@ dependencies = [
  "warren",
  "web-time",
  "wgpu",
+ "wickwood",
  "winit",
 ]
 
