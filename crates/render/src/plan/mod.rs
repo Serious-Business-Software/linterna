@@ -3,6 +3,7 @@
 
 mod describe;
 mod select;
+pub mod uniforms;
 
 pub use describe::{pass_text, scale_name};
 pub use select::{items, kind_name, lights, takes_material, target_lists};
