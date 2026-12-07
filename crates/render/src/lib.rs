@@ -15,5 +15,6 @@ pub mod pipeline;
 pub mod plan;
 pub mod present;
 pub mod readback;
+pub mod shader;
 pub mod sprites;
 pub mod text;
