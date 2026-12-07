@@ -3757,3 +3757,9 @@ Results: a standalone copy is renamed throughout and points at this checkout, a 
 ## [F-92] The guide starts from cargo xtask new
 
 Plan: docs only. "Start a game" now begins with `cargo xtask new` (inside the workspace or standalone with `--path`) and explains the starter and `config_file` reloading, instead of a listing to retype. "Test it" follows the starter's own test, a new "Watch a run" section shows `game-run --record` and `play --replay --speed`, the engine table gains `nav` and `ai`, `Angle` trigonometry is mentioned, and the known gap about hot reload now says only images and sounds stay embedded.
+
+## [F-97] Update serde_json past RUSTSEC-2026-0649 and 0650
+
+Plan: two advisories published against serde_json 1.0.154 (a `RawValue` read from a `Map` can skip JSON validation, and a crafted `RawValue` input can bypass the nesting limit and overflow the stack) make `cargo deny check` fail for every change. `cargo update -p serde_json -p pin-project-lite` moves serde_json to 1.0.157, which fixes both, and pin-project-lite from the yanked 0.2.18 to 0.2.19. Only `Cargo.lock` changes. No test: a lock file update with no behaviour change.
+
+Results: `cargo deny check` passes again.
