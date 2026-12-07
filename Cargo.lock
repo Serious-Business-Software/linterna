@@ -3366,6 +3366,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
+ "wickwood",
  "winit",
 ]
 

@@ -46,7 +46,7 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
 }
 
 /// Games that can be played in the browser.
-pub const GAMES: &[&str] = &["pong", "lantern", "survival", "playground"];
+pub const GAMES: &[&str] = &["pong", "lantern", "survival", "playground", "wickwood"];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
 pub const AUDIO_UNLOCK_EVENTS: &[&str] = &["pointerdown", "keydown"];
@@ -101,6 +101,21 @@ pub fn start(
     result
 }
 
+/// Wickwood's built-in default config.
+pub(crate) const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
+
+/// The audio player for a game that has sounds (Pong and Wickwood), built on `backend`; `None` for a silent game.
+pub fn game_audio_player<B: audio::AudioBackend>(
+    game_name: &str,
+    backend: B,
+) -> Option<anyhow::Result<audio::AudioPlayer<B>>> {
+    match game_name {
+        "pong" => Some(pong::sounds::audio_player(backend)),
+        "wickwood" => Some(wickwood::sounds::sounds().player(backend)),
+        _ => None,
+    }
+}
+
 fn validate_restart<G: game::Game>(default_json: &str, sets: &[String]) -> Result<(), String> {
     let common = Common {
         sets: sets.to_vec(),
@@ -126,6 +141,7 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
             include_str!("../../playground/playground.json"),
             sets,
         ),
+        "wickwood" => validate_restart::<wickwood::Wickwood>(WICKWOOD_CONFIG, sets),
         other => Err(format!(
             "unknown game {other:?}; valid games: {}",
             GAMES.join(", ")
@@ -293,6 +309,7 @@ pub fn verify_game_replay(game_name: &str, replay_json: &str) -> Result<String, 
         "pong" => replay_hash::<pong::Pong>(replay_json),
         "lantern" => replay_hash::<lantern::Lantern>(replay_json),
         "survival" => replay_hash::<survival::SurvivalRun>(replay_json),
+        "wickwood" => replay_hash::<wickwood::Wickwood>(replay_json),
         other => Err(format!(
             "unknown game {other:?}; valid games: {}",
             GAMES.join(", ")
@@ -306,6 +323,7 @@ pub fn verify_game_save(game_name: &str, save_json: &str) -> Result<String, Stri
         "pong" => shell_save_hash::<pong::Pong>(save_json),
         "lantern" => shell_save_hash::<lantern::Lantern>(save_json),
         "survival" => shell_save_hash::<survival::SurvivalRun>(save_json),
+        "wickwood" => shell_save_hash::<wickwood::Wickwood>(save_json),
         other => Err(format!(
             "unknown game {other:?}; valid games: {}",
             GAMES.join(", ")
