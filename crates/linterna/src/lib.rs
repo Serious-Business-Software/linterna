@@ -94,6 +94,7 @@ impl<G: game::Game> Play<G> {
             exit_after_frames: None,
             bindings: Default::default(),
             replay: None,
+            watch_config: None,
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

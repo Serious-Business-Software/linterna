@@ -198,6 +198,7 @@ pub fn execute_with_audio<G: Game>(
                     exit_after_frames,
                     bindings: map,
                     replay: None,
+                    watch_config: None,
                     audio: player,
                 })
             };
@@ -225,7 +226,12 @@ pub fn execute_with_audio<G: Game>(
                 crate::game_runner::play_with(session, opts)?;
             } else {
                 let session = session_at::<G>(default_json, &common, 0)?;
-                crate::game_runner::play_with(session, play_options(None)?)?;
+                let mut opts = play_options(None)?;
+                opts.watch_config = Some(runtime::config::ConfigWatch::new(
+                    default_json,
+                    common.clone(),
+                ));
+                crate::game_runner::play_with(session, opts)?;
             }
             return Ok(None);
         }

@@ -3729,3 +3729,9 @@ Results: each tick gets its recorded input until the recording ends, and the spe
 Plan: F-86 lets the window play recorded inputs; this exposes it. `linterna play <game> --replay <file> [--speed N]` reads a replay written by `game-run --record` (or an agent `save`), refuses one recorded from another game, starts a session from the replay's own config and seed rather than the game's defaults, and plays its inputs back at the given speed with the game's sound. `--replay` cannot be combined with `--shell`. `game_cmd::replay_playback` builds the session and inputs. The first failing test is `crates/app/tests/play_replay.rs`, which does not compile on the parent because `replay_playback` is missing.
 
 Results: playing a recorded Dodge run's inputs back reaches the recorded final hash, and a Dodge replay is refused as Platformer.
+
+## [F-88] Reload a game's config while it plays
+
+Plan: there is no hot reload, so tuning a game means quitting, editing its config and starting again. `runtime::config::ConfigWatch` remembers the config file's modification time; the runner polls it twice a second (every 30 frames) and, when the file has changed, reloads it with the same `--set` overrides into a fresh session on the same seed, starting again at tick 0 so the run stays a pure function of config, seed and inputs. A file that no longer loads is reported on the terminal and the running session is kept. `linterna play <game> --config <file>` watches the file; replays and the shell do not. The first failing test is `crates/runtime/tests/config_watch.rs`, which does not compile on the parent because `ConfigWatch` is missing.
+
+Results: an unchanged file does nothing, a changed one gives the same session as starting fresh on it, a broken one is reported, and with no file nothing reloads.

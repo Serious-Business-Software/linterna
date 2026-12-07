@@ -37,6 +37,8 @@ pub struct PlayOptions {
     pub bindings: ActionMap,
     /// Recorded inputs to play back in place of the keyboard, mouse and gamepad.
     pub replay: Option<ReplayInputs>,
+    /// Reload the config file when it changes, restarting the session on the new config.
+    pub watch_config: Option<crate::config::ConfigWatch>,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
 }
@@ -147,6 +149,7 @@ struct GameRunner<G: Game> {
     exit_after_frames: Option<u32>,
     escape_quits: bool,
     replay: Option<ReplayInputs>,
+    watch_config: Option<crate::config::ConfigWatch>,
     error: Option<anyhow::Error>,
 }
 
@@ -217,6 +220,14 @@ impl<G: Game> GameRunner<G> {
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {
             self.update_title();
+            match self.watch_config.as_mut().and_then(|w| w.poll::<G>()) {
+                Some(Ok(session)) => {
+                    self.session = session;
+                    println!("config reloaded; restarted at tick 0");
+                }
+                Some(Err(e)) => eprintln!("config not reloaded: {e:#}"),
+                None => {}
+            }
         }
         if self
             .exit_after_frames
@@ -451,6 +462,7 @@ fn play_configured<G: Game>(
         exit_after_frames: opts.exit_after_frames,
         escape_quits,
         replay: opts.replay,
+        watch_config: opts.watch_config,
         error: None,
     };
     let el = EventLoop::new()?;
@@ -467,6 +479,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             exit_after_frames,
             bindings: ActionMap::default(),
             replay: None,
+            watch_config: None,
             #[cfg(feature = "audio")]
             audio: None,
         },
