@@ -14,6 +14,7 @@ mod light;
 pub mod pipeline;
 pub mod plan;
 pub mod pool;
+pub mod post;
 pub mod present;
 pub mod readback;
 pub mod shader;
