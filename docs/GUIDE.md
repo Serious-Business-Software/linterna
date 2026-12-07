@@ -99,6 +99,8 @@ cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
 
 `linterna play <game> --config file.json` also reloads the config file when it changes.
 
+Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
+
 ## Sound
 
 Emit an event from `tick` with `ctx.emit("hit", id, value)`. Map events to sounds in an audio config and play with sound:

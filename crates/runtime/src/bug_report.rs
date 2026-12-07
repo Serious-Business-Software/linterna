@@ -10,6 +10,9 @@ use game::session::Session;
 use render::readback::RgbaImage;
 use std::path::{Path, PathBuf};
 
+/// Where reports go unless told otherwise: `bug-reports/` in the folder the game was started from.
+pub const DEFAULT_DIR: &str = "bug-reports";
+
 /// The key that saves a report while playing.
 pub const REPORT_KEY: winit::keyboard::KeyCode = winit::keyboard::KeyCode::F9;
 
@@ -49,5 +52,36 @@ pub fn write<G: Game>(
         },
     );
     std::fs::write(folder.join("README.txt"), readme)?;
+    Ok(folder)
+}
+
+/// Size of the screenshot in a report.
+pub const SCREENSHOT_SIZE: [u32; 2] = [1280, 720];
+
+/// What the window does on [`REPORT_KEY`]: draws the current state offscreen for the screenshot (left out,
+/// with the reason on stderr, when there is no GPU) and writes the report. Prints where it went.
+pub fn save<G: Game>(session: &Session<G>, dir: &Path) -> anyhow::Result<PathBuf> {
+    let state = session.state();
+    let mut list = game::DrawList::default();
+    G::draw(state, &mut list);
+    let clear = render::pipeline::clear_color(G::background(state));
+    let shot = render::capture::Capturer::new().and_then(|mut c| {
+        c.capture_with_ambient(
+            &list,
+            &G::view(state),
+            SCREENSHOT_SIZE,
+            clear,
+            G::ambient(state),
+        )
+    });
+    let shot = match shot {
+        Ok(image) => Some(image),
+        Err(e) => {
+            eprintln!("bug report without a screenshot: {e:#}");
+            None
+        }
+    };
+    let folder = write(session, dir, shot.as_ref())?;
+    println!("bug report saved to {}", folder.display());
     Ok(folder)
 }

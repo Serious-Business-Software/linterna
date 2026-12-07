@@ -199,6 +199,7 @@ pub fn execute_with_audio<G: Game>(
                     bindings: map,
                     replay: None,
                     watch_config: None,
+                    bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
                     audio: player,
                 })
             };

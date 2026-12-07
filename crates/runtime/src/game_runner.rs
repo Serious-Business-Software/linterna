@@ -39,6 +39,8 @@ pub struct PlayOptions {
     pub replay: Option<ReplayInputs>,
     /// Reload the config file when it changes, restarting the session on the new config.
     pub watch_config: Option<crate::config::ConfigWatch>,
+    /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
+    pub bug_reports: Option<std::path::PathBuf>,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
 }
@@ -150,6 +152,7 @@ struct GameRunner<G: Game> {
     escape_quits: bool,
     replay: Option<ReplayInputs>,
     watch_config: Option<crate::config::ConfigWatch>,
+    bug_reports: Option<std::path::PathBuf>,
     error: Option<anyhow::Error>,
 }
 
@@ -302,6 +305,19 @@ impl<G: Game> GameRunner<G> {
             && self.escape_quits
         {
             el.exit();
+            return;
+        }
+        if let WindowInput::Key {
+            code,
+            down: true,
+            repeat: false,
+        } = report
+            && code == crate::bug_report::REPORT_KEY
+            && let Some(dir) = &self.bug_reports
+        {
+            if let Err(e) = crate::bug_report::save(&self.session, dir) {
+                eprintln!("bug report not saved: {e:#}");
+            }
             return;
         }
         self.desktop.push(report);
@@ -463,6 +479,7 @@ fn play_configured<G: Game>(
         escape_quits,
         replay: opts.replay,
         watch_config: opts.watch_config,
+        bug_reports: opts.bug_reports,
         error: None,
     };
     let el = EventLoop::new()?;
@@ -480,6 +497,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             bindings: ActionMap::default(),
             replay: None,
             watch_config: None,
+            bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             #[cfg(feature = "audio")]
             audio: None,
         },

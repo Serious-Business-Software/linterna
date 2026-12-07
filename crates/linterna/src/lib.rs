@@ -57,6 +57,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         config,
         seed: 1,
         config_file: None,
+        bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -68,6 +69,7 @@ pub struct Play<G: game::Game> {
     config: G::Config,
     seed: u32,
     config_file: Option<std::path::PathBuf>,
+    bug_reports: Option<std::path::PathBuf>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -86,6 +88,13 @@ impl<G: game::Game> Play<G> {
     /// goes on.
     pub fn config_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.config_file = Some(path.into());
+        self
+    }
+
+    /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key
+    /// off. By default `bug-reports/` in the folder the game was started from (F-95).
+    pub fn bug_reports(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.bug_reports = dir;
         self
     }
 
@@ -142,6 +151,7 @@ impl<G: game::Game> Play<G> {
             bindings: Default::default(),
             replay: None,
             watch_config,
+            bug_reports: self.bug_reports.clone(),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),
