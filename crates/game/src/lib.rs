@@ -20,6 +20,7 @@ pub mod shell;
 pub mod state_hash;
 pub mod text;
 pub mod ui;
+pub mod widget;
 
 pub use anim::{Clip, Playback};
 pub use camera::Camera;
