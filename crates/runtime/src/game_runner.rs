@@ -24,6 +24,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
+#[cfg(not(target_os = "ios"))]
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -342,8 +343,10 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         }
         let attrs = Window::default_attributes()
             .with_title(G::NAME)
-            .with_inner_size(LogicalSize::new(1280.0, 720.0))
             .with_resizable(true);
+        // On iOS the window is the whole screen; a requested size would shrink or overflow it (F-140).
+        #[cfg(not(target_os = "ios"))]
+        let attrs = attrs.with_inner_size(LogicalSize::new(1280.0, 720.0));
         let made = el
             .create_window(attrs)
             .map_err(anyhow::Error::from)
@@ -359,6 +362,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 self.last_frame = Instant::now();
             }
             Err(e) => {
+                // iOS ignores `exit`, so say why the screen stays empty.
+                eprintln!("could not open the game window: {e:#}");
                 self.error = Some(e);
                 el.exit();
             }

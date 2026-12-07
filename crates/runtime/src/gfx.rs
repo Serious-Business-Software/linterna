@@ -50,6 +50,19 @@ pub fn idle_control_flow(hidden: bool, now: Instant, tick_period: Duration) -> C
     }
 }
 
+/// The limits to ask the window device for: wgpu's defaults when `offered` meets them, else the downlevel defaults
+/// with the adapter's own texture sizes and alignments. The renderer also runs on WebGL2, so it needs no more than
+/// that; the iOS simulator is one adapter below the defaults (F-140).
+pub fn device_limits(offered: &wgpu::Limits) -> wgpu::Limits {
+    let defaults = wgpu::Limits::default();
+    if defaults.check_limits(offered) {
+        return defaults;
+    }
+    wgpu::Limits::downlevel_defaults()
+        .using_resolution(offered.clone())
+        .using_alignment(offered.clone())
+}
+
 pub struct Gfx {
     pub window: Arc<Window>,
     pub surface: wgpu::Surface<'static>,
@@ -98,9 +111,12 @@ impl Gfx {
             ..Default::default()
         }))
         .context("no GPU adapter can draw to the window")?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .context("could not open a GPU device")?;
+        let descriptor = wgpu::DeviceDescriptor {
+            required_limits: device_limits(&adapter.limits()),
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .context("could not open a GPU device")?;
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         let mut config = surface
