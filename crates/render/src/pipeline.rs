@@ -246,6 +246,25 @@ impl SpriteRenderer {
         frame: &Frame,
         clear: [f64; 4],
     ) {
+        let [w, h] = self.target_size;
+        let areas = [[0, 0, w, h], letterbox([w, h])];
+        self.draw_in(gpu, encoder, target, camera, frame, Some(clear), areas);
+    }
+
+    /// `draw_frame` with the world batches and their lighting in `areas[0]` and the screen batches in `areas[1]`
+    /// (each `[x, y, w, h]` of the target, which is `target_size` pixels), over what is drawn already when `clear`
+    /// is `None`. The world camera's minimum quad size follows `areas[0]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_in(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        camera: &Camera,
+        frame: &Frame,
+        clear: Option<[f64; 4]>,
+        areas: [[u32; 4]; 2],
+    ) {
         let new_atlas = frame
             .atlas
             .filter(|a| !self.atlas.is_some_and(|b| std::ptr::eq(*a, b)));
@@ -263,9 +282,8 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.sprites));
         let size = self.target_size;
         let known = size[0] > 0 && size[1] > 0;
-        let boxed = if known { letterbox(size) } else { [0; 4] };
-        let screen = screen_camera();
-        for (i, (cam, [w, h])) in [(camera, size), (&screen, [boxed[2], boxed[3]])]
+        let (screen, [world_wh, screen_wh]) = (screen_camera(), areas.map(|r| [r[2], r[3]]));
+        for (i, (cam, [w, h])) in [(camera, world_wh), (&screen, screen_wh)]
             .into_iter()
             .enumerate()
         {
@@ -275,42 +293,53 @@ impl SpriteRenderer {
             gpu.queue
                 .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&uniform));
         }
-        let clear = wgpu::LoadOp::Clear(wgpu::Color {
-            r: clear[0],
-            g: clear[1],
-            b: clear[2],
-            a: clear[3],
+        let clear = clear.map_or(wgpu::LoadOp::Load, |c| {
+            wgpu::LoadOp::Clear(wgpu::Color {
+                r: c[0],
+                g: c[1],
+                b: c[2],
+                a: c[3],
+            })
         });
         // Below full daylight the world batches go first, then the light pass multiplies them, then the screen
         // batches. Lighting needs the target size, so a renderer that does not know it draws in daylight.
         if frame.ambient == 255 || !known {
             let mut pass = begin(encoder, target, clear, "sprites");
-            self.record_batches(&mut pass, &frame.batches, boxed);
+            self.record_batches(&mut pass, &frame.batches, areas);
             return;
         }
         let split = frame.batches.iter().position(|b| b.space == Space::Screen);
         let (world, screen) = frame.batches.split_at(split.unwrap_or(frame.batches.len()));
-        self.record_batches(&mut begin(encoder, target, clear, "sprites"), world, boxed);
+        self.record_batches(&mut begin(encoder, target, clear, "sprites"), world, areas);
         let group = &self.shape_groups[0];
         self.lighting
-            .record(gpu, encoder, target, size, frame, group);
+            .record(gpu, encoder, target, size, areas[0], frame, group);
         let load = wgpu::LoadOp::Load;
-        self.record_batches(&mut begin(encoder, target, load, "screen"), screen, boxed);
+        self.record_batches(&mut begin(encoder, target, load, "screen"), screen, areas);
     }
 
-    /// Records `batches` in order into `pass`, switching to the letterbox `boxed` (all zero when the target size is
-    /// unknown) at the first screen batch.
-    fn record_batches(&self, pass: &mut wgpu::RenderPass<'_>, batches: &[Batch], boxed: [u32; 4]) {
-        let known = self.target_size[0] > 0 && self.target_size[1] > 0;
+    /// Records `batches` in order into `pass`, in the viewport and scissor `areas[0]`, switching to the letterbox
+    /// `areas[1]` at the first screen batch. Neither applies when the target size is unknown.
+    fn record_batches(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        batches: &[Batch],
+        areas: [[u32; 4]; 2],
+    ) {
+        let (known, [x, y, w, h]) = (self.target_size[0] > 0 && self.target_size[1] > 0, areas[0]);
+        if known {
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, w, h);
+        }
         let mut in_screen = false;
         for Batch { space, pipe, range } in batches {
             let s = usize::from(*space == Space::Screen);
             if s == 1 && !in_screen && known {
                 // Screen batches come last; a target too small for any letterbox shows none of them.
-                if boxed[2] == 0 || boxed[3] == 0 {
+                if areas[1][2] == 0 || areas[1][3] == 0 {
                     break;
                 }
-                let [x, y, w, h] = boxed.map(|n| n as f32);
+                let [x, y, w, h] = areas[1].map(|n| n as f32);
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 in_screen = true;
             }

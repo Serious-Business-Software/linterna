@@ -215,13 +215,41 @@ pub(crate) fn layer(item: &DrawItem) -> i8 {
 /// `build_draw_list`). World items use `camera`; screen items use `screen_camera`, with y pointing down.
 pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, out: &mut Frame) {
     out.clear();
-    let screen = screen_camera();
     let mut order = std::mem::take(&mut out.order);
     order.clear();
     let items = curr.items().iter().enumerate();
     order.extend(items.map(|(i, e)| (curr.space(i), layer(&e.2), i)));
     order.sort_unstable();
-    for &(space, _, i) in &order {
+    fill(prev, curr, t, camera, order.iter().map(|o| o.2), out);
+    out.order = order;
+}
+
+/// Clears `out` and fills it with items `indices` of `curr` (in draw order: space, layer, then list order, as
+/// `render::plan::items` gives them), each moved from its match in `prev` as `build_frame` moves it. Lights among them
+/// are added to the frame's lights.
+pub fn build_frame_items(
+    prev: &DrawList,
+    curr: &DrawList,
+    indices: &[usize],
+    t: f32,
+    camera: &Camera,
+    out: &mut Frame,
+) {
+    out.clear();
+    fill(prev, curr, t, camera, indices.iter().copied(), out);
+}
+
+fn fill(
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
+    camera: &Camera,
+    indices: impl Iterator<Item = usize>,
+    out: &mut Frame,
+) {
+    let screen = screen_camera();
+    for i in indices {
+        let space = curr.space(i);
         let cam = if space == Space::Screen {
             &screen
         } else {
@@ -280,7 +308,6 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
             }),
         }
     }
-    out.order = order;
 }
 
 fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
