@@ -51,7 +51,7 @@ impl UiState {
 pub struct UiTree {
     widgets: Vec<Widget>,
     ids: BTreeMap<WidgetId, usize>,
-    state: UiState,
+    pub(super) state: UiState,
     capture: bool,
     warnings: Vec<TreeWarning>,
     warned: BTreeSet<WidgetId>,

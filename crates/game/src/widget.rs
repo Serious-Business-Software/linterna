@@ -3,11 +3,13 @@
 //! `ui` crate lays it out, draws it and resolves input outside the simulation.
 
 mod builder;
+mod check;
 mod describe;
 mod tree;
 mod values;
 
 pub use builder::{Decl, Node};
+pub use check::Rejection;
 pub use tree::{MAX_DEPTH, MAX_WIDGETS, TreeWarning, UiState, UiTree};
 
 use crate::{SpriteId, WidgetId};
