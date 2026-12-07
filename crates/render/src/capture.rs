@@ -1,10 +1,12 @@
 //! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
 
-use crate::compose::FrameReport;
+use crate::compose::{FrameReport, GameFrame};
 use crate::draw_list::camera_for_view;
 use crate::frame::{Frame, build_frame};
 use crate::gpu::Gpu;
-use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_frame_offscreen};
+use crate::pipeline::{
+    CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, clear_color, render_frame_offscreen,
+};
 use crate::plan::{pass_text, scale_name};
 use crate::readback::RgbaImage;
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
@@ -88,6 +90,41 @@ impl Capturer {
         clear: [f64; 4],
         ambient: u8,
     ) -> anyhow::Result<RgbaImage> {
+        self.legacy([draw, draw], 1.0, view, size, clear, ambient)
+    }
+
+    /// Captures `frame` at `size` and reports how it was drawn. A legacy frame (Fixed rule 2) draws exactly as
+    /// `capture_with_ambient` does, with `legacy_path` set. Frames that need the composer fail until it lands
+    /// in R-2.
+    pub fn capture_frame(
+        &mut self,
+        frame: &GameFrame,
+        size: [u32; 2],
+    ) -> anyhow::Result<(RgbaImage, FrameReport)> {
+        anyhow::ensure!(
+            frame.is_legacy(),
+            "this frame uses cameras, targets, post passes or materials, which the composer draws (not built yet)"
+        );
+        let clear = clear_color(frame.background);
+        let (lists, view) = ([frame.prev, frame.curr], &frame.view);
+        let image = self.legacy(lists, frame.alpha, view, size, clear, frame.ambient)?;
+        let report = FrameReport {
+            legacy_path: true,
+            ..FrameReport::default()
+        };
+        Ok((image, report))
+    }
+
+    /// The legacy path: `lists` (previous and current) interpolated at `alpha` through the camera for `view`.
+    fn legacy(
+        &mut self,
+        lists: [&DrawList; 2],
+        alpha: f32,
+        view: &View,
+        size: [u32; 2],
+        clear: [f64; 4],
+        ambient: u8,
+    ) -> anyhow::Result<RgbaImage> {
         let limits = self.gpu.device.limits();
         check_size(
             size,
@@ -96,7 +133,7 @@ impl Capturer {
         )?;
         let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
         let mut frame = Frame::default();
-        build_frame(draw, draw, 1.0, &camera, &mut frame);
+        build_frame(lists[0], lists[1], alpha, &camera, &mut frame);
         frame.ambient = ambient;
         let (gpu, renderer) = (&self.gpu, &mut self.renderer);
         render_frame_offscreen(gpu, renderer, size, &camera, &frame, clear)
