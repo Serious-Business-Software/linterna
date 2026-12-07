@@ -3113,6 +3113,7 @@ Results: the drop ball drifts right over the floor for the whole scene, the fram
 Plan: a docs-only commit (F-68-5) failed the gate twice with tests reading `src/lib.rs` under a `gate-answer-*` checkout that no longer existed. The answer key builds the workspace from its own `gate-answer-<sha>` checkout into the candidate's `target/`, then removes that checkout. When the same candidate is gated again in a leftover gate worktree, cargo treats those workspace artifacts as fresh (same relative package paths, newer than the sources), so `tests` ran binaries whose `CARGO_MANIFEST_DIR` pointed at the removed checkout. Run `cargo clean --workspace` on the shared target after the answer key, before its checkout is removed, so the target only ever holds workspace builds from the candidate's own checkout; third-party artifacts stay. First failing test: `xtask/tests/gate_answer_key_leaves_no_stale_build.rs`, which runs the answer key and then `cargo test` in the candidate checkout against the same target, and failed on the parent with the test reading the removed `gate-answer-*` path.
 
 Results: the new test passes, and the existing answer-key tests and every other xtask test pass. A later `tests` run in the same gate worktree rebuilds workspace packages once (third-party artifacts are kept).
+
 ## [P-9] Add dynamic contacts against tile maps
 
 Plan: a dynamic body's convex collider must receive manifolds from the solid cells of every tile-map collider it overlaps, with the broad phase's per-cell bounds supplying the candidates. Insert tile maps into the same broad phase, add a deterministic convex-to-cell candidate list ordered by collider ID then ascending tile coordinate, and build tile manifolds through the existing convex contact kernel. Pair filtering, sensors and material mixing stay on the shared `solid_pair` path. A tile edit can remove the support under a sleeping island, so an `EditTiles` command wakes the dynamic bodies for the next step. The first red file is `crates/physics/tests/fixed_tile_contacts.rs`: on the parent the dropped box and circle passed through the floor, so the box bottom was millions of raw units below the tiles, the circle never rebounded, and the resting box never slept before the floor tile was removed.
@@ -3172,11 +3173,13 @@ Results: the prismatic body stays on x, never rotates, and stops at both travel 
 Plan: declare `Capability::JointLoad` now that every joint kind is solved, and give jointed islands enough ascending sweeps to reach the sleep threshold. A hanging chain spreads each gravity impulse one link per sweep, so the extra joint passes are bounded by the joint count and a fixed cap. No accumulated joint impulse is stored, so checkpoint bytes and the state hash already cover all joint solver state. The first red file is `crates/physics/tests/fixed_joint_chain.rs`: on the parent the factory reported no joint-load capability and the ten-link chain never slept, with a residual downward speed of about 0.4 units per second.
 
 Results: the factory claims joint load, the ten-link chain settles and sleeps within the position bounds, and a checkpoint taken mid-swing restores the next 120 ticks exactly. The file also repeats the quality impulse bounds for all four joint kinds and the connected-contact switch. The existing physics tests pass.
+
 ## [G-4] Bring back the bullet scene now that bodies collide with tile maps
 
 Plan: the bullet scene was left out because dynamic bodies did not collide with tile maps; P-9 fixed that. The scene fires five balls, one every 40 ticks, each a little higher, at the slider's ball speed (0 to 200 units per second) toward a wall one tile thick, over a tile floor with a second wall on the left so rebounds stay in view. Trails show each ball's path. Three existing tests pinned the old rejection (`crates/playground/tests/bullet.rs`, the bullet case in `crates/playground/tests/config.rs`, and the bullet line in `crates/web/tests/playground_restart.rs`); they are removed or changed to expect a playable scene, under reviewer overrides. First failing test: `crates/playground/tests/bullet_wall.rs`, which did not compile on the parent (no `BULLET_WALL_X` or `BULLET_BALLS`) and checks that no ball passes the wall at any slider speed from 0 to 200 and that the scene draws its wall and fired balls.
 
 Results: at every slider speed no ball gets more than 1/8 of a unit into the wall (balls piling up overlap it for a tick), fast balls reach it, and the framing check holds for the new scene.
+
 ## [E-2] Parse and normalize locale tags
 
 Plan: add the `locale` workspace crate with a `Locale` type for the language, optional script and
@@ -3288,6 +3291,7 @@ names and serde-facing enum values. `cargo fmt --all --check`, `cargo clippy --w
 Plan: review found that plain `pt` (and any region but Brazil) used the European rule, where only 1 is `one`. In CLDR the `pt` rule is the Brazilian one (0 and 1 are `one`) and only `pt-PT` differs, so `pt` and regions such as `pt-AO` now follow it. First failing test: `crates/locale/tests/plural_portuguese_default.rs`, which saw `Other` for `pt` with 0.
 
 Results: `pt`, `pt-BR` and `pt-AO` treat 0 and 1 as `one`; `pt-PT` treats only 1 as `one`; millions are `many` in both. `crates/locale/tests/catalog.rs` encoded the old rule (a `pt` table giving `other` for 0); it now asks for `pt-PT` through a `pt` table and expects `one`, which still proves the table locale picks the rule. `crates/locale/tests/plurals.rs` also asserted `other` for `pt` with 0 and now asserts `one`. Both edits need reviewer overrides.
+
 ## [F-71] Let a new merged harness pass the new-test-file attribute rule
 
 Plan: the first per-crate migration of F-69 failed the gate with "attribute not allowed in a new test file" on `tests/suite/main.rs`. The new-test-file rule bans every attribute except a short list, and `#[path]` is not on it, so no crate could ever adopt the F-68 harness layout. A new harness that parses under the exact F-68 grammar now skips that rule, since the `harness` row already checks each line against the crate's test files; a new harness with anything else (for example a `#[cfg]`) still gets the attribute findings, and `#[path]` in any other new test file is still refused. First failing test: `xtask/tests/gate_harness_new_file.rs`, whose grammar case reported the `#[path]` lines on the parent.
@@ -3763,3 +3767,9 @@ Plan: docs only. "Start a game" now begins with `cargo xtask new` (inside the wo
 Plan: two advisories published against serde_json 1.0.154 (a `RawValue` read from a `Map` can skip JSON validation, and a crafted `RawValue` input can bypass the nesting limit and overflow the stack) make `cargo deny check` fail for every change. `cargo update -p serde_json -p pin-project-lite` moves serde_json to 1.0.157, which fixes both, and pin-project-lite from the yanked 0.2.18 to 0.2.19. Only `Cargo.lock` changes. No test: a lock file update with no behaviour change.
 
 Results: `cargo deny check` passes again.
+
+## [F-93] Version 0.3.0
+
+Plan: the release after v0.2.0 adds backward-compatible features (survival on the facade with sound, the Popfall sample, `Angle` sine and cosine, `nav` and `ai` through the facade, replay playback with `play --replay`, config reloading in `linterna play` and `Play::config_file`, the starter game and `cargo xtask new`), so the workspace version moves to 0.3.0, a minor bump. No code changes.
+
+Results: `Cargo.toml` and `Cargo.lock` carry 0.3.0.
