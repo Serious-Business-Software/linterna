@@ -3,6 +3,7 @@
 //! `ui` crate lays it out, draws it and resolves input outside the simulation.
 
 mod builder;
+mod describe;
 mod tree;
 mod values;
 

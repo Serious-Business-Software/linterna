@@ -120,6 +120,11 @@ impl UiTree {
         self.ids.get(&id).copied()
     }
 
+    /// One line per widget in tree order: its role, id, text and whatever differs from a new widget. Stable text.
+    pub fn describe(&self) -> String {
+        super::describe::describe(self)
+    }
+
     /// Every warning of the declaration, in the order found.
     pub fn warnings(&self) -> &[TreeWarning] {
         &self.warnings
