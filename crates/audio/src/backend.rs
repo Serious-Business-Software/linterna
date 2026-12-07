@@ -2,6 +2,7 @@
 
 use crate::mixer::{Bus, BusVolumes, PlayParams};
 use crate::sound::SoundData;
+use crate::stream::StreamedSound;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,6 +49,18 @@ pub trait AudioBackend {
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, _seconds: f32) {
         self.play_music(name, sound, volume);
     }
+    /// Plays a sound decoded as it plays. Backends that cannot stream decode it whole and play it as a one-shot.
+    fn play_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        if let Ok(pcm) = sound.decode_all() {
+            self.play_one_shot(name, &Arc::new(pcm), params);
+        }
+    }
+    /// Loops a streamed sound as the music. Backends that cannot stream decode it whole and play it as music.
+    fn play_music_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        if let Ok(pcm) = sound.decode_all() {
+            self.play_music(name, &Arc::new(pcm), volume);
+        }
+    }
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
@@ -77,6 +90,12 @@ impl AudioBackend for Box<dyn AudioBackend> {
     }
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         (**self).crossfade_music(name, sound, volume, seconds);
+    }
+    fn play_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        (**self).play_stream(name, sound, params);
+    }
+    fn play_music_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        (**self).play_music_stream(name, sound, volume);
     }
 }
 
@@ -144,6 +163,17 @@ impl AudioBackend for NullBackend {
     }
     fn stop_music(&mut self) {
         self.music = None;
+    }
+    fn play_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>, p: PlayParams) {
+        if self.record {
+            self.push(name, p.bus, p.volume, p.pan, p.looping);
+        }
+    }
+    fn play_music_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>, volume: f32) {
+        if self.record {
+            self.music = Some(name.to_string());
+            self.push(name, Bus::Music, volume, 0.0, true);
+        }
     }
     fn set_volume(&mut self, bus: Bus, volume: f32) {
         self.volumes.set(bus, volume);

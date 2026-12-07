@@ -1,11 +1,14 @@
 //! Pure-Rust stereo bus mixer with linear resampling, mono equal-power panning, and stereo balance.
 
 use crate::sound::{SoundData, clamp_finite};
+use crate::stream::StreamDecoder;
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::FRAC_PI_4, sync::Arc};
 
 /// Maximum number of concurrent one-shot voices kept in the mixer.
 pub const MAX_VOICES: usize = 64;
+/// Maximum number of concurrent streamed one-shots; the oldest is dropped to start another.
+pub const MAX_STREAMS: usize = 8;
 fn clamp_unit(v: f32) -> f32 {
     clamp_finite(v, 0.0, 1.0)
 }
@@ -168,12 +171,64 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
     v.params.looping || v.pos < frames as f64
 }
 
+/// A voice decoded from a `StreamDecoder` as it plays: the frames either side of the read position.
+struct StreamVoice {
+    dec: StreamDecoder,
+    params: PlayParams,
+    frac: f64,
+    a: Option<[f32; 2]>,
+    b: Option<[f32; 2]>,
+}
+
+impl StreamVoice {
+    fn new(mut dec: StreamDecoder, params: PlayParams) -> StreamVoice {
+        let (a, b) = (dec.next_frame(), dec.next_frame());
+        let frac = 0.0;
+        StreamVoice {
+            dec,
+            params,
+            frac,
+            a,
+            b,
+        }
+    }
+
+    /// Mixes into `out` the way `mix_voice` does a decoded sound; false once the stream has ended.
+    fn mix(&mut self, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
+        let sound = self.dec.sound();
+        let step = f64::from(sound.sample_rate()) / f64::from(out_rate.max(1));
+        let gain = volumes.effective(self.params.bus) * clamp_unit(self.params.volume);
+        let pan = if sound.channels() == 1 {
+            pan_gains(self.params.pan)
+        } else {
+            stereo_balance_gains(self.params.pan)
+        };
+        let pan = pan.map(|p| p * gain);
+        for chunk in out.chunks_exact_mut(2) {
+            let Some(a) = self.a else { return false };
+            let (b, f) = (self.b.unwrap_or(a), self.frac as f32);
+            for c in 0..2 {
+                chunk[c] += (a[c] + (b[c] - a[c]) * f) * pan[c];
+            }
+            self.frac += step;
+            while self.frac >= 1.0 && self.a.is_some() {
+                self.frac -= 1.0;
+                self.a = self.b;
+                self.b = self.b.and_then(|_| self.dec.next_frame());
+            }
+        }
+        self.a.is_some()
+    }
+}
+
 pub struct Mixer {
     sample_rate: u32,
     volumes: BusVolumes,
     voices: Vec<Voice>,
     music: Option<Voice>,
     next_voice_seq: u64,
+    streams: Vec<StreamVoice>,
+    music_stream: Option<StreamVoice>,
 }
 
 impl Default for Mixer {
@@ -190,7 +245,31 @@ impl Mixer {
             voices: Vec::with_capacity(MAX_VOICES),
             music: None,
             next_voice_seq: 0,
+            streams: Vec::with_capacity(MAX_STREAMS),
+            music_stream: None,
         }
+    }
+    /// Plays a streamed sound once (or looping, if `params.looping` and the decoder loops), decoding as it goes.
+    pub fn play_stream(&mut self, decoder: StreamDecoder, params: PlayParams) {
+        if self.streams.len() >= MAX_STREAMS {
+            self.streams.remove(0);
+        }
+        self.streams.push(StreamVoice::new(decoder, params));
+    }
+    /// Replaces the music with a looping streamed sound.
+    pub fn play_music_stream(&mut self, decoder: StreamDecoder, volume: f32) {
+        let params = PlayParams {
+            bus: Bus::Music,
+            volume: clamp_unit(volume),
+            pan: 0.0,
+            looping: true,
+        };
+        self.music = None;
+        self.music_stream = Some(StreamVoice::new(decoder, params));
+    }
+    /// Streamed voices playing, music included.
+    pub fn active_streams(&self) -> usize {
+        self.streams.len() + usize::from(self.music_stream.is_some())
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
         if sound.frames() > 0 {
@@ -228,9 +307,11 @@ impl Mixer {
             started_at: 0,
             fade: None,
         });
+        self.music_stream = None;
     }
     pub fn stop_music(&mut self) {
         self.music = None;
+        self.music_stream = None;
     }
     /// Starts `sound` as the music, fading it in over `seconds` while the music before it fades out over the same
     /// time (zero seconds switches at once, like `play_music`).
@@ -286,7 +367,7 @@ impl Mixer {
         self.volumes.get(bus)
     }
     pub fn active_voices(&self) -> usize {
-        self.voices.len() + usize::from(self.music.is_some())
+        self.voices.len() + usize::from(self.music.is_some()) + self.active_streams()
     }
     pub fn voice_capacity(&self) -> usize {
         self.voices.capacity()
@@ -297,6 +378,12 @@ impl Mixer {
         if let Some(m) = &mut self.music {
             mix_voice(m, out, r, v);
         }
+        if let Some(m) = &mut self.music_stream
+            && !m.mix(out, r, v)
+        {
+            self.music_stream = None;
+        }
+        self.streams.retain_mut(|s| s.mix(out, r, v));
         let mut i = 0;
         while i < self.voices.len() {
             if mix_voice(&mut self.voices[i], out, r, v) {

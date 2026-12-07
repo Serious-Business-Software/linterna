@@ -30,10 +30,11 @@ pub use backend::{AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_al
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;
 pub use events::{
-    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, StopEvent, VolumeConfig,
+    AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, StopEvent, StreamConfig,
+    VolumeConfig,
 };
 pub use mixer::{
-    Bus, BusVolumes, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,
+    Bus, BusVolumes, MAX_STREAMS, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,
     stereo_balance_gains,
 };
 pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, load_file};

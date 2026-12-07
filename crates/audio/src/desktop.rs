@@ -3,6 +3,7 @@
 use crate::backend::AudioBackend;
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams};
 use crate::sound::{AudioError, SoundData};
+use crate::stream::StreamedSound;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{Arc, Mutex};
 
@@ -153,5 +154,15 @@ impl AudioBackend for DesktopBackend {
     }
     fn crossfade_music(&mut self, _name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         self.with_mixer(|m| m.crossfade_music(Arc::clone(sound), volume, seconds));
+    }
+    fn play_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        if let Ok(dec) = sound.decoder(params.looping) {
+            self.with_mixer(|m| m.play_stream(dec, params));
+        }
+    }
+    fn play_music_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        if let Ok(dec) = sound.decoder(true) {
+            self.with_mixer(|m| m.play_music_stream(dec, volume));
+        }
     }
 }

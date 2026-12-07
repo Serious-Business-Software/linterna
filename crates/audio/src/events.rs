@@ -2,11 +2,16 @@
 
 use crate::backend::AudioBackend;
 use crate::mixer::{Bus, PlayParams, pan_from_world_x};
-use crate::sound::{AudioError, SoundData, decode_bytes, load_file};
+use crate::sound::{AudioError, SoundData, decode_bytes};
 use crate::spatial::Falloff;
+use crate::stream::StreamedSound;
 use game::{Event, EventPosition, EventPositions, Fx, WorldPos, replay::EventRecord};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    sync::Arc,
+};
 
 fn default_one() -> f32 {
     1.0
@@ -114,6 +119,33 @@ pub struct StopEvent {
     pub fade: f32,
 }
 
+/// Which Ogg Vorbis sounds play from their compressed bytes, decoded as they play, instead of decoded at load:
+/// those named in `sounds` and any longer than `longer_than` seconds. WAV sounds are always decoded at load.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StreamConfig {
+    pub sounds: BTreeSet<String>,
+    pub longer_than: f32,
+}
+impl Default for StreamConfig {
+    fn default() -> StreamConfig {
+        let (sounds, longer_than) = (BTreeSet::new(), 10.0);
+        Self {
+            sounds,
+            longer_than,
+        }
+    }
+}
+impl StreamConfig {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+    /// Whether the sound called `name`, `seconds` long, streams.
+    pub fn streams(&self, name: &str, seconds: f64) -> bool {
+        self.sounds.contains(name) || seconds > f64::from(self.longer_than)
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AudioConfig {
@@ -127,6 +159,8 @@ pub struct AudioConfig {
     /// Events that stop a sound or fade out a bus. They run before the event's own sound, if it has one.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub stop_events: BTreeMap<String, StopEvent>,
+    #[serde(skip_serializing_if = "StreamConfig::is_default")]
+    pub stream: StreamConfig,
 }
 
 fn check_fade(v: f32, field: &str) -> Result<(), AudioError> {
@@ -146,6 +180,15 @@ impl AudioConfig {
         if let Some(m) = &cfg.music {
             check_vol(m.volume, "music.volume")?;
             check_sound(&cfg.sounds, &m.sound, "music")?;
+        }
+        let longer_than = cfg.stream.longer_than;
+        if !(longer_than.is_finite() && longer_than >= 0.0) {
+            return Err(AudioError::Config(format!(
+                "stream.longer_than: {longer_than}"
+            )));
+        }
+        for name in &cfg.stream.sounds {
+            check_sound(&cfg.sounds, name, "stream")?;
         }
         for (kind, ev) in &cfg.events {
             check_vol(ev.volume, kind)?;
@@ -190,6 +233,7 @@ pub struct AudioPlayer<B: AudioBackend> {
     backend: B,
     config: AudioConfig,
     sounds: BTreeMap<String, Arc<SoundData>>,
+    streams: BTreeMap<String, Arc<StreamedSound>>,
 }
 
 impl<B: AudioBackend> AudioPlayer<B> {
@@ -197,29 +241,47 @@ impl<B: AudioBackend> AudioPlayer<B> {
         backend.set_volume(Bus::Master, config.volumes.master);
         backend.set_volume(Bus::Music, config.volumes.music);
         backend.set_volume(Bus::Sfx, config.volumes.sfx);
-        let sounds = BTreeMap::new();
+        let (sounds, streams) = (BTreeMap::new(), BTreeMap::new());
         Self {
             backend,
             config,
             sounds,
+            streams,
         }
     }
+    /// Loads WAV or Ogg Vorbis bytes. An Ogg sound the config's `stream` section picks keeps only its compressed
+    /// bytes and is decoded as it plays; every other sound is decoded now.
     pub fn load_sound_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), AudioError> {
+        self.sounds.remove(name);
+        self.streams.remove(name);
+        if bytes.starts_with(b"OggS") {
+            let sound = Arc::new(StreamedSound::from_ogg(bytes)?);
+            if self.config.stream.streams(name, sound.seconds()) {
+                self.streams.insert(name.into(), sound);
+            } else {
+                self.sounds.insert(name.into(), sound.decode_all()?.into());
+            }
+            return Ok(());
+        }
         self.sounds.insert(name.into(), decode_bytes(bytes)?.into());
         Ok(())
     }
     pub fn load_sounds_from_dir(&mut self, dir: &Path) -> Result<(), AudioError> {
-        for (name, rel) in &self.config.sounds {
-            self.sounds
-                .insert(name.clone(), load_file(&dir.join(rel))?.into());
+        for (name, rel) in self.config.sounds.clone() {
+            self.load_sound_bytes(&name, &std::fs::read(dir.join(rel))?)?;
         }
         Ok(())
     }
+    /// Whether the sound called `name` was loaded to stream from its compressed bytes.
+    pub fn is_streamed(&self, name: &str) -> bool {
+        self.streams.contains_key(name)
+    }
     pub fn start_configured_music(&mut self) {
-        if let Some(m) = &self.config.music
-            && let Some(data) = self.sounds.get(&m.sound)
-        {
+        let Some(m) = &self.config.music else { return };
+        if let Some(data) = self.sounds.get(&m.sound) {
             self.backend.play_music(&m.sound, data, m.volume);
+        } else if let Some(sound) = self.streams.get(&m.sound) {
+            self.backend.play_music_stream(&m.sound, sound, m.volume);
         }
     }
     pub fn stop_music(&mut self) {
@@ -256,19 +318,19 @@ impl<B: AudioBackend> AudioPlayer<B> {
     fn trigger(&mut self, kind: &str, gain_pan: impl FnOnce(&EventSound) -> Option<(f32, f32)>) {
         self.commands(kind);
         if let Some(ev) = self.config.events.get(kind)
-            && let Some(data) = self.sounds.get(&ev.sound)
             && let Some((gain, pan)) = gain_pan(ev)
         {
-            self.backend.play_one_shot(
-                &ev.sound,
-                data,
-                PlayParams {
-                    bus: ev.bus,
-                    volume: ev.volume * gain,
-                    pan,
-                    looping: false,
-                },
-            );
+            let params = PlayParams {
+                bus: ev.bus,
+                volume: ev.volume * gain,
+                pan,
+                looping: false,
+            };
+            if let Some(data) = self.sounds.get(&ev.sound) {
+                self.backend.play_one_shot(&ev.sound, data, params);
+            } else if let Some(sound) = self.streams.get(&ev.sound) {
+                self.backend.play_stream(&ev.sound, sound, params);
+            }
         }
     }
     pub fn handle_events(&mut self, events: &[Event], listener_x: f32, half_width: f32) {
