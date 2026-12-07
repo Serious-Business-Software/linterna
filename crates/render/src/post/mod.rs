@@ -17,6 +17,9 @@
 //! | Grade | `saturation` | 0 to 4, around the Rec. 709 luma | 1 |
 //! | Grade | `tint` | any; multiplies the colour, its alpha scaling how much | alpha 0 or white |
 //! | Lut | `strength` | 0 to 255 (`n / 255` of the mapped colour); the frame is a 256 by 16 strip of 16 slices | 0 |
+//! | Crt | `curvature` | 0 to 1 (at 1 the picture's corners bend in by about half) | 0 |
+//! | Crt | `scanlines` | 0 to 255, the depth of a dark line every three virtual pixels | 0 |
+//! | Crt | `mask` | 0 to 255, the depth of red, green and blue stripes one virtual pixel wide (whole pixels) | 0 |
 
 pub mod reference;
 
@@ -38,9 +41,11 @@ pub const CHROMATIC: ShaderSource =
 pub const GRADE: ShaderSource = ShaderSource::post("builtin-grade", include_str!("grade.wgsl"));
 /// Each colour mapped through a 16 by 16 by 16 colour cube in texture slot 0.
 pub const LUT: ShaderSource = ShaderSource::post("builtin-lut", include_str!("lut.wgsl"));
+/// Barrel distortion, scanlines and an aperture mask.
+pub const CRT: ShaderSource = ShaderSource::post("builtin-crt", include_str!("crt.wgsl"));
 
 /// Every built-in post shader, in a fixed order.
-pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC, GRADE, LUT];
+pub const SHADERS: &[ShaderSource] = &[VIGNETTE, PIXELATE, CHROMATIC, GRADE, LUT, CRT];
 
 /// A single-pass built-in, ready to bind: its shader and its parameter block (`ln_param(0)` to `ln_param(3)`).
 #[derive(Clone, Debug, PartialEq)]
@@ -121,6 +126,19 @@ pub fn builtin(pass: &PostPass) -> Option<Builtin> {
             let mut b = Builtin::new(&LUT, &[row]);
             b.textures[0] = Some(TextureRef::Sprite { sprite: lut, frame });
             Some(b)
+        }
+        PostPass::Crt {
+            curvature,
+            scanlines,
+            mask,
+        } => {
+            let row = [
+                curvature.clamp(Fx::ZERO, Fx::ONE),
+                Fx::from_int(i32::from(scanlines)),
+                Fx::from_int(i32::from(mask)),
+                Fx::ZERO,
+            ];
+            Some(Builtin::new(&CRT, &[row]))
         }
         _ => None,
     }

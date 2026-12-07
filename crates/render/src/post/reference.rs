@@ -170,6 +170,7 @@ pub fn apply(pass: &PostPass, input: &RgbaImage, cx: &Context) -> Option<RgbaIma
         "builtin-chromatic" => chromatic(&src, &p, cx),
         "builtin-grade" => grade(&src, &p),
         "builtin-lut" => lut(&src, &p, &cx.extra_image(0)),
+        "builtin-crt" => crt(&src, &p, cx),
         _ => return None,
     };
     Some(out.encode())
@@ -255,5 +256,32 @@ fn lut(src: &Linear, p: &[[f32; 4]; 4], strip: &Linear) -> Linear {
         let graded = mix(at(lo, r, g), at((lo + 1.0).min(15.0), r, g), b - lo);
         let out = mix(s, graded, p[0][0] / 255.0);
         [out[0], out[1], out[2], s[3]]
+    })
+}
+
+fn crt(src: &Linear, p: &[[f32; 4]; 4], cx: &Context) -> Linear {
+    let [curvature, scanlines, mask, _] = p[0];
+    let stripe = (cx.virtual_px.round_ties_even() as i32).max(1);
+    Linear::map(src.width, src.height, |i| {
+        let q = i.uv.map(|v| v * 2.0 - 1.0);
+        let bend = 1.0 + curvature * 0.25 * (q[0] * q[0] + q[1] * q[1]);
+        let bent = q.map(|v| v * bend);
+        if bent[0].abs() > 1.0 || bent[1].abs() > 1.0 {
+            return [0.0, 0.0, 0.0, 1.0];
+        }
+        let uv = bent.map(|v| v * 0.5 + 0.5);
+        let c = src.sample(uv);
+        let line = uv[1] * src.height as f32 / cx.virtual_px;
+        let scan = 0.5 + 0.5 * (line * (std::f32::consts::TAU / 3.0)).cos();
+        let dim = 1.0 - scanlines / 255.0 * (1.0 - scan);
+        let column = (i.px[0].floor() as i32 / stripe % 3) as usize;
+        let w: [f32; 3] =
+            std::array::from_fn(|k| if k == column { 1.0 } else { 1.0 - mask / 255.0 });
+        [
+            c[0] * dim * w[0],
+            c[1] * dim * w[1],
+            c[2] * dim * w[2],
+            c[3],
+        ]
     })
 }
