@@ -2414,6 +2414,7 @@ dependencies = [
  "bytemuck",
  "fixed",
  "game",
+ "naga",
  "png",
  "pollster",
  "rayon",

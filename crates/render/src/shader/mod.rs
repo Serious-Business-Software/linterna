@@ -1,6 +1,7 @@
 //! Checking game shaders on the CPU (render contract, Fixed rule 12 and the WGSL ABI). Nothing here touches a GPU,
 //! and no input makes it panic: every problem becomes a [`ShaderError`].
 
+mod front;
 mod rules;
 
 pub use rules::MAX_SOURCE_BYTES;
@@ -87,12 +88,29 @@ pub struct CheckedShader {
     pub composed: String,
 }
 
-/// Checks one game shader file.
+const FRAME: &str = include_str!("frame.wgsl");
+const MATERIAL: &str = include_str!("material.wgsl");
+const POST: &str = include_str!("post.wgsl");
+
+/// The module the engine builds: the game's source, then the prelude, then the entry points (WGSL ABI), so naga's
+/// positions inside the game's part are positions in the game's file.
+pub fn compose(kind: ShaderKind, wgsl: &str) -> String {
+    let own = match kind {
+        ShaderKind::Material => MATERIAL,
+        ShaderKind::Post => POST,
+    };
+    format!("{wgsl}\n{FRAME}{own}")
+}
+
+/// Checks one game shader file: the rules, then naga parsing and validation of the composed module.
 pub fn check(kind: ShaderKind, name: &str, wgsl: &str) -> Result<CheckedShader, ShaderError> {
     rules::check(kind, name, wgsl)?;
+    let composed = compose(kind, wgsl);
+    front::parse_and_validate(name, wgsl.len(), &composed)?;
+    let name = name.to_string();
     Ok(CheckedShader {
-        name: name.to_string(),
+        name,
         kind,
-        composed: wgsl.to_string(),
+        composed,
     })
 }
