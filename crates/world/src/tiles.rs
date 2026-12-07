@@ -98,6 +98,46 @@ impl TileMap {
         }
     }
 
+    /// Builds a map from a whole grid a game generated, such as a cave or a dungeon.
+    /// `tiles` holds rows of `width` tiles, top row first, placed with the first tile at
+    /// `(0, 0)` and y growing down the rows. Every tile outside the grid comes from
+    /// `generate`, and tiles that differ from it are stored as edits, so the map saves
+    /// and restores with `diff` and `from_diff` like any other.
+    ///
+    /// # Panics
+    ///
+    /// When `tiles` is not empty and is not a whole number of rows of `width`.
+    pub fn from_grid(
+        seed: u32,
+        generator_id: u32,
+        generate: ChunkGenerator,
+        width: u32,
+        tiles: &[Tile],
+    ) -> Self {
+        let mut map = Self::new(seed, generator_id, generate);
+        if tiles.is_empty() {
+            return map;
+        }
+        let width = width as usize;
+        assert!(
+            width > 0 && tiles.len().is_multiple_of(width),
+            "a grid must hold whole rows of {width} tiles, got {}",
+            tiles.len()
+        );
+        for (y, row) in tiles.chunks(width).enumerate() {
+            for (x, &tile) in row.iter().enumerate() {
+                let at = TileCoord {
+                    x: i32::try_from(x).expect("grid width fits in i32"),
+                    y: i32::try_from(y).expect("grid height fits in i32"),
+                };
+                if map.get(at) != tile {
+                    map.set(at, tile);
+                }
+            }
+        }
+        map
+    }
+
     pub fn generator_id(&self) -> u32 {
         self.generator_id
     }
