@@ -18,7 +18,8 @@ const PARENT: [(&str, u64); 11] = [
     ("platformer", 0x9133500cc3006514),
     ("popfall", 0x2fbfde3874e17d75),
     ("warren", 0xc6b33b7ae329310a),
-    ("wickwood", 0x14e490a63be768dd),
+    // Wickwood's backgrounds cover every screen shape since F-158, which adds tiles to its draw list.
+    ("wickwood", 0xa7276de130ddcaad),
     ("garland", 0x795e8c86f070873b),
 ];
 
