@@ -20,6 +20,7 @@ pub mod backend;
 pub mod desktop;
 pub mod events;
 pub mod mixer;
+pub mod session;
 pub mod sound;
 mod spatial;
 pub mod stream;
@@ -37,6 +38,7 @@ pub use mixer::{
     Bus, BusVolumes, MAX_STREAMS, MAX_VOICES, Mixer, PlayParams, pan_from_world_x, pan_gains,
     render_planar, stereo_balance_gains,
 };
+pub use session::{RouteChange, SessionAction, SessionEvent, SessionPolicy};
 pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, load_file};
 pub use spatial::Falloff;
 pub use stream::{MAX_BUFFERED_SAMPLES, StreamDecoder, StreamedSound, ogg_length};

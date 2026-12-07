@@ -1,7 +1,7 @@
 //! Audio playback backend trait and headless `NullBackend`.
 
 use crate::mixer::{Bus, BusVolumes, PlayParams};
-use crate::sound::SoundData;
+use crate::sound::{AudioError, SoundData};
 use crate::stream::StreamedSound;
 use std::sync::Arc;
 
@@ -74,6 +74,10 @@ pub trait AudioBackend {
     ) {
         self.play_music_stream(name, sound, volume);
     }
+    /// Opens the output stream again, keeping what is playing, after the platform stopped it or moved the output.
+    fn restart(&mut self) -> Result<(), AudioError> {
+        Ok(())
+    }
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
@@ -122,6 +126,9 @@ impl AudioBackend for Box<dyn AudioBackend> {
     ) {
         (**self).crossfade_music_stream(name, sound, volume, seconds);
     }
+    fn restart(&mut self) -> Result<(), AudioError> {
+        (**self).restart()
+    }
 }
 
 #[derive(Debug, Default)]
@@ -131,6 +138,7 @@ pub struct NullBackend {
     commands: Vec<AudioCommand>,
     volumes: BusVolumes,
     music: Option<String>,
+    restarts: usize,
 }
 
 impl NullBackend {
@@ -164,6 +172,10 @@ impl NullBackend {
             self.music = None;
         }
         self.command(AudioCommand::StopSound { sound: name.into() });
+    }
+    /// How many times `restart` was called.
+    pub fn restarts(&self) -> usize {
+        self.restarts
     }
     pub fn music_playing(&self) -> Option<&str> {
         self.music.as_deref()
@@ -239,5 +251,9 @@ impl AudioBackend for NullBackend {
         self.play_music_stream(name, sound, volume);
         let sound = name.into();
         self.command(AudioCommand::CrossfadeMusic { sound, seconds });
+    }
+    fn restart(&mut self) -> Result<(), AudioError> {
+        self.restarts += 1;
+        Ok(())
     }
 }

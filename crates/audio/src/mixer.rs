@@ -9,7 +9,7 @@ use std::{f32::consts::FRAC_PI_4, sync::Arc};
 pub const MAX_VOICES: usize = 64;
 /// Maximum number of concurrent streamed one-shots; the oldest is dropped to start another.
 pub const MAX_STREAMS: usize = 8;
-fn clamp_unit(v: f32) -> f32 {
+pub(crate) fn clamp_unit(v: f32) -> f32 {
     clamp_finite(v, 0.0, 1.0)
 }
 
@@ -300,6 +300,10 @@ impl Mixer {
     /// Streamed voices playing, music included.
     pub fn active_streams(&self) -> usize {
         self.streams.len() + usize::from(self.music_stream.is_some())
+    }
+    /// Changes the output rate, as when a restarted stream runs at a new device's rate. Voices carry on.
+    pub fn set_sample_rate(&mut self, sample_rate: u32) {
+        self.sample_rate = sample_rate.max(1);
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
         if sound.frames() > 0 {

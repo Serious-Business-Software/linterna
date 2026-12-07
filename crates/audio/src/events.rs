@@ -234,6 +234,8 @@ pub struct AudioPlayer<B: AudioBackend> {
     config: AudioConfig,
     sounds: BTreeMap<String, Arc<SoundData>>,
     streams: BTreeMap<String, Arc<StreamedSound>>,
+    /// The music volume to give back while music is silenced for another app's audio.
+    silenced_music: Option<f32>,
 }
 
 impl<B: AudioBackend> AudioPlayer<B> {
@@ -247,6 +249,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
             config,
             sounds,
             streams,
+            silenced_music: None,
         }
     }
     /// Loads WAV or Ogg Vorbis bytes. An Ogg sound the config's `stream` section picks keeps only its compressed
@@ -395,10 +398,34 @@ impl<B: AudioBackend> AudioPlayer<B> {
         }
     }
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {
-        self.backend.set_volume(bus, volume);
+        match (&mut self.silenced_music, bus) {
+            (Some(wanted), Bus::Music) => *wanted = crate::mixer::clamp_unit(volume),
+            _ => self.backend.set_volume(bus, volume),
+        }
     }
     pub fn volume(&self, bus: Bus) -> f32 {
-        self.backend.volume(bus)
+        match (self.silenced_music, bus) {
+            (Some(wanted), Bus::Music) => wanted,
+            _ => self.backend.volume(bus),
+        }
+    }
+    /// Silences the music bus while another app's audio plays (true), keeping its volume to give back (false).
+    pub fn silence_music(&mut self, silent: bool) {
+        match (silent, self.silenced_music) {
+            (true, None) => {
+                self.silenced_music = Some(self.backend.volume(Bus::Music));
+                self.backend.set_volume(Bus::Music, 0.0);
+            }
+            (false, Some(wanted)) => {
+                self.silenced_music = None;
+                self.backend.set_volume(Bus::Music, wanted);
+            }
+            _ => {}
+        }
+    }
+    /// Opens the backend's output stream again, as after an interruption or a route change.
+    pub fn restart(&mut self) -> Result<(), AudioError> {
+        self.backend.restart()
     }
     pub fn unlock(&mut self) {
         self.backend.unlock();
