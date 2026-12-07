@@ -87,4 +87,11 @@ pub trait Game: Sized {
     fn run_end(_state: &Self::State) -> Option<RunEnd> {
         None
     }
+    /// Draws the title screen that [`Shell`] shows behind its Play and Settings buttons, which sit in the
+    /// middle of the virtual screen from y 280 down. The default writes [`Game::NAME`] large near the top; a game
+    /// can draw its own logo, art or world here instead, in either space, with draw ids of 100 and up (the menu
+    /// uses the ones below).
+    fn draw_title(_state: &Self::State, out: &mut DrawList) {
+        shell::draw_heading(out, Self::NAME);
+    }
 }

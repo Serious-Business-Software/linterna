@@ -125,6 +125,26 @@ fn push_text(
     );
 }
 
+/// The shell's heading: `text` at 48 px, centred near the top of the virtual screen, with draw id 0. It is the
+/// default [`Game::draw_title`] and heads the pause and settings screens.
+pub fn draw_heading(out: &mut DrawList, text: &str) {
+    out.push_in(
+        Space::Screen,
+        0,
+        true,
+        DrawItem::Text {
+            pos: WorldPos::from_units(Fx::from_int(640), Fx::from_int(192)),
+            text: text.to_owned(),
+            font: FontId::DEFAULT,
+            px: 48,
+            color: Color::White,
+            align: Align::Center,
+            max_width: None,
+            layer: 0,
+        },
+    );
+}
+
 fn row(index: usize, offset: i32, height: i32) -> UiRect {
     UiRect::new(
         Fx::from_int(480),
@@ -436,21 +456,11 @@ impl<G: Game> Game for Shell<G> {
             return;
         }
         let (heading, items) = state.menu();
-        out.push_in(
-            Space::Screen,
-            0,
-            true,
-            DrawItem::Text {
-                pos: WorldPos::from_units(Fx::from_int(640), Fx::from_int(192)),
-                text: heading.to_owned(),
-                font: FontId::DEFAULT,
-                px: 48,
-                color: Color::White,
-                align: Align::Center,
-                max_width: None,
-                layer: 0,
-            },
-        );
+        if state.phase == ShellPhase::Title {
+            G::draw_title(&state.inner, out);
+        } else {
+            draw_heading(out, heading);
+        }
         let mut ui = state.ui.draw(out, 1);
         if state.phase == ShellPhase::Settings {
             state.draw_settings(&mut ui);

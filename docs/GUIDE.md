@@ -101,6 +101,10 @@ cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
 
+## A title screen
+
+`game::Shell<G>` wraps a game in a title screen, pause, settings and an end screen. By default the title is the game's name; implement `Game::draw_title` to draw your own logo, art or world behind the Play and Settings buttons (they sit in the middle of the screen from y 280 down, and use draw ids below 100). `game::shell::draw_heading` writes a heading the way the shell does.
+
 ## Sound
 
 Emit an event from `tick` with `ctx.emit("hit", id, value)`. Map events to sounds in an audio config and play with sound:

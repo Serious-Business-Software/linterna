@@ -3941,3 +3941,10 @@ Results: Wickwood is a web game a person plays, its audio player loads every eff
 Plan: `cargo xtask web` also writes `dist/web/wickwood/`: the shared module, an `index.html` titled "Wickwood, running in Linterna" in the site's dark palette with a plain lede, the download size, a Play button that loads the module only when pressed, a Controls section and a link back to the day eight devlog, an `embed.html` with only the canvas and its Play button that fills its frame for the devlog to show at `/play/wickwood/embed`, and the `play.js` both pages share. The pages are inline so the folder works on its own. The first failing test is `xtask/tests/web_wickwood_page.rs`, which does not compile on the parent because `xtask::web::wickwood_page`, `wickwood_embed` and `wickwood_script` are missing.
 
 Results: the page has its title, lede, size, Play button, Controls and back link and no em dash, the embed has the canvas, the Play button and the fallback but no heading, controls or devlog link, and the script loads the module on Play and starts Wickwood. `cargo xtask web` reports the shared module at 6434830 bytes (gzip 3356404, brotli 2723226), so the page says about 3 MB. Served locally in Chrome, both pages load on Play, the title runs with its music, a held Enter starts the first level, the arrows run and jump, and the console stays empty.
+
+## [F-100] A game can draw its own title screen
+
+Plan: the shell's title screen was the game's name in plain text. `Game` gains `draw_title(state, out)`, with a default that draws the name as before through the new `game::shell::draw_heading`, and `Shell` calls it on the title instead of the fixed heading. Pause and settings keep the shell's heading. Found while building Wickwood. The first failing test is `crates/game/tests/shell_title.rs`, which does not compile on the parent because `game::shell::draw_heading` is missing.
+
+Results: a game's own title art and words draw behind the Play and Settings buttons, a game without one still shows its name as the heading with draw id 0 in screen space, and the pause screen still says Paused. The existing shell tests pass unchanged.
+
