@@ -77,7 +77,7 @@ To store `Fx` or `Vec2Fx` in state or config, add `#[serde(with = "linterna::gam
 
 ## Test it
 
-A `Session` runs the game without a window. The starter's `tests/` file shows the pattern:
+A `Session` runs the game without a window. A new game starts with `tests/coin_rush.rs`, checks that hold for any game (the same inputs give the same hash, the config survives JSON, the default matches `coin_rush.json`); the starter's own coin tests are not copied, so nothing turns false as your gameplay changes. Add your gameplay tests in new files. The pattern:
 
 ```rust
 use linterna::prelude::*;

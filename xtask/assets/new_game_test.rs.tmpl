@@ -1,0 +1,52 @@
+//! Checks every game should pass, whatever it plays like: the same inputs give the same game, the config survives a
+//! trip through JSON, and the default config matches the JSON file. `cargo xtask new` copies only these tests into a
+//! new game, so none of them turn false when its gameplay changes. Add your own as the game takes shape.
+
+use linterna::prelude::*;
+use starter::{Config, Starter};
+
+/// A varied but fixed input for each tick: every direction, and the action button now and then.
+fn inputs(tick: u32) -> Inputs {
+    let mut inputs = Inputs::default();
+    let directions = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [0, 0]];
+    inputs.players[0].axis = directions[(tick / 20) as usize % directions.len()];
+    if tick.is_multiple_of(45) {
+        inputs.players[0].buttons = buttons::ACTION;
+    }
+    inputs
+}
+
+fn run(seed: u32, ticks: u32) -> Session<Starter> {
+    let mut session = Session::<Starter>::new(Config::default(), seed, 60).unwrap();
+    for tick in 0..ticks {
+        session.step(&inputs(tick));
+    }
+    session
+}
+
+#[test]
+fn the_same_inputs_give_the_same_game() {
+    assert_eq!(run(7, 600).hash(), run(7, 600).hash());
+    assert_eq!(run(11, 600).hash(), run(11, 600).hash());
+}
+
+#[test]
+fn the_default_config_survives_a_trip_through_json() {
+    let json = serde_json::to_string(&Config::default()).unwrap();
+    let back: Config = serde_json::from_str(&json).unwrap();
+    assert_eq!(
+        serde_json::to_value(&back).unwrap(),
+        serde_json::to_value(Config::default()).unwrap()
+    );
+    let mut session = Session::<Starter>::new(back, 7, 60).unwrap();
+    for tick in 0..120 {
+        session.step(&inputs(tick));
+    }
+    assert_eq!(session.hash(), run(7, 120).hash());
+}
+
+#[test]
+fn the_default_matches_the_json_file() {
+    let file: serde_json::Value = serde_json::from_str(include_str!("../starter.json")).unwrap();
+    assert_eq!(file, serde_json::to_value(Config::default()).unwrap());
+}

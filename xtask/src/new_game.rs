@@ -7,7 +7,12 @@
 use anyhow::{Context, bail};
 use std::path::{Path, PathBuf};
 
-/// Copies the starter to `dest` (default `crates/<name>`), renamed to `name`, and returns where it went.
+/// The tests a new game gets: game-agnostic checks only, never the starter's own gameplay tests (WG-8). The
+/// template names the starter, and `create` renames it like every other copied file.
+const AGNOSTIC_TESTS: &str = include_str!("../assets/new_game_test.rs.tmpl");
+
+/// Copies the starter to `dest` (default `crates/<name>`), renamed to `name`, and returns where it went. Of the
+/// starter's tests only [`AGNOSTIC_TESTS`] goes along, as `tests/<name>.rs`.
 pub fn create(repo: &Path, name: &str, dest: Option<&Path>) -> anyhow::Result<PathBuf> {
     check_name(name)?;
     let starter = repo.join("crates/starter");
@@ -20,6 +25,9 @@ pub fn create(repo: &Path, name: &str, dest: Option<&Path>) -> anyhow::Result<Pa
         std::fs::canonicalize(repo.join("crates/linterna")).context("finding crates/linterna")?;
     for file in files(&starter)? {
         let rel = file.strip_prefix(&starter)?;
+        if rel.starts_with("tests") {
+            continue;
+        }
         let rel = PathBuf::from(rel.to_string_lossy().replace("starter", name));
         let text = std::fs::read_to_string(&file)
             .with_context(|| format!("reading {}", file.display()))?;
@@ -31,6 +39,10 @@ pub fn create(repo: &Path, name: &str, dest: Option<&Path>) -> anyhow::Result<Pa
         std::fs::create_dir_all(out.parent().unwrap())?;
         std::fs::write(&out, text).with_context(|| format!("writing {}", out.display()))?;
     }
+    let tests = dest.join("tests").join(format!("{name}.rs"));
+    std::fs::create_dir_all(tests.parent().unwrap())?;
+    std::fs::write(&tests, rename(AGNOSTIC_TESTS, name))
+        .with_context(|| format!("writing {}", tests.display()))?;
     Ok(dest)
 }
 
