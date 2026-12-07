@@ -198,7 +198,7 @@ pub fn letterbox(size: [u32; 2]) -> [u32; 4] {
     [(w - bw) / 2, (h - bh) / 2, bw, bh].map(|n| n as u32)
 }
 
-fn layer(item: &DrawItem) -> i8 {
+pub(crate) fn layer(item: &DrawItem) -> i8 {
     match item {
         DrawItem::Sprite { layer, .. }
         | DrawItem::SpriteRect { layer, .. }

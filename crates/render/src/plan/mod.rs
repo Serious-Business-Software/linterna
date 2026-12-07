@@ -1,6 +1,10 @@
 //! Resolves a game's `RenderPlan` on the CPU into an ordered list of GPU passes with whole-pixel rectangles, with
 //! warnings for anything dropped, clamped or not drawable (render contract, Fixed rules 5 to 9 and 13).
 
+mod select;
+
+pub use select::{items, kind_name, lights, takes_material, target_lists};
+
 use crate::draw_list::camera_for_view;
 use crate::frame::letterbox;
 use crate::present::Camera;
