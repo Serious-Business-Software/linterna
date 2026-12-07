@@ -14,7 +14,7 @@ This is what it takes to run a Linterna game on iOS, found by getting Wickwood r
 - **Game controllers (F-144, F-145).** gilrs has no iOS backend, so `ios_native::pads` polls Apple's GameController framework (`GCController.controllers`, extended gamepad profile) once a frame, and `runtime::input::desktop::SnapshotPads` turns each poll into the same `PadInput` reports gilrs gives (connect, disconnect, buttons, sticks, triggers) through the existing `DesktopBackend::with_pads` seam. Games need no change. Layout: A South, B East, X West, Y North, Menu Start, Options Select, shoulders as bumpers, a trigger counts as pressed past half way, sticks up positive. The first button press hides the touch controls. `LINTERNA_VIRTUAL_PAD=1` in the launch environment (`SIMCTL_CHILD_LINTERNA_VIRTUAL_PAD=1` through simctl) shows Apple's on-screen `GCVirtualController` with a stick, A and B, which connects as an ordinary extended gamepad.
 - **Audio session (F-146, F-147).** The app sets the **Ambient** category at start and activates it. Ambient is the standard choice for a game whose sound is not the point of the app: the Ring/Silent switch and the screen lock silence it, and it mixes with the player's own music instead of stopping it. It does not duck other audio (ducking is for short spoken prompts). While another app's audio plays (`secondaryAudioShouldBeSilencedHint` and its notification), game music is silenced and effects keep playing; the music's volume setting is kept and given back. Interruptions (calls, Siri, alarms), route changes and media services resets are queued from `AVAudioSession` notifications and run through the tested `audio::SessionPolicy`: the output stream restarts when an interruption ends (or on return to the foreground if no end report comes), when the output moves (new device, old device gone, configuration change), and after a media reset the session is set up again first. `DesktopBackend::restart` keeps the mixer, so voices and volumes carry over. cpal 0.18 already resumes its own unit after an interruption that carries the resume hint; the restart covers the other cases. A game that wants `playback` (sound even with the silent switch on) would need a setting; none does today.
 - **Hardware keyboards (F-148).** winit's iOS view gives typed text but no key presses or releases, so `ios_native::keyboard` polls `GCKeyboard.coalescedKeyboard` for the 85 USB HID usages that have engine keys, and `runtime::input::HidKeys` turns each poll into key presses and releases. Keys are released when the app goes to the background.
-- **Packaging (F-142).** `cargo xtask ios <package>` builds the package's binary, writes `dist/ios/simulator/<Name>.app` with an Info.plist (landscape, full screen, iPhone and iPad, empty launch screen, iOS 16 or later, bundle id `dev.linterna.<name>`), signs it ad hoc, and with `--run <udid>` installs and launches it. `--target device` builds an unsigned device bundle (it compiles and links).
+- **Packaging (F-142).** `cargo xtask ios <package>` builds the package's binary, writes `dist/ios/simulator/<Name>.app` with an Info.plist (landscape, full screen, iPhone and iPad, empty launch screen, iOS 16 or later, bundle id `dev.seriousbusiness.<Name>` since F-150), signs it ad hoc, and with `--run <udid>` installs and launches it. `--target device` builds an unsigned device bundle (it compiles and links).
 
 ## What does not work yet
 
@@ -26,7 +26,22 @@ This is what it takes to run a Linterna game on iOS, found by getting Wickwood r
 - **Quick key taps.** Polled pads and keyboards are sampled once per frame, like the touch controls.
 - **Config files and bug reports.** Desktop games read a live config file from the source folder; on iOS that folder does not exist, so Wickwood skips it there (F-142). F9 bug reports need a keyboard and a writable folder (the app's Documents folder).
 
-## Build and run
+## Run on an iPhone or iPad from Xcode
+
+1. Open `ios/Wickwood/Wickwood.xcodeproj` in Xcode.
+2. Plug in or pair the iPhone, and pick it in the run destination menu at the top of the window.
+3. Press Run.
+
+The project signs automatically for team $(DEVELOPMENT_TEAM) (Serious Business Software LLC) with bundle id `dev.seriousbusiness.Wickwood`; the phone must be in the team's development profile, as the owner's iPhone already is. The first launch on a phone may ask to trust the developer, in Settings, General, VPN and Device Management. The project has no Swift or Objective-C: its Run Script phase (`ios/Wickwood/build-rust.sh`) builds the Rust binary with cargo for the phone or a simulator, debug or release to match the scheme, and Xcode does the rest. Rust compiler output shows in Xcode's build log, and the game's own messages in the debug console. Change the project by editing `ios/Wickwood/project.yml` and running `xcodegen` in that folder, then commit both.
+
+The same works from the command line:
+
+```sh
+xcodebuild -project ios/Wickwood/Wickwood.xcodeproj -scheme Wickwood -destination 'generic/platform=iOS Simulator' build
+xcodebuild -project ios/Wickwood/Wickwood.xcodeproj -scheme Wickwood -destination 'generic/platform=iOS' -allowProvisioningUpdates build
+```
+
+## Build and run in the simulator without Xcode
 
 The pinned toolchain (1.95.0) needs the iOS targets once:
 
@@ -42,14 +57,14 @@ Then, with a booted simulator:
 xcrun simctl list devices booted                     # find the UDID
 cargo xtask ios wickwood --release --run <udid>      # build, bundle, sign ad hoc, install, launch
 xcrun simctl io <udid> screenshot shot.png           # a screenshot, no Simulator window needed
-xcrun simctl launch --console-pty <udid> dev.linterna.wickwood   # launch with the game's stderr attached
+xcrun simctl launch --console-pty <udid> dev.seriousbusiness.Wickwood   # launch with the game's stderr attached
 ```
 
 Any game crate with a binary of the same name works the same way, as long as its `main` does not need files from the source folder.
 
 ## Screenshots
 
-In `.scratch/ios/` (not committed): `01-title-iphone.png` (first full-screen frame), `02-touch-controls.png` (title with the stick and buttons), `03-touch-run.png` (running right from the stick), `04-touch-run-jump.png` (after running and jumping, one ember collected), `05-resumed.png` (after Home and relaunch, same state), `06-xtask-release.png` (release build from `cargo xtask ios`), `07-ipad-title.png` (iPad upright, landscape window) and `08-ipad-landscape.png` (iPad turned, full screen), `09-virtual-pad.png` (Apple's virtual controller over the game), `10-audio-session-resumed.png` (after a trip to Settings and back with the audio session configured) and `11-keyboard-build.png` (the build with controllers, audio session and keyboard).
+In `.scratch/ios/` (not committed): `01-title-iphone.png` (first full-screen frame), `02-touch-controls.png` (title with the stick and buttons), `03-touch-run.png` (running right from the stick), `04-touch-run-jump.png` (after running and jumping, one ember collected), `05-resumed.png` (after Home and relaunch, same state), `06-xtask-release.png` (release build from `cargo xtask ios`), `07-ipad-title.png` (iPad upright, landscape window) and `08-ipad-landscape.png` (iPad turned, full screen), `09-virtual-pad.png` (Apple's virtual controller over the game), `10-audio-session-resumed.png` (after a trip to Settings and back with the audio session configured) and `11-keyboard-build.png` (the build with controllers, audio session and keyboard) and `12-xcode-build.png` (the simulator app built by the Xcode project).
 
 ## The native crate and the gate
 
@@ -65,11 +80,10 @@ The new member also needs `--allow-new-member ios_native`, the approvals must la
 
 ## Device builds and TestFlight
 
-Nothing was signed or created. A device build or TestFlight upload needs:
+Development builds on the owner's devices work through the Xcode project above. For TestFlight and the App Store it still needs:
 
-- The owner's Apple Developer team ID and an App ID for the bundle id (`dev.linterna.wickwood` today; it should probably move to the owner's own reverse domain).
-- A provisioning profile and signing identity, then `codesign` with entitlements (or an Xcode project that does it). A thin Xcode project (for example from XcodeGen) that runs `cargo xtask ios --target device` as a build step and copies the binary is the usual way to get archiving, TestFlight upload and App Store Connect metadata without writing native code.
-- An app icon (asset catalog compiled with `actool`), a real launch screen colour, `CFBundleVersion` build numbers, the privacy manifest (`PrivacyInfo.xcprivacy`), and the export compliance key (`ITSAppUsesNonExemptEncryption` false).
+- An app icon (an asset catalog in the Xcode project), a real launch screen colour, build numbers that go up with each upload (`CURRENT_PROJECT_VERSION` in `project.yml`), and the privacy manifest (`PrivacyInfo.xcprivacy`). The export compliance key (`ITSAppUsesNonExemptEncryption` false) is already set.
+- An App Store Connect record for `dev.seriousbusiness.Wickwood`, then Product, Archive in Xcode (a Release build from a clean `main`) and upload.
 - Manual release in App Store Connect, per the owner's standing rule.
 
 ## Remaining work by area
@@ -82,7 +96,7 @@ Nothing was signed or created. A device build or TestFlight upload needs:
 | Gate | Approve `ios_native` (three exemptions above), ideally an iOS clippy lane | half a day |
 | Touch polish | Tap latch, per-game layouts (a second button, hiding the stick), touch-aware prompts in games, translucent controls | 2 days |
 | Safe areas | Pass winit's safe area to games or the camera; check every device shape | 1 day |
-| Packaging | Icon, launch screen, privacy manifest, versioning, Xcode or XcodeGen wrapper for archive and TestFlight | 2 days, plus the owner's signing setup |
+| Packaging | Xcode project and signing done (F-151); icon, launch screen, privacy manifest, versioning for archive and TestFlight | 1 day |
 | Device testing | Real iPhone and iPad: frame times, thermal, battery, Metal limits, memory | 2 days |
 | Per-game | Wickwood: touch prompts, taller backgrounds for iPad | 1 day per game |
 
