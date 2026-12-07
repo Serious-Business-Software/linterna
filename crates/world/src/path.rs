@@ -1,5 +1,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BinaryHeap};
+use std::ops::Deref;
+
+use fixed::{Fx, Vec2Fx, WorldPos};
+use serde::{Deserialize, Serialize};
 
 use crate::{TileCoord, TileMap};
 
@@ -96,6 +100,69 @@ pub fn find_path(
         }
     }
     Err(PathError::Unreachable)
+}
+
+/// A tile path being walked: the tiles still to reach, nearest first. It reads as a slice
+/// of those tiles and saves as a plain list of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PathFollower {
+    tiles: Vec<TileCoord>,
+}
+
+/// One tick of walking a path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PathStep {
+    /// The walker's new position.
+    pub pos: WorldPos,
+    /// From the old position to the centre of the tile walked toward. Its signs give a facing.
+    pub heading: Vec2Fx,
+    /// Whether the walker landed on that tile's centre this tick, which removed it from the path.
+    pub reached: bool,
+}
+
+impl PathFollower {
+    /// Follows a path from `find_path`, skipping its first tile, which is the start.
+    pub fn new(mut path: Vec<TileCoord>) -> Self {
+        if !path.is_empty() {
+            path.remove(0);
+        }
+        Self { tiles: path }
+    }
+
+    /// The last tile of the path, or `None` when nothing is left to walk.
+    pub fn goal(&self) -> Option<TileCoord> {
+        self.tiles.last().copied()
+    }
+
+    /// Moves `pos` up to `speed` toward the centre of the next tile, landing on the centre
+    /// and dropping the tile once it is within `speed`. A negative speed counts as zero.
+    /// Returns `None` when the path is finished.
+    pub fn step(&mut self, pos: WorldPos, speed: Fx) -> Option<PathStep> {
+        let next = *self.tiles.first()?;
+        let speed = speed.max(Fx::ZERO);
+        let heading = next.center() - pos;
+        let reached = heading.length_raw() <= speed.raw() as u32;
+        let pos = if reached {
+            self.tiles.remove(0);
+            next.center()
+        } else {
+            pos + heading.normalize_or_zero() * speed
+        };
+        Some(PathStep {
+            pos,
+            heading,
+            reached,
+        })
+    }
+}
+
+impl Deref for PathFollower {
+    type Target = [TileCoord];
+
+    fn deref(&self) -> &[TileCoord] {
+        &self.tiles
+    }
 }
 
 fn octile_distance(from: TileCoord, to: TileCoord) -> u64 {

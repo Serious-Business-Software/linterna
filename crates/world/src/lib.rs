@@ -32,7 +32,7 @@ pub use distance::{
 pub use draw::{DrawError, TileDrawIds, draw_tiles};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use noise::{NoiseEvent, NoiseField, noise_field};
-pub use path::{PathError, PathLimits, find_path};
+pub use path::{PathError, PathFollower, PathLimits, PathStep, find_path};
 pub use ray::{MAX_RAY_DELTA, RayHit, line_of_sight, raycast};
 pub use regions::{MAX_REGION_CELLS, StepField};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
