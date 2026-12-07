@@ -3,7 +3,7 @@
 use anyhow::bail;
 use game::{Game, StateHasher};
 use serde::Serialize;
-use survival::{SurvivalRun, ZombieState, bench_horde_state, step_bench_tick};
+use survival::{SurvivalRun, ZombieState, bench_horde_state, bench_town_state, step_bench_tick};
 use web_time::Instant;
 
 use crate::cli::SurvivalBenchArgs;
@@ -14,6 +14,8 @@ pub const SIM_MEDIAN_BUDGET_US: u64 = 8_000;
 #[derive(Clone, Debug, Serialize)]
 pub struct SurvivalBenchReport {
     pub seed: u32,
+    /// Whether the horde stood in the generated town rather than the slice's neighbourhood.
+    pub town: bool,
     pub zombies: u32,
     pub hunting: usize,
     pub ticks: u32,
@@ -44,10 +46,25 @@ pub fn run_bench_with(
     ticks: u32,
     slowest: usize,
 ) -> anyhow::Result<SurvivalBenchReport> {
+    run_bench_in(false, seed, zombies, ticks, slowest)
+}
+
+/// Runs the bench in the generated town (`town`) or the slice's neighbourhood.
+pub fn run_bench_in(
+    town: bool,
+    seed: u32,
+    zombies: u32,
+    ticks: u32,
+    slowest: usize,
+) -> anyhow::Result<SurvivalBenchReport> {
     if ticks == 0 {
         bail!("ticks must be positive");
     }
-    let mut state = bench_horde_state(seed, zombies);
+    let mut state = if town {
+        bench_town_state(seed, zombies)
+    } else {
+        bench_horde_state(seed, zombies)
+    };
     let mut samples_ns = Vec::with_capacity(ticks as usize);
     for step in 0..ticks {
         let start = Instant::now();
@@ -80,6 +97,7 @@ pub fn run_bench_with(
     SurvivalRun::hash(&state, &mut hasher);
     Ok(SurvivalBenchReport {
         seed,
+        town,
         zombies,
         hunting,
         ticks,
@@ -93,12 +111,13 @@ pub fn run_bench_with(
 }
 
 pub fn run_cli(args: SurvivalBenchArgs) -> anyhow::Result<()> {
-    let report = run_bench_with(args.seed, args.zombies, args.ticks, args.slowest)?;
+    let report = run_bench_in(args.town, args.seed, args.zombies, args.ticks, args.slowest)?;
     if args.json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         println!(
-            "survival-bench: zombies={} hunting={} ticks={} median={}us p99={}us max={}us hash={}",
+            "survival-bench: map={} zombies={} hunting={} ticks={} median={}us p99={}us max={}us hash={}",
+            if report.town { "town" } else { "neighbourhood" },
             report.zombies,
             report.hunting,
             report.ticks,

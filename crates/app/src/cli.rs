@@ -99,6 +99,9 @@ pub struct SurvivalBenchArgs {
     /// Print this many of the slowest ticks, with their tick numbers.
     #[arg(long, default_value_t = 0)]
     pub slowest: usize,
+    /// Stand the horde in the generated town instead of the slice's neighbourhood.
+    #[arg(long)]
+    pub town: bool,
     #[arg(long)]
     pub json: bool,
 }
