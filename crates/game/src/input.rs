@@ -1,5 +1,8 @@
-//! Per-tick player and mouse input.
+//! Per-tick player and mouse input, and the recorded UI action.
 
+mod action;
+
+pub use action::{UiAction, UiDir, UiText, WidgetId};
 use fixed::WorldPos;
 
 use crate::StateHasher;
@@ -123,8 +126,9 @@ impl ButtonEdges {
     }
 }
 
-/// The input of up to four players for one tick, plus optional mouse input. Players are always written
-/// with all four slots; when read, one to four may be given and the rest are idle. `mouse` is omitted when `None`.
+/// The input of up to four players for one tick, plus optional mouse input and UI action. Players are always
+/// written with all four slots; when read, one to four may be given and the rest are idle. `mouse` and `ui` are
+/// omitted when `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
@@ -136,6 +140,9 @@ pub struct Inputs {
     /// Optional Q15-style aim per player, with positive components pointing right and up.
     #[serde(default, skip_serializing_if = "no_aim")]
     pub aim: [Option<[i16; 2]>; 4],
+    /// The UI action for this tick; omitted from JSON when None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiAction>,
 }
 
 /// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
@@ -167,12 +174,14 @@ impl Inputs {
         self.aim.get(player).copied().flatten()
     }
 
-    /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased.
+    /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased. `ui` is left
+    /// alone; `Session::step` checks it against the tree.
     pub fn clamped(self) -> Inputs {
         Inputs {
             players: self.players.map(PlayerInput::clamped),
             mouse: self.mouse.map(MouseInput::clamped),
             aim: self.aim.map(canonical_aim),
+            ui: self.ui,
         }
     }
 }

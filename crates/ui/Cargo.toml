@@ -1,0 +1,15 @@
+[package]
+name = "ui"
+description = "The UI toolkit's host side: layout, theme, strings, drawing and input resolution."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+locale = { path = "../locale" }
