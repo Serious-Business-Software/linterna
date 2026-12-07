@@ -3723,3 +3723,9 @@ Results: both crates are reachable as `linterna::nav` and `linterna::ai`, and th
 Plan: a recorded run could only be watched by rendering frames offline (the survival video needed a scratch tool, parallel capture workers and a separate audio mix), because the window always reads the keyboard. `PlayOptions` gains `replay: Option<ReplayInputs>`: one recorded `Inputs` per tick and a `speed`. When it is set, the runner feeds tick `n` the recording's input `n` instead of the live input, runs `speed` times as many ticks as real time asks for, and holds at the last tick once the recording ends; drawing and sound work exactly as in live play, so a replay shows and sounds like the run did. The existing callers pass `replay: None`. The first failing test is `crates/runtime/tests/replay_inputs.rs`, which does not compile on the parent because `ReplayInputs` is missing.
 
 Results: each tick gets its recorded input until the recording ends, and the speed multiplies the ticks due (zero means real time).
+
+## [F-87] Watch a replay with play --replay
+
+Plan: F-86 lets the window play recorded inputs; this exposes it. `linterna play <game> --replay <file> [--speed N]` reads a replay written by `game-run --record` (or an agent `save`), refuses one recorded from another game, starts a session from the replay's own config and seed rather than the game's defaults, and plays its inputs back at the given speed with the game's sound. `--replay` cannot be combined with `--shell`. `game_cmd::replay_playback` builds the session and inputs. The first failing test is `crates/app/tests/play_replay.rs`, which does not compile on the parent because `replay_playback` is missing.
+
+Results: playing a recorded Dodge run's inputs back reaches the recorded final hash, and a Dodge replay is refused as Platformer.

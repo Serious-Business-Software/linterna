@@ -33,6 +33,8 @@ pub enum GameCommand {
         mute: bool,
         shell: bool,
         save_slot: Option<String>,
+        replay: Option<PathBuf>,
+        speed: u32,
         exit_after_frames: Option<u32>,
     },
     Run {
@@ -61,6 +63,8 @@ impl From<PlayArgs> for GameCommand {
             mute: a.mute,
             shell: a.shell,
             save_slot: a.save_slot,
+            replay: a.replay,
+            speed: a.speed,
             exit_after_frames: a.exit_after_frames,
         }
     }
@@ -173,6 +177,8 @@ pub fn execute_with_audio<G: Game>(
             mute,
             shell,
             save_slot,
+            replay,
+            speed,
             exit_after_frames,
         } => {
             let play_options = |settings| -> anyhow::Result<PlayOptions> {
@@ -210,6 +216,13 @@ pub fn execute_with_audio<G: Game>(
                 if let Some(name) = save_slot {
                     slots.write(&name, &session.state().save())?;
                 }
+            } else if let Some(path) = replay {
+                let text = std::fs::read_to_string(&path)
+                    .with_context(|| format!("reading {}", path.display()))?;
+                let (session, inputs) = replay_playback::<G>(&text, speed)?;
+                let mut opts = play_options(None)?;
+                opts.replay = Some(inputs);
+                crate::game_runner::play_with(session, opts)?;
             } else {
                 let session = session_at::<G>(default_json, &common, 0)?;
                 crate::game_runner::play_with(session, play_options(None)?)?;
@@ -244,4 +257,25 @@ pub fn execute_with_audio<G: Game>(
             session_at::<G>(default_json, &common, tick)?.state_json()?
         }
     }))
+}
+
+/// The session a replay starts from (its game, config and seed) and its inputs to play back at `speed` (F-87).
+pub fn replay_playback<G: Game>(
+    json: &str,
+    speed: u32,
+) -> anyhow::Result<(Session<G>, runtime::game_runner::ReplayInputs)> {
+    let replay = game::replay::load_game_replay(json)?;
+    anyhow::ensure!(
+        replay.game == G::NAME,
+        "the replay is of {:?}, not {:?}",
+        replay.game,
+        G::NAME
+    );
+    let config: G::Config = serde_json::from_value(replay.config).context("the replay's config")?;
+    let session = Session::new(config, replay.seed, SNAPSHOT_EVERY)?;
+    let inputs = runtime::game_runner::ReplayInputs {
+        inputs: replay.inputs,
+        speed,
+    };
+    Ok((session, inputs))
 }
