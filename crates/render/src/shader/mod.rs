@@ -2,6 +2,7 @@
 //! and no input makes it panic: every problem becomes a [`ShaderError`].
 
 mod front;
+mod portable;
 mod rules;
 mod set;
 
@@ -104,11 +105,14 @@ pub fn compose(kind: ShaderKind, wgsl: &str) -> String {
     format!("{wgsl}\n{FRAME}{own}")
 }
 
-/// Checks one game shader file: the rules, then naga parsing and validation of the composed module.
+/// Checks one game shader file: the rules, naga parsing and validation of the composed module, the deny list and
+/// the translation to GLSL ES 3.00.
 pub fn check(kind: ShaderKind, name: &str, wgsl: &str) -> Result<CheckedShader, ShaderError> {
     rules::check(kind, name, wgsl)?;
     let composed = compose(kind, wgsl);
-    front::parse_and_validate(name, wgsl.len(), &composed)?;
+    let (module, info) = front::parse_and_validate(name, wgsl.len(), &composed)?;
+    portable::deny_list(name, wgsl.len(), &composed, &module)?;
+    portable::translate(name, &module, &info)?;
     let name = name.to_string();
     Ok(CheckedShader {
         name,

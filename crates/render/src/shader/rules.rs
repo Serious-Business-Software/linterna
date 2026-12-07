@@ -44,6 +44,10 @@ fn tokens(src: &str) -> Vec<Token<'_>> {
             (rest.find(is_comment_end).unwrap_or(rest.len()), false)
         } else if rest.starts_with("/*") {
             (block_comment(rest), false)
+        } else if c.is_ascii_digit() {
+            // A number keeps its fraction, so `1.5h` is one token.
+            let end = rest.find(|c| !is_word(c) && c != '.');
+            (end.unwrap_or(rest.len()), true)
         } else if is_word(c) {
             (rest.find(|c| !is_word(c)).unwrap_or(rest.len()), true)
         } else if rest.starts_with("->") {
@@ -123,12 +127,35 @@ fn exact_signature(t: &[Token<'_>], input: &str) -> bool {
     rest.starts_with(&[")", "->", "vec4f", "{"]) || rest.starts_with(&vec4)
 }
 
+const HALF: &str =
+    "f16 vec2h vec3h vec4h mat2x2h mat2x3h mat2x4h mat3x2h mat3x3h mat3x4h mat4x2h mat4x3h mat4x4h";
+
+/// 16-bit floats (the types and `h` literals), atomics and subgroup built-ins, none of which WebGL2 has. naga would
+/// refuse them as parse or validation errors, or not at all; the portable profile names them here, with positions.
+fn not_portable(word: &str) -> bool {
+    let then_upper = |p: &str| {
+        word.strip_prefix(p)
+            .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_uppercase()))
+    };
+    let literal = word.starts_with(|c: char| c.is_ascii_digit()) && word.ends_with('h');
+    listed(HALF, word)
+        || literal
+        || word == "atomic"
+        || then_upper("atomic")
+        || then_upper("subgroup")
+        || word.starts_with("quadBroadcast")
+        || word.starts_with("quadSwap")
+}
+
 fn reserved_message(word: &str) -> String {
     format!("`{word}` is reserved: names starting `ln_` or `Ln` belong to the engine")
 }
 
 /// The first rule the tokens break: where (`None` for the whole file) and what.
-fn first_break(kind: ShaderKind, t: &[Token<'_>]) -> Option<(Option<usize>, String)> {
+fn first_break(
+    kind: ShaderKind,
+    t: &[Token<'_>],
+) -> Option<(Option<usize>, ShaderErrorKind, String)> {
     let (function, input, own) = names(kind);
     let mut found = false;
     for (i, tok) in t.iter().enumerate() {
@@ -143,8 +170,22 @@ fn first_break(kind: ShaderKind, t: &[Token<'_>]) -> Option<(Option<usize>, Stri
             "var" if next == "<" && t.get(i + 2).is_some_and(|w| w.text == "workgroup") => {
                 "`var<workgroup>` is not allowed".to_string()
             }
+            "var" if next == "<" && t.get(i + 2).is_some_and(|w| w.text == "storage") => {
+                let message = "storage buffers are not available in WebGL2 (GLSL ES 3.00)";
+                return Some((
+                    Some(tok.offset),
+                    ShaderErrorKind::Portability,
+                    message.to_string(),
+                ));
+            }
             "var" => match var_name(&t[i..]).filter(|v| reserved(v.text)) {
-                Some(v) => return Some((Some(v.offset), reserved_message(v.text))),
+                Some(v) => {
+                    return Some((
+                        Some(v.offset),
+                        ShaderErrorKind::Rules,
+                        reserved_message(v.text),
+                    ));
+                }
                 None => continue,
             },
             "fn" if next == function => {
@@ -153,6 +194,10 @@ fn first_break(kind: ShaderKind, t: &[Token<'_>]) -> Option<(Option<usize>, Stri
                     continue;
                 }
                 format!("`{function}` must be `fn {function}(i: {input}) -> vec4<f32>`")
+            }
+            word if not_portable(word) => {
+                let message = format!("`{word}` is not available in WebGL2 (GLSL ES 3.00)");
+                return Some((Some(tok.offset), ShaderErrorKind::Portability, message));
             }
             word if reserved(word) => {
                 if prev.is_some_and(|p| listed(DECLARES, p)) || next == ":" {
@@ -165,31 +210,25 @@ fn first_break(kind: ShaderKind, t: &[Token<'_>]) -> Option<(Option<usize>, Stri
             }
             _ => continue,
         };
-        return Some((Some(tok.offset), message));
+        return Some((Some(tok.offset), ShaderErrorKind::Rules, message));
     }
-    (!found).then(|| {
-        (
-            None,
-            format!("missing `fn {function}(i: {input}) -> vec4<f32>`"),
-        )
-    })
+    let missing = format!("missing `fn {function}(i: {input}) -> vec4<f32>`");
+    (!found).then_some((None, ShaderErrorKind::Rules, missing))
 }
 
 /// The first rule `src` breaks, if any.
 pub(crate) fn check(kind: ShaderKind, name: &str, src: &str) -> Result<(), ShaderError> {
     let broken = if src.len() > MAX_SOURCE_BYTES {
         let size = src.len();
-        Some((
-            None,
-            format!("the file is {size} bytes; the limit is {MAX_SOURCE_BYTES}"),
-        ))
+        let message = format!("the file is {size} bytes; the limit is {MAX_SOURCE_BYTES}");
+        Some((None, ShaderErrorKind::Rules, message))
     } else {
         first_break(kind, &tokens(src))
     };
     match broken {
-        Some((offset, message)) => {
+        Some((offset, kind, message)) => {
             let at = offset.map(|o| position(src, o));
-            Err(ShaderError::new(name, ShaderErrorKind::Rules, at, message))
+            Err(ShaderError::new(name, kind, at, message))
         }
         None => Ok(()),
     }

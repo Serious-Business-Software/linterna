@@ -403,3 +403,14 @@ About 41 steps. After R-0 and the approval, R-1, R-2 and the R-4 built-in shader
 ## Decisions
 
 Approved by the owner on 2026-12-07, with the recommended answer to each of the five design questions: the magenta error material while a `ShaderWatch` is active; `DrawItem::Target` ships as a minor version bump; EGL and llvmpipe join the Modal gate image so the GL backend lane runs in the gate (it lands first, followed by one remote canary); WebGL2 and iOS default to the Reduced tier and frame time never switches tiers; hot reload is on whenever `shader_dir` is set and exists, like `config_file`.
+
+### Clarifications
+
+Recorded on 2026-12-07 during R-1, as rulings on the questions the lanes raised.
+
+1. **Portability in the rules pass.** The rules pass finds `f16` (the type, its vector and matrix aliases and `h` literals) and `var<storage>` and reports them as `Portability` with their positions, because naga would otherwise refuse them as parse or validation errors (test 12). The same pass names atomics (the `atomic` type and `atomic*` built-ins) and subgroup built-ins (`subgroup*`, `quadBroadcast*`, `quadSwap*`) as `Portability`, since naga refuses subgroups only by capability and accepts an uncalled helper that uses atomics.
+2. **Translations.** `check` translates to GLSL ES 3.00 only. MSL 2.1 and SPIR-V 1.0 translation happens in the conformance tests, with `msl-out` and `spv-out` as dev-only features.
+3. **Deny-list order.** The deny-list scan runs after validation and before the GLSL ES translation, so its errors carry positions; it covers every function, called or not. Translation stays the last stage, and its errors have no position.
+4. **Additions to the seam.** `render::shader::compose`, `ShaderSet::shader`, `MAX_SHADERS` and `MAX_SOURCE_BYTES`. In `ShaderSet::new` a repeated name replaces the earlier source in place, and every source past the 64th distinct name falls back with a `Rules` error and cannot be replaced.
+5. **Post pass areas.** A camera's post chain runs on a texture the size of the camera's rectangle: the composer copies the rectangle into it, runs the chain there and writes the result back scissored. So for every post pass `ln_source(uv)` addresses the whole input texture, `ln_source_px` loads its texels, both clamped to its edge texels, and `LnPostIn` and `ln_frame.resolution` describe the pass's own area. Bloom's internal steps read inputs of another size than their output. Post input and extra textures are sampled linearly with clamp-to-edge, and the extra slots also take the engine's internal textures.
+6. **Positions.** Lines count `\n` and columns count bytes from 1, as naga does.

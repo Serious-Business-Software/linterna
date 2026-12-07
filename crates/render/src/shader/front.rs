@@ -6,7 +6,7 @@ use super::{ShaderError, ShaderErrorKind};
 use naga::valid::{Capabilities, ModuleInfo, ValidationFlags, Validator};
 use naga::{Module, Span};
 
-fn place(composed: &str, game_len: usize, span: Span) -> Option<(u32, u32)> {
+pub(crate) fn place(composed: &str, game_len: usize, span: Span) -> Option<(u32, u32)> {
     let start = span.to_range()?.start;
     (start < game_len).then(|| position(composed, start))
 }
