@@ -4110,3 +4110,9 @@ Results: the 4 tests pass: identical images pass every class; a difference of 3 
 Plan: move the guard test `crates/linterna/tests/render_names_do_not_collide.rs` out of R0-4 into its own step. It checks that the new render names reach games through `linterna::prelude` without colliding with existing names, and is meant to pass whenever the prelude stays unambiguous, so it cannot fail on its parent. It is gated as coverage only.
 
 Results: the test is unchanged from the version written for R0-4 and passes on this commit. R0-4 keeps its red test, `crates/runtime/tests/plans_follow_the_ticks.rs`.
+
+## [WG-20] Register a game with one table entry
+
+Plan: registering Warren took a config const, an agent catalog push, a `run_command` arm and a `verify_replay` arm. `crates/app/src/registry.rs` now has one `GAMES` table; each entry is `game::<Type>(config, description)`, with `.preview()` for the catalog with previews and `.audio(builder)` for a default audio player. The name comes from `Game::NAME`, and the agent catalogs, `run_command` and `verify_replay` all read the table, so a new game is one entry plus its Cargo dependency. `games()` keeps its old short list, and the order, names, descriptions, configs and audio of every game are unchanged. The first failing test is `crates/app/tests/registry_table.rs`, which does not compile on the parent because `registered_games` and `default_config` are missing.
+
+Results: the table lists all ten games in catalog order (Wickwood, registered on the base by B-53, is one entry with its audio player), the default catalog is Pong and Lantern, the preview catalog is all ten, and every embedded config parses. Every existing app test, including the Warren, Wickwood, Popfall and samples registration tests, still passes.
