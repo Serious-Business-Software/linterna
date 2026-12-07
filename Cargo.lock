@@ -1397,12 +1397,14 @@ dependencies = [
 name = "linterna"
 version = "0.2.0"
 dependencies = [
+ "ai",
  "anyhow",
  "audio",
  "fixed",
  "game",
  "hound",
  "locale",
+ "nav",
  "physics",
  "runtime",
  "scene",

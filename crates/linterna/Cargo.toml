@@ -23,6 +23,8 @@ world = { path = "../world" }
 physics = { path = "../physics" }
 scene = { path = "../scene" }
 locale = { path = "../locale" }
+nav = { path = "../nav" }
+ai = { path = "../ai" }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 runtime = { path = "../runtime", default-features = false, optional = true }

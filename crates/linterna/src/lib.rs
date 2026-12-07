@@ -7,13 +7,16 @@
 //!
 //! The engine crates are re-exported whole for anything the prelude leaves out: [`fixed`], [`game`],
 //! [`world`] (tile maps, paths, line of sight), [`physics`], [`scene`] (node trees and prefabs),
-//! [`locale`] (string tables and plurals), and with the `window` feature [`runtime`].
+//! [`locale`] (string tables and plurals), [`nav`] (navigation meshes from tile maps, paths and steering),
+//! [`ai`] (state machines, behaviour trees and utility scoring), and with the `window` feature [`runtime`].
 
 #![forbid(unsafe_code)]
 
+pub use ai;
 pub use fixed;
 pub use game;
 pub use locale;
+pub use nav;
 pub use physics;
 pub use scene;
 pub use schemars;

@@ -3711,3 +3711,9 @@ Results: the default config file matches `Default`, the draw list holds every ba
 Plan: Popfall had to write its own integer sine because `Angle` has none, while `physics` and `scene` each keep a private copy of the same ninth-order Taylor series. `Angle` now has `sin`, `cos`, `sin_cos`, `to_vec` (the unit vector) and `from_degrees` (wrapped, rounded to the nearest unit), using that same series in integer arithmetic only, so a game reaches them through the prelude. Moving `physics` and `scene` onto it is a later refactor. The first failing test is `crates/fixed/tests/angle_trig.rs`, which does not compile on the parent because the methods are missing.
 
 Results: quarter turns are exact, common angles are within three raw units, every whole degree gives a vector of unit length within one part in ten thousand, and degrees wrap and round.
+
+## [F-85] Re-export navigation and AI from the facade
+
+Plan: the `nav` (navigation meshes, paths, steering) and `ai` (state machines, behaviour trees, blackboard, utility scoring) crates landed after the facade, so a game built on `linterna` could not reach them. The facade now depends on both and re-exports them whole, like `world` and `physics`. The first failing test is `crates/linterna/tests/nav_ai_reexports.rs`, which does not compile on the parent because `linterna::nav` and `linterna::ai` are missing.
+
+Results: both crates are reachable as `linterna::nav` and `linterna::ai`, and the minimal build of the facade still compiles.
