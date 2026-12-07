@@ -12,7 +12,7 @@ use crate::plan::{
     BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights, resolve,
     target_lists,
 };
-use crate::pool::{Pool, Slot, slot};
+use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
 use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
@@ -271,13 +271,37 @@ impl Composer {
                     }
                     drawn.push((*id, target, *filter));
                 }
-                Pass::Camera { rect, .. } => {
+                Pass::Camera {
+                    rect,
+                    ambient,
+                    clear,
+                    ..
+                } => {
                     let Some(camera) = pass.projection(&frame.view) else {
                         continue;
                     };
+                    if let Some(c) = clear {
+                        // A clear replaces the rectangle: a pool texture of its size cleared, then copied in.
+                        let fill_tex = self.pool.take(gpu, [rect[2], rect[3]]);
+                        fill(
+                            gpu,
+                            &fill_tex.view,
+                            rgba_linear_premultiplied(*c).map(f64::from),
+                        );
+                        let mut enc = gpu.device.create_command_encoder(&Default::default());
+                        copy_rect(
+                            &mut enc,
+                            &fill_tex,
+                            [0, 0, rect[2], rect[3]],
+                            &scene,
+                            [rect[0], rect[1]],
+                        );
+                        gpu.queue.submit([enc.finish()]);
+                    }
                     let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
                     idx.extend(lights(pass, frame.curr, &frame.view));
-                    let (lists, ambient) = ([frame.prev, frame.curr], frame.ambient);
+                    let lists = [frame.prev, frame.curr];
+                    let ambient = ambient.unwrap_or(frame.ambient);
                     let job = Job {
                         lists,
                         idx,
