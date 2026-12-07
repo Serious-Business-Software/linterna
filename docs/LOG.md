@@ -4508,3 +4508,9 @@ Results: the bot wins level 1; every offered level of 3 seeds by 30 levels is wo
 ```
 [(200, 200, 100), (186, 200, 100), (172, 200, 100), (177, 200, 100), (169, 200, 100), (166, 200, 100), (171, 200, 100), (171, 200, 100), (161, 200, 100), (161, 200, 100)]
 ```
+
+## [M-9] Playing a move back over ticks, and the portrait layout
+
+Plan: `anim.rs` turns a resolved move into a timeline: a swap of 9 ticks, a swap back of 9 for a swap with no match, then for each wave a pop of 14 ticks and a fall as long as its deepest drop (5 ticks plus 3 a row) and a 7 tick landing. `Playback::phase` says what is shown on a tick and `events` lists the sounds and effects that start on it with their cell: `swap`, `nope`, `match1` to `match5` by combo step, `ribbon`, `lantern`, `globe`, `special`, `ice`, `snow`, `present` and `shuffle`. Each wave now keeps its settled cells (`after`), so the game can draw any wave without replaying the logic. `layout.rs` fixes the portrait frame (1170 by 2532 world units, one per pixel on a 3x phone, y up, centred), the safe area (180 units at the top, 110 at the bottom), the 132 unit cell and the board centre, and maps cells to world points and back. The first failing test is `crates/garland/tests/playback.rs` (no `garland::anim` on the parent).
+
+Results: a swap with no match slides and slides back with its two sounds; a real move pops at tick 9, falls after the pop, ends still, starts with `match1`, and its last wave's cells equal the settled board; every cell of three board sizes maps to its centre and back, points near a cell's edge stay in it, and points off the board map to nothing.
