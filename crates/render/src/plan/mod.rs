@@ -7,10 +7,10 @@ mod select;
 pub mod uniforms;
 
 pub use describe::{pass_text, scale_name};
-pub use pointer::{listener_camera, pointer_camera};
-pub use select::{items, kind_name, lights, takes_material, target_lists};
+pub use pointer::{listener_camera, listener_camera_in, pointer_camera, pointer_camera_in};
+pub use select::{items, kind_name, lights, lights_in, takes_material, target_lists};
 
-use crate::draw_list::camera_for_view;
+use crate::draw_list::{camera_for_view, camera_for_view_in};
 use crate::frame::letterbox;
 use crate::present::Camera;
 use game::Rgba;
@@ -136,12 +136,27 @@ impl Pass {
     /// The camera a world-drawing pass projects through: the camera's view (or `game_view` for the implicit
     /// camera) at the aspect of its own rectangle, or a target's view at the aspect of its size.
     pub fn projection(&self, game_view: &View) -> Option<Camera> {
+        self.projection_in(game_view, [0.0; 4])
+    }
+
+    /// `projection` on a screen whose edges are partly covered: the implicit camera fits `game_view` inside the
+    /// safe part of its rectangle, `safe` being the covered fraction at the left, top, right and bottom, as
+    /// `camera_for_view_in` does. A camera the plan declares, and a target, keep their own view as it is.
+    pub fn projection_in(&self, game_view: &View, safe: [f32; 4]) -> Option<Camera> {
         let aspect = |w: u32, h: u32| w as f32 / h as f32;
         match self {
-            Pass::Camera { rect, view, .. } => Some(camera_for_view(
-                view.as_ref().unwrap_or(game_view),
+            Pass::Camera {
+                rect, view: None, ..
+            } => Some(camera_for_view_in(
+                game_view,
                 aspect(rect[2], rect[3]),
+                safe,
             )),
+            Pass::Camera {
+                rect,
+                view: Some(view),
+                ..
+            } => Some(camera_for_view(view, aspect(rect[2], rect[3]))),
             Pass::Target { size, view, .. } => {
                 Some(camera_for_view(view, aspect(size[0], size[1])))
             }

@@ -2,15 +2,15 @@
 //! as the sprite renderer always has; any other frame draws pass by pass into an `Rgba8UnormSrgb` scene texture,
 //! which the last pass copies into the output (a window surface or a texture to read back).
 
-use crate::draw_list::camera_for_view;
+use crate::draw_list::camera_for_view_in;
 use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
 use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
-    BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights, resolve,
-    target_lists,
+    BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
+    resolve, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
@@ -124,6 +124,8 @@ pub struct Composer {
     pool: Pool,
     frame: Frame,
     warned: WarnOnce,
+    /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
+    safe: [f32; 4],
 }
 
 impl Composer {
@@ -184,7 +186,16 @@ impl Composer {
             pool: Pool::default(),
             frame: Frame::default(),
             warned: WarnOnce::default(),
+            safe: [0.0; 4],
         }
+    }
+
+    /// Fits the game's view inside the safe part of the output from the next frame on, `safe` being the covered
+    /// fraction at the left, top, right and bottom, such as a phone's camera housing and home indicator. The world
+    /// still fills the output. It moves the implicit camera only (`Pass::projection_in`); the pointer maps through
+    /// the same camera with `plan::pointer_camera_in`. Zero, the default, draws as before.
+    pub fn set_safe_area(&mut self, safe: [f32; 4]) {
+        self.safe = safe;
     }
 
     /// The quality tier chosen when the composer was made.
@@ -211,7 +222,8 @@ impl Composer {
     ) -> FrameReport {
         let clear = clear_color(frame.background);
         if frame.is_legacy() {
-            let camera = camera_for_view(&frame.view, size[0] as f32 / size[1] as f32);
+            let aspect = size[0] as f32 / size[1] as f32;
+            let camera = camera_for_view_in(&frame.view, aspect, self.safe);
             build_frame(
                 frame.prev,
                 frame.curr,
@@ -265,10 +277,10 @@ impl Composer {
                         TargetContent::List => target_lists(frame.prev_plan, frame.plan, *id),
                     };
                     if let (Some((prev, curr)), Some(camera)) =
-                        (lists, pass.projection(&frame.view))
+                        (lists, pass.projection_in(&frame.view, self.safe))
                     {
                         let mut idx = items(&resolved, pass, curr, &mut warnings);
-                        idx.extend(lights(pass, curr, &frame.view));
+                        idx.extend(lights_in(pass, curr, &frame.view, self.safe));
                         let [w, h] = *size;
                         let pixels = Camera {
                             // The target's centre: `w * 32768` is `w / 2` units in 16.16 fixed point.
@@ -296,7 +308,7 @@ impl Composer {
                     clear,
                     ..
                 } => {
-                    let Some(camera) = pass.projection(&frame.view) else {
+                    let Some(camera) = pass.projection_in(&frame.view, self.safe) else {
                         continue;
                     };
                     if let Some(c) = clear {
@@ -318,7 +330,7 @@ impl Composer {
                         gpu.queue.submit([enc.finish()]);
                     }
                     let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
-                    idx.extend(lights(pass, frame.curr, &frame.view));
+                    idx.extend(lights_in(pass, frame.curr, &frame.view, self.safe));
                     let lists = [frame.prev, frame.curr];
                     let ambient = ambient.unwrap_or(frame.ambient);
                     let job = Job {

@@ -92,7 +92,12 @@ pub fn items(
 /// The world lights of `list` that reach the view of a camera or target pass, in list order, culled as the light
 /// buffer culls them: a clear, zero intensity or zero radius light, or one whose reach misses the view, is left out.
 pub fn lights(pass: &Pass, list: &DrawList, game_view: &View) -> Vec<usize> {
-    let Some(camera) = pass.projection(game_view) else {
+    lights_in(pass, list, game_view, [0.0; 4])
+}
+
+/// `lights` culled against the pass's camera on a screen with covered edges (`Pass::projection_in`).
+pub fn lights_in(pass: &Pass, list: &DrawList, game_view: &View, safe: [f32; 4]) -> Vec<usize> {
+    let Some(camera) = pass.projection_in(game_view, safe) else {
         return Vec::new();
     };
     let lit = |i: usize, item: &DrawItem| {

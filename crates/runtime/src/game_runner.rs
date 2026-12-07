@@ -14,11 +14,12 @@ use crate::stats::{FrameStats, WINDOW};
 use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
+use game::platform::{InputKind, Platform};
 use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
-use render::plan::{listener_camera, pointer_camera};
+use render::plan::{listener_camera_in, pointer_camera_in};
 use render::present::Camera;
 use std::sync::Arc;
 use std::time::Duration;
@@ -149,6 +150,12 @@ struct GameRunner<G: Game> {
     overlay: DrawList,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
     suspended: bool,
+    /// The device as games see it in `draw_on` (F-159).
+    platform: Platform,
+    /// The screen's covered edges as fractions (left, top, right, bottom), for the world camera.
+    safe: [f32; 4],
+    /// The next tick carries `buttons::RESUMED`: the app just came back from the background.
+    resume_pending: bool,
     #[cfg(all(target_os = "ios", feature = "audio"))]
     audio_policy: audio::SessionPolicy,
     /// A hardware keyboard's held keys, polled each frame (iOS).
@@ -195,13 +202,33 @@ impl<G: Game> GameRunner<G> {
             ios_native::keyboard::held(&crate::input::HID_KEYS, &mut held);
             self.keyboard.update(&held, &mut touched);
         }
+        // Keys from a hardware keyboard on iOS come first; the touch controls' keys mean the player touched.
+        if let Some(kind) = touched.iter().rev().find_map(crate::platform::input_kind) {
+            self.platform.last_input = kind;
+        }
+        let before = touched.len();
         self.touch.drain(&mut touched);
+        if touched.len() > before {
+            self.platform.last_input = InputKind::Touch;
+        }
         for event in touched {
             self.input.push_device(event);
         }
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(None);
         self.input.begin_frame();
+        let used = self
+            .input
+            .adapter_events()
+            .iter()
+            .rev()
+            .find_map(|e| match e {
+                input::HostEvent::Device(d) => crate::platform::input_kind(d),
+                _ => None,
+            });
+        if let Some(kind) = used {
+            self.platform.last_input = kind;
+        }
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.session.state()).max(1);
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
@@ -209,10 +236,13 @@ impl<G: Game> GameRunner<G> {
             let state = self.session.state();
             let (plan, view) = (&self.plans.curr, G::view(state));
             let (camera, listener) = (
-                pointer_camera(plan, &view, viewport),
-                listener_camera(plan, &view, viewport),
+                pointer_camera_in(plan, &view, viewport, self.safe),
+                listener_camera_in(plan, &view, viewport, self.safe),
             );
-            let live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
+            let mut live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
+            if std::mem::take(&mut self.resume_pending) {
+                live.players[0].buttons |= game::buttons::RESUMED;
+            }
             let inputs = match &self.replay {
                 Some(replay) => match replay.at(self.session.tick_index()) {
                     Some(recorded) => recorded,
@@ -237,10 +267,7 @@ impl<G: Game> GameRunner<G> {
                     listener.half_extent_units[0],
                 );
             }
-            std::mem::swap(&mut self.prev, &mut self.curr);
-            self.curr.clear();
-            G::draw(self.session.state(), &mut self.curr);
-            self.plans.advance::<G>(self.session.state());
+            self.redraw();
             if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
                 break;
             }
@@ -301,7 +328,59 @@ impl<G: Game> GameRunner<G> {
             &self.curr
         };
         let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
+        g.composer.set_safe_area(self.safe);
         g.present_game(&frame)
+    }
+
+    /// Moves the current draw list to the previous one, draws the state again and advances the render plans.
+    fn redraw(&mut self) {
+        std::mem::swap(&mut self.prev, &mut self.curr);
+        self.curr.clear();
+        G::draw_on(self.session.state(), &self.platform, &mut self.curr);
+        self.plans.advance::<G>(self.session.state());
+    }
+
+    /// One tick with `buttons::BACKGROUNDED` held, so the game sees the app leave (it pauses); recorded like any
+    /// input, so a replay pauses at the same tick. Nothing when playing a replay, which has its own.
+    fn background_tick(&mut self) {
+        if self.replay.is_some() || self.gfx.is_none() {
+            return;
+        }
+        let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
+        let state = self.session.state();
+        let camera = pointer_camera_in(&self.plans.curr, &G::view(state), viewport, self.safe);
+        let mut inputs = self.input.take_tick_inputs(&camera, G::mouse_space(state));
+        inputs.players[0].buttons |= game::buttons::BACKGROUNDED;
+        self.session.step(&inputs);
+        self.redraw();
+    }
+
+    /// Reads the screen's safe area from the window (iOS); zero elsewhere.
+    fn update_safe_area(&mut self) {
+        #[cfg(target_os = "ios")]
+        if let Some(g) = self.gfx.as_ref() {
+            let w = &g.window;
+            let (Ok(inner), Ok(outer)) = (w.inner_position(), w.outer_position()) else {
+                return;
+            };
+            let (inner_size, outer_size) = (w.inner_size(), w.outer_size());
+            let [sx, sy] = [
+                f64::from(g.size[0]) / f64::from(outer_size.width.max(1)),
+                f64::from(g.size[1]) / f64::from(outer_size.height.max(1)),
+            ];
+            let left = (inner.x - outer.x).max(0) as f64;
+            let top = (inner.y - outer.y).max(0) as f64;
+            let right = (f64::from(outer_size.width) - f64::from(inner_size.width) - left).max(0.0);
+            let bottom =
+                (f64::from(outer_size.height) - f64::from(inner_size.height) - top).max(0.0);
+            let insets = [top * sy, bottom * sy, left * sx, right * sx].map(|v| v.round() as u32);
+            let area = crate::platform::safe_area(g.size, insets);
+            if area != self.platform.safe_area {
+                eprintln!("safe area {area:?} from insets {insets:?} on {:?}", g.size);
+            }
+            self.platform.safe_area = area;
+            self.safe = crate::platform::safe_fractions(g.size, insets);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -383,6 +462,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.gfx.is_some() {
             self.suspended = false;
+            self.resume_pending = self.replay.is_none();
             self.last_frame = Instant::now();
             #[cfg(all(target_os = "ios", feature = "audio"))]
             self.audio_session(Some(audio::SessionEvent::Foreground));
@@ -417,6 +497,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             Ok(g) => {
                 self.gfx = Some(g);
                 self.last_frame = Instant::now();
+                self.update_safe_area();
                 // Put the window in the UIKit window scene, which apps built with the iOS 27 SDK need (F-155).
                 #[cfg(target_os = "ios")]
                 {
@@ -450,6 +531,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     }
 
     fn suspended(&mut self, _el: &ActiveEventLoop) {
+        self.background_tick();
         self.suspended = true;
         self.touch.release_all();
         #[cfg(target_os = "ios")]
@@ -473,6 +555,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 };
                 let px = [t.location.x as f32, t.location.y as f32];
                 self.touch.contact(t.id, phase, px);
+                self.platform.last_input = InputKind::Touch;
                 #[cfg(feature = "audio")]
                 if let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
@@ -489,6 +572,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                     g.resize([s.width, s.height]);
                 }
                 self.input.set_viewport([s.width, s.height]);
+                self.update_safe_area();
                 return;
             }
             _ => {}
@@ -559,10 +643,21 @@ pub fn play_shell<G: Game>(
 }
 
 fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
+    let mobile = cfg!(target_os = "ios");
+    let platform = Platform {
+        touch: mobile,
+        mobile,
+        last_input: if mobile {
+            InputKind::Touch
+        } else {
+            InputKind::KeyboardMouse
+        },
+        ..Platform::default()
+    };
     let mut curr = DrawList::default();
-    G::draw(session.state(), &mut curr);
+    G::draw_on(session.state(), &platform, &mut curr);
     let mut prev = DrawList::default();
-    G::draw(session.state(), &mut prev);
+    G::draw_on(session.state(), &platform, &mut prev);
     let plans = Plans::new::<G>(session.state());
     #[cfg(feature = "audio")]
     let audio = opts.audio.map(|mut audio| {
@@ -611,6 +706,9 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         },
         overlay: DrawList::default(),
         suspended: false,
+        platform,
+        safe: [0.0; 4],
+        resume_pending: false,
         #[cfg(target_os = "ios")]
         keyboard: crate::input::HidKeys::default(),
         #[cfg(all(target_os = "ios", feature = "audio"))]
@@ -625,7 +723,8 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         last_frame: Instant::now(),
         frames: 0,
         exit_after_frames: opts.exit_after_frames,
-        escape_quits: escape_quits::<G>(),
+        // A phone has no Escape to quit on; a game that owns Escape never quits on it (`Game::ESCAPE`).
+        escape_quits: !mobile && escape_quits::<G>(),
         replay: opts.replay,
         watch_config: opts.watch_config,
         bug_reports: opts.bug_reports,

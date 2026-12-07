@@ -3,7 +3,7 @@
 //! rectangle shows, through the upscale of a fixed resolution, so input code maps the mouse unchanged.
 
 use super::{MAX_CAMERAS, upscale};
-use crate::draw_list::camera_for_view;
+use crate::draw_list::{camera_for_view, camera_for_view_in};
 use crate::present::Camera;
 use fixed::Vec2Fx;
 use game::render::{CameraDesc, RenderPlan, Resolution};
@@ -17,6 +17,16 @@ fn scene(plan: &RenderPlan, out: [u32; 2]) -> ([u32; 2], [i64; 4]) {
             let from = size.map(|n| u32::from(n).max(1));
             (from, upscale(from, out, scale))
         }
+    }
+}
+
+/// The camera for the chosen `view` at the aspect of its rectangle `r`; the implicit camera (`None`) fits
+/// `game_view` inside the safe part of its rectangle (`Pass::projection_in`).
+fn project(view: Option<View>, game_view: &View, r: [u32; 4], safe: [f32; 4]) -> Camera {
+    let aspect = r[2] as f32 / r[3] as f32;
+    match view {
+        Some(view) => camera_for_view(&view, aspect),
+        None => camera_for_view_in(game_view, aspect, safe),
     }
 }
 
@@ -43,23 +53,38 @@ fn chosen(
 
 /// The listener's camera: the chosen camera's view at the aspect of its rectangle, or `game_view` at the scene's.
 pub fn listener_camera(plan: &RenderPlan, game_view: &View, out: [u32; 2]) -> Camera {
+    listener_camera_in(plan, game_view, out, [0.0; 4])
+}
+
+/// `listener_camera` on a screen whose edges are partly covered, `safe` as `Pass::projection_in` takes it.
+pub fn listener_camera_in(
+    plan: &RenderPlan,
+    game_view: &View,
+    out: [u32; 2],
+    safe: [f32; 4],
+) -> Camera {
     let (scene, _) = scene(plan, out);
     let (view, r) = chosen(plan, scene, |d| d.listener);
-    camera_for_view(
-        view.as_ref().unwrap_or(game_view),
-        r[2] as f32 / r[3] as f32,
-    )
+    project(view, game_view, r, safe)
 }
 
 /// A camera for the whole `out`-pixel window that maps each window pixel to the world point the pointer camera
 /// shows there. With no cameras and a native resolution it is `camera_for_view(game_view, out aspect)`.
 pub fn pointer_camera(plan: &RenderPlan, game_view: &View, out: [u32; 2]) -> Camera {
+    pointer_camera_in(plan, game_view, out, [0.0; 4])
+}
+
+/// `pointer_camera` on a screen whose edges are partly covered, `safe` as `Pass::projection_in` takes it, so the
+/// pointer lands where the composer draws with the same safe area (`Composer::set_safe_area`).
+pub fn pointer_camera_in(
+    plan: &RenderPlan,
+    game_view: &View,
+    out: [u32; 2],
+    safe: [f32; 4],
+) -> Camera {
     let (scene, up) = scene(plan, out);
     let (view, r) = chosen(plan, scene, |d| d.pointer);
-    let cam = camera_for_view(
-        view.as_ref().unwrap_or(game_view),
-        r[2] as f32 / r[3] as f32,
-    );
+    let cam = project(view, game_view, r, safe);
     if plan.cameras().is_empty() && plan.resolution_mode() == Resolution::Native {
         return cam;
     }
