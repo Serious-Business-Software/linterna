@@ -6,7 +6,7 @@
 //! `ios/<Name>/` is committed (so the project opens from a known place and its signing settings are shared), and the
 //! generator is the only thing that writes it: regenerating must not lose anything.
 
-use crate::ios::{display_name, ios_bundle_identifier};
+use crate::ios::{Orientation, display_name, ios_bundle_identifier};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -53,12 +53,8 @@ targets:
         UIRequiresFullScreen: true
         UIStatusBarHidden: true
         UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        UISupportedInterfaceOrientations~ipad:
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-    settings:
+{PHONE_ORIENTATIONS}        UISupportedInterfaceOrientations~ipad:
+{PAD_ORIENTATIONS}    settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: {ID}
         PRODUCT_NAME: {NAME}
@@ -118,6 +114,7 @@ pub struct XcodeProject {
     display: String,
     identifier: String,
     root: String,
+    orientation: Orientation,
 }
 
 impl XcodeProject {
@@ -133,7 +130,14 @@ impl XcodeProject {
             display,
             identifier: ios_bundle_identifier(package),
             root: root.to_string(),
+            orientation: Orientation::Landscape,
         }
+    }
+
+    /// The same project for a game played in `orientation` (landscape unless changed).
+    pub fn with_orientation(mut self, orientation: Orientation) -> XcodeProject {
+        self.orientation = orientation;
+        self
     }
 
     /// The project, target and app name: `coin_rush` is `CoinRush`.
@@ -142,7 +146,15 @@ impl XcodeProject {
     }
 
     fn fill(&self, template: &str) -> String {
+        let [phone, pad] = self.orientation.plist_values().map(|values| {
+            values
+                .iter()
+                .map(|o| format!("          - {o}\n"))
+                .collect::<String>()
+        });
         template
+            .replace("{PHONE_ORIENTATIONS}", &phone)
+            .replace("{PAD_ORIENTATIONS}", &pad)
             .replace("{NAME}", &self.name)
             .replace("{DISPLAY}", &self.display)
             .replace("{PACKAGE}", &self.package)
@@ -187,7 +199,8 @@ pub fn generate(root: &Path, package: &str, out: Option<&Path>) -> Result<PathBu
         Some(out) => root.join(out),
         None => root.join("ios").join(&name),
     };
-    let project = XcodeProject::new(package, &path_to_root(root, &dir)?);
+    let project = XcodeProject::new(package, &path_to_root(root, &dir)?)
+        .with_orientation(Orientation::of_package(root, package)?);
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("project.yml"), project.project_yml())?;
     let script = dir.join("build-rust.sh");

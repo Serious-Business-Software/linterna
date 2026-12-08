@@ -23,6 +23,62 @@ const LANDSCAPE: [&str; 2] = [
     "UIInterfaceOrientationLandscapeRight",
 ];
 
+/// Which way up a game is played (M-32), from `orientation` under `[package.metadata.linterna]` in its manifest:
+/// `"landscape"` (the default) or `"portrait"`. It must match the game's `Game::ORIENTATION`, which the runner locks
+/// the window to; the Info.plist says what iOS may turn the screen to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    #[default]
+    Landscape,
+    Portrait,
+}
+
+impl Orientation {
+    /// The Info.plist orientations for an iPhone and for an iPad (an iPhone is never upside down).
+    pub fn plist_values(self) -> [&'static [&'static str]; 2] {
+        match self {
+            Self::Landscape => [&LANDSCAPE, &LANDSCAPE],
+            Self::Portrait => [
+                &["UIInterfaceOrientationPortrait"],
+                &[
+                    "UIInterfaceOrientationPortrait",
+                    "UIInterfaceOrientationPortraitUpsideDown",
+                ],
+            ],
+        }
+    }
+
+    /// The orientation `package` asks for in `cargo metadata --format-version 1` output.
+    pub fn from_metadata(metadata: &serde_json::Value, package: &str) -> Result<Orientation> {
+        let found = metadata["packages"]
+            .as_array()
+            .and_then(|all| all.iter().find(|p| p["name"] == package))
+            .with_context(|| format!("no package {package} in the workspace"))?;
+        match &found["metadata"]["linterna"]["orientation"] {
+            serde_json::Value::Null => Ok(Orientation::Landscape),
+            serde_json::Value::String(s) if s == "landscape" => Ok(Orientation::Landscape),
+            serde_json::Value::String(s) if s == "portrait" => Ok(Orientation::Portrait),
+            other => bail!(
+                "{package}: package.metadata.linterna.orientation must be \"landscape\" or \"portrait\", not {other}"
+            ),
+        }
+    }
+
+    /// The orientation of `package` in the workspace at `root`, read with `cargo metadata`.
+    pub fn of_package(root: &Path, package: &str) -> Result<Orientation> {
+        let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(root)
+            .args(["metadata", "--no-deps", "--format-version", "1"])
+            .stderr(Stdio::inherit())
+            .output()
+            .context("could not start cargo")?;
+        if !output.status.success() {
+            bail!("cargo metadata failed ({})", output.status);
+        }
+        Orientation::from_metadata(&serde_json::from_slice(&output.stdout)?, package)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum IosTarget {
     Simulator,
@@ -45,7 +101,8 @@ impl IosTarget {
     }
 }
 
-/// The Info.plist of an iOS game: landscape only, full screen, iPhone and iPad.
+/// The Info.plist of an iOS game: landscape only (or the orientation given to `to_xml_in`), full screen, iPhone and
+/// iPad.
 pub struct IosPlist<'a> {
     pub name: &'a str,
     pub identifier: &'a str,
@@ -55,6 +112,11 @@ pub struct IosPlist<'a> {
 
 impl IosPlist<'_> {
     pub fn to_xml(&self) -> String {
+        self.to_xml_in(Orientation::Landscape)
+    }
+
+    /// The plist for a game played in `orientation`.
+    pub fn to_xml_in(&self, orientation: Orientation) -> String {
         let mut xml = String::from(
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
              <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
@@ -76,16 +138,17 @@ impl IosPlist<'_> {
                 escape(value)
             ));
         }
-        let landscape: String = LANDSCAPE
-            .iter()
-            .map(|o| format!("        <string>{o}</string>\n"))
-            .collect();
-        for key in [
+        let keys = [
             "UISupportedInterfaceOrientations",
             "UISupportedInterfaceOrientations~ipad",
-        ] {
+        ];
+        for (key, values) in keys.into_iter().zip(orientation.plist_values()) {
+            let values: String = values
+                .iter()
+                .map(|o| format!("        <string>{o}</string>\n"))
+                .collect();
             xml.push_str(&format!(
-                "    <key>{key}</key>\n    <array>\n{landscape}    </array>\n"
+                "    <key>{key}</key>\n    <array>\n{values}    </array>\n"
             ));
         }
         xml.push_str(
@@ -213,7 +276,10 @@ pub fn build(
     fs::create_dir_all(&app)?;
     fs::copy(&binary, app.join(package))
         .with_context(|| format!("copying {}", binary.display()))?;
-    fs::write(app.join("Info.plist"), plist.to_xml())?;
+    fs::write(
+        app.join("Info.plist"),
+        plist.to_xml_in(Orientation::of_package(root, package)?),
+    )?;
     let app_text = app.to_string_lossy().into_owned();
     println!("wrote {app_text}");
     match target {
