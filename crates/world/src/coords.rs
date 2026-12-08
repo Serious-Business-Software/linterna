@@ -50,6 +50,18 @@ impl TileCoord {
         Self { x, y }
     }
 
+    /// Steps between `self` and `other` moving only along the axes (saturating).
+    pub fn manhattan(self, other: Self) -> u32 {
+        self.x
+            .abs_diff(other.x)
+            .saturating_add(self.y.abs_diff(other.y))
+    }
+
+    /// Steps between `self` and `other` when diagonal steps are allowed.
+    pub fn chebyshev(self, other: Self) -> u32 {
+        self.x.abs_diff(other.x).max(self.y.abs_diff(other.y))
+    }
+
     pub fn center(self) -> WorldPos {
         world_pos([self.x, self.y].map(|v| i64::from(v) * UNIT + UNIT / 2))
     }
