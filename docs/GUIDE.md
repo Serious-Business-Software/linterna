@@ -198,7 +198,7 @@ draw_tile_sprites(&map, min, max, &sheet, art, |a, b| a.id == b.id, out)?;
 
 Both keep their cells in an ordinary `TileMap`, so saving, hashing and diffs work as for square maps. All the math is integer; nothing here uses floats.
 
-An isometric map is the square grid drawn as 2:1 diamonds. Simulate it exactly like a square map, in tile units (`find_path`, `visible_tiles`, `distance_field` and `move_box` all apply), and use an `IsoGrid` to draw it and to pick tiles. Tile `(0, 0)` is at the top, `x` runs down to the right and `y` down to the left, as in Tiled. Draw the floor on a low layer, then give walls, units and props to `push_iso_sorted`, which orders them back to front even for long walls and things standing on blocks:
+An isometric map is the square grid drawn as 2:1 diamonds. Simulate it exactly like a square map, in tile units (`find_path`, `visible_tiles`, `distance_field` and `move_box` all apply), and use an `IsoGrid` to draw it and to pick tiles. `find_path` steps diagonally too; for four-way movement, as many iso and tactics games use, call `find_path_with(&map, from, to, limits, PathMoves::Four)`. Tile `(0, 0)` is at the top, `x` runs down to the right and `y` down to the left, as in Tiled. Draw the floor on a low layer, then give walls, units and props to `push_iso_sorted`, which orders them back to front even for long walls and things standing on blocks:
 
 ```rust
 use linterna::world::{IsoArt, IsoBox, IsoDraw, IsoGrid, draw_iso_tiles, iso_tile_sprite, push_iso_sorted};

@@ -49,7 +49,7 @@ Everything above, with tests per step, and a review capture (`crates/render/test
 
 ## Out of scope
 
-Staggered isometric maps (Tiled `staggered` orientation), hex distance fields and hex `move_box` (tactics moves cell to cell), four-way-only iso paths (the square `find_path` is eight-way), hex object-to-cell conversion in the Tiled importer, a pointer input in the game API (picking takes a draw-space `WorldPos` the game already has), LDtk iso (LDtk has none) and new `DrawItem` shapes (iso and hex art is drawn as sprites).
+Staggered isometric maps (Tiled `staggered` orientation), hex distance fields and hex `move_box` (tactics moves cell to cell), hex object-to-cell conversion in the Tiled importer, a pointer input in the game API (picking takes a draw-space `WorldPos` the game already has), LDtk iso (LDtk has none) and new `DrawItem` shapes (iso and hex art is drawn as sprites). Accepted known gaps after review: staggered isometric maps, Tiled hex object-to-cell conversion and hex distance fields are not built; `iso_depth_order` is quadratic in the boxes passed (meant for one view) and assumes footprints do not intersect, giving intersecting boxes a fixed but possibly wrong order. Four-way square paths were added in I-13 (`find_path_with` and `PathMoves`), with eight-way kept as the default.
 
 ## Steps
 
@@ -67,3 +67,4 @@ Staggered isometric maps (Tiled `staggered` orientation), hex distance fields an
 | I-10 | Tiled iso and hex import. |
 | I-11 | Review capture of an iso map and a hex map to PNG. |
 | I-12 | Guide section. |
+| I-13 | Four-way square and iso paths, eight-way staying the default. |

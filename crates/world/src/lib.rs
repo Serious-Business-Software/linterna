@@ -47,7 +47,9 @@ pub use iso::IsoGrid;
 pub use iso_draw::{IsoArt, IsoDraw, draw_iso_tiles, iso_tile_sprite, push_iso_sorted};
 pub use iso_sort::{IsoBox, iso_depth_order};
 pub use noise::{NoiseEvent, NoiseField, noise_field};
-pub use path::{PathError, PathFollower, PathLimits, PathStep, find_path};
+pub use path::{
+    PathError, PathFollower, PathLimits, PathMoves, PathStep, find_path, find_path_with,
+};
 pub use ray::{MAX_RAY_DELTA, RayHit, ViewCone, in_view_cone, line_of_sight, raycast};
 pub use regions::{MAX_REGION_CELLS, StepField};
 pub use state::{ChunkChange, DiffError, TileMapDiff};

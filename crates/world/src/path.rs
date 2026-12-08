@@ -34,6 +34,16 @@ pub enum PathError {
     BlockedGoal,
 }
 
+/// Which steps a square-grid path may take. Eight-way, the default, also steps diagonally
+/// (never cutting a solid corner); four-way only along the axes, as many iso and tactics games
+/// move.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PathMoves {
+    #[default]
+    Eight,
+    Four,
+}
+
 struct SearchTile {
     cost: u64,
     previous: TileCoord,
@@ -49,6 +59,18 @@ pub fn find_path(
     from: TileCoord,
     to: TileCoord,
     limits: PathLimits,
+) -> Result<Vec<TileCoord>, PathError> {
+    find_path_with(map, from, to, limits, PathMoves::Eight)
+}
+
+/// [`find_path`] with a choice of moves. With [`PathMoves::Four`] every step is along an axis
+/// and costs the same, and the estimate is the Manhattan distance; the tie rules are the same.
+pub fn find_path_with(
+    map: &TileMap,
+    from: TileCoord,
+    to: TileCoord,
+    limits: PathLimits,
+    moves: PathMoves,
 ) -> Result<Vec<TileCoord>, PathError> {
     if map.get(from).solid {
         return Err(PathError::BlockedStart);
@@ -67,7 +89,7 @@ pub fn find_path(
             previous: from,
         },
     )]);
-    let estimate = octile_distance(from, to);
+    let estimate = estimate_cost(moves, from, to);
     let mut frontier = BinaryHeap::from([Reverse((estimate, estimate, from))]);
     let mut remaining = limits.max_nodes;
     while let Some(Reverse((total, estimate, at))) = frontier.pop() {
@@ -90,11 +112,14 @@ pub fn find_path(
             return Ok(path);
         }
 
-        for (next, step_cost) in open_neighbors(map, at, |_| true) {
+        let allowed = |next: &(TileCoord, u32)| {
+            moves == PathMoves::Eight || next.0.x == at.x || next.0.y == at.y
+        };
+        for (next, step_cost) in open_neighbors(map, at, |_| true).filter(allowed) {
             let cost = cost + u64::from(step_cost);
             if tiles.get(&next).is_none_or(|tile| cost < tile.cost) {
                 tiles.insert(next, SearchTile { cost, previous: at });
-                let estimate = octile_distance(next, to);
+                let estimate = estimate_cost(moves, next, to);
                 frontier.push(Reverse((cost + estimate, estimate, next)));
             }
         }
@@ -162,6 +187,16 @@ impl Deref for PathFollower {
 
     fn deref(&self) -> &[TileCoord] {
         &self.tiles
+    }
+}
+
+fn estimate_cost(moves: PathMoves, from: TileCoord, to: TileCoord) -> u64 {
+    match moves {
+        PathMoves::Eight => octile_distance(from, to),
+        PathMoves::Four => {
+            u64::from(from.x.abs_diff(to.x)) * u64::from(STRAIGHT_COST)
+                + u64::from(from.y.abs_diff(to.y)) * u64::from(STRAIGHT_COST)
+        }
     }
 }
 
