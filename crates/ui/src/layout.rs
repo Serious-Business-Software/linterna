@@ -4,6 +4,9 @@
 
 mod flow;
 mod place;
+mod text;
+
+pub use text::{ELLIPSIS, TextBox};
 
 use crate::{Strings, Theme, UiEnv, UiView, UiWarning};
 use fixed::Fx;
@@ -56,6 +59,7 @@ impl UiRect {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     rects: Vec<UiRect>,
+    texts: Vec<Option<TextBox>>,
     ids: BTreeMap<WidgetId, usize>,
 }
 
@@ -68,6 +72,11 @@ impl Layout {
     pub fn rect_at(&self, index: usize) -> UiRect {
         self.rects.get(index).copied().unwrap_or_default()
     }
+
+    /// The text the widget at tree index `index` shows, as laid out: its size and lines.
+    pub fn text(&self, index: usize) -> Option<&TextBox> {
+        self.texts.get(index)?.as_ref()
+    }
 }
 
 /// Lays out `tree` for `env`. `camera` is the view world-anchored panels follow (Clarifications). Returns the
@@ -76,7 +85,7 @@ pub fn layout(
     tree: &UiTree,
     theme: &Theme,
     env: &UiEnv,
-    _strings: &Strings,
+    strings: &Strings,
     _view: &UiView,
     camera: Option<&View>,
 ) -> (Layout, Vec<UiWarning>) {
@@ -91,10 +100,12 @@ pub fn layout(
         tree,
         theme,
         env,
+        strings,
         camera,
         kids,
         fit: vec![[0; 2]; widgets.len()],
         rects: vec![[0; 4]; widgets.len()],
+        texts: vec![None; widgets.len()],
         warnings: tree
             .warnings()
             .iter()
@@ -112,5 +123,12 @@ pub fn layout(
         .filter_map(|(i, w)| Some((w.id?, i)))
         .collect();
     let rects = ctx.rects.iter().map(|&r| UiRect::raw(r)).collect();
-    (Layout { rects, ids }, ctx.warnings)
+    (
+        Layout {
+            rects,
+            texts: ctx.texts,
+            ids,
+        },
+        ctx.warnings,
+    )
 }

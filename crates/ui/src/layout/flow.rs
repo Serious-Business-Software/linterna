@@ -1,7 +1,8 @@
 //! Measure and arrange for rows, columns, stacks and grids (Fixed rule 8), in raw `Fx` units held in `i64`.
 
 use super::PX;
-use crate::{Theme, UiEnv, UiWarning, WidgetState};
+use super::text::TextBox;
+use crate::{Strings, Theme, UiEnv, UiWarning, WidgetState};
 use game::View;
 use game::widget::{Anchor, Justify, Role, Size, UiTree, Widget};
 
@@ -9,12 +10,15 @@ pub(crate) struct Ctx<'a> {
     pub tree: &'a UiTree,
     pub theme: &'a Theme,
     pub env: &'a UiEnv,
+    pub strings: &'a Strings<'a>,
     pub camera: Option<&'a View>,
     pub kids: Vec<Vec<usize>>,
     /// Each widget's measured outer size.
     pub fit: Vec<[i64; 2]>,
     /// Each widget's arranged rectangle, `[x, y, w, h]`, whole pixels.
     pub rects: Vec<[i64; 4]>,
+    /// Each text widget's laid-out text.
+    pub texts: Vec<Option<TextBox>>,
     pub warnings: Vec<UiWarning>,
 }
 
@@ -49,6 +53,11 @@ pub(crate) fn parts(a: Anchor) -> [u8; 2] {
         Bottom => [1, 2],
         BottomRight => [2, 2],
     }
+}
+
+fn has_text(role: Role) -> bool {
+    use Role::*;
+    matches!(role, Label | Button | Toggle | Slider | Tabs | TextField)
 }
 
 fn is_leaf(role: Role) -> bool {
@@ -180,9 +189,10 @@ impl Ctx<'_> {
     }
 
     /// A leaf's content size given the width it may take.
-    fn leaf(&mut self, i: usize, _inner: i64) -> [i64; 2] {
+    fn leaf(&mut self, i: usize, inner: i64) -> [i64; 2] {
         let w = self.widget(i);
         match w.role {
+            r if has_text(r) => self.text(i, inner),
             Role::Image => w
                 .image
                 .and_then(|(s, f)| s.rect(f))
@@ -217,6 +227,12 @@ impl Ctx<'_> {
             }
             Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
                 self.arrange_line(i, 0, content)
+            }
+            r if has_text(r) => {
+                let size = self.text(i, content[2]);
+                if size[0] > content[2] || size[1] > content[3] {
+                    self.overflow(i);
+                }
             }
             r if is_leaf(r) => {}
             _ => self.arrange_line(i, 1, content),
@@ -278,7 +294,11 @@ impl Ctx<'_> {
                 }
             }
         }
-        let spare = (room - sizes.iter().sum::<i64>() - gaps).max(0);
+        let used = sizes.iter().sum::<i64>() + gaps;
+        if used > room && !matches!(self.widget(i).role, Role::Scroll | Role::List) {
+            self.overflow(i);
+        }
+        let spare = (room - used).max(0);
         let n = kids.len() as i64;
         let mut pos = c[axis];
         for (idx, &k) in kids.iter().enumerate() {
