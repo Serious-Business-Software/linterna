@@ -8,6 +8,7 @@ mod draw;
 mod geometry;
 mod hex;
 mod hex_project;
+mod hex_sight;
 #[cfg(feature = "import")]
 pub mod import;
 mod iso;
@@ -37,6 +38,7 @@ pub use distance::{
 pub use draw::{DrawError, TileDrawIds, draw_tiles, draw_tiles_in_view};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use hex::{Hex, HexGrid, HexOffset, HexOrientation};
+pub use hex_sight::{hex_line_of_sight, hex_visible};
 pub use iso::IsoGrid;
 pub use iso_draw::{IsoArt, IsoDraw, draw_iso_tiles, iso_tile_sprite, push_iso_sorted};
 pub use iso_sort::{IsoBox, iso_depth_order};
