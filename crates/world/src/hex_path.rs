@@ -1,0 +1,142 @@
+//! Paths and movement ranges on hex maps.
+
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+
+use crate::{Hex, HexGrid, PathError, PathLimits, Tile, TileMap};
+
+/// The cost to step into `hex` under `step_cost`, at least 1, or `None` when it is blocked.
+fn enter(
+    map: &TileMap,
+    grid: HexGrid,
+    hex: Hex,
+    step_cost: &impl Fn(Tile) -> Option<u32>,
+) -> Option<u64> {
+    step_cost(map.get(grid.to_offset(hex))).map(|cost| u64::from(cost.max(1)))
+}
+
+/// Finds a cheapest path from `from` to `to`, both included. `step_cost(tile)` is the cost to
+/// step into a cell (`None` blocks it; costs below 1 count as 1, so `|t| (!t.solid).then_some(1)`
+/// counts steps). An open start equal to the goal needs no search budget.
+///
+/// A* prefers lower estimated total cost, then lower estimated remaining cost (hex distance),
+/// then lower `q` and `r`. Equal-cost arrivals keep the first predecessor.
+pub fn find_hex_path(
+    map: &TileMap,
+    grid: HexGrid,
+    from: Hex,
+    to: Hex,
+    limits: PathLimits,
+    step_cost: impl Fn(Tile) -> Option<u32>,
+) -> Result<Vec<Hex>, PathError> {
+    if enter(map, grid, from, &step_cost).is_none() {
+        return Err(PathError::BlockedStart);
+    }
+    if from == to {
+        return Ok(vec![from]);
+    }
+    if enter(map, grid, to, &step_cost).is_none() {
+        return Err(PathError::BlockedGoal);
+    }
+    let mut cells: BTreeMap<Hex, (u64, Hex)> = BTreeMap::from([(from, (0, from))]);
+    let estimate = u64::from(from.distance(to));
+    let mut frontier = BinaryHeap::from([Reverse((estimate, estimate, from))]);
+    let mut remaining = limits.max_nodes;
+    while let Some(Reverse((total, estimate, at))) = frontier.pop() {
+        let cost = total - estimate;
+        if cells[&at].0 != cost {
+            continue;
+        }
+        if remaining == 0 {
+            return Err(PathError::TooFar);
+        }
+        remaining -= 1;
+        if at == to {
+            return Ok(walk_back(&cells, from, at));
+        }
+        for next in at.neighbors() {
+            let Some(step) = enter(map, grid, next, &step_cost) else {
+                continue;
+            };
+            let cost = cost + step;
+            if cells.get(&next).is_none_or(|&(known, _)| cost < known) {
+                cells.insert(next, (cost, at));
+                let estimate = u64::from(next.distance(to));
+                frontier.push(Reverse((cost + estimate, estimate, next)));
+            }
+        }
+    }
+    Err(PathError::Unreachable)
+}
+
+fn walk_back(cells: &BTreeMap<Hex, (u64, Hex)>, from: Hex, to: Hex) -> Vec<Hex> {
+    let mut path = vec![to];
+    let mut current = to;
+    while current != from {
+        current = cells[&current].1;
+        path.push(current);
+    }
+    path.reverse();
+    path
+}
+
+/// Where a unit can move with a budget, from [`hex_move_range`]: each reachable cell's cheapest
+/// cost and the way back to the start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HexRange {
+    from: Hex,
+    cells: BTreeMap<Hex, (u64, Hex)>,
+}
+
+impl HexRange {
+    /// The cheapest cost to reach `hex`, or `None` when it is out of range.
+    pub fn cost(&self, hex: Hex) -> Option<u32> {
+        self.cells.get(&hex).map(|&(cost, _)| cost as u32)
+    }
+
+    /// The reachable cells and their costs, in ascending `q`, then `r`. The start is one, at 0.
+    pub fn cells(&self) -> impl Iterator<Item = (Hex, u32)> + '_ {
+        self.cells
+            .iter()
+            .map(|(&hex, &(cost, _))| (hex, cost as u32))
+    }
+
+    /// A cheapest path from the start to `hex`, both included, or `None` when out of range.
+    pub fn path_to(&self, hex: Hex) -> Option<Vec<Hex>> {
+        self.cells
+            .contains_key(&hex)
+            .then(|| walk_back(&self.cells, self.from, hex))
+    }
+}
+
+/// Every cell a unit at `from` can reach spending at most `budget`, with `step_cost` as in
+/// [`find_hex_path`]. The start is always in range at cost 0, even on a blocked cell. Cells are
+/// settled cheapest first, then by lower `q` and `r`, and keep their first cheapest
+/// predecessor.
+pub fn hex_move_range(
+    map: &TileMap,
+    grid: HexGrid,
+    from: Hex,
+    budget: u32,
+    step_cost: impl Fn(Tile) -> Option<u32>,
+) -> HexRange {
+    let budget = u64::from(budget);
+    let mut cells = BTreeMap::from([(from, (0, from))]);
+    let mut frontier = BinaryHeap::from([Reverse((0u64, from))]);
+    while let Some(Reverse((cost, at))) = frontier.pop() {
+        if cells[&at].0 != cost {
+            continue;
+        }
+        for next in at.neighbors() {
+            let Some(step) = enter(map, grid, next, &step_cost) else {
+                continue;
+            };
+            let cost = cost + step;
+            if cost <= budget && cells.get(&next).is_none_or(|&(known, _)| cost < known) {
+                cells.insert(next, (cost, at));
+                frontier.push(Reverse((cost, next)));
+            }
+        }
+    }
+    HexRange { from, cells }
+}
