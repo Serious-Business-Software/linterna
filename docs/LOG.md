@@ -4760,3 +4760,9 @@ Results: the new test passes (3 tests): at every scale and on both frames no two
 Plan: tests only, passing on the parent (coverage only), because U1-5, U1-6 and U2-7 already hold everything they exercise. Conformance test 17, `crates/ui/tests/pseudo_locale_fits_or_warns.rs`, builds the pseudo-locale `en-XA` in the test by lengthening every fixture string (plural forms included) by 40 percent, rounded up, with filler words after it so placeholders stay whole.
 
 Results: the new test passes (4 tests): the pseudo strings are 40 percent longer and resolve with nothing missing; every fixture screen in `en-XA` reports no layout or string warning; a deliberately narrow tree (two buttons 160 by 54 and a two-line label) reports nothing in English and exactly the inventory button's `Overflow` in `en-XA`, with the label cut by its ellipsis instead; and a missing key used twice is reported once, with `RtlUnsupported` added for Arabic and Hebrew while layout stays left to right. Clippy and fmt are clean.
+
+## [U0-11] Presentation never reaches the hash
+
+Plan: tests only, passing on the parent (coverage only), as ruled after U-0: conformance test 9 lands once U-2's environment, theme and strings exist. `crates/ui/tests/presentation_never_reaches_the_hash.rs` runs one script of recorded UI actions through the fixture (settings, the inventory with a pick, a move and a confirmed discard, the name field, tactics and the quit dialog) bare, then again with a host that lays out, describes and resolves the strings of the pre-tick tree before every tick, under 200% text, high contrast, Arabic with reduced motion, a phone's safe area, and a theme with other sizes and colours together with a scrolled view. The input kind joins this check in U-4's new file, as the contract says.
+
+Results: the new test passes: every host run gives the bare run's hash and events on every tick, and the script does emit UI events. Clippy and fmt are clean.
