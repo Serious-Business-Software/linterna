@@ -9,6 +9,7 @@ mod geometry;
 #[cfg(feature = "import")]
 pub mod import;
 mod iso;
+mod iso_sort;
 mod noise;
 mod path;
 mod ray;
@@ -33,6 +34,7 @@ pub use distance::{
 pub use draw::{DrawError, TileDrawIds, draw_tiles, draw_tiles_in_view};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use iso::IsoGrid;
+pub use iso_sort::{IsoBox, iso_depth_order};
 pub use noise::{NoiseEvent, NoiseField, noise_field};
 pub use path::{PathError, PathFollower, PathLimits, PathStep, find_path};
 pub use ray::{MAX_RAY_DELTA, RayHit, ViewCone, in_view_cone, line_of_sight, raycast};
