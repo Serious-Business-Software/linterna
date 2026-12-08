@@ -4766,3 +4766,9 @@ Results: the new test passes (4 tests): the pseudo strings are 40 percent longer
 Plan: tests only, passing on the parent (coverage only), as ruled after U-0: conformance test 9 lands once U-2's environment, theme and strings exist. `crates/ui/tests/presentation_never_reaches_the_hash.rs` runs one script of recorded UI actions through the fixture (settings, the inventory with a pick, a move and a confirmed discard, the name field, tactics and the quit dialog) bare, then again with a host that lays out, describes and resolves the strings of the pre-tick tree before every tick, under 200% text, high contrast, Arabic with reduced motion, a phone's safe area, and a theme with other sizes and colours together with a scrolled view. The input kind joins this check in U-4's new file, as the contract says.
 
 Results: the new test passes: every host run gives the bare run's hash and events on every tick, and the script does emit UI events. Clippy and fmt are clean.
+
+## [I-1] Design for isometric and hexagonal tile maps
+
+Plan: a short design note at `docs/superpowers/specs/2026-12-07-iso-hex-tiles-design.md` for iso (diamond, 2:1) and hex (pointy and flat top, odd and even offset, axial and cube) maps for the planned tactics RPG. Both grids keep storing cells in `TileMap` by `TileCoord`: iso is a projection of the square grid, so the square algorithms keep working on it, and hex cells are stored by offset coordinates with every hex algorithm in axial coordinates. The note fixes the projections, exact integer picking, the iso depth-sort rule, the API, what is out of scope and the steps I-2 to I-12. Docs only; no test file.
+
+Results: the note is written.
