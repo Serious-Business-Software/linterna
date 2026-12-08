@@ -7,6 +7,7 @@ mod distance;
 mod draw;
 mod geometry;
 mod hex;
+mod hex_draw;
 mod hex_path;
 mod hex_project;
 mod hex_sight;
@@ -39,6 +40,7 @@ pub use distance::{
 pub use draw::{DrawError, TileDrawIds, draw_tiles, draw_tiles_in_view};
 pub use geometry::{MAX_BOX_EXTENT, QueryError, WorldAabb, overlaps_solid};
 pub use hex::{Hex, HexGrid, HexOffset, HexOrientation};
+pub use hex_draw::{HexArt, draw_hex_tiles, hex_tile_sprite};
 pub use hex_path::{HexRange, find_hex_path, hex_move_range};
 pub use hex_sight::{hex_line_of_sight, hex_visible};
 pub use iso::IsoGrid;
