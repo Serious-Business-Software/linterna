@@ -13,6 +13,7 @@ mod warning;
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
 pub use strings::Strings;
 pub use theme::{
-    EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, WidgetState, luminance, packed_px, ratio,
+    EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState, luminance,
+    packed_px, ratio,
 };
 pub use warning::UiWarning;

@@ -4,8 +4,10 @@
 mod check;
 mod file;
 mod locate;
+mod watch;
 
 pub use check::{EDGE_RATIO, TEXT_RATIO, luminance, ratio};
+pub use watch::ThemeWatch;
 
 use crate::env::{Contrast, TextScale};
 use file::{Section, StyleFile, ThemeFile};
