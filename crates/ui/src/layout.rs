@@ -5,6 +5,7 @@
 mod flow;
 mod place;
 mod rich;
+mod scroll;
 mod text;
 
 pub use rich::{Run, RunKind, headless_prompt};
@@ -47,7 +48,6 @@ impl UiRect {
     }
 
     fn raw(r: [i64; 4]) -> UiRect {
-        let fx = |v: i64| Fx(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
         UiRect {
             x: fx(r[0]),
             y: fx(r[1]),
@@ -57,11 +57,17 @@ impl UiRect {
     }
 }
 
+fn fx(v: i64) -> Fx {
+    Fx(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
+}
+
 /// Every widget's rectangle, by tree index.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     rects: Vec<UiRect>,
     texts: Vec<Option<TextBox>>,
+    clips: Vec<Option<UiRect>>,
+    content: BTreeMap<WidgetId, [Fx; 2]>,
     ids: BTreeMap<WidgetId, usize>,
 }
 
@@ -73,6 +79,18 @@ impl Layout {
     /// The rectangle of the widget at tree index `index`, for unnamed widgets; empty past the end.
     pub fn rect_at(&self, index: usize) -> UiRect {
         self.rects.get(index).copied().unwrap_or_default()
+    }
+
+    /// The viewport of the scroll area the widget at tree index `index` is inside (the overlap of every one it
+    /// is inside), if any. Drawing clips the widget to it.
+    pub fn clip(&self, index: usize) -> Option<UiRect> {
+        *self.clips.get(index)?
+    }
+
+    /// The size of scroll area `scroll`'s content: at least its viewport, longer along its axis when the
+    /// content is.
+    pub fn content_size(&self, scroll: WidgetId) -> Option<[Fx; 2]> {
+        self.content.get(&scroll).copied()
     }
 
     /// The text the widget at tree index `index` shows, as laid out: its size and lines.
@@ -88,7 +106,7 @@ pub fn layout(
     theme: &Theme,
     env: &UiEnv,
     strings: &Strings,
-    _view: &UiView,
+    view: &UiView,
     camera: Option<&View>,
 ) -> (Layout, Vec<UiWarning>) {
     let widgets = tree.widgets();
@@ -103,10 +121,14 @@ pub fn layout(
         theme,
         env,
         strings,
+        view,
         camera,
         kids,
         fit: vec![[0; 2]; widgets.len()],
         rects: vec![[0; 4]; widgets.len()],
+        clips: vec![None; widgets.len()],
+        clip: None,
+        content: BTreeMap::new(),
         texts: vec![None; widgets.len()],
         warnings: tree
             .warnings()
@@ -129,6 +151,12 @@ pub fn layout(
         Layout {
             rects,
             texts: ctx.texts,
+            clips: ctx.clips.iter().map(|c| c.map(UiRect::raw)).collect(),
+            content: ctx
+                .content
+                .iter()
+                .map(|(&id, &[w, h])| (id, [w, h].map(fx)))
+                .collect(),
             ids,
         },
         ctx.warnings,

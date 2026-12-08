@@ -2,21 +2,29 @@
 
 use super::PX;
 use super::text::TextBox;
-use crate::{Strings, Theme, UiEnv, UiWarning, WidgetState};
+use crate::{Strings, Theme, UiEnv, UiView, UiWarning, WidgetState};
 use game::View;
+use game::WidgetId;
 use game::widget::{Anchor, Justify, Role, Size, UiTree, Widget};
+use std::collections::BTreeMap;
 
 pub(crate) struct Ctx<'a> {
     pub tree: &'a UiTree,
     pub theme: &'a Theme,
     pub env: &'a UiEnv,
     pub strings: &'a Strings<'a>,
+    pub view: &'a UiView,
     pub camera: Option<&'a View>,
     pub kids: Vec<Vec<usize>>,
     /// Each widget's measured outer size.
     pub fit: Vec<[i64; 2]>,
     /// Each widget's arranged rectangle, `[x, y, w, h]`, whole pixels.
     pub rects: Vec<[i64; 4]>,
+    /// The viewport clip of each widget inside a scroll area, and the one being arranged under.
+    pub clips: Vec<Option<[i64; 4]>>,
+    pub clip: Option<[i64; 4]>,
+    /// Each named scroll area's content size.
+    pub content: BTreeMap<WidgetId, [i64; 2]>,
     /// Each text widget's laid-out text.
     pub texts: Vec<Option<TextBox>>,
     pub warnings: Vec<UiWarning>,
@@ -211,6 +219,7 @@ impl Ctx<'_> {
         let (x0, y0) = (floor_px(r[0]), floor_px(r[1]));
         let (x1, y1) = (floor_px(r[0] + r[2]), floor_px(r[1] + r[3]));
         self.rects[i] = [x0, y0, x1 - x0, y1 - y0];
+        self.clips[i] = self.clip;
         let pad = self.padding(i);
         let content = [
             x0 + pad[3],
@@ -228,9 +237,7 @@ impl Ctx<'_> {
                     self.arrange(k, cell);
                 }
             }
-            Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
-                self.arrange_line(i, 0, content)
-            }
+            Role::Scroll | Role::List => self.arrange_scroll(i, content),
             r if has_text(r) => {
                 let size = self.text(i, content[2]);
                 if size[0] > content[2] || size[1] > content[3] {
@@ -262,7 +269,7 @@ impl Ctx<'_> {
         out
     }
 
-    fn arrange_line(&mut self, i: usize, axis: usize, c: [i64; 4]) {
+    pub fn arrange_line(&mut self, i: usize, axis: usize, c: [i64; 4]) {
         let kids = self.kids[i].clone();
         let (gap, justify) = (px(self.widget(i).gap), self.widget(i).justify);
         let room = c[2 + axis];
@@ -298,7 +305,7 @@ impl Ctx<'_> {
             }
         }
         let used = sizes.iter().sum::<i64>() + gaps;
-        if used > room && !matches!(self.widget(i).role, Role::Scroll | Role::List) {
+        if used > room {
             self.overflow(i);
         }
         let spare = (room - used).max(0);
