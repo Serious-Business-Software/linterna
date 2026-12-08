@@ -1,4 +1,4 @@
-//! Measure and arrange for rows and columns (Fixed rule 8), in raw `Fx` units held in `i64`.
+//! Measure and arrange for rows, columns, stacks and grids (Fixed rule 8), in raw `Fx` units held in `i64`.
 
 use super::{PX, SCREEN};
 use crate::{Theme, UiEnv, UiWarning, WidgetState};
@@ -131,6 +131,8 @@ impl Ctx<'_> {
         let inner = (own - pad[1] - pad[3]).max(0);
         let content = match w.role {
             Role::Row => self.measure_line(i, 0, inner),
+            Role::Grid => self.measure_grid(i, inner),
+            Role::Stack => self.measure_stack(i, inner),
             Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
                 self.measure_line(i, 0, inner)
             }
@@ -157,6 +159,38 @@ impl Ctx<'_> {
             size[1 - axis] = size[1 - axis].max(s[1 - axis]);
         }
         size
+    }
+
+    fn measure_stack(&mut self, i: usize, inner: i64) -> [i64; 2] {
+        let mut size = [0; 2];
+        for k in self.kids[i].clone() {
+            let s = self.measure(k, inner);
+            size = [size[0].max(s[0]), size[1].max(s[1])];
+        }
+        size
+    }
+
+    /// The widest fit width of each column and the tallest fit height of each row.
+    fn grid_tracks(&self, i: usize) -> (Vec<i64>, Vec<i64>) {
+        let c = usize::from(self.widget(i).columns.max(1));
+        let kids = &self.kids[i];
+        let mut cols = vec![0; c.min(kids.len().max(1))];
+        let mut rows = vec![0; kids.len().div_ceil(c)];
+        for (n, &k) in kids.iter().enumerate() {
+            cols[n % c] = cols[n % c].max(self.fit[k][0]);
+            rows[n / c] = rows[n / c].max(self.fit[k][1]);
+        }
+        (cols, rows)
+    }
+
+    fn measure_grid(&mut self, i: usize, inner: i64) -> [i64; 2] {
+        for k in self.kids[i].clone() {
+            self.measure(k, inner);
+        }
+        let (cols, rows) = self.grid_tracks(i);
+        let gap = px(self.widget(i).gap);
+        let span = |t: &[i64]| t.iter().sum::<i64>() + gap * (t.len().max(1) as i64 - 1);
+        [span(&cols), span(&rows)]
     }
 
     /// A leaf's content size given the width it may take.
@@ -188,6 +222,13 @@ impl Ctx<'_> {
         let w = self.widget(i);
         match w.role {
             Role::Row => self.arrange_line(i, 0, content),
+            Role::Grid => self.arrange_grid(i, content),
+            Role::Stack => {
+                for k in self.kids[i].clone() {
+                    let cell = self.cell(i, k, content);
+                    self.arrange(k, cell);
+                }
+            }
             Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
                 self.arrange_line(i, 0, content)
             }
@@ -270,6 +311,25 @@ impl Ctx<'_> {
             r[2 + axis] = sizes[idx];
             self.arrange(k, r);
             pos += sizes[idx] + gap;
+        }
+    }
+
+    fn arrange_grid(&mut self, i: usize, c: [i64; 4]) {
+        let (mut cols, rows) = self.grid_tracks(i);
+        let gap = px(self.widget(i).gap);
+        let need = cols.iter().sum::<i64>() + gap * (cols.len() as i64 - 1);
+        let extra = (c[2] - need).max(0);
+        let n = cols.len() as i64;
+        for (k, col) in cols.iter_mut().enumerate() {
+            *col += extra / n + i64::from((k as i64) < extra % n);
+        }
+        let columns = cols.len();
+        for (n, k) in self.kids[i].clone().into_iter().enumerate() {
+            let (col, row) = (n % columns, n / columns);
+            let x = c[0] + cols[..col].iter().sum::<i64>() + gap * col as i64;
+            let y = c[1] + rows[..row].iter().sum::<i64>() + gap * row as i64;
+            let cell = self.cell(i, k, [x, y, cols[col], rows[row]]);
+            self.arrange(k, cell);
         }
     }
 }
