@@ -7,6 +7,7 @@ mod distance;
 mod draw;
 mod geometry;
 mod hex;
+mod hex_project;
 #[cfg(feature = "import")]
 pub mod import;
 mod iso;
