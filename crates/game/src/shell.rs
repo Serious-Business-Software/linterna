@@ -412,6 +412,19 @@ impl<G: Game> Game for Shell<G> {
         Self::draw_on(state, &crate::platform::Platform::default(), out);
     }
 
+    fn draw_in(
+        state: &Self,
+        platform: &crate::platform::Platform,
+        view: &crate::platform::SafeView,
+        out: &mut DrawList,
+    ) {
+        if state.phase == ShellPhase::Playing {
+            G::draw_in(&state.inner, platform, view, out);
+        } else {
+            Self::draw_on(state, platform, out);
+        }
+    }
+
     fn draw_on(state: &Self, platform: &crate::platform::Platform, out: &mut DrawList) {
         if state.phase == ShellPhase::Playing {
             G::draw_on(&state.inner, platform, out);

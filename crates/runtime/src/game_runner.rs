@@ -14,7 +14,7 @@ use crate::stats::{FrameStats, WINDOW};
 use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
-use game::platform::{InputKind, Platform};
+use game::platform::{InputKind, Platform, SafeView};
 use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
@@ -365,8 +365,19 @@ impl<G: Game> GameRunner<G> {
     fn redraw(&mut self) {
         std::mem::swap(&mut self.prev, &mut self.curr);
         self.curr.clear();
-        G::draw_on(self.session.state(), &self.platform, &mut self.curr);
+        let view = self.safe_view();
+        G::draw_in(self.session.state(), &self.platform, &view, &mut self.curr);
         self.plans.advance::<G>(self.session.state());
+    }
+
+    /// The safe part of the world view as the window shows the current state (M-30); empty before the window opens.
+    fn safe_view(&self) -> SafeView {
+        let Some(g) = self.gfx.as_ref() else {
+            return SafeView::default();
+        };
+        let view = G::view(self.session.state());
+        let camera = pointer_camera_in(&self.plans.curr, &view, g.size, self.safe);
+        crate::platform::safe_view(&camera, view.center, self.safe)
     }
 
     /// One tick with `buttons::BACKGROUNDED` held, so the game sees the app leave (it pauses); recorded like any

@@ -55,6 +55,37 @@ impl Platform {
     }
 }
 
+/// The safe part of the world view (M-30): how far from the view's centre, in whole world units, the screen reaches
+/// on each side while clear of the device's rounded corners, camera housing and home indicator. Each side is a
+/// distance, so all four are positive on a real screen. A game that keeps its HUD in world space, such as a
+/// portrait game drawn in world units, places it from these rather than from [`SafeArea`], which measures the
+/// letterboxed 16:9 virtual screen. Runners with a window fill it in on every platform (on a desktop it is the whole
+/// visible view); it is empty where there is no screen, as in headless captures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SafeView {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl SafeView {
+    /// Nothing is known about the screen.
+    pub fn is_empty(&self) -> bool {
+        *self == SafeView::default()
+    }
+
+    /// The safe width in world units.
+    pub fn width(&self) -> i32 {
+        self.left + self.right
+    }
+
+    /// The safe height in world units.
+    pub fn height(&self) -> i32 {
+        self.top + self.bottom
+    }
+}
+
 /// The app leaving or returning to the foreground, as seen by the tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lifecycle {

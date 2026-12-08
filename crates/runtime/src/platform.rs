@@ -3,9 +3,11 @@
 
 use std::path::PathBuf;
 
+use fixed::WorldPos;
 use game::SCREEN_SIZE;
-use game::platform::{InputKind, SafeArea};
+use game::platform::{InputKind, SafeArea, SafeView};
 use render::frame::letterbox;
+use render::present::Camera;
 
 use crate::input::DeviceEvent;
 
@@ -55,6 +57,31 @@ pub fn safe_fractions(size: [u32; 2], insets: [u32; 4]) -> [f32; 4] {
     }
     let [top, bottom, left, right] = insets.map(|v| v as f32);
     [left / w, top / h, right / w, bottom / h]
+}
+
+/// The safe part of the world view (M-30): how far from `view_center` the `camera`'s view reaches on each side once
+/// the screen's covered fractions `safe` (left, top, right, bottom, as [`safe_fractions`] gives them) are taken
+/// off, in whole world units rounded towards the centre. Fractions that are not finite or not in `0..0.45` count as
+/// zero, as `render::draw_list::camera_for_view_in` counts them.
+pub fn safe_view(camera: &Camera, view_center: WorldPos, safe: [f32; 4]) -> SafeView {
+    let [l, t, r, b] = safe.map(|f| {
+        if f.is_finite() && (0.0..0.45).contains(&f) {
+            f64::from(f)
+        } else {
+            0.0
+        }
+    });
+    let off = view_center.delta_to(camera.center);
+    let units = |v: fixed::Fx| f64::from(v.raw()) / 65536.0;
+    let (ox, oy) = (units(off.x), units(off.y));
+    let [hx, hy] = camera.half_extent_units.map(f64::from);
+    let whole = |v: f64| v.floor() as i32;
+    SafeView {
+        left: whole(hx * (1.0 - 2.0 * l) - ox),
+        top: whole(hy * (1.0 - 2.0 * t) + oy),
+        right: whole(hx * (1.0 - 2.0 * r) + ox),
+        bottom: whole(hy * (1.0 - 2.0 * b) - oy),
+    }
 }
 
 /// Where `app` keeps its saves on the running platform; `None` on the web, whose saves go through the browser.

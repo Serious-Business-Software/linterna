@@ -104,6 +104,18 @@ pub trait Game: Sized {
         let _ = platform;
         Self::draw(state, out);
     }
+    /// Draws for the device and also for the safe part of the world view (M-30), for a game whose HUD is placed in
+    /// world units. The windowed runner calls this; by default it is `draw_on`. Like `platform`, `view` is not
+    /// state, so it must change only what is drawn.
+    fn draw_in(
+        state: &Self::State,
+        platform: &platform::Platform,
+        view: &platform::SafeView,
+        out: &mut DrawList,
+    ) {
+        let _ = view;
+        Self::draw_on(state, platform, out);
+    }
     /// The coordinate space live input records for the mouse. UI games can choose
     /// [`Space::Screen`] for virtual pixel coordinates.
     fn mouse_space(_state: &Self::State) -> Space {
