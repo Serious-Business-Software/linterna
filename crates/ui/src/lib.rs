@@ -6,7 +6,9 @@
 pub use game::{UiAction, UiDir, UiText, WidgetId};
 
 mod env;
+mod theme;
 mod warning;
 
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
+pub use theme::{Theme, ThemeError, packed_px};
 pub use warning::UiWarning;

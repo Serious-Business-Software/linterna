@@ -1,0 +1,92 @@
+{
+  "colors": {
+    "background": "#101418",
+    "panel": "#1b2129",
+    "edge": "#66788c",
+    "text": "#f2f4f7",
+    "dim": "#c3ccd6",
+    "control": "#2a3440",
+    "hover": "#35424f",
+    "pressed": "#1f2730",
+    "focus": "#ffd34d",
+    "disabled": "#20262e",
+    "disabled_text": "#9aa5b1",
+    "accent": "#2f6fae",
+    "danger": "#a8261d",
+    "danger_hover": "#8f1f17",
+    "track": "#5b6b7d",
+    "scrim": "#000000b3"
+  },
+  "text": { "small": 20, "body": 24, "heading": 32, "title": 48 },
+  "focus": "focus",
+  "styles": {
+    "label": { "normal": { "text": "text" }, "disabled": { "text": "disabled_text" } },
+    "rich": { "normal": { "text": "text" }, "disabled": { "text": "disabled_text" } },
+    ".panel": { "normal": { "fill": "panel", "border": "edge", "border_width": 2 } },
+    ".dialog": { "normal": { "fill": "panel", "border": "edge", "border_width": 3 } },
+    "button": {
+      "normal": { "fill": "control", "border": "edge", "border_width": 2, "text": "text", "padding": [12, 24, 12, 24] },
+      "hovered": { "fill": "hover" },
+      "focused": { "fill": "hover", "border_width": 3 },
+      "pressed": { "fill": "pressed", "border_width": 1 },
+      "disabled": { "fill": "disabled", "border_width": 1, "text": "disabled_text" },
+      "selected": { "fill": "accent", "border_width": 3 },
+      "checked": { "fill": "accent", "border_width": 3 }
+    },
+    ".danger": {
+      "normal": { "fill": "danger" },
+      "hovered": { "fill": "danger_hover" },
+      "focused": { "fill": "danger_hover" }
+    },
+    "toggle": {
+      "normal": { "border": "edge", "border_width": 2, "text": "text", "padding": [8, 8, 8, 8] },
+      "focused": { "border_width": 3 },
+      "disabled": { "border_width": 1, "text": "disabled_text" }
+    },
+    "slider": {
+      "normal": { "border": "edge", "border_width": 2, "text": "text", "padding": [8, 8, 8, 8] },
+      "focused": { "border_width": 3 },
+      "disabled": { "border_width": 1, "text": "disabled_text" }
+    },
+    "progress": { "normal": { "fill": "track", "border": "edge", "border_width": 2 } },
+    "tabs": {
+      "normal": { "fill": "control", "border": "edge", "border_width": 2, "text": "text" },
+      "focused": { "fill": "hover", "border_width": 3 },
+      "disabled": { "fill": "disabled", "border_width": 1, "text": "disabled_text" },
+      "selected": { "fill": "accent", "border_width": 3 }
+    },
+    "slot": {
+      "normal": { "fill": "control", "border": "edge", "border_width": 2, "text": "text" },
+      "hovered": { "fill": "hover" },
+      "focused": { "fill": "hover", "border_width": 3 },
+      "disabled": { "fill": "disabled", "border_width": 1, "text": "disabled_text" },
+      "selected": { "fill": "accent", "border_width": 3 }
+    },
+    "text_field": {
+      "normal": { "fill": "pressed", "border": "edge", "border_width": 2, "text": "text", "padding": [12, 12, 12, 12] },
+      "focused": { "border_width": 3 },
+      "disabled": { "fill": "disabled", "border_width": 1, "text": "disabled_text" }
+    },
+    "tooltip": { "normal": { "fill": "panel", "border": "edge", "border_width": 2, "text": "text", "padding": [8, 12, 8, 12] } }
+  },
+  "high_contrast": {
+    "colors": {
+      "background": "#000000",
+      "panel": "#000000",
+      "edge": "#ffffff",
+      "text": "#ffffff",
+      "dim": "#ffffff",
+      "control": "#000000",
+      "hover": "#1a1a1a",
+      "pressed": "#000000",
+      "focus": "#ffff00",
+      "disabled": "#000000",
+      "disabled_text": "#c8c8c8",
+      "accent": "#0050a0",
+      "danger": "#8b0000",
+      "danger_hover": "#600000",
+      "track": "#ffffff",
+      "scrim": "#000000e6"
+    }
+  }
+}
