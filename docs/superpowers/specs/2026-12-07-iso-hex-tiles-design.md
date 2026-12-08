@@ -39,9 +39,9 @@ It is `O(n^2)` in the boxes passed, meant for what one screen shows (hundreds to
 
 ## API (crate `world`, all re-exported through `linterna::world`)
 
-- `iso`: `IsoGrid` (`new`, `to_draw`, `from_draw`, `tile_at`, `tile_center`, `foot_center` for a sprite standing on a point), `IsoBox` (`tile`, `tiles`, `point`), `iso_depth_order`, `push_iso_sorted`, `IsoArt` and `draw_iso_tiles` (floor tiles from a `TileSheet`, each with an optional extra height so a tall tile stands on its diamond).
-- `hex`: `Hex` (`new`, `s`, `neighbors`, `neighbor`, `distance`, `ring`, `within`, `line_to`), `HexOrientation`, `HexOffset`, `HexGrid` (`new`, `with_side`, `to_offset`, `from_offset`, `center`, `hex_at`, `corners`), `hex_line_of_sight`, `hex_visible`, `find_hex_path`, `hex_move_range`, `draw_hex_tiles`.
-- `import::TiledMap` gains `orientation: TiledOrientation` (`Orthogonal`, `Isometric`, `Hexagonal { stagger_x, stagger_odd, side_length }`) plus `iso_grid` and `hex_grid` that build the matching grid in Tiled pixels. Iso object positions are converted correctly (Tiled stores them in tile-height pixels along both map axes).
+- `iso`: `IsoGrid` (`new`, `to_draw`, `from_draw`, `tile_at`, `tile_at_level`, `tile_center`, `corners`, `standing_center` for a sprite standing on a point), `IsoBox` (`tile`, `tiles`, `point`), `iso_depth_order`, `push_iso_sorted`, `IsoDraw`, `IsoArt`, `iso_tile_sprite` and `draw_iso_tiles` (floor tiles from a `TileSheet`, each with an optional extra height so a tall tile stands on its diamond).
+- `hex`: `Hex` (`new`, `s`, `neighbors`, `neighbor`, `distance`, `ring`, `within`, `line_to`), `HexOrientation`, `HexOffset`, `HexGrid` (`new`, `with_side`, `to_offset`, `from_offset`, `center`, `tile_center`, `hex_at`, `tile_at`, `corners`), `hex_line_of_sight`, `hex_visible`, `find_hex_path`, `hex_move_range` (returning `HexRange`), `HexArt`, `hex_tile_sprite`, `draw_hex_tiles`.
+- `import::TiledMap` gains `orientation: TiledOrientation` (`Orthogonal`, `Isometric`, `Hexagonal { orientation, offset, side_length }`) plus `iso_grid` and `hex_grid` that build the matching grid in Tiled pixels. Iso object positions are converted correctly (Tiled stores them in tile-height pixels along both map axes).
 
 ## In scope
 

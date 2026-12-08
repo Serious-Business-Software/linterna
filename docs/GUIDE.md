@@ -194,6 +194,47 @@ draw_tile_sprites(&map, min, max, &sheet, art, |a, b| a.id == b.id, out)?;
 
 `TileArt::Frame(n)` always draws frame `n`; `TileArt::Edge(first)` picks one of sixteen frames from the four neighbours (add 1 for the one above, 2 right, 4 below, 8 left, as seen on screen); `TileArt::Blob(first)` picks one of the 47 blob frames from all eight. `draw_cell_sprites` does the same for any grid of your own, and `tile_frame` gives one cell's frame.
 
+## Isometric and hex maps
+
+Both keep their cells in an ordinary `TileMap`, so saving, hashing and diffs work as for square maps. All the math is integer; nothing here uses floats.
+
+An isometric map is the square grid drawn as 2:1 diamonds. Simulate it exactly like a square map, in tile units (`find_path`, `visible_tiles`, `distance_field` and `move_box` all apply), and use an `IsoGrid` to draw it and to pick tiles. Tile `(0, 0)` is at the top, `x` runs down to the right and `y` down to the left, as in Tiled. Draw the floor on a low layer, then give walls, units and props to `push_iso_sorted`, which orders them back to front even for long walls and things standing on blocks:
+
+```rust
+use linterna::world::{IsoArt, IsoBox, IsoDraw, IsoGrid, draw_iso_tiles, iso_tile_sprite, push_iso_sorted};
+let grid = IsoGrid::new(Fx::from_int(32), Fx::from_int(16));   // diamond size in draw units
+draw_iso_tiles(&map, grid, min, max, &floor_sheet, |_| Some(IsoArt::flat(0)), out)?;
+let wall_art = IsoArt { frame: 1, rise: Fx::from_int(16) };   // art 16 units taller than its diamond
+let mut things = vec![IsoDraw {
+    space: IsoBox::tile(wall, Fx::ZERO, Fx::ONE),             // footprint and height in levels
+    id: wall_id, snap: true,
+    item: iso_tile_sprite(grid, wall, wall_art, sprite, 1),
+}];
+things.push(IsoDraw {
+    space: IsoBox::point(unit_feet, Fx::ZERO, Fx::ONE),        // a unit is a point at its feet
+    id: unit_id, snap: false,
+    item: unit_sprite_at(grid.standing_center(unit_feet, Fx::ZERO, half_height)),
+});
+push_iso_sorted(grid, things, out);
+let under_pointer = grid.tile_at(cursor);   // cursor is a draw-space WorldPos; tile_at_level for raised floors
+```
+
+A hex map names cells by axial `Hex { q, r }` and stores them at the column and row a `HexGrid` gives (`to_offset`, `from_offset`), pointy or flat topped, odd or even offset. The square queries do not apply to hex maps; use the hex ones:
+
+```rust
+use linterna::world::{Hex, HexGrid, HexOffset, HexOrientation, draw_hex_tiles, find_hex_path, hex_move_range, hex_visible};
+let grid = HexGrid::new(HexOrientation::PointyTop, HexOffset::Odd, Fx::from_int(28), Fx::from_int(32));
+let at = grid.from_offset(stored);
+let step_cost = |t: Tile| (!t.solid).then_some(if t.id == SWAMP { 3 } else { 1 });
+let range = hex_move_range(&map, grid, at, 4, step_cost);      // cells, costs, and path_to(cell)
+let path = find_hex_path(&map, grid, at, goal, limits, step_cost)?;
+let seen = hex_visible(&map, grid, at, 6, &|t| t.opaque);       // sorted; symmetric line of sight
+let clicked = grid.hex_at(cursor);                              // exact, for any side length
+draw_hex_tiles(&map, grid, min, max, &sheet, art, out)?;        // HexArt can rise above its cell
+```
+
+`Hex` also has `neighbors`, `distance`, `ring`, `within` and `line_to`, and `HexGrid` has `center` and `corners`. `TiledMap` reads isometric and hexagonal maps: check `map.orientation`, then build the grid with `map.iso_grid()` or `map.hex_grid()` (in Tiled pixels, side length included). Staggered isometric maps are not supported.
+
 ## A title screen
 
 `game::Shell<G>` wraps a game in a title screen, pause, settings and an end screen. By default the title is the game's name; implement `Game::draw_title` to draw your own logo, art or world behind the Play and Settings buttons (they sit in the middle of the screen from y 280 down, and use draw ids below 100). `game::shell::draw_heading` writes a heading the way the shell does.
