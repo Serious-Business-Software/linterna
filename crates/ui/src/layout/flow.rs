@@ -1,13 +1,15 @@
 //! Measure and arrange for rows, columns, stacks and grids (Fixed rule 8), in raw `Fx` units held in `i64`.
 
-use super::{PX, SCREEN};
+use super::PX;
 use crate::{Theme, UiEnv, UiWarning, WidgetState};
+use game::View;
 use game::widget::{Anchor, Justify, Role, Size, UiTree, Widget};
 
 pub(crate) struct Ctx<'a> {
     pub tree: &'a UiTree,
     pub theme: &'a Theme,
     pub env: &'a UiEnv,
+    pub camera: Option<&'a View>,
     pub kids: Vec<Vec<usize>>,
     /// Each widget's measured outer size.
     pub fit: Vec<[i64; 2]>,
@@ -20,7 +22,7 @@ pub(crate) fn px(n: impl Into<i64>) -> i64 {
     n.into() * PX
 }
 
-fn floor_px(v: i64) -> i64 {
+pub(crate) fn floor_px(v: i64) -> i64 {
     v.div_euclid(PX) * PX
 }
 
@@ -101,22 +103,6 @@ impl Ctx<'_> {
             _ => fit,
         };
         self.clamp(i, axis, v)
-    }
-
-    pub fn root(&mut self, i: usize) {
-        let frame = [0, 0, px(SCREEN[0]), px(SCREEN[1])];
-        let fit = self.measure(i, frame[2]);
-        let size = [0, 1].map(|a| self.rule(i, a, fit[a], Some(frame[2 + a])));
-        let place = self
-            .widget(i)
-            .place
-            .unwrap_or(game::widget::Place::screen(Anchor::TopLeft));
-        let (p, offset) = (parts(place.anchor), place.offset);
-        let at = [0, 1].map(|a| {
-            let start = frame[a] + along(frame[2 + a], p[a]) - along(size[a], p[a]);
-            start + px(offset[a])
-        });
-        self.arrange(i, [at[0], at[1], size[0], size[1]]);
     }
 
     /// The widget's outer fit size when `limit` is the width it may take.

@@ -3,6 +3,7 @@
 //! never touches the simulation.
 
 mod flow;
+mod place;
 
 use crate::{Strings, Theme, UiEnv, UiView, UiWarning};
 use fixed::Fx;
@@ -77,7 +78,7 @@ pub fn layout(
     env: &UiEnv,
     _strings: &Strings,
     _view: &UiView,
-    _camera: Option<&View>,
+    camera: Option<&View>,
 ) -> (Layout, Vec<UiWarning>) {
     let widgets = tree.widgets();
     let mut kids = vec![Vec::new(); widgets.len()];
@@ -90,6 +91,7 @@ pub fn layout(
         tree,
         theme,
         env,
+        camera,
         kids,
         fit: vec![[0; 2]; widgets.len()],
         rects: vec![[0; 4]; widgets.len()],
