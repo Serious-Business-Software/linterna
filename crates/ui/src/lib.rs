@@ -13,7 +13,9 @@ mod view;
 mod warning;
 
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
-pub use layout::{ELLIPSIS, Layout, SCREEN, TextBox, UiRect, layout};
+pub use layout::{
+    ELLIPSIS, Layout, Run, RunKind, SCREEN, TextBox, UiRect, headless_prompt, layout,
+};
 pub use strings::Strings;
 pub use theme::{
     EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState, luminance,

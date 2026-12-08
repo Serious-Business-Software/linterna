@@ -57,7 +57,10 @@ pub(crate) fn parts(a: Anchor) -> [u8; 2] {
 
 fn has_text(role: Role) -> bool {
     use Role::*;
-    matches!(role, Label | Button | Toggle | Slider | Tabs | TextField)
+    matches!(
+        role,
+        Label | Rich | Button | Toggle | Slider | Tabs | TextField
+    )
 }
 
 fn is_leaf(role: Role) -> bool {
@@ -315,6 +318,9 @@ impl Ctx<'_> {
             let mut r = self.cell(i, k, cross);
             r[axis] = pos + shift;
             r[2 + axis] = sizes[idx];
+            if r[3 - axis] > c[3 - axis] {
+                self.overflow(i);
+            }
             self.arrange(k, r);
             pos += sizes[idx] + gap;
         }

@@ -4,16 +4,19 @@
 
 use super::PX;
 use super::flow::{Ctx, px};
+use super::rich::{Run, RunKind, headless_prompt, wrap_rich};
 use crate::UiWarning;
 use fixed::Fx;
 use game::text::{Align, FontId, FontSize, layout, measure};
 use game::widget::{Role, Span};
 
-/// What a text widget shows once laid out: the packed size and each line's text. Tabs have one line per tab.
+/// What a text widget shows once laid out: the packed size and each line's text (tabs have one line per tab).
+/// Rich text also has its runs; its lines are the runs' text, with prompts' labels and nothing for icons.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TextBox {
     pub px: u16,
     pub lines: Vec<String>,
+    pub runs: Vec<Run>,
 }
 
 /// What a label cut short by `max_lines` ends with: three full stops.
@@ -59,9 +62,8 @@ fn wrap(font: &FontSize, text: &str, width: i64, max_lines: u8) -> Vec<String> {
 }
 
 impl Ctx<'_> {
-    /// The packed font for widget `i`'s text style, with one `FontSize` warning per wanted size it differs from.
-    fn font(&mut self, i: usize) -> &'static FontSize {
-        let style = self.theme.text_style(self.widget(i).class);
+    /// The packed font for `style`, with one `FontSize` warning per wanted size it differs from.
+    fn font(&mut self, style: &str) -> &'static FontSize {
         let wanted = self.theme.scaled_px(style, self.env.text_scale);
         let used = crate::packed_px(wanted);
         let warning = UiWarning::FontSize { wanted, used };
@@ -91,7 +93,7 @@ impl Ctx<'_> {
 
     /// Lays out widget `i`'s text for a content `width`, keeps it for drawing and returns the content size.
     pub fn text(&mut self, i: usize, width: i64) -> [i64; 2] {
-        let font = self.font(i);
+        let font = self.font(self.theme.text_style(self.widget(i).class));
         let (role, max_lines) = (self.widget(i).role, self.widget(i).max_lines);
         let line = i64::from(font.line_height.0);
         let all = self.strings_of(i);
@@ -99,6 +101,7 @@ impl Ctx<'_> {
         let widest = |lines: &[String]| lines.iter().map(|l| width_of(font, l)).max();
         let tall = |lines: &[String]| ceil_px(line * lines.len() as i64);
         let (lines, size) = match role {
+            Role::Rich => return self.rich(i, width, font),
             Role::Tabs => {
                 let gaps = px(4) * (all.len() as i64 - 1).max(0);
                 let tabs: i64 = all.iter().map(|t| width_of(font, t) + px(40)).sum();
@@ -128,8 +131,43 @@ impl Ctx<'_> {
                 (lines, size)
             }
         };
-        self.texts[i] = Some(TextBox { px: font.px, lines });
+        let px = font.px;
+        let runs = Vec::new();
+        self.texts[i] = Some(TextBox { px, lines, runs });
         size
+    }
+
+    /// Widget `i`'s spans wrapped together at `width` (Clarifications' rich text).
+    fn rich(&mut self, i: usize, width: i64, body: &'static FontSize) -> [i64; 2] {
+        let small = self.font("small");
+        let spans: Vec<_> = self.widget(i).spans.clone();
+        let spans: Vec<_> = spans
+            .into_iter()
+            .map(|s| {
+                let text = match &s {
+                    Span::Text { text, .. } => self.strings.text(text),
+                    Span::Prompt(c) => headless_prompt(*c),
+                    Span::Icon { .. } => String::new(),
+                };
+                (s, text)
+            })
+            .collect();
+        let (runs, count, widest) = wrap_rich(&spans, width, body, small);
+        let mut lines = vec![String::new(); usize::from(count)];
+        for run in &runs {
+            match &run.kind {
+                RunKind::Text { text, .. } => lines[usize::from(run.line)].push_str(text),
+                RunKind::Prompt { label } => lines[usize::from(run.line)].push_str(label),
+                RunKind::Icon { .. } => {}
+            }
+        }
+        let height = ceil_px(i64::from(body.line_height.0) * i64::from(count));
+        self.texts[i] = Some(TextBox {
+            px: body.px,
+            lines,
+            runs,
+        });
+        [ceil_px(widest), height]
     }
 
     /// Reports `Overflow` for widget `i`, once per id and key in a layout.

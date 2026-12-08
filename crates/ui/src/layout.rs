@@ -4,8 +4,10 @@
 
 mod flow;
 mod place;
+mod rich;
 mod text;
 
+pub use rich::{Run, RunKind, headless_prompt};
 pub use text::{ELLIPSIS, TextBox};
 
 use crate::{Strings, Theme, UiEnv, UiView, UiWarning};
