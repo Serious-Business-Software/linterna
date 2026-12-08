@@ -87,9 +87,9 @@ fn finite_layers_decode_gids_offsets_and_properties() {
 
 #[test]
 fn finite_layer_errors_name_the_map_or_layer() {
-    let json = r#"{"orientation":"isometric","tilewidth":16,"tileheight":16,"width":1,"height":1,"layers":[],"tilesets":[]}"#;
+    let json = r#"{"orientation":"staggered","tilewidth":16,"tileheight":16,"width":1,"height":1,"layers":[],"tilesets":[]}"#;
     let error = TiledMap::from_json(json).unwrap_err();
-    assert!(error.to_string().contains("isometric"), "{error}");
+    assert!(error.to_string().contains("staggered"), "{error}");
     assert!(error.to_string().contains("orientation"), "{error}");
 
     let error = TiledMap::from_json("{ not json").unwrap_err();
