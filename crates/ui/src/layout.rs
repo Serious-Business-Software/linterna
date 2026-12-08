@@ -1,0 +1,106 @@
+//! Fixed-point layout (Fixed rules 8 and 9): measure, then arrange, in whole virtual pixels on the 1280 by 720
+//! virtual screen. Layout reads the tree, the theme, the environment, the strings and the presentation; it
+//! never touches the simulation.
+
+mod flow;
+
+use crate::{Strings, Theme, UiEnv, UiView, UiWarning};
+use fixed::Fx;
+use game::widget::UiTree;
+use game::{View, WidgetId};
+use std::collections::BTreeMap;
+
+/// Raw `Fx` units in one virtual pixel.
+pub(crate) const PX: i64 = 1 << 16;
+/// The virtual screen.
+pub const SCREEN: [i32; 2] = [1280, 720];
+
+/// A rectangle in virtual pixels, top-left origin, y down. Layout's edges are whole pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UiRect {
+    pub x: Fx,
+    pub y: Fx,
+    pub w: Fx,
+    pub h: Fx,
+}
+
+impl UiRect {
+    /// A rectangle from whole virtual pixels.
+    pub const fn px(x: i32, y: i32, w: i32, h: i32) -> UiRect {
+        UiRect {
+            x: Fx(x << 16),
+            y: Fx(y << 16),
+            w: Fx(w << 16),
+            h: Fx(h << 16),
+        }
+    }
+
+    /// `[x, y, w, h]` in whole pixels, rounded down.
+    pub fn to_px(self) -> [i32; 4] {
+        [self.x, self.y, self.w, self.h].map(|v| v.0 >> 16)
+    }
+
+    fn raw(r: [i64; 4]) -> UiRect {
+        let fx = |v: i64| Fx(v.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32);
+        UiRect {
+            x: fx(r[0]),
+            y: fx(r[1]),
+            w: fx(r[2]),
+            h: fx(r[3]),
+        }
+    }
+}
+
+/// Every widget's rectangle, by tree index.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Layout {
+    rects: Vec<UiRect>,
+    ids: BTreeMap<WidgetId, usize>,
+}
+
+impl Layout {
+    pub fn rect(&self, id: WidgetId) -> Option<UiRect> {
+        self.ids.get(&id).map(|&i| self.rects[i])
+    }
+
+    /// The rectangle of the widget at tree index `index`, for unnamed widgets; empty past the end.
+    pub fn rect_at(&self, index: usize) -> UiRect {
+        self.rects.get(index).copied().unwrap_or_default()
+    }
+}
+
+/// Lays out `tree` for `env`. `camera` is the view world-anchored panels follow (Clarifications). Returns the
+/// layout and every warning: the tree's own, then layout's, in the order found. Never panics.
+pub fn layout(
+    tree: &UiTree,
+    theme: &Theme,
+    env: &UiEnv,
+    _strings: &Strings,
+    _view: &UiView,
+    _camera: Option<&View>,
+) -> (Layout, Vec<UiWarning>) {
+    let widgets = tree.widgets();
+    let mut ctx = flow::Ctx {
+        tree,
+        theme,
+        env,
+        rects: vec![[0; 4]; widgets.len()],
+        warnings: tree
+            .warnings()
+            .iter()
+            .map(|&w| UiWarning::Tree(w))
+            .collect(),
+    };
+    for (i, w) in widgets.iter().enumerate() {
+        if w.parent.is_none() {
+            ctx.root(i);
+        }
+    }
+    let ids = widgets
+        .iter()
+        .enumerate()
+        .filter_map(|(i, w)| Some((w.id?, i)))
+        .collect();
+    let rects = ctx.rects.iter().map(|&r| UiRect::raw(r)).collect();
+    (Layout { rects, ids }, ctx.warnings)
+}
