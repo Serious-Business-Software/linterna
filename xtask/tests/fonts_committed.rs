@@ -23,7 +23,7 @@ fn temp_repo(tag: &str) -> PathBuf {
 fn the_manifest_declares_the_default_font() {
     let entries = load_manifest(&repo()).unwrap();
     let default = entries.iter().find(|e| e.name == "default").unwrap();
-    assert_eq!(default.sizes, [16, 24, 48]);
+    assert_eq!(default.sizes, [12, 16, 20, 24, 32, 40, 48, 64]);
     assert_eq!(default.replacement, '?');
     assert_eq!(default.chars, None);
     assert_eq!(
