@@ -31,9 +31,14 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
-    /// Pack every game's images (`crates/<game>/assets.json`) into `packed/` pages and a `src/sprites.rs` table.
+    /// Pack one game's images (`crates/<game>/assets.json`) into `packed/` pages and a `src/sprites.rs` table.
     Assets {
-        /// Only report packed files that do not match their inputs; fail if any.
+        /// The game: its folder name under `crates/`, or the path of a crate folder with an `assets.json`.
+        game: Option<String>,
+        /// Repack every game in the workspace instead of one.
+        #[arg(long)]
+        all: bool,
+        /// Only report packed files that do not match their inputs (every game unless one is named); fail if any.
         #[arg(long)]
         check: bool,
     },
@@ -99,8 +104,9 @@ fn main() -> anyhow::Result<ExitCode> {
                 true
             }
         }
-        Command::Assets { check } => xtask::assets::run(
+        Command::Assets { game, all, check } => xtask::assets::run(
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+            xtask::assets::choose(game.as_deref(), all, check)?,
             check,
         )?,
         Command::Audio { check } => xtask::audio::run(
