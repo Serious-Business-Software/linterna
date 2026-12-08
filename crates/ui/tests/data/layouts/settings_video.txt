@@ -1,0 +1,20 @@
+screen #26152388 400,197 480x326
+  column 400,197 480x326
+    label 416,213 117x40 "Settings"
+    tabs #df297dc6 416,265 448x54 "Sound | Video | Controls" =1 focused
+    toggle #3ed3e667 416,331 175x48 "Full screen" =off
+    label 416,391 415x50 "Full screen takes effect the next time the game starts."
+    row 416,453 448x54
+      spacer 416,453 348x0
+      button #83491701 764,453 100x54 "Back"
+--
+0 #26152388 400,197 480x326
+1 400,197 480x326
+2 416,213 117x40 32px ["Settings"]
+3 #df297dc6 416,265 448x54 24px ["Sound", "Video", "Controls"]
+4 #3ed3e667 416,331 175x48 24px ["Full screen"]
+5 416,391 415x50 20px ["Full screen takes effect the next time the game", "starts."]
+6 416,453 448x54
+7 416,453 348x0
+8 #83491701 764,453 100x54 24px ["Back"]
+--

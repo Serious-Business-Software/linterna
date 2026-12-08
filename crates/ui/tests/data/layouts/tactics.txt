@@ -1,0 +1,40 @@
+screen #2de07bdb 566,8 148x40
+  row 566,8 148x40
+    image 570,12 32x32
+    image 606,12 32x32
+    image 642,12 32x32
+    image 678,12 32x32
+screen #760bdfef 844,148 131x244
+  column 844,148 131x244
+    button #b42271ab 852,156 115x54 "Attack" focused
+    button #2babdbd0 852,214 96x54 "Skill" disabled
+    button #2427b6e4 852,272 99x54 "Item"
+    button #1841e3da 852,330 96x54 "Wait"
+screen #aea27377 16,585 183x119
+  column 16,585 183x119
+    label 28,593 112x40 "Ser Ada"
+    row 28,637 159x30
+      label 28,637 31x30 "HP"
+      progress 67,646 120x12 =1
+    label 28,671 54x25 "Turn 1"
+--
+0 #2de07bdb 566,8 148x40
+1 566,8 148x40
+2 570,12 32x32
+3 606,12 32x32
+4 642,12 32x32
+5 678,12 32x32
+6 #760bdfef 844,148 131x244
+7 844,148 131x244
+8 #b42271ab 852,156 115x54 24px ["Attack"]
+9 #2babdbd0 852,214 96x54 24px ["Skill"]
+10 #2427b6e4 852,272 99x54 24px ["Item"]
+11 #1841e3da 852,330 96x54 24px ["Wait"]
+12 #aea27377 16,585 183x119
+13 16,585 183x119
+14 28,593 112x40 32px ["Ser Ada"]
+15 28,637 159x30
+16 28,637 31x30 24px ["HP"]
+17 67,646 120x12
+18 28,671 54x25 20px ["Turn 1"]
+--

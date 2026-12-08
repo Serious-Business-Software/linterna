@@ -2,12 +2,14 @@
 //! virtual screen. Layout reads the tree, the theme, the environment, the strings and the presentation; it
 //! never touches the simulation.
 
+mod describe;
 mod flow;
 mod place;
 mod rich;
 mod scroll;
 mod text;
 
+pub use describe::describe_ui;
 pub use rich::{Run, RunKind, headless_prompt};
 pub use text::{ELLIPSIS, TextBox};
 

@@ -240,7 +240,9 @@ impl Ctx<'_> {
             Role::Scroll | Role::List => self.arrange_scroll(i, content),
             r if has_text(r) => {
                 let size = self.text(i, content[2]);
-                if size[0] > content[2] || size[1] > content[3] {
+                // A field's 320 is a fit width, not text: its text scrolls inside whatever width it gets.
+                let wide = r != Role::TextField && size[0] > content[2];
+                if wide || size[1] > content[3] {
                     self.overflow(i);
                 }
             }

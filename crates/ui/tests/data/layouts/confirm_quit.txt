@@ -1,0 +1,32 @@
+screen #13da3c99 507,150 266x420
+  column 507,150 266x420
+    label 531,166 218x40 "Lantern Tactics"
+    label 536,214 207x30 "Welcome back, Ada"
+    button #b1aa8333 592,252 96x54 "Play"
+    button #7cc31828 572,314 136x54 "Settings"
+    button #a704874f 566,376 148x54 "Inventory"
+    button #237e60a3 542,438 195x54 "Change name"
+    button #590e1136 592,500 96x54 "Quit"
+modal #04c3443f 436,271 408x178
+  column 436,271 408x178
+    label 460,295 360x60 "Quit the game? Unsaved progress will be lost."
+    row 460,371 360x54
+      button #a8b2dbd6 536,371 96x54 "Yes"
+      button #5c8ea298 648,371 96x54 "No" focused
+--
+0 #13da3c99 507,150 266x420
+1 507,150 266x420
+2 531,166 218x40 32px ["Lantern Tactics"]
+3 536,214 207x30 24px ["Welcome back, Ada"]
+4 #b1aa8333 592,252 96x54 24px ["Play"]
+5 #7cc31828 572,314 136x54 24px ["Settings"]
+6 #a704874f 566,376 148x54 24px ["Inventory"]
+7 #237e60a3 542,438 195x54 24px ["Change name"]
+8 #590e1136 592,500 96x54 24px ["Quit"]
+9 #04c3443f 436,271 408x178
+10 436,271 408x178
+11 460,295 360x60 24px ["Quit the game? Unsaved", "progress will be lost."]
+12 460,371 360x54
+13 #a8b2dbd6 536,371 96x54 24px ["Yes"]
+14 #5c8ea298 648,371 96x54 24px ["No"]
+--

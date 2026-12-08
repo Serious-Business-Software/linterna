@@ -1,0 +1,68 @@
+screen #26152388 400,171 480x378
+  column 400,171 480x378
+    label 416,187 117x40 "Settings"
+    tabs #df297dc6 416,239 448x54 "Sound | Video | Controls" =2 focused
+    rich 416,305 414x30 "Press Enter to choose, Esc to go back"
+    list #01fae41c 416,347 448x120
+      row 416,347 448x30
+        label 416,347 367x30 "Action"
+        rich 791,347 73x30 "Action"
+      row 416,377 448x30
+        label 416,377 381x30 "Start"
+        rich 805,377 59x30 "Start"
+      row 416,407 448x30
+        label 416,407 381x30 "Back"
+        rich 805,407 59x30 "Back"
+      row 416,437 448x30
+        label 416,437 332x30 "Secondary"
+        rich 756,437 108x30 "Secondary"
+      row 416,467 448x30 hidden
+        label 416,467 390x30 "Run" hidden
+        rich 814,467 50x30 "Run" hidden
+      row 416,497 448x30 hidden
+        label 416,497 353x30 "Interact" hidden
+        rich 777,497 87x30 "Interact" hidden
+      row 416,527 448x30 hidden
+        label 416,527 374x30 "Sleep" hidden
+        rich 798,527 66x30 "Sleep" hidden
+      row 416,557 448x30 hidden
+        label 416,557 329x30 "Pause" hidden
+        rich 753,557 111x30 "Button 128" hidden
+    row 416,479 448x54
+      spacer 416,479 348x0
+      button #83491701 764,479 100x54 "Back"
+--
+0 #26152388 400,171 480x378
+1 400,171 480x378
+2 416,187 117x40 32px ["Settings"]
+3 #df297dc6 416,239 448x54 24px ["Sound", "Video", "Controls"]
+4 416,305 414x30 24px ["Press Enter to choose, Esc to go back"] runs=5
+5 #01fae41c 416,347 448x120 content=448x240
+6 416,347 448x30 clip=416,347 448x120
+7 416,347 367x30 clip=416,347 448x120 24px ["Action"]
+8 791,347 73x30 clip=416,347 448x120 24px ["Action"] runs=1
+9 416,377 448x30 clip=416,347 448x120
+10 416,377 381x30 clip=416,347 448x120 24px ["Start"]
+11 805,377 59x30 clip=416,347 448x120 24px ["Start"] runs=1
+12 416,407 448x30 clip=416,347 448x120
+13 416,407 381x30 clip=416,347 448x120 24px ["Back"]
+14 805,407 59x30 clip=416,347 448x120 24px ["Back"] runs=1
+15 416,437 448x30 clip=416,347 448x120
+16 416,437 332x30 clip=416,347 448x120 24px ["Secondary"]
+17 756,437 108x30 clip=416,347 448x120 24px ["Secondary"] runs=1
+18 416,467 448x30 clip=416,347 448x120
+19 416,467 390x30 clip=416,347 448x120 24px ["Run"]
+20 814,467 50x30 clip=416,347 448x120 24px ["Run"] runs=1
+21 416,497 448x30 clip=416,347 448x120
+22 416,497 353x30 clip=416,347 448x120 24px ["Interact"]
+23 777,497 87x30 clip=416,347 448x120 24px ["Interact"] runs=1
+24 416,527 448x30 clip=416,347 448x120
+25 416,527 374x30 clip=416,347 448x120 24px ["Sleep"]
+26 798,527 66x30 clip=416,347 448x120 24px ["Sleep"] runs=1
+27 416,557 448x30 clip=416,347 448x120
+28 416,557 329x30 clip=416,347 448x120 24px ["Pause"]
+29 753,557 111x30 clip=416,347 448x120 24px ["Button 128"] runs=1
+30 416,479 448x54
+31 416,479 348x0
+32 #83491701 764,479 100x54 24px ["Back"]
+--

@@ -14,7 +14,7 @@ mod warning;
 
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
 pub use layout::{
-    ELLIPSIS, Layout, Run, RunKind, SCREEN, TextBox, UiRect, headless_prompt, layout,
+    ELLIPSIS, Layout, Run, RunKind, SCREEN, TextBox, UiRect, describe_ui, headless_prompt, layout,
 };
 pub use strings::Strings;
 pub use theme::{
