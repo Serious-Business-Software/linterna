@@ -6,9 +6,7 @@ use crate::game_runner::{PlayOptions, apply_shell_settings};
 use anyhow::Context;
 use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
-use game::{DrawList, Game, Settings, Shell};
-use render::capture::{Capturer, describe_plan};
-use render::compose::GameFrame;
+use game::{Game, Settings, Shell};
 use render::readback::RgbaImage;
 use runtime::config::SNAPSHOT_EVERY;
 pub use runtime::config::{Common, load_config, session_at};
@@ -111,18 +109,7 @@ pub fn capture_described<G: Game>(
     session: &Session<G>,
     size: [u32; 2],
 ) -> anyhow::Result<(RgbaImage, Option<String>)> {
-    let state = session.state();
-    let mut list = DrawList::default();
-    G::draw(state, &mut list);
-    let mut plan = game::RenderPlan::default();
-    G::render(state, &mut plan);
-    let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
-    let tick = session.tick_index();
-    let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
-    let (image, report) =
-        Capturer::with_shaders(G::shaders(), None)?.capture_frame(&frame, size)?;
-    let described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
-    Ok((image, described))
+    runtime::screenshot::Screenshots::for_game::<G>(None)?.described(session, size)
 }
 
 pub type DefaultAudioBuilder =

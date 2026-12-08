@@ -37,6 +37,15 @@ pub mod bindings {
     pub use runtime::bindings::{Action, ActionMap, BindingsError, InputSource};
 }
 
+/// Headless screenshots of any game from its own tests or examples, with no window and no registration:
+/// `linterna::screenshot::save_png(&session, linterna::screenshot::SIZE, path)`. They draw through the window's
+/// renderer with the game's background and ambient light. Keep a [`Screenshots`](screenshot::Screenshots) to take
+/// several.
+#[cfg(feature = "window")]
+pub mod screenshot {
+    pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
+}
+
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::Rng;
