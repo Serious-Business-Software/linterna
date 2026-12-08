@@ -511,3 +511,16 @@ U-2's theme step and its `Catalog::lookup` and `Strings` step land before U-1's 
 4. Rule 5's unnamed simulation event kinds are `ui.alternate` (Alternate), `ui.edit` (EditStarted) and `ui.put_down` (PutDown). `ui.move` carries the target slot's id. An activation rule 5 ignores gives no event but still sets focus.
 5. Under rule 3, a `Text` chunk is rejected once the pending text has reached `max_bytes`. So the host side (the resolver, U-4) cuts committed text to the field's `max_bytes` at a character boundary before chunking. Rule 5's truncation still applies to a final chunk that crosses the limit.
 7. Test 40's new-names check is `crates/linterna/tests/ui_names_do_not_collide.rs`. The render lane's existing `existing_games_build_and_pass_unchanged` is rerun unchanged.
+
+### Rulings after U-1 and U-2
+
+The coordinator accepted these as U1-4 to U1-8 implement them. U-3 and U-4 build against them.
+
+1. **Laid-out text is public.** `Layout::text(index)` returns a `TextBox` with the packed size, the lines (tabs have one line per tab) and, for rich text, its `Run`s: each run's line, offset from the content's left edge and width in raw units, and a `RunKind` (text with its colour role, an icon, or a prompt with its label). `ELLIPSIS` ("...") and `headless_prompt` are public too. Drawing uses these rather than laying text out again.
+2. **Headless prompt labels.** Until U-3's `PromptTable`, a prompt shows `headless_prompt`: Enter for confirm, Esc for back, E for next tab, Q for previous tab, the name of a `game::buttons` bit ("Action", "Start", "Back", "Secondary", "Run", "Interact", "Sleep"), else "Button N". U-3 replaces it with the player's bindings.
+3. **Text sizes round up.** Text widths and heights round up to a whole virtual pixel before rule 8's floored edges, so an edge never cuts a fraction off a glyph. Rich text widths are sums of glyph advances, spaces included.
+4. **Overflow.** Within one layout `Overflow` is reported once per id and key; unnamed widgets share `(None, "")` and so share one warning. Once per locale across frames is the host's to keep, since layout is a pure function. A text widget overflows when its text is wider or taller than its content box; a row or column overflows when its children and gaps exceed its length, or a child is larger than it across its axis. A scroll area's content always fits its own length. A text field's 320 is a fit width, so a field never overflows on width: its text scrolls inside.
+5. **`FontSize` names the scaled size.** `wanted` is the style's size after the text scale (body at 125% gives `FontSize { wanted: 30, used: 24 }`), reported once per wanted size in a layout.
+6. **The fixture's 200% tabs overflow stays.** At 200% the settings tabs report `Overflow` because three 48 px labels are wider than the fixture's 480-wide panel. Test 16 expects exactly this warning, as a check that warnings work.
+7. **Rich text breaks only at spaces.** An icon or prompt with no space beside it stays on the line with its neighbouring word; a group wider than the line takes a line of its own and overflows. `max_lines` with the ellipsis applies to every text widget's main text, not only labels.
+8. **Left for U-4.** `Layout::hit` (pointer and touch hit testing with rule 10's touch areas) and the input-kind part of test 9 land with U-4.
