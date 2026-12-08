@@ -55,6 +55,28 @@ impl Platform {
     }
 }
 
+/// Which way up a game is played on a phone or tablet (M-31). The windowed runner locks the screen to it; desktop
+/// windows ignore it. Set with [`Game::ORIENTATION`](crate::Game::ORIENTATION).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    /// Held sideways, either way round (the default).
+    #[default]
+    Landscape,
+    /// Held upright.
+    Portrait,
+}
+
+/// What touches on the screen do (M-31). Set with [`Game::TOUCH`](crate::Game::TOUCH).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TouchMode {
+    /// On-screen controls (a stick, Action and Start) press player one's keys (F-141; the default).
+    #[default]
+    Controls,
+    /// The first finger down is the pointer, holding the left mouse button, for games played by tapping and
+    /// dragging what is under the finger. No controls are drawn.
+    Pointer,
+}
+
 /// The safe part of the world view (M-30): how far from the view's centre, in whole world units, the screen reaches
 /// on each side while clear of the device's rounded corners, camera housing and home indicator. Each side is a
 /// distance, so all four are positive on a real screen. A game that keeps its HUD in world space, such as a

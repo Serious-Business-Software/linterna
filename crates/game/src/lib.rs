@@ -92,6 +92,10 @@ pub trait Game: Sized {
     /// What Escape does in a desktop window: [`EscapeKey::Quits`] by default, or [`EscapeKey::Back`] for a game
     /// that pauses or goes back on Escape. Sessions, hashing and replays never read it.
     const ESCAPE: EscapeKey = EscapeKey::Quits;
+    /// Which way up the game is played on a phone or tablet: landscape by default. Sessions never read it.
+    const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
+    /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
+    const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);

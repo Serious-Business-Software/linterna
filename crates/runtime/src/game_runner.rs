@@ -7,14 +7,14 @@ use crate::gfx::Gfx;
 use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
-use crate::input::{self, RunnerInput, TouchPad, TouchPhase};
+use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
 use crate::plans::Plans;
 use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
-use game::platform::{InputKind, Platform, SafeView};
+use game::platform::{InputKind, Platform, SafeView, TouchMode};
 use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
@@ -146,6 +146,8 @@ struct GameRunner<G: Game> {
     input: RunnerInput,
     /// On-screen controls, shown on iOS from the start and elsewhere after the first touch (F-141).
     touch: TouchPad,
+    /// The first finger as the pointer, for games whose `Game::TOUCH` is `TouchMode::Pointer` (M-31).
+    pointer: TouchPointer,
     /// The current draw list with the touch controls added, rebuilt each frame they are shown.
     overlay: DrawList,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
@@ -208,6 +210,7 @@ impl<G: Game> GameRunner<G> {
         }
         let before = touched.len();
         self.touch.drain(&mut touched);
+        self.pointer.drain(&mut touched);
         if touched.len() > before {
             self.platform.last_input = InputKind::Touch;
         }
@@ -514,12 +517,17 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         // On iOS the window is the whole screen; a requested size would shrink or overflow it (F-140).
         #[cfg(not(target_os = "ios"))]
         let attrs = attrs.with_inner_size(LogicalSize::new(1280.0, 720.0));
-        // Landscape, with the status bar and home indicator hidden and the screen edges given to the game first.
+        // The game's orientation (M-31), with the status bar and home indicator hidden and the screen edges given to
+        // the game first.
         #[cfg(target_os = "ios")]
         let attrs = {
             use winit::platform::ios::{ScreenEdge, ValidOrientations, WindowAttributesExtIOS};
+            let orientations = match G::ORIENTATION {
+                game::platform::Orientation::Landscape => ValidOrientations::Landscape,
+                game::platform::Orientation::Portrait => ValidOrientations::Portrait,
+            };
             attrs
-                .with_valid_orientations(ValidOrientations::Landscape)
+                .with_valid_orientations(orientations)
                 .with_prefers_home_indicator_hidden(true)
                 .with_prefers_status_bar_hidden(true)
                 .with_preferred_screen_edges_deferring_system_gestures(ScreenEdge::ALL)
@@ -574,6 +582,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         self.background_tick();
         self.suspended = true;
         self.touch.release_all();
+        self.pointer.release_all();
         #[cfg(target_os = "ios")]
         {
             let mut released = Vec::new();
@@ -594,7 +603,10 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                     winit::event::TouchPhase::Cancelled => TouchPhase::Cancel,
                 };
                 let px = [t.location.x as f32, t.location.y as f32];
-                self.touch.contact(t.id, phase, px);
+                match G::TOUCH {
+                    TouchMode::Controls => self.touch.contact(t.id, phase, px),
+                    TouchMode::Pointer => self.pointer.contact(t.id, phase, px),
+                }
                 self.platform.last_input = InputKind::Touch;
                 #[cfg(feature = "audio")]
                 if let Some(audio) = self.audio.as_mut() {
@@ -602,7 +614,10 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 }
                 return;
             }
-            WindowEvent::Focused(false) => self.touch.release_all(),
+            WindowEvent::Focused(false) => {
+                self.touch.release_all();
+                self.pointer.release_all();
+            }
             WindowEvent::CloseRequested => {
                 el.exit();
                 return;
@@ -737,9 +752,10 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         #[cfg(not(target_arch = "wasm32"))]
         desktop,
         input,
+        pointer: TouchPointer::default(),
         touch: {
             let mut touch = TouchPad::new([1280, 720]);
-            if cfg!(target_os = "ios") {
+            if cfg!(target_os = "ios") && G::TOUCH == TouchMode::Controls {
                 touch.show();
             }
             touch

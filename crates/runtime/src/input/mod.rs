@@ -19,6 +19,7 @@ mod store;
 mod text;
 mod touch;
 mod touch_pad;
+mod touch_pointer;
 
 pub use frame::*;
 pub use gestures::*;
@@ -36,3 +37,4 @@ pub use store::*;
 pub use text::*;
 pub use touch::*;
 pub use touch_pad::*;
+pub use touch_pointer::*;
