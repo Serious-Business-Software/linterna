@@ -1,8 +1,11 @@
 //! Themes: named colours, text styles and widget styles per state, from a JSON file with a schema, with a
 //! high-contrast section and the engine's default theme (Clarifications, default theme metrics).
 
+mod check;
 mod file;
 mod locate;
+
+pub use check::{EDGE_RATIO, TEXT_RATIO, luminance, ratio};
 
 use crate::env::{Contrast, TextScale};
 use file::{Section, StyleFile, ThemeFile};
@@ -118,8 +121,20 @@ impl Theme {
             sections: [normal, high],
             atlas,
         };
-        theme.validate(file, json)?;
+        check::validate(&theme, &parsed, file, json)?;
         Ok(theme)
+    }
+
+    /// [`Theme::from_json`], or at startup the default theme and the error when the file is invalid.
+    pub fn load(
+        file: &str,
+        json: &str,
+        atlas: Option<&'static Atlas>,
+    ) -> (Theme, Option<ThemeError>) {
+        match Theme::from_json(file, json, atlas) {
+            Ok(theme) => (theme, None),
+            Err(e) => (Theme::default(), Some(e)),
+        }
     }
 
     /// The theme file's JSON schema.
@@ -216,30 +231,6 @@ impl Theme {
 
     pub fn atlas(&self) -> Option<&'static Atlas> {
         self.atlas
-    }
-
-    fn validate(&self, file: &str, json: &str) -> Result<(), ThemeError> {
-        let fail = |pointer: String, message: String| {
-            let (line, column) = locate::locate(json, &pointer);
-            let file = file.to_string();
-            ThemeError {
-                file,
-                pointer,
-                line,
-                column,
-                message,
-            }
-        };
-        for (i, section) in self.sections.iter().enumerate() {
-            let base = if i == 0 { "" } else { "/high_contrast" };
-            for (name, value) in &section.colors {
-                if value.strip_prefix('#').and_then(parse_hex).is_none() {
-                    let msg = format!("{value:?} is not a colour: write #rrggbb or #rrggbbaa");
-                    return Err(fail(format!("{base}/colors/{name}"), msg));
-                }
-            }
-        }
-        Ok(())
     }
 }
 

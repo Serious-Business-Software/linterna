@@ -36,7 +36,8 @@
     ".danger": {
       "normal": { "fill": "danger" },
       "hovered": { "fill": "danger_hover" },
-      "focused": { "fill": "danger_hover" }
+      "focused": { "fill": "danger_hover" },
+      "disabled": { "fill": "disabled" }
     },
     "toggle": {
       "normal": { "border": "edge", "border_width": 2, "text": "text", "padding": [8, 8, 8, 8] },
@@ -85,7 +86,7 @@
       "accent": "#0050a0",
       "danger": "#8b0000",
       "danger_hover": "#600000",
-      "track": "#ffffff",
+      "track": "#4d4d4d",
       "scrim": "#000000e6"
     }
   }
