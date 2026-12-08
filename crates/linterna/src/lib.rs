@@ -47,8 +47,8 @@ pub mod prelude {
     pub use game::session::Session;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
-        Camera, Color, ConfigError, DrawItem, DrawList, Event, Game, Inputs, PlayerInput, Space,
-        StateHasher, TickCtx, View, buttons,
+        Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
+        PlayerInput, Space, StateHasher, TickCtx, View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
 
@@ -58,7 +58,8 @@ pub mod prelude {
     pub use crate::{play, run};
 }
 
-/// Starts `G` from `config` and `seed` and plays it in a window until Escape or the window closes.
+/// Starts `G` from `config` and `seed` and plays it in a window until the window closes, or Escape unless the game
+/// owns it (`Game::ESCAPE`).
 /// The same as `linterna::play::<G>(config).seed(seed).run()`.
 #[cfg(feature = "window")]
 pub fn run<G: game::Game>(config: G::Config, seed: u32) -> anyhow::Result<()> {
@@ -132,13 +133,14 @@ impl<G: game::Game> Play<G> {
         self
     }
 
-    /// The bindings `run` plays with: [`Play::bindings`] (or the defaults) plus every [`Play::bind`].
+    /// The bindings `run` plays with: [`Play::bindings`] (or the defaults) plus every [`Play::bind`], plus Escape
+    /// on player one's Back when the game sets `Game::ESCAPE` to `EscapeKey::Back`.
     pub fn action_map(&self) -> anyhow::Result<bindings::ActionMap> {
         let mut map = self.bindings.clone();
         for (player, action, source) in &self.binds {
             map.bind(*player, *action, bindings::InputSource::parse(source)?)?;
         }
-        Ok(map)
+        Ok(runtime::game_runner::window_bindings::<G>(map)?)
     }
 
     /// The session `run` starts: from the config file when there is one (writing it first if missing), else
@@ -181,7 +183,8 @@ impl<G: game::Game> Play<G> {
         self
     }
 
-    /// Opens the window and plays until Escape or the window closes. Sound uses the default output device,
+    /// Opens the window and plays until the window closes, or Escape unless the game owns it (`Game::ESCAPE`
+    /// set to `EscapeKey::Back` makes Escape press player one's Back instead). Sound uses the default output device,
     /// or plays silently when there is none.
     pub fn run(self) -> anyhow::Result<()> {
         let session = self.session()?;

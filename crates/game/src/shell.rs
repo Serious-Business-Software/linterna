@@ -312,6 +312,7 @@ impl<G: Game> Game for Shell<G> {
     type State = Self;
     const NAME: &'static str = G::NAME;
     const TICK_RATE: u32 = G::TICK_RATE;
+    const ESCAPE: crate::EscapeKey = crate::EscapeKey::Back;
 
     fn init(config: &Self::Config, seed: u32) -> Result<Self, ConfigError> {
         let inner = G::init(config, seed)?;

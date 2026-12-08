@@ -15,7 +15,7 @@ use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
 use game::session::Session;
-use game::{DrawList, Game, Inputs, Shell, View};
+use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
 use render::plan::{listener_camera, pointer_camera};
@@ -393,9 +393,24 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     }
 }
 
-/// Opens a window and plays `session` with custom bindings, optional audio, and frame limit.
+/// Opens a window and plays `session` with custom bindings, optional audio, and frame limit. Escape quits
+/// unless the game owns it ([`Game::ESCAPE`]).
 pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<()> {
-    play_configured(session, opts, true).map(|_| ())
+    play_configured(session, opts).map(|_| ())
+}
+
+/// Whether Escape closes the window for `G`: true unless the game sets [`Game::ESCAPE`] to
+/// [`EscapeKey::Back`].
+pub fn escape_quits<G: Game>() -> bool {
+    G::ESCAPE == EscapeKey::Quits
+}
+
+/// The bindings the window plays `G` with: `map`, plus Escape on player one's Back when the game owns Escape.
+pub fn window_bindings<G: Game>(map: ActionMap) -> Result<ActionMap, BindingsError> {
+    match G::ESCAPE {
+        EscapeKey::Quits => Ok(map),
+        EscapeKey::Back => shell_bindings(map),
+    }
 }
 
 /// Adds Escape to player 1's Back action, preserving the configured keyboard and pad sources.
@@ -419,20 +434,16 @@ pub fn runner_input_map(map: &ActionMap) -> Result<input::ActionMap, BindingsErr
     input::import_legacy(map)
 }
 
-/// Plays a shell and returns its final session for saving after the window closes.
+/// Plays a shell and returns its final session for saving after the window closes. The shell owns Escape, which
+/// pauses play and goes back in its menus.
 pub fn play_shell<G: Game>(
     session: Session<Shell<G>>,
-    mut opts: PlayOptions,
+    opts: PlayOptions,
 ) -> anyhow::Result<Session<Shell<G>>> {
-    opts.bindings = shell_bindings(opts.bindings)?;
-    play_configured(session, opts, false)
+    play_configured(session, opts)
 }
 
-fn play_configured<G: Game>(
-    session: Session<G>,
-    opts: PlayOptions,
-    escape_quits: bool,
-) -> anyhow::Result<Session<G>> {
+fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
     let mut curr = DrawList::default();
     G::draw(session.state(), &mut curr);
     let mut prev = DrawList::default();
@@ -453,7 +464,8 @@ fn play_configured<G: Game>(
         let backend = crate::input::desktop::DesktopBackend::new();
         SharedDesktop::new(backend)
     };
-    let mut input = RunnerInput::new(runner_input_map(&opts.bindings)?, [1280, 720]);
+    let bindings = window_bindings::<G>(opts.bindings)?;
+    let mut input = RunnerInput::new(runner_input_map(&bindings)?, [1280, 720]);
     #[cfg(not(target_arch = "wasm32"))]
     input.add_adapter(desktop.clone());
     #[cfg(target_arch = "wasm32")]
@@ -475,7 +487,7 @@ fn play_configured<G: Game>(
         last_frame: Instant::now(),
         frames: 0,
         exit_after_frames: opts.exit_after_frames,
-        escape_quits,
+        escape_quits: escape_quits::<G>(),
         replay: opts.replay,
         watch_config: opts.watch_config,
         bug_reports: opts.bug_reports,
@@ -487,7 +499,7 @@ fn play_configured<G: Game>(
     runner.error.map_or(Ok(runner.session), Err)
 }
 
-/// Opens a window and plays `session` until Escape or the window closes (or `exit_after_frames` frames, for checks).
+/// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
 pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
     play_with(
         session,

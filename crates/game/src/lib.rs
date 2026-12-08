@@ -69,6 +69,16 @@ impl ConfigError {
     }
 }
 
+/// What Escape does in a desktop window, chosen per game with [`Game::ESCAPE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EscapeKey {
+    /// Escape closes the window before the game sees it (the default).
+    Quits,
+    /// Escape presses player one's Back button ([`buttons::BACK`]), so the game can pause or go back. The window
+    /// still closes with its close button or the system's quit shortcut, such as Cmd+Q on macOS.
+    Back,
+}
+
 /// A deterministic fixed-step game. All state arithmetic goes through `fixed`, and all randomness
 /// through `TickCtx::rand`, so the same config, seed and inputs always give the same hashes.
 pub trait Game: Sized {
@@ -77,6 +87,9 @@ pub trait Game: Sized {
     const NAME: &'static str;
     /// Fixed ticks per second; the runner's TickClock uses it.
     const TICK_RATE: u32;
+    /// What Escape does in a desktop window: [`EscapeKey::Quits`] by default, or [`EscapeKey::Back`] for a game
+    /// that pauses or goes back on Escape. Sessions, hashing and replays never read it.
+    const ESCAPE: EscapeKey = EscapeKey::Quits;
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
