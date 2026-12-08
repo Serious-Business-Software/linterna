@@ -171,6 +171,20 @@ pub fn source_lines_by_kind(repo: &Path, parent: &str, candidate: &str) -> Resul
 }
 
 pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str) {
+    check_with(report, repo, parent, candidate, None);
+}
+
+/// Like [`check`], with the reviewer override `--allow-large-step <reason>`: a step over the limits passes and the
+/// report keeps both the counts and the reason. It is meant for one squashed commit that gates a whole lane whose
+/// own commits each stayed within the limits. An empty reason does not count.
+pub fn check_with(
+    report: &mut Report,
+    repo: &Path,
+    parent: &str,
+    candidate: &str,
+    allow_large: Option<&str>,
+) {
+    let allow_large = allow_large.map(str::trim).filter(|why| !why.is_empty());
     match source_lines_by_kind(repo, parent, candidate) {
         Ok(SourceLines { engine, game }) => {
             let total = engine + game;
@@ -179,6 +193,9 @@ pub fn check(report: &mut Report, repo: &Path, parent: &str, candidate: &str) {
             );
             if engine <= MAX_LINES && total <= MAX_GAME_LINES {
                 report.add("size", Status::Pass, &detail);
+            } else if let Some(why) = allow_large {
+                let msg = format!("{detail}; over the limit, allowed by --allow-large-step: {why}");
+                report.add("size", Status::Pass, &msg);
             } else {
                 report.add("size", Status::Fail, &format!("{detail}; split the step"));
             }

@@ -5006,3 +5006,8 @@ Results: regenerating Wickwood changed only the header comments of its two files
 Plan: `docs/ios.md` now starts with what a Mac needs once (Xcode, XcodeGen, the iOS Rust targets, the team's account), then how to make any game's Xcode project with `cargo xtask ios <package> --xcode` and why `ios/<Name>/` is committed and written only by the generator, how to run on a phone, and what a game can know and do there: `Platform` in `draw_on`, the safe-area world view, the background and resume buttons, `ctx.rumble`, `linterna::data_dir` and `Parallax::covering`. The simulator steps say how to keep sound off and to shut the simulator down. The gate section says the allowance is in place (F-153), the TestFlight section notes Wickwood is not being released and what a shipping game would add to the generator, and the known limits list the iPhone Duo black screen, cpal's own main-thread `setActive`, untested haptics, the web player's missing platform info and level ends on wide screens. Documentation only, so no test.
 
 Results: the guide matches the commands and APIs as committed in F-150 to F-162.
+
+## F-174 A size override for squashed lanes
+
+- The gate takes `--allow-large-step <reason>`: a step over the size limits passes, and the size row keeps the counts and the reason. A blank reason does not count. It is for one squashed commit that gates a whole lane locally (the owner chose per-lane gating on 2026-12-08 when Modal was turned off), whose own commits each stayed within the limits; the original commits then merge with the same tree. Modal forwards the flag too.
+- `GateArgs` is boxed in the xtask command enum, since the new field made that variant large.

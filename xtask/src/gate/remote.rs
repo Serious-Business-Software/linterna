@@ -560,6 +560,7 @@ pub fn forwarded(a: &GateArgs) -> Vec<String> {
         ("--no-test-reason", &a.no_test_reason),
         ("--coverage-only", &a.coverage_only),
         ("--refactor", &a.refactor),
+        ("--allow-large-step", &a.allow_large_step),
     ] {
         if let Some(v) = value {
             out.extend([name.into(), v.clone()]);
