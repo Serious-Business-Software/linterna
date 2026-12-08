@@ -5011,3 +5011,7 @@ Results: the guide matches the commands and APIs as committed in F-150 to F-162.
 
 - The gate takes `--allow-large-step <reason>`: a step over the size limits passes, and the size row keeps the counts and the reason. A blank reason does not count. It is for one squashed commit that gates a whole lane locally (the owner chose per-lane gating on 2026-12-08 when Modal was turned off), whose own commits each stayed within the limits; the original commits then merge with the same tree. Modal forwards the flag too.
 - `GateArgs` is boxed in the xtask command enum, since the new field made that variant large.
+
+## F-175 Starting modal retries a busy program file
+
+- The gate starts the modal CLI through `remote::spawn_retrying_busy`, which retries for up to a second while the program file is busy (`ETXTBSY`). On Linux a script that was just written can be refused while another thread's fork still holds it open; this made `an_image_build_failure_fails_closed` fail now and then on a Linux machine (the first Colab gate run). Any other error still fails at once.

@@ -328,11 +328,10 @@ pub fn invoke(call: &ModalCall) -> Result<RemoteRun, String> {
     if let Some(p) = &call.path {
         cmd.env("PATH", p);
     }
-    let spawned = cmd
-        .stdin(Stdio::piped())
+    cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn();
+        .stderr(Stdio::piped());
+    let spawned = spawn_retrying_busy(&mut cmd, 20, std::time::Duration::from_millis(50));
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -809,4 +808,27 @@ pub fn ship_with(
         "cross-platform hashes on this Mac (after the upload)",
         xp_secs,
     );
+}
+
+/// `ETXTBSY`, the same number on Linux and macOS.
+const TEXT_FILE_BUSY: i32 = 26;
+
+/// Spawns `cmd`, retrying up to `tries` times while the executable is busy (`ETXTBSY`). On Linux a program that was
+/// just written can be refused for a moment while another thread's fork still holds its file open, as happens in
+/// parallel tests that write a fake CLI and run it (F-175). Any other error is returned at once.
+pub fn spawn_retrying_busy(
+    cmd: &mut std::process::Command,
+    tries: u32,
+    wait: std::time::Duration,
+) -> std::io::Result<std::process::Child> {
+    let mut left = tries.max(1);
+    loop {
+        match cmd.spawn() {
+            Err(e) if e.raw_os_error() == Some(TEXT_FILE_BUSY) && left > 1 => {
+                left -= 1;
+                std::thread::sleep(wait);
+            }
+            other => return other,
+        }
+    }
 }
