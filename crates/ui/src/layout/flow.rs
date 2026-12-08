@@ -1,13 +1,16 @@
-//! Measure and arrange (Fixed rule 8), in raw `Fx` units held in `i64`.
+//! Measure and arrange for rows and columns (Fixed rule 8), in raw `Fx` units held in `i64`.
 
 use super::{PX, SCREEN};
 use crate::{Theme, UiEnv, UiWarning, WidgetState};
-use game::widget::{Anchor, Role, Size, UiTree, Widget};
+use game::widget::{Anchor, Justify, Role, Size, UiTree, Widget};
 
 pub(crate) struct Ctx<'a> {
     pub tree: &'a UiTree,
     pub theme: &'a Theme,
     pub env: &'a UiEnv,
+    pub kids: Vec<Vec<usize>>,
+    /// Each widget's measured outer size.
+    pub fit: Vec<[i64; 2]>,
     /// Each widget's arranged rectangle, `[x, y, w, h]`, whole pixels.
     pub rects: Vec<[i64; 4]>,
     pub warnings: Vec<UiWarning>,
@@ -116,20 +119,157 @@ impl Ctx<'_> {
         self.arrange(i, [at[0], at[1], size[0], size[1]]);
     }
 
-    /// The widget's outer fit size: its padding for now; children come with rows and columns.
+    /// The widget's outer fit size when `limit` is the width it may take.
     pub fn measure(&mut self, i: usize, limit: i64) -> [i64; 2] {
         let pad = self.padding(i);
-        let fit = [pad[1] + pad[3], pad[0] + pad[2]];
-        [
+        let w = self.widget(i);
+        let own = match w.width {
+            Size::Px(n) => px(n),
+            Size::Percent(p) => (limit * i64::from(p)).div_euclid(100),
+            _ => limit,
+        };
+        let inner = (own - pad[1] - pad[3]).max(0);
+        let content = match w.role {
+            Role::Row => self.measure_line(i, 0, inner),
+            Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
+                self.measure_line(i, 0, inner)
+            }
+            r if is_leaf(r) => self.leaf(i, inner),
+            _ => self.measure_line(i, 1, inner),
+        };
+        let fit = [content[0] + pad[1] + pad[3], content[1] + pad[0] + pad[2]];
+        let size = [
             self.rule(i, 0, fit[0], Some(limit)),
             self.rule(i, 1, fit[1], None),
-        ]
+        ];
+        self.fit[i] = size;
+        size
     }
 
-    /// Gives the widget `r`, its edges floored to whole pixels.
+    fn measure_line(&mut self, i: usize, axis: usize, inner: i64) -> [i64; 2] {
+        let kids = self.kids[i].clone();
+        let gap = px(self.widget(i).gap) * (kids.len().max(1) as i64 - 1);
+        let mut size = [0; 2];
+        size[axis] = gap;
+        for k in kids {
+            let s = self.measure(k, inner);
+            size[axis] += s[axis];
+            size[1 - axis] = size[1 - axis].max(s[1 - axis]);
+        }
+        size
+    }
+
+    /// A leaf's content size given the width it may take.
+    fn leaf(&mut self, i: usize, _inner: i64) -> [i64; 2] {
+        let w = self.widget(i);
+        match w.role {
+            Role::Image => w
+                .image
+                .and_then(|(s, f)| s.rect(f))
+                .map_or([0, 0], |r| [px(r.w), px(r.h)]),
+            Role::Progress => [px(200), px(16)],
+            Role::Slot => [px(64), px(64)],
+            _ => [0, 0],
+        }
+    }
+
+    /// Gives the widget `r` (edges floored to whole pixels) and arranges its children.
     pub fn arrange(&mut self, i: usize, r: [i64; 4]) {
         let (x0, y0) = (floor_px(r[0]), floor_px(r[1]));
         let (x1, y1) = (floor_px(r[0] + r[2]), floor_px(r[1] + r[3]));
         self.rects[i] = [x0, y0, x1 - x0, y1 - y0];
+        let pad = self.padding(i);
+        let content = [
+            x0 + pad[3],
+            y0 + pad[0],
+            (x1 - x0 - pad[1] - pad[3]).max(0),
+            (y1 - y0 - pad[0] - pad[2]).max(0),
+        ];
+        let w = self.widget(i);
+        match w.role {
+            Role::Row => self.arrange_line(i, 0, content),
+            Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
+                self.arrange_line(i, 0, content)
+            }
+            r if is_leaf(r) => {}
+            _ => self.arrange_line(i, 1, content),
+        }
+    }
+
+    /// Child `k` sized within `area` (fill takes all of it) and placed by the parent's alignment.
+    fn cell(&self, parent: usize, k: usize, area: [i64; 4]) -> [i64; 4] {
+        let p = parts(self.widget(parent).align);
+        let mut out = area;
+        for a in 0..2 {
+            let fill = matches!(
+                [self.widget(k).width, self.widget(k).height][a],
+                Size::Fill(_)
+            );
+            let size = if fill {
+                self.clamp(k, a, area[2 + a])
+            } else {
+                self.rule(k, a, self.fit[k][a], Some(area[2 + a]))
+            };
+            out[a] = area[a] + along(area[2 + a] - size, p[a]);
+            out[2 + a] = size;
+        }
+        out
+    }
+
+    fn arrange_line(&mut self, i: usize, axis: usize, c: [i64; 4]) {
+        let kids = self.kids[i].clone();
+        let (gap, justify) = (px(self.widget(i).gap), self.widget(i).justify);
+        let room = c[2 + axis];
+        let weight = |k: usize| match [self.widget(k).width, self.widget(k).height][axis] {
+            Size::Fill(w) => Some(i64::from(w.max(1))),
+            _ => None,
+        };
+        let mut sizes: Vec<i64> = kids
+            .iter()
+            .map(|&k| match weight(k) {
+                Some(_) => 0,
+                None => self.rule(k, axis, self.fit[k][axis], Some(room)),
+            })
+            .collect();
+        let gaps = gap * (kids.len().max(1) as i64 - 1);
+        let left = (room - sizes.iter().sum::<i64>() - gaps).max(0);
+        let total: i64 = kids.iter().filter_map(|&k| weight(k)).sum();
+        if total > 0 {
+            let mut given = 0;
+            for (n, &k) in kids.iter().enumerate() {
+                if let Some(wt) = weight(k) {
+                    sizes[n] = left * wt / total;
+                    given += sizes[n];
+                }
+            }
+            let mut rest = left - given;
+            for (n, &k) in kids.iter().enumerate() {
+                if weight(k).is_some() {
+                    sizes[n] += i64::from(rest > 0);
+                    rest -= i64::from(rest > 0);
+                    sizes[n] = self.clamp(k, axis, sizes[n]);
+                }
+            }
+        }
+        let spare = (room - sizes.iter().sum::<i64>() - gaps).max(0);
+        let n = kids.len() as i64;
+        let mut pos = c[axis];
+        for (idx, &k) in kids.iter().enumerate() {
+            let shift = match justify {
+                Justify::Start => 0,
+                Justify::Center => along(spare, 1),
+                Justify::End => spare,
+                Justify::SpaceBetween if n > 1 => floor_px(spare * idx as i64 / (n - 1)),
+                Justify::SpaceBetween => 0,
+            };
+            let mut cross = c;
+            cross[axis] = pos + shift;
+            cross[2 + axis] = sizes[idx];
+            let mut r = self.cell(i, k, cross);
+            r[axis] = pos + shift;
+            r[2 + axis] = sizes[idx];
+            self.arrange(k, r);
+            pos += sizes[idx] + gap;
+        }
     }
 }

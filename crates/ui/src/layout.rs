@@ -80,10 +80,18 @@ pub fn layout(
     _camera: Option<&View>,
 ) -> (Layout, Vec<UiWarning>) {
     let widgets = tree.widgets();
+    let mut kids = vec![Vec::new(); widgets.len()];
+    for (i, w) in widgets.iter().enumerate() {
+        if let Some(p) = w.parent {
+            kids[p].push(i);
+        }
+    }
     let mut ctx = flow::Ctx {
         tree,
         theme,
         env,
+        kids,
+        fit: vec![[0; 2]; widgets.len()],
         rects: vec![[0; 4]; widgets.len()],
         warnings: tree
             .warnings()
