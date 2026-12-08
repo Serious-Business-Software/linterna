@@ -6,10 +6,12 @@
 pub use game::{UiAction, UiDir, UiText, WidgetId};
 
 mod env;
+mod strings;
 mod theme;
 mod warning;
 
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
+pub use strings::Strings;
 pub use theme::{
     EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, WidgetState, luminance, packed_px, ratio,
 };
