@@ -11,7 +11,7 @@
 use fixed::StateHash;
 use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay};
-use render::capture::{Capturer, describe};
+use render::capture::{Capturer, describe, describe_plan};
 use render::compose::GameFrame;
 use std::path::{Path, PathBuf};
 
@@ -248,16 +248,21 @@ impl Engine {
             s.tick(),
             s.tick_rate(),
         );
-        let (image, _) = capturer
+        let (image, report) = capturer
             .capture_frame(&frame, size)
             .map_err(capture_error)?;
+        // A plan's summary follows only when the game has one, so existing descriptions are unchanged.
+        let mut description = describe(&draw);
+        if !plan.is_default() {
+            description = format!("{description}\n{}", describe_plan(&plan, &report));
+        }
         let png = image.png_bytes().map_err(capture_error)?;
         prepare_capture_dir(path.parent().unwrap_or(Path::new(".")))?;
         write_new(&path, &png)?;
         Ok(Response::Captured {
             path,
             size,
-            description: describe(&draw),
+            description,
         })
     }
 

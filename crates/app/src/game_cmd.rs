@@ -7,7 +7,7 @@ use anyhow::Context;
 use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
 use game::{DrawList, Game, Settings, Shell};
-use render::capture::Capturer;
+use render::capture::{Capturer, describe_plan};
 use render::compose::GameFrame;
 use render::readback::RgbaImage;
 use runtime::config::SNAPSHOT_EVERY;
@@ -102,6 +102,15 @@ impl From<GameStateArgs> for GameCommand {
 
 /// Renders the session's current state offscreen at `size`.
 pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
+    Ok(capture_described(session, size)?.0)
+}
+
+/// `capture_image`, with `describe_plan` of the game's plan and what drawing it reported when the plan is not
+/// default.
+pub fn capture_described<G: Game>(
+    session: &Session<G>,
+    size: [u32; 2],
+) -> anyhow::Result<(RgbaImage, Option<String>)> {
     let state = session.state();
     let mut list = DrawList::default();
     G::draw(state, &mut list);
@@ -110,9 +119,10 @@ pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::R
     let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
     let tick = session.tick_index();
     let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
-    Ok(Capturer::with_shaders(G::shaders(), None)?
-        .capture_frame(&frame, size)?
-        .0)
+    let (image, report) =
+        Capturer::with_shaders(G::shaders(), None)?.capture_frame(&frame, size)?;
+    let described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
+    Ok((image, described))
 }
 
 pub type DefaultAudioBuilder =
@@ -261,9 +271,13 @@ pub fn execute_with_audio<G: Game>(
             size,
         } => {
             let session = session_at::<G>(default_json, &common, tick)?;
-            capture_image(&session, size)?.write_png(&out)?;
+            let (image, plan) = capture_described(&session, size)?;
+            image.write_png(&out)?;
             let mut json = summary(&session);
             json["path"] = out.display().to_string().into();
+            if let Some(plan) = plan {
+                json["plan"] = plan.into();
+            }
             json
         }
         GameCommand::State { common, tick } => {
