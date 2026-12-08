@@ -4,3 +4,9 @@
 //! resolution live here, outside the simulation, with no GPU types.
 
 pub use game::{UiAction, UiDir, UiText, WidgetId};
+
+mod env;
+mod warning;
+
+pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
+pub use warning::UiWarning;

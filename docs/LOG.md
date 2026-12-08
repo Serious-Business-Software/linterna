@@ -4658,3 +4658,9 @@ Results: test 7 passes (5 tests): every fixture screen declares with no warnings
 Plan: the font size ladder half of U-2 that the Clarifications fix. `assets/fonts/fonts.json` packs the default font at 12, 16, 20, 24, 32, 40, 48 and 64 px, and `cargo xtask fonts` regenerates `crates/game/fonts/default.json` and `default.png` (1024 by 706, inside 2048 by 2048). Every existing game draws text only at 16, 24 or 48 px, whose glyphs and metrics are unchanged, so nothing that drew before draws differently. Protected edits: `crates/game/tests/text_font.rs` and `xtask/tests/fonts_committed.rs` now expect the eight sizes. The first failing test is `crates/game/tests/default_font_has_the_ui_sizes.rs`, which fails on the parent because only three sizes are packed.
 
 Results: the new test passes (2 tests): the eight sizes are packed in an atlas within 2048 by 2048, each measures text and grows with size. The committed font matches a fresh pack, and every other test passes unchanged. Clippy and fmt are clean.
+
+## [U2-2] The host environment
+
+Plan: the first host type the Clarifications fix. Crate `ui` gains `UiEnv` (text scale, contrast, locale, reduce motion, the UI controls and the safe area as plain `Insets` in virtual pixels), `UiEnv::headless()` (100%, normal contrast, English, motion on, confirm `ACTION | START`, back `BACK`, tabs unbound, no insets), `TextScale::percent`, `UiControls` and `UiWarning`. No platform or prompt field until the iOS platform API merges; later lanes add fields, and tests set them with struct update syntax. The first failing test is `crates/ui/tests/ui_env_starts_headless.rs`; it does not compile on the parent because the types are missing.
+
+Results: the new test passes (3 tests): the headless defaults, the scale percentages and an environment built with `..` from the headless one. Clippy and fmt are clean.
