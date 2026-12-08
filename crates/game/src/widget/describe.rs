@@ -3,31 +3,6 @@
 use super::{Arg, Frame, Place, Role, Size, Span, TextRef, UiTree, Widget};
 use std::fmt::Write;
 
-fn role(r: Role) -> &'static str {
-    use Role::*;
-    match r {
-        Screen => "screen",
-        Modal => "modal",
-        Row => "row",
-        Column => "column",
-        Grid => "grid",
-        Stack => "stack",
-        Scroll => "scroll",
-        Label => "label",
-        Rich => "rich",
-        Image => "image",
-        Button => "button",
-        Toggle => "toggle",
-        Slider => "slider",
-        Progress => "progress",
-        Tabs => "tabs",
-        List => "list",
-        Slot => "slot",
-        TextField => "text_field",
-        Spacer => "spacer",
-    }
-}
-
 /// `t:key` with its arguments, or raw text quoted.
 pub(crate) fn text_ref(r: &TextRef) -> String {
     match r {
@@ -83,7 +58,7 @@ fn place(p: &Place) -> String {
 
 /// One widget: indentation by depth, the role, then only what differs from a new widget of that role.
 fn line(out: &mut String, depth: usize, w: &Widget) {
-    let _ = write!(out, "{:width$}{}", "", role(w.role), width = depth * 2);
+    let _ = write!(out, "{:width$}{}", "", w.role.name(), width = depth * 2);
     if let Some(id) = w.id {
         let _ = write!(out, " #{:08x}", id.0);
     }

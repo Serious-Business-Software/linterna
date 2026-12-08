@@ -10,5 +10,5 @@ mod theme;
 mod warning;
 
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
-pub use theme::{Theme, ThemeError, packed_px};
+pub use theme::{Style, Theme, ThemeError, WidgetState, packed_px};
 pub use warning::UiWarning;

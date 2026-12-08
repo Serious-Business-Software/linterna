@@ -93,6 +93,18 @@ impl StyleFile {
 }
 
 impl StyleSet {
+    pub fn state(&self, i: usize) -> Option<&StyleFile> {
+        [
+            Some(&self.normal),
+            self.hovered.as_ref(),
+            self.focused.as_ref(),
+            self.pressed.as_ref(),
+            self.disabled.as_ref(),
+            self.selected.as_ref(),
+            self.checked.as_ref(),
+        ][i]
+    }
+
     /// `self` with every state of `top` laid over it.
     pub fn under(&self, top: &StyleSet) -> StyleSet {
         let merge = |a: &Option<StyleFile>, b: &Option<StyleFile>| match (a, b) {

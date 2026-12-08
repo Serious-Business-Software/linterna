@@ -41,6 +41,34 @@ pub enum Role {
     Spacer,
 }
 
+impl Role {
+    /// The role's name in descriptions and theme style keys: `button`, `text_field`, ...
+    pub fn name(self) -> &'static str {
+        use Role::*;
+        match self {
+            Screen => "screen",
+            Modal => "modal",
+            Row => "row",
+            Column => "column",
+            Grid => "grid",
+            Stack => "stack",
+            Scroll => "scroll",
+            Label => "label",
+            Rich => "rich",
+            Image => "image",
+            Button => "button",
+            Toggle => "toggle",
+            Slider => "slider",
+            Progress => "progress",
+            Tabs => "tabs",
+            List => "list",
+            Slot => "slot",
+            TextField => "text_field",
+            Spacer => "spacer",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Axis {
     #[default]

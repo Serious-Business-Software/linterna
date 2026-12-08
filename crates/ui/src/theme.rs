@@ -4,8 +4,9 @@
 mod file;
 
 use crate::env::{Contrast, TextScale};
-use file::{Section, ThemeFile};
+use file::{Section, StyleFile, ThemeFile};
 use game::text::FontId;
+use game::widget::Role;
 use game::{Atlas, Rgba};
 use std::fmt;
 
@@ -31,6 +32,42 @@ impl fmt::Display for ThemeError {
 }
 
 impl std::error::Error for ThemeError {}
+
+/// The state a widget is drawn in, which picks the style.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WidgetState {
+    Normal,
+    Hovered,
+    Focused,
+    Pressed,
+    Disabled,
+    Selected,
+    Checked,
+}
+
+impl WidgetState {
+    pub const ALL: [WidgetState; 7] = [
+        WidgetState::Normal,
+        WidgetState::Hovered,
+        WidgetState::Focused,
+        WidgetState::Pressed,
+        WidgetState::Disabled,
+        WidgetState::Selected,
+        WidgetState::Checked,
+    ];
+}
+
+/// One widget's resolved look in one state and contrast.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Style {
+    pub fill: Option<Rgba>,
+    pub sprite: Option<String>,
+    pub border: Option<Rgba>,
+    pub border_width: u16,
+    pub text: Rgba,
+    /// Top, right, bottom, left.
+    pub padding: [u16; 4],
+}
 
 /// A validated theme: the normal section and the high-contrast section laid over it.
 #[derive(Clone, Debug)]
@@ -94,6 +131,51 @@ impl Theme {
         let name = self.section(contrast).focus.as_deref().unwrap_or("focus");
         self.color(name, contrast)
             .unwrap_or(Rgba::new(255, 255, 0, 255))
+    }
+
+    /// The style for `key` (a role name such as `button`, or `tooltip`) with an optional class: the role's
+    /// style, then the class's (`.class`), then both (`role.class`), each for `normal` and then for `state`.
+    pub fn style_for(
+        &self,
+        key: &str,
+        class: Option<&str>,
+        state: WidgetState,
+        contrast: Contrast,
+    ) -> Style {
+        let section = self.section(contrast);
+        let keys = [
+            Some(key.to_string()),
+            class.map(|c| format!(".{c}")),
+            class.map(|c| format!("{key}.{c}")),
+        ];
+        let sets: Vec<_> = keys
+            .iter()
+            .flatten()
+            .filter_map(|k| section.styles.get(k))
+            .collect();
+        let mut merged = StyleFile::default();
+        for i in [0, state as usize] {
+            for set in &sets {
+                if let Some(s) = set.state(i) {
+                    merged = merged.under(s);
+                }
+            }
+        }
+        let color = |n: &Option<String>| n.as_deref().and_then(|n| self.color(n, contrast));
+        Style {
+            fill: color(&merged.fill),
+            sprite: merged.sprite,
+            border: color(&merged.border),
+            border_width: merged.border_width.unwrap_or(0),
+            text: color(&merged.text)
+                .or_else(|| self.color("text", contrast))
+                .unwrap_or(Rgba::new(255, 255, 255, 255)),
+            padding: merged.padding.unwrap_or([0; 4]),
+        }
+    }
+
+    pub fn style(&self, role: Role, class: Option<&str>, state: WidgetState, c: Contrast) -> Style {
+        self.style_for(role.name(), class, state, c)
     }
 
     /// The text style a widget uses: its class when the class names a text style, else `body`.
