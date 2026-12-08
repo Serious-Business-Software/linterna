@@ -13,7 +13,7 @@ cargo run -p samples --bin popfall      # aim, bank off the walls and pop three 
 cargo test -p samples                   # every sample, played headlessly
 ```
 
-Keys for player one: WASD to move, J or Shift for Action, Space for Start, Escape to quit. Player two uses the arrow keys. Gamepads work too.
+Keys for player one: WASD to move, J or Shift for Action, Space for Start, Backspace for Back, Escape to quit. Player two uses the arrow keys. Gamepads work too. [Keys, buttons and Escape](#keys-buttons-and-escape) lists every default.
 
 `crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 200 lines each. Copying one is the quickest start.
 
@@ -55,7 +55,38 @@ linterna::play::<CoinRush>(config)
 
 Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Space`), `mouse:Left` or `pad:South`. `linterna::bindings::ActionMap::default()` holds the engine's defaults.
 
+`linterna::play(config).action_map()` returns the bindings `run` will use, so a test can check them.
+
 `config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on.
+
+## Keys, buttons and Escape
+
+A game never sees keys. Each tick it gets `inputs.players[p]` for four players: `axis` (`[x, y]`, each `-1..=1`, x right and y up) and `buttons`, a bitset of the `buttons::` constants. The window turns keys, mouse buttons and gamepads into those through the bindings: each `linterna::bindings::Action` is one axis direction or one button.
+
+| `Action` | What the game sees | Player one | Player two | Gamepad (every player) |
+|---|---|---|---|---|
+| `MoveLeft`, `MoveRight` | `axis[0]` -1, 1 | A, D | Left, Right arrows | D-pad, left stick |
+| `MoveDown`, `MoveUp` | `axis[1]` -1, 1 | S, W | Down, Up arrows | D-pad, left stick |
+| `Action` | `buttons::ACTION` | J, Shift, left mouse button | `/` | South (A on Xbox) |
+| `Start` | `buttons::START` | Space | Enter, keypad Enter | Start |
+| `Back` | `buttons::BACK` | Backspace | none | Select |
+| `Secondary` | `buttons::SECONDARY` | right mouse button | none | West (X on Xbox) |
+| `Run` | `buttons::RUN` | Left Shift | none | Left trigger |
+| `Interact` | `buttons::INTERACT` | E | none | East (B on Xbox) |
+| `Sleep` | `buttons::SLEEP` | Z | none | North (Y on Xbox) |
+
+Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
+
+Two keys belong to the window: F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+
+```rust
+impl Game for CoinRush {
+    // ...
+    const ESCAPE: EscapeKey = EscapeKey::Back;
+}
+```
+
+Escape then presses player one's Back button (as Backspace and the gamepad's Select do), so `buttons::BACK` is the game's pause or back key, and the window closes with its close button or the system's quit shortcut (Cmd+Q on macOS). `ButtonEdges` tells a press from a hold, so one press of Escape pauses once. `game::Shell` owns Escape this way.
 
 ## What each part does
 
@@ -127,7 +158,7 @@ out.push(
 
 ## Screen space
 
-`out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel, the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them.
+`out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel, the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them. There is no per-item "unlit" flag: something that must stay fully lit on a dark field (a pickup, a HUD) goes in screen space, converting its world position to the screen yourself if it moves with the world.
 
 ```rust
 // A score 64 pixels from the left and 40 down from the top.
@@ -167,7 +198,62 @@ fn the_same_inputs_give_the_same_game() {
 }
 ```
 
-`session.state()` reads the state, `session.events()` the events of the last tick, `session.seek(tick)` jumps back to any earlier tick, and `session.record()` saves a replay.
+A `Session<G>` (in the prelude) is everything a test needs:
+
+| Method | What it does |
+|---|---|
+| `Session::new(config: G::Config, seed: u32, snapshot_every: u32) -> Result<Session<G>, ConfigError>` | Starts at tick 0, keeping a snapshot every `snapshot_every` ticks for `seek` (60 is a good default). |
+| `Session::from_json(config: serde_json::Value, seed, snapshot_every) -> Result<Session<G>, SessionError>` | The same from config JSON, such as a config file's text parsed. |
+| `step(&mut self, inputs: &Inputs) -> StateHash` | Runs one tick and returns the new hash. |
+| `state(&self) -> &G::State` | The state now. `state_json()` gives it as JSON. |
+| `with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R` | Changes the state directly to set up a situation, and returns what `edit` returns. |
+| `edited_at(&self) -> Option<u32>` | The first tick `with_state` changed, if any. |
+| `tick_index(&self) -> u32` | Ticks run so far. |
+| `hash(&self) -> StateHash` | The hash of the state now. |
+| `events(&self) -> &[Event]` | What `ctx.emit` sent during the last tick. |
+| `seek(&mut self, tick: u32) -> Result<StateHash, SessionError>` | Goes back (or forward again) to any tick already run. Stepping after seeking back replaces the future. |
+| `record(&self) -> GameReplay` | The run as a replay; `linterna::game::replay::verify::<G>(&replay)` re-runs one and reports the first tick that differs. |
+
+`Inputs::default()` is every player idle. Set an axis with `inputs.players[0].axis = [1, 0]` and hold a button with `inputs.players[0].buttons = buttons::ACTION`. Inputs say what is held on that tick, so for a single press of a game that reacts to presses (with `ButtonEdges`), step once with the button and once without. `with_state` puts the game in a situation without playing up to it; with the starter's state:
+
+```rust
+#[test]
+fn touching_the_coin_collects_it() {
+    let mut session = Session::<CoinRush>::new(Config::default(), 1, 60).unwrap();
+    let coin = session.with_state(|state| {
+        state.coin = state.player; // put the coin under the player
+        state.coin
+    });
+    session.step(&Inputs::default());
+    assert_eq!(session.state().coins, 1);
+    assert_ne!(session.state().coin, coin, "a new coin appears elsewhere");
+    assert_eq!(session.edited_at(), Some(0));
+}
+```
+
+An edit drops the recorded ticks after it, and a replay saved afterwards verifies only up to the edited tick, because replays start from the config.
+
+## Screenshots without a window
+
+`linterna::screenshot` draws a session's current state to a PNG with no window, through the composer the window uses, with the game's render plan and shaders, background and ambient light. It works for any game, from its own tests or examples, with no registration:
+
+```rust
+use linterna::screenshot::{SIZE, Screenshots, save_png};
+use std::path::Path;
+
+save_png(&session, SIZE, Path::new("shots/start.png"))?; // one shot, 1280x720
+
+let mut shots = Screenshots::new()?; // keep one for several shots: it opens the GPU once
+for n in 0..4 {
+    for _ in 0..60 {
+        session.step(&Inputs::default());
+    }
+    shots.save_png(&session, [640, 360], Path::new(&format!("shots/second-{n}.png")))?;
+}
+let pixel = shots.image(&session, [320, 180])?.pixel(10, 10); // or read the pixels: [r, g, b, a]
+```
+
+The world is framed by the game's `view` at the image's aspect, and screen-space items by the 1280x720 virtual screen, as in a window of that size. It needs a GPU (any Metal, Vulkan or DirectX device, or a software one such as lavapipe) and fails with the reason when there is none. A `cargo run --example shots` in your crate is a good home for it.
 
 ## Watch a run
 
@@ -264,6 +350,8 @@ Music and stopping follow events too, so they stay in step with `tick` and with 
   "stop_events": { "game_over": { "bus": "music", "fade": 0.5 } } }
 ```
 
+One event kind may appear in `events`, `music_events` and `stop_events` at once: the stop runs first, then the music switch, then the event's own sound. A `stop_events` entry names exactly one of `{"sound": "<name>"}` (every playing copy stops at once) or `{"bus": "<bus>", "fade": <seconds>}`. A bus fade fades what is playing at that moment; it does not lower the bus's volume, so a sound or a `music_events` track started afterwards plays at the usual level. To check the wiring in a test, make the player on a recording backend, `sounds.player(linterna::audio::NullBackend::recording())?`, hand it a tick's events with `handle_events(session.events(), 0.0, 10.0)` and read `backend().recorded()` (`crates/linterna/tests/sounds.rs` does this).
+
 `AudioPlayer` also has `crossfade_music`, `stop_sound` and `fade_bus` for tools that drive it directly.
 
 Sounds can be WAV or Ogg Vorbis. Ship Ogg: it is several times smaller in the binary and the browser download. Keep the WAV sources in `audio/source/<name>.wav` in your crate and run `cargo xtask audio`, which encodes each to `audio/<name>.ogg` with a pure-Rust Vorbis encoder and records what each file was made from in `audio/encoded.json`; `cargo xtask audio --check` fails if any file is stale. Then point the config and `.file(..)` at the `.ogg` files.
@@ -278,7 +366,7 @@ Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compresse
 
 ## Sprites
 
-List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`.
+List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.
 
 ## Colour and see-through shapes
 
@@ -390,4 +478,4 @@ impl HashState for Guard {
 ## Known gaps
 
 - Images and sounds are embedded at build time and do not reload while the game runs; configs do.
-- New games are not yet listed in the `linterna mcp` agent server; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`.
+- New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.
