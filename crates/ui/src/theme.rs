@@ -2,6 +2,7 @@
 //! high-contrast section and the engine's default theme (Clarifications, default theme metrics).
 
 mod file;
+mod locate;
 
 use crate::env::{Contrast, TextScale};
 use file::{Section, StyleFile, ThemeFile};
@@ -89,12 +90,24 @@ impl Theme {
         json: &str,
         atlas: Option<&'static Atlas>,
     ) -> Result<Theme, ThemeError> {
-        let parsed: ThemeFile = serde_json::from_str(json).map_err(|e| ThemeError {
-            file: file.to_string(),
-            pointer: String::new(),
-            line: u32::try_from(e.line()).ok().filter(|&l| l > 0),
-            column: u32::try_from(e.column()).ok().filter(|&c| c > 0),
-            message: e.to_string(),
+        let parsed: ThemeFile = serde_json::from_str(json).map_err(|e| {
+            let (line, column) = (u32::try_from(e.line()).ok(), u32::try_from(e.column()).ok());
+            let (line, column) = (line.filter(|&l| l > 0), column.filter(|&c| c > 0));
+            let pointer = match (e.classify(), line, column) {
+                (serde_json::error::Category::Data, Some(l), Some(c)) => {
+                    locate::pointer_at(json, l, c)
+                }
+                _ => String::new(),
+            };
+            let message = e.to_string();
+            let file = file.to_string();
+            ThemeError {
+                file,
+                pointer,
+                line,
+                column,
+                message,
+            }
         })?;
         let normal = parsed.section();
         let high = parsed
@@ -205,13 +218,17 @@ impl Theme {
         self.atlas
     }
 
-    fn validate(&self, file: &str, _json: &str) -> Result<(), ThemeError> {
-        let fail = |pointer: String, message: String| ThemeError {
-            file: file.to_string(),
-            pointer,
-            line: None,
-            column: None,
-            message,
+    fn validate(&self, file: &str, json: &str) -> Result<(), ThemeError> {
+        let fail = |pointer: String, message: String| {
+            let (line, column) = locate::locate(json, &pointer);
+            let file = file.to_string();
+            ThemeError {
+                file,
+                pointer,
+                line,
+                column,
+                message,
+            }
         };
         for (i, section) in self.sections.iter().enumerate() {
             let base = if i == 0 { "" } else { "/high_contrast" };
