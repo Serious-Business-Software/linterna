@@ -9,6 +9,7 @@ mod draw;
 mod env;
 mod input;
 mod layout;
+mod prompts;
 mod strings;
 mod theme;
 mod view;
@@ -23,6 +24,7 @@ pub use layout::{
     ELLIPSIS, Hit, Layout, Run, RunKind, SCREEN, TextBox, UiRect, describe_ui, headless_prompt,
     layout,
 };
+pub use prompts::{PromptTable, default_prompt};
 pub use strings::Strings;
 pub use theme::{
     EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState, luminance,

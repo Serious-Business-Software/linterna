@@ -34,7 +34,7 @@ pub struct Run {
 }
 
 /// The label a prompt shows with no bindings to read: the keyboard's default keys, or a button bit's name.
-/// U-3's `PromptTable` replaces this with the player's bindings.
+/// Layout shows `UiEnv::prompts`, whose keyboard labels default to these.
 pub fn headless_prompt(control: PromptControl) -> String {
     let name = match control {
         PromptControl::Confirm => "Enter",

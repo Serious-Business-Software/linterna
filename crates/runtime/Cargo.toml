@@ -35,3 +35,4 @@ ios_native = { path = "../ios_native" }
 
 [dev-dependencies]
 pong = { path = "../pong" }
+ui = { path = "../ui" }

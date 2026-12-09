@@ -1,5 +1,6 @@
 //! What the host knows about the player's device and settings: never part of the simulation.
 
+use crate::PromptTable;
 use game::buttons;
 use game::platform::InputKind;
 use locale::Locale;
@@ -74,10 +75,13 @@ pub struct UiEnv {
     pub safe_area: Insets,
     /// The kind of input the player used last, which picks the prompts shown; presentation only.
     pub last_input: InputKind,
+    /// The label each prompt shows per kind of input, from the player's bindings.
+    pub prompts: PromptTable,
 }
 
 impl UiEnv {
-    /// 100% text, normal contrast, English, motion on, default controls, no safe-area insets, keyboard and mouse.
+    /// 100% text, normal contrast, English, motion on, default controls, no safe-area insets, keyboard and mouse,
+    /// and the default prompt labels.
     pub fn headless() -> UiEnv {
         UiEnv {
             text_scale: TextScale::P100,
@@ -87,6 +91,7 @@ impl UiEnv {
             controls: UiControls::default(),
             safe_area: Insets::default(),
             last_input: InputKind::KeyboardMouse,
+            prompts: PromptTable::new(),
         }
     }
 }
