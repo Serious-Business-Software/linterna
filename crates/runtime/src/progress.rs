@@ -173,4 +173,148 @@ impl Progress {
     pub fn scores(&self, id: &str) -> &[ScoreEntry] {
         self.scores.get(id).map_or(&[], Vec::as_slice)
     }
+
+    /// The record as the save writes it.
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// A record from saved JSON, or why it is not one.
+    pub fn from_json(text: &str) -> Result<Progress, String> {
+        serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+}
+
+/// The save slot that holds the progress record, beside a game's other slots.
+pub const PROGRESS_SLOT: &str = "linterna-progress";
+
+/// Where a host keeps the whole progress record as one document.
+pub trait ProgressStore {
+    /// The saved record: `None` if nothing is saved yet, an error naming the save if it cannot be read or is not
+    /// a record.
+    fn load(&self) -> Result<Option<Progress>, String>;
+    /// Replaces the saved record.
+    fn save(&mut self, progress: &Progress) -> Result<(), String>;
+    /// Keeps a save that could not be read out of the way, so the next save does not replace it.
+    fn set_aside(&mut self) -> Result<(), String>;
+}
+
+/// The desktop and iOS store: the [`PROGRESS_SLOT`] slot, written whole through a temporary file and a rename.
+impl ProgressStore for crate::saves::SaveSlots {
+    fn load(&self) -> Result<Option<Progress>, String> {
+        self.read_json(PROGRESS_SLOT).map_err(|e| format!("{e:#}"))
+    }
+
+    fn save(&mut self, progress: &Progress) -> Result<(), String> {
+        self.write_json(PROGRESS_SLOT, progress)
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    fn set_aside(&mut self) -> Result<(), String> {
+        crate::saves::SaveSlots::set_aside(self, PROGRESS_SLOT).map_err(|e| format!("{e:#}"))
+    }
+}
+
+/// In-memory storage, for tests and for hosts without a filesystem.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MemoryProgress {
+    /// The saved JSON, if any.
+    pub text: Option<String>,
+    /// The last text set aside as unreadable.
+    pub aside: Option<String>,
+    /// How many saves were written.
+    pub writes: u32,
+}
+
+impl ProgressStore for MemoryProgress {
+    fn load(&self) -> Result<Option<Progress>, String> {
+        self.text
+            .as_deref()
+            .map(|text| Progress::from_json(text).map_err(|e| format!("{PROGRESS_SLOT}: {e}")))
+            .transpose()
+    }
+
+    fn save(&mut self, progress: &Progress) -> Result<(), String> {
+        self.text = Some(progress.to_json());
+        self.writes += 1;
+        Ok(())
+    }
+
+    fn set_aside(&mut self) -> Result<(), String> {
+        self.aside = self.text.take();
+        Ok(())
+    }
+}
+
+/// A runner's progress: the record loaded from a store, the game's declarations, and the achievements unlocked
+/// since the runner last asked, for a toast. A replay's keeper records nothing and never writes.
+pub struct ProgressKeeper<S> {
+    store: S,
+    progress: Progress,
+    achievements: &'static [Achievement],
+    tables: &'static [ScoreTable],
+    recording: bool,
+    unlocked: Vec<&'static Achievement>,
+}
+
+impl<S: ProgressStore> ProgressKeeper<S> {
+    /// Opens the record in `store` for a run of a game with these declarations. A missing save is an empty record.
+    /// For live play (`replay` false), an unreadable save is set aside, play starts from an empty record, and the
+    /// returned warning says why. For a replay nothing is ever written, not even that.
+    pub fn for_run(
+        mut store: S,
+        achievements: &'static [Achievement],
+        tables: &'static [ScoreTable],
+        replay: bool,
+    ) -> (Self, Option<String>) {
+        let (progress, warning) = match store.load() {
+            Ok(saved) => (saved.unwrap_or_default(), None),
+            Err(why) if replay => (Progress::default(), Some(why)),
+            Err(why) => {
+                let warning = match store.set_aside() {
+                    Ok(()) => format!("{why}; set aside, starting a new record"),
+                    Err(e) => format!("{why}; could not set it aside: {e}"),
+                };
+                (Progress::default(), Some(warning))
+            }
+        };
+        let keeper = ProgressKeeper {
+            store,
+            progress,
+            achievements,
+            tables,
+            recording: !replay,
+            unlocked: Vec::new(),
+        };
+        (keeper, warning)
+    }
+
+    /// Records the reports among one tick's events and writes the record if it changed. A failed write keeps the
+    /// change in memory, and the next change writes the whole record again.
+    pub fn after_tick(&mut self, events: &[Event]) -> Result<(), String> {
+        if !self.recording {
+            return Ok(());
+        }
+        let changes = self.progress.record(self.achievements, self.tables, events);
+        self.unlocked.extend(changes.unlocked);
+        if changes.changed {
+            self.store.save(&self.progress)?;
+        }
+        Ok(())
+    }
+
+    /// The achievements newly unlocked since the last call, in order.
+    pub fn take_unlocked(&mut self) -> Vec<&'static Achievement> {
+        std::mem::take(&mut self.unlocked)
+    }
+
+    /// The record as it stands.
+    pub fn progress(&self) -> &Progress {
+        &self.progress
+    }
+
+    /// The store it writes to.
+    pub fn store(&self) -> &S {
+        &self.store
+    }
 }
