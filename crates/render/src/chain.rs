@@ -323,7 +323,7 @@ impl Chain {
     /// The pipeline of built-in shader `name`, made the first time it is asked for.
     fn builtin_pipeline(&mut self, gpu: &Gpu, name: &'static str) -> Option<&wgpu::RenderPipeline> {
         if !self.pipelines.contains_key(name) {
-            let mut sources = crate::post::SHADERS.iter().chain([&COPY]);
+            let mut sources = crate::post::ALL_SHADERS.iter().chain([&COPY]);
             let source = sources.find(|s| s.name == name)?;
             let format = if name == COPY.name {
                 OFFSCREEN_FORMAT

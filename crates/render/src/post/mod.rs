@@ -23,7 +23,9 @@
 //! | Bloom | `threshold` | 0 to 255, compared in linear light with each colour's brightest channel | 255 |
 //! | Bloom | `intensity` | 0 to 4, the glow's weight when added to the input | 0 |
 //! | Bloom | `radius` | 0 to 255, how much each level takes from the coarser ones (0 keeps only the half or quarter size level) | any |
+//! | ColorFilter | `strength` | 0 to 255 (`n / 255` of the filter, blended from the identity); see [`color`] | 0 or `Off` |
 
+pub mod color;
 pub mod reference;
 
 use crate::plan::uniforms::rgba_linear_premultiplied;
@@ -57,7 +59,26 @@ pub const BLOOM_UP: ShaderSource =
 pub const BLOOM_MIX: ShaderSource =
     ShaderSource::post("builtin-bloom-mix", include_str!("bloom_mix.wgsl"));
 
-/// Every built-in post shader, in a fixed order.
+/// Each colour times a 3 by 3 matrix plus an offset: every colour vision filter (Q-4). Kept out of [`SHADERS`],
+/// whose length a conformance test fixes; [`ALL_SHADERS`] holds both.
+pub const COLOR_MATRIX: ShaderSource =
+    ShaderSource::post("builtin-color-matrix", include_str!("color_matrix.wgsl"));
+
+/// Every built-in post shader the chain can bind: [`SHADERS`] then [`COLOR_MATRIX`].
+pub const ALL_SHADERS: &[ShaderSource] = &[
+    VIGNETTE,
+    PIXELATE,
+    CHROMATIC,
+    GRADE,
+    LUT,
+    CRT,
+    BLOOM_DOWN,
+    BLOOM_UP,
+    BLOOM_MIX,
+    COLOR_MATRIX,
+];
+
+/// Every built-in post shader of R-4, in a fixed order.
 pub const SHADERS: &[ShaderSource] = &[
     VIGNETTE, PIXELATE, CHROMATIC, GRADE, LUT, CRT, BLOOM_DOWN, BLOOM_UP, BLOOM_MIX,
 ];
@@ -154,6 +175,10 @@ pub fn builtin(pass: &PostPass) -> Option<Builtin> {
                 Fx::ZERO,
             ];
             Some(Builtin::new(&CRT, &[row]))
+        }
+        PostPass::ColorFilter { filter, strength } => {
+            let rows = color::rows(filter, strength);
+            Some(Builtin::new(&COLOR_MATRIX, &rows))
         }
         _ => None,
     }

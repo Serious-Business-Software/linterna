@@ -82,6 +82,9 @@ pub fn pass_text(p: &PostPass) -> String {
         } => format!("vignette strength {s} radius {} color {}", fx(r), rgba(c)),
         PostPass::Pixelate { cell } => format!("pixelate cell {cell}"),
         PostPass::Chromatic { offset } => format!("chromatic offset {}", fx(offset)),
+        PostPass::ColorFilter { filter, strength } => {
+            format!("color filter {filter:?} strength {strength}")
+        }
         PostPass::Custom { shader, .. } => format!("custom {shader:?}"),
     }
 }

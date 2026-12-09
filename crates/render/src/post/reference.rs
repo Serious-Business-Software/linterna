@@ -196,6 +196,7 @@ fn apply_linear(pass: &PostPass, src: &Linear, cx: &Context) -> Option<Linear> {
         "builtin-grade" => grade(src, &p),
         "builtin-lut" => lut(src, &p, &cx.extra_image(0)),
         "builtin-crt" => crt(src, &p, cx),
+        "builtin-color-matrix" => color_matrix(src, &p),
         _ => return None,
     })
 }
@@ -280,6 +281,14 @@ fn lut(src: &Linear, p: &[[f32; 4]; 4], strip: &Linear) -> Linear {
         let graded = mix(at(lo, r, g), at((lo + 1.0).min(15.0), r, g), b - lo);
         let out = mix(s, graded, p[0][0] / 255.0);
         [out[0], out[1], out[2], s[3]]
+    })
+}
+
+fn color_matrix(src: &Linear, p: &[[f32; 4]; 4]) -> Linear {
+    Linear::map(src.width, src.height, |i| {
+        let s = src.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
+        let row = |r: usize| (0..4).map(|k| p[r][k] * s[k]).sum::<f32>().max(0.0);
+        [row(0), row(1), row(2), s[3]]
     })
 }
 
