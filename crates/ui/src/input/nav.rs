@@ -1,9 +1,10 @@
 //! Keyboard and gamepad navigation (Fixed rules 10 and 11): player one's axis edges, with repeats while held,
 //! become `Focus` on the widget the fixed directional search reaches.
 
-use crate::Layout;
-use game::widget::UiTree;
-use game::{UiDir, WidgetId};
+use super::Resolver;
+use crate::{Layout, UiEnv};
+use game::widget::{Role, UiTree};
+use game::{Inputs, PlayerInput, UiAction, UiDir, WidgetId};
 
 /// Ticks a direction is held before it repeats, then ticks between repeats.
 pub const REPEAT_AFTER: u32 = 18;
@@ -133,4 +134,74 @@ pub(crate) fn search(
         return best(layout, &order, from, start, dir, inside);
     }
     None
+}
+
+impl Resolver {
+    /// Player one's directions, confirm, back and tab bits drive the UI when the tree captures navigation, and
+    /// are then cleared from the recorded input (Fixed rule 10).
+    pub(super) fn keys(
+        &mut self,
+        tree: &UiTree,
+        layout: &Layout,
+        env: &UiEnv,
+        inputs: &mut Inputs,
+    ) {
+        let p = inputs.players[0];
+        let pressed = p.buttons & !self.buttons;
+        self.buttons = p.buttons;
+        let dirs = self.repeat.fire(p.axis);
+        if !tree.captures_navigation() {
+            return;
+        }
+        let c = env.controls;
+        let mut focus = self.focus(tree);
+        for dir in dirs {
+            let to = search(tree, layout, focus, dir);
+            if let Some(to) = to.filter(|&to| Some(to) != focus) {
+                focus = Some(to);
+                self.push(UiAction::Focus(to));
+            }
+        }
+        if pressed & c.confirm != 0
+            && let Some(a) = focus.and_then(|f| tree.check(UiAction::Activate(f)).ok())
+        {
+            self.push(a);
+        }
+        if pressed & c.back != 0 {
+            self.push(UiAction::Back);
+        }
+        for (bits, step) in [(c.next_tab, 1), (c.prev_tab, -1)] {
+            if let Some(a) = (pressed & bits != 0)
+                .then(|| self.tab(tree, step))
+                .flatten()
+            {
+                self.push(a);
+            }
+        }
+        let used = c.confirm | c.back | c.next_tab | c.prev_tab;
+        inputs.players[0] = PlayerInput {
+            axis: [0, 0],
+            buttons: p.buttons & !used,
+        };
+    }
+
+    /// `Set` on the first tabs widget in scope, `step` tabs on from its value after the queued actions; `None`
+    /// when that does not change it.
+    fn tab(&self, tree: &UiTree, step: i32) -> Option<UiAction> {
+        let w = tree.widgets().iter().find(|w| {
+            w.role == Role::Tabs
+                && w.id
+                    .is_some_and(|id| tree.check(UiAction::Focus(id)).is_ok())
+        })?;
+        let id = w.id?;
+        let queued = self.queue.iter().rev().find_map(|a| match *a {
+            UiAction::Set(to, v) if to == id => Some(v),
+            _ => None,
+        });
+        let now = queued.unwrap_or(w.value);
+        match tree.check(UiAction::Set(id, now + step)).ok()? {
+            UiAction::Set(_, v) if v != now => Some(UiAction::Set(id, v)),
+            _ => None,
+        }
+    }
 }

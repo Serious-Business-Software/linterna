@@ -63,6 +63,8 @@ pub struct Resolver {
     queue: VecDeque<UiAction>,
     mouse: pointer::Mouse,
     repeat: nav::Repeat,
+    /// Player one's buttons last tick.
+    buttons: u16,
 }
 
 /// What one `resolve` call works against.
@@ -85,7 +87,7 @@ impl Resolver {
         &mut self,
         tree: &UiTree,
         layout: &Layout,
-        _env: &UiEnv,
+        env: &UiEnv,
         _view: &mut UiView,
         pointer: UiPointer,
         _touches: &[UiTouch],
@@ -108,17 +110,7 @@ impl Resolver {
         for action in found {
             self.push(action);
         }
-        let mut focus = self.focus(tree);
-        for dir in self.repeat.fire(inputs.players[0].axis) {
-            if !tree.captures_navigation() {
-                continue;
-            }
-            let to = nav::search(tree, layout, focus, dir);
-            if let Some(to) = to.filter(|&to| Some(to) != focus) {
-                focus = Some(to);
-                self.push(UiAction::Focus(to));
-            }
-        }
+        self.keys(tree, layout, env, inputs);
         inputs.ui = self.queue.pop_front();
         cx.cues
     }
