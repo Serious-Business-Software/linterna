@@ -2,6 +2,7 @@
 //! semantic `UiAction` for the simulation, with the controls the UI used cleared from the recorded input. Hover,
 //! presses and everything else presentational go to the `UiView` and to cues, never to `Inputs`.
 
+mod nav;
 mod pointer;
 
 use crate::{Layout, UiEnv, UiView};
@@ -61,6 +62,7 @@ pub enum UiCue {
 pub struct Resolver {
     queue: VecDeque<UiAction>,
     mouse: pointer::Mouse,
+    repeat: nav::Repeat,
 }
 
 /// What one `resolve` call works against.
@@ -106,6 +108,17 @@ impl Resolver {
         for action in found {
             self.push(action);
         }
+        let mut focus = self.focus(tree);
+        for dir in self.repeat.fire(inputs.players[0].axis) {
+            if !tree.captures_navigation() {
+                continue;
+            }
+            let to = nav::search(tree, layout, focus, dir);
+            if let Some(to) = to.filter(|&to| Some(to) != focus) {
+                focus = Some(to);
+                self.push(UiAction::Focus(to));
+            }
+        }
         inputs.ui = self.queue.pop_front();
         cx.cues
     }
@@ -113,6 +126,15 @@ impl Resolver {
     /// Actions waiting for later ticks.
     pub fn queued(&self) -> usize {
         self.queue.len()
+    }
+
+    /// The focus once every queued action has applied: the last queued action that sets it, else the tree's.
+    fn focus(&self, tree: &UiTree) -> Option<WidgetId> {
+        let queued = self.queue.iter().rev().find_map(|a| match *a {
+            UiAction::Focus(id) | UiAction::Activate(id) | UiAction::Alternate(id) => Some(id),
+            _ => None,
+        });
+        queued.or(tree.focus())
     }
 
     fn push(&mut self, action: UiAction) {

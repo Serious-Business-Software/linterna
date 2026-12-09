@@ -1,0 +1,136 @@
+//! Keyboard and gamepad navigation (Fixed rules 10 and 11): player one's axis edges, with repeats while held,
+//! become `Focus` on the widget the fixed directional search reaches.
+
+use crate::Layout;
+use game::widget::UiTree;
+use game::{UiDir, WidgetId};
+
+/// Ticks a direction is held before it repeats, then ticks between repeats.
+pub const REPEAT_AFTER: u32 = 18;
+pub const REPEAT_EVERY: u32 = 6;
+
+/// The last tick's axis signs and how long each has been held.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Repeat {
+    axis: [i8; 2],
+    held: [u32; 2],
+}
+
+impl Repeat {
+    /// The directions that fire this tick for `axis` (x positive right, y positive up), x first.
+    pub fn fire(&mut self, axis: [i8; 2]) -> Vec<UiDir> {
+        let mut out = Vec::new();
+        for (a, &value) in axis.iter().enumerate() {
+            let v = value.signum();
+            let fire = if v == 0 || v != self.axis[a] {
+                self.held[a] = 0;
+                v != 0
+            } else {
+                self.held[a] += 1;
+                let h = self.held[a];
+                h >= REPEAT_AFTER && (h - REPEAT_AFTER).is_multiple_of(REPEAT_EVERY)
+            };
+            self.axis[a] = v;
+            if fire {
+                out.push(match (a, v > 0) {
+                    (0, true) => UiDir::Right,
+                    (0, false) => UiDir::Left,
+                    (_, true) => UiDir::Up,
+                    (_, false) => UiDir::Down,
+                });
+            }
+        }
+        out
+    }
+}
+
+/// A direction on the screen, y down.
+fn unit(dir: UiDir) -> [i64; 2] {
+    match dir {
+        UiDir::Up => [0, -1],
+        UiDir::Down => [0, 1],
+        UiDir::Left => [-1, 0],
+        UiDir::Right => [1, 0],
+    }
+}
+
+fn centre(layout: &Layout, id: WidgetId) -> Option<[i64; 2]> {
+    let r = layout.rect(id)?;
+    let [x, y, w, h] = [r.x, r.y, r.w, r.h].map(|v| i64::from(v.raw()));
+    Some([x + w / 2, y + h / 2])
+}
+
+/// The lowest `d + 2 * |sideways|` among `order` from `c` towards `dir`, ties by focus order.
+fn best(
+    layout: &Layout,
+    order: &[WidgetId],
+    from: WidgetId,
+    c: [i64; 2],
+    dir: UiDir,
+    within: impl Fn(WidgetId) -> bool,
+) -> Option<WidgetId> {
+    let u = unit(dir);
+    order
+        .iter()
+        .filter(|&&id| id != from && within(id))
+        .filter_map(|&id| {
+            let p = centre(layout, id)?;
+            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
+            let d = dx * u[0] + dy * u[1];
+            let side = (dx * u[1] - dy * u[0]).abs();
+            (d > 0).then_some((d + 2 * side, id))
+        })
+        .enumerate()
+        .min_by_key(|&(k, (score, _))| (score, k))
+        .map(|(_, (_, id))| id)
+}
+
+/// Where a direction from `focus` lands by Fixed rule 11: the `nav` override, the best candidate, or the best
+/// from the opposite edge of the nearest `wrap` ancestor. With no focus, the first of the focus order.
+pub(crate) fn search(
+    tree: &UiTree,
+    layout: &Layout,
+    focus: Option<WidgetId>,
+    dir: UiDir,
+) -> Option<WidgetId> {
+    let order = tree.focus_order();
+    let Some(from) = focus.filter(|f| order.contains(f)) else {
+        return order.first().copied();
+    };
+    let w = tree.get(from)?;
+    if let Some(to) = w.nav[dir as usize].filter(|t| order.contains(t)) {
+        return Some(to);
+    }
+    let c = centre(layout, from)?;
+    if let Some(to) = best(layout, &order, from, c, dir, |_| true) {
+        return Some(to);
+    }
+    let widgets = tree.widgets();
+    let mut at = tree.index(from)?;
+    while let Some(p) = widgets[at].parent {
+        at = p;
+        if !widgets[p].wrap {
+            continue;
+        }
+        let r = layout.rect_at(p);
+        let [x, y, w, h] = [r.x, r.y, r.w, r.h].map(|v| i64::from(v.raw()));
+        let start = match dir {
+            UiDir::Down => [c[0], y],
+            UiDir::Up => [c[0], y + h],
+            UiDir::Right => [x, c[1]],
+            UiDir::Left => [x + w, c[1]],
+        };
+        let inside = |id: WidgetId| {
+            let mut i = tree.index(id);
+            while let Some(k) = i {
+                if k == p {
+                    return true;
+                }
+                i = widgets[k].parent;
+            }
+            false
+        };
+        return best(layout, &order, from, start, dir, inside);
+    }
+    None
+}
