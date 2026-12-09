@@ -18,6 +18,7 @@ pub mod keys;
 pub mod overlay;
 pub mod plans;
 pub mod platform;
+pub mod progress;
 pub mod saves;
 pub mod screenshot;
 pub mod stats;
