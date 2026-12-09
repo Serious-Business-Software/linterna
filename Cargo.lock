@@ -3128,6 +3128,8 @@ dependencies = [
  "fixed",
  "game",
  "locale",
+ "png",
+ "render",
  "schemars",
  "serde",
  "serde_json",
