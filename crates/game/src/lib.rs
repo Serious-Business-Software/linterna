@@ -24,7 +24,7 @@ pub mod text;
 pub mod ui;
 pub mod widget;
 
-pub use anim::{Clip, Playback};
+pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{

@@ -5217,3 +5217,16 @@ Results: the test passes on this commit and on its parent. Only the test file an
 Plan: Aseprite files store cels zlib-compressed, so the Aseprite import lane needs an inflater. `miniz_oxide` is pure Rust, `forbid(unsafe_code)`-friendly to depend on, and already in `Cargo.lock` through `png`, so it adds nothing to the build. It is added to the gate's approved list under the owner's standing crate approval, as its own step before any crate depends on it. `gate_approves_miniz_oxide` failed first on the parent: the approved-dependency check named `miniz_oxide`.
 
 Results: the check passes a direct dependency on `miniz_oxide`.
+
+## [Q2-1] Per-frame durations in clips
+
+Plan: lane Q-2 turns Aseprite tags into clips, and Aseprite frames each carry their own duration in milliseconds, so `Clip` learns per-frame durations without breaking its callers. `ClipFrame` names a sprite, which of its atlas frames to show and for how many ticks; `Clip::from_frames` takes a list of them, and `Clip::new` keeps its signature and builds frame zero of each sprite at the uniform duration. Playback walks one cycle of steps (the frames, then for ping-pong back without repeating the ends) by running end ticks, so loop, once and ping-pong behave as before for uniform clips. `Clip::sprite_frame_at` gives the sprite and atlas frame to draw, and `Clip::from_millis` builds a clip of one sprite's frames from milliseconds at a tick rate through `millis_to_ticks`, which ends each frame at its running total of milliseconds rounded to the nearest tick (halves up), so a clip never drifts; a frame too short for a tick gets one and the next is measured from there. The first failing test is `crates/game/tests/anim_frame_durations.rs`; it does not build on the parent, which has no `ClipFrame`, `Clip::from_frames` or `millis_to_ticks`.
+
+Results: the new test passes (6 tests): uneven loop, once and ping-pong clips show each frame for its own ticks, uniform clips show frame zero of each sprite, empty lists, zero durations and a zero tick rate make no clip, and milliseconds round on running totals (25 ms frames at 60 Hz give 2, 1, 2, 1 ticks). The existing `anim` test and every other test pass unchanged; fmt and clippy are clean. Checked on `9d75bf57` in its own checkout, `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, then `LINTERNA_NO_DEVICES=1 cargo test --workspace` with its `test result` lines summed:
+
+```
+FMT_OK
+CLIPPY_EXIT=0
+TEST_EXIT=0
+binaries 866 passed 2816 failed 0
+```
