@@ -62,7 +62,7 @@ impl Mouse {
 }
 
 /// What releasing `button` over `id` does: activate, the alternate action, or pick the tab under `pos`.
-fn release(cx: &Cx, id: WidgetId, button: u8, pos: Vec2Fx) -> Option<UiAction> {
+pub(crate) fn release(cx: &Cx, id: WidgetId, button: u8, pos: Vec2Fx) -> Option<UiAction> {
     let w = cx.tree.get(id)?;
     let action = match (w.role, button) {
         (Role::Tabs, LEFT) => {

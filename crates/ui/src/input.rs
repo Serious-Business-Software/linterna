@@ -4,6 +4,7 @@
 
 mod nav;
 mod pointer;
+mod touch;
 
 use crate::{Layout, UiEnv, UiView};
 use fixed::Vec2Fx;
@@ -58,13 +59,22 @@ pub enum UiCue {
 
 /// Turns device input into recorded UI actions, one per due tick. Keeps the action queue and the press, drag and
 /// repeat tracking between ticks. Host-side only: never serialized, never hashed.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Resolver {
     queue: VecDeque<UiAction>,
     mouse: pointer::Mouse,
     repeat: nav::Repeat,
     /// Player one's buttons last tick.
     buttons: u16,
+    touch: touch::Touch,
+    /// Ticks a touch is held still before its tooltip and drag: 300 ms at the tick rate.
+    hold: u32,
+}
+
+impl Default for Resolver {
+    fn default() -> Resolver {
+        Resolver::new()
+    }
 }
 
 /// What one `resolve` call works against.
@@ -75,8 +85,21 @@ pub(crate) struct Cx<'a> {
 }
 
 impl Resolver {
+    /// A resolver for a game ticking 60 times a second.
     pub fn new() -> Resolver {
-        Resolver::default()
+        Resolver::with_tick_rate(60)
+    }
+
+    /// A resolver for a game ticking `hz` times a second, which sets how many ticks make the 300 ms hold.
+    pub fn with_tick_rate(hz: u32) -> Resolver {
+        Resolver {
+            queue: VecDeque::new(),
+            mouse: pointer::Mouse::default(),
+            repeat: nav::Repeat::default(),
+            buttons: 0,
+            touch: touch::Touch::default(),
+            hold: (300 * hz.max(1)).div_ceil(1000),
+        }
     }
 
     /// Resolves one due tick against the tree and layout of the pre-tick state. An action already in
@@ -88,9 +111,9 @@ impl Resolver {
         tree: &UiTree,
         layout: &Layout,
         env: &UiEnv,
-        _view: &mut UiView,
+        view: &mut UiView,
         pointer: UiPointer,
-        _touches: &[UiTouch],
+        touches: &[UiTouch],
         _text: &[TextEvent],
         inputs: &mut Inputs,
     ) -> Vec<UiCue> {
@@ -104,6 +127,8 @@ impl Resolver {
         }
         let mut found = Vec::new();
         self.mouse.resolve(&mut cx, pointer, &mut found);
+        self.touch
+            .resolve(&mut cx, view, self.hold, touches, &mut found);
         if let Some(mouse) = inputs.mouse.as_mut() {
             mouse.buttons &= !self.mouse.consumed();
         }

@@ -2,7 +2,7 @@
 //! Only widgets an action can reach are targets (focusable, enabled, in scope); modals are above screens, and
 //! later widgets above earlier ones. Each target's rectangle is the part visible in its scroll viewport.
 
-use super::flow::px;
+use super::flow::{floor_px, px};
 use super::scroll::intersect;
 use super::text::width_of;
 use super::{Layout, UiRect};
@@ -55,18 +55,78 @@ pub(crate) fn targets(
         .map(|i| (widgets[root(i)].role == Role::Modal, i))
         .collect();
     found.sort_unstable();
-    found
+    let mut list: Vec<(Target, Option<[i64; 4]>)> = found
         .iter()
         .filter_map(|&(_, i)| {
             let r = clips[i].map_or(rects[i], |c| intersect(rects[i], c));
             let id = widgets[i].id?;
-            (r[2] > 0 && r[3] > 0).then(|| Target {
+            let target = Target {
                 id,
                 rect: edges(r),
                 touch: edges(r),
-            })
+            };
+            (r[2] > 0 && r[3] > 0).then_some((target, clips[i].map(edges)))
         })
-        .collect()
+        .collect();
+    let reals: Vec<[i64; 4]> = list.iter().map(|(t, _)| t.rect).collect();
+    for (k, (t, clip)) in list.iter_mut().enumerate() {
+        let mut e = grow(t.rect);
+        for (j, &o) in reals.iter().enumerate() {
+            if j != k {
+                e = cut(e, t.rect, o);
+            }
+        }
+        if let Some(c) = *clip {
+            e = [
+                e[0].max(c[0]),
+                e[1].max(c[1]),
+                e[2].min(c[2]),
+                e[3].min(c[3]),
+            ];
+        }
+        t.touch = e;
+    }
+    list.into_iter().map(|(t, _)| t).collect()
+}
+
+/// `e` grown about its centre to at least 48 by 48 virtual pixels.
+fn grow(e: [i64; 4]) -> [i64; 4] {
+    let mut out = e;
+    for a in 0..2 {
+        let len = e[a + 2] - e[a];
+        if len < px(48) {
+            out[a] = e[a] - floor_px((px(48) - len).div_euclid(2));
+            out[a + 2] = out[a] + px(48);
+        }
+    }
+    out
+}
+
+fn overlaps(a: [i64; 4], b: [i64; 4]) -> bool {
+    a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
+}
+
+/// Touch area `e` of a widget whose own rectangle is `own`, cut back so it does not cover `other`: on the side
+/// `other` lies, keeping the most area (a horizontal cut on a tie).
+fn cut(e: [i64; 4], own: [i64; 4], other: [i64; 4]) -> [i64; 4] {
+    if !overlaps(e, other) || overlaps(own, other) {
+        return e;
+    }
+    let mut options = Vec::new();
+    if other[0] >= own[2] {
+        options.push([e[0], e[1], e[2].min(other[0]), e[3]]);
+    }
+    if other[2] <= own[0] {
+        options.push([e[0].max(other[2]), e[1], e[2], e[3]]);
+    }
+    if other[1] >= own[3] {
+        options.push([e[0], e[1], e[2], e[3].min(other[1])]);
+    }
+    if other[3] <= own[1] {
+        options.push([e[0], e[1].max(other[3]), e[2], e[3]]);
+    }
+    let area = |r: &[i64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+    options.into_iter().rev().max_by_key(area).unwrap_or(e)
 }
 
 impl Layout {
