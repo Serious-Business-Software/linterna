@@ -5258,3 +5258,19 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 TEST_EXIT=0
 ```
+
+## [Q2-4] Flatten Aseprite frames as Aseprite renders them
+
+Plan: `xtask::aseprite::flatten` composites a parsed file into one canvas-sized RGBA image per frame, the way Aseprite renders it, in integers only. A layer is drawn when it and every group it is inside are visible. Cels are ordered by layer index plus z-index (ties by z-index), a linked cel draws the image, position and opacity of the cel it links to, cel opacity is multiplied by layer opacity with Aseprite's rounded `MUL_UN8`, and each pixel is blended with Aseprite's normal blend. Grayscale pixels are grey with alpha, and indexed pixels take their palette colour except the transparent index on any layer but the background. Fully transparent results are `[0, 0, 0, 0]`. A shown layer with a blend mode other than normal is an error naming the layer, rather than a silently wrong image; group opacity and blend mode are ignored (a hidden group still hides its children). Aseprite 1.3 writes a group's opacity as 0 in the fixture, so reading it as a multiplier would blank every grouped layer. The first failing test is `xtask/tests/aseprite_flatten.rs`, which compares every frame of the three fixtures with the PNGs Aseprite itself exported from them (`-{frame}.png`, made as `make_fixtures.lua.txt` says), and checks hidden layers, hidden groups, opacity and indexed transparency by hand; it does not build on the parent, which has no `flatten`.
+
+Results: `aseprite_flatten` passes (3 tests): every frame of all three fixtures is byte-identical to Aseprite's own export, the hidden layer and the hidden group's layer never show, frame 0 at (1, 0) is `[147, 0, 100, 255]` (half-opaque red over (40, 0, 200): source alpha 128, red 40 + 215 * 128 / 255, blue 200 - 200 * 128 / 255), and indexed transparency skips only the non-background layer. The parser tests still pass. 129 changed lines of non-test source. Checked on the commit in its own checkout (parse, cels, hostile, flatten):
+
+```
+FMT_OK
+CLIPPY_EXIT=0
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.69s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+TEST_EXIT=0
+```

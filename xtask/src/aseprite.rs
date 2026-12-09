@@ -5,6 +5,9 @@
 
 use anyhow::{Context, Result, bail, ensure};
 
+mod flatten;
+pub use flatten::flatten;
+
 /// The widest or tallest canvas or cel accepted, in pixels.
 pub const MAX_SIDE: u16 = 4096;
 /// The most canvas pixels over all frames, so flattening a file is bounded too.
