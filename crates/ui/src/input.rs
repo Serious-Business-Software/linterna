@@ -10,7 +10,7 @@ mod touch;
 use crate::{Layout, UiEnv, UiView};
 use fixed::Vec2Fx;
 use game::widget::UiTree;
-use game::{Inputs, PlayerInput, UiAction, WidgetId};
+use game::{Inputs, PlayerInput, UiAction, UiDir, WidgetId};
 use std::collections::VecDeque;
 
 /// The mouse as the input layer saw it this tick, in Q16 virtual screen pixels (input contract rule 4). `pos` is
@@ -168,6 +168,15 @@ impl Resolver {
         view.edit = None;
     }
 
+    /// Agent sugar: the `Focus` a press of `dir` would record from the tree's focus on `layout` (Fixed rule 11),
+    /// or `None` when it would move nothing.
+    pub fn navigate(tree: &UiTree, layout: &Layout, dir: UiDir) -> Option<UiAction> {
+        let focus = tree.focus();
+        nav::search(tree, layout, focus, dir)
+            .filter(|&to| Some(to) != focus)
+            .map(UiAction::Focus)
+    }
+
     /// Actions waiting for later ticks.
     pub fn queued(&self) -> usize {
         self.queue.len()
@@ -197,6 +206,14 @@ impl Resolver {
         } else {
             self.dropped.push(UiCue::DropRejected(target(action)));
         }
+    }
+}
+
+/// The widget an agent names by key: `key` for index 0, or `key#index`; `None` when the index is not a number.
+pub fn named(name: &str) -> Option<WidgetId> {
+    match name.rsplit_once('#') {
+        Some((key, index)) => Some(WidgetId::of(key, index.parse().ok()?)),
+        None => Some(WidgetId::of(name, 0)),
     }
 }
 
