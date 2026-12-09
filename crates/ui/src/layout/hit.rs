@@ -2,10 +2,13 @@
 //! Only widgets an action can reach are targets (focusable, enabled, in scope); modals are above screens, and
 //! later widgets above earlier ones. Each target's rectangle is the part visible in its scroll viewport.
 
+use super::flow::px;
 use super::scroll::intersect;
+use super::text::width_of;
 use super::{Layout, UiRect};
 use fixed::Vec2Fx;
 use game::WidgetId;
+use game::text::FontId;
 use game::widget::{Role, UiTree};
 
 /// The widget under a point: its visible rectangle and its touch area, in virtual pixels.
@@ -82,4 +85,20 @@ impl Layout {
             touch_rect: rect(t.touch),
         })
     }
+}
+
+/// The tab of tabs widget `id` under `p`, by its laid-out labels (each 40 wider than its text, 4 apart).
+pub(crate) fn tab_at(tree: &UiTree, layout: &Layout, id: WidgetId, p: Vec2Fx) -> Option<i32> {
+    let r = layout.rect(id)?;
+    let text = layout.text(tree.index(id)?)?;
+    let font = FontId::DEFAULT.font().size(text.px)?;
+    let mut x = i64::from(p.x.raw()) - i64::from(r.x.raw());
+    for (k, line) in text.lines.iter().enumerate() {
+        let w = width_of(font, line) + px(40);
+        if (0..w).contains(&x) {
+            return Some(k as i32);
+        }
+        x -= w + px(4);
+    }
+    None
 }

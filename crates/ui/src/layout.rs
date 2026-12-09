@@ -12,6 +12,7 @@ mod text;
 
 pub use describe::describe_ui;
 pub use hit::Hit;
+pub(crate) use hit::tab_at;
 pub use rich::{Run, RunKind, headless_prompt};
 pub use text::{ELLIPSIS, TextBox};
 

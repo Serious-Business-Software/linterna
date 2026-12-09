@@ -6,6 +6,7 @@
 pub use game::{UiAction, UiDir, UiText, WidgetId};
 
 mod env;
+mod input;
 mod layout;
 mod strings;
 mod theme;
@@ -13,6 +14,7 @@ mod view;
 mod warning;
 
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
+pub use input::{Resolver, TextEvent, TouchPhase, UiCue, UiPointer, UiTouch};
 pub use layout::{
     ELLIPSIS, Hit, Layout, Run, RunKind, SCREEN, TextBox, UiRect, describe_ui, headless_prompt,
     layout,

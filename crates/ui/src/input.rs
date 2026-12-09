@@ -1,0 +1,127 @@
+//! Input resolution (Fixed rules 10 to 12): what the input layer saw for one due tick, turned into at most one
+//! semantic `UiAction` for the simulation, with the controls the UI used cleared from the recorded input. Hover,
+//! presses and everything else presentational go to the `UiView` and to cues, never to `Inputs`.
+
+mod pointer;
+
+use crate::{Layout, UiEnv, UiView};
+use fixed::Vec2Fx;
+use game::widget::UiTree;
+use game::{Inputs, UiAction, WidgetId};
+use std::collections::VecDeque;
+
+/// The mouse as the input layer saw it this tick, in Q16 virtual screen pixels (input contract rule 4). `pos` is
+/// `None` when the pointer is outside the window; a position in the letterbox bars is outside the virtual screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UiPointer {
+    pub pos: Option<Vec2Fx>,
+    /// `game::mouse_buttons` bits held this tick.
+    pub buttons: u8,
+    pub wheel: i16,
+}
+
+/// A touch contact's phase, as the input layer reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TouchPhase {
+    Start,
+    Move,
+    End,
+    Cancel,
+}
+
+/// One touch contact event this tick, in Q16 virtual screen pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiTouch {
+    pub id: u64,
+    pub phase: TouchPhase,
+    pub pos: Vec2Fx,
+}
+
+/// Text the host routes to a focused text field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextEvent {
+    /// IME composition in progress: shown, never recorded.
+    Preedit(String),
+    /// Text the platform committed into the field's edit buffer.
+    Commit(String),
+}
+
+/// Presentation feedback for the host's audio and effects; never part of the simulation (Fixed rule 20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UiCue {
+    Hover(WidgetId),
+    DragStart(WidgetId),
+    DropRejected(WidgetId),
+    Scroll(WidgetId),
+}
+
+/// Turns device input into recorded UI actions, one per due tick. Keeps the action queue and the press, drag and
+/// repeat tracking between ticks. Host-side only: never serialized, never hashed.
+#[derive(Clone, Debug, Default)]
+pub struct Resolver {
+    queue: VecDeque<UiAction>,
+    mouse: pointer::Mouse,
+}
+
+/// What one `resolve` call works against.
+pub(crate) struct Cx<'a> {
+    pub tree: &'a UiTree,
+    pub layout: &'a Layout,
+    pub cues: Vec<UiCue>,
+}
+
+impl Resolver {
+    pub fn new() -> Resolver {
+        Resolver::default()
+    }
+
+    /// Resolves one due tick against the tree and layout of the pre-tick state. An action already in
+    /// `inputs.ui` (an agent's) is queued first; then `inputs.ui` takes the oldest queued action, and the mouse
+    /// buttons and controls the UI consumed are cleared from `inputs` (Fixed rule 10).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve(
+        &mut self,
+        tree: &UiTree,
+        layout: &Layout,
+        _env: &UiEnv,
+        _view: &mut UiView,
+        pointer: UiPointer,
+        _touches: &[UiTouch],
+        _text: &[TextEvent],
+        inputs: &mut Inputs,
+    ) -> Vec<UiCue> {
+        let mut cx = Cx {
+            tree,
+            layout,
+            cues: Vec::new(),
+        };
+        if let Some(action) = inputs.ui.take() {
+            self.push(action);
+        }
+        let mut found = Vec::new();
+        self.mouse.resolve(&mut cx, pointer, &mut found);
+        if let Some(mouse) = inputs.mouse.as_mut() {
+            mouse.buttons &= !self.mouse.consumed();
+        }
+        for action in found {
+            self.push(action);
+        }
+        inputs.ui = self.queue.pop_front();
+        cx.cues
+    }
+
+    /// Actions waiting for later ticks.
+    pub fn queued(&self) -> usize {
+        self.queue.len()
+    }
+
+    fn push(&mut self, action: UiAction) {
+        self.queue.push_back(action);
+    }
+}
+
+/// Whether `p` is on the virtual screen, outside the letterbox bars.
+pub(crate) fn on_screen(p: Vec2Fx) -> bool {
+    let [w, h] = crate::SCREEN.map(|v| v << 16);
+    (0..w).contains(&p.x.raw()) && (0..h).contains(&p.y.raw())
+}
