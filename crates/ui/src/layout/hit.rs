@@ -7,9 +7,9 @@ use super::scroll::intersect;
 use super::text::width_of;
 use super::{Layout, UiRect};
 use fixed::Vec2Fx;
-use game::WidgetId;
 use game::text::FontId;
 use game::widget::{Role, UiTree};
+use game::{UiAction, WidgetId};
 
 /// The widget under a point: its visible rectangle and its touch area, in virtual pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -161,4 +161,25 @@ pub(crate) fn tab_at(tree: &UiTree, layout: &Layout, id: WidgetId, p: Vec2Fx) ->
         x -= w + px(4);
     }
     None
+}
+
+/// The value of slider `id` under `p`, snapped by Fixed rule 3: the track is its content box (inside the theme's
+/// 8 pixels and the widget's own padding), its left edge the minimum and its right edge the maximum.
+pub(crate) fn slider_at(tree: &UiTree, layout: &Layout, id: WidgetId, p: Vec2Fx) -> Option<i32> {
+    let w = tree.get(id)?;
+    let range = w.range?;
+    let r = layout.rect(id)?;
+    let [left_pad, right_pad] = [w.padding[3], w.padding[1]].map(|v| px(8 + i64::from(v)));
+    let left = i64::from(r.x.raw()) + left_pad;
+    let width = i64::from(r.w.raw()) - left_pad - right_pad;
+    if width <= 0 {
+        return None;
+    }
+    let x = (i64::from(p.x.raw()) - left).clamp(0, width);
+    let (min, max) = (i64::from(range.min.raw()), i64::from(range.max.raw()));
+    let v = (min + x * (max - min) / width).clamp(i64::from(i32::MIN), i64::from(i32::MAX));
+    match tree.check(UiAction::Set(id, v as i32)).ok()? {
+        UiAction::Set(_, v) => Some(v),
+        _ => None,
+    }
 }

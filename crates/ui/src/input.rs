@@ -126,7 +126,7 @@ impl Resolver {
             self.push(action);
         }
         let mut found = Vec::new();
-        self.mouse.resolve(&mut cx, pointer, &mut found);
+        self.mouse.resolve(&mut cx, view, pointer, &mut found);
         self.touch
             .resolve(&mut cx, view, self.hold, touches, &mut found);
         if let Some(mouse) = inputs.mouse.as_mut() {
