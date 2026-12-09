@@ -2,6 +2,7 @@
 //! layers 100 to 127, with ids from [`UI_IDS`] upward in tree order and `snap` set. An empty tree appends nothing.
 
 mod paint;
+mod widgets;
 
 pub use paint::text_color;
 
@@ -115,4 +116,5 @@ fn widget(p: &mut Painter, scene: &Scene, i: usize) {
     let state = scene.state(i);
     let style = p.theme.style(w.role, w.class, state, scene.env.contrast);
     p.frame(scene.rect(i), &style);
+    widgets::content(p, scene, i, &style);
 }

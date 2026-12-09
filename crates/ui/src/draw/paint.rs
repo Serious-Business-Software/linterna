@@ -3,6 +3,7 @@
 
 use crate::{Style, Theme};
 use fixed::{Fx, Vec2Fx, WorldPos};
+use game::text::{Align, FontId};
 use game::{Color, DrawIds, DrawItem, DrawList, FillShape, NineSlice, Rgba, Space, SpriteId};
 
 /// A rectangle in whole virtual pixels, `[x, y, w, h]`.
@@ -117,5 +118,40 @@ impl Painter<'_> {
         for item in slice.items(at, size, sprite, 0, Color::White, self.layer) {
             self.push(item);
         }
+    }
+
+    /// `frame` of `sprite` stretched over `r`.
+    pub fn sprite(&mut self, r: Px, sprite: SpriteId, frame: u16) {
+        if r[2] <= 0 || r[3] <= 0 {
+            return;
+        }
+        let half = Vec2Fx::new(Fx(r[2] << 15), Fx(r[3] << 15));
+        let center = WorldPos::from_units(fx(r[0]).add(half.x), fx(r[1]).add(half.y));
+        self.push(DrawItem::Sprite {
+            center,
+            half,
+            sprite,
+            frame,
+            flip_x: false,
+            tint: Color::White,
+            layer: self.layer,
+        });
+    }
+
+    /// One line of text in the default font at `px`, its top-left at `(x, y)`.
+    pub fn text(&mut self, x: i32, y: i32, text: &str, px: u16, color: Rgba) {
+        if text.is_empty() {
+            return;
+        }
+        self.push(DrawItem::Text {
+            pos: WorldPos::from_units(fx(x), fx(y)),
+            text: text.to_string(),
+            font: FontId::DEFAULT,
+            px,
+            color: text_color(color),
+            align: Align::Left,
+            max_width: None,
+            layer: self.layer,
+        });
     }
 }

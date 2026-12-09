@@ -14,6 +14,7 @@ pub use describe::describe_ui;
 pub use hit::Hit;
 pub(crate) use hit::{slider_at, tab_at};
 pub use rich::{Run, RunKind, headless_prompt};
+pub(crate) use text::width_of;
 pub use text::{ELLIPSIS, TextBox};
 
 use crate::{Strings, Theme, UiEnv, UiView, UiWarning};
