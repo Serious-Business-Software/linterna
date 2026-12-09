@@ -5211,3 +5211,9 @@ Results: a Final chain of a custom darkening pass and a vignette draws, byte for
 Plan: coverage only, no engine change: conformance test 13 extended to the built-in passes in a file of its own, as the contract asks. `crates/render/tests/builtin_post_passes_pass_the_portable_profile.rs` holds that `render::post::SHADERS` has the nine built-ins (vignette, pixelate, chromatic aberration, grade, LUT, CRT and bloom's three steps), that each is a post shader passing `check`, and that each composed module has two entry points that translate to GLSL ES 3.00 for WebGL, and translates whole to MSL 2.1 and SPIR-V 1.0. The shaders landed in R4-1 to R4-6 and were checked then only against a stand-in prelude outside the repository, so this test passes on its parent; it guards them from here on. To be gated with `--coverage-only`.
 
 Results: the test passes on this commit and on its parent. Only the test file and this entry change.
+
+## [RA-2] Approve miniz_oxide for Aseprite import
+
+Plan: Aseprite files store cels zlib-compressed, so the Aseprite import lane needs an inflater. `miniz_oxide` is pure Rust, `forbid(unsafe_code)`-friendly to depend on, and already in `Cargo.lock` through `png`, so it adds nothing to the build. It is added to the gate's approved list under the owner's standing crate approval, as its own step before any crate depends on it. `gate_approves_miniz_oxide` failed first on the parent: the approved-dependency check named `miniz_oxide`.
+
+Results: the check passes a direct dependency on `miniz_oxide`.
