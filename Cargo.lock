@@ -3995,6 +3995,7 @@ dependencies = [
  "fixed",
  "fontdue",
  "hound",
+ "miniz_oxide 0.8.9",
  "png",
  "replay",
  "serde",

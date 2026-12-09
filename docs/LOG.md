@@ -5243,3 +5243,18 @@ CLIPPY_EXIT=0
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 TEST_EXIT=0
 ```
+
+## [Q2-3] Read Aseprite cels and palettes
+
+Plan: `parse` learns the cel chunk (`0x2005`) in its three image forms, raw pixels, zlib-compressed pixels and a link to the same layer's cel in another frame, and the palette chunks: the new one (`0x2019`, RGBA entries with optional names) and, when a file has no new one, the old ones (`0x0004` and `0x0011`, whose 0 to 63 values are widened to 0 to 255). Cels inflate with `miniz_oxide` 0.8, the version `png` already uses (0.8.9 in `Cargo.lock`, approved in RA-2), told the exact size the cel must come to: a cel is capped at 4096 pixels a side, inflation stops at that size, so a zip bomb fails as "do not inflate" instead of growing, and all of a file's cels together may inflate to at most 256 MiB. A cel on a missing layer, a link to a frame with no image on that layer, and a tilemap cel (type 3, not read) are errors. The first failing tests are `xtask/tests/aseprite_cels.rs` and `xtask/tests/aseprite_hostile.rs` (every truncation of every fixture, with and without its size field patched to agree, seven corruptions of every byte, and a seeded scramble of 2000 copies); neither builds on the parent, which has no `CelContent` or `Ase::palette`.
+
+Results: `aseprite_cels` passes (5 tests: compressed cels match the pixels the Lua script drew, the linked cel names frame 0, the indexed palette and grayscale pixels read back, a raw cel reads as stored, and truncated, missing-layer, bad-link, tilemap, non-zlib, bomb, short-inflate and oversized cels are clear errors) and `aseprite_hostile` passes (3 tests); `aseprite_parse` still passes. 190 changed lines of non-test source. Checked on the commit in its own checkout:
+
+```
+FMT_OK
+CLIPPY_EXIT=0
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.70s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+TEST_EXIT=0
+```
