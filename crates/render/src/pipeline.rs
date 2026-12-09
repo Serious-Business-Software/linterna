@@ -13,7 +13,7 @@ use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
 use game::render::{Filter, TargetId};
 use game::text::FontId;
-use game::{Atlas, Space};
+use game::{Atlas, ClipRect, SCREEN_SIZE, Space};
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
@@ -121,7 +121,7 @@ impl SpriteRenderer {
         let uniforms = [0, 1].map(|_| {
             let buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("camera"),
-                size: 16 + 16 * 16,
+                size: 16 + 16 * 16 + 16,
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
@@ -368,6 +368,12 @@ impl SpriteRenderer {
             let uniform = [1.0 / hx, 1.0 / hy, mx * hx, my * hy];
             gpu.queue
                 .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&uniform));
+            // The screen pass's pixel grid, which snapped screen items round to (`SNAP_BIT`); off for the world.
+            let on = i == 1 && known && w > 0 && h > 0;
+            let grid = [w as f32, h as f32, f32::from(u8::from(on)), 0.0];
+            let at = 16 + 16 * 16;
+            gpu.queue
+                .write_buffer(&self.uniforms[i], at, bytemuck::bytes_of(&grid));
         }
         let clear = clear.map_or(wgpu::LoadOp::Load, |c| {
             wgpu::LoadOp::Clear(wgpu::Color {
@@ -381,25 +387,38 @@ impl SpriteRenderer {
         // batches. Lighting needs the target size, so a renderer that does not know it draws in daylight.
         if frame.ambient == 255 || !known {
             let mut pass = begin(encoder, target, clear, "sprites");
-            self.record_batches(&mut pass, &frame.batches, areas);
+            self.record_batches(&mut pass, frame, 0..frame.batches.len(), areas);
             return;
         }
+        let all = frame.batches.len();
         let split = frame.batches.iter().position(|b| b.space == Space::Screen);
-        let (world, screen) = frame.batches.split_at(split.unwrap_or(frame.batches.len()));
-        self.record_batches(&mut begin(encoder, target, clear, "sprites"), world, areas);
+        let (world, screen) = (0..split.unwrap_or(all), split.unwrap_or(all)..all);
+        self.record_batches(
+            &mut begin(encoder, target, clear, "sprites"),
+            frame,
+            world,
+            areas,
+        );
         let group = &self.shape_groups[0];
         self.lighting
             .record(gpu, encoder, target, size, areas[0], frame, group);
         let load = wgpu::LoadOp::Load;
-        self.record_batches(&mut begin(encoder, target, load, "screen"), screen, areas);
+        self.record_batches(
+            &mut begin(encoder, target, load, "screen"),
+            frame,
+            screen,
+            areas,
+        );
     }
 
-    /// Records `batches` in order into `pass`, in the viewport and scissor `areas[0]`, switching to the letterbox
-    /// `areas[1]` at the first screen batch. Neither applies when the target size is unknown.
+    /// Records the frame's batches `which` in order into `pass`, in the viewport and scissor `areas[0]`, switching
+    /// to the letterbox `areas[1]` at the first screen batch. A clipped batch is cut to its clip through the
+    /// letterbox (`clip_scissor`). None of this applies when the target size is unknown.
     fn record_batches(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        batches: &[Batch],
+        frame: &Frame,
+        which: std::ops::Range<usize>,
         areas: [[u32; 4]; 2],
     ) {
         let (known, [x, y, w, h]) = (self.target_size[0] > 0 && self.target_size[1] > 0, areas[0]);
@@ -407,8 +426,8 @@ impl SpriteRenderer {
             pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(x, y, w, h);
         }
-        let mut in_screen = false;
-        for Batch { space, pipe, range } in batches {
+        let (mut in_screen, mut clipped) = (false, false);
+        for (n, Batch { space, pipe, range }) in frame.batches[which.clone()].iter().enumerate() {
             let s = usize::from(*space == Space::Screen);
             if s == 1 && !in_screen && known {
                 // Screen batches come last; a target too small for any letterbox shows none of them.
@@ -418,6 +437,19 @@ impl SpriteRenderer {
                 let [x, y, w, h] = areas[1].map(|n| n as f32);
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 in_screen = true;
+            }
+            let clip = frame.clip(which.start + n).filter(|_| s == 1 && known);
+            if let Some(clip) = clip {
+                let [x, y, w, h] = clip_scissor(clip, areas[1]);
+                if w == 0 || h == 0 {
+                    continue;
+                }
+                pass.set_scissor_rect(x, y, w, h);
+                clipped = true;
+            } else if clipped {
+                let [x, y, w, h] = areas[0];
+                pass.set_scissor_rect(x, y, w, h);
+                clipped = false;
             }
             let (pipeline, group, buffer) = match pipe {
                 Pipe::Shapes => (&self.shapes, &self.shape_groups[s], &self.shape_instances),
@@ -446,6 +478,21 @@ impl SpriteRenderer {
             pass.draw(0..6, range.clone());
         }
     }
+}
+
+/// `clip`, in virtual screen pixels, as a scissor of the target through the letterbox `area`: each edge at
+/// `floor(clamp(f, 0, 1) * n)` of the area (render rule 5), so a clip past the screen stops at the area's edge.
+pub fn clip_scissor(clip: ClipRect, area: [u32; 4]) -> [u32; 4] {
+    let edge = |v: i32, screen: i32, n: u32| {
+        let f = i64::from(v.clamp(0, screen));
+        (f * i64::from(n) / i64::from(screen)) as u32
+    };
+    let [sw, sh] = SCREEN_SIZE;
+    let (x0, y0) = (i32::from(clip.x), i32::from(clip.y));
+    let (x1, y1) = (x0 + i32::from(clip.w), y0 + i32::from(clip.h));
+    let [left, right] = [x0, x1].map(|v| edge(v, sw, area[2]));
+    let [top, bottom] = [y0, y1].map(|v| edge(v, sh, area[3]));
+    [area[0] + left, area[1] + top, right - left, bottom - top]
 }
 
 fn texture_entry(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {

@@ -9,7 +9,7 @@ use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::render::TargetId;
 use game::text::{Align, FontId};
-use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
+use game::{Atlas, ClipRect, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
 use std::ops::Range;
 
 /// One atlas sprite for the GPU.
@@ -91,6 +91,9 @@ pub const GLYPH_PAGE_BIT: u32 = 1 << 17;
 /// Set in `AtlasInstance::packed` for a `DrawItem::Fill`, which samples nothing: `rect` is then the colour
 /// (`Rgba::packed`) and the shape (0 a rectangle, 1 an ellipse).
 pub const FILL_BIT: u32 = 1 << 18;
+/// Set in `AtlasInstance::packed` for a snapped screen item: the screen pass rounds its corners to whole output
+/// pixels and breaks texel ties one way (`atlas.wgsl`), so it rasterises the same on every conforming GPU.
+pub const SNAP_BIT: u32 = 1 << 19;
 
 /// Which pipeline draws a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,6 +148,9 @@ pub struct Frame {
     pub ambient: u8,
     /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
     pub screen: Option<Camera>,
+    /// The batches drawn inside a clip (virtual screen pixels), by batch index, in ascending order. Batches split
+    /// where the clip changes.
+    pub clips: Vec<(usize, ClipRect)>,
     order: Vec<(Space, i8, usize)>,
 }
 
@@ -160,6 +166,7 @@ impl Default for Frame {
             lights: Vec::new(),
             ambient: 255,
             screen: None,
+            clips: Vec::new(),
             order: Vec::new(),
         }
     }
@@ -176,6 +183,13 @@ impl Frame {
         self.lights.clear();
         self.ambient = 255;
         self.screen = None;
+        self.clips.clear();
+    }
+
+    /// The clip of batch `index`, if it has one.
+    pub fn clip(&self, index: usize) -> Option<ClipRect> {
+        let i = self.clips.binary_search_by_key(&index, |c| c.0).ok()?;
+        Some(self.clips[i].1)
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -340,16 +354,30 @@ fn fill(
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
         let end = out.len(pipe);
+        if space == Space::Screen && curr.items()[i].1 && pipe == Pipe::Atlas {
+            let range = start as usize..end as usize;
+            out.sprites[range]
+                .iter_mut()
+                .for_each(|s| s.packed |= SNAP_BIT);
+        }
         if end == start {
             continue;
         }
+        let clip = curr.clip(i);
+        let last = out.batches.len().checked_sub(1);
+        let same_clip = last.is_some_and(|b| out.clip(b) == clip);
         match out.batches.last_mut() {
-            Some(b) if b.space == space && b.pipe == pipe => b.range.end = end,
-            _ => out.batches.push(Batch {
-                space,
-                pipe,
-                range: start..end,
-            }),
+            Some(b) if b.space == space && b.pipe == pipe && same_clip => b.range.end = end,
+            _ => {
+                if let Some(clip) = clip {
+                    out.clips.push((out.batches.len(), clip));
+                }
+                out.batches.push(Batch {
+                    space,
+                    pipe,
+                    range: start..end,
+                })
+            }
         }
     }
 }

@@ -4,7 +4,13 @@ struct Uniforms {
     min_half: vec2<f32>,
     // Linear colours multiplied into a sprite; entry n is `game::Color` n.
     palette: array<vec4<f32>, 16>,
+    // The screen pass's size in pixels, and 1 in `z` when snapped screen items round to it.
+    grid: vec4<f32>,
 };
+
+// How far past a tie a snapped edge or texel sample is pushed, in pixels and texels: well above any GPU's rounding
+// error, so a corner exactly on a pixel centre, or a sample exactly between texels, goes the same way everywhere.
+const TIE: f32 = 0.015625;
 @group(0) @binding(0) var<uniform> u: Uniforms;
 @group(0) @binding(1) var pages: texture_2d_array<f32>;
 @group(0) @binding(2) var samp: sampler;
@@ -33,8 +39,18 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1)
     let xy = vec2(f32(rect.x & 0xffffu), f32(rect.x >> 16u));
     let wh = vec2(f32(rect.y & 0xffffu), f32(rect.y >> 16u));
     var o: VOut;
-    o.pos = vec4((ipos + corner * half_size) * u.scale, 0.0, 1.0);
-    o.uv = (xy + t * wh) / vec2<f32>(textureDimensions(pages));
+    var p = (ipos + corner * half_size) * u.scale;
+    var texel = xy + t * wh;
+    if (((packed >> 19u) & 1u) == 1u && u.grid.z > 0.0) {
+        // A snapped screen item: each corner moves to the pixel edge that covers the same pixel centres (a
+        // corner on a centre covers it, as the top-left rule does), and samples lean off texel boundaries.
+        let px = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5) * u.grid.xy;
+        let edge = ceil(px - vec2(0.5 + TIE)) / u.grid.xy;
+        p = vec2(edge.x * 2.0 - 1.0, 1.0 - edge.y * 2.0);
+        texel = texel + vec2(TIE);
+    }
+    o.pos = vec4(p, 0.0, 1.0);
+    o.uv = texel / vec2<f32>(textureDimensions(pages));
     // A glyph samples the glyph page, always the last layer.
     o.page = select(packed & 0xffu, textureNumLayers(pages) - 1u, ((packed >> 17u) & 1u) == 1u);
     o.tint = (packed >> 8u) & 0xffu;
