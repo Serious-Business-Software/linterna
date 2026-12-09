@@ -129,6 +129,52 @@ impl IosVersion {
     }
 }
 
+/// Raises `ios_build` under `[package.metadata.linterna]` in `package`'s manifest by one (from 1 when unset) and
+/// returns the new build number. Only that line changes, or one is added; the result is read back with `cargo
+/// metadata`, and the manifest is put back as it was if it does not say the new number.
+pub fn bump_build(root: &Path, package: &str) -> Result<u64> {
+    let metadata = cargo_metadata(root)?;
+    let build = IosVersion::from_metadata(&metadata, package)?.build + 1;
+    let path = package_entry(&metadata, package)?["manifest_path"]
+        .as_str()
+        .map(PathBuf::from)
+        .with_context(|| format!("cargo did not say where {package}'s manifest is"))?;
+    let before =
+        fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let line = format!("ios_build = {build}");
+    let mut lines: Vec<String> = before.lines().map(str::to_string).collect();
+    let header = lines
+        .iter()
+        .position(|l| l.trim() == "[package.metadata.linterna]");
+    match header {
+        Some(at) => {
+            let end = (at + 1..lines.len())
+                .find(|&i| lines[i].trim_start().starts_with('['))
+                .unwrap_or(lines.len());
+            let key = (at + 1..end).find(|&i| {
+                let rest = lines[i].trim_start().strip_prefix("ios_build");
+                rest.is_some_and(|r| r.trim_start().starts_with('='))
+            });
+            match key {
+                Some(i) => lines[i] = line,
+                None => lines.insert(at + 1, line),
+            }
+        }
+        None => lines.extend([String::new(), "[package.metadata.linterna]".into(), line]),
+    }
+    fs::write(&path, lines.join("\n") + "\n")?;
+    match IosVersion::of_package(root, package) {
+        Ok(read) if read.build == build => Ok(build),
+        _ => {
+            fs::write(&path, &before)?;
+            bail!(
+                "could not set ios_build = {build} in {}; set it by hand under [package.metadata.linterna]",
+                path.display()
+            )
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum IosTarget {
     Simulator,

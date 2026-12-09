@@ -39,8 +39,11 @@ enum Command {
         /// Instead, write the Xcode project for running on a device into ios/<Name>/ (or --out) and run xcodegen.
         #[arg(long, conflicts_with_all = ["run", "release", "target"])]
         xcode: bool,
-        /// With --xcode, the folder for the project, inside the repository.
-        #[arg(long, requires = "xcode")]
+        /// Instead, add one to `ios_build` in the game's manifest and regenerate its Xcode project (or --out).
+        #[arg(long, conflicts_with_all = ["run", "release", "target", "xcode"])]
+        bump_build: bool,
+        /// With --xcode or --bump-build, the folder for the project, inside the repository.
+        #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
@@ -113,10 +116,18 @@ fn main() -> anyhow::Result<ExitCode> {
             release,
             run,
             xcode,
+            bump_build,
             out,
         } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-            if xcode {
+            if out.is_some() && !xcode && !bump_build {
+                anyhow::bail!("--out needs --xcode or --bump-build");
+            }
+            if bump_build {
+                let build = xtask::ios::bump_build(root, &package)?;
+                println!("{package} is now build {build}");
+                xtask::ios_xcode::generate(root, &package, out.as_deref())?;
+            } else if xcode {
                 xtask::ios_xcode::generate(root, &package, out.as_deref())?;
             } else {
                 xtask::ios::build(root, &package, target, release, run.as_deref())?;
