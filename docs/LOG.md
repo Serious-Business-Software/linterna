@@ -5073,3 +5073,9 @@ Results: page 0 (`bg_0`, `bg_1`) went from 2712558 to 1259338 bytes, page 1 (`bg
 ## F-176 Test executables start through the busy-retry spawn
 
 - The answer-key override runs each test executable through `remote::spawn_retrying_busy` (F-175), so a fake test binary that Linux reports busy right after it was written starts a moment later instead of reporting no exit code. This made `gate_override_backstops` fail now and then on Colab's Linux machines. `run_exe` is public so a test can drive it.
+
+## [F-177] Version 0.4.0
+
+Plan: the release after v0.3.0 adds backward-compatible features (the UI toolkit, iso and hex tile maps, the R-2 compositor, the iOS platform layer with touch, safe areas and portrait games, Garland on iPhone, `--allow-large-step`, and the Linux busy-file retries in the gate), so the workspace version moves to 0.4.0, a minor bump. No code changes.
+
+Results: `Cargo.toml` and `Cargo.lock` carry 0.4.0, and so do the generated Garland and Wickwood Xcode projects (`MARKETING_VERSION`), which `ios_garland` checks against the generator.
