@@ -15,6 +15,7 @@ use crate::plan::{
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
+use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
 use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
 use wgpu::util::DeviceExt;
@@ -126,6 +127,9 @@ pub struct Composer {
     chain: Chain,
     frame: Frame,
     warned: WarnOnce,
+    shaders: ShaderSet,
+    /// Shader failures already printed, so each prints once for the life of the composer.
+    printed: Vec<String>,
     /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
     safe: [f32; 4],
 }
@@ -136,7 +140,7 @@ impl Composer {
     pub fn new(
         gpu: &Gpu,
         output_format: wgpu::TextureFormat,
-        _shaders: &[ShaderSource],
+        shaders: &[ShaderSource],
         quality: Option<Quality>,
     ) -> Composer {
         let caps = device_caps(gpu);
@@ -175,7 +179,7 @@ impl Composer {
         let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/compose.wgsl"));
         let copy = make_pipeline(device, &layout, &shader, 0, &[], output_format.into());
         let upscale = make_pipeline(device, &layout, &shader, 0, &[], OFFSCREEN_FORMAT.into());
-        Composer {
+        let mut composer = Composer {
             format: output_format,
             quality,
             caps,
@@ -189,8 +193,49 @@ impl Composer {
             chain: Chain::new(gpu),
             frame: Frame::default(),
             warned: WarnOnce::default(),
+            shaders: ShaderSet::new(shaders),
+            printed: Vec::new(),
             safe: [0.0; 4],
+        };
+        composer.chain.sync(gpu, &composer.shaders);
+        for (_, state) in composer.status() {
+            if let ShaderState::FellBack(e) = state {
+                composer.note(&e);
+            }
         }
+        composer
+    }
+
+    /// Every registered shader and where it stands, sorted by name: a shader whose pipeline failed has fallen back.
+    pub fn status(&self) -> Vec<(String, ShaderState)> {
+        let mut status = self.shaders.status();
+        for (name, state) in &mut status {
+            if let Some(Err(e)) = self.chain.custom.get(name.as_str()) {
+                *state = ShaderState::FellBack(e.clone());
+            }
+        }
+        status
+    }
+
+    /// The game's shaders; pipelines follow a replaced or reverted shader from the next frame.
+    pub fn shaders_mut(&mut self) -> &mut ShaderSet {
+        &mut self.shaders
+    }
+
+    /// Test hook: from now on the pipeline of shader `name` fails inside its error scope, as a driver's refusal
+    /// would, and the game's pipelines are made again.
+    pub fn force_pipeline_error(&mut self, gpu: &Gpu, name: &str) {
+        self.chain.break_pipeline(gpu, &self.shaders, name);
+    }
+
+    /// Prints a shader failure the first time this composer meets it, and gives its text.
+    fn note(&mut self, error: &ShaderError) -> String {
+        let text = error.to_string();
+        if !self.printed.contains(&text) {
+            eprintln!("render: {text}");
+            self.printed.push(text.clone());
+        }
+        text
     }
 
     /// Fits the game's view inside the safe part of the output from the next frame on, `safe` being the covered
@@ -246,6 +291,7 @@ impl Composer {
         }
         let quality = frame.plan.quality_override().unwrap_or(self.quality);
         let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
+        self.chain.sync(gpu, &self.shaders);
         self.chain.quality = quality;
         let scene_size = resolved.scene();
         if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
@@ -381,9 +427,9 @@ impl Composer {
                         },
                         _ => (current.clone(), current.size[1]),
                     };
-                    let pool = &mut self.pool;
+                    let (pool, at) = (&mut self.pool, (&on, *area));
                     self.chain
-                        .run(gpu, pool, (&on, *area), chain, (frame, out_height));
+                        .run(gpu, pool, at, chain, (frame, out_height), &drawn);
                 }
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
@@ -392,7 +438,14 @@ impl Composer {
                 }
             }
         }
-        self.report(warnings)
+        let mut report = self.report(warnings);
+        for e in std::mem::take(&mut self.chain.fallbacks) {
+            let text = self.note(&e);
+            if !report.fallbacks.contains(&text) {
+                report.fallbacks.push(text);
+            }
+        }
+        report
     }
 
     /// Draws `job` at interpolation fraction `alpha` into `target`, with the targets `drawn` so far, and submits.

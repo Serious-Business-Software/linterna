@@ -10,10 +10,10 @@ use crate::pipeline::OFFSCREEN_FORMAT;
 use crate::plan::Pass;
 use crate::plan::uniforms::{frame_uniforms, param_block};
 use crate::pool::{Pool, Slot, copy_rect};
-use crate::post::{BloomStep, BloomTexture, bloom, builtin};
-use crate::shader::{ShaderError, ShaderErrorKind, compose};
+use crate::post::{BloomStep, BloomTexture, Builtin, bloom, builtin};
+use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, compose};
 use fixed::Fx;
-use game::render::{PostPass, Quality, ShaderKind, ShaderSource, TextureRef};
+use game::render::{Filter, PostPass, Quality, ShaderKind, ShaderSource, TargetId, TextureRef};
 use game::{AtlasRect, SpriteId};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
@@ -28,10 +28,10 @@ const COPY: ShaderSource = ShaderSource::post(
     "fn post(i: LnPostIn) -> vec4<f32> {\n    return ln_source_px(vec2<i32>(i.px));\n}\n",
 );
 
-/// One shader run: the input and the extra textures drawn through a shader with its parameters into all of the
+/// One shader run: the input and the extra textures drawn through a pipeline with its parameters into all of the
 /// output.
 struct Step<'a>(
-    &'static str,
+    wgpu::RenderPipeline,
     [[Fx; 4]; 4],
     &'a wgpu::TextureView,
     [Option<&'a wgpu::TextureView>; 2],
@@ -52,6 +52,13 @@ pub struct Chain {
     pub quality: Quality,
     /// Built-in pipelines, made on first use; an error keeps its pass the identity.
     pipelines: BTreeMap<&'static str, Result<wgpu::RenderPipeline, ShaderError>>,
+    /// The game's post shaders, by name, made from the shader set of `generation`: a pipeline, or why there is none.
+    pub custom: BTreeMap<String, Result<wgpu::RenderPipeline, ShaderError>>,
+    generation: Option<u64>,
+    /// Shaders whose pipelines are made to fail inside their error scope (`Composer::force_pipeline_error`).
+    broken: Vec<String>,
+    /// The custom shaders that could not run since the composer last took this list, in the order met.
+    pub fallbacks: Vec<ShaderError>,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -115,6 +122,10 @@ impl Chain {
             sprites,
             quality: Quality::Full,
             pipelines,
+            custom: BTreeMap::new(),
+            generation: None,
+            broken: Vec::new(),
+            fallbacks: Vec::new(),
         }
     }
 
@@ -127,6 +138,7 @@ impl Chain {
         (target, area): (&Slot, [u32; 4]),
         chain: &[Pass],
         frame: (&GameFrame, u32),
+        drawn: &[(TargetId, Slot, Filter)],
     ) {
         let size = [area[2], area[3]];
         // Devices that cannot render to `Rgba16Float` (`DeviceCaps::float_render` false) would take `Rgba8Unorm`
@@ -139,9 +151,8 @@ impl Chain {
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         copy_rect(&mut enc, target, area, &source, [0, 0]);
         let mut ran = false;
-        for pass in chain {
-            let steps = post_pass(pass).and_then(|p| bloom(p, size, self.quality));
-            if let Some(steps) = steps {
+        for pass in chain.iter().filter_map(post_pass) {
+            if let Some(steps) = bloom(pass, size, self.quality) {
                 let input = if ran { &a } else { &source };
                 if self.bloom(gpu, (&mut enc, pool), &steps, [input, &b], frame) {
                     std::mem::swap(&mut a, &mut b);
@@ -149,24 +160,48 @@ impl Chain {
                 }
                 continue;
             }
-            let Some(single) = post_pass(pass).and_then(builtin) else {
+            let (single, pipeline) = match (builtin(pass), pass) {
+                (Some(b), _) => {
+                    let pipeline = self.builtin_pipeline(gpu, b.shader).cloned();
+                    (b, pipeline)
+                }
+                (
+                    None,
+                    PostPass::Custom {
+                        shader,
+                        params,
+                        textures,
+                    },
+                ) => {
+                    let (params, textures) = (*params, *textures);
+                    let b = Builtin {
+                        shader,
+                        params,
+                        textures,
+                    };
+                    (b, self.custom_pipeline(shader))
+                }
+                _ => continue,
+            };
+            let Some(pipeline) = pipeline else {
                 continue;
             };
             let input = if ran { &a } else { &source };
             let owned = single
                 .textures
-                .map(|t| t.and_then(|t| self.texture(gpu, t)));
+                .map(|t| t.and_then(|t| self.texture(gpu, t, drawn)));
             let extras = [owned[0].as_ref(), owned[1].as_ref()];
-            let step = Step(single.shader, single.params, &input.view, extras, &b);
-            if self.step(gpu, &mut enc, step, frame) {
-                std::mem::swap(&mut a, &mut b);
-                ran = true;
-            }
+            let step = Step(pipeline, single.params, &input.view, extras, &b);
+            self.step(gpu, &mut enc, step, frame);
+            std::mem::swap(&mut a, &mut b);
+            ran = true;
         }
-        let copy = Step(COPY.name, [[Fx::ZERO; 4]; 4], &a.view, [None; 2], &source);
-        if !ran || !self.step(gpu, &mut enc, copy, frame) {
+        let copy = self.builtin_pipeline(gpu, COPY.name).cloned();
+        let (true, Some(copy)) = (ran, copy) else {
             return;
-        }
+        };
+        let copy = Step(copy, [[Fx::ZERO; 4]; 4], &a.view, [None; 2], &source);
+        self.step(gpu, &mut enc, copy, frame);
         let whole = [0, 0, size[0], size[1]];
         copy_rect(&mut enc, &source, whole, target, [area[0], area[1]]);
         gpu.queue.submit([enc.finish()]);
@@ -195,26 +230,18 @@ impl Chain {
             let (Some(from), extra) = (find(s.input), s.extra.and_then(find)) else {
                 return false;
             };
-            let step = Step(s.shader, s.params, &from, [extra.as_ref(), None], &out);
-            if !self.step(gpu, enc, step, frame) {
+            let Some(pipeline) = self.builtin_pipeline(gpu, s.shader).cloned() else {
                 return false;
-            }
+            };
+            let step = Step(pipeline, s.params, &from, [extra.as_ref(), None], &out);
+            self.step(gpu, enc, step, frame);
         }
         true
     }
 
-    /// Records one step; false when its shader has no pipeline, so the step is the identity.
-    fn step(
-        &mut self,
-        gpu: &Gpu,
-        enc: &mut wgpu::CommandEncoder,
-        step: Step,
-        f: (&GameFrame, u32),
-    ) -> bool {
-        let Step(shader, params, input, extras, output) = step;
-        let Some(pipeline) = self.builtin_pipeline(gpu, shader).cloned() else {
-            return false;
-        };
+    /// Records one step.
+    fn step(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, step: Step, f: (&GameFrame, u32)) {
+        let Step(pipeline, params, input, extras, output) = step;
         let (g, out_height) = f;
         let block = frame_uniforms(g.tick, g.tick_rate, g.alpha, output.size, out_height);
         let [e0, e1] = extras.map(|e| e.unwrap_or(&self.blank));
@@ -226,7 +253,6 @@ impl Chain {
         pass.set_bind_group(0, &frame_group, &[]);
         pass.set_bind_group(1, &pass_group, &[]);
         pass.draw(0..3, 0..1);
-        true
     }
 
     /// Bind group `index`: a uniform buffer of `bytes` at binding 0, then each view and the sampler in pairs.
@@ -268,10 +294,19 @@ impl Chain {
         })
     }
 
-    /// The texture a pass's extra slot names: a sprite frame, copied out of its atlas page the first time.
-    fn texture(&mut self, gpu: &Gpu, t: TextureRef) -> Option<wgpu::TextureView> {
-        let TextureRef::Sprite { sprite, frame } = t else {
-            return None;
+    /// The texture a pass's extra slot names: a target drawn this frame, or a sprite frame, copied out of its atlas
+    /// page the first time.
+    fn texture(
+        &mut self,
+        gpu: &Gpu,
+        t: TextureRef,
+        drawn: &[(TargetId, Slot, Filter)],
+    ) -> Option<wgpu::TextureView> {
+        let (sprite, frame) = match t {
+            TextureRef::Target(id) => {
+                return drawn.iter().rfind(|d| d.0 == id).map(|d| d.1.view.clone());
+            }
+            TextureRef::Sprite { sprite, frame } => (sprite, frame),
         };
         let rect = sprite.rect(frame)?;
         let key = (sprite, rect);
@@ -295,7 +330,8 @@ impl Chain {
             } else {
                 FLOAT_FORMAT
             };
-            let made = create(gpu, &self.layout, source, format);
+            let composed = compose(ShaderKind::Post, source.wgsl);
+            let made = create(gpu, &self.layout, name, &composed, false, format);
             if let Err(e) = &made {
                 eprintln!("render: {e}");
             }
@@ -303,24 +339,76 @@ impl Chain {
         }
         self.pipelines.get(name)?.as_ref().ok()
     }
+
+    /// Makes a pipeline for every post shader of `set` that passed its checks, once per generation of the set; a
+    /// shader that fell back keeps its error.
+    pub fn sync(&mut self, gpu: &Gpu, set: &ShaderSet) {
+        if self.generation == Some(set.generation()) {
+            return;
+        }
+        self.custom.clear();
+        for (name, state) in set.status() {
+            let made = match (state, set.shader(&name)) {
+                (ShaderState::FellBack(e), _) => Err(e),
+                (_, Some(c)) if c.kind == ShaderKind::Post => {
+                    let broken = self.broken.contains(&name);
+                    create(gpu, &self.layout, &name, &c.composed, broken, FLOAT_FORMAT)
+                }
+                _ => continue,
+            };
+            self.custom.insert(name, made);
+        }
+        self.generation = Some(set.generation());
+    }
+
+    /// Makes the pipeline of `name` fail inside its error scope from now on, and the game's pipelines again.
+    pub fn break_pipeline(&mut self, gpu: &Gpu, set: &ShaderSet, name: &str) {
+        self.broken.push(name.to_string());
+        self.generation = None;
+        self.sync(gpu, set);
+    }
+
+    /// The pipeline of the game's post shader `name`; `None`, noted in `fallbacks`, when it is unknown, failed its
+    /// checks or its pipeline failed.
+    fn custom_pipeline(&mut self, name: &str) -> Option<wgpu::RenderPipeline> {
+        let error = match self.custom.get(name) {
+            Some(Ok(pipeline)) => return Some(pipeline.clone()),
+            Some(Err(e)) => e.clone(),
+            None => {
+                let message = format!("no post shader named `{name}` is registered");
+                ShaderError::new(name, ShaderErrorKind::Unknown, None, message)
+            }
+        };
+        self.fallbacks.push(error);
+        None
+    }
 }
 
-/// A post pipeline for `source`, created inside a validation error scope so a driver's refusal is an error and never
-/// a panic (Fixed rule 12). On the web the scope resolves later, which R-5 handles; here it is taken as passed.
+/// A post pipeline for shader `name`, composed as `composed`, created inside a validation error scope so a driver's
+/// refusal is an error and never a panic (Fixed rule 12). `broken` names a fragment entry point that does not
+/// exist, the test hook for such a refusal. On the web the scope resolves later, which R-5 handles; here it is taken
+/// as passed.
 fn create(
     gpu: &Gpu,
     layout: &wgpu::PipelineLayout,
-    source: &ShaderSource,
+    name: &str,
+    composed: &str,
+    broken: bool,
     format: wgpu::TextureFormat,
 ) -> Result<wgpu::RenderPipeline, ShaderError> {
     let device = &gpu.device;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(source.name),
-        source: wgpu::ShaderSource::Wgsl(compose(ShaderKind::Post, source.wgsl).into()),
+        label: Some(name),
+        source: wgpu::ShaderSource::Wgsl(composed.into()),
     });
+    let fs = if broken {
+        "ln_post_refused"
+    } else {
+        "ln_post_fs"
+    };
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some(source.name),
+        label: Some(name),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: &module,
@@ -330,7 +418,7 @@ fn create(
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("ln_post_fs"),
+            entry_point: Some(fs),
             compilation_options: Default::default(),
             targets: &[Some(format.into())],
         }),
@@ -343,9 +431,14 @@ fn create(
     let error = scope.pop();
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(e) = pollster::block_on(error) {
-        let message = e.to_string();
+        // One line: the error and its causes, without wgpu's headings.
+        let text = e.to_string();
+        let lines = text.lines().map(str::trim);
+        let lines =
+            lines.filter(|l| !l.is_empty() && *l != "Validation Error" && *l != "Caused by:");
+        let message = lines.collect::<Vec<_>>().join(": ");
         return Err(ShaderError::new(
-            source.name,
+            name,
             ShaderErrorKind::Pipeline,
             None,
             message,
