@@ -16,6 +16,16 @@ use game::render::{PostPass, ShaderKind, ShaderSource};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
 
+/// What a chain's passes draw into: linear colour in half floats (render contract, integration notes), so 8-bit
+/// rounding happens once, when the chain's result is drawn back into its target.
+const FLOAT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
+/// Draws a chain's result back into an `OFFSCREEN_FORMAT` texture, texel for texel.
+const COPY: ShaderSource = ShaderSource::post(
+    "builtin-copy",
+    "fn post(i: LnPostIn) -> vec4<f32> {\n    return ln_source_px(vec2<i32>(i.px));\n}\n",
+);
+
 /// One shader run: the input and the extra textures drawn through a shader with its parameters into all of the
 /// output.
 struct Step<'a>(
@@ -111,25 +121,33 @@ impl Chain {
         frame: (&GameFrame, u32),
     ) {
         let size = [area[2], area[3]];
-        let (mut a, mut b) = (pool.take(gpu, size), pool.take(gpu, size));
+        // Devices that cannot render to `Rgba16Float` (`DeviceCaps::float_render` false) would take `Rgba8Unorm`
+        // here; that fallback belongs to R-5.
+        let (mut a, mut b) = (
+            pool.take_as(gpu, size, FLOAT_FORMAT),
+            pool.take_as(gpu, size, FLOAT_FORMAT),
+        );
+        let source = pool.take(gpu, size);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        copy_rect(&mut enc, target, area, &a, [0, 0]);
+        copy_rect(&mut enc, target, area, &source, [0, 0]);
+        let mut ran = false;
         for pass in chain {
             let Some(single) = post_pass(pass).and_then(builtin) else {
                 continue;
             };
-            let step = Step(single.shader, single.params, &a.view, [None; 2], &b);
+            let input = if ran { &a } else { &source };
+            let step = Step(single.shader, single.params, &input.view, [None; 2], &b);
             if self.step(gpu, &mut enc, step, frame) {
                 std::mem::swap(&mut a, &mut b);
+                ran = true;
             }
         }
-        copy_rect(
-            &mut enc,
-            &a,
-            [0, 0, size[0], size[1]],
-            target,
-            [area[0], area[1]],
-        );
+        let copy = Step(COPY.name, [[Fx::ZERO; 4]; 4], &a.view, [None; 2], &source);
+        if !ran || !self.step(gpu, &mut enc, copy, frame) {
+            return;
+        }
+        let whole = [0, 0, size[0], size[1]];
+        copy_rect(&mut enc, &source, whole, target, [area[0], area[1]]);
         gpu.queue.submit([enc.finish()]);
     }
 
@@ -201,8 +219,14 @@ impl Chain {
     /// The pipeline of built-in shader `name`, made the first time it is asked for.
     fn builtin_pipeline(&mut self, gpu: &Gpu, name: &'static str) -> Option<&wgpu::RenderPipeline> {
         if !self.pipelines.contains_key(name) {
-            let source = crate::post::SHADERS.iter().find(|s| s.name == name)?;
-            let made = create(gpu, &self.layout, source);
+            let mut sources = crate::post::SHADERS.iter().chain([&COPY]);
+            let source = sources.find(|s| s.name == name)?;
+            let format = if name == COPY.name {
+                OFFSCREEN_FORMAT
+            } else {
+                FLOAT_FORMAT
+            };
+            let made = create(gpu, &self.layout, source, format);
             if let Err(e) = &made {
                 eprintln!("render: {e}");
             }
@@ -218,6 +242,7 @@ fn create(
     gpu: &Gpu,
     layout: &wgpu::PipelineLayout,
     source: &ShaderSource,
+    format: wgpu::TextureFormat,
 ) -> Result<wgpu::RenderPipeline, ShaderError> {
     let device = &gpu.device;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
@@ -238,7 +263,7 @@ fn create(
             module: &module,
             entry_point: Some("ln_post_fs"),
             compilation_options: Default::default(),
-            targets: &[Some(OFFSCREEN_FORMAT.into())],
+            targets: &[Some(format.into())],
         }),
         primitive: wgpu::PrimitiveState::default(),
         depth_stencil: None,

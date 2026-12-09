@@ -170,22 +170,34 @@ pub fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
 
 /// `pass` applied to `input` on the CPU. `None` for a pass with no reference (a custom pass).
 pub fn apply(pass: &PostPass, input: &RgbaImage, cx: &Context) -> Option<RgbaImage> {
-    if let Some(steps) = bloom(pass, [input.width, input.height], cx.quality) {
-        return run_bloom(&steps, Linear::decode(input)).map(|out| out.encode());
+    apply_chain(std::slice::from_ref(pass), input, cx)
+}
+
+/// `passes` applied to `input` in order, kept in linear `f32` between them as a chain keeps its steps in half floats,
+/// and rounded to bytes once at the end. `None` when any pass has no reference.
+pub fn apply_chain(passes: &[PostPass], input: &RgbaImage, cx: &Context) -> Option<RgbaImage> {
+    let mut src = Linear::decode(input);
+    for pass in passes {
+        src = apply_linear(pass, &src, cx)?;
+    }
+    Some(src.encode())
+}
+
+fn apply_linear(pass: &PostPass, src: &Linear, cx: &Context) -> Option<Linear> {
+    if let Some(steps) = bloom(pass, [src.width, src.height], cx.quality) {
+        return run_bloom(&steps, src.clone());
     }
     let b = builtin(pass)?;
     let p = b.params.map(|row| row.map(fx_to_f32));
-    let src = Linear::decode(input);
-    let out = match b.shader {
-        "builtin-vignette" => vignette(&src, &p),
-        "builtin-pixelate" => pixelate(&src, &p, cx),
-        "builtin-chromatic" => chromatic(&src, &p, cx),
-        "builtin-grade" => grade(&src, &p),
-        "builtin-lut" => lut(&src, &p, &cx.extra_image(0)),
-        "builtin-crt" => crt(&src, &p, cx),
+    Some(match b.shader {
+        "builtin-vignette" => vignette(src, &p),
+        "builtin-pixelate" => pixelate(src, &p, cx),
+        "builtin-chromatic" => chromatic(src, &p, cx),
+        "builtin-grade" => grade(src, &p),
+        "builtin-lut" => lut(src, &p, &cx.extra_image(0)),
+        "builtin-crt" => crt(src, &p, cx),
         _ => return None,
-    };
-    Some(out.encode())
+    })
 }
 
 fn vignette(src: &Linear, p: &[[f32; 4]; 4]) -> Linear {

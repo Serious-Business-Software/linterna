@@ -22,9 +22,15 @@ pub struct Pool {
 impl Pool {
     /// A texture of exactly `size`, one freed by an earlier frame when there is one. Its contents are undefined.
     pub fn take(&mut self, gpu: &Gpu, size: [u32; 2]) -> Slot {
-        let slot = match self.free.iter().position(|s| s.size == size) {
+        self.take_as(gpu, size, OFFSCREEN_FORMAT)
+    }
+
+    /// `take` in another renderable, filterable `format`, such as `Rgba16Float` for a post chain's steps.
+    pub fn take_as(&mut self, gpu: &Gpu, size: [u32; 2], format: wgpu::TextureFormat) -> Slot {
+        let fits = |s: &Slot| s.size == size && s.texture.format() == format;
+        let slot = match self.free.iter().position(fits) {
             Some(i) => self.free.swap_remove(i),
-            None => slot(gpu, size),
+            None => slot_as(gpu, size, format),
         };
         self.used.push(slot.clone());
         slot
@@ -38,6 +44,11 @@ impl Pool {
 
 /// A new texture of `size` pixels with the pool's format and uses.
 pub fn slot(gpu: &Gpu, size: [u32; 2]) -> Slot {
+    slot_as(gpu, size, OFFSCREEN_FORMAT)
+}
+
+/// `slot` in `format`.
+pub fn slot_as(gpu: &Gpu, size: [u32; 2], format: wgpu::TextureFormat) -> Slot {
     use wgpu::TextureUsages as U;
     let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("composer"),
@@ -45,7 +56,7 @@ pub fn slot(gpu: &Gpu, size: [u32; 2]) -> Slot {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: OFFSCREEN_FORMAT,
+        format,
         usage: U::RENDER_ATTACHMENT | U::TEXTURE_BINDING | U::COPY_SRC | U::COPY_DST,
         view_formats: &[],
     });

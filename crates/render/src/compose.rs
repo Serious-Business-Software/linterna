@@ -370,20 +370,25 @@ impl Composer {
                     gpu.queue.submit([enc.finish()]);
                     current = out;
                 }
-                Pass::Post {
-                    owner: Owner::World,
-                    area,
-                    ..
-                } => {
-                    let (pool, at) = (&mut self.pool, (&scene, *area));
-                    self.chain.run(gpu, pool, at, chain, (frame, scene_size[1]));
+                Pass::Post { owner, area, .. } => {
+                    // Camera, World and Final chains run on the texture being drawn (the scene, or the output
+                    // sized texture after an upscale), a target's on that target.
+                    let (on, out_height) = match owner {
+                        Owner::Target(id) => match drawn.iter().rfind(|d| d.0 == *id) {
+                            Some(d) => (d.1.clone(), scene_size[1]),
+                            None => continue,
+                        },
+                        _ => (current.clone(), current.size[1]),
+                    };
+                    let pool = &mut self.pool;
+                    self.chain
+                        .run(gpu, pool, (&on, *area), chain, (frame, out_height));
                 }
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
                     let black = wgpu::Color::BLACK;
                     self.copy_into(gpu, encoder, &self.copy, output, &current, whole, black);
                 }
-                _ => {}
             }
         }
         self.report(warnings)
