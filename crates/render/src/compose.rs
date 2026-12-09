@@ -2,6 +2,7 @@
 //! as the sprite renderer always has; any other frame draws pass by pass into an `Rgba8UnormSrgb` scene texture,
 //! which the last pass copies into the output (a window surface or a texture to read back).
 
+use crate::chain::Chain;
 use crate::draw_list::camera_for_view_in;
 use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
 use crate::gpu::Gpu;
@@ -9,7 +10,7 @@ use crate::light::begin;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
-    BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
+    BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
     resolve, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
@@ -120,8 +121,9 @@ pub struct Composer {
     upscale: wgpu::RenderPipeline,
     copy_layout: wgpu::BindGroupLayout,
     scene: Option<Slot>,
-    /// Target textures, and the area-sized copies a camera's post chain runs on (R-4).
+    /// Target textures, and the area-sized copies a post chain runs on.
     pool: Pool,
+    chain: Chain,
     frame: Frame,
     warned: WarnOnce,
     /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
@@ -184,6 +186,7 @@ impl Composer {
             copy_layout,
             scene: None,
             pool: Pool::default(),
+            chain: Chain::new(gpu),
             frame: Frame::default(),
             warned: WarnOnce::default(),
             safe: [0.0; 4],
@@ -255,7 +258,8 @@ impl Composer {
         let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];
         self.pool.recycle();
         let mut drawn: Vec<(TargetId, Slot, Filter)> = Vec::new();
-        for pass in resolved.passes() {
+        for chain in resolved.passes().chunk_by(same_chain) {
+            let pass = &chain[0];
             match pass {
                 Pass::Target {
                     id,
@@ -365,6 +369,14 @@ impl Composer {
                     self.copy_into(gpu, &mut enc, pipeline, &out.view, &current, place, bars);
                     gpu.queue.submit([enc.finish()]);
                     current = out;
+                }
+                Pass::Post {
+                    owner: Owner::World,
+                    area,
+                    ..
+                } => {
+                    let (pool, at) = (&mut self.pool, (&scene, *area));
+                    self.chain.run(gpu, pool, at, chain, (frame, scene_size[1]));
                 }
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
@@ -485,8 +497,13 @@ struct Job<'a> {
     ambient: u8,
 }
 
+/// Whether `b` continues `a`'s post chain: both post passes of one owner.
+fn same_chain(a: &Pass, b: &Pass) -> bool {
+    matches!((a, b), (Pass::Post { owner: x, .. }, Pass::Post { owner: y, .. }) if x == y)
+}
+
 /// Clears `view` to `c` (linear RGBA) and submits.
-fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
+pub(crate) fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let [r, g, b, a] = c;
     let clear = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });

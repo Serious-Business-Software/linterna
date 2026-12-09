@@ -1,0 +1,263 @@
+//! The post chain executor (render contract, Fixed rule 11 and Decision 5). A chain runs over an area of a texture:
+//! the area is copied into one of two pool textures of its size, each pass reads one and writes the other, and the
+//! result is copied back into the area, so nothing outside it changes. A pass that cannot run is the identity.
+
+use crate::compose::{GameFrame, fill};
+use crate::gpu::Gpu;
+use crate::light::begin;
+use crate::pipeline::OFFSCREEN_FORMAT;
+use crate::plan::Pass;
+use crate::plan::uniforms::{frame_uniforms, param_block};
+use crate::pool::{Pool, Slot, copy_rect};
+use crate::post::builtin;
+use crate::shader::{ShaderError, ShaderErrorKind, compose};
+use fixed::Fx;
+use game::render::{PostPass, ShaderKind, ShaderSource};
+use std::collections::BTreeMap;
+use wgpu::util::DeviceExt;
+
+/// One shader run: the input and the extra textures drawn through a shader with its parameters into all of the
+/// output.
+struct Step<'a>(
+    &'static str,
+    [[Fx; 4]; 4],
+    &'a wgpu::TextureView,
+    [Option<&'a wgpu::TextureView>; 2],
+    &'a Slot,
+);
+
+/// The post pipelines and what they bind: the frame block (group 0), then the parameters, two extra textures and
+/// the input (group 1), every texture sampled linearly and clamped to its edge.
+pub struct Chain {
+    groups: [wgpu::BindGroupLayout; 2],
+    layout: wgpu::PipelineLayout,
+    sampler: wgpu::Sampler,
+    /// A transparent texel for an unset extra slot.
+    blank: wgpu::TextureView,
+    /// Built-in pipelines, made on first use; an error keeps its pass the identity.
+    pipelines: BTreeMap<&'static str, Result<wgpu::RenderPipeline, ShaderError>>,
+}
+
+fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty,
+        count: None,
+    }
+}
+
+fn post_pass(pass: &Pass) -> Option<&PostPass> {
+    match pass {
+        Pass::Post { pass, .. } => Some(pass),
+        _ => None,
+    }
+}
+
+impl Chain {
+    /// The post layouts and sampler on `gpu`; pipelines are made when first needed.
+    pub fn new(gpu: &Gpu) -> Chain {
+        let device = &gpu.device;
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let texture = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        };
+        let sampler = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering);
+        let mut pass = vec![entry(0, uniform)];
+        pass.extend((1..7).map(|b| entry(b, if b % 2 == 1 { texture } else { sampler })));
+        let groups = [vec![entry(0, uniform)], pass].map(|entries| {
+            let label = Some("post");
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label,
+                entries: &entries,
+            })
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post"),
+            bind_group_layouts: &[Some(&groups[0]), Some(&groups[1])],
+            immediate_size: 0,
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let blank = crate::pool::slot(gpu, [1, 1]).view;
+        fill(gpu, &blank, [0.0; 4]);
+        let pipelines = BTreeMap::new();
+        Chain {
+            groups,
+            layout,
+            sampler,
+            blank,
+            pipelines,
+        }
+    }
+
+    /// Runs the post passes of `chain` in order over `area` (`[x, y, w, h]`) of `target` and submits. `frame` is the
+    /// game frame and the height of the output the target belongs to, which sets the virtual pixel size.
+    pub fn run(
+        &mut self,
+        gpu: &Gpu,
+        pool: &mut Pool,
+        (target, area): (&Slot, [u32; 4]),
+        chain: &[Pass],
+        frame: (&GameFrame, u32),
+    ) {
+        let size = [area[2], area[3]];
+        let (mut a, mut b) = (pool.take(gpu, size), pool.take(gpu, size));
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        copy_rect(&mut enc, target, area, &a, [0, 0]);
+        for pass in chain {
+            let Some(single) = post_pass(pass).and_then(builtin) else {
+                continue;
+            };
+            let step = Step(single.shader, single.params, &a.view, [None; 2], &b);
+            if self.step(gpu, &mut enc, step, frame) {
+                std::mem::swap(&mut a, &mut b);
+            }
+        }
+        copy_rect(
+            &mut enc,
+            &a,
+            [0, 0, size[0], size[1]],
+            target,
+            [area[0], area[1]],
+        );
+        gpu.queue.submit([enc.finish()]);
+    }
+
+    /// Records one step; false when its shader has no pipeline, so the step is the identity.
+    fn step(
+        &mut self,
+        gpu: &Gpu,
+        enc: &mut wgpu::CommandEncoder,
+        step: Step,
+        f: (&GameFrame, u32),
+    ) -> bool {
+        let Step(shader, params, input, extras, output) = step;
+        let Some(pipeline) = self.builtin_pipeline(gpu, shader).cloned() else {
+            return false;
+        };
+        let (g, out_height) = f;
+        let block = frame_uniforms(g.tick, g.tick_rate, g.alpha, output.size, out_height);
+        let [e0, e1] = extras.map(|e| e.unwrap_or(&self.blank));
+        let frame_group = self.group(gpu, 0, bytemuck::bytes_of(&block), &[]);
+        let pass_group = self.group(gpu, 1, &param_block(&params), &[e0, e1, input]);
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+        let mut pass = begin(enc, &output.view, clear, "post");
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &frame_group, &[]);
+        pass.set_bind_group(1, &pass_group, &[]);
+        pass.draw(0..3, 0..1);
+        true
+    }
+
+    /// Bind group `index`: a uniform buffer of `bytes` at binding 0, then each view and the sampler in pairs.
+    fn group(
+        &self,
+        gpu: &Gpu,
+        index: usize,
+        bytes: &[u8],
+        views: &[&wgpu::TextureView],
+    ) -> wgpu::BindGroup {
+        let usage = wgpu::BufferUsages::UNIFORM;
+        let (label, contents) = (Some("post"), bytes);
+        let buffer = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label,
+                contents,
+                usage,
+            });
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: buffer.as_entire_binding(),
+        }];
+        for (k, view) in views.iter().enumerate() {
+            let binding = 1 + 2 * k as u32;
+            let resource = wgpu::BindingResource::TextureView(view);
+            entries.push(wgpu::BindGroupEntry { binding, resource });
+            let resource = wgpu::BindingResource::Sampler(&self.sampler);
+            entries.push(wgpu::BindGroupEntry {
+                binding: binding + 1,
+                resource,
+            });
+        }
+        let layout = &self.groups[index];
+        gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label,
+            layout,
+            entries: &entries,
+        })
+    }
+
+    /// The pipeline of built-in shader `name`, made the first time it is asked for.
+    fn builtin_pipeline(&mut self, gpu: &Gpu, name: &'static str) -> Option<&wgpu::RenderPipeline> {
+        if !self.pipelines.contains_key(name) {
+            let source = crate::post::SHADERS.iter().find(|s| s.name == name)?;
+            let made = create(gpu, &self.layout, source);
+            if let Err(e) = &made {
+                eprintln!("render: {e}");
+            }
+            self.pipelines.insert(name, made);
+        }
+        self.pipelines.get(name)?.as_ref().ok()
+    }
+}
+
+/// A post pipeline for `source`, created inside a validation error scope so a driver's refusal is an error and never
+/// a panic (Fixed rule 12). On the web the scope resolves later, which R-5 handles; here it is taken as passed.
+fn create(
+    gpu: &Gpu,
+    layout: &wgpu::PipelineLayout,
+    source: &ShaderSource,
+) -> Result<wgpu::RenderPipeline, ShaderError> {
+    let device = &gpu.device;
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(source.name),
+        source: wgpu::ShaderSource::Wgsl(compose(ShaderKind::Post, source.wgsl).into()),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(source.name),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("ln_post_vs"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("ln_post_fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(OFFSCREEN_FORMAT.into())],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    let error = scope.pop();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(e) = pollster::block_on(error) {
+        let message = e.to_string();
+        return Err(ShaderError::new(
+            source.name,
+            ShaderErrorKind::Pipeline,
+            None,
+            message,
+        ));
+    }
+    #[cfg(target_arch = "wasm32")]
+    drop(error);
+    Ok(pipeline)
+}
