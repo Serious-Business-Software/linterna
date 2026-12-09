@@ -466,6 +466,20 @@ impl RenderPlan {
         }
     }
 
+    /// Adds a colour vision filter at full strength to the end of the Final stage, so it runs over everything drawn,
+    /// screen items too; `Off` adds nothing. A game keeps the player's choice in its config or state and calls this
+    /// from `Game::render`, after any `post` of its own, so the filter sees the finished picture. Presentation only:
+    /// it never changes a hash or a replay.
+    pub fn color_filter(&mut self, filter: ColorFilter) {
+        if filter != ColorFilter::Off {
+            let pass = PostPass::ColorFilter {
+                filter,
+                strength: 255,
+            };
+            self.last.push(pass);
+        }
+    }
+
     /// Sets the parameters of `material` for this frame, replacing any set before.
     pub fn material_params(
         &mut self,

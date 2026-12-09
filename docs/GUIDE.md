@@ -156,6 +156,26 @@ out.push(
 
 `crates/warren` lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
 
+## Colour vision filters
+
+Any game can offer colour-blind players a filter with one call. `ColorFilter` (in `linterna::game::render`) is `Off`, correction for `Protanopia`, `Deuteranopia` or `Tritanopia`, the same three simulated (`SimulateProtanopia` and so on, for checking your own game's colours), or `HighContrast`. Keep the player's choice in your config, where it is saved with the rest (in JSON it reads `"off"`, `"protanopia"`, `"simulate_tritanopia"` and so on), and pass it to the render plan in `Game::render`:
+
+```rust
+use linterna::game::render::{ColorFilter, RenderPlan};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct Config {
+    pub color_filter: ColorFilter,
+}
+
+fn render(state: &State, plan: &mut RenderPlan) {
+    plan.color_filter(state.config.color_filter);
+}
+```
+
+`plan.color_filter` adds the filter to the end of the Final post stage, so it covers everything, the HUD too; call it after any `post` of your own. `Off` adds nothing. For an options screen, `ColorFilter::ALL` lists every filter in a fixed order. Like every post pass it is presentation only: it never changes a hash or a replay, and screenshots and the web player show it as the window does. For part of the effect, add `PostPass::ColorFilter { filter, strength }` yourself, with `strength` from 0 to 255. The simulations use the published matrices of Machado, Oliveira and Fernandes (2009) and the corrections daltonize after Fidaner, Lin and Ozguven (2005); `crates/render/src/post/color.rs` has the details.
+
 ## Screen space
 
 `out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel, the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them. There is no per-item "unlit" flag: something that must stay fully lit on a dark field (a pickup, a HUD) goes in screen space, converting its world position to the screen yourself if it moves with the world.
