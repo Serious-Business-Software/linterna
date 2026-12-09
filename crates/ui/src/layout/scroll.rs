@@ -5,7 +5,7 @@ use super::flow::{Ctx, floor_px, px};
 use game::widget::{Axis, Size};
 
 /// The overlap of `a` and `b`, `[x, y, w, h]`; empty (zero size) when they do not meet.
-fn intersect(a: [i64; 4], b: [i64; 4]) -> [i64; 4] {
+pub(crate) fn intersect(a: [i64; 4], b: [i64; 4]) -> [i64; 4] {
     let (x, y) = (a[0].max(b[0]), a[1].max(b[1]));
     let x1 = (a[0] + a[2]).min(b[0] + b[2]);
     let y1 = (a[1] + a[3]).min(b[1] + b[3]);

@@ -4,12 +4,14 @@
 
 mod describe;
 mod flow;
+mod hit;
 mod place;
 mod rich;
 mod scroll;
 mod text;
 
 pub use describe::describe_ui;
+pub use hit::Hit;
 pub use rich::{Run, RunKind, headless_prompt};
 pub use text::{ELLIPSIS, TextBox};
 
@@ -71,6 +73,7 @@ pub struct Layout {
     clips: Vec<Option<UiRect>>,
     content: BTreeMap<WidgetId, [Fx; 2]>,
     ids: BTreeMap<WidgetId, usize>,
+    targets: Vec<hit::Target>,
 }
 
 impl Layout {
@@ -148,6 +151,7 @@ pub fn layout(
         .enumerate()
         .filter_map(|(i, w)| Some((w.id?, i)))
         .collect();
+    let targets = hit::targets(tree, &ctx.rects, &ctx.clips);
     let rects = ctx.rects.iter().map(|&r| UiRect::raw(r)).collect();
     (
         Layout {
@@ -160,6 +164,7 @@ pub fn layout(
                 .map(|(&id, &[w, h])| (id, [w, h].map(fx)))
                 .collect(),
             ids,
+            targets,
         },
         ctx.warnings,
     )

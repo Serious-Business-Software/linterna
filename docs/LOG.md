@@ -5079,3 +5079,9 @@ Results: page 0 (`bg_0`, `bg_1`) went from 2712558 to 1259338 bytes, page 1 (`bg
 Plan: the release after v0.3.0 adds backward-compatible features (the UI toolkit, iso and hex tile maps, the R-2 compositor, the iOS platform layer with touch, safe areas and portrait games, Garland on iPhone, `--allow-large-step`, and the Linux busy-file retries in the gate), so the workspace version moves to 0.4.0, a minor bump. No code changes.
 
 Results: `Cargo.toml` and `Cargo.lock` carry 0.4.0, and so do the generated Garland and Wickwood Xcode projects (`MARKETING_VERSION`), which `ios_garland` checks against the generator.
+
+## [U4-0] Hit tests find the topmost reachable widget
+
+Plan: the first slice of lane U-4 (input resolution), split out so the pointer step stays under the size limit. `Layout::hit` gives the topmost widget an action may reach under a point (focusable, enabled and in scope, by the tree's focus order), with modals above screens and later widgets above earlier ones; each target's rectangle is the part visible in its scroll viewport. `Hit` carries the widget, its rectangle and a touch area, which is the same rectangle until U4-4 grows it. The first failing test is `crates/ui/tests/hits_find_the_topmost_reachable_widget.rs`; it does not build on the parent, which has no `Layout::hit`.
+
+Results: the new test passes (2 tests): in a stack the later sibling wins over an earlier and a disabled one, a later screen is above an earlier one, empty space hits nothing, and the hit carries the widget's rectangle; with the quit dialog open, the title's Quit button under it is out of scope and Yes is hit. Every other `ui` test still passes. Clippy and fmt are clean.
