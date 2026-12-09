@@ -4,7 +4,8 @@
 //! It is presentation only. The panel is added to the list a frame draws, after the game's items, never to the
 //! session, so it cannot change a state hash, a recorded input, a replay or a capture.
 
-use crate::stats::StatsSummary;
+use crate::input::{DeviceEvent, KeyCode};
+use crate::stats::{FrameStats, StatsSummary};
 use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
 use game::text::{Align, FontId};
 use game::{Color, DrawItem, DrawList, FillShape, Rgba, Space};
@@ -119,3 +120,102 @@ fn at(x: i32, y: i32) -> WorldPos {
 fn ceil(v: Fx) -> i32 {
     (v.raw() + 0xffff) >> 16
 }
+
+/// The key that shows and hides the overlay in the desktop window and the web player.
+pub const OVERLAY_KEY: KeyCode = KeyCode::F3;
+
+/// Whether the overlay is shown, and whether [`OVERLAY_KEY`] toggles it. Both runners pass every key event through
+/// [`DebugOverlay::takes`] before their input sees it, so the key never reaches a game or a recording.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DebugOverlay {
+    shown: bool,
+    key: bool,
+    held: bool,
+}
+
+impl DebugOverlay {
+    /// Starts shown or hidden, with the key on or off.
+    pub fn new(shown: bool, key: bool) -> DebugOverlay {
+        DebugOverlay {
+            shown,
+            key,
+            held: false,
+        }
+    }
+
+    /// True while the panel is drawn.
+    pub fn is_shown(&self) -> bool {
+        self.shown
+    }
+
+    /// True when [`OVERLAY_KEY`] toggles the panel; when false the key goes to the game like any other.
+    pub fn key_enabled(&self) -> bool {
+        self.key
+    }
+
+    /// Shows the panel if hidden and hides it if shown.
+    pub fn toggle(&mut self) {
+        self.shown = !self.shown;
+    }
+
+    /// Takes `event` when it is [`OVERLAY_KEY`] and the key is on: a press toggles the panel once however long the
+    /// key is held, and the press and its release are kept from the game. Returns whether it took the event.
+    pub fn takes(&mut self, event: &DeviceEvent) -> bool {
+        match *event {
+            DeviceEvent::Key(OVERLAY_KEY, down) if self.key => {
+                if down && !self.held {
+                    self.toggle();
+                }
+                self.held = down;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Times the runner keeps for the overlay: each drawn frame, each sim tick, and the ticks run over each full second.
+#[derive(Default)]
+pub struct OverlayMeter {
+    frames: FrameStats,
+    ticks: FrameStats,
+    second_ns: u64,
+    second_ticks: u64,
+    rate: u32,
+}
+
+impl OverlayMeter {
+    /// Records one sim tick that took `tick_ns` of wall time.
+    pub fn tick(&mut self, tick_ns: u64) {
+        self.ticks.record(tick_ns);
+        self.second_ticks += 1;
+    }
+
+    /// Records a frame `frame_ns` long. Once a second has passed, the ticks recorded over it (scaled to exactly one
+    /// second, to the nearest tick) become the rate shown, and the count starts again.
+    pub fn frame(&mut self, frame_ns: u64) {
+        self.frames.record(frame_ns);
+        self.second_ns = self.second_ns.saturating_add(frame_ns);
+        if self.second_ns >= NS_PER_SECOND {
+            let per_second = (u128::from(self.second_ticks) * u128::from(NS_PER_SECOND)
+                + u128::from(self.second_ns / 2))
+                / u128::from(self.second_ns);
+            self.rate = u32::try_from(per_second).unwrap_or(u32::MAX);
+            (self.second_ns, self.second_ticks) = (0, 0);
+        }
+    }
+
+    /// The overlay's numbers now, for a session at `tick` with `hash` whose frame draws `draw_items` game items.
+    pub fn stats(&self, tick: u32, hash: StateHash, draw_items: usize) -> OverlayStats {
+        OverlayStats {
+            frame: self.frames.summary(),
+            tick_ns: self.ticks.summary().median_ns,
+            ticks_per_second: self.rate,
+            draw_items,
+            tick,
+            hash,
+        }
+    }
+}
+
+const NS_PER_SECOND: u64 = 1_000_000_000;
