@@ -1,0 +1,106 @@
+-- Builds the Aseprite fixtures for xtask's Aseprite tests with Aseprite 1.3 itself. In an empty folder, save this
+-- file as make_fixtures.lua and run `aseprite -b --script make_fixtures.lua`. Then, for each of rgba, indexed and
+-- gray, `xxd -p NAME.aseprite > NAME.aseprite.txt` gives the fixture and `aseprite -b NAME.aseprite --save-as
+-- NAME-{frame}.png` gives Aseprite's own flattened frames, which the flattening test compares against.
+
+local function px(img, x, y, r, g, b, a) img:drawPixel(x, y, Color{ r = r, g = g, b = b, a = a }) end
+
+-- rgba.aseprite: 4x3, three frames of 100, 150 and 80 ms, four layers and a hidden group, every tag direction.
+local spr = Sprite(4, 3, ColorMode.RGB)
+local back = spr.layers[1]
+back.name = "back"
+local mid = spr:newLayer()
+mid.name = "mid"
+mid.opacity = 128
+local hidden = spr:newLayer()
+hidden.name = "hidden"
+hidden.isVisible = false
+local group = spr:newGroup()
+group.name = "fx"
+group.isVisible = false
+local spark = spr:newLayer()
+spark.name = "spark"
+spark.parent = group
+local top = spr:newLayer()
+top.name = "top"
+spr:newFrame()
+spr:newFrame()
+spr.frames[1].duration = 0.1
+spr.frames[2].duration = 0.15
+spr.frames[3].duration = 0.08
+for i = 1, 3 do
+  if back:cel(i) then spr:deleteCel(back, i) end
+  if top:cel(i) then spr:deleteCel(top, i) end
+end
+local b = Image(4, 3, ColorMode.RGB)
+for y = 0, 2 do for x = 0, 3 do px(b, x, y, 40 * x, 60 * y, 200, 255) end end
+px(b, 3, 2, 0, 0, 0, 0)
+spr:newCel(back, 1, b, Point(0, 0))
+spr:newCel(back, 3, b, Point(0, 0))
+app.range.layers = { back }
+app.range.frames = { spr.frames[1], spr.frames[2] }
+app.command.LinkCels()
+local m = Image(2, 2, ColorMode.RGB)
+px(m, 0, 0, 255, 0, 0, 255)
+px(m, 1, 0, 0, 255, 0, 200)
+px(m, 0, 1, 255, 255, 0, 100)
+spr:newCel(mid, 1, m, Point(1, 0))
+spr:newCel(mid, 2, m, Point(2, 1))
+local h = Image(4, 3, ColorMode.RGB)
+h:clear(Color{ r = 9, g = 9, b = 9, a = 255 })
+spr:newCel(hidden, 1, h, Point(0, 0))
+spr:newCel(spark, 2, h, Point(0, 0))
+local t = Image(1, 1, ColorMode.RGB)
+px(t, 0, 0, 255, 255, 255, 64)
+spr:newCel(top, 2, t, Point(0, 2))
+local c = spr:newCel(top, 3, t, Point(3, 0))
+c.opacity = 128
+local function tag(from, to, name, dir, repeats)
+  local tg = spr:newTag(from, to)
+  tg.name = name
+  tg.aniDir = dir
+  tg.repeats = repeats or 0
+end
+tag(1, 2, "walk", AniDir.FORWARD)
+tag(1, 3, "rewind", AniDir.REVERSE)
+tag(1, 3, "bounce", AniDir.PING_PONG)
+tag(2, 3, "bounce_back", AniDir.PING_PONG_REVERSE)
+tag(2, 3, "Hit Back", AniDir.REVERSE, 1)
+spr:saveAs("rgba.aseprite")
+
+-- indexed.aseprite: 3x2, palette of four, transparent index 0, a background layer under a normal one.
+local ind = Sprite(3, 2, ColorMode.INDEXED)
+ind:setPalette(Palette(4))
+local pal = ind.palettes[1]
+pal:setColor(0, Color{ r = 10, g = 20, b = 30, a = 255 })
+pal:setColor(1, Color{ r = 255, g = 0, b = 0, a = 255 })
+pal:setColor(2, Color{ r = 0, g = 255, b = 0, a = 255 })
+pal:setColor(3, Color{ r = 0, g = 0, b = 255, a = 255 })
+ind.transparentColor = 0
+app.command.BackgroundFromLayer()
+local bg = ind.layers[1]
+local bi = Image(3, 2, ColorMode.INDEXED)
+bi:drawPixel(0, 0, 0)
+bi:drawPixel(1, 0, 1)
+bi:drawPixel(2, 0, 2)
+bi:drawPixel(0, 1, 3)
+bi:drawPixel(1, 1, 0)
+bi:drawPixel(2, 1, 1)
+ind.cels[1].image = bi
+local fg = ind:newLayer()
+fg.name = "fg"
+local fi = Image(3, 2, ColorMode.INDEXED)
+fi:clear(0)
+fi:drawPixel(1, 1, 3)
+fi:drawPixel(2, 0, 3)
+ind:newCel(fg, 1, fi, Point(0, 0))
+ind:saveAs("indexed.aseprite")
+
+-- gray.aseprite: 2x2 grayscale with alpha, one frame, no tags.
+local g = Sprite(2, 2, ColorMode.GRAY)
+local gi = Image(2, 2, ColorMode.GRAY)
+gi:drawPixel(0, 0, Color{ gray = 0, alpha = 255 })
+gi:drawPixel(1, 0, Color{ gray = 128, alpha = 255 })
+gi:drawPixel(0, 1, Color{ gray = 255, alpha = 128 })
+g.cels[1].image = gi
+g:saveAs("gray.aseprite")

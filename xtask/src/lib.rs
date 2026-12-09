@@ -2,6 +2,7 @@
 
 pub mod fonts;
 
+pub mod aseprite;
 pub mod assets;
 pub mod audio;
 pub mod bundle;

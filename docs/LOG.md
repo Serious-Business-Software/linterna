@@ -5230,3 +5230,16 @@ CLIPPY_EXIT=0
 TEST_EXIT=0
 binaries 866 passed 2816 failed 0
 ```
+
+## [Q2-2] Read Aseprite headers, frames, layers and tags
+
+Plan: lane Q-2 lets `assets.json` list Aseprite files directly. This step adds `xtask::aseprite::parse`, which reads a file as the public format spec lays it out: the 128-byte header (canvas size, colour depth, flags, default speed, transparent index), each frame's header and duration (a zero duration falls back to the header's speed), and the layer (`0x2004`) and tags (`0x2018`) chunks, skipping every other chunk by its size. Cels and palettes come in Q2-3. Every read is bounds-checked, so a truncated or corrupted file is an error naming what was being read and at which byte, never a panic; the canvas is capped at 4096 pixels a side and 2^24 pixels over all frames before anything is allocated from it, and tags must run forwards inside the file. The fixtures in `xtask/tests/data/aseprite/` were written by Aseprite 1.3 itself in batch mode from `make_fixtures.lua.txt` (committed beside them, with how to regenerate) and are stored as hex text, since the test directories take only text and PNG data. The first failing test is `xtask/tests/aseprite_parse.rs`; it does not build on the parent, which has no `xtask::aseprite`.
+
+Results: `aseprite_parse` passes (3 tests): the rgba fixture's 4x3 canvas, frame durations 100, 150 and 80 ms, six layers with visibility, nesting and opacity (Aseprite 1.3 writes the group's opacity as 0), and its five tags with directions and repeat counts; the indexed and grayscale fixtures' depths, transparent index and background flag; and clear errors for truncation, a bad magic number, colour depth 24, a 5000-pixel width, zero frames and a bad frame magic. 296 changed lines of non-test source. Checked on the commit in its own checkout:
+
+```
+FMT_OK
+CLIPPY_EXIT=0
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+TEST_EXIT=0
+```
