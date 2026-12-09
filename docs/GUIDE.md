@@ -77,7 +77,7 @@ A game never sees keys. Each tick it gets `inputs.players[p]` for four players: 
 
 Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
 
-Two keys belong to the window: F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+Three keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](#the-debug-overlay)), F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
 
 ```rust
 impl Game for CoinRush {
@@ -267,6 +267,21 @@ cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
 `linterna play <game> --config file.json` also reloads the config file when it changes.
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
+
+## The debug overlay
+
+Every game gets a debug overlay for free. Press F3 in the window or the web player to show a small panel in the top-left corner with the frame time (median and 99th percentile), the time one sim tick takes, ticks run per second, the number of items the game drew, the current tick and the first eight hex digits of the state hash. Press F3 again to hide it. `linterna::play(config).debug_overlay(true)` starts it shown.
+
+The overlay is drawn on top of a copy of the frame's draw list and never touches the session, so it changes no state hash, recorded input, replay or capture. F3 itself never reaches the game. A game that wants F3 for itself turns the key off with one line in its `Game` impl:
+
+```rust
+impl Game for CoinRush {
+    // ...
+    const DEBUG_OVERLAY_KEY: bool = false;
+}
+```
+
+The same numbers are there without a window: `linterna::runtime::overlay::OverlayStats` gives the panel's lines with `lines()` or one line with `describe()`.
 
 ## Tile maps from a sprite sheet
 

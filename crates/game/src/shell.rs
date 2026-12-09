@@ -315,6 +315,7 @@ impl<G: Game> Game for Shell<G> {
     const ESCAPE: crate::EscapeKey = crate::EscapeKey::Back;
     const ORIENTATION: crate::platform::Orientation = G::ORIENTATION;
     const TOUCH: crate::platform::TouchMode = G::TOUCH;
+    const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
 
     fn init(config: &Self::Config, seed: u32) -> Result<Self, ConfigError> {
         let inner = G::init(config, seed)?;

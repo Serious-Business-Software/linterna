@@ -16,6 +16,7 @@ use runtime::config::{Common, session_at};
 use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
+use runtime::overlay::{DebugOverlay, OverlayMeter};
 use runtime::plans::Plans;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -168,6 +169,10 @@ struct Player<G: Game> {
     prev: DrawList,
     curr: DrawList,
     plans: Plans,
+    /// Whether the debug overlay is shown (F3), its numbers, and the draw list with its panel added.
+    debug: DebugOverlay,
+    meter: OverlayMeter,
+    overlay: DrawList,
 }
 
 impl<G: Game> Player<G> {
@@ -271,7 +276,10 @@ impl<G: Game> Player<G> {
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
             let settings = G::audio_settings(state);
+            let started = Instant::now();
             self.session.step(&inputs);
+            let tick_ns = started.elapsed().as_nanos();
+            self.meter.tick(u64::try_from(tick_ns).unwrap_or(u64::MAX));
             ran += 1;
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
@@ -315,10 +323,25 @@ impl<G: Game> Player<G> {
         let Some(g) = slot.as_mut() else { return };
         if !g.is_hidden() {
             let (state, tick) = (self.session.state(), self.session.tick_index());
-            let lists = [&self.prev, &self.curr];
-            let frame = self.plans.frame::<G>(state, lists, tick, frac);
-            if let Err(e) = g.present_game(&frame) {
-                show_fallback(&format!("drawing failed: {e:#}"));
+            let curr = if self.debug.is_shown() {
+                self.overlay.clear();
+                for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
+                    let space = self.curr.space(i);
+                    self.overlay.push_in(space, *id, *snap, item.clone());
+                }
+                let items = self.curr.items().len();
+                let stats = self.meter.stats(tick, self.session.hash(), items);
+                stats.draw(&mut self.overlay);
+                &self.overlay
+            } else {
+                &self.curr
+            };
+            let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, frac);
+            match g.present_game(&frame) {
+                // A frame of a page that is not running passes no time, so the meter does not count it.
+                Ok(_) if ns > 0 => self.meter.frame(ns),
+                Ok(_) => {}
+                Err(e) => show_fallback(&format!("drawing failed: {e:#}")),
             }
         }
         g.window.request_redraw();
@@ -398,7 +421,9 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
                 }
-                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
+                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat)
+                    && !self.debug.takes(&event)
+                {
                     self.host.device(event);
                 }
             }
@@ -487,6 +512,9 @@ fn run<G: Game + 'static>(
         prev,
         curr,
         plans,
+        debug: DebugOverlay::for_game::<G>(false),
+        meter: OverlayMeter::default(),
+        overlay: DrawList::default(),
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);

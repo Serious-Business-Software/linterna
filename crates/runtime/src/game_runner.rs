@@ -8,6 +8,7 @@ use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
+use crate::overlay::{DebugOverlay, OverlayMeter};
 use crate::plans::Plans;
 use crate::stats::{FrameStats, WINDOW};
 #[cfg(feature = "audio")]
@@ -32,6 +33,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::KeyCode;
 use winit::window::{Window, WindowId};
 
+/// Nanoseconds since `start`.
+fn nanos_since(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// Frames between title updates.
 const TITLE_EVERY: u64 = 30;
 
@@ -45,6 +51,8 @@ pub struct PlayOptions {
     pub watch_config: Option<crate::config::ConfigWatch>,
     /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
     pub bug_reports: Option<std::path::PathBuf>,
+    /// Starts the debug overlay shown; F3 shows and hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false.
+    pub debug_overlay: bool,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
 }
@@ -148,8 +156,12 @@ struct GameRunner<G: Game> {
     touch: TouchPad,
     /// The first finger as the pointer, for games whose `Game::TOUCH` is `TouchMode::Pointer` (M-31).
     pointer: TouchPointer,
-    /// The current draw list with the touch controls added, rebuilt each frame they are shown.
+    /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
+    /// Whether the debug overlay is shown, and its key.
+    debug: DebugOverlay,
+    /// Frame and tick times for the debug overlay.
+    meter: OverlayMeter,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
     suspended: bool,
     /// The device as games see it in `draw_on` (F-159).
@@ -255,7 +267,9 @@ impl<G: Game> GameRunner<G> {
             };
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
+            let started = Instant::now();
             self.session.step(&inputs);
+            self.meter.tick(nanos_since(started));
             if self.replay.is_none() {
                 self.send_rumbles();
             }
@@ -279,7 +293,10 @@ impl<G: Game> GameRunner<G> {
             }
         }
         match self.draw(frac) {
-            Ok(true) => self.stats.record(elapsed_ns),
+            Ok(true) => {
+                self.stats.record(elapsed_ns);
+                self.meter.frame(elapsed_ns);
+            }
             Ok(false) => {}
             Err(e) => {
                 self.error = Some(e);
@@ -322,13 +339,20 @@ impl<G: Game> GameRunner<G> {
             return Ok(false);
         }
         let (state, tick) = (self.session.state(), self.session.tick_index());
-        let curr = if self.touch.is_shown() {
+        let curr = if self.touch.is_shown() || self.debug.is_shown() {
             self.overlay.clear();
             for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
                 let space = self.curr.space(i);
                 self.overlay.push_in(space, *id, *snap, item.clone());
             }
-            self.touch.draw(&mut self.overlay);
+            if self.touch.is_shown() {
+                self.touch.draw(&mut self.overlay);
+            }
+            if self.debug.is_shown() {
+                let items = self.curr.items().len();
+                let stats = self.meter.stats(tick, self.session.hash(), items);
+                stats.draw(&mut self.overlay);
+            }
             &self.overlay
         } else {
             &self.curr
@@ -482,6 +506,12 @@ impl<G: Game> GameRunner<G> {
             if let Err(e) = crate::bug_report::save_with(&self.session, dir, quality) {
                 eprintln!("bug report not saved: {e:#}");
             }
+            return;
+        }
+        // F3 shows and hides the debug overlay; its press and release never reach the game.
+        if let Some(input::HostEvent::Device(device)) = crate::input::desktop::translate(report)
+            && self.debug.takes(&device)
+        {
             return;
         }
         self.desktop.push(report);
@@ -761,6 +791,8 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
             touch
         },
         overlay: DrawList::default(),
+        debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
+        meter: OverlayMeter::default(),
         suspended: false,
         platform,
         safe: [0.0; 4],
@@ -907,6 +939,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             replay: None,
             watch_config: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
+            debug_overlay: false,
             #[cfg(feature = "audio")]
             audio: None,
         },

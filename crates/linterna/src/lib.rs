@@ -94,6 +94,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         bindings: bindings::ActionMap::default(),
         binds: Vec::new(),
+        debug_overlay: false,
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -108,6 +109,7 @@ pub struct Play<G: game::Game> {
     bug_reports: Option<std::path::PathBuf>,
     bindings: bindings::ActionMap,
     binds: Vec<(usize, bindings::Action, String)>,
+    debug_overlay: bool,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -134,6 +136,19 @@ impl<G: game::Game> Play<G> {
     pub fn bug_reports(mut self, dir: Option<std::path::PathBuf>) -> Self {
         self.bug_reports = dir;
         self
+    }
+
+    /// Starts the debug overlay shown (`true`) or hidden (`false`, the default). It shows the frame and tick times,
+    /// ticks per second, the draw item count, the tick and the state hash in the top-left corner, and F3 shows and
+    /// hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false. It never changes a hash or a replay.
+    pub fn debug_overlay(mut self, shown: bool) -> Self {
+        self.debug_overlay = shown;
+        self
+    }
+
+    /// The debug overlay `run` starts with: shown as [`Play::debug_overlay`] says, with the game's F3 setting.
+    pub fn overlay(&self) -> runtime::overlay::DebugOverlay {
+        runtime::overlay::DebugOverlay::for_game::<G>(self.debug_overlay)
     }
 
     /// Replaces the engine's default bindings (WASD, J or Shift and Space for player one, the arrows, `/` and Enter
@@ -216,6 +231,7 @@ impl<G: game::Game> Play<G> {
             replay: None,
             watch_config,
             bug_reports: self.bug_reports.clone(),
+            debug_overlay: self.debug_overlay,
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

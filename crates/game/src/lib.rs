@@ -96,6 +96,9 @@ pub trait Game: Sized {
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
     /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
     const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
+    /// Whether F3 shows and hides the debug overlay in the desktop window and the web player: true by default. A
+    /// game that uses F3 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
+    const DEBUG_OVERLAY_KEY: bool = true;
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);

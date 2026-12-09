@@ -203,6 +203,7 @@ pub fn execute_with_audio<G: Game>(
                     replay: None,
                     watch_config: None,
                     bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
+                    debug_overlay: false,
                     audio: player,
                 })
             };

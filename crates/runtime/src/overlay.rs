@@ -143,6 +143,11 @@ impl DebugOverlay {
         }
     }
 
+    /// Starts shown or hidden, with the key on unless `G` sets `Game::DEBUG_OVERLAY_KEY` to false.
+    pub fn for_game<G: game::Game>(shown: bool) -> DebugOverlay {
+        DebugOverlay::new(shown, G::DEBUG_OVERLAY_KEY)
+    }
+
     /// True while the panel is drawn.
     pub fn is_shown(&self) -> bool {
         self.shown
