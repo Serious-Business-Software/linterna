@@ -246,6 +246,7 @@ impl Composer {
         }
         let quality = frame.plan.quality_override().unwrap_or(self.quality);
         let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
+        self.chain.quality = quality;
         let scene_size = resolved.scene();
         if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
             self.scene = Some(slot(gpu, scene_size));

@@ -10,10 +10,10 @@ use crate::pipeline::OFFSCREEN_FORMAT;
 use crate::plan::Pass;
 use crate::plan::uniforms::{frame_uniforms, param_block};
 use crate::pool::{Pool, Slot, copy_rect};
-use crate::post::builtin;
+use crate::post::{BloomStep, BloomTexture, bloom, builtin};
 use crate::shader::{ShaderError, ShaderErrorKind, compose};
 use fixed::Fx;
-use game::render::{PostPass, ShaderKind, ShaderSource, TextureRef};
+use game::render::{PostPass, Quality, ShaderKind, ShaderSource, TextureRef};
 use game::{AtlasRect, SpriteId};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
@@ -48,6 +48,8 @@ pub struct Chain {
     blank: wgpu::TextureView,
     /// Sprite frames bound to extra slots, each copied out of its atlas page once.
     sprites: Vec<((SpriteId, AtlasRect), wgpu::TextureView)>,
+    /// The frame's quality tier, which sets bloom's levels.
+    pub quality: Quality,
     /// Built-in pipelines, made on first use; an error keeps its pass the identity.
     pipelines: BTreeMap<&'static str, Result<wgpu::RenderPipeline, ShaderError>>,
 }
@@ -111,6 +113,7 @@ impl Chain {
             sampler,
             blank,
             sprites,
+            quality: Quality::Full,
             pipelines,
         }
     }
@@ -137,6 +140,15 @@ impl Chain {
         copy_rect(&mut enc, target, area, &source, [0, 0]);
         let mut ran = false;
         for pass in chain {
+            let steps = post_pass(pass).and_then(|p| bloom(p, size, self.quality));
+            if let Some(steps) = steps {
+                let input = if ran { &a } else { &source };
+                if self.bloom(gpu, (&mut enc, pool), &steps, [input, &b], frame) {
+                    std::mem::swap(&mut a, &mut b);
+                    ran = true;
+                }
+                continue;
+            }
             let Some(single) = post_pass(pass).and_then(builtin) else {
                 continue;
             };
@@ -158,6 +170,37 @@ impl Chain {
         let whole = [0, 0, size[0], size[1]];
         copy_rect(&mut enc, &source, whole, target, [area[0], area[1]]);
         gpu.queue.submit([enc.finish()]);
+    }
+
+    /// Records a bloom's steps from `input` to `output`, its levels in pool textures; false when a step has no
+    /// pipeline, so the whole bloom is the identity.
+    fn bloom(
+        &mut self,
+        gpu: &Gpu,
+        (enc, pool): (&mut wgpu::CommandEncoder, &mut Pool),
+        steps: &[BloomStep],
+        [input, output]: [&Slot; 2],
+        frame: (&GameFrame, u32),
+    ) -> bool {
+        let mut levels = vec![(BloomTexture::Input, input.clone())];
+        for s in steps {
+            let out = match s.output {
+                BloomTexture::Output => output.clone(),
+                // Levels are half floats too, so 8-bit rounding does not build up from level to level; the same
+                // `Rgba8Unorm` fallback (R-5) would apply here.
+                _ => pool.take_as(gpu, s.size, FLOAT_FORMAT),
+            };
+            levels.push((s.output, out.clone()));
+            let find = |t| levels.iter().find(|l| l.0 == t).map(|l| l.1.view.clone());
+            let (Some(from), extra) = (find(s.input), s.extra.and_then(find)) else {
+                return false;
+            };
+            let step = Step(s.shader, s.params, &from, [extra.as_ref(), None], &out);
+            if !self.step(gpu, enc, step, frame) {
+                return false;
+            }
+        }
+        true
     }
 
     /// Records one step; false when its shader has no pipeline, so the step is the identity.
