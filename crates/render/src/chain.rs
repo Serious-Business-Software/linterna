@@ -2,6 +2,7 @@
 //! the area is copied into one of two pool textures of its size, each pass reads one and writes the other, and the
 //! result is copied back into the area, so nothing outside it changes. A pass that cannot run is the identity.
 
+use crate::atlas::{Page, decode_pages};
 use crate::compose::{GameFrame, fill};
 use crate::gpu::Gpu;
 use crate::light::begin;
@@ -12,7 +13,8 @@ use crate::pool::{Pool, Slot, copy_rect};
 use crate::post::builtin;
 use crate::shader::{ShaderError, ShaderErrorKind, compose};
 use fixed::Fx;
-use game::render::{PostPass, ShaderKind, ShaderSource};
+use game::render::{PostPass, ShaderKind, ShaderSource, TextureRef};
+use game::{AtlasRect, SpriteId};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
 
@@ -44,6 +46,8 @@ pub struct Chain {
     sampler: wgpu::Sampler,
     /// A transparent texel for an unset extra slot.
     blank: wgpu::TextureView,
+    /// Sprite frames bound to extra slots, each copied out of its atlas page once.
+    sprites: Vec<((SpriteId, AtlasRect), wgpu::TextureView)>,
     /// Built-in pipelines, made on first use; an error keeps its pass the identity.
     pipelines: BTreeMap<&'static str, Result<wgpu::RenderPipeline, ShaderError>>,
 }
@@ -100,12 +104,13 @@ impl Chain {
         });
         let blank = crate::pool::slot(gpu, [1, 1]).view;
         fill(gpu, &blank, [0.0; 4]);
-        let pipelines = BTreeMap::new();
+        let (sprites, pipelines) = (Vec::new(), BTreeMap::new());
         Chain {
             groups,
             layout,
             sampler,
             blank,
+            sprites,
             pipelines,
         }
     }
@@ -136,7 +141,11 @@ impl Chain {
                 continue;
             };
             let input = if ran { &a } else { &source };
-            let step = Step(single.shader, single.params, &input.view, [None; 2], &b);
+            let owned = single
+                .textures
+                .map(|t| t.and_then(|t| self.texture(gpu, t)));
+            let extras = [owned[0].as_ref(), owned[1].as_ref()];
+            let step = Step(single.shader, single.params, &input.view, extras, &b);
             if self.step(gpu, &mut enc, step, frame) {
                 std::mem::swap(&mut a, &mut b);
                 ran = true;
@@ -216,6 +225,23 @@ impl Chain {
         })
     }
 
+    /// The texture a pass's extra slot names: a sprite frame, copied out of its atlas page the first time.
+    fn texture(&mut self, gpu: &Gpu, t: TextureRef) -> Option<wgpu::TextureView> {
+        let TextureRef::Sprite { sprite, frame } = t else {
+            return None;
+        };
+        let rect = sprite.rect(frame)?;
+        let key = (sprite, rect);
+        if let Some((_, view)) = self.sprites.iter().find(|s| s.0 == key) {
+            return Some(view.clone());
+        }
+        let pages = decode_pages(sprite.atlas()).ok()?;
+        let page = pages.get(usize::from(rect.page))?;
+        let view = upload_rect(gpu, page, rect)?;
+        self.sprites.push((key, view.clone()));
+        Some(view)
+    }
+
     /// The pipeline of built-in shader `name`, made the first time it is asked for.
     fn builtin_pipeline(&mut self, gpu: &Gpu, name: &'static str) -> Option<&wgpu::RenderPipeline> {
         if !self.pipelines.contains_key(name) {
@@ -285,4 +311,40 @@ fn create(
     #[cfg(target_arch = "wasm32")]
     drop(error);
     Ok(pipeline)
+}
+
+/// `rect` of `page` as its own sampleable sRGB texture; `None` when the rectangle is empty or leaves the page.
+fn upload_rect(gpu: &Gpu, page: &Page, rect: AtlasRect) -> Option<wgpu::TextureView> {
+    let [x, y, w, h] = [rect.x, rect.y, rect.w, rect.h].map(u32::from);
+    if w == 0 || h == 0 || x + w > page.size[0] || y + h > page.size[1] {
+        return None;
+    }
+    let rows = (y..y + h).flat_map(|r| {
+        let start = ((r * page.size[0] + x) * 4) as usize;
+        page.rgba[start..start + (w * 4) as usize].iter().copied()
+    });
+    let rgba: Vec<u8> = rows.collect();
+    let size = wgpu::Extent3d {
+        width: w,
+        height: h,
+        depth_or_array_layers: 1,
+    };
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("post sprite"),
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: OFFSCREEN_FORMAT,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let layout = wgpu::TexelCopyBufferLayout {
+        offset: 0,
+        bytes_per_row: Some(4 * w),
+        rows_per_image: Some(h),
+    };
+    gpu.queue
+        .write_texture(texture.as_image_copy(), &rgba, layout, size);
+    Some(texture.create_view(&Default::default()))
 }
