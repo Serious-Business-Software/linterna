@@ -1,8 +1,8 @@
 //! What each widget draws inside its box, by the default theme metrics of the Clarifications: text from the
 //! layout's text boxes, the toggle's box and mark, the progress bar's fill and an image's sprite.
 
-use super::Scene;
 use super::paint::{Painter, Px};
+use super::{Scene, values};
 use crate::layout::{RunKind, width_of};
 use crate::{Style, WidgetState};
 use game::Rgba;
@@ -93,6 +93,9 @@ pub(crate) fn content(p: &mut Painter, scene: &Scene, i: usize, style: &Style) {
                 false,
             );
         }
+        Role::Slider => values::slider(p, scene, i, c, style),
+        Role::Slot => values::slot(p, scene, i, c, style),
+        Role::TextField => values::field(p, scene, i, c, style),
         Role::Progress => {
             let r = inset(scene.rect(i), [i32::from(style.border_width); 4]);
             let part = (i64::from(r[2]) * i64::from(w.value.clamp(0, 1 << 16))) >> 16;
@@ -104,7 +107,7 @@ pub(crate) fn content(p: &mut Painter, scene: &Scene, i: usize, style: &Style) {
 }
 
 /// The widget's laid-out lines in `c`: from the top-left, or centred both ways.
-fn lines(p: &mut Painter, scene: &Scene, i: usize, c: Px, color: Rgba, centred: bool) {
+pub(crate) fn lines(p: &mut Painter, scene: &Scene, i: usize, c: Px, color: Rgba, centred: bool) {
     let Some(text) = scene.layout.text(i) else {
         return;
     };

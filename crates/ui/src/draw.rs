@@ -2,6 +2,7 @@
 //! layers 100 to 127, with ids from [`UI_IDS`] upward in tree order and `snap` set. An empty tree appends nothing.
 
 mod paint;
+mod values;
 mod widgets;
 
 pub use paint::text_color;
@@ -29,6 +30,7 @@ pub(crate) struct Scene<'a> {
     pub tree: &'a UiTree,
     pub layout: &'a Layout,
     pub env: &'a UiEnv,
+    pub view: &'a UiView,
 }
 
 impl Scene<'_> {
@@ -75,8 +77,13 @@ pub fn draw(
     if tree.is_empty() {
         return;
     }
-    let _ = (strings, view);
-    let scene = Scene { tree, layout, env };
+    let _ = strings;
+    let scene = Scene {
+        tree,
+        layout,
+        env,
+        view,
+    };
     let mut p = Painter {
         out,
         ids: DrawIds::new(UI_IDS),
@@ -104,6 +111,16 @@ pub fn draw(
         p.layer = layers[i];
         widget(&mut p, &scene, i);
     }
+    // Scroll bars draw over their content, in their root's layer.
+    for (i, w) in widgets.iter().enumerate() {
+        if matches!(w.role, Role::Scroll | Role::List) {
+            p.layer = layers[i];
+            let text = theme
+                .style(w.role, w.class, scene.state(i), env.contrast)
+                .text;
+            values::scroll_bar(&mut p, &scene, i, text);
+        }
+    }
 }
 
 /// How many layers past the first screens and modals may take.
@@ -114,6 +131,9 @@ const MODAL_LAYER_COUNT: i8 = 8;
 fn widget(p: &mut Painter, scene: &Scene, i: usize) {
     let w = &scene.tree.widgets()[i];
     let state = scene.state(i);
+    if w.role == Role::Tabs {
+        return values::tabs(p, scene, i, state);
+    }
     let style = p.theme.style(w.role, w.class, state, scene.env.contrast);
     p.frame(scene.rect(i), &style);
     widgets::content(p, scene, i, &style);
