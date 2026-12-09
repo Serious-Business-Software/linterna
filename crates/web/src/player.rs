@@ -4,6 +4,8 @@ use crate::gfx::init_gfx;
 use crate::input::{
     WebGamepads, WebInput, cursor_event, key_event, mouse_button_event, wheel_event,
 };
+use crate::progress::WebProgress;
+use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
@@ -18,6 +20,8 @@ use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
 use runtime::overlay::{DebugOverlay, OverlayMeter};
 use runtime::plans::Plans;
+use runtime::progress::ProgressKeeper;
+use runtime::toast::Toasts;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -173,6 +177,9 @@ struct Player<G: Game> {
     debug: DebugOverlay,
     meter: OverlayMeter,
     overlay: DrawList,
+    /// The game's achievements and high scores in `localStorage`, and toasts for new unlocks.
+    progress: ProgressKeeper<WebProgress<LocalStorage>>,
+    toasts: Toasts,
 }
 
 impl<G: Game> Player<G> {
@@ -283,6 +290,12 @@ impl<G: Game> Player<G> {
             ran += 1;
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
+            if let Err(e) = self.progress.after_tick(self.session.events()) {
+                web_sys::console::error_1(
+                    &format!("achievements and scores not saved: {e}").into(),
+                );
+            }
+            self.toasts.push_all(self.progress.take_unlocked());
             if let Some(audio) = self.audio.as_mut() {
                 if let Some(next) =
                     G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
@@ -323,15 +336,19 @@ impl<G: Game> Player<G> {
         let Some(g) = slot.as_mut() else { return };
         if !g.is_hidden() {
             let (state, tick) = (self.session.state(), self.session.tick_index());
-            let curr = if self.debug.is_shown() {
+            self.toasts.advance(ns);
+            let curr = if self.debug.is_shown() || self.toasts.is_shown() {
                 self.overlay.clear();
                 for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
                     let space = self.curr.space(i);
                     self.overlay.push_in(space, *id, *snap, item.clone());
                 }
-                let items = self.curr.items().len();
-                let stats = self.meter.stats(tick, self.session.hash(), items);
-                stats.draw(&mut self.overlay);
+                if self.debug.is_shown() {
+                    let items = self.curr.items().len();
+                    let stats = self.meter.stats(tick, self.session.hash(), items);
+                    stats.draw(&mut self.overlay);
+                }
+                self.toasts.draw(&mut self.overlay);
                 &self.overlay
             } else {
                 &self.curr
@@ -515,11 +532,25 @@ fn run<G: Game + 'static>(
         debug: DebugOverlay::for_game::<G>(false),
         meter: OverlayMeter::default(),
         overlay: DrawList::default(),
+        progress: web_progress::<G>(),
+        toasts: Toasts::default(),
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);
     el.spawn_app(player);
     Ok(())
+}
+
+/// The game's achievements and high scores in the page's `localStorage`; an unreadable record is set aside and
+/// reported on the console.
+fn web_progress<G: Game>() -> ProgressKeeper<WebProgress<LocalStorage>> {
+    let store = WebProgress::new(LocalStorage, G::NAME);
+    let (keeper, warning) =
+        ProgressKeeper::for_run(store, G::achievements(), G::score_tables(), false);
+    if let Some(warning) = warning {
+        web_sys::console::error_1(&format!("achievements and scores: {warning}").into());
+    }
+    keeper
 }
 
 /// The game's audio player on Web Audio (silent when the browser has none), with the gesture listeners that unlock it.

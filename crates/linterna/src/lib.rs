@@ -108,6 +108,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         bindings: bindings::ActionMap::default(),
         binds: Vec::new(),
         debug_overlay: false,
+        progress: runtime::platform::data_dir(G::NAME).map(|dir| dir.join("saves")),
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -123,6 +124,7 @@ pub struct Play<G: game::Game> {
     bindings: bindings::ActionMap,
     binds: Vec<(usize, bindings::Action, String)>,
     debug_overlay: bool,
+    progress: Option<std::path::PathBuf>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -157,6 +159,19 @@ impl<G: game::Game> Play<G> {
     pub fn debug_overlay(mut self, shown: bool) -> Self {
         self.debug_overlay = shown;
         self
+    }
+
+    /// Keeps the game's achievements and high scores (`Game::achievements`, `Game::score_tables`) in the
+    /// `linterna-progress` save slot in `dir`, or nowhere with `None`. By default `saves` in [`data_dir`] for the
+    /// game's name, or nowhere when the platform has none.
+    pub fn progress_saves(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.progress = dir;
+        self
+    }
+
+    /// The folder `run` keeps achievements and high scores in, if any (see [`Play::progress_saves`]).
+    pub fn progress_dir(&self) -> Option<&std::path::Path> {
+        self.progress.as_deref()
     }
 
     /// The debug overlay `run` starts with: shown as [`Play::debug_overlay`] says, with the game's F3 setting.
@@ -262,6 +277,7 @@ impl<G: game::Game> Play<G> {
             watch_config,
             bug_reports: self.bug_reports.clone(),
             debug_overlay: self.debug_overlay,
+            progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

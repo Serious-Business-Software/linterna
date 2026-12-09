@@ -204,6 +204,7 @@ pub fn execute_with_audio<G: Game>(
                     watch_config: None,
                     bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
                     debug_overlay: false,
+                    progress: Some(SaveSlots::next_to_config(common.config.as_deref())),
                     audio: player,
                 })
             };

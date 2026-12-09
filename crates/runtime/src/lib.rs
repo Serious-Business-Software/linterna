@@ -22,4 +22,5 @@ pub mod progress;
 pub mod saves;
 pub mod screenshot;
 pub mod stats;
+pub mod toast;
 pub mod view;

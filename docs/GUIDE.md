@@ -303,6 +303,61 @@ impl Game for CoinRush {
 
 The same numbers are there without a window: `linterna::runtime::overlay::OverlayStats` gives the panel's lines with `lines()` or one line with `describe()`.
 
+## Achievements and high scores
+
+A game declares its achievements and high-score tables as fixed lists and reports them from `tick`. The reports are events, like sounds and rumble, so they never change the state, a hash or a replay. The window, the iPhone and iPad app and the web player record them on the device, show a toast when an achievement unlocks, and keep them between runs. Headless runs, replays and the agent tools never write anything.
+
+```rust
+use linterna::game::progress::{Achievement, ScoreTable};
+
+static ACHIEVEMENTS: [Achievement; 3] = [
+    Achievement::new("first-coin", "First coin", "Pick up a coin."),
+    Achievement::new("vault", "The vault", "Find the hidden vault.").hidden(),
+    Achievement::new("hoarder", "Hoarder", "Pick up 1,000 coins in all.").target(1000),
+];
+const FIRST_COIN: u32 = 0; // the index in ACHIEVEMENTS
+const VAULT: u32 = 1;
+const HOARDER: u32 = 2;
+
+static TABLES: [ScoreTable; 2] = [
+    ScoreTable::new("coins", "Most coins", 10),
+    ScoreTable::new("fastest", "Fastest vault", 5).lower_is_better(),
+];
+const MOST_COINS: u32 = 0;
+
+impl Game for CoinRush {
+    // ...
+    fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+        if state.picked_up_a_coin {
+            ctx.unlock(FIRST_COIN);       // harmless to report again
+            ctx.add_progress(HOARDER, 1); // a count kept across runs; unlocks at 1,000
+        }
+        if state.in_vault {
+            ctx.unlock(VAULT);
+        }
+        if state.run_just_ended {
+            ctx.submit_score(MOST_COINS, state.coins as i32);
+        }
+    }
+
+    fn achievements() -> &'static [Achievement] {
+        &ACHIEVEMENTS
+    }
+
+    fn score_tables() -> &'static [ScoreTable] {
+        &TABLES
+    }
+}
+```
+
+`ctx.progress(id, value)` reports a value reached instead of an amount to add, such as the best combo in a run; the save keeps the highest. Progress stops at the target and unlocks the achievement there, and an achievement without a target only unlocks. The `id` strings are what the save keeps, so never change one once the game ships; the lists themselves can be reordered or grown.
+
+Each table keeps its best `size` scores, best first. A score equal to one already in the table ranks below it, so whoever reached a score first keeps the higher place, and a score that only ties the last place does not get in.
+
+On the desktop and on iOS the record is the `linterna-progress.json` save slot in `saves/` inside the game's data folder (`linterna::data_dir`); `linterna::play(config).progress_saves(Some(dir))` keeps it elsewhere and `.progress_saves(None)` keeps nothing. `linterna play` keeps it in `saves/` beside the config, with the shell's save slots. The web player keeps it in the browser's `localStorage` under `linterna.progress.<game>`. A record that cannot be read is moved aside (to `linterna-progress-unreadable.json`, or the same key with `.unreadable` added), reported, and play starts a new one.
+
+The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
@@ -609,5 +664,6 @@ impl HashState for Guard {
 
 ## Known gaps
 
+- A game cannot yet draw its own achievements list or high-score table from the saved record, because the simulation never reads the device's saves; the runners' toast is the only in-game view. Game Center is not connected.
 - Images and sounds are embedded at build time and do not reload while the game runs; configs do.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

@@ -10,7 +10,9 @@ use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
 use crate::overlay::{DebugOverlay, OverlayMeter};
 use crate::plans::Plans;
+use crate::progress::ProgressKeeper;
 use crate::stats::{FrameStats, WINDOW};
+use crate::toast::Toasts;
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
@@ -53,6 +55,9 @@ pub struct PlayOptions {
     pub bug_reports: Option<std::path::PathBuf>,
     /// Starts the debug overlay shown; F3 shows and hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false.
     pub debug_overlay: bool,
+    /// The save slots that keep the game's achievements and high scores (Q-8); `None` keeps nothing. A replay
+    /// never writes them.
+    pub progress: Option<crate::saves::SaveSlots>,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
 }
@@ -162,6 +167,10 @@ struct GameRunner<G: Game> {
     debug: DebugOverlay,
     /// Frame and tick times for the debug overlay.
     meter: OverlayMeter,
+    /// The game's achievements and high scores, recorded after each live tick.
+    progress: Option<ProgressKeeper<crate::saves::SaveSlots>>,
+    /// Toasts for achievements unlocked while playing.
+    toasts: Toasts,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
     suspended: bool,
     /// The device as games see it in `draw_on` (F-159).
@@ -275,6 +284,12 @@ impl<G: Game> GameRunner<G> {
             if self.replay.is_none() {
                 self.send_rumbles();
             }
+            if let Some(keeper) = self.progress.as_mut() {
+                if let Err(e) = keeper.after_tick(self.session.events()) {
+                    eprintln!("achievements and scores not saved: {e}");
+                }
+                self.toasts.push_all(keeper.take_unlocked());
+            }
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 if let Some(next) =
@@ -294,6 +309,7 @@ impl<G: Game> GameRunner<G> {
                 break;
             }
         }
+        self.toasts.advance(elapsed_ns);
         match self.draw(frac) {
             Ok(true) => {
                 self.stats.record(elapsed_ns);
@@ -341,7 +357,7 @@ impl<G: Game> GameRunner<G> {
             return Ok(false);
         }
         let (state, tick) = (self.session.state(), self.session.tick_index());
-        let curr = if self.touch.is_shown() || self.debug.is_shown() {
+        let curr = if self.touch.is_shown() || self.debug.is_shown() || self.toasts.is_shown() {
             self.overlay.clear();
             for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
                 let space = self.curr.space(i);
@@ -355,6 +371,7 @@ impl<G: Game> GameRunner<G> {
                 let stats = self.meter.stats(tick, self.session.hash(), items);
                 stats.draw(&mut self.overlay);
             }
+            self.toasts.draw(&mut self.overlay);
             &self.overlay
         } else {
             &self.curr
@@ -790,6 +807,19 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),
+        progress: opts.progress.map(|slots| {
+            let (keeper, warning) = ProgressKeeper::for_run(
+                slots,
+                G::achievements(),
+                G::score_tables(),
+                opts.replay.is_some(),
+            );
+            if let Some(warning) = warning {
+                eprintln!("achievements and scores: {warning}");
+            }
+            keeper
+        }),
+        toasts: Toasts::default(),
         suspended: false,
         platform,
         safe: [0.0; 4],
@@ -938,6 +968,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             watch_config: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             debug_overlay: false,
+            progress: None,
             #[cfg(feature = "audio")]
             audio: None,
         },

@@ -76,38 +76,50 @@ impl OverlayStats {
     /// Appends the panel to `out` in screen space: a see-through backing sized to the widest line, then each line
     /// in the default font. Ids run from [`DRAW_ID`]; nothing already in `out` changes.
     pub fn draw(&self, out: &mut DrawList) {
-        let lines = self.lines();
-        let font = FontId::DEFAULT.font().size(TEXT_PX);
-        let widest = lines
-            .iter()
-            .map(|line| font.map_or(0, |f| ceil(game::text::measure(f, line))))
-            .max()
-            .unwrap_or(0);
-        let line_height = font.map_or(LINE_STEP, |f| ceil(f.line_height));
-        let width = widest + PAD * 2;
-        let height = LINE_STEP * (lines.len() as i32 - 1) + line_height + PAD * 2;
-        let half = Vec2Fx::new(Fx::ratio(width, 2), Fx::ratio(height, 2));
-        let backing = DrawItem::Fill {
-            center: at(MARGIN, MARGIN).offset(half),
-            half,
-            shape: FillShape::Rect,
-            color: BACKING,
-            layer: LAYER - 1,
+        draw_panel(out, &self.lines(), MARGIN, MARGIN, DRAW_ID);
+    }
+}
+
+/// The width in pixels of a panel of `lines`: the widest line in the default font at [`TEXT_PX`], and padding.
+pub fn panel_width(lines: &[String]) -> i32 {
+    let font = FontId::DEFAULT.font().size(TEXT_PX);
+    let widest = lines
+        .iter()
+        .map(|line| font.map_or(0, |f| ceil(game::text::measure(f, line))))
+        .max()
+        .unwrap_or(0);
+    widest + PAD * 2
+}
+
+/// Appends a panel of `lines` to `out` in screen space with its top-left corner at `left`, `top`: a see-through
+/// backing, then each line in the default font, with ids from `first_id`. The overlay and the achievement toast
+/// use it.
+pub fn draw_panel(out: &mut DrawList, lines: &[String], left: i32, top: i32, first_id: u32) {
+    let font = FontId::DEFAULT.font().size(TEXT_PX);
+    let line_height = font.map_or(LINE_STEP, |f| ceil(f.line_height));
+    let width = panel_width(lines);
+    let height = LINE_STEP * (lines.len() as i32 - 1) + line_height + PAD * 2;
+    let half = Vec2Fx::new(Fx::ratio(width, 2), Fx::ratio(height, 2));
+    let backing = DrawItem::Fill {
+        center: at(left, top).offset(half),
+        half,
+        shape: FillShape::Rect,
+        color: BACKING,
+        layer: LAYER - 1,
+    };
+    out.push_in(Space::Screen, first_id, true, backing);
+    for (n, line) in (0..).zip(lines) {
+        let text = DrawItem::Text {
+            pos: at(left + PAD, top + PAD + LINE_STEP * n as i32),
+            text: line.clone(),
+            font: FontId::DEFAULT,
+            px: TEXT_PX,
+            color: Color::White,
+            align: Align::Left,
+            max_width: None,
+            layer: LAYER,
         };
-        out.push_in(Space::Screen, DRAW_ID, true, backing);
-        for (n, line) in (0..).zip(lines) {
-            let text = DrawItem::Text {
-                pos: at(MARGIN + PAD, MARGIN + PAD + LINE_STEP * n as i32),
-                text: line,
-                font: FontId::DEFAULT,
-                px: TEXT_PX,
-                color: Color::White,
-                align: Align::Left,
-                max_width: None,
-                layer: LAYER,
-            };
-            out.push_in(Space::Screen, DRAW_ID + 1 + n, true, text);
-        }
+        out.push_in(Space::Screen, first_id + 1 + n, true, text);
     }
 }
 

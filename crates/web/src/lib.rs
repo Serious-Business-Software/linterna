@@ -7,6 +7,7 @@ mod gfx;
 pub mod input;
 #[cfg(target_arch = "wasm32")]
 mod player;
+pub mod progress;
 pub mod settings;
 pub mod text;
 pub mod touch;
