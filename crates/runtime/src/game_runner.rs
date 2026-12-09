@@ -189,6 +189,8 @@ struct GameRunner<G: Game> {
     escape_quits: bool,
     replay: Option<ReplayInputs>,
     watch_config: Option<crate::config::ConfigWatch>,
+    /// Where F9 saves a bug report; the web player has no file system to save one to.
+    #[cfg(not(target_arch = "wasm32"))]
     bug_reports: Option<std::path::PathBuf>,
     error: Option<anyhow::Error>,
 }
@@ -810,6 +812,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         escape_quits: !mobile && escape_quits::<G>(),
         replay: opts.replay,
         watch_config: opts.watch_config,
+        #[cfg(not(target_arch = "wasm32"))]
         bug_reports: opts.bug_reports,
         error: None,
     };

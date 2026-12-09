@@ -44,8 +44,8 @@ struct Status {
 thread_local! {
     static STATUS: RefCell<Status> = RefCell::new(Status::default());
     static BINDINGS: RefCell<(u64, ActionMap)> = RefCell::new((0, ActionMap::default()));
-    static RUNNING_GAME: RefCell<Option<String>> = RefCell::new(None);
-    static RESTART: RefCell<Option<Vec<String>>> = RefCell::new(None);
+    static RUNNING_GAME: RefCell<Option<String>> = const { RefCell::new(None) };
+    static RESTART: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
 /// Validates restart overrides against the running game and queues them for the next frame.

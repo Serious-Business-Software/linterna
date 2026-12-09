@@ -57,13 +57,15 @@ impl SaveSlots {
         let temp = self
             .dir
             .join(format!(".{name}.{}.{seq}.tmp", std::process::id()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .with_context(|| format!("creating {}", temp.display()))?;
-        let result = file.write_all(&bytes).and_then(|()| file.sync_all());
-        drop(file);
+        // The file closes at the end of this block, before the rename.
+        let result = {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+                .with_context(|| format!("creating {}", temp.display()))?;
+            file.write_all(&bytes).and_then(|()| file.sync_all())
+        };
         let result = result.and_then(|()| fs::rename(&temp, &path));
         if result.is_err() {
             let _ = fs::remove_file(&temp);
