@@ -67,6 +67,8 @@ pub struct Resolver {
     /// Player one's buttons last tick.
     buttons: u16,
     touch: touch::Touch,
+    /// Cues for actions a full queue dropped this tick.
+    dropped: Vec<UiCue>,
     /// Ticks a touch is held still before its tooltip and drag: 300 ms at the tick rate.
     hold: u32,
 }
@@ -98,6 +100,7 @@ impl Resolver {
             repeat: nav::Repeat::default(),
             buttons: 0,
             touch: touch::Touch::default(),
+            dropped: Vec::new(),
             hold: (300 * hz.max(1)).div_ceil(1000),
         }
     }
@@ -137,7 +140,18 @@ impl Resolver {
         }
         self.keys(tree, layout, env, inputs);
         inputs.ui = self.queue.pop_front();
+        cx.cues.append(&mut self.dropped);
         cx.cues
+    }
+
+    /// The window lost focus: the queue, presses, drags, repeats and the tooltip are cleared.
+    pub fn blur(&mut self, view: &mut UiView) {
+        *self = Resolver {
+            hold: self.hold,
+            ..Resolver::new()
+        };
+        view.tooltip = None;
+        view.drag = None;
     }
 
     /// Actions waiting for later ticks.
@@ -154,8 +168,37 @@ impl Resolver {
         queued.or(tree.focus())
     }
 
+    /// Queues `action` by Fixed rule 12: a `Focus` replaces a queued `Focus`, a `Set` a queued `Set` on the same
+    /// widget, in place; anything else goes last, or is dropped with a cue when 16 are waiting.
     fn push(&mut self, action: UiAction) {
-        self.queue.push_back(action);
+        let merges = |queued: &UiAction| match (*queued, action) {
+            (UiAction::Focus(_), UiAction::Focus(_)) => true,
+            (UiAction::Set(a, _), UiAction::Set(b, _)) => a == b,
+            _ => false,
+        };
+        if let Some(queued) = self.queue.iter_mut().find(|a| merges(a)) {
+            *queued = action;
+        } else if self.queue.len() < QUEUE {
+            self.queue.push_back(action);
+        } else {
+            self.dropped.push(UiCue::DropRejected(target(action)));
+        }
+    }
+}
+
+/// The most actions waiting at once.
+const QUEUE: usize = 16;
+
+/// The widget an action names; `Back` names none and gives the default id.
+fn target(action: UiAction) -> WidgetId {
+    match action {
+        UiAction::Focus(id)
+        | UiAction::Activate(id)
+        | UiAction::Alternate(id)
+        | UiAction::Set(id, _)
+        | UiAction::Move { from: id, .. }
+        | UiAction::Text { field: id, .. } => id,
+        UiAction::Back => WidgetId::default(),
     }
 }
 
