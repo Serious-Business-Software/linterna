@@ -90,6 +90,13 @@ impl Painter<'_> {
         self.fill([x + w - t, y + t, t, h - 2 * t], color);
     }
 
+    /// Four strips `width` wide just outside `r`, the focus ring's shape.
+    pub fn ring(&mut self, r: Px, width: i32, color: Rgba) {
+        let [x, y, w, h] = r;
+        let t = width;
+        self.border([x - t, y - t, w + 2 * t, h + 2 * t], t, color);
+    }
+
     /// A widget's box in `style`: its nine-slice sprite when the atlas has it (else its fill), then its border.
     pub fn frame(&mut self, r: Px, style: &Style) {
         let sprite = style.sprite.as_deref();

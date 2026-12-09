@@ -1,6 +1,7 @@
 //! Drawing (Fixed rules 16 and 17): the UI appends ordinary draw items to the game's list, in `Space::Screen`,
 //! layers 100 to 127, with ids from [`UI_IDS`] upward in tree order and `snap` set. An empty tree appends nothing.
 
+mod overlay;
 mod paint;
 mod values;
 mod widgets;
@@ -31,6 +32,7 @@ pub(crate) struct Scene<'a> {
     pub layout: &'a Layout,
     pub env: &'a UiEnv,
     pub view: &'a UiView,
+    pub strings: &'a Strings<'a>,
 }
 
 impl Scene<'_> {
@@ -41,16 +43,21 @@ impl Scene<'_> {
         chain.into_iter().all(|k| widgets[k].enabled)
     }
 
+    /// Whether the widget at `i` is marked selected or is the held slot.
+    fn selected(&self, i: usize) -> bool {
+        let w = &self.tree.widgets()[i];
+        w.selected || (w.id.is_some() && self.tree.held() == w.id)
+    }
+
     /// The state the widget at `i` is drawn in: disabled, then focused, then selected (or the held slot), else
     /// normal.
     pub fn state(&self, i: usize) -> WidgetState {
         let w = &self.tree.widgets()[i];
-        let held = w.id.is_some() && self.tree.held() == w.id;
         if !self.enabled(i) {
             WidgetState::Disabled
         } else if w.id.is_some() && self.tree.focus() == w.id {
             WidgetState::Focused
-        } else if w.selected || held {
+        } else if self.selected(i) {
             WidgetState::Selected
         } else {
             WidgetState::Normal
@@ -77,12 +84,12 @@ pub fn draw(
     if tree.is_empty() {
         return;
     }
-    let _ = strings;
     let scene = Scene {
         tree,
         layout,
         env,
         view,
+        strings,
     };
     let mut p = Painter {
         out,
@@ -121,6 +128,13 @@ pub fn draw(
             values::scroll_bar(&mut p, &scene, i, text);
         }
     }
+    // The focus ring, 3 wide outside the focused widget, over its neighbours in its root's layer.
+    if let Some(i) = tree.focus().and_then(|id| tree.index(id)) {
+        p.layer = layers[i];
+        p.ring(scene.rect(i), 3, theme.focus_color(env.contrast));
+    }
+    overlay::tooltip(&mut p, &scene);
+    overlay::ghost(&mut p, &scene);
 }
 
 /// How many layers past the first screens and modals may take.
@@ -137,4 +151,9 @@ fn widget(p: &mut Painter, scene: &Scene, i: usize) {
     let style = p.theme.style(w.role, w.class, state, scene.env.contrast);
     p.frame(scene.rect(i), &style);
     widgets::content(p, scene, i, &style);
+    if scene.selected(i) {
+        // Selection is a 4 wide bar inside the left edge, not only a colour.
+        let [x, y, _, h] = scene.rect(i);
+        p.fill([x, y, 4, h], p.theme.focus_color(scene.env.contrast));
+    }
 }
