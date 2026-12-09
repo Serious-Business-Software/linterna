@@ -44,7 +44,7 @@ pub(crate) fn tooltip(p: &mut Painter, scene: &Scene) {
     let bottom = 720 - i32::from(safe.bottom) - h;
     let x = r[0].min(right).max(left);
     let y = (r[1] + r[3] + 8).min(bottom).max(top);
-    p.layer = TOOLTIP_LAYER;
+    (p.layer, p.clip) = (TOOLTIP_LAYER, None);
     let style = p
         .theme
         .style_for("tooltip", None, WidgetState::Normal, scene.env.contrast);
@@ -63,6 +63,6 @@ pub(crate) fn ghost(p: &mut Painter, scene: &Scene) {
         return;
     };
     let (x, y) = (at.x.raw() >> 16, at.y.raw() >> 16);
-    p.layer = GHOST_LAYER;
+    (p.layer, p.clip) = (GHOST_LAYER, None);
     p.sprite([x - 32, y - 32, 64, 64], item.sprite, item.frame);
 }

@@ -4,7 +4,9 @@
 use crate::{Style, Theme};
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::text::{Align, FontId};
-use game::{Color, DrawIds, DrawItem, DrawList, FillShape, NineSlice, Rgba, Space, SpriteId};
+use game::{
+    ClipRect, Color, DrawIds, DrawItem, DrawList, FillShape, NineSlice, Rgba, Space, SpriteId,
+};
 
 /// A rectangle in whole virtual pixels, `[x, y, w, h]`.
 pub(crate) type Px = [i32; 4];
@@ -46,18 +48,30 @@ fn fx(px: i32) -> Fx {
     Fx(px << 16)
 }
 
+/// `r` as a clip rectangle, its edges held to the range a clip can name.
+pub(crate) fn clip_of(r: Px) -> ClipRect {
+    let at = |v: i32| v.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+    let size = |v: i32| v.clamp(0, i32::from(u16::MAX)) as u16;
+    ClipRect::new(at(r[0]), at(r[1]), size(r[2]), size(r[3]))
+}
+
 /// Pushes items in one layer and clip, with consecutive ids.
 pub(crate) struct Painter<'a> {
     pub out: &'a mut DrawList,
     pub ids: DrawIds,
     pub layer: i8,
+    /// The viewport the items are cut to, for widgets inside a scroll area.
+    pub clip: Option<ClipRect>,
     pub theme: &'a Theme,
 }
 
 impl Painter<'_> {
     pub fn push(&mut self, item: DrawItem) {
         let id = self.ids.one();
-        self.out.push_in(Space::Screen, id, true, item);
+        match self.clip {
+            Some(clip) => self.out.push_clipped(id, true, item, clip),
+            None => self.out.push_in(Space::Screen, id, true, item),
+        }
     }
 
     /// A flat rectangle; nothing when it is empty or invisible.

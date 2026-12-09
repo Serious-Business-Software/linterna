@@ -11,7 +11,7 @@ pub use paint::text_color;
 use crate::{Layout, Strings, Theme, UiEnv, UiView, WidgetState};
 use game::widget::{Role, UiTree};
 use game::{DrawIds, DrawList, Rgba};
-use paint::{Painter, Px};
+use paint::{Painter, Px, clip_of};
 
 /// The first draw id the UI uses; each item takes the next, in tree order.
 pub const UI_IDS: u32 = 0xF000_0000;
@@ -95,8 +95,11 @@ pub fn draw(
         out,
         ids: DrawIds::new(UI_IDS),
         layer: SCREEN_LAYER,
+        clip: None,
         theme,
     };
+    // Items inside a scroll area are cut to its viewport (Fixed rule 17).
+    let clip = |i: usize| layout.clip(i).map(|r| clip_of(r.to_px()));
     let widgets = tree.widgets();
     let mut layers = vec![SCREEN_LAYER; widgets.len()];
     let (mut screens, mut modals) = (0, 0);
@@ -104,7 +107,7 @@ pub fn draw(
         layers[i] = match (w.parent, w.role) {
             (Some(parent), _) => layers[parent],
             (None, Role::Modal) => {
-                p.layer = SCRIM_LAYER;
+                (p.layer, p.clip) = (SCRIM_LAYER, None);
                 let scrim = theme.color("scrim", env.contrast);
                 p.fill([0, 0, 1280, 720], scrim.unwrap_or(Rgba::new(0, 0, 0, 179)));
                 modals += 1;
@@ -115,13 +118,13 @@ pub fn draw(
                 SCREEN_LAYER + (screens - 1).min(SCREEN_LAYER_COUNT)
             }
         };
-        p.layer = layers[i];
+        (p.layer, p.clip) = (layers[i], clip(i));
         widget(&mut p, &scene, i);
     }
     // Scroll bars draw over their content, in their root's layer.
     for (i, w) in widgets.iter().enumerate() {
         if matches!(w.role, Role::Scroll | Role::List) {
-            p.layer = layers[i];
+            (p.layer, p.clip) = (layers[i], clip(i));
             let text = theme
                 .style(w.role, w.class, scene.state(i), env.contrast)
                 .text;
@@ -130,7 +133,7 @@ pub fn draw(
     }
     // The focus ring, 3 wide outside the focused widget, over its neighbours in its root's layer.
     if let Some(i) = tree.focus().and_then(|id| tree.index(id)) {
-        p.layer = layers[i];
+        (p.layer, p.clip) = (layers[i], clip(i));
         p.ring(scene.rect(i), 3, theme.focus_color(env.contrast));
     }
     overlay::tooltip(&mut p, &scene);

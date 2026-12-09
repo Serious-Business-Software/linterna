@@ -28,7 +28,7 @@ pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
-    Atlas, AtlasRect, AtlasSprite, Color, DrawIds, DrawItem, DrawList, FillShape, Rgba,
+    Atlas, AtlasRect, AtlasSprite, ClipRect, Color, DrawIds, DrawItem, DrawList, FillShape, Rgba,
     SCREEN_SIZE, SourceRect, Space, SpriteId, TextEffect, View,
 };
 pub use event_position::{EventPosition, EventPositions};
