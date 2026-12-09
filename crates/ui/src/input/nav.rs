@@ -150,7 +150,7 @@ impl Resolver {
         let pressed = p.buttons & !self.buttons;
         self.buttons = p.buttons;
         let dirs = self.repeat.fire(p.axis);
-        if !tree.captures_navigation() {
+        if !tree.captures_navigation() || self.editing.is_some() {
             return;
         }
         let c = env.controls;

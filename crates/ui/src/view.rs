@@ -10,6 +10,7 @@ pub struct UiView {
     scroll: BTreeMap<WidgetId, [Fx; 2]>,
     pub(crate) tooltip: Option<WidgetId>,
     pub(crate) drag: Option<(WidgetId, Vec2Fx)>,
+    pub(crate) edit: Option<(WidgetId, String, String)>,
 }
 
 impl UiView {
@@ -31,6 +32,13 @@ impl UiView {
     /// The slot being dragged and where its ghost is, in Q16 virtual pixels.
     pub fn drag(&self) -> Option<(WidgetId, Vec2Fx)> {
         self.drag
+    }
+
+    /// The text field being edited, its uncommitted text and the IME composition in progress.
+    pub fn edit(&self) -> Option<(WidgetId, &str, &str)> {
+        self.edit
+            .as_ref()
+            .map(|(id, text, preedit)| (*id, text.as_str(), preedit.as_str()))
     }
 
     pub fn set_scroll(&mut self, id: WidgetId, offset: [Fx; 2]) {

@@ -4,12 +4,13 @@
 
 mod nav;
 mod pointer;
+mod text;
 mod touch;
 
 use crate::{Layout, UiEnv, UiView};
 use fixed::Vec2Fx;
 use game::widget::UiTree;
-use game::{Inputs, UiAction, WidgetId};
+use game::{Inputs, PlayerInput, UiAction, WidgetId};
 use std::collections::VecDeque;
 
 /// The mouse as the input layer saw it this tick, in Q16 virtual screen pixels (input contract rule 4). `pos` is
@@ -46,6 +47,12 @@ pub enum TextEvent {
     Preedit(String),
     /// Text the platform committed into the field's edit buffer.
     Commit(String),
+    /// Backspace: the last character of the buffer goes.
+    Erase,
+    /// Enter: the buffer is recorded and editing ends.
+    Submit,
+    /// Escape: the buffer is dropped and editing ends.
+    Cancel,
 }
 
 /// Presentation feedback for the host's audio and effects; never part of the simulation (Fixed rule 20).
@@ -67,6 +74,8 @@ pub struct Resolver {
     /// Player one's buttons last tick.
     buttons: u16,
     touch: touch::Touch,
+    /// The text field being edited.
+    editing: Option<WidgetId>,
     /// Cues for actions a full queue dropped this tick.
     dropped: Vec<UiCue>,
     /// Ticks a touch is held still before its tooltip and drag: 300 ms at the tick rate.
@@ -100,6 +109,7 @@ impl Resolver {
             repeat: nav::Repeat::default(),
             buttons: 0,
             touch: touch::Touch::default(),
+            editing: None,
             dropped: Vec::new(),
             hold: (300 * hz.max(1)).div_ceil(1000),
         }
@@ -117,7 +127,7 @@ impl Resolver {
         view: &mut UiView,
         pointer: UiPointer,
         touches: &[UiTouch],
-        _text: &[TextEvent],
+        text: &[TextEvent],
         inputs: &mut Inputs,
     ) -> Vec<UiCue> {
         let mut cx = Cx {
@@ -139,6 +149,9 @@ impl Resolver {
             self.push(action);
         }
         self.keys(tree, layout, env, inputs);
+        if self.text(tree, view, text) {
+            inputs.players[0] = PlayerInput::default();
+        }
         inputs.ui = self.queue.pop_front();
         cx.cues.append(&mut self.dropped);
         cx.cues
@@ -152,6 +165,7 @@ impl Resolver {
         };
         view.tooltip = None;
         view.drag = None;
+        view.edit = None;
     }
 
     /// Actions waiting for later ticks.
