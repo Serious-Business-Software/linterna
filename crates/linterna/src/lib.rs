@@ -67,6 +67,7 @@ pub mod prelude {
     pub use game::haptics::Rumble;
     pub use game::input::ButtonEdges;
     pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
+    pub use game::platformer::{Jump, JumpConfig};
     pub use game::session::Session;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{

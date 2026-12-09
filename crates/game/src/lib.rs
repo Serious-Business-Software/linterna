@@ -13,6 +13,7 @@ pub mod overrides;
 pub mod parallax;
 pub mod particles;
 pub mod platform;
+pub mod platformer;
 pub mod render;
 pub mod replay;
 pub mod serde_fx;
@@ -41,6 +42,7 @@ pub use input::{
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
+pub use platformer::{Jump, JumpConfig, JumpStep};
 pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use state_hash::HashState;
