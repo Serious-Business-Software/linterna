@@ -126,6 +126,7 @@ fn coordinator_delivers_viewport_and_map_and_packs_canonical_input() {
             pos: WorldPos::from_units(Fx::from_int(1025), Fx::from_int(-1)),
             ..MouseInput::default()
         }),
+        ui: None,
     };
     assert_eq!(live.sample(&Resolver, &camera, Space::World), expected);
 }

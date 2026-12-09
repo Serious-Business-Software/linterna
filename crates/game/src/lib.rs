@@ -6,40 +6,79 @@ pub mod camera;
 pub mod ctx;
 pub mod draw;
 pub mod event_position;
+pub mod haptics;
 pub mod input;
 pub mod nineslice;
 pub mod overrides;
 pub mod parallax;
 pub mod particles;
+pub mod platform;
+pub mod render;
 pub mod replay;
 pub mod serde_fx;
 pub mod serde_pos;
 pub mod session;
 pub mod shell;
+pub mod state_hash;
 pub mod text;
 pub mod ui;
+pub mod widget;
 
 pub use anim::{Clip, Playback};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
-    Atlas, AtlasRect, AtlasSprite, Color, DrawItem, DrawList, SCREEN_SIZE, SourceRect, Space,
-    SpriteId, View,
+    Atlas, AtlasRect, AtlasSprite, Color, DrawIds, DrawItem, DrawList, FillShape, Rgba,
+    SCREEN_SIZE, SourceRect, Space, SpriteId, TextEffect, View,
 };
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Angle, Fx, WorldPos};
-pub use input::{Inputs, MouseInput, PlayerInput, buttons, mouse_buttons};
+pub use input::{
+    ButtonEdges, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId, buttons,
+    mouse_buttons,
+};
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
-pub use particles::{Emitter, EmitterConfig, Particle};
+pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
+pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
+pub use state_hash::HashState;
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
+pub use widget::{UiState, UiTree};
 
 /// A rejected configuration, naming the field and what is wrong with it.
 #[derive(thiserror::Error, Debug)]
 pub enum ConfigError {
     #[error("{field}: {problem}")]
     Invalid { field: String, problem: String },
+}
+
+impl ConfigError {
+    /// `value` when it lies in `min..=max`, otherwise an error naming `field` and the range ("must be 1 to 40").
+    pub fn range<T: PartialOrd + std::fmt::Display>(
+        field: &str,
+        value: T,
+        min: T,
+        max: T,
+    ) -> Result<T, ConfigError> {
+        if min <= value && value <= max {
+            return Ok(value);
+        }
+        Err(ConfigError::Invalid {
+            field: field.into(),
+            problem: format!("must be {min} to {max}"),
+        })
+    }
+}
+
+/// What Escape does in a desktop window, chosen per game with [`Game::ESCAPE`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EscapeKey {
+    /// Escape closes the window before the game sees it (the default).
+    Quits,
+    /// Escape presses player one's Back button ([`buttons::BACK`]), so the game can pause or go back. The window
+    /// still closes with its close button or the system's quit shortcut, such as Cmd+Q on macOS.
+    Back,
 }
 
 /// A deterministic fixed-step game. All state arithmetic goes through `fixed`, and all randomness
@@ -50,11 +89,37 @@ pub trait Game: Sized {
     const NAME: &'static str;
     /// Fixed ticks per second; the runner's TickClock uses it.
     const TICK_RATE: u32;
+    /// What Escape does in a desktop window: [`EscapeKey::Quits`] by default, or [`EscapeKey::Back`] for a game
+    /// that pauses or goes back on Escape. Sessions, hashing and replays never read it.
+    const ESCAPE: EscapeKey = EscapeKey::Quits;
+    /// Which way up the game is played on a phone or tablet: landscape by default. Sessions never read it.
+    const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
+    /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
+    const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
     fn draw(state: &Self::State, out: &mut DrawList);
     fn view(state: &Self::State) -> View;
+    /// Draws for the device the game is on, such as "Tap" prompts on a touch screen or a HUD kept inside the safe
+    /// area. Runners call this; by default it is `draw`. `platform` is not state, so it must change only what is
+    /// drawn.
+    fn draw_on(state: &Self::State, platform: &platform::Platform, out: &mut DrawList) {
+        let _ = platform;
+        Self::draw(state, out);
+    }
+    /// Draws for the device and also for the safe part of the world view (M-30), for a game whose HUD is placed in
+    /// world units. The windowed runner calls this; by default it is `draw_on`. Like `platform`, `view` is not
+    /// state, so it must change only what is drawn.
+    fn draw_in(
+        state: &Self::State,
+        platform: &platform::Platform,
+        view: &platform::SafeView,
+        out: &mut DrawList,
+    ) {
+        let _ = view;
+        Self::draw_on(state, platform, out);
+    }
     /// The coordinate space live input records for the mouse. UI games can choose
     /// [`Space::Screen`] for virtual pixel coordinates.
     fn mouse_space(_state: &Self::State) -> Space {
@@ -86,5 +151,24 @@ pub trait Game: Sized {
     /// When a run ends (for example, player death), returns the summary for the shell's end screen.
     fn run_end(_state: &Self::State) -> Option<RunEnd> {
         None
+    }
+    /// Draws the title screen that [`Shell`] shows behind its Play and Settings buttons, which sit in the
+    /// middle of the virtual screen from y 280 down. The default writes [`Game::NAME`] large near the top; a game
+    /// can draw its own logo, art or world here instead, in either space, with draw ids of 100 and up (the menu
+    /// uses the ones below).
+    fn draw_title(_state: &Self::State, out: &mut DrawList) {
+        shell::draw_heading(out, Self::NAME);
+    }
+    /// Writes what the renderer needs beyond the draw list: cameras, render targets, post passes and material
+    /// parameters. Runners call it on a cleared plan right after `draw` for every tick; sessions, hashing and
+    /// replays never do. The default asks for nothing, so the game draws as it always has.
+    fn render(_state: &Self::State, _plan: &mut RenderPlan) {}
+    /// Declares the game's widgets from its state: structure only, no layout and no formatted strings. It must not
+    /// panic on any state. `Session::step` checks recorded UI actions against this tree, and hosts lay it out and
+    /// draw it. The default declares nothing.
+    fn ui(_state: &Self::State, _ui: &mut UiTree) {}
+    /// The game's WGSL materials and post passes, usually embedded with `include_str!`.
+    fn shaders() -> &'static [ShaderSource] {
+        &[]
     }
 }

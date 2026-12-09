@@ -5,6 +5,7 @@ pub mod desktop;
 
 mod frame;
 mod gestures;
+mod hid_keys;
 mod host;
 mod legacy;
 mod live;
@@ -17,9 +18,12 @@ mod state;
 mod store;
 mod text;
 mod touch;
+mod touch_pad;
+mod touch_pointer;
 
 pub use frame::*;
 pub use gestures::*;
+pub use hid_keys::*;
 pub use host::*;
 pub use legacy::*;
 pub use live::*;
@@ -32,3 +36,5 @@ pub use state::*;
 pub use store::*;
 pub use text::*;
 pub use touch::*;
+pub use touch_pad::*;
+pub use touch_pointer::*;

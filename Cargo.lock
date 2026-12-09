@@ -38,7 +38,7 @@ dependencies = [
 
 [[package]]
 name = "ai"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fixed",
  "game",
@@ -166,7 +166,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "agent",
  "anyhow",
@@ -174,6 +174,7 @@ dependencies = [
  "clap",
  "fixed",
  "game",
+ "garland",
  "gilrs",
  "lantern",
  "physics",
@@ -239,6 +240,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "vorbis-enc",
  "wasm-bindgen",
  "web-sys",
 ]
@@ -975,6 +977,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "garland"
+version = "0.4.0"
+dependencies = [
+ "anyhow",
+ "linterna",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1178,6 +1191,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "ios_native"
+version = "0.4.0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-avf-audio",
+ "objc2-foundation 0.3.2",
+ "objc2-game-controller",
 ]
 
 [[package]]
@@ -1397,7 +1421,7 @@ dependencies = [
 
 [[package]]
 name = "linterna"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ai",
  "anyhow",
@@ -1413,6 +1437,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "ui",
  "world",
 ]
 
@@ -1436,7 +1461,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "locale"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fixed",
  "serde",
@@ -1706,6 +1731,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "13a380031deed8e99db00065c45937da434ca987c034e13b87e4441f9e4090be"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
@@ -1848,6 +1874,18 @@ dependencies = [
  "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-game-controller"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1962c1882c5abcedb18e5f01acffeaad7b3cbd0a9d4cd8f5ca259ba8a64cb9a3"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -2067,7 +2105,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "physics"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fixed",
  "game",
@@ -2117,7 +2155,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "playground"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fixed",
  "game",
@@ -2413,11 +2451,13 @@ dependencies = [
  "bytemuck",
  "fixed",
  "game",
+ "naga",
  "png",
  "pollster",
  "rayon",
  "sim",
  "wgpu",
+ "world",
 ]
 
 [[package]]
@@ -2474,6 +2514,7 @@ dependencies = [
  "fixed",
  "game",
  "gilrs",
+ "ios_native",
  "pollster",
  "pong",
  "render",
@@ -2556,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "samples"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "linterna",
@@ -2567,7 +2608,7 @@ dependencies = [
 
 [[package]]
 name = "scene"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fixed",
  "game",
@@ -2808,7 +2849,7 @@ dependencies = [
 
 [[package]]
 name = "starter"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "linterna",
@@ -2831,7 +2872,7 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
 name = "survival"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "fixed",
  "game",
@@ -3079,6 +3120,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
+name = "ui"
+version = "0.4.0"
+dependencies = [
+ "fixed",
+ "game",
+ "locale",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "unarray"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3147,6 +3200,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
+name = "vorbis-enc"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7cdd0bc4af1d1d870947ed0db11833d35d14def0fa662e5b6bb89099d26b9eda"
+
+[[package]]
 name = "wait-timeout"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3167,7 +3226,7 @@ dependencies = [
 
 [[package]]
 name = "warren"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "linterna",
@@ -3575,7 +3634,7 @@ dependencies = [
 
 [[package]]
 name = "wickwood"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "linterna",
@@ -3929,17 +3988,19 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "clap",
  "fixed",
  "fontdue",
+ "hound",
  "png",
  "replay",
  "serde",
  "serde_json",
  "sim",
+ "vorbis-enc",
 ]
 
 [[package]]

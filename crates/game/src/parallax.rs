@@ -52,8 +52,22 @@ impl Parallax {
     /// Tiles come row by row, left to right; an untiled axis has exactly one copy.
     pub fn positions(&self, camera: &Camera, size: Vec2Fx) -> Vec<WorldPos> {
         let view = camera.view();
-        let center = raw(view.center);
         let extents = view_extents(camera, &view);
+        self.positions_over(&view, extents, size)
+    }
+
+    /// Like [`Parallax::positions`], but enough copies to cover the view on any screen shape from square to 32:9
+    /// ([`cover_half_extents`]), not only the camera's viewport. The renderer shows more world on a wide phone or a
+    /// tall tablet than the game's state knows of, so a layer drawn this way has no gaps at the edges there.
+    pub fn covering(&self, camera: &Camera, size: Vec2Fx) -> Vec<WorldPos> {
+        let view = camera.view();
+        let cover = cover_half_extents(&view);
+        let extents = [cover.x, cover.y].map(|v| i64::from(v.raw()));
+        self.positions_over(&view, extents, size)
+    }
+
+    fn positions_over(&self, view: &View, extents: [i64; 2], size: Vec2Fx) -> Vec<WorldPos> {
+        let center = raw(view.center);
         let origin = raw_vec(self.origin);
         let offset = raw_vec(self.offset);
         let factor = i128::from(self.factor.0);
@@ -77,6 +91,17 @@ impl Parallax {
         }
         out
     }
+}
+
+/// The half extents of world that `view` shows on any screen from square to 32:9: the renderer keeps at least
+/// 16:9 of the view's height in width, shows more width on wider screens and more height on taller ones.
+pub fn cover_half_extents(view: &View) -> Vec2Fx {
+    // Rounded up, so the cover is never a raw unit short of what the renderer shows.
+    let scaled = |num: i64| {
+        let raw = (i64::from(view.half_height.raw().max(0)) * num + 8) / 9;
+        Fx(raw.min(i64::from(i32::MAX)) as i32)
+    };
+    Vec2Fx::new(scaled(32), scaled(16))
 }
 
 /// Where the image sits for a camera at `center`, in world raw units.

@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use fixed::{Fx, Vec2Fx};
+use fixed::{Fx, Vec2Fx, WorldPos};
 
 use crate::coords::UNIT;
 use crate::geometry::{Fraction, check_grid};
@@ -54,6 +54,38 @@ pub fn sweep_aabb(
     }
 
     Ok(SweepResult { bounds, blocked })
+}
+
+/// Where a box ended up after `move_box`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BoxMove {
+    /// The box's new centre.
+    pub center: WorldPos,
+    /// Which axes were stopped by a solid tile, `[x, y]`.
+    pub blocked: [bool; 2],
+}
+
+impl BoxMove {
+    /// Whether the box was stopped on either axis.
+    pub fn hit(&self) -> bool {
+        self.blocked[0] || self.blocked[1]
+    }
+}
+
+/// Moves a box given by its centre and half size by `delta`, stopping at solid tiles and
+/// sliding along them like `sweep_aabb`, and returns the new centre.
+pub fn move_box(
+    map: &TileMap,
+    center: WorldPos,
+    half: Vec2Fx,
+    delta: Vec2Fx,
+) -> Result<BoxMove, QueryError> {
+    let bounds = WorldAabb::new(center - half, center + half)?;
+    let swept = sweep_aabb(map, bounds, delta)?;
+    Ok(BoxMove {
+        center: swept.bounds.min() + half,
+        blocked: swept.blocked,
+    })
 }
 
 fn translate(bounds: WorldAabb, delta: [i64; 2]) -> WorldAabb {

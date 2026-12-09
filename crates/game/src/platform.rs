@@ -1,0 +1,118 @@
+//! What a game may know about the device it runs on (F-154). None of it is game state: `Platform` reaches only
+//! [`Game::draw_on`](crate::Game::draw_on), so it changes what is drawn (prompts, where the HUD sits) but never a
+//! hash. The app going to the background and returning does change state (a game pauses), so it reaches the tick
+//! as recorded input bits instead, read with [`Inputs::lifecycle`](crate::Inputs::lifecycle).
+
+use crate::SCREEN_SIZE;
+
+/// The kind of input the player used last.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum InputKind {
+    #[default]
+    KeyboardMouse,
+    Touch,
+    Controller,
+}
+
+/// How far in from each edge of the virtual screen (`SCREEN_SIZE`, 1280 by 720) items are clear of the device's
+/// rounded corners, camera housing and home indicator. Zero on desktop and the web.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SafeArea {
+    pub top: u16,
+    pub bottom: u16,
+    pub left: u16,
+    pub right: u16,
+}
+
+impl SafeArea {
+    /// The safe part of the virtual screen as left, top, right and bottom edges.
+    pub fn rect(&self) -> [i32; 4] {
+        let [w, h] = SCREEN_SIZE;
+        [
+            i32::from(self.left),
+            i32::from(self.top),
+            w - i32::from(self.right),
+            h - i32::from(self.bottom),
+        ]
+    }
+}
+
+/// The device a game is drawn on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Platform {
+    /// The screen takes touches (a phone or tablet).
+    pub touch: bool,
+    /// A phone or tablet, as opposed to a desktop or laptop.
+    pub mobile: bool,
+    pub last_input: InputKind,
+    pub safe_area: SafeArea,
+}
+
+impl Platform {
+    /// Whether prompts should say "Tap" rather than name keys or buttons: the player is touching the screen.
+    pub fn prefers_touch_prompts(&self) -> bool {
+        self.last_input == InputKind::Touch
+    }
+}
+
+/// Which way up a game is played on a phone or tablet (M-31). The windowed runner locks the screen to it; desktop
+/// windows ignore it. Set with [`Game::ORIENTATION`](crate::Game::ORIENTATION).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    /// Held sideways, either way round (the default).
+    #[default]
+    Landscape,
+    /// Held upright.
+    Portrait,
+}
+
+/// What touches on the screen do (M-31). Set with [`Game::TOUCH`](crate::Game::TOUCH).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TouchMode {
+    /// On-screen controls (a stick, Action and Start) press player one's keys (F-141; the default).
+    #[default]
+    Controls,
+    /// The first finger down is the pointer, holding the left mouse button, for games played by tapping and
+    /// dragging what is under the finger. No controls are drawn.
+    Pointer,
+}
+
+/// The safe part of the world view (M-30): how far from the view's centre, in whole world units, the screen reaches
+/// on each side while clear of the device's rounded corners, camera housing and home indicator. Each side is a
+/// distance, so all four are positive on a real screen. A game that keeps its HUD in world space, such as a
+/// portrait game drawn in world units, places it from these rather than from [`SafeArea`], which measures the
+/// letterboxed 16:9 virtual screen. Runners with a window fill it in on every platform (on a desktop it is the whole
+/// visible view); it is empty where there is no screen, as in headless captures.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SafeView {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl SafeView {
+    /// Nothing is known about the screen.
+    pub fn is_empty(&self) -> bool {
+        *self == SafeView::default()
+    }
+
+    /// The safe width in world units.
+    pub fn width(&self) -> i32 {
+        self.left + self.right
+    }
+
+    /// The safe height in world units.
+    pub fn height(&self) -> i32 {
+        self.top + self.bottom
+    }
+}
+
+/// The app leaving or returning to the foreground, as seen by the tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lifecycle {
+    /// The app is going to the background; this is the last tick before it stops.
+    Backgrounded,
+    /// The app is back; this is the first tick after it returned.
+    Resumed,
+}

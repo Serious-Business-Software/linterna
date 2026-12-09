@@ -30,12 +30,36 @@ impl TileCoord {
         (chunk, local)
     }
 
+    /// The tile holding `pos`, or `None` when its tile coordinates do not fit in `i32`
+    /// (positions over two billion tiles from the origin).
     pub fn from_world_pos(pos: WorldPos) -> Option<Self> {
         let [x, y] = raw_pos(pos).map(|v| v.div_euclid(UNIT));
         Some(Self {
             x: x.try_into().ok()?,
             y: y.try_into().ok()?,
         })
+    }
+
+    /// The tile holding `pos`, clamping coordinates that do not fit in `i32` to its range.
+    /// It equals `from_world_pos` wherever that returns `Some`.
+    pub fn from_world_pos_saturating(pos: WorldPos) -> Self {
+        let [x, y] = raw_pos(pos).map(|v| {
+            v.div_euclid(UNIT)
+                .clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+        });
+        Self { x, y }
+    }
+
+    /// Steps between `self` and `other` moving only along the axes (saturating).
+    pub fn manhattan(self, other: Self) -> u32 {
+        self.x
+            .abs_diff(other.x)
+            .saturating_add(self.y.abs_diff(other.y))
+    }
+
+    /// Steps between `self` and `other` when diagonal steps are allowed.
+    pub fn chebyshev(self, other: Self) -> u32 {
+        self.x.abs_diff(other.x).max(self.y.abs_diff(other.y))
     }
 
     pub fn center(self) -> WorldPos {
@@ -67,5 +91,13 @@ pub(crate) fn world_pos(raw: [i64; 2]) -> WorldPos {
     WorldPos {
         chunk: raw.map(|v| v.div_euclid(POS_CHUNK) as i32),
         local: raw.map(|v| Fx(v.rem_euclid(POS_CHUNK) as i32)),
+    }
+}
+
+/// `x` then `y`.
+impl game::HashState for TileCoord {
+    fn hash(&self, h: &mut game::StateHasher) {
+        h.write_i32(self.x);
+        h.write_i32(self.y);
     }
 }

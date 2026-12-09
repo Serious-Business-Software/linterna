@@ -1,0 +1,76 @@
+screen #6c066141 446,166 388x388
+  column 446,166 388x388
+    row 462,182 356x40
+      label 462,182 133x40 "Inventory"
+      spacer 603,202 15x0
+      image 626,194 16x16
+      label 650,187 168x30 "120 gold pieces"
+    grid 462,234 356x236
+      slot #370f76a9 462,234 56x56 =sword/0 x1 tip="Sword"
+      slot #e6e33798 522,234 56x56 =shield/0 x1 tip="Shield"
+      slot #d767f4cb 582,234 56x56 =potion/0 x3 tip="Potion" focused held
+      slot #873bb5ba 642,234 56x56 =empty tip="Empty"
+      slot #77c072ed 702,234 56x56 =empty tip="Empty"
+      slot #279433dc 762,234 56x56 =gem/0 x2 tip="Gem"
+      slot #1818f10f 462,294 56x56 =empty tip="Empty"
+      slot #c7ecb1fe 522,294 56x56 =potion/0 x1 tip="Potion"
+      slot #b5ad7e21 582,294 56x56 =empty tip="Empty"
+      slot #65813f10 642,294 56x56 =empty tip="Empty"
+      slot #5605fc43 702,294 56x56 =empty tip="Empty"
+      slot #05d9bd32 762,294 56x56 =empty tip="Empty"
+      slot #f65e7a65 462,354 56x56 =empty tip="Empty"
+      slot #a6323b54 522,354 56x56 =empty tip="Empty"
+      slot #96b6f887 582,354 56x56 =empty tip="Empty"
+      slot #468ab976 642,354 56x56 =empty tip="Empty"
+      slot #344b8599 702,354 56x56 =empty tip="Empty"
+      slot #e41f4688 762,354 56x56 =empty tip="Empty"
+      slot #d4a403bb 462,414 56x56 =empty tip="Empty"
+      slot #8477c4aa 522,414 56x56 =empty tip="Empty"
+      slot #74fc81dd 582,414 56x56 =empty tip="Empty"
+      slot #24d042cc 642,414 56x56 =empty tip="Empty"
+      slot #1554ffff 702,414 56x56 =empty tip="Empty"
+      slot #c528c0ee 762,414 56x56 =empty tip="Empty"
+    row 462,482 244x56
+      label 462,495 56x30 "Hand"
+      slot #3dd1007e 526,482 56x56 =empty
+      label 590,495 52x30 "Body"
+      slot #18e3618f 650,482 56x56 =empty
+--
+0 #6c066141 446,166 388x388
+1 446,166 388x388
+2 462,182 356x40
+3 462,182 133x40 32px ["Inventory"]
+4 603,202 15x0
+5 626,194 16x16
+6 650,187 168x30 24px ["120 gold pieces"]
+7 462,234 356x236
+8 #370f76a9 462,234 56x56
+9 #e6e33798 522,234 56x56
+10 #d767f4cb 582,234 56x56
+11 #873bb5ba 642,234 56x56
+12 #77c072ed 702,234 56x56
+13 #279433dc 762,234 56x56
+14 #1818f10f 462,294 56x56
+15 #c7ecb1fe 522,294 56x56
+16 #b5ad7e21 582,294 56x56
+17 #65813f10 642,294 56x56
+18 #5605fc43 702,294 56x56
+19 #05d9bd32 762,294 56x56
+20 #f65e7a65 462,354 56x56
+21 #a6323b54 522,354 56x56
+22 #96b6f887 582,354 56x56
+23 #468ab976 642,354 56x56
+24 #344b8599 702,354 56x56
+25 #e41f4688 762,354 56x56
+26 #d4a403bb 462,414 56x56
+27 #8477c4aa 522,414 56x56
+28 #74fc81dd 582,414 56x56
+29 #24d042cc 642,414 56x56
+30 #1554ffff 702,414 56x56
+31 #c528c0ee 762,414 56x56
+32 462,482 244x56
+33 462,495 56x30 24px ["Hand"]
+34 #3dd1007e 526,482 56x56
+35 590,495 52x30 24px ["Body"]
+36 #18e3618f 650,482 56x56
+--

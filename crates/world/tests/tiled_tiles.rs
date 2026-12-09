@@ -130,7 +130,7 @@ fn infinite_chunks_keep_negative_coordinates() {
 
 #[test]
 fn unsupported_orientations_and_malformed_maps_are_named_errors() {
-    for orientation in ["isometric", "hexagonal"] {
+    for orientation in ["staggered", "hexagonal"] {
         let json = format!(
             r#"{{"orientation":"{orientation}","tilewidth":16,"tileheight":16,"width":1,"height":1,"layers":[],"tilesets":[]}}"#
         );

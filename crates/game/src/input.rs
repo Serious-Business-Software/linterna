@@ -1,6 +1,11 @@
-//! Per-tick player and mouse input.
+//! Per-tick player and mouse input, and the recorded UI action.
 
+mod action;
+
+pub use action::{UiAction, UiDir, UiText, WidgetId};
 use fixed::WorldPos;
+
+use crate::StateHasher;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -13,6 +18,11 @@ pub mod buttons {
     pub const RUN: u16 = 16;
     pub const INTERACT: u16 = 32;
     pub const SLEEP: u16 = 64;
+    /// Set on player one for the last tick before the app goes to the background (F-154). Recorded like any
+    /// button, so replays see it on the same tick.
+    pub const BACKGROUNDED: u16 = 1 << 14;
+    /// Set on player one for the first tick after the app returns to the foreground.
+    pub const RESUMED: u16 = 1 << 15;
 }
 
 /// Button bits for `MouseInput::buttons`.
@@ -62,10 +72,68 @@ impl PlayerInput {
             buttons: self.buttons,
         }
     }
+
+    /// The buttons down in this input that were up in `previous`, such as last tick's input.
+    pub fn pressed_since(self, previous: PlayerInput) -> u16 {
+        self.buttons & !previous.buttons
+    }
 }
 
-/// The input of up to four players for one tick, plus optional mouse input. Players are always written
-/// with all four slots; when read, one to four may be given and the rest are idle. `mouse` is omitted when `None`.
+/// Remembers every player's buttons from the last tick, so a game can ask what went down ("pressed this tick"),
+/// came up or is held. Keep one in the game's state, call `update` once at the start of each tick, and save and hash
+/// it with the rest of the state (`hash_into`), so replays and seeks see the same presses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ButtonEdges {
+    previous: [u16; 4],
+    current: [u16; 4],
+}
+
+impl ButtonEdges {
+    /// Moves on to this tick's inputs.
+    pub fn update(&mut self, inputs: &Inputs) {
+        self.previous = self.current;
+        self.current = inputs.players.map(|p| p.buttons);
+    }
+
+    /// Whether any of `button`'s bits went down for `player` this tick (false past the fourth player).
+    pub fn pressed(&self, player: usize, button: u16) -> bool {
+        self.pressed_bits(player) & button != 0
+    }
+
+    /// Every button that went down for `player` this tick.
+    pub fn pressed_bits(&self, player: usize) -> u16 {
+        let [previous, current] = self.of(player);
+        current & !previous
+    }
+
+    /// Whether any of `button`'s bits came up for `player` this tick.
+    pub fn released(&self, player: usize, button: u16) -> bool {
+        let [previous, current] = self.of(player);
+        previous & !current & button != 0
+    }
+
+    /// Whether any of `button`'s bits is down for `player` this tick.
+    pub fn held(&self, player: usize, button: u16) -> bool {
+        self.of(player)[1] & button != 0
+    }
+
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        for v in self.previous.into_iter().chain(self.current) {
+            h.write_u32(u32::from(v));
+        }
+    }
+
+    fn of(&self, player: usize) -> [u16; 2] {
+        match (self.previous.get(player), self.current.get(player)) {
+            (Some(p), Some(c)) => [*p, *c],
+            _ => [0, 0],
+        }
+    }
+}
+
+/// The input of up to four players for one tick, plus optional mouse input and UI action. Players are always
+/// written with all four slots; when read, one to four may be given and the rest are idle. `mouse` and `ui` are
+/// omitted when `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
@@ -77,6 +145,9 @@ pub struct Inputs {
     /// Optional Q15-style aim per player, with positive components pointing right and up.
     #[serde(default, skip_serializing_if = "no_aim")]
     pub aim: [Option<[i16; 2]>; 4],
+    /// The UI action for this tick; omitted from JSON when None.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ui: Option<UiAction>,
 }
 
 /// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
@@ -103,17 +174,32 @@ fn one_to_four<'de, D: Deserializer<'de>>(d: D) -> Result<[PlayerInput; 4], D::E
 }
 
 impl Inputs {
+    /// The app going to the background or returning on this tick, from player one's lifecycle bits.
+    pub fn lifecycle(&self) -> Option<crate::platform::Lifecycle> {
+        use crate::platform::Lifecycle;
+        let held = self.players[0].buttons;
+        if held & buttons::BACKGROUNDED != 0 {
+            Some(Lifecycle::Backgrounded)
+        } else if held & buttons::RESUMED != 0 {
+            Some(Lifecycle::Resumed)
+        } else {
+            None
+        }
+    }
+
     /// The recorded aim for a player slot, if present.
     pub fn aim(&self, player: usize) -> Option<[i16; 2]> {
         self.aim.get(player).copied().flatten()
     }
 
-    /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased.
+    /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased. `ui` is left
+    /// alone; `Session::step` checks it against the tree.
     pub fn clamped(self) -> Inputs {
         Inputs {
             players: self.players.map(PlayerInput::clamped),
             mouse: self.mouse.map(MouseInput::clamped),
             aim: self.aim.map(canonical_aim),
+            ui: self.ui,
         }
     }
 }

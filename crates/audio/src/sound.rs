@@ -1,5 +1,6 @@
 //! Decoded PCM sound buffers and WAV/OGG Vorbis loaders.
 
+use crate::stream::StreamedSound;
 use std::{fmt::Display, io::Cursor, path::Path, sync::Arc};
 
 #[derive(thiserror::Error, Debug)]
@@ -50,6 +51,18 @@ impl SoundData {
     }
 }
 
+/// Mixes interleaved frames of `n` channels down to stereo: odd channels to the left, even to the right.
+pub(crate) fn to_stereo(n: usize, samples: &[f32]) -> Vec<f32> {
+    let div = [n.div_ceil(2) as f32, (n / 2).max(1) as f32];
+    let stereo = samples.chunks_exact(n).flat_map(|f| {
+        let lr = f.chunks(2).fold([0.0f32; 2], |a, c| {
+            [a[0] + c[0], a[1] + c.get(1).copied().unwrap_or(0.0)]
+        });
+        [sanitize(lr[0] / div[0]), sanitize(lr[1] / div[1])]
+    });
+    stereo.collect()
+}
+
 fn finalize_pcm(rate: u32, ch: u16, samples: Vec<f32>) -> Result<SoundData, AudioError> {
     if rate == 0 || ch == 0 || samples.is_empty() {
         return Err(AudioError::Decode("empty or zero-rate audio stream".into()));
@@ -57,15 +70,7 @@ fn finalize_pcm(rate: u32, ch: u16, samples: Vec<f32>) -> Result<SoundData, Audi
     let (channels, samples) = if ch <= 2 {
         (ch, samples)
     } else {
-        let n = usize::from(ch);
-        let div = [n.div_ceil(2) as f32, (n / 2).max(1) as f32];
-        let stereo = samples.chunks_exact(n).flat_map(|f| {
-            let lr = f.chunks(2).fold([0.0f32; 2], |a, c| {
-                [a[0] + c[0], a[1] + c.get(1).copied().unwrap_or(0.0)]
-            });
-            [sanitize(lr[0] / div[0]), sanitize(lr[1] / div[1])]
-        });
-        (2, stereo.collect())
+        (2, to_stereo(usize::from(ch), &samples))
     };
     Ok(SoundData {
         sample_rate: rate,
@@ -111,16 +116,7 @@ pub fn decode_wav(bytes: &[u8]) -> Result<SoundData, AudioError> {
 }
 
 fn decode_ogg_inner(bytes: &[u8]) -> Result<SoundData, AudioError> {
-    let mut r = lewton::inside_ogg::OggStreamReader::new(Cursor::new(bytes)).map_err(dec_err)?;
-    let mut samples = Vec::new();
-    while let Some(pkt) = r.read_dec_packet_itl().map_err(dec_err)? {
-        samples.extend(pkt.into_iter().map(|s| sanitize(f32::from(s) / 32768.0)));
-    }
-    finalize_pcm(
-        r.ident_hdr.audio_sample_rate,
-        u16::from(r.ident_hdr.audio_channels),
-        samples,
-    )
+    Arc::new(StreamedSound::from_ogg(bytes.to_vec())?).decode_all()
 }
 
 pub fn decode_ogg(bytes: &[u8]) -> Result<SoundData, AudioError> {

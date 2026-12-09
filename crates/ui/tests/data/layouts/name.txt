@@ -1,0 +1,16 @@
+screen #1a193646 464,263 352x194
+  column 464,263 352x194
+    label 480,279 208x30 "What is your name?"
+    text_field #16cd6394 480,321 320x54 "Ada" focused
+    row 480,387 320x54
+      button #4ec06afa 596,387 96x54 "OK"
+      button #f1c629b3 700,387 100x54 "Back"
+--
+0 #1a193646 464,263 352x194
+1 464,263 352x194
+2 480,279 208x30 24px ["What is your name?"]
+3 #16cd6394 480,321 320x54 24px ["Ada"]
+4 480,387 320x54
+5 #4ec06afa 596,387 96x54 24px ["OK"]
+6 #f1c629b3 700,387 100x54 24px ["Back"]
+--

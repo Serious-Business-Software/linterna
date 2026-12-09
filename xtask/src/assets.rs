@@ -363,16 +363,25 @@ fn extra_pages(dir: &Path, count: usize) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Writes `packed/page-<n>.png` and `src/sprites.rs` under `dir`, removing pages left from a larger pack.
+/// Writes `packed/page-<n>.png` and `src/sprites.rs` under `dir`, removing pages left from a larger pack. A page
+/// whose file already holds the same pixels, and a table with the same text, is left as it is, so repacking an
+/// unchanged game changes no bytes even when its pages were encoded by another PNG encoder.
 pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
     std::fs::create_dir_all(dir.join("packed"))?;
     for (i, page) in p.pages.iter().enumerate() {
-        std::fs::write(page_path(dir, i), png_bytes(page)?)?;
+        let path = page_path(dir, i);
+        if read_png(&path).ok().as_ref() != Some(page) {
+            std::fs::write(path, png_bytes(page)?)?;
+        }
     }
     for extra in extra_pages(dir, p.pages.len()) {
         std::fs::remove_file(extra)?;
     }
-    std::fs::write(dir.join("src/sprites.rs"), rust_table(p))?;
+    let table = dir.join("src/sprites.rs");
+    let text = rust_table(p);
+    if std::fs::read_to_string(&table).ok() != Some(text.clone()) {
+        std::fs::write(table, text)?;
+    }
     Ok(())
 }
 
@@ -409,10 +418,57 @@ pub fn games(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(out)
 }
 
-/// `cargo xtask assets [--check]`: packs every game, or with `check` only reports stale ones. Returns success.
-pub fn run(root: &Path, check: bool) -> Result<bool> {
+/// Which games `cargo xtask assets` packs or checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Games<'a> {
+    /// Every crate under `crates/` with an `assets.json`.
+    All,
+    /// One game: a crate folder name under `crates/`, or the path of a crate folder with an `assets.json`.
+    Named(&'a str),
+}
+
+/// What the command line asks for: `assets <game>`, `assets --all`, or `assets --check` (every game unless one
+/// is named). Writing with neither a name nor `--all` is refused, so one game's repack cannot touch another's.
+pub fn choose(game: Option<&str>, all: bool, check: bool) -> Result<Games<'_>> {
+    match (game, all) {
+        (Some(_), true) => bail!("name a game or pass --all, not both"),
+        (Some(name), false) => Ok(Games::Named(name)),
+        (None, true) => Ok(Games::All),
+        (None, false) if check => Ok(Games::All),
+        (None, false) => bail!(
+            "name the game to pack (`cargo xtask assets <game>`), or pass --all to repack every game"
+        ),
+    }
+}
+
+/// The game folders `which` names under `root`, failing with the valid names when a name matches none.
+pub fn select(root: &Path, which: Games) -> Result<Vec<PathBuf>> {
+    let all = games(root)?;
+    let Games::Named(name) = which else {
+        return Ok(all);
+    };
+    let path = Path::new(name);
+    if path.components().count() > 1 && path.join("assets.json").is_file() {
+        return Ok(vec![path.to_path_buf()]);
+    }
+    let dir = root.join("crates").join(name);
+    if all.contains(&dir) {
+        return Ok(vec![dir]);
+    }
+    let names: Vec<String> = all
+        .iter()
+        .filter_map(|d| d.file_name()?.to_str().map(str::to_string))
+        .collect();
+    bail!(
+        "no game {name:?} with an assets.json; the games are {}, or give a crate folder's path",
+        names.join(", ")
+    )
+}
+
+/// `cargo xtask assets`: packs the games `which` names, or with `check` only reports stale ones. Returns success.
+pub fn run(root: &Path, which: Games, check: bool) -> Result<bool> {
     let mut ok = true;
-    for dir in games(root)? {
+    for dir in select(root, which)? {
         if check {
             for path in check_game(&dir)? {
                 println!("stale: {path}");

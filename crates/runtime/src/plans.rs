@@ -1,0 +1,56 @@
+//! The render plans a runner keeps beside its two draw lists.
+
+use game::{DrawList, Game, RenderPlan};
+use render::compose::GameFrame;
+
+/// The previous and the current tick's render plans, kept exactly as a runner keeps its `prev` and `curr` draw
+/// lists (render contract, Fixed rule 1), so the renderer can pair a target's own list across ticks.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Plans {
+    pub prev: RenderPlan,
+    pub curr: RenderPlan,
+}
+
+impl Plans {
+    /// Both plans from `state`, as at the start of a run or after a restart.
+    pub fn new<G: Game>(state: &G::State) -> Plans {
+        let mut curr = RenderPlan::default();
+        G::render(state, &mut curr);
+        Plans {
+            prev: curr.clone(),
+            curr,
+        }
+    }
+
+    /// The frame a runner draws for `state` after tick `tick`: `prev` and `curr` with the two plans, the game's
+    /// view, background and ambient light, at interpolation fraction `alpha`.
+    pub fn frame<'a, G: Game>(
+        &'a self,
+        state: &G::State,
+        lists: [&'a DrawList; 2],
+        tick: u32,
+        alpha: f32,
+    ) -> GameFrame<'a> {
+        let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
+        GameFrame {
+            prev: lists[0],
+            curr: lists[1],
+            prev_plan: &self.prev,
+            plan: &self.curr,
+            view,
+            background,
+            ambient,
+            tick,
+            tick_rate: G::TICK_RATE,
+            alpha,
+        }
+    }
+
+    /// After a tick: the current plan becomes the previous one and the current one is rebuilt from `state` on a
+    /// cleared plan.
+    pub fn advance<G: Game>(&mut self, state: &G::State) {
+        std::mem::swap(&mut self.prev, &mut self.curr);
+        self.curr.clear();
+        G::render(state, &mut self.curr);
+    }
+}

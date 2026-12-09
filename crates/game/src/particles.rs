@@ -6,24 +6,59 @@ use fixed::{Fx, Vec2Fx, WorldPos, rand, rand_below};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Color, ConfigError, DrawItem, DrawList, SpriteId, StateHasher};
+use crate::{Color, ConfigError, DrawItem, DrawList, FillShape, Rgba, SpriteId, StateHasher};
 
 const STREAM_LIFETIME: u32 = 0;
 const STREAM_SPEED: u32 = 1;
 const STREAM_DIRECTION: u32 = 2;
 const STREAM_STRIDE: u32 = 20;
 
+/// The most particles one emitter may hold (`EmitterConfig::cap`), so a config or a save cannot ask for an
+/// unbounded slot array.
+pub const MAX_PARTICLES: u32 = 65_536;
+
 /// One live particle. The slot index is the stable draw id component.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Particle {
+    #[serde(with = "crate::serde_pos")]
     pub position: WorldPos,
+    #[serde(with = "crate::serde_fx::vec2")]
     pub velocity: Vec2Fx,
     /// Ticks lived so far, zero on the tick it spawned.
     pub age: u32,
     /// Ticks it stays alive; it is removed once `age` reaches this.
     pub lifetime: u32,
     /// Start and end size in world units, sampled by age in [`Emitter::draw`].
+    #[serde(with = "fx_pair")]
     pub size: [Fx; 2],
+}
+
+/// `[Fx; 2]` as two raw `i32`s.
+mod fx_pair {
+    use fixed::Fx;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(v: &[Fx; 2], s: S) -> Result<S::Ok, S::Error> {
+        v.map(Fx::raw).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<[Fx; 2], D::Error> {
+        Ok(<[i32; 2]>::deserialize(d)?.map(Fx))
+    }
+}
+
+/// What an [`Emitter`] saves: everything but the parameters, which are parsed again from the config.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SavedEmitter {
+    #[serde(with = "crate::serde_pos")]
+    position: WorldPos,
+    config: EmitterConfig,
+    slots: Vec<Option<Particle>>,
+    spawn_credit: i64,
+    burst_pending: u32,
+    continuous: bool,
 }
 
 /// How a particle emitter spawns, moves and draws particles.
@@ -55,10 +90,28 @@ pub struct EmitterConfig {
     pub cap: u32,
     /// Ticks each sprite frame lasts when a sprite is configured.
     pub sprite_ticks: u32,
-    /// An atlas sprite named by the game after config parsing; `None` draws circles.
+    /// An atlas sprite named by the game after config parsing; `None` draws `shape`.
     #[serde(skip)]
     #[schemars(skip)]
     pub sprite: Option<SpriteId>,
+    /// The draw layer, ordered with sprites, text and fills (lowest first).
+    pub layer: i8,
+    /// What a particle without a sprite looks like.
+    pub shape: ParticleShape,
+    /// One art pixel in world units, such as `"0.0625"` for sixteen to a tile. Above zero, square particles snap
+    /// their size and edges to this grid so they match pixel art; `"0"` leaves them smooth.
+    pub pixel: String,
+}
+
+/// The look of a particle drawn without a sprite.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleShape {
+    /// A smooth disc.
+    #[default]
+    Circle,
+    /// A solid square, snapped to `pixel` when that is set.
+    Square,
 }
 
 impl Default for EmitterConfig {
@@ -77,6 +130,9 @@ impl Default for EmitterConfig {
             cap: 256,
             sprite_ticks: 1,
             sprite: None,
+            layer: 0,
+            shape: ParticleShape::Circle,
+            pixel: text("0"),
         }
     }
 }
@@ -119,11 +175,18 @@ impl EmitterConfig {
         if self.colors.is_empty() {
             return Err(invalid("colors", "needs at least one colour stop"));
         }
-        if self.cap == 0 {
-            return Err(invalid("cap", "must be at least 1"));
+        if self.cap == 0 || self.cap > MAX_PARTICLES {
+            return Err(invalid(
+                "cap",
+                format!("must be from 1 through {MAX_PARTICLES}"),
+            ));
         }
         if self.sprite_ticks == 0 {
             return Err(invalid("sprite_ticks", "must be at least 1"));
+        }
+        let pixel = parse_fx("pixel", &self.pixel)?;
+        if pixel.0 < 0 {
+            return Err(invalid("pixel", "must not be negative"));
         }
         Ok(Params {
             spawn_rate,
@@ -138,6 +201,9 @@ impl EmitterConfig {
             cap: self.cap,
             sprite_ticks: self.sprite_ticks,
             sprite: self.sprite,
+            layer: self.layer,
+            shape: self.shape,
+            pixel,
         })
     }
 }
@@ -188,6 +254,9 @@ struct Params {
     cap: u32,
     sprite_ticks: u32,
     sprite: Option<SpriteId>,
+    layer: i8,
+    shape: ParticleShape,
+    pixel: Fx,
 }
 
 /// A fixed-slot particle source. Slots are stable, so draw ids are `id_base + slot`.
@@ -209,7 +278,53 @@ pub struct Emitter {
     continuous: bool,
 }
 
+/// Saves the position, config, every slot, the spawn credit, queued bursts and whether it emits continuously, so
+/// a restored emitter hashes and plays on exactly as the saved one. The config's sprite is not saved; set it again
+/// with [`Emitter::set_sprite`].
+impl Serialize for Emitter {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        SavedEmitter {
+            position: self.position,
+            config: self.config.clone(),
+            slots: self.slots.to_vec(),
+            spawn_credit: self.spawn_credit,
+            burst_pending: self.burst_pending,
+            continuous: self.continuous,
+        }
+        .serialize(s)
+    }
+}
+
+/// Checks the config as [`Emitter::new`] does and that there is one slot per particle of its cap.
+impl<'de> Deserialize<'de> for Emitter {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Emitter, D::Error> {
+        use serde::de::Error;
+        let saved = SavedEmitter::deserialize(d)?;
+        // Check the config and the slot count before anything is allocated from them.
+        let params = saved.config.params().map_err(D::Error::custom)?;
+        if saved.slots.len() != params.cap as usize {
+            return Err(D::Error::custom("slots: one per particle of the cap"));
+        }
+        let mut emitter = Emitter::from_parts(
+            saved.config,
+            params,
+            saved.position,
+            saved.slots.into_boxed_slice(),
+        );
+        emitter.spawn_credit = saved.spawn_credit;
+        emitter.burst_pending = saved.burst_pending;
+        emitter.continuous = saved.continuous;
+        Ok(emitter)
+    }
+}
+
 impl Emitter {
+    /// Sets the sprite particles draw with (`None` draws the config's shape), such as after restoring a save.
+    pub fn set_sprite(&mut self, sprite: Option<SpriteId>) {
+        self.config.sprite = sprite;
+        self.params.sprite = sprite;
+    }
+
     /// Validates `config` and allocates its fixed slot array. Continuous emission starts
     /// enabled when the configured spawn rate is positive.
     pub fn new<C: Borrow<EmitterConfig>>(
@@ -219,17 +334,27 @@ impl Emitter {
         let config = config.borrow().clone();
         let params = config.params()?;
         let slots = vec![None; params.cap as usize].into_boxed_slice();
+        Ok(Emitter::from_parts(config, params, position, slots))
+    }
+
+    /// An emitter over checked parameters and a slot array of `params.cap` slots, counting the live ones.
+    fn from_parts(
+        config: EmitterConfig,
+        params: Params,
+        position: WorldPos,
+        slots: Box<[Option<Particle>]>,
+    ) -> Emitter {
         let continuous = params.spawn_rate > Fx::ZERO;
-        Ok(Emitter {
+        Emitter {
             position: position.rebase(),
             config,
             params,
+            live: slots.iter().flatten().count(),
             slots,
-            live: 0,
             spawn_credit: 0,
             burst_pending: 0,
             continuous,
-        })
+        }
     }
 
     /// The config this emitter was built from.
@@ -380,7 +505,8 @@ impl Emitter {
         }
     }
 
-    /// Pushes one circle or sprite per live particle with ids `id_base + slot`.
+    /// Pushes one sprite, circle or square per live particle with ids `id_base + slot`. On layer 0 circles are
+    /// `DrawItem::Circle`s; on any other layer they and every square are `DrawItem::Fill`s on that layer.
     /// Newly spawned particles snap so a reused slot never interpolates from its old particle.
     pub fn draw(&self, out: &mut DrawList, id_base: u32) {
         let sprite = self.params.sprite;
@@ -407,9 +533,17 @@ impl Emitter {
                         frame,
                         flip_x: false,
                         tint: color,
-                        layer: 0,
+                        layer: self.params.layer,
                     },
                 );
+            } else if self.params.shape == ParticleShape::Square {
+                let (center, half) = snap_square(particle.position, size, self.params.pixel);
+                let half = Vec2Fx::new(half, half);
+                out.push(id, snap, self.fill(center, half, FillShape::Rect, color));
+            } else if self.params.layer != 0 {
+                let half = Vec2Fx::new(size, size);
+                let fill = self.fill(particle.position, half, FillShape::Ellipse, color);
+                out.push(id, snap, fill);
             } else {
                 out.push(
                     id,
@@ -421,6 +555,16 @@ impl Emitter {
                     },
                 );
             }
+        }
+    }
+
+    fn fill(&self, center: WorldPos, half: Vec2Fx, shape: FillShape, color: Color) -> DrawItem {
+        DrawItem::Fill {
+            center,
+            half,
+            shape,
+            color: Rgba::from(color),
+            layer: self.params.layer,
         }
     }
 
@@ -458,6 +602,24 @@ impl Emitter {
             }
         }
     }
+}
+
+/// A square of half size `half` at `center` with its width a whole number of `pixel`s (at least one) and its edges
+/// on the `pixel` grid; unchanged when `pixel` is zero.
+fn snap_square(center: WorldPos, half: Fx, pixel: Fx) -> (WorldPos, Fx) {
+    let p = i64::from(pixel.raw());
+    if p <= 0 {
+        return (center, half);
+    }
+    let round = |v: i64| (v + p / 2).div_euclid(p) * p;
+    let width = round(2 * i64::from(half.raw())).max(p);
+    let half = width / 2;
+    let mut snapped = center;
+    for axis in 0..2 {
+        let edge = round(i64::from(center.local[axis].raw()) - half);
+        snapped.local[axis] = Fx((edge + half) as i32);
+    }
+    (snapped.rebase(), Fx(half as i32))
 }
 
 fn spawn(

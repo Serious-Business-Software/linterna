@@ -3,6 +3,8 @@
 
 pub mod atlas;
 pub mod capture;
+pub mod compare;
+pub mod compose;
 pub mod draw_list;
 pub mod frame;
 pub mod from_sim;
@@ -10,7 +12,10 @@ pub mod gpu;
 pub mod instance;
 mod light;
 pub mod pipeline;
+pub mod plan;
+pub mod pool;
 pub mod present;
 pub mod readback;
+pub mod shader;
 pub mod sprites;
 pub mod text;

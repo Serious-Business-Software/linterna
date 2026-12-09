@@ -14,7 +14,12 @@ game = { path = "../game" }
 sim = { path = "../sim" }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30.0"
+naga = { version = "30.0.2", features = ["wgsl-in", "glsl-out"] }
 pollster = "0.4"
 anyhow = "1"
 rayon = "1"
 png = "0.17"
+
+[dev-dependencies]
+naga = { version = "30.0.2", features = ["msl-out", "spv-out"] }
+world = { path = "../world" }

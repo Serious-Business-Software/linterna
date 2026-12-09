@@ -16,7 +16,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Run the merge gate.
-    Gate(GateArgs),
+    Gate(Box<GateArgs>),
     /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
     Web,
     /// Package one game for macOS or the web.
@@ -25,15 +25,44 @@ enum Command {
         #[arg(long, value_enum)]
         target: Target,
     },
+    /// Package a game crate as an iOS app in dist/ios/, optionally installing and launching it on a simulator.
+    Ios {
+        /// The game's package, which must have a binary of the same name.
+        package: String,
+        #[arg(long, value_enum, default_value = "simulator")]
+        target: xtask::ios::IosTarget,
+        #[arg(long)]
+        release: bool,
+        /// Install and launch on this booted simulator (its UDID from `xcrun simctl list devices booted`).
+        #[arg(long)]
+        run: Option<String>,
+        /// Instead, write the Xcode project for running on a device into ios/<Name>/ (or --out) and run xcodegen.
+        #[arg(long, conflicts_with_all = ["run", "release", "target"])]
+        xcode: bool,
+        /// With --xcode, the folder for the project, inside the repository.
+        #[arg(long, requires = "xcode")]
+        out: Option<std::path::PathBuf>,
+    },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
         /// Write nothing; fail if any committed output differs from a fresh pack.
         #[arg(long)]
         check: bool,
     },
-    /// Pack every game's images (`crates/<game>/assets.json`) into `packed/` pages and a `src/sprites.rs` table.
+    /// Pack one game's images (`crates/<game>/assets.json`) into `packed/` pages and a `src/sprites.rs` table.
     Assets {
-        /// Only report packed files that do not match their inputs; fail if any.
+        /// The game: its folder name under `crates/`, or the path of a crate folder with an `assets.json`.
+        game: Option<String>,
+        /// Repack every game in the workspace instead of one.
+        #[arg(long)]
+        all: bool,
+        /// Only report packed files that do not match their inputs (every game unless one is named); fail if any.
+        #[arg(long)]
+        check: bool,
+    },
+    /// Encode every game's WAV sources (`crates/<game>/audio/source/*.wav`) to Ogg Vorbis in `audio/`.
+    Audio {
+        /// Write nothing; fail if any Ogg file does not match its source.
         #[arg(long)]
         check: bool,
     },
@@ -78,6 +107,22 @@ fn main() -> anyhow::Result<ExitCode> {
             xtask::bundle::build(root, game, target)?;
             true
         }
+        Command::Ios {
+            package,
+            target,
+            release,
+            run,
+            xcode,
+            out,
+        } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            if xcode {
+                xtask::ios_xcode::generate(root, &package, out.as_deref())?;
+            } else {
+                xtask::ios::build(root, &package, target, release, run.as_deref())?;
+            }
+            true
+        }
         Command::Fonts { check } => {
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             if check {
@@ -93,7 +138,12 @@ fn main() -> anyhow::Result<ExitCode> {
                 true
             }
         }
-        Command::Assets { check } => xtask::assets::run(
+        Command::Assets { game, all, check } => xtask::assets::run(
+            Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+            xtask::assets::choose(game.as_deref(), all, check)?,
+            check,
+        )?,
+        Command::Audio { check } => xtask::audio::run(
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
             check,
         )?,

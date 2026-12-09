@@ -7,7 +7,8 @@ use std::sync::OnceLock;
 mod layout;
 pub use layout::{Align, Line, PlacedGlyph, TextLayout, layout, measure};
 
-/// The engine's default font (Atkinson Hyperlegible, SIL OFL 1.1) at 16, 24 and 48 px: the metrics table.
+/// The engine's default font (Atkinson Hyperlegible, SIL OFL 1.1) at 12, 16, 20, 24, 32, 40, 48 and 64 px: the
+/// metrics table.
 pub const DEFAULT_FONT_JSON: &str = include_str!("../fonts/default.json");
 /// The default font's glyph atlas: an 8-bit grayscale PNG of coverage.
 pub const DEFAULT_FONT_ATLAS: &[u8] = include_bytes!("../fonts/default.png");

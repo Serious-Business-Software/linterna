@@ -19,7 +19,10 @@ fn glyph(ch: char) -> Glyph {
 fn the_default_font_has_16_24_and_48_px() {
     let font = default_font();
     assert_eq!(font.name, "default");
-    assert_eq!(font.sizes().collect::<Vec<_>>(), [16, 24, 48]);
+    assert_eq!(
+        font.sizes().collect::<Vec<_>>(),
+        [12, 16, 20, 24, 32, 40, 48, 64]
+    );
     assert_eq!(font.atlas_size[0], 1024);
     assert!(font.atlas_size[1] > 0);
     assert!(font.size(16).is_some());

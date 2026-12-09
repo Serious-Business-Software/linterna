@@ -8,7 +8,8 @@
 //! The engine crates are re-exported whole for anything the prelude leaves out: [`fixed`], [`game`],
 //! [`world`] (tile maps, paths, line of sight), [`physics`], [`scene`] (node trees and prefabs),
 //! [`locale`] (string tables and plurals), [`nav`] (navigation meshes from tile maps, paths and steering),
-//! [`ai`] (state machines, behaviour trees and utility scoring), and with the `window` feature [`runtime`].
+//! [`ai`] (state machines, behaviour trees and utility scoring), [`ui`] (UI layout, theme and strings), and
+//! with the `window` feature [`runtime`].
 
 #![forbid(unsafe_code)]
 
@@ -21,6 +22,7 @@ pub use physics;
 pub use scene;
 pub use schemars;
 pub use serde;
+pub use ui;
 pub use world;
 
 #[cfg(feature = "audio")]
@@ -28,14 +30,38 @@ pub use audio;
 #[cfg(feature = "window")]
 pub use runtime;
 
+/// Which keys, mouse buttons and gamepad buttons drive each player's actions, for [`Play::bindings`] and
+/// [`Play::bind`].
+#[cfg(feature = "window")]
+pub mod bindings {
+    pub use runtime::bindings::{Action, ActionMap, BindingsError, InputSource};
+}
+
+/// Headless screenshots of any game from its own tests or examples, with no window and no registration:
+/// `linterna::screenshot::save_png(&session, linterna::screenshot::SIZE, path)`. They draw through the window's
+/// renderer with the game's background and ambient light. Keep a [`Screenshots`](screenshot::Screenshots) to take
+/// several.
+#[cfg(feature = "window")]
+pub mod screenshot {
+    pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
+}
+
 /// The names nearly every game uses.
 pub mod prelude {
+    pub use fixed::Rng;
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
+    pub use game::HashState;
+    pub use game::draw::DrawIds;
+    pub use game::haptics::Rumble;
+    pub use game::input::ButtonEdges;
+    pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
     pub use game::session::Session;
+    pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
-        Camera, Color, ConfigError, DrawItem, DrawList, Event, Game, Inputs, PlayerInput, Space,
-        StateHasher, TickCtx, View, buttons,
+        Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
+        PlayerInput, Space, StateHasher, TickCtx, View, buttons,
     };
+    pub use game::{UiAction, UiState, UiTree, WidgetId};
 
     #[cfg(feature = "audio")]
     pub use crate::Sounds;
@@ -43,7 +69,15 @@ pub mod prelude {
     pub use crate::{play, run};
 }
 
-/// Starts `G` from `config` and `seed` and plays it in a window until Escape or the window closes.
+/// The folder where `app` keeps its saves and data on this device: Application Support on macOS and iOS, the XDG
+/// data folder on Linux, `%APPDATA%` on Windows. `None` where there is none (the web keeps saves in the browser).
+#[cfg(feature = "window")]
+pub fn data_dir(app: &str) -> Option<std::path::PathBuf> {
+    runtime::platform::data_dir(app)
+}
+
+/// Starts `G` from `config` and `seed` and plays it in a window until the window closes, or Escape unless the game
+/// owns it (`Game::ESCAPE`).
 /// The same as `linterna::play::<G>(config).seed(seed).run()`.
 #[cfg(feature = "window")]
 pub fn run<G: game::Game>(config: G::Config, seed: u32) -> anyhow::Result<()> {
@@ -58,6 +92,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         seed: 1,
         config_file: None,
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
+        bindings: bindings::ActionMap::default(),
+        binds: Vec::new(),
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -70,6 +106,8 @@ pub struct Play<G: game::Game> {
     seed: u32,
     config_file: Option<std::path::PathBuf>,
     bug_reports: Option<std::path::PathBuf>,
+    bindings: bindings::ActionMap,
+    binds: Vec<(usize, bindings::Action, String)>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -96,6 +134,31 @@ impl<G: game::Game> Play<G> {
     pub fn bug_reports(mut self, dir: Option<std::path::PathBuf>) -> Self {
         self.bug_reports = dir;
         self
+    }
+
+    /// Replaces the engine's default bindings (WASD, J or Shift and Space for player one, the arrows, `/` and Enter
+    /// for player two, and gamepads) with `map`.
+    pub fn bindings(mut self, map: bindings::ActionMap) -> Self {
+        self.bindings = map;
+        self
+    }
+
+    /// Adds one more source for `player`'s `action`, keeping the ones it has: `.bind(0, Action::MoveLeft,
+    /// "key:ArrowLeft")` lets the first player run with the arrows too. Sources are written `key:<KeyCode>`,
+    /// `mouse:<Left|Right|Middle>` or `pad:<button>`; a bad one is reported by [`Play::action_map`] and `run`.
+    pub fn bind(mut self, player: usize, action: bindings::Action, source: &str) -> Self {
+        self.binds.push((player, action, source.to_string()));
+        self
+    }
+
+    /// The bindings `run` plays with: [`Play::bindings`] (or the defaults) plus every [`Play::bind`], plus Escape
+    /// on player one's Back when the game sets `Game::ESCAPE` to `EscapeKey::Back`.
+    pub fn action_map(&self) -> anyhow::Result<bindings::ActionMap> {
+        let mut map = self.bindings.clone();
+        for (player, action, source) in &self.binds {
+            map.bind(*player, *action, bindings::InputSource::parse(source)?)?;
+        }
+        Ok(runtime::game_runner::window_bindings::<G>(map)?)
     }
 
     /// The session `run` starts: from the config file when there is one (writing it first if missing), else
@@ -138,7 +201,8 @@ impl<G: game::Game> Play<G> {
         self
     }
 
-    /// Opens the window and plays until Escape or the window closes. Sound uses the default output device,
+    /// Opens the window and plays until the window closes, or Escape unless the game owns it (`Game::ESCAPE`
+    /// set to `EscapeKey::Back` makes Escape press player one's Back instead). Sound uses the default output device,
     /// or plays silently when there is none.
     pub fn run(self) -> anyhow::Result<()> {
         let session = self.session()?;
@@ -148,7 +212,7 @@ impl<G: game::Game> Play<G> {
             .then(|| runtime::config::ConfigWatch::new("{}", self.common()));
         let options = runtime::game_runner::PlayOptions {
             exit_after_frames: None,
-            bindings: Default::default(),
+            bindings: self.action_map()?,
             replay: None,
             watch_config,
             bug_reports: self.bug_reports.clone(),

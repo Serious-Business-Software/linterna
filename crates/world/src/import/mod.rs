@@ -1,4 +1,4 @@
-//! Importers for Tiled JSON maps and LDtk projects.
+//! Importers for Tiled JSON maps (orthogonal, isometric and hexagonal) and LDtk projects.
 //!
 //! Importers are pure parsers: they read JSON from a string or a file and return engine types.
 //! No simulation state is mutated and every collection is ordered, so the same file always gives
@@ -11,7 +11,9 @@ pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
     LdtkNeighbour, LdtkPoint, LdtkProject,
 };
-pub use tiled::{TiledLayer, TiledMap, TiledObjectLayer, TiledTileset, TiledUnits};
+pub use tiled::{
+    TiledLayer, TiledMap, TiledObjectLayer, TiledOrientation, TiledTileset, TiledUnits,
+};
 
 use std::collections::BTreeMap;
 use std::fmt;

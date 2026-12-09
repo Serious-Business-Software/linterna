@@ -1,5 +1,6 @@
 //! A typed per-agent key-value store with deterministic iteration.
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 
 use fixed::{Fx, WorldPos};
@@ -81,12 +82,16 @@ impl Value {
 
 /// A typed key-value store for one agent. Keys are ordered, so iteration is deterministic.
 ///
+/// Reads take any borrowed form of the key, like `BTreeMap`, so a `Blackboard<String>` is
+/// read with a `&str` and no key is allocated.
+///
 /// ```
 /// use ai::Blackboard;
 ///
 /// let mut board: Blackboard<String> = Blackboard::new();
 /// board.insert("alert".to_string(), true);
 /// assert_eq!(board.get_bool(&"alert".to_string()), Some(true));
+/// assert_eq!(board.get_bool("alert"), Some(true));
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(bound(deserialize = "K: Ord + Deserialize<'de>"))]
@@ -114,12 +119,20 @@ impl<K: Ord> Blackboard<K> {
     }
 
     /// Reads a value, copying it out of the board.
-    pub fn get(&self, key: &K) -> Option<Value> {
+    pub fn get<Q>(&self, key: &Q) -> Option<Value>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         self.values.get(key).copied()
     }
 
     /// Reads a boolean.
-    pub fn get_bool(&self, key: &K) -> Option<bool> {
+    pub fn get_bool<Q>(&self, key: &Q) -> Option<bool>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         match self.get(key) {
             Some(Value::Bool(value)) => Some(value),
             _ => None,
@@ -127,7 +140,11 @@ impl<K: Ord> Blackboard<K> {
     }
 
     /// Reads an integer.
-    pub fn get_i32(&self, key: &K) -> Option<i32> {
+    pub fn get_i32<Q>(&self, key: &Q) -> Option<i32>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         match self.get(key) {
             Some(Value::Int(value)) => Some(value),
             _ => None,
@@ -135,7 +152,11 @@ impl<K: Ord> Blackboard<K> {
     }
 
     /// Reads a fixed-point number.
-    pub fn get_fx(&self, key: &K) -> Option<Fx> {
+    pub fn get_fx<Q>(&self, key: &Q) -> Option<Fx>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         match self.get(key) {
             Some(Value::Fixed(value)) => Some(value),
             _ => None,
@@ -143,7 +164,11 @@ impl<K: Ord> Blackboard<K> {
     }
 
     /// Reads an entity or body id.
-    pub fn get_id(&self, key: &K) -> Option<u64> {
+    pub fn get_id<Q>(&self, key: &Q) -> Option<u64>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         match self.get(key) {
             Some(Value::Id(value)) => Some(value),
             _ => None,
@@ -151,7 +176,11 @@ impl<K: Ord> Blackboard<K> {
     }
 
     /// Reads a world position.
-    pub fn get_pos(&self, key: &K) -> Option<WorldPos> {
+    pub fn get_pos<Q>(&self, key: &Q) -> Option<WorldPos>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         match self.get(key) {
             Some(Value::Pos(value)) => Some(value),
             _ => None,
@@ -159,12 +188,20 @@ impl<K: Ord> Blackboard<K> {
     }
 
     /// Removes a value and returns it.
-    pub fn remove(&mut self, key: &K) -> Option<Value> {
+    pub fn remove<Q>(&mut self, key: &Q) -> Option<Value>
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         self.values.remove(key)
     }
 
     /// Whether the key has a value.
-    pub fn contains_key(&self, key: &K) -> bool {
+    pub fn contains_key<Q>(&self, key: &Q) -> bool
+    where
+        K: Borrow<Q>,
+        Q: Ord + ?Sized,
+    {
         self.values.contains_key(key)
     }
 
@@ -198,5 +235,17 @@ impl<K: Ord + Serialize> Blackboard<K> {
             hash_json(key, h);
             value.hash(h);
         }
+    }
+}
+
+impl game::HashState for Value {
+    fn hash(&self, h: &mut StateHasher) {
+        Value::hash(self, h);
+    }
+}
+
+impl<K: Ord + Serialize> game::HashState for Blackboard<K> {
+    fn hash(&self, h: &mut StateHasher) {
+        Blackboard::hash(self, h);
     }
 }

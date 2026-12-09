@@ -98,7 +98,7 @@ The session's tick and hash, without changing anything.
 
 ### capture
 
-Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file.
+Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. Only games registered in `crates/app` can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see the guide's "Screenshots without a window").
 
 For the survival map preview, start the agent front end with `linterna repl --previews`
 or `linterna mcp --previews`. Then open `survival` at the desired seed with
@@ -268,6 +268,6 @@ When the MCP client disconnects, the server exits, and its sessions are gone; `s
 - In `assets.json`, an optional `clips` object maps clip names to
   `frames` (an ordered list of image names), `ticks_per_frame`, and
   `playback` (`loop`, `once`, or `ping_pong`). A clip named `walk`
-  gets a `sprites::clip_walk()` constructor when you run `cargo xtask assets`.
+  gets a `sprites::clip_walk()` constructor when you run `cargo xtask assets <game>`.
   Each frame selects a named image. To play a strip inside a single image,
   use the atlas frame index on the sprite draw item.

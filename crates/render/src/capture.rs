@@ -1,11 +1,14 @@
 //! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
 
+use crate::compose::{Composer, FrameReport, GameFrame};
 use crate::draw_list::camera_for_view;
 use crate::frame::{Frame, build_frame};
 use crate::gpu::Gpu;
-use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, SpriteRenderer, render_frame_offscreen};
-use crate::readback::RgbaImage;
+use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
+use crate::plan::{pass_text, scale_name};
+use crate::readback::{Readback, RgbaImage};
 use fixed::{CHUNK_SHIFT, Fx, WorldPos};
+use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource};
 use game::text::Align;
 use game::{DrawItem, DrawList, Space, View};
 
@@ -41,18 +44,27 @@ pub fn check_size(
     Ok(())
 }
 
-/// A headless GPU and sprite renderer, opened once and kept for any number of captures.
+/// A headless GPU and composer, opened once and kept for any number of captures.
 pub struct Capturer {
     gpu: Gpu,
-    renderer: SpriteRenderer,
+    composer: Composer,
 }
 
 impl Capturer {
-    /// Opens a headless GPU and builds the offscreen renderer on it.
+    /// Opens a headless GPU and builds the offscreen composer on it, for a game without shaders.
     pub fn new() -> anyhow::Result<Capturer> {
+        Capturer::with_shaders(&[], None)
+    }
+
+    /// `new` for a game's shaders, at `quality` (`Full` when `None`, as headless captures default to).
+    pub fn with_shaders(
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> anyhow::Result<Capturer> {
         let gpu = Gpu::new_headless()?;
-        let renderer = SpriteRenderer::new(&gpu, OFFSCREEN_FORMAT);
-        Ok(Capturer { gpu, renderer })
+        let quality = Some(quality.unwrap_or(Quality::Full));
+        let composer = Composer::new(&gpu, OFFSCREEN_FORMAT, shaders, quality);
+        Ok(Capturer { gpu, composer })
     }
 
     /// Renders `draw` through the camera for `view` offscreen at `size`, on the default background.
@@ -85,6 +97,57 @@ impl Capturer {
         clear: [f64; 4],
         ambient: u8,
     ) -> anyhow::Result<RgbaImage> {
+        self.legacy([draw, draw], 1.0, view, size, clear, ambient)
+    }
+
+    /// Captures `frame` at `size` through the composer into an `OFFSCREEN_FORMAT` texture that is read back, and
+    /// reports how it was drawn. A legacy frame (Fixed rule 2) draws exactly as `capture_with_ambient` does.
+    pub fn capture_frame(
+        &mut self,
+        frame: &GameFrame,
+        size: [u32; 2],
+    ) -> anyhow::Result<(RgbaImage, FrameReport)> {
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )?;
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: OFFSCREEN_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        let report = self
+            .composer
+            .draw(&self.gpu, &mut encoder, &view, size, frame);
+        let readback = Readback::new(&self.gpu, size);
+        readback.encode_copy(&mut encoder, &texture);
+        self.gpu.queue.submit([encoder.finish()]);
+        Ok((readback.finish(&self.gpu)?, report))
+    }
+
+    /// The legacy path: `lists` (previous and current) interpolated at `alpha` through the camera for `view`.
+    fn legacy(
+        &mut self,
+        lists: [&DrawList; 2],
+        alpha: f32,
+        view: &View,
+        size: [u32; 2],
+        clear: [f64; 4],
+        ambient: u8,
+    ) -> anyhow::Result<RgbaImage> {
         let limits = self.gpu.device.limits();
         check_size(
             size,
@@ -93,9 +156,9 @@ impl Capturer {
         )?;
         let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
         let mut frame = Frame::default();
-        build_frame(draw, draw, 1.0, &camera, &mut frame);
+        build_frame(lists[0], lists[1], alpha, &camera, &mut frame);
         frame.ambient = ambient;
-        let (gpu, renderer) = (&self.gpu, &mut self.renderer);
+        let (gpu, renderer) = (&self.gpu, self.composer.renderer());
         render_frame_offscreen(gpu, renderer, size, &camera, &frame, clear)
     }
 }
@@ -116,7 +179,7 @@ pub fn capture_game_clear(
 }
 
 /// One axis of a world position in world units.
-fn units(pos: WorldPos, axis: usize) -> f64 {
+pub(crate) fn units(pos: WorldPos, axis: usize) -> f64 {
     let chunk_units = f64::from(1u32 << (CHUNK_SHIFT - 16));
     f64::from(pos.chunk[axis]) * chunk_units + fx(pos.local[axis])
 }
@@ -128,7 +191,7 @@ fn fx(v: Fx) -> f64 {
 /// The text box of a text item as `[x0, x1, y0, y1]` (a point at `pos` when it does not lay out): `pos` is its top,
 /// and y grows down on screen and up in the world.
 fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
-    let DrawItem::Text {
+    let (DrawItem::Text {
         pos,
         text,
         font,
@@ -136,7 +199,16 @@ fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
         align,
         max_width,
         ..
-    } = item
+    }
+    | DrawItem::StyledText {
+        pos,
+        text,
+        font,
+        px,
+        align,
+        max_width,
+        ..
+    }) = item
     else {
         return None;
     };
@@ -162,14 +234,22 @@ fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
 
 /// `; text id 3 (screen): 16 px, "the text" in 2 lines: "the" 21.50, "text" 30.00`, the widths in layout pixels.
 fn describe_text(id: u32, tag: &str, item: &DrawItem, r: &dyn Fn(f64) -> String) -> String {
-    let DrawItem::Text {
+    let (DrawItem::Text {
         text,
         font,
         px,
         align,
         max_width,
         ..
-    } = item
+    }
+    | DrawItem::StyledText {
+        text,
+        font,
+        px,
+        align,
+        max_width,
+        ..
+    }) = item
     else {
         return String::new();
     };
@@ -198,7 +278,9 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
         | DrawItem::RectEx { center, half, .. }
         | DrawItem::Sprite { center, half, .. }
         | DrawItem::SpriteRect { center, half, .. }
-        | DrawItem::SpriteEx { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
+        | DrawItem::SpriteEx { center, half, .. }
+        | DrawItem::Fill { center, half, .. }
+        | DrawItem::Target { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
         DrawItem::Circle { center, radius, .. } | DrawItem::Light { center, radius, .. } => {
             (*center, [fx(*radius), fx(*radius)])
         }
@@ -212,7 +294,7 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             let digits = f64::from(value.checked_ilog10().unwrap_or(0) + 1);
             (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
         }
-        DrawItem::Text { pos, .. } => (*pos, [0.0; 2]),
+        DrawItem::Text { pos, .. } | DrawItem::StyledText { pos, .. } => (*pos, [0.0; 2]),
     }
 }
 
@@ -263,6 +345,61 @@ pub fn describe(draw: &DrawList) -> String {
     }
     for (index, (id, _, item)) in draw.items().iter().enumerate() {
         out.push_str(&describe_text(*id, tag(draw.space(index)), item, &r));
+    }
+    out
+}
+
+/// A summary of a frame's render plan and of what drawing it reported, for `game-capture` and agents:
+/// `plan: cameras 0, 1; targets 1 192x192; world: bloom ..; final: crt ..; resolution 320x180 integer, hud native;
+/// quality reduced`, then `; warning: ..` for each warning and `; fallback: <shader>` for each shader drawn with
+/// its fallback. A default plan is `plan: default`.
+pub fn describe_plan(plan: &RenderPlan, report: &FrameReport) -> String {
+    let mut parts = Vec::new();
+    let mut cams: Vec<u8> = plan.cameras().iter().map(|c| c.0.0).collect();
+    cams.sort_unstable();
+    if !cams.is_empty() {
+        let ids: Vec<String> = cams.iter().map(u8::to_string).collect();
+        parts.push(format!("cameras {}", ids.join(", ")));
+    }
+    let mut targets: Vec<_> = plan.targets().iter().collect();
+    targets.sort_by_key(|t| t.0);
+    if !targets.is_empty() {
+        let t = targets
+            .iter()
+            .map(|(id, d, _)| format!("{} {}x{}", id.0, d.size[0], d.size[1]));
+        parts.push(format!("targets {}", t.collect::<Vec<_>>().join(", ")));
+    }
+    for (name, stage) in [("world", PostStage::World), ("final", PostStage::Final)] {
+        let passes: Vec<String> = plan.passes(stage).iter().map(pass_text).collect();
+        if !passes.is_empty() {
+            parts.push(format!("{name}: {}", passes.join(", ")));
+        }
+    }
+    if let Resolution::Fixed { size, scale, hud } = plan.resolution_mode() {
+        let hud = match hud {
+            HudResolution::Native => "native",
+            HudResolution::Fixed => "fixed",
+        };
+        let (w, h, s) = (size[0], size[1], scale_name(scale));
+        parts.push(format!("resolution {w}x{h} {s}, hud {hud}"));
+    }
+    if let Some(q) = plan.quality_override() {
+        let q = if q == Quality::Full {
+            "full"
+        } else {
+            "reduced"
+        };
+        parts.push(format!("quality {q}"));
+    }
+    let mut out = match parts.is_empty() {
+        true => "plan: default".to_string(),
+        false => format!("plan: {}", parts.join("; ")),
+    };
+    for w in &report.warnings {
+        out.push_str(&format!("; warning: {w}"));
+    }
+    for f in &report.fallbacks {
+        out.push_str(&format!("; fallback: {f}"));
     }
     out
 }

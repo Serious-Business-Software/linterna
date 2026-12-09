@@ -1,5 +1,6 @@
 //! What a game asks the renderer to draw, and where to look.
 
+use crate::render::{MaterialUse, TargetId};
 use crate::text::{Align, FontId};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use schemars::JsonSchema;
@@ -22,6 +23,98 @@ pub enum Color {
     Black,
     /// A dark slate between the background and `Gray`, for things remembered but not seen now.
     Dim,
+}
+
+/// The sRGB values the renderer draws each [`Color`] with, in its order (`Clear` is black, but never drawn).
+pub const PALETTE_SRGB: [[u8; 3]; 13] = [
+    [0, 0, 0],
+    [255, 255, 255],
+    [140, 140, 150],
+    [230, 60, 60],
+    [245, 150, 50],
+    [245, 220, 70],
+    [70, 200, 90],
+    [60, 210, 230],
+    [70, 110, 235],
+    [160, 90, 220],
+    [240, 130, 190],
+    [10, 10, 12],
+    [42, 47, 58],
+];
+
+impl Color {
+    /// The sRGB value the renderer draws this colour with.
+    pub const fn srgb(self) -> [u8; 3] {
+        PALETTE_SRGB[self as usize]
+    }
+
+    /// This colour with `alpha` (255 is opaque); `Clear` stays invisible.
+    pub const fn with_alpha(self, alpha: u8) -> Rgba {
+        let [r, g, b] = self.srgb();
+        let a = if matches!(self, Color::Clear) {
+            0
+        } else {
+            alpha
+        };
+        Rgba { r, g, b, a }
+    }
+}
+
+/// Any colour, with alpha: sRGB bytes and straight (not premultiplied) alpha, 255 opaque and 0 invisible.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Rgba {
+    pub r: u8,
+    pub g: u8,
+    pub b: u8,
+    pub a: u8,
+}
+
+impl Rgba {
+    pub const fn new(r: u8, g: u8, b: u8, a: u8) -> Rgba {
+        Rgba { r, g, b, a }
+    }
+
+    /// An opaque colour.
+    pub const fn rgb(r: u8, g: u8, b: u8) -> Rgba {
+        Rgba { r, g, b, a: 255 }
+    }
+
+    /// The same colour with `alpha`.
+    pub const fn with_alpha(self, alpha: u8) -> Rgba {
+        Rgba { a: alpha, ..self }
+    }
+
+    /// `r | g << 8 | b << 16 | a << 24`, the form the renderer passes to the GPU.
+    pub const fn packed(self) -> u32 {
+        self.r as u32 | (self.g as u32) << 8 | (self.b as u32) << 16 | (self.a as u32) << 24
+    }
+}
+
+impl From<Color> for Rgba {
+    fn from(color: Color) -> Rgba {
+        color.with_alpha(255)
+    }
+}
+
+/// What [`DrawItem::StyledText`] draws under its letters. Offsets and widths are in layout pixels (screen
+/// pixels on the screen, world units in the world), with `x` to the right and `y` down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum TextEffect {
+    /// A copy of the text in `color`, moved by `offset`.
+    Shadow { color: Color, offset: [i8; 2] },
+    /// Copies of the text in `color` moved `width` pixels in each of the eight directions, so the letters have a
+    /// rim (1 or 2 reads best; wider rims show gaps at the corners).
+    Outline { color: Color, width: u8 },
+}
+
+/// The outline of a [`DrawItem::Fill`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum FillShape {
+    /// The whole `half` box.
+    #[default]
+    Rect,
+    /// The ellipse inside the `half` box (a circle when both halves match), with a smooth edge.
+    Ellipse,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -104,6 +197,28 @@ pub enum DrawItem {
         max_width: Option<Fx>,
         layer: i8,
     },
+    /// [`DrawItem::Text`] with a drop shadow or an outline drawn under its letters, in the same layer.
+    StyledText {
+        pos: WorldPos,
+        text: String,
+        font: FontId,
+        px: u16,
+        color: Color,
+        align: Align,
+        max_width: Option<Fx>,
+        layer: i8,
+        effect: TextEffect,
+    },
+    /// A rectangle or ellipse filled with any colour, see-through when `color.a` is below 255, in either space.
+    /// Fills draw by `layer` with sprites and text (lowest first, then in list order), so a translucent band can
+    /// sit between a world and the text over it.
+    Fill {
+        center: WorldPos,
+        half: Vec2Fx,
+        shape: FillShape,
+        color: Rgba,
+        layer: i8,
+    },
     /// A world light that adds `color` at `intensity` (255 is full) at `center`, fading smoothly to nothing
     /// at `radius`. Lights add up to full daylight and are ignored in screen space.
     Light {
@@ -111,6 +226,20 @@ pub enum DrawItem {
         radius: Fx,
         color: Color,
         intensity: u8,
+    },
+    /// A render target drawn like a sprite: `source` is in target pixels (`None` draws all of it), flipped,
+    /// turned by `angle` and multiplied by `tint`, in `layer` with sprites. A target the plan does not declare
+    /// draws nothing.
+    Target {
+        center: WorldPos,
+        half: Vec2Fx,
+        target: TargetId,
+        source: Option<SourceRect>,
+        angle: Angle,
+        flip_x: bool,
+        flip_y: bool,
+        tint: Rgba,
+        layer: i8,
     },
 }
 
@@ -257,18 +386,70 @@ pub struct View {
     pub half_height: Fx,
 }
 
+/// Hands out draw ids in blocks, in call order, so a game need not reserve id ranges by hand. Making the same calls
+/// in the same order every tick gives every item the same id every tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DrawIds {
+    next: u32,
+}
+
+impl DrawIds {
+    /// Starts handing out ids at `first`.
+    pub const fn new(first: u32) -> DrawIds {
+        DrawIds { next: first }
+    }
+
+    /// One id.
+    pub fn one(&mut self) -> u32 {
+        self.take(1)
+    }
+
+    /// The first of `count` consecutive ids. Panics when fewer than `count` ids are left below `u32::MAX`.
+    pub fn take(&mut self, count: u32) -> u32 {
+        let first = self.next;
+        self.next = first.checked_add(count).expect("no draw ids left");
+        first
+    }
+
+    /// The id the next call will start at.
+    pub const fn next_id(&self) -> u32 {
+        self.next
+    }
+}
+
 /// Items with a stable id (so the renderer can pair them across ticks to interpolate) and a `snap`
 /// flag meaning "do not interpolate from the previous position" (a teleport), each in a `Space`.
-#[derive(Default)]
+///
+/// The renderer pairs items by id, kind and space, so an id should appear once per space for each kind of item.
+/// A repeat is kept (it draws, but may not interpolate), and `duplicate_ids` lists them, for example in a test.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct DrawList {
     items: Vec<(u32, bool, DrawItem)>,
     spaces: Vec<Space>,
+    /// The items drawn with a material, by index, in ascending order.
+    materials: Vec<(usize, MaterialUse)>,
 }
 
 impl DrawList {
     pub fn clear(&mut self) {
         self.items.clear();
         self.spaces.clear();
+        self.materials.clear();
+    }
+
+    /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.
+    pub fn duplicate_ids(&self) -> Vec<(Space, u32)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (i, (id, _, item)) in self.items.iter().enumerate() {
+            let space = self.space(i);
+            if !seen.insert((space, *id, std::mem::discriminant(item)))
+                && !out.contains(&(space, *id))
+            {
+                out.push((space, *id));
+            }
+        }
+        out
     }
 
     /// Adds a world item.
@@ -279,6 +460,26 @@ impl DrawList {
     pub fn push_in(&mut self, space: Space, id: u32, snap: bool, item: DrawItem) {
         self.items.push((id, snap, item));
         self.spaces.push(space);
+    }
+
+    /// Adds an item drawn with `material`. Materials apply to sprites, sprite rects, transformed sprites, targets
+    /// and fills; the renderer draws any other item plainly.
+    pub fn push_material(
+        &mut self,
+        space: Space,
+        id: u32,
+        snap: bool,
+        item: DrawItem,
+        material: MaterialUse,
+    ) {
+        self.materials.push((self.items.len(), material));
+        self.push_in(space, id, snap, item);
+    }
+
+    /// The material of item `index`: `None` for a plain item or past the end.
+    pub fn material(&self, index: usize) -> Option<MaterialUse> {
+        let i = self.materials.binary_search_by_key(&index, |m| m.0).ok()?;
+        Some(self.materials[i].1)
     }
 
     /// The space of item `index` (`World` past the end).

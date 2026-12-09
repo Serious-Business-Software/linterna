@@ -1,12 +1,15 @@
 //! Pure-Rust stereo bus mixer with linear resampling, mono equal-power panning, and stereo balance.
 
 use crate::sound::{SoundData, clamp_finite};
+use crate::stream::{StreamDecoder, StreamedSound};
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::FRAC_PI_4, sync::Arc};
 
 /// Maximum number of concurrent one-shot voices kept in the mixer.
 pub const MAX_VOICES: usize = 64;
-fn clamp_unit(v: f32) -> f32 {
+/// Maximum number of concurrent streamed one-shots; the oldest is dropped to start another.
+pub const MAX_STREAMS: usize = 8;
+pub(crate) fn clamp_unit(v: f32) -> f32 {
     clamp_finite(v, 0.0, 1.0)
 }
 
@@ -100,6 +103,50 @@ struct Voice {
     params: PlayParams,
     pos: f64,
     started_at: u64,
+    fade: Option<Fade>,
+}
+
+/// A gain ramp on one voice: `gain` changes by `step` every output frame. A voice fading down is dropped at zero;
+/// one fading up stops ramping at one.
+#[derive(Clone, Copy, Debug)]
+struct Fade {
+    gain: f32,
+    step: f32,
+}
+
+impl Fade {
+    fn over(seconds: f32, rate: u32, up: bool) -> Fade {
+        let step = 1.0 / (seconds * rate.max(1) as f32).max(1.0);
+        match up {
+            true => Fade { gain: 0.0, step },
+            false => Fade {
+                gain: 1.0,
+                step: -step,
+            },
+        }
+    }
+    /// This frame's gain from an optional ramp, advancing it, and whether the voice plays on: a fade down ends the
+    /// voice at silence and a fade up stops ramping at one.
+    fn advance(fade: &mut Option<Fade>) -> (f32, bool) {
+        let Some(f) = fade.as_mut() else {
+            return (1.0, true);
+        };
+        let g = f.gain;
+        f.gain = (g + f.step).clamp(0.0, 1.0);
+        let (down, up) = (f.step < 0.0 && f.gain <= 0.0, f.step > 0.0 && f.gain >= 1.0);
+        if up {
+            *fade = None;
+        }
+        (g, !down)
+    }
+    /// A ramp from `fade`'s current gain (one without a ramp) down to silence over `seconds`.
+    fn down_from(fade: Option<Fade>, seconds: f32, rate: u32) -> Fade {
+        let gain = fade.map_or(1.0, |f| f.gain);
+        Fade {
+            gain,
+            step: Fade::over(seconds, rate, false).step,
+        }
+    }
 }
 
 fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
@@ -125,12 +172,72 @@ fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes)
         let (i0, frac) = (v.pos as usize, (v.pos - v.pos.floor()) as f32);
         let i1 = [(i0 + 1).min(frames - 1), (i0 + 1) % frames][usize::from(v.params.looping)];
         let (a, b) = (at(i0), at(i1));
+        let (ramp, plays) = Fade::advance(&mut v.fade);
         for c in 0..2 {
-            chunk[c] += (a[c] + (b[c] - a[c]) * frac) * pan[c];
+            chunk[c] += (a[c] + (b[c] - a[c]) * frac) * pan[c] * ramp;
         }
         v.pos += step;
+        if !plays {
+            return false;
+        }
     }
     v.params.looping || v.pos < frames as f64
+}
+
+/// A voice decoded from a `StreamDecoder` as it plays: the frames either side of the read position.
+struct StreamVoice {
+    dec: StreamDecoder,
+    params: PlayParams,
+    frac: f64,
+    a: Option<[f32; 2]>,
+    b: Option<[f32; 2]>,
+    fade: Option<Fade>,
+}
+
+impl StreamVoice {
+    fn new(mut dec: StreamDecoder, params: PlayParams) -> StreamVoice {
+        let (a, b) = (dec.next_frame(), dec.next_frame());
+        let frac = 0.0;
+        StreamVoice {
+            dec,
+            params,
+            frac,
+            a,
+            b,
+            fade: None,
+        }
+    }
+
+    /// Mixes into `out` the way `mix_voice` does a decoded sound; false once the stream has ended.
+    fn mix(&mut self, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
+        let sound = self.dec.sound();
+        let step = f64::from(sound.sample_rate()) / f64::from(out_rate.max(1));
+        let gain = volumes.effective(self.params.bus) * clamp_unit(self.params.volume);
+        let pan = if sound.channels() == 1 {
+            pan_gains(self.params.pan)
+        } else {
+            stereo_balance_gains(self.params.pan)
+        };
+        let pan = pan.map(|p| p * gain);
+        for chunk in out.chunks_exact_mut(2) {
+            let Some(a) = self.a else { return false };
+            let (b, f) = (self.b.unwrap_or(a), self.frac as f32);
+            let (ramp, plays) = Fade::advance(&mut self.fade);
+            for c in 0..2 {
+                chunk[c] += (a[c] + (b[c] - a[c]) * f) * pan[c] * ramp;
+            }
+            if !plays {
+                return false;
+            }
+            self.frac += step;
+            while self.frac >= 1.0 && self.a.is_some() {
+                self.frac -= 1.0;
+                self.a = self.b;
+                self.b = self.b.and_then(|_| self.dec.next_frame());
+            }
+        }
+        self.a.is_some()
+    }
 }
 
 pub struct Mixer {
@@ -139,6 +246,8 @@ pub struct Mixer {
     voices: Vec<Voice>,
     music: Option<Voice>,
     next_voice_seq: u64,
+    streams: Vec<StreamVoice>,
+    music_stream: Option<StreamVoice>,
 }
 
 impl Default for Mixer {
@@ -155,7 +264,46 @@ impl Mixer {
             voices: Vec::with_capacity(MAX_VOICES),
             music: None,
             next_voice_seq: 0,
+            streams: Vec::with_capacity(MAX_STREAMS),
+            music_stream: None,
         }
+    }
+    /// Plays a streamed sound once (or looping, if `params.looping` and the decoder loops), decoding as it goes.
+    pub fn play_stream(&mut self, decoder: StreamDecoder, params: PlayParams) {
+        self.push_stream(StreamVoice::new(decoder, params));
+    }
+    fn push_stream(&mut self, voice: StreamVoice) {
+        if self.streams.len() >= MAX_STREAMS {
+            self.streams.remove(0);
+        }
+        self.streams.push(voice);
+    }
+    /// Replaces the music with a looping streamed sound.
+    pub fn play_music_stream(&mut self, decoder: StreamDecoder, volume: f32) {
+        let params = PlayParams {
+            bus: Bus::Music,
+            volume: clamp_unit(volume),
+            pan: 0.0,
+            looping: true,
+        };
+        self.music = None;
+        self.music_stream = Some(StreamVoice::new(decoder, params));
+    }
+    /// Starts a looping streamed sound as the music, crossfading from the music before it like `crossfade_music`.
+    pub fn crossfade_music_stream(&mut self, decoder: StreamDecoder, volume: f32, seconds: f32) {
+        self.fade_music(seconds);
+        self.play_music_stream(decoder, volume);
+        if let Some(m) = self.music_stream.as_mut().filter(|_| seconds > 0.0) {
+            m.fade = Some(Fade::over(seconds, self.sample_rate, true));
+        }
+    }
+    /// Streamed voices playing, music included.
+    pub fn active_streams(&self) -> usize {
+        self.streams.len() + usize::from(self.music_stream.is_some())
+    }
+    /// Changes the output rate, as when a restarted stream runs at a new device's rate. Voices carry on.
+    pub fn set_sample_rate(&mut self, sample_rate: u32) {
+        self.sample_rate = sample_rate.max(1);
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
         if sound.frames() > 0 {
@@ -175,6 +323,7 @@ impl Mixer {
                 params,
                 pos: 0.0,
                 started_at,
+                fade: None,
             });
         }
     }
@@ -190,10 +339,77 @@ impl Mixer {
             params,
             pos: 0.0,
             started_at: 0,
+            fade: None,
         });
+        self.music_stream = None;
     }
     pub fn stop_music(&mut self) {
         self.music = None;
+        self.music_stream = None;
+    }
+    /// Starts `sound` as the music, fading it in over `seconds` while the music before it fades out over the same
+    /// time (zero seconds switches at once, like `play_music`).
+    pub fn crossfade_music(&mut self, sound: Arc<SoundData>, volume: f32, seconds: f32) {
+        self.fade_music(seconds);
+        self.play_music(sound, volume);
+        if let Some(m) = self.music.as_mut().filter(|_| seconds > 0.0) {
+            m.fade = Some(Fade::over(seconds, self.sample_rate, true));
+        }
+    }
+    /// Fades the music out over `seconds` (stopping it at once for zero), then drops it. Streamed music fades
+    /// among the streamed voices, so it counts against `MAX_STREAMS` while it fades.
+    pub fn fade_music(&mut self, seconds: f32) {
+        if let Some(mut old) = self.music.take()
+            && seconds > 0.0
+        {
+            old.fade = Some(Fade::over(seconds, self.sample_rate, false));
+            self.voices.push(old);
+        }
+        if let Some(mut old) = self.music_stream.take()
+            && seconds > 0.0
+        {
+            old.fade = Some(Fade::down_from(old.fade, seconds, self.sample_rate));
+            self.push_stream(old);
+        }
+    }
+    /// Fades every sound playing on `bus` (every sound for `Master`), the music included when it is on that bus,
+    /// to silence over `seconds`, then drops them; zero seconds stops them at once. Sounds started later play as usual.
+    pub fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        if bus != Bus::Sfx {
+            self.fade_music(seconds);
+        }
+        let rate = self.sample_rate;
+        let on_bus = |p: &PlayParams| bus == Bus::Master || p.bus == bus;
+        if seconds > 0.0 {
+            for v in self.voices.iter_mut().filter(|v| on_bus(&v.params)) {
+                v.fade = Some(Fade::down_from(v.fade, seconds, rate));
+            }
+            for v in self.streams.iter_mut().filter(|v| on_bus(&v.params)) {
+                v.fade = Some(Fade::down_from(v.fade, seconds, rate));
+            }
+        } else {
+            self.voices.retain(|v| !on_bus(&v.params));
+            self.streams.retain(|v| !on_bus(&v.params));
+        }
+    }
+    /// Stops every voice playing `sound` (the same decoded data), the music included.
+    pub fn stop_sound(&mut self, sound: &Arc<SoundData>) {
+        self.voices.retain(|v| !Arc::ptr_eq(&v.sound, sound));
+        if self
+            .music
+            .as_ref()
+            .is_some_and(|m| Arc::ptr_eq(&m.sound, sound))
+        {
+            self.music = None;
+        }
+    }
+    /// Stops every streamed voice decoding `sound` (the same compressed data), the streamed music included.
+    pub fn stop_stream(&mut self, sound: &Arc<StreamedSound>) {
+        let other = |v: &StreamVoice| !Arc::ptr_eq(v.dec.sound(), sound);
+        self.streams.retain(other);
+        if self.music_stream.as_ref().is_some_and(|m| !other(m)) {
+            self.music_stream = None;
+        }
     }
     pub fn set_volume(&mut self, bus: Bus, volume: f32) {
         self.volumes.set(bus, volume);
@@ -202,7 +418,7 @@ impl Mixer {
         self.volumes.get(bus)
     }
     pub fn active_voices(&self) -> usize {
-        self.voices.len() + usize::from(self.music.is_some())
+        self.voices.len() + usize::from(self.music.is_some()) + self.active_streams()
     }
     pub fn voice_capacity(&self) -> usize {
         self.voices.capacity()
@@ -213,6 +429,12 @@ impl Mixer {
         if let Some(m) = &mut self.music {
             mix_voice(m, out, r, v);
         }
+        if let Some(m) = &mut self.music_stream
+            && !m.mix(out, r, v)
+        {
+            self.music_stream = None;
+        }
+        self.streams.retain_mut(|s| s.mix(out, r, v));
         let mut i = 0;
         while i < self.voices.len() {
             if mix_voice(&mut self.voices[i], out, r, v) {
@@ -222,5 +444,25 @@ impl Mixer {
             }
         }
         out.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
+    }
+}
+
+/// Renders `mixer` into separate left and right buffers, as Web Audio's script processor wants them, through the
+/// interleaved `scratch` (grown only when a longer block than before is asked for). Renders the shorter length.
+pub fn render_planar(
+    mixer: &mut Mixer,
+    scratch: &mut Vec<f32>,
+    left: &mut [f32],
+    right: &mut [f32],
+) {
+    let frames = left.len().min(right.len());
+    if scratch.len() < frames * 2 {
+        scratch.resize(frames * 2, 0.0);
+    }
+    let stereo = &mut scratch[..frames * 2];
+    mixer.render_stereo(stereo);
+    for (i, lr) in stereo.chunks_exact(2).enumerate() {
+        left[i] = lr[0];
+        right[i] = lr[1];
     }
 }

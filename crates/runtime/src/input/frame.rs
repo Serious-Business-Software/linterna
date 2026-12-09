@@ -99,6 +99,8 @@ pub struct RunnerInput {
     text: DesktopText,
     viewport: [u32; 2],
     focused: bool,
+    /// Where this frame's adapter events start in `events`, after the window queue's.
+    adapter_start: usize,
 }
 
 impl RunnerInput {
@@ -112,6 +114,7 @@ impl RunnerInput {
             text: DesktopText::new(),
             viewport,
             focused: true,
+            adapter_start: 0,
         }
     }
 
@@ -145,6 +148,11 @@ impl RunnerInput {
         self.window.push_device(event);
     }
 
+    /// The events this frame's adapters delivered (desktop keys, mouse and pads), not those queued with `push`.
+    pub fn adapter_events(&self) -> &[HostEvent] {
+        &self.events[self.adapter_start.min(self.events.len())..]
+    }
+
     pub fn window_mut(&mut self) -> &mut QueuedInput {
         &mut self.window
     }
@@ -176,6 +184,7 @@ impl RunnerInput {
         let mut events = std::mem::take(&mut self.events);
         events.clear();
         self.window.drain(&mut events);
+        self.adapter_start = events.len();
         self.adapters.drain_into(&mut events);
         let was_focused = self.focused;
         for event in &events {

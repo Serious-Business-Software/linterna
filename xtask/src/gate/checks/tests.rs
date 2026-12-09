@@ -183,15 +183,22 @@ pub fn test_executables(json: &str) -> Vec<Exe> {
         .collect()
 }
 
-/// Runs a test executable directly in its package directory; returns its exit code (None if killed by a signal) and
+/// Runs a test executable directly in its package directory, retrying briefly while Linux reports the file busy
+/// (F-176); returns its exit code (None if killed by a signal or it could not start) and
 /// stdout.
-fn run_exe(exe: &Exe, args: &[&str]) -> (Option<i32>, String) {
+pub fn run_exe(exe: &Exe, args: &[&str]) -> (Option<i32>, String) {
     let mut cmd = Command::new(&exe.path);
     crate::gate::env::scrub(&mut cmd);
     cmd.current_dir(&exe.dir)
         .env("CARGO_MANIFEST_DIR", &exe.dir)
         .args(args);
-    match cmd.output() {
+    cmd.stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let wait = std::time::Duration::from_millis(50);
+    let ran = crate::gate::remote::spawn_retrying_busy(&mut cmd, 20, wait)
+        .and_then(|child| child.wait_with_output());
+    match ran {
         Ok(o) => (
             o.status.code(),
             String::from_utf8_lossy(&o.stdout).into_owned(),

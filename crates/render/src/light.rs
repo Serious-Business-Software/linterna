@@ -82,14 +82,17 @@ impl Lighting {
         }
     }
 
-    /// Records the light buffer pass and the multiply over `target`, a target of `size` pixels whose world items
-    /// are already drawn. `world` is the world bind group (camera and palette, already written for this frame).
+    /// Records the light buffer pass and the multiply over `rect` (`[x, y, w, h]`) of `target`, a target of `size`
+    /// pixels whose world items are already drawn through a viewport of `rect`. `world` is the world bind group
+    /// (camera and palette, already written for this frame).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn record(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
         target: &wgpu::TextureView,
         size: [u32; 2],
+        rect: [u32; 4],
         frame: &Frame,
         world: &wgpu::BindGroup,
     ) {
@@ -108,8 +111,11 @@ impl Lighting {
             b: a,
             a: 1.0,
         };
+        let [x, y, w, h] = rect;
         {
             let mut pass = begin(encoder, view, wgpu::LoadOp::Clear(clear), "lights");
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, w, h);
             if !frame.lights.is_empty() {
                 pass.set_pipeline(&self.lights);
                 pass.set_bind_group(0, world, &[]);
@@ -118,6 +124,7 @@ impl Lighting {
             }
         }
         let mut pass = begin(encoder, target, wgpu::LoadOp::Load, "light composite");
+        pass.set_scissor_rect(x, y, w, h);
         pass.set_pipeline(&self.composite);
         pass.set_bind_group(0, group, &[]);
         pass.draw(0..3, 0..1);

@@ -26,6 +26,42 @@ pub fn camera_for_view(view: &View, aspect: f32) -> Camera {
     }
 }
 
+/// The camera for a game's `View` on a screen whose edges are partly covered, such as a phone's camera housing and
+/// home indicator (F-157). `safe` is the covered fraction of the screen at the left, top, right and bottom. The
+/// world still fills the screen, but the view is fitted and centred inside the safe part, as `camera_for_view` fits
+/// it to the whole screen. Fractions that are not finite or not in `0..0.45` count as zero.
+pub fn camera_for_view_in(view: &View, aspect: f32, safe: [f32; 4]) -> Camera {
+    let aspect = if aspect.is_finite() && aspect > 0.0 {
+        aspect
+    } else {
+        16.0 / 9.0
+    };
+    let [l, t, r, b] = safe.map(|f| {
+        if f.is_finite() && (0.0..0.45).contains(&f) {
+            f
+        } else {
+            0.0
+        }
+    });
+    if [l, t, r, b] == [0.0; 4] {
+        return camera_for_view(view, aspect);
+    }
+    let (sw, sh) = (1.0 - l - r, 1.0 - t - b);
+    let inner = camera_for_view(view, aspect * sw / sh);
+    let half = [
+        inner.half_extent_units[0] / sw,
+        inner.half_extent_units[1] / sh,
+    ];
+    let raw = |units: f32| Fx((units * 65536.0).round() as i32);
+    Camera {
+        center: view.center.offset(fixed::Vec2Fx::new(
+            raw((r - l) * half[0]),
+            raw((t - b) * half[1]),
+        )),
+        half_extent_units: half,
+    }
+}
+
 pub(crate) fn fx_units(v: Fx) -> f32 {
     v.0 as f32 / 65536.0
 }
@@ -42,8 +78,12 @@ fn item_pos(item: &DrawItem) -> WorldPos {
         | DrawItem::Sprite { center, .. }
         | DrawItem::SpriteRect { center, .. }
         | DrawItem::SpriteEx { center, .. }
-        | DrawItem::Light { center, .. } => *center,
-        DrawItem::Number { pos, .. } | DrawItem::Text { pos, .. } => *pos,
+        | DrawItem::Fill { center, .. }
+        | DrawItem::Light { center, .. }
+        | DrawItem::Target { center, .. } => *center,
+        DrawItem::Number { pos, .. }
+        | DrawItem::Text { pos, .. }
+        | DrawItem::StyledText { pos, .. } => *pos,
     }
 }
 
@@ -80,7 +120,9 @@ pub(crate) fn place(
 
 fn angle_of(item: &DrawItem) -> Option<Angle> {
     match item {
-        DrawItem::RectEx { angle, .. } | DrawItem::SpriteEx { angle, .. } => Some(*angle),
+        DrawItem::RectEx { angle, .. }
+        | DrawItem::SpriteEx { angle, .. }
+        | DrawItem::Target { angle, .. } => Some(*angle),
         _ => None,
     }
 }
@@ -155,7 +197,10 @@ pub(crate) fn push_shape(
         | DrawItem::SpriteEx { .. }
         | DrawItem::RectEx { .. }
         | DrawItem::Text { .. }
-        | DrawItem::Light { .. } => {}
+        | DrawItem::StyledText { .. }
+        | DrawItem::Fill { .. }
+        | DrawItem::Light { .. }
+        | DrawItem::Target { .. } => {}
     }
 }
 

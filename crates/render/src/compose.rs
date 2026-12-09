@@ -1,0 +1,495 @@
+//! The composer: draws a game frame and its render plan. A legacy frame (Fixed rule 2) draws straight to the output
+//! as the sprite renderer always has; any other frame draws pass by pass into an `Rgba8UnormSrgb` scene texture,
+//! which the last pass copies into the output (a window surface or a texture to read back).
+
+use crate::draw_list::camera_for_view_in;
+use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
+use crate::gpu::Gpu;
+use crate::light::begin;
+use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
+use crate::plan::uniforms::rgba_linear_premultiplied;
+use crate::plan::{
+    BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
+    resolve, target_lists,
+};
+use crate::pool::{Pool, Slot, copy_rect, slot};
+use crate::present::Camera;
+use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
+use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
+use wgpu::util::DeviceExt;
+
+/// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
+/// and the tick, tick rate and interpolation fraction the shaders read.
+#[derive(Clone, Copy, Debug)]
+pub struct GameFrame<'a> {
+    pub prev: &'a DrawList,
+    pub curr: &'a DrawList,
+    pub prev_plan: &'a RenderPlan,
+    pub plan: &'a RenderPlan,
+    pub view: View,
+    pub background: Option<Color>,
+    pub ambient: u8,
+    pub tick: u32,
+    pub tick_rate: u32,
+    pub alpha: f32,
+}
+
+impl<'a> GameFrame<'a> {
+    /// A frame at fraction 1 with prev = curr, as every capture uses.
+    pub fn still(
+        list: &'a DrawList,
+        plan: &'a RenderPlan,
+        view: View,
+        background: Option<Color>,
+        ambient: u8,
+        tick: u32,
+        tick_rate: u32,
+    ) -> GameFrame<'a> {
+        GameFrame {
+            prev: list,
+            curr: list,
+            prev_plan: plan,
+            plan,
+            view,
+            background,
+            ambient,
+            tick,
+            tick_rate,
+            alpha: 1.0,
+        }
+    }
+
+    /// Whether the frame takes the legacy path (Fixed rule 2): a default plan, and no item in either list with a
+    /// material or of kind `DrawItem::Target`.
+    pub fn is_legacy(&self) -> bool {
+        let plain = |l: &DrawList| {
+            let new = |(i, e): (usize, &(u32, bool, DrawItem))| {
+                l.material(i).is_some() || matches!(e.2, DrawItem::Target { .. })
+            };
+            !l.items().iter().enumerate().any(new)
+        };
+        self.plan.is_default() && plain(self.prev) && plain(self.curr)
+    }
+}
+
+/// What drawing one frame reported: whether it took the legacy path (Fixed rule 2), the plan's warnings, and the
+/// shaders drawn with their fallback.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameReport {
+    pub legacy_path: bool,
+    pub warnings: Vec<PlanWarning>,
+    pub fallbacks: Vec<String>,
+}
+
+/// What plan resolution needs to know about `gpu`'s device.
+pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
+    use wgpu::Backend as B;
+    let backend = match gpu.adapter.get_info().backend {
+        B::Metal => BackendKind::Metal,
+        B::Vulkan => BackendKind::Vulkan,
+        B::Dx12 => BackendKind::Dx12,
+        B::Gl => BackendKind::Gl,
+        B::BrowserWebGpu => BackendKind::BrowserWebGpu,
+        _ => BackendKind::Other,
+    };
+    let float = gpu
+        .adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
+    let float_render = float
+        .allowed_usages
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
+    let max_texture_side = gpu.device.limits().max_texture_dimension_2d;
+    DeviceCaps {
+        max_texture_side,
+        float_render,
+        backend,
+    }
+}
+
+/// Draws game frames into one output format: a window's surface format, or `OFFSCREEN_FORMAT` for captures.
+pub struct Composer {
+    format: wgpu::TextureFormat,
+    quality: Quality,
+    caps: DeviceCaps,
+    /// Draws legacy frames straight to the output, and everything else when the output is `OFFSCREEN_FORMAT`.
+    renderer: SpriteRenderer,
+    /// Draws into the composer's textures when the output format differs, made on the first frame that needs it.
+    scene_renderer: Option<SpriteRenderer>,
+    copy: wgpu::RenderPipeline,
+    /// The same nearest copy into a pool texture, for `Resolution::Fixed`.
+    upscale: wgpu::RenderPipeline,
+    copy_layout: wgpu::BindGroupLayout,
+    scene: Option<Slot>,
+    /// Target textures, and the area-sized copies a camera's post chain runs on (R-4).
+    pool: Pool,
+    frame: Frame,
+    warned: WarnOnce,
+    /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
+    safe: [f32; 4],
+}
+
+impl Composer {
+    /// A composer drawing into `output_format`. `quality` is the game's or player's override; without one the
+    /// device decides (`default_quality`).
+    pub fn new(
+        gpu: &Gpu,
+        output_format: wgpu::TextureFormat,
+        _shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> Composer {
+        let caps = device_caps(gpu);
+        let quality = quality.unwrap_or_else(|| default_quality(&caps, std::env::consts::OS));
+        let device = &gpu.device;
+        let copy_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("composer copy"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(&copy_layout)],
+            immediate_size: 0,
+        });
+        let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/compose.wgsl"));
+        let copy = make_pipeline(device, &layout, &shader, 0, &[], output_format.into());
+        let upscale = make_pipeline(device, &layout, &shader, 0, &[], OFFSCREEN_FORMAT.into());
+        Composer {
+            format: output_format,
+            quality,
+            caps,
+            renderer: SpriteRenderer::new(gpu, output_format),
+            scene_renderer: None,
+            copy,
+            upscale,
+            copy_layout,
+            scene: None,
+            pool: Pool::default(),
+            frame: Frame::default(),
+            warned: WarnOnce::default(),
+            safe: [0.0; 4],
+        }
+    }
+
+    /// Fits the game's view inside the safe part of the output from the next frame on, `safe` being the covered
+    /// fraction at the left, top, right and bottom, such as a phone's camera housing and home indicator. The world
+    /// still fills the output. It moves the implicit camera only (`Pass::projection_in`); the pointer maps through
+    /// the same camera with `plan::pointer_camera_in`. Zero, the default, draws as before.
+    pub fn set_safe_area(&mut self, safe: [f32; 4]) {
+        self.safe = safe;
+    }
+
+    /// The quality tier chosen when the composer was made.
+    pub fn quality(&self) -> Quality {
+        self.quality
+    }
+
+    /// The renderer that draws legacy frames straight to the output.
+    pub fn renderer(&mut self) -> &mut SpriteRenderer {
+        &mut self.renderer
+    }
+
+    /// Records `frame` for `output`, a view of `size` pixels in the composer's format, and reports how it was drawn.
+    /// A legacy frame records `SpriteRenderer::draw_frame` into `encoder`. Otherwise each pass is submitted as it is
+    /// drawn and only the copy into `output` goes into `encoder`, so submit it after. Never fails: whatever the plan
+    /// asks for that cannot be drawn is a warning.
+    pub fn draw(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        output: &wgpu::TextureView,
+        size: [u32; 2],
+        frame: &GameFrame,
+    ) -> FrameReport {
+        let clear = clear_color(frame.background);
+        if frame.is_legacy() {
+            let aspect = size[0] as f32 / size[1] as f32;
+            let camera = camera_for_view_in(&frame.view, aspect, self.safe);
+            build_frame(
+                frame.prev,
+                frame.curr,
+                frame.alpha,
+                &camera,
+                &mut self.frame,
+            );
+            self.frame.ambient = frame.ambient;
+            self.renderer.target_size = size;
+            let f = &self.frame;
+            self.renderer
+                .draw_frame(gpu, encoder, output, &camera, f, clear);
+            return FrameReport {
+                legacy_path: true,
+                ..FrameReport::default()
+            };
+        }
+        let quality = frame.plan.quality_override().unwrap_or(self.quality);
+        let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
+        let scene_size = resolved.scene();
+        if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
+            self.scene = Some(slot(gpu, scene_size));
+        }
+        let Some(scene) = self.scene.clone() else {
+            return FrameReport::default();
+        };
+        fill(gpu, &scene.view, clear);
+        let mut current = scene.clone();
+        let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];
+        self.pool.recycle();
+        let mut drawn: Vec<(TargetId, Slot, Filter)> = Vec::new();
+        for pass in resolved.passes() {
+            match pass {
+                Pass::Target {
+                    id,
+                    size,
+                    content,
+                    ambient,
+                    clear,
+                    filter,
+                    ..
+                } => {
+                    let target = self.pool.take(gpu, *size);
+                    fill(
+                        gpu,
+                        &target.view,
+                        rgba_linear_premultiplied(*clear).map(f64::from),
+                    );
+                    let lists = match content {
+                        TargetContent::Layers(_) => Some((frame.prev, frame.curr)),
+                        TargetContent::List => target_lists(frame.prev_plan, frame.plan, *id),
+                    };
+                    if let (Some((prev, curr)), Some(camera)) =
+                        (lists, pass.projection_in(&frame.view, self.safe))
+                    {
+                        let mut idx = items(&resolved, pass, curr, &mut warnings);
+                        idx.extend(lights_in(pass, curr, &frame.view, self.safe));
+                        let [w, h] = *size;
+                        let pixels = Camera {
+                            // The target's centre: `w * 32768` is `w / 2` units in 16.16 fixed point.
+                            center: WorldPos::from_units(
+                                Fx(w as i32 * 32768),
+                                Fx(h as i32 * 32768),
+                            ),
+                            half_extent_units: [w as f32 / 2.0, h as f32 / 2.0],
+                        };
+                        let ambient = ambient.unwrap_or(frame.ambient);
+                        let job = Job {
+                            lists: [prev, curr],
+                            idx,
+                            cameras: [camera, pixels],
+                            rect: [0, 0, w, h],
+                            ambient,
+                        };
+                        self.world(gpu, &target, job, frame.alpha, &drawn);
+                    }
+                    drawn.push((*id, target, *filter));
+                }
+                Pass::Camera {
+                    rect,
+                    ambient,
+                    clear,
+                    ..
+                } => {
+                    let Some(camera) = pass.projection_in(&frame.view, self.safe) else {
+                        continue;
+                    };
+                    if let Some(c) = clear {
+                        // A clear replaces the rectangle: a pool texture of its size cleared, then copied in.
+                        let fill_tex = self.pool.take(gpu, [rect[2], rect[3]]);
+                        fill(
+                            gpu,
+                            &fill_tex.view,
+                            rgba_linear_premultiplied(*c).map(f64::from),
+                        );
+                        let mut enc = gpu.device.create_command_encoder(&Default::default());
+                        copy_rect(
+                            &mut enc,
+                            &fill_tex,
+                            [0, 0, rect[2], rect[3]],
+                            &scene,
+                            [rect[0], rect[1]],
+                        );
+                        gpu.queue.submit([enc.finish()]);
+                    }
+                    let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
+                    idx.extend(lights_in(pass, frame.curr, &frame.view, self.safe));
+                    let lists = [frame.prev, frame.curr];
+                    let ambient = ambient.unwrap_or(frame.ambient);
+                    let job = Job {
+                        lists,
+                        idx,
+                        cameras: [camera, screen_camera()],
+                        rect: *rect,
+                        ambient,
+                    };
+                    self.world(gpu, &scene, job, frame.alpha, &drawn);
+                }
+                Pass::Screen { rect } => {
+                    let idx = items(&resolved, pass, frame.curr, &mut warnings);
+                    if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
+                        let (lists, cameras) = ([frame.prev, frame.curr], [screen_camera(); 2]);
+                        let job = Job {
+                            lists,
+                            idx,
+                            cameras,
+                            rect: *rect,
+                            ambient: 255,
+                        };
+                        self.world(gpu, &current, job, frame.alpha, &drawn);
+                    }
+                }
+                Pass::Upscale { rect, .. } => {
+                    let out = self.pool.take(gpu, size);
+                    let mut enc = gpu.device.create_command_encoder(&Default::default());
+                    let [r, g, b, a] = clear;
+                    let (pipeline, bars) = (&self.upscale, wgpu::Color { r, g, b, a });
+                    let place = [*rect, out_size];
+                    self.copy_into(gpu, &mut enc, pipeline, &out.view, &current, place, bars);
+                    gpu.queue.submit([enc.finish()]);
+                    current = out;
+                }
+                Pass::Output { .. } => {
+                    let whole = [[0, 0, out_size[0], out_size[1]], out_size];
+                    let black = wgpu::Color::BLACK;
+                    self.copy_into(gpu, encoder, &self.copy, output, &current, whole, black);
+                }
+                _ => {}
+            }
+        }
+        self.report(warnings)
+    }
+
+    /// Draws `job` at interpolation fraction `alpha` into `target`, with the targets `drawn` so far, and submits.
+    fn world(
+        &mut self,
+        gpu: &Gpu,
+        target: &Slot,
+        job: Job,
+        alpha: f32,
+        drawn: &[(TargetId, Slot, Filter)],
+    ) {
+        let mut f = std::mem::take(&mut self.frame);
+        let cameras = [&job.cameras[0], &job.cameras[1]];
+        build_frame_items_on(job.lists, &job.idx, alpha, cameras, &mut f);
+        f.ambient = job.ambient;
+        let r = match self.format == OFFSCREEN_FORMAT {
+            true => &mut self.renderer,
+            false => self
+                .scene_renderer
+                .get_or_insert_with(|| SpriteRenderer::new(gpu, OFFSCREEN_FORMAT)),
+        };
+        let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
+        r.set_targets(gpu, &views);
+        r.target_size = target.size;
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let (camera, rect) = (&job.cameras[0], job.rect);
+        r.draw_in(gpu, &mut enc, &target.view, camera, &f, None, [rect, rect]);
+        gpu.queue.submit([enc.finish()]);
+        self.frame = f;
+    }
+
+    /// Records `source` drawn nearest into `rect` (`[x, y, w, h]`, which may reach past the edges) of `output`,
+    /// a view of `size` (`[w, h, 0, 0]`), over `clear`. A rectangle of the source's own size at the origin
+    /// is the copy into the window surface or the readback (Fixed rule 14).
+    #[allow(clippy::too_many_arguments)]
+    fn copy_into(
+        &self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        pipeline: &wgpu::RenderPipeline,
+        output: &wgpu::TextureView,
+        source: &Slot,
+        [rect, size]: [[i64; 4]; 2],
+        clear: wgpu::Color,
+    ) {
+        let place = rect.map(|n| n as f32);
+        let buffer = gpu
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("composer copy"),
+                contents: bytemuck::bytes_of(&place),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &self.copy_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&source.view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: buffer.as_entire_binding(),
+                },
+            ],
+        });
+        let mut pass = begin(encoder, output, wgpu::LoadOp::Clear(clear), "copy");
+        // Only the part of the rectangle inside the output draws.
+        let [x0, y0] = [rect[0].clamp(0, size[0]), rect[1].clamp(0, size[1])];
+        let [x1, y1] = [
+            (rect[0] + rect[2]).clamp(0, size[0]),
+            (rect[1] + rect[3]).clamp(0, size[1]),
+        ];
+        if x1 > x0 && y1 > y0 {
+            pass.set_scissor_rect(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, &group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// The frame's report: each warning once, in the order found; one this composer has not seen before is printed.
+    fn report(&mut self, warnings: Vec<PlanWarning>) -> FrameReport {
+        let mut seen: Vec<PlanWarning> = Vec::new();
+        for w in warnings {
+            if self.warned.first(&w) {
+                eprintln!("render: {w}");
+            }
+            if !seen.contains(&w) {
+                seen.push(w);
+            }
+        }
+        FrameReport {
+            warnings: seen,
+            ..FrameReport::default()
+        }
+    }
+}
+
+/// Items `idx` of `lists` (previous and current) drawn into `rect`: world items through `cameras[0]`, lit at
+/// `ambient`, and screen items through `cameras[1]`.
+struct Job<'a> {
+    lists: [&'a DrawList; 2],
+    idx: Vec<usize>,
+    cameras: [Camera; 2],
+    rect: [u32; 4],
+    ambient: u8,
+}
+
+/// Clears `view` to `c` (linear RGBA) and submits.
+fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    let [r, g, b, a] = c;
+    let clear = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });
+    drop(begin(&mut enc, view, clear, "clear"));
+    gpu.queue.submit([enc.finish()]);
+}

@@ -1,0 +1,299 @@
+//! Package a game crate as an iOS app (F-142): `cargo xtask ios wickwood --run <simulator udid>`.
+//!
+//! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned;
+//! to run on a phone, use the Xcode project in `ios/<Name>/`, where Xcode signs with the owner's team.
+
+use anyhow::{Context, Result, bail};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const IOS_MIN_VERSION: &str = "16.0";
+/// One window scene whose delegate is `ios_native`'s `LinternaSceneDelegate`, which puts the game's window in it.
+/// Apps built with the iOS 27 SDK fail to launch without a scene (F-155).
+const SCENE_MANIFEST: &str = "    <key>UIApplicationSceneManifest</key>\n    <dict>\n        \
+    <key>UIApplicationSupportsMultipleScenes</key>\n        <false/>\n        \
+    <key>UISceneConfigurations</key>\n        <dict>\n            \
+    <key>UIWindowSceneSessionRoleApplication</key>\n            <array>\n                <dict>\n                    \
+    <key>UISceneConfigurationName</key>\n                    <string>Default</string>\n                    \
+    <key>UISceneDelegateClassName</key>\n                    <string>LinternaSceneDelegate</string>\n                \
+    </dict>\n            </array>\n        </dict>\n    </dict>\n";
+const LANDSCAPE: [&str; 2] = [
+    "UIInterfaceOrientationLandscapeLeft",
+    "UIInterfaceOrientationLandscapeRight",
+];
+
+/// Which way up a game is played (M-32), from `orientation` under `[package.metadata.linterna]` in its manifest:
+/// `"landscape"` (the default) or `"portrait"`. It must match the game's `Game::ORIENTATION`, which the runner locks
+/// the window to; the Info.plist says what iOS may turn the screen to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Orientation {
+    #[default]
+    Landscape,
+    Portrait,
+}
+
+impl Orientation {
+    /// The Info.plist orientations for an iPhone and for an iPad (an iPhone is never upside down).
+    pub fn plist_values(self) -> [&'static [&'static str]; 2] {
+        match self {
+            Self::Landscape => [&LANDSCAPE, &LANDSCAPE],
+            Self::Portrait => [
+                &["UIInterfaceOrientationPortrait"],
+                &[
+                    "UIInterfaceOrientationPortrait",
+                    "UIInterfaceOrientationPortraitUpsideDown",
+                ],
+            ],
+        }
+    }
+
+    /// The orientation `package` asks for in `cargo metadata --format-version 1` output.
+    pub fn from_metadata(metadata: &serde_json::Value, package: &str) -> Result<Orientation> {
+        let found = metadata["packages"]
+            .as_array()
+            .and_then(|all| all.iter().find(|p| p["name"] == package))
+            .with_context(|| format!("no package {package} in the workspace"))?;
+        match &found["metadata"]["linterna"]["orientation"] {
+            serde_json::Value::Null => Ok(Orientation::Landscape),
+            serde_json::Value::String(s) if s == "landscape" => Ok(Orientation::Landscape),
+            serde_json::Value::String(s) if s == "portrait" => Ok(Orientation::Portrait),
+            other => bail!(
+                "{package}: package.metadata.linterna.orientation must be \"landscape\" or \"portrait\", not {other}"
+            ),
+        }
+    }
+
+    /// The orientation of `package` in the workspace at `root`, read with `cargo metadata`.
+    pub fn of_package(root: &Path, package: &str) -> Result<Orientation> {
+        let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+            .current_dir(root)
+            .args(["metadata", "--no-deps", "--format-version", "1"])
+            .stderr(Stdio::inherit())
+            .output()
+            .context("could not start cargo")?;
+        if !output.status.success() {
+            bail!("cargo metadata failed ({})", output.status);
+        }
+        Orientation::from_metadata(&serde_json::from_slice(&output.stdout)?, package)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum IosTarget {
+    Simulator,
+    Device,
+}
+
+impl IosTarget {
+    pub fn triple(self) -> &'static str {
+        match self {
+            Self::Simulator => "aarch64-apple-ios-sim",
+            Self::Device => "aarch64-apple-ios",
+        }
+    }
+
+    fn folder(self) -> &'static str {
+        match self {
+            Self::Simulator => "simulator",
+            Self::Device => "device",
+        }
+    }
+}
+
+/// The Info.plist of an iOS game: landscape only (or the orientation given to `to_xml_in`), full screen, iPhone and
+/// iPad.
+pub struct IosPlist<'a> {
+    pub name: &'a str,
+    pub identifier: &'a str,
+    pub executable: &'a str,
+    pub version: &'a str,
+}
+
+impl IosPlist<'_> {
+    pub fn to_xml(&self) -> String {
+        self.to_xml_in(Orientation::Landscape)
+    }
+
+    /// The plist for a game played in `orientation`.
+    pub fn to_xml_in(&self, orientation: Orientation) -> String {
+        let mut xml = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+             <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n\
+             <plist version=\"1.0\">\n<dict>\n",
+        );
+        for (key, value) in [
+            ("CFBundleName", self.name),
+            ("CFBundleDisplayName", self.name),
+            ("CFBundleIdentifier", self.identifier),
+            ("CFBundleExecutable", self.executable),
+            ("CFBundleShortVersionString", self.version),
+            ("CFBundleVersion", self.version),
+            ("CFBundlePackageType", "APPL"),
+            ("CFBundleInfoDictionaryVersion", "6.0"),
+            ("MinimumOSVersion", IOS_MIN_VERSION),
+        ] {
+            xml.push_str(&format!(
+                "    <key>{key}</key>\n    <string>{}</string>\n",
+                escape(value)
+            ));
+        }
+        let keys = [
+            "UISupportedInterfaceOrientations",
+            "UISupportedInterfaceOrientations~ipad",
+        ];
+        for (key, values) in keys.into_iter().zip(orientation.plist_values()) {
+            let values: String = values
+                .iter()
+                .map(|o| format!("        <string>{o}</string>\n"))
+                .collect();
+            xml.push_str(&format!(
+                "    <key>{key}</key>\n    <array>\n{values}    </array>\n"
+            ));
+        }
+        xml.push_str(
+            "    <key>UIDeviceFamily</key>\n    <array>\n        <integer>1</integer>\n        \
+             <integer>2</integer>\n    </array>\n\
+             \x20   <key>UIRequiresFullScreen</key>\n    <true/>\n\
+             \x20   <key>UIStatusBarHidden</key>\n    <true/>\n\
+             \x20   <key>UILaunchScreen</key>\n    <dict/>\n",
+        );
+        xml.push_str(SCENE_MANIFEST);
+        xml.push_str("</dict>\n</plist>\n");
+        xml
+    }
+}
+
+fn escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
+}
+
+/// `coin_rush` becomes `Coin Rush`.
+pub fn display_name(package: &str) -> String {
+    package
+        .split(['_', '-'])
+        .filter(|word| !word.is_empty())
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().collect::<String>() + chars.as_str()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The bundle id registered under the owner's team ($(DEVELOPMENT_TEAM)): `wickwood` is `dev.seriousbusiness.Wickwood`.
+pub fn ios_bundle_identifier(package: &str) -> String {
+    let name: String = display_name(package)
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect();
+    format!("dev.seriousbusiness.{name}")
+}
+
+/// The app bundle, relative to the workspace root.
+pub fn app_dir(package: &str, target: IosTarget) -> PathBuf {
+    Path::new("dist/ios")
+        .join(target.folder())
+        .join(format!("{}.app", display_name(package)))
+}
+
+fn build_binary(root: &Path, package: &str, target: IosTarget, release: bool) -> Result<PathBuf> {
+    let mut args = vec![
+        "build",
+        "--locked",
+        "--target",
+        target.triple(),
+        "-p",
+        package,
+    ];
+    args.extend(["--bin", package, "--message-format=json-render-diagnostics"]);
+    if release {
+        args.push("--release");
+    }
+    let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(root)
+        .args(&args)
+        .stderr(Stdio::inherit())
+        .output()
+        .context("could not start cargo")?;
+    if !output.status.success() {
+        bail!(
+            "the {} build of {package} failed ({}); if the target is missing, run `rustup target add {}` for the \
+             toolchain in rust-toolchain.toml",
+            target.triple(),
+            output.status,
+            target.triple()
+        );
+    }
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|msg| msg["reason"] == "compiler-artifact" && msg["target"]["name"] == package)
+        .find_map(|msg| msg["executable"].as_str().map(PathBuf::from))
+        .with_context(|| format!("cargo did not report the {package} executable"))
+}
+
+fn run_tool(program: &str, args: &[&str]) -> Result<()> {
+    let status = Command::new(program)
+        .args(args)
+        .status()
+        .with_context(|| format!("could not start {program}"))?;
+    if !status.success() {
+        bail!("{program} {} failed ({status})", args.join(" "));
+    }
+    Ok(())
+}
+
+/// Builds `package` for `target`, writes the app bundle under `dist/ios/`, signs a simulator build ad hoc, and with
+/// `run` installs and launches it on that booted simulator. Returns the bundle's path.
+pub fn build(
+    root: &Path,
+    package: &str,
+    target: IosTarget,
+    release: bool,
+    run: Option<&str>,
+) -> Result<PathBuf> {
+    if !cfg!(target_os = "macos") {
+        bail!("building for iOS requires a macOS host with Xcode");
+    }
+    let binary = build_binary(root, package, target, release)?;
+    let app = root.join(app_dir(package, target));
+    let name = display_name(package);
+    let identifier = ios_bundle_identifier(package);
+    let plist = IosPlist {
+        name: &name,
+        identifier: &identifier,
+        executable: package,
+        version: env!("CARGO_PKG_VERSION"),
+    };
+    fs::create_dir_all(&app)?;
+    fs::copy(&binary, app.join(package))
+        .with_context(|| format!("copying {}", binary.display()))?;
+    fs::write(
+        app.join("Info.plist"),
+        plist.to_xml_in(Orientation::of_package(root, package)?),
+    )?;
+    let app_text = app.to_string_lossy().into_owned();
+    println!("wrote {app_text}");
+    match target {
+        IosTarget::Simulator => run_tool("codesign", &["--force", "--sign", "-", &app_text])?,
+        IosTarget::Device => println!(
+            "left unsigned: open ios/{name}/{name}.xcodeproj in Xcode to sign {identifier} and run it on a device"
+        ),
+    }
+    if let Some(udid) = run {
+        if target == IosTarget::Device {
+            bail!("--run installs on a simulator only");
+        }
+        run_tool("xcrun", &["simctl", "install", udid, &app_text])?;
+        run_tool("xcrun", &["simctl", "launch", udid, &identifier])?;
+    }
+    Ok(app)
+}

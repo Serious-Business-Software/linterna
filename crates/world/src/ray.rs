@@ -1,4 +1,4 @@
-use fixed::{Fx, WorldPos, isqrt_u64};
+use fixed::{Fx, Vec2Fx, WorldPos, isqrt_u64};
 
 use crate::coords::{UNIT, raw_pos};
 use crate::geometry::{Fraction, check_grid};
@@ -33,10 +33,56 @@ pub fn raycast(
     )
 }
 
-/// Returns true if the closed segment touches no opaque tile.
+/// Whether the closed segment from `start` to `end` touches no opaque tile.
+///
+/// `Ok(true)` means the view is clear and `Ok(false)` means an opaque tile is in the way.
+/// The tiles holding both ends count, so a viewer inside an opaque tile sees nothing. An
+/// error means the question could not be asked: either end lies outside the tile grid
+/// (`OutOfRange`), or the segment spans more than `MAX_RAY_DELTA` on an axis (`RayLimit`).
+/// Callers that only care about seeing usually treat an error as not seen.
 pub fn line_of_sight(map: &TileMap, start: WorldPos, end: WorldPos) -> Result<bool, QueryError> {
     let (origin, delta) = segment(start, end)?;
     Ok(first_match(map, origin, delta, |tile| tile.opaque).is_none())
+}
+
+/// The shape of what a viewer notices, for `in_view_cone`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ViewCone {
+    /// How far the viewer sees, inclusive.
+    pub range: Fx,
+    /// The cosine of half the cone's angle. Zero sees the half plane in front, `Fx::ONE`
+    /// only straight ahead and `-Fx::ONE` all around.
+    pub min_cos: Fx,
+    /// Anything this close (inclusive) is noticed whatever the facing.
+    pub near: Fx,
+}
+
+/// Whether a viewer at `eye` facing `facing` (any length) notices `target`: within the
+/// cone's range, inside its angle or within `near`, and with a clear `line_of_sight`. A
+/// line-of-sight error counts as not seen. Integer maths only; the angle test compares
+/// `dot(gap, facing)` with `min_cos * |gap| * |facing|`.
+pub fn in_view_cone(
+    map: &TileMap,
+    eye: WorldPos,
+    facing: Vec2Fx,
+    target: WorldPos,
+    cone: ViewCone,
+) -> bool {
+    let gap = target - eye;
+    let distance = gap.length_raw();
+    let limit = |v: Fx| v.raw().max(0) as u32;
+    if distance > limit(cone.range) {
+        return false;
+    }
+    if distance > limit(cone.near) {
+        let raw = |v: Fx| i128::from(v.raw());
+        let dot = raw(gap.x) * raw(facing.x) + raw(gap.y) * raw(facing.y);
+        let need = raw(cone.min_cos) * i128::from(distance) * i128::from(facing.length_raw());
+        if dot * i128::from(UNIT) < need {
+            return false;
+        }
+    }
+    line_of_sight(map, eye, target).unwrap_or(false)
 }
 
 fn segment(start: WorldPos, end: WorldPos) -> Result<([i64; 2], [i64; 2]), QueryError> {

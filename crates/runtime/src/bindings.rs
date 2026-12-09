@@ -352,6 +352,21 @@ impl ActionMap {
             .map_or(&[], Vec::as_slice)
     }
 
+    /// Adds `source` to what triggers `action` for `player`, after the sources it already has (a source it
+    /// already has stays where it is).
+    pub fn bind(
+        &mut self,
+        player: usize,
+        action: Action,
+        source: InputSource,
+    ) -> Result<(), BindingsError> {
+        let mut sources = self.sources(player, action).to_vec();
+        if !sources.contains(&source) {
+            sources.push(source);
+        }
+        self.rebind(player, action, sources)
+    }
+
     pub fn rebind(
         &mut self,
         player: usize,

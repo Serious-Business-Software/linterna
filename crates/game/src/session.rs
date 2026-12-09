@@ -2,7 +2,8 @@
 
 use crate::ctx::TickEvents;
 use crate::replay::{EventRecord, GAME_REPLAY_VERSION, GameReplay};
-use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx};
+use crate::widget::Rejection;
+use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiTree};
 use fixed::StateHash;
 
 /// Why a session or replay operation failed.
@@ -34,6 +35,8 @@ pub struct Session<G: Game> {
     hashes: Vec<StateHash>,
     events_log: Vec<TickEvents>,
     snapshots: Vec<(u32, G::State)>,
+    edited_at: Option<u32>,
+    rejection: Option<Rejection>,
 }
 
 /// Snapshots kept at most; past this every other one is dropped and the interval doubles.
@@ -83,20 +86,26 @@ impl<G: Game> Session<G> {
             inputs: Vec::new(),
             hashes: Vec::new(),
             events_log: Vec::new(),
+            edited_at: None,
+            rejection: None,
         })
     }
 
-    /// Runs one tick and records its inputs, hash and events. Each axis is clamped to `-1..=1` first,
-    /// and the clamped inputs are what is recorded. After a `seek` this replaces the recorded future
-    /// from the current tick on.
+    /// Runs one tick and records its inputs, hash and events. Each axis is clamped to `-1..=1` first, and a UI
+    /// action is checked against the tree of the current state (Fixed rule 3 of the UI contract): it is made
+    /// canonical, or dropped with the reason kept for [`Session::ui_rejection`]. The clamped and checked inputs are
+    /// what is recorded. After a `seek` this replaces the recorded future from the current tick on.
     pub fn step(&mut self, inputs: &Inputs) -> StateHash {
-        let inputs = &inputs.clamped();
+        let mut inputs = inputs.clamped();
+        self.rejection = None;
+        if let Some(action) = inputs.ui {
+            let checked = UiTree::of::<G>(&self.state).check(action);
+            inputs.ui = checked.ok();
+            self.rejection = checked.err();
+        }
+        let inputs = &inputs;
         if (self.tick as usize) < self.inputs.len() {
-            let keep = self.tick as usize;
-            self.inputs.truncate(keep);
-            self.hashes.truncate(keep);
-            self.events_log.truncate(keep);
-            self.snapshots.retain(|(t, _)| *t <= self.tick);
+            self.truncate_future();
         }
         let mut ctx = TickCtx::new(self.seed, self.tick);
         G::tick(&mut self.state, inputs, &mut ctx);
@@ -107,16 +116,58 @@ impl<G: Game> Session<G> {
         self.events_log.push(ctx.into_output());
         if self.tick.is_multiple_of(self.every) {
             self.snapshots.push((self.tick, self.state.clone()));
-            if self.snapshots.len() > MAX_SNAPSHOTS {
-                let mut i = 0;
-                self.snapshots.retain(|_| {
-                    i += 1;
-                    i % 2 == 1
-                });
-                self.every = self.every.saturating_mul(2);
-            }
+            self.thin_snapshots();
         }
         hash
+    }
+
+    fn truncate_future(&mut self) {
+        let keep = self.tick as usize;
+        self.inputs.truncate(keep);
+        self.hashes.truncate(keep);
+        self.events_log.truncate(keep);
+        self.snapshots.retain(|(t, _)| *t <= self.tick);
+        // Replacing the ticks before an edit replaces the edit too.
+        if self.edited_at.is_some_and(|t| t > self.tick) {
+            self.edited_at = None;
+        }
+    }
+
+    fn thin_snapshots(&mut self) {
+        if self.snapshots.len() > MAX_SNAPSHOTS {
+            let mut i = 0;
+            self.snapshots.retain(|_| {
+                i += 1;
+                i % 2 == 1
+            });
+            self.every = self.every.saturating_mul(2);
+        }
+    }
+
+    /// Changes the current state, for tests that set up a situation directly. A game's state should only change by
+    /// ticking, so an edit breaks the link between the recorded inputs and the state: the recorded future past the
+    /// current tick is dropped, the edited state becomes the snapshot at this tick (so seeking back here keeps the
+    /// edit, and seeking before it does not), and `edited_at` remembers the first edited tick
+    /// (until stepping on from before it replaces the edit). A replay recorded from
+    /// an edited session verifies only up to that tick, because replays start from the config.
+    pub fn with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R {
+        self.truncate_future();
+        let out = edit(&mut self.state);
+        self.snapshots.retain(|(t, _)| *t < self.tick);
+        self.snapshots.push((self.tick, self.state.clone()));
+        self.thin_snapshots();
+        self.edited_at.get_or_insert(self.tick);
+        out
+    }
+
+    /// The first tick whose state was changed by `with_state`, or `None` when the state only ever came from ticking.
+    pub fn edited_at(&self) -> Option<u32> {
+        self.edited_at
+    }
+
+    /// Why the last step's UI action was dropped, if it was.
+    pub fn ui_rejection(&self) -> Option<Rejection> {
+        self.rejection
     }
 
     pub fn tick_index(&self) -> u32 {
@@ -240,6 +291,8 @@ impl<G: Game> Clone for Session<G> {
             hashes: self.hashes.clone(),
             events_log: self.events_log.clone(),
             snapshots: self.snapshots.clone(),
+            edited_at: self.edited_at,
+            rejection: self.rejection,
         }
     }
 }

@@ -3,8 +3,11 @@
 pub mod fonts;
 
 pub mod assets;
+pub mod audio;
 pub mod bundle;
 pub mod gate;
+pub mod ios;
+pub mod ios_xcode;
 pub mod new_game;
 pub mod web;
 

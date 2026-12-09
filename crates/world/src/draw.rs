@@ -1,6 +1,7 @@
-use fixed::{Fx, Vec2Fx};
+use fixed::{Fx, Vec2Fx, WorldPos};
 use game::{Color, DrawItem, DrawList};
 
+use crate::coords::{raw_pos, world_pos};
 use crate::{Tile, TileCoord, TileMap};
 
 /// A contiguous draw ID reservation for a fixed rectangle of tiles.
@@ -79,4 +80,38 @@ pub fn draw_tiles(
         }
     }
     Ok(())
+}
+
+/// Draws, in row-major order, only the reserved tiles that overlap the world rectangle
+/// `view` (its `[min, max]` corners), such as the area a camera shows. Tiles outside the
+/// reservation are skipped, so a view past the edge of a level needs no clamping. A view
+/// whose minimum is past its maximum on either axis is `InvalidBounds`.
+pub fn draw_tiles_in_view(
+    map: &TileMap,
+    view: [WorldPos; 2],
+    ids: &TileDrawIds,
+    color_of: impl FnMut(Tile) -> Option<Color>,
+    out: &mut DrawList,
+) -> Result<(), DrawError> {
+    let [low, high] = view.map(raw_pos);
+    if (0..2).any(|axis| low[axis] > high[axis]) {
+        return Err(DrawError::InvalidBounds);
+    }
+    // Tile x covers [x, x + 1), so the last tile overlapping the view holds the point just
+    // before its maximum.
+    let first = TileCoord::from_world_pos_saturating(view[0]);
+    let last = TileCoord::from_world_pos_saturating(world_pos(high.map(|v| v - 1)));
+    let reserved_max = |min: i32, size: u32| (i64::from(min) + i64::from(size) - 1) as i32;
+    let min = TileCoord {
+        x: first.x.max(ids.min.x),
+        y: first.y.max(ids.min.y),
+    };
+    let max = TileCoord {
+        x: last.x.min(reserved_max(ids.min.x, ids.size[0])),
+        y: last.y.min(reserved_max(ids.min.y, ids.size[1])),
+    };
+    if min.x > max.x || min.y > max.y {
+        return Ok(());
+    }
+    draw_tiles(map, min, max, ids, color_of, out)
 }

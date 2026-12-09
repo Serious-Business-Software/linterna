@@ -3,6 +3,7 @@
 use crate::backend::AudioBackend;
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams};
 use crate::sound::{AudioError, SoundData};
+use crate::stream::StreamedSound;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{Arc, Mutex};
 
@@ -79,11 +80,36 @@ fn build_stream<T: cpal::SizedSample + cpal::FromSample<f32>>(
     Ok(stream)
 }
 
+/// Opens the default output device's stream, rendering `mixer` at the device's rate.
+fn open_stream(mixer: &Arc<Mutex<Mixer>>) -> Result<cpal::Stream, AudioError> {
+    let host = cpal::default_host();
+    let device = host
+        .default_output_device()
+        .ok_or_else(|| AudioError::Device("no default audio output device".into()))?;
+    let supported = device
+        .default_output_config()
+        .map_err(|e| AudioError::Device(format!("cannot query output config: {e}")))?;
+    let format = supported.sample_format();
+    let config: cpal::StreamConfig = supported.into();
+    if let Ok(mut m) = mixer.lock() {
+        m.set_sample_rate(config.sample_rate);
+    }
+    let mixer = Arc::clone(mixer);
+    match format {
+        cpal::SampleFormat::F32 => build_stream::<f32>(&device, config, mixer),
+        cpal::SampleFormat::I16 => build_stream::<i16>(&device, config, mixer),
+        cpal::SampleFormat::U16 => build_stream::<u16>(&device, config, mixer),
+        other => Err(AudioError::Device(format!(
+            "unsupported audio sample format {other:?}"
+        ))),
+    }
+}
+
 /// Real-time desktop playback backend using the system default output device.
 pub struct DesktopBackend {
     mixer: Arc<Mutex<Mixer>>,
     volumes: BusVolumes,
-    _stream: cpal::Stream,
+    stream: Option<cpal::Stream>,
 }
 
 impl DesktopBackend {
@@ -93,30 +119,12 @@ impl DesktopBackend {
                 "audio devices disabled by LINTERNA_NO_DEVICES".into(),
             ));
         }
-        let host = cpal::default_host();
-        let device = host
-            .default_output_device()
-            .ok_or_else(|| AudioError::Device("no default audio output device".into()))?;
-        let supported = device
-            .default_output_config()
-            .map_err(|e| AudioError::Device(format!("cannot query output config: {e}")))?;
-        let format = supported.sample_format();
-        let config: cpal::StreamConfig = supported.into();
-        let mixer = Arc::new(Mutex::new(Mixer::new(config.sample_rate)));
-        let _stream = match format {
-            cpal::SampleFormat::F32 => build_stream::<f32>(&device, config, Arc::clone(&mixer))?,
-            cpal::SampleFormat::I16 => build_stream::<i16>(&device, config, Arc::clone(&mixer))?,
-            cpal::SampleFormat::U16 => build_stream::<u16>(&device, config, Arc::clone(&mixer))?,
-            other => {
-                return Err(AudioError::Device(format!(
-                    "unsupported audio sample format {other:?}"
-                )));
-            }
-        };
+        let mixer = Arc::new(Mutex::new(Mixer::new(48_000)));
+        let stream = Some(open_stream(&mixer)?);
         Ok(DesktopBackend {
             mixer,
             volumes: BusVolumes::default(),
-            _stream,
+            stream,
         })
     }
 
@@ -144,5 +152,45 @@ impl AudioBackend for DesktopBackend {
     }
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+    fn stop_sound(&mut self, _name: &str, sound: &Arc<SoundData>) {
+        self.with_mixer(|m| m.stop_sound(sound));
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        self.with_mixer(|m| m.fade_bus(bus, seconds));
+    }
+    fn crossfade_music(&mut self, _name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        self.with_mixer(|m| m.crossfade_music(Arc::clone(sound), volume, seconds));
+    }
+    fn play_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        if let Ok(dec) = sound.decoder(params.looping) {
+            self.with_mixer(|m| m.play_stream(dec, params));
+        }
+    }
+    fn play_music_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        if let Ok(dec) = sound.decoder(true) {
+            self.with_mixer(|m| m.play_music_stream(dec, volume));
+        }
+    }
+    fn stop_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>) {
+        self.with_mixer(|m| m.stop_stream(sound));
+    }
+    fn crossfade_music_stream(
+        &mut self,
+        _name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        if let Ok(dec) = sound.decoder(true) {
+            self.with_mixer(|m| m.crossfade_music_stream(dec, volume, seconds));
+        }
+    }
+    /// Drops the old stream first (an output can refuse a second stream) and opens one on the current default
+    /// output; the mixer, and so every playing voice and volume, carries over.
+    fn restart(&mut self) -> Result<(), AudioError> {
+        self.stream = None;
+        self.stream = Some(open_stream(&self.mixer)?);
+        Ok(())
     }
 }

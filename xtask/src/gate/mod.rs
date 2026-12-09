@@ -44,6 +44,9 @@ pub struct GateArgs {
     /// Reviewer override: this parent test may fail in the answer-key run (repeatable); it must exist and fail.
     #[arg(long)]
     pub allow_answer_key_failure: Vec<String>,
+    /// Reviewer override: let a step over the size limits pass, with the reason recorded (for a squashed lane).
+    #[arg(long)]
+    pub allow_large_step: Option<String>,
     /// Reviewer override: accept a `--parent` that is not the candidate's first parent (recorded in the report).
     #[arg(long)]
     pub allow_foreign_parent: bool,
@@ -404,7 +407,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 &args.allow_protected_edits,
                 &args.allow_new_member,
             ),
-            ("size", ..) => checks::size::check(&mut report, &repo, parent, candidate),
+            ("size", ..) => checks::size::check_with(
+                &mut report,
+                &repo,
+                parent,
+                candidate,
+                args.allow_large_step.as_deref(),
+            ),
             ("red_green", ..) => checks::red_green::check_flags(
                 &mut report,
                 &repo,

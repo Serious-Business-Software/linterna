@@ -4,19 +4,21 @@
 //! fixed virtual screen in a letterboxed viewport.
 
 use crate::atlas;
-use crate::frame::{AtlasInstance, Batch, Frame, Pipe, letterbox, screen_camera};
+use crate::frame::{AtlasInstance, Batch, Frame, Pipe, TargetInstance, letterbox, screen_camera};
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
 use crate::light::{Lighting, begin};
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
+use game::render::{Filter, TargetId};
 use game::text::FontId;
 use game::{Atlas, Space};
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
 const ATLAS_INSTANCE_BYTES: u64 = std::mem::size_of::<AtlasInstance>() as u64;
+const TARGET_INSTANCE_BYTES: u64 = std::mem::size_of::<TargetInstance>() as u64;
 const INITIAL_CAPACITY: u64 = 1024;
 /// Offscreen render target format.
 pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -58,7 +60,14 @@ pub struct SpriteRenderer {
     sprites: wgpu::RenderPipeline,
     transformed_shapes: wgpu::RenderPipeline,
     transformed_sprites: wgpu::RenderPipeline,
+    targets: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
+    target_layout: wgpu::BindGroupLayout,
+    /// Nearest, then linear, both clamping to the edge.
+    target_samplers: [wgpu::Sampler; 2],
+    /// The texture of each render target `DrawItem::Target` items may draw (`set_targets`).
+    target_groups: Vec<(TargetId, wgpu::BindGroup)>,
+    target_instances: Instances,
     sampler: wgpu::Sampler,
     /// Camera and palette uniforms, world then screen.
     uniforms: [wgpu::Buffer; 2],
@@ -141,14 +150,7 @@ impl SpriteRenderer {
                         min_binding_size: None,
                     },
                 ),
-                entry(
-                    1,
-                    wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2Array,
-                        multisampled: false,
-                    },
-                ),
+                entry(1, texture_entry(wgpu::TextureViewDimension::D2Array)),
                 entry(
                     2,
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
@@ -159,6 +161,36 @@ impl SpriteRenderer {
             label: None,
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
+        });
+        let target_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("target"),
+            // The texture as the shapes' binding 1 (both stages), the sampler as their binding 2 (fragment only).
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    ..entry(1, texture_entry(wgpu::TextureViewDimension::D2))
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    ..entry(
+                        2,
+                        wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    )
+                },
+            ],
+        });
+        let target_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &[Some(&layout), Some(&target_layout)],
+                immediate_size: 0,
+            });
+        let target_samplers = [wgpu::FilterMode::Nearest, wgpu::FilterMode::Linear].map(|f| {
+            device.create_sampler(&wgpu::SamplerDescriptor {
+                mag_filter: f,
+                min_filter: f,
+                ..Default::default()
+            })
         });
         let shapes = make_pipeline(
             device,
@@ -195,6 +227,14 @@ impl SpriteRenderer {
             &device.create_shader_module(wgpu::include_wgsl!("shaders/atlas_transform.wgsl")),
             ATLAS_INSTANCE_BYTES,
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
+            atlas_target.clone(),
+        );
+        let targets = make_pipeline(
+            device,
+            &target_pipeline_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/target.wgsl")),
+            TARGET_INSTANCE_BYTES,
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32],
             atlas_target,
         );
         let lighting = Lighting::new(device, &pipeline_layout, target_format);
@@ -206,7 +246,12 @@ impl SpriteRenderer {
             sprites,
             transformed_shapes,
             transformed_sprites,
+            targets,
             layout,
+            target_layout,
+            target_samplers,
+            target_groups: Vec::new(),
+            target_instances: Instances::new(device, TARGET_INSTANCE_BYTES),
             sampler,
             uniforms,
             shape_groups,
@@ -218,6 +263,32 @@ impl SpriteRenderer {
             lighting,
             target_size: [0, 0],
         }
+    }
+
+    /// The render targets `DrawItem::Target` items draw from: each id's texture and filter. Items naming any
+    /// other id draw nothing.
+    pub fn set_targets(&mut self, gpu: &Gpu, targets: &[(TargetId, &wgpu::TextureView, Filter)]) {
+        self.target_groups = targets
+            .iter()
+            .map(|(id, view, filter)| {
+                let sampler = &self.target_samplers[usize::from(*filter == Filter::Linear)];
+                let group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: None,
+                    layout: &self.target_layout,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(sampler),
+                        },
+                    ],
+                });
+                (*id, group)
+            })
+            .collect();
     }
 
     /// Records one clear and one instanced draw of shape instances into `encoder`. Uploads through the queue, so
@@ -246,6 +317,25 @@ impl SpriteRenderer {
         frame: &Frame,
         clear: [f64; 4],
     ) {
+        let [w, h] = self.target_size;
+        let areas = [[0, 0, w, h], letterbox([w, h])];
+        self.draw_in(gpu, encoder, target, camera, frame, Some(clear), areas);
+    }
+
+    /// `draw_frame` with the world batches and their lighting in `areas[0]` and the screen batches in `areas[1]`
+    /// (each `[x, y, w, h]` of the target, which is `target_size` pixels), over what is drawn already when `clear`
+    /// is `None`. The world camera's minimum quad size follows `areas[0]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw_in(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        camera: &Camera,
+        frame: &Frame,
+        clear: Option<[f64; 4]>,
+        areas: [[u32; 4]; 2],
+    ) {
         let new_atlas = frame
             .atlas
             .filter(|a| !self.atlas.is_some_and(|b| std::ptr::eq(*a, b)));
@@ -261,11 +351,15 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.shapes));
         self.atlas_instances
             .upload(gpu, bytemuck::cast_slice(&frame.sprites));
+        self.target_instances
+            .upload(gpu, bytemuck::cast_slice(&frame.targets));
         let size = self.target_size;
         let known = size[0] > 0 && size[1] > 0;
-        let boxed = if known { letterbox(size) } else { [0; 4] };
-        let screen = screen_camera();
-        for (i, (cam, [w, h])) in [(camera, size), (&screen, [boxed[2], boxed[3]])]
+        let (screen, [world_wh, screen_wh]) = (
+            frame.screen.unwrap_or_else(screen_camera),
+            areas.map(|r| [r[2], r[3]]),
+        );
+        for (i, (cam, [w, h])) in [(camera, world_wh), (&screen, screen_wh)]
             .into_iter()
             .enumerate()
         {
@@ -275,42 +369,53 @@ impl SpriteRenderer {
             gpu.queue
                 .write_buffer(&self.uniforms[i], 0, bytemuck::bytes_of(&uniform));
         }
-        let clear = wgpu::LoadOp::Clear(wgpu::Color {
-            r: clear[0],
-            g: clear[1],
-            b: clear[2],
-            a: clear[3],
+        let clear = clear.map_or(wgpu::LoadOp::Load, |c| {
+            wgpu::LoadOp::Clear(wgpu::Color {
+                r: c[0],
+                g: c[1],
+                b: c[2],
+                a: c[3],
+            })
         });
         // Below full daylight the world batches go first, then the light pass multiplies them, then the screen
         // batches. Lighting needs the target size, so a renderer that does not know it draws in daylight.
         if frame.ambient == 255 || !known {
             let mut pass = begin(encoder, target, clear, "sprites");
-            self.record_batches(&mut pass, &frame.batches, boxed);
+            self.record_batches(&mut pass, &frame.batches, areas);
             return;
         }
         let split = frame.batches.iter().position(|b| b.space == Space::Screen);
         let (world, screen) = frame.batches.split_at(split.unwrap_or(frame.batches.len()));
-        self.record_batches(&mut begin(encoder, target, clear, "sprites"), world, boxed);
+        self.record_batches(&mut begin(encoder, target, clear, "sprites"), world, areas);
         let group = &self.shape_groups[0];
         self.lighting
-            .record(gpu, encoder, target, size, frame, group);
+            .record(gpu, encoder, target, size, areas[0], frame, group);
         let load = wgpu::LoadOp::Load;
-        self.record_batches(&mut begin(encoder, target, load, "screen"), screen, boxed);
+        self.record_batches(&mut begin(encoder, target, load, "screen"), screen, areas);
     }
 
-    /// Records `batches` in order into `pass`, switching to the letterbox `boxed` (all zero when the target size is
-    /// unknown) at the first screen batch.
-    fn record_batches(&self, pass: &mut wgpu::RenderPass<'_>, batches: &[Batch], boxed: [u32; 4]) {
-        let known = self.target_size[0] > 0 && self.target_size[1] > 0;
+    /// Records `batches` in order into `pass`, in the viewport and scissor `areas[0]`, switching to the letterbox
+    /// `areas[1]` at the first screen batch. Neither applies when the target size is unknown.
+    fn record_batches(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        batches: &[Batch],
+        areas: [[u32; 4]; 2],
+    ) {
+        let (known, [x, y, w, h]) = (self.target_size[0] > 0 && self.target_size[1] > 0, areas[0]);
+        if known {
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, w, h);
+        }
         let mut in_screen = false;
         for Batch { space, pipe, range } in batches {
             let s = usize::from(*space == Space::Screen);
             if s == 1 && !in_screen && known {
                 // Screen batches come last; a target too small for any letterbox shows none of them.
-                if boxed[2] == 0 || boxed[3] == 0 {
+                if areas[1][2] == 0 || areas[1][3] == 0 {
                     break;
                 }
-                let [x, y, w, h] = boxed.map(|n| n as f32);
+                let [x, y, w, h] = areas[1].map(|n| n as f32);
                 pass.set_viewport(x, y, w, h, 0.0, 1.0);
                 in_screen = true;
             }
@@ -327,12 +432,27 @@ impl SpriteRenderer {
                     &self.atlas_groups[s],
                     &self.atlas_instances,
                 ),
+                Pipe::Target(id) => {
+                    let Some((_, g)) = self.target_groups.iter().find(|t| t.0 == *id) else {
+                        continue;
+                    };
+                    pass.set_bind_group(1, g, &[]);
+                    (&self.targets, &self.shape_groups[s], &self.target_instances)
+                }
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, buffer.buffer.slice(..));
             pass.draw(0..6, range.clone());
         }
+    }
+}
+
+fn texture_entry(view_dimension: wgpu::TextureViewDimension) -> wgpu::BindingType {
+    wgpu::BindingType::Texture {
+        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+        view_dimension,
+        multisampled: false,
     }
 }
 
@@ -401,25 +521,16 @@ pub(crate) fn make_pipeline(
     })
 }
 
-/// The 16 sRGB palette colours, in `game::Color` order (entry 0 is `Clear`, never drawn), as linear RGBA.
-const PALETTE_SRGB: [[u8; 3]; 16] = [
-    [0, 0, 0],
-    [255, 255, 255],
-    [140, 140, 150],
-    [230, 60, 60],
-    [245, 150, 50],
-    [245, 220, 70],
-    [70, 200, 90],
-    [60, 210, 230],
-    [70, 110, 235],
-    [160, 90, 220],
-    [240, 130, 190],
-    [10, 10, 12],
-    [42, 47, 58],
-    [0, 0, 0],
-    [0, 0, 0],
-    [0, 0, 0],
-];
+/// The 16 sRGB palette colours, in `game::Color` order (entry 0 is `Clear`, never drawn), padded with black.
+const PALETTE_SRGB: [[u8; 3]; 16] = {
+    let mut out = [[0; 3]; 16];
+    let mut i = 0;
+    while i < game::draw::PALETTE_SRGB.len() {
+        out[i] = game::draw::PALETTE_SRGB[i];
+        i += 1;
+    }
+    out
+};
 
 /// The clear colour for a game's background: `CLEAR_COLOR` for `None`, else the palette entry in linear space.
 pub fn clear_color(background: Option<game::Color>) -> [f64; 4] {

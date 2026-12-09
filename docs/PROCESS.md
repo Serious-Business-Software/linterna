@@ -4,7 +4,7 @@ These are the working rules, copied from spec Sections 6.1 to 6.1d, plus later o
 
 ## 6.1 How work is done
 
-1. Work happens in **steps**. Each step is one hypothesis or one capability, changed in one place: at most 300 changed lines in non-test Rust and WGSL source (the gate enforces this), one branch `step/<task-id>-s<N>-<short-name>` from the current tip of the integration branch `horde-foundation` (made once from `develop`).
+1. Work happens in **steps**. Each step is one hypothesis or one capability, changed in one place: at most 300 changed lines in non-test Rust and WGSL source (the gate enforces this; game crates, those that depend on the `linterna` facade, may take the step to 600 lines, and removing game code is free), one branch `step/<task-id>-s<N>-<short-name>` from the current tip of the integration branch `horde-foundation` (made once from `develop`).
 2. Before writing code, the step's plan goes in its LOG entry (`docs/LOG.md`): what it does, the hypothesis if it is a performance change ("X costs this much because Y; changing it should move metric M by about Z"), and the name of the test that will fail first.
 3. The failing test is written first and seen to fail. Then the smallest change that makes it pass.
 4. The gate runs on the step's commit. The step is fast-forwarded into `horde-foundation` only on `GATE: PASS`. The next step starts from the new tip; never stack a step on an unmerged one.

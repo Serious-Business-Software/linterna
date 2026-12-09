@@ -9,16 +9,14 @@ use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
 use game::session::Session;
 use game::{DrawList, Game};
-use render::draw_list::camera_for_view;
-use render::frame::Frame;
+use render::plan::{listener_camera, pointer_camera};
 use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
 use runtime::config::{Common, session_at};
-use runtime::game_runner::{
-    apply_shell_settings, build_view_frame_with_ambient, frame_tick_budget,
-};
+use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
+use runtime::plans::Plans;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -169,7 +167,7 @@ struct Player<G: Game> {
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
-    frame: Frame,
+    plans: Plans,
 }
 
 impl<G: Game> Player<G> {
@@ -209,6 +207,7 @@ impl<G: Game> Player<G> {
                 self.curr.clear();
                 G::draw(self.session.state(), &mut self.prev);
                 G::draw(self.session.state(), &mut self.curr);
+                self.plans = Plans::new::<G>(self.session.state());
                 self.ends = crate::EndWatch::default();
                 self.clock = TickClock::new(G::TICK_RATE);
                 self.last_frame = Instant::now();
@@ -255,11 +254,7 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
-        let aspect = self
-            .gfx
-            .borrow()
-            .as_ref()
-            .map_or(16.0 / 9.0, |g| g.aspect());
+        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -267,7 +262,11 @@ impl<G: Game> Player<G> {
         let mut ran = 0u32;
         for _ in 0..frame_tick_budget(ticks, scale) {
             let state = self.session.state();
-            let camera = camera_for_view(&G::view(state), aspect);
+            let (plan, view) = (&self.plans.curr, G::view(state));
+            let (camera, listener) = (
+                pointer_camera(plan, &view, size),
+                listener_camera(plan, &view, size),
+            );
             let inputs = self
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
@@ -285,13 +284,14 @@ impl<G: Game> Player<G> {
                 audio.handle_events_at(
                     self.session.events(),
                     self.session.event_positions(),
-                    camera.center,
-                    camera.half_extent_units[0],
+                    listener.center,
+                    listener.half_extent_units[0],
                 );
             }
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             G::draw(self.session.state(), &mut self.curr);
+            self.plans.advance::<G>(self.session.state());
             if self.session.tick_index() == self.checkpoint {
                 let hash = self.session.hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
@@ -314,18 +314,10 @@ impl<G: Game> Player<G> {
         let mut slot = self.gfx.borrow_mut();
         let Some(g) = slot.as_mut() else { return };
         if !g.is_hidden() {
-            let state = self.session.state();
-            let camera = build_view_frame_with_ambient(
-                &G::view(state),
-                &self.prev,
-                &self.curr,
-                frac,
-                g.aspect(),
-                G::ambient(state),
-                &mut self.frame,
-            );
-            g.clear = render::pipeline::clear_color(G::background(state));
-            if let Err(e) = g.present_frame(&camera, &self.frame) {
+            let (state, tick) = (self.session.state(), self.session.tick_index());
+            let lists = [&self.prev, &self.curr];
+            let frame = self.plans.frame::<G>(state, lists, tick, frac);
+            if let Err(e) = g.present_game(&frame) {
                 show_fallback(&format!("drawing failed: {e:#}"));
             }
         }
@@ -352,7 +344,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
         // active window would focus the canvas as it is created, so only a bot match's is active.)
         let take_focus = !self.attended;
         wasm_bindgen_futures::spawn_local(async move {
-            match init_gfx(window.clone()).await {
+            match init_gfx(window.clone(), G::shaders()).await {
                 Ok(g) => {
                     *slot.borrow_mut() = Some(g);
                     if take_focus {
@@ -447,6 +439,7 @@ fn run<G: Game + 'static>(
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
     G::draw(session.state(), &mut prev);
     G::draw(session.state(), &mut curr);
+    let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
             tick: 0,
@@ -493,7 +486,7 @@ fn run<G: Game + 'static>(
         last_frame: Instant::now(),
         prev,
         curr,
-        frame: Frame::default(),
+        plans,
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);

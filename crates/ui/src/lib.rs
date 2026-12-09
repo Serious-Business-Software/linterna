@@ -1,0 +1,25 @@
+#![forbid(unsafe_code)]
+//! The UI toolkit's host side. The recorded actions, the structural widget tree and `UiState` live in `game`
+//! (the simulation checks actions against them); layout, theme, strings, drawing, presentation and input
+//! resolution live here, outside the simulation, with no GPU types.
+
+pub use game::{UiAction, UiDir, UiText, WidgetId};
+
+mod env;
+mod layout;
+mod strings;
+mod theme;
+mod view;
+mod warning;
+
+pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
+pub use layout::{
+    ELLIPSIS, Layout, Run, RunKind, SCREEN, TextBox, UiRect, describe_ui, headless_prompt, layout,
+};
+pub use strings::Strings;
+pub use theme::{
+    EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState, luminance,
+    packed_px, ratio,
+};
+pub use view::UiView;
+pub use warning::UiWarning;

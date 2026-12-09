@@ -34,6 +34,7 @@ survival = { path = "../survival" }
 samples = { path = "../samples" }
 warren = { path = "../warren", default-features = false }
 wickwood = { path = "../wickwood" }
+garland = { path = "../garland", default-features = false }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }
 wgpu = "30.0"

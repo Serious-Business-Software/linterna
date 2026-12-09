@@ -126,6 +126,7 @@ impl LiveInput {
             players: resolver.resolve(&self.map, &controls),
             mouse,
             aim: resolver.resolve_aim(&self.map, &controls),
+            ui: None,
         }
         .clamped()
     }

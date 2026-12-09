@@ -1,15 +1,16 @@
 //! Asynchronous GPU setup for a canvas: the browser cannot block on the adapter request.
 
 use anyhow::Context;
+use game::render::ShaderSource;
+use render::compose::Composer;
 use render::gpu::Gpu;
-use render::pipeline::SpriteRenderer;
 use runtime::gfx::{Gfx, LostStreak};
 use std::sync::Arc;
 use winit::window::Window;
 
 /// Opens the surface for `window`'s canvas, a device (WebGPU when the browser has it, else WebGL2) and the sprite
 /// renderer, as `Gfx::new` does on the desktop.
-pub async fn init_gfx(window: Arc<Window>) -> anyhow::Result<Gfx> {
+pub async fn init_gfx(window: Arc<Window>, shaders: &[ShaderSource]) -> anyhow::Result<Gfx> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let surface = instance.create_surface(window.clone())?;
     let adapter = instance
@@ -47,14 +48,14 @@ pub async fn init_gfx(window: Arc<Window>) -> anyhow::Result<Gfx> {
         device,
         queue,
     };
-    let mut renderer = SpriteRenderer::new(&gpu, view.unwrap_or(format));
-    renderer.target_size = [config.width, config.height];
+    let mut composer = Composer::new(&gpu, view.unwrap_or(format), shaders, None);
+    composer.renderer().target_size = [config.width, config.height];
     Ok(Gfx {
         window,
         surface,
         config,
         gpu,
-        renderer,
+        composer,
         size: [size.width, size.height],
         lost: LostStreak::default(),
         clear: render::pipeline::CLEAR_COLOR,

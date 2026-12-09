@@ -7,8 +7,9 @@ use crate::present::Camera;
 use crate::sprites::SpriteKind;
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
+use game::render::TargetId;
 use game::text::{Align, FontId};
-use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space};
+use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
 use std::ops::Range;
 
 /// One atlas sprite for the GPU.
@@ -87,6 +88,9 @@ impl AtlasInstance {
 
 /// Set in `AtlasInstance::packed` for a text glyph.
 pub const GLYPH_PAGE_BIT: u32 = 1 << 17;
+/// Set in `AtlasInstance::packed` for a `DrawItem::Fill`, which samples nothing: `rect` is then the colour
+/// (`Rgba::packed`) and the shape (0 a rectangle, 1 an ellipse).
+pub const FILL_BIT: u32 = 1 << 18;
 
 /// Which pipeline draws a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,6 +103,23 @@ pub enum Pipe {
     TransformedShapes,
     /// Rotated atlas sprites (`AtlasInstance` with the transformed packing).
     TransformedAtlas,
+    /// Render target `TargetId` drawn as sprites (`TargetInstance`).
+    Target(TargetId),
+}
+
+/// One render target drawn like a sprite, for the GPU.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
+pub struct TargetInstance {
+    /// Centre relative to the camera, and half size, in units.
+    pub pos: [f32; 2],
+    pub half: [f32; 2],
+    /// The source rectangle `[x0, y0, x1, y1]` in target pixels; the shader clamps it to the target.
+    pub source: [f32; 4],
+    /// The top 16 bits of the angle, then `flip_x | flip_y << 1` in the low bits.
+    pub packed: u32,
+    /// The tint, `Rgba::packed`.
+    pub tint: u32,
 }
 
 /// A run of instances drawn with one pipeline and one camera: `range` indexes `Frame::shapes` or `Frame::sprites`.
@@ -112,6 +133,7 @@ pub struct Batch {
 pub struct Frame {
     pub shapes: Vec<SpriteInstance>,
     pub sprites: Vec<AtlasInstance>,
+    pub targets: Vec<TargetInstance>,
     pub batches: Vec<Batch>,
     /// The atlas of the first sprite in the list. Sprites from any other atlas are skipped.
     pub atlas: Option<&'static Atlas>,
@@ -121,6 +143,8 @@ pub struct Frame {
     pub lights: Vec<LightInstance>,
     /// The game's ambient level (see `game::Game::ambient`), reset to 255 by `clear`.
     pub ambient: u8,
+    /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
+    pub screen: Option<Camera>,
     order: Vec<(Space, i8, usize)>,
 }
 
@@ -129,11 +153,13 @@ impl Default for Frame {
         Frame {
             shapes: Vec::new(),
             sprites: Vec::new(),
+            targets: Vec::new(),
             batches: Vec::new(),
             atlas: None,
             font: None,
             lights: Vec::new(),
             ambient: 255,
+            screen: None,
             order: Vec::new(),
         }
     }
@@ -143,11 +169,13 @@ impl Frame {
     pub fn clear(&mut self) {
         self.shapes.clear();
         self.sprites.clear();
+        self.targets.clear();
         self.batches.clear();
         self.atlas = None;
         self.font = None;
         self.lights.clear();
         self.ambient = 255;
+        self.screen = None;
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -171,6 +199,7 @@ impl Frame {
         match pipe {
             Pipe::Shapes | Pipe::TransformedShapes => self.shapes.len() as u32,
             Pipe::Atlas | Pipe::TransformedAtlas => self.sprites.len() as u32,
+            Pipe::Target(_) => self.targets.len() as u32,
         }
     }
 }
@@ -195,12 +224,15 @@ pub fn letterbox(size: [u32; 2]) -> [u32; 4] {
     [(w - bw) / 2, (h - bh) / 2, bw, bh].map(|n| n as u32)
 }
 
-fn layer(item: &DrawItem) -> i8 {
+pub(crate) fn layer(item: &DrawItem) -> i8 {
     match item {
         DrawItem::Sprite { layer, .. }
         | DrawItem::SpriteRect { layer, .. }
         | DrawItem::SpriteEx { layer, .. }
-        | DrawItem::Text { layer, .. } => *layer,
+        | DrawItem::Text { layer, .. }
+        | DrawItem::StyledText { layer, .. }
+        | DrawItem::Fill { layer, .. }
+        | DrawItem::Target { layer, .. } => *layer,
         _ => 0,
     }
 }
@@ -209,13 +241,54 @@ fn layer(item: &DrawItem) -> i8 {
 /// `build_draw_list`). World items use `camera`; screen items use `screen_camera`, with y pointing down.
 pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, out: &mut Frame) {
     out.clear();
-    let screen = screen_camera();
     let mut order = std::mem::take(&mut out.order);
     order.clear();
     let items = curr.items().iter().enumerate();
     order.extend(items.map(|(i, e)| (curr.space(i), layer(&e.2), i)));
     order.sort_unstable();
-    for &(space, _, i) in &order {
+    fill(prev, curr, t, camera, order.iter().map(|o| o.2), out);
+    out.order = order;
+}
+
+/// Clears `out` and fills it with items `indices` of `curr` (in draw order: space, layer, then list order, as
+/// `render::plan::items` gives them), each moved from its match in `prev` as `build_frame` moves it. Lights among them
+/// are added to the frame's lights.
+pub fn build_frame_items(
+    prev: &DrawList,
+    curr: &DrawList,
+    indices: &[usize],
+    t: f32,
+    camera: &Camera,
+    out: &mut Frame,
+) {
+    out.clear();
+    fill(prev, curr, t, camera, indices.iter().copied(), out);
+}
+
+/// `build_frame_items` with screen items placed through `screen` instead of the virtual screen.
+pub fn build_frame_items_on(
+    [prev, curr]: [&DrawList; 2],
+    indices: &[usize],
+    t: f32,
+    [camera, screen]: [&Camera; 2],
+    out: &mut Frame,
+) {
+    out.clear();
+    out.screen = Some(*screen);
+    fill(prev, curr, t, camera, indices.iter().copied(), out);
+}
+
+fn fill(
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
+    camera: &Camera,
+    indices: impl Iterator<Item = usize>,
+    out: &mut Frame,
+) {
+    let screen = out.screen.unwrap_or_else(screen_camera);
+    for i in indices {
+        let space = curr.space(i);
         let cam = if space == Space::Screen {
             &screen
         } else {
@@ -235,9 +308,12 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
         let pipe = match item {
             DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
-            DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } | DrawItem::Text { .. } => {
-                Pipe::Atlas
-            }
+            DrawItem::Target { target, .. } => Pipe::Target(*target),
+            DrawItem::Sprite { .. }
+            | DrawItem::SpriteRect { .. }
+            | DrawItem::Text { .. }
+            | DrawItem::StyledText { .. }
+            | DrawItem::Fill { .. } => Pipe::Atlas,
             _ => Pipe::Shapes,
         };
         let start = out.len(pipe);
@@ -253,7 +329,14 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
                 push_rect_ex(cam, out, rel, item, angle)
             }
-            DrawItem::Text { .. } => push_text(cam, out, rel, space == Space::Screen, item),
+            DrawItem::Text { .. } | DrawItem::StyledText { .. } => {
+                push_text(cam, out, rel, space == Space::Screen, item)
+            }
+            DrawItem::Fill { .. } => push_fill(cam, out, rel, item),
+            DrawItem::Target { .. } => {
+                let angle = place_angle(prev, curr, i, t).unwrap_or_default();
+                push_target(cam, out, rel, item, angle)
+            }
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
         let end = out.len(pipe);
@@ -269,7 +352,6 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
             }),
         }
     }
-    out.order = order;
 }
 
 fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
@@ -290,6 +372,57 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
         pos: rel,
         radius: r,
         packed: *color as u32 | u32::from(*intensity) << 8,
+    });
+}
+
+fn push_target(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem, angle: Angle) {
+    let DrawItem::Target {
+        half,
+        source,
+        flip_x,
+        flip_y,
+        tint,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let half = [fx_units(half.x), fx_units(half.y)];
+    if tint.a == 0 || !visible(camera, rel, [reach(half); 2]) {
+        return;
+    }
+    let s = source.map_or([0.0, 0.0, 65535.0, 65535.0], |s| {
+        let [x, y, w, h] = [s.x, s.y, s.w, s.h].map(f32::from);
+        [x, y, x + w, y + h]
+    });
+    let flips = u32::from(*flip_x) | u32::from(*flip_y) << 1;
+    let packed = (angle.bits() & 0xffff_0000) | flips;
+    out.targets.push(TargetInstance {
+        pos: rel,
+        half,
+        source: s,
+        packed,
+        tint: tint.packed(),
+    });
+}
+
+fn push_fill(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
+    let DrawItem::Fill {
+        half, shape, color, ..
+    } = item
+    else {
+        return;
+    };
+    let half = [fx_units(half.x), fx_units(half.y)];
+    if color.a == 0 || half[0] <= 0.0 || half[1] <= 0.0 || !visible(camera, rel, half) {
+        return;
+    }
+    let shape = u32::from(*shape == game::FillShape::Ellipse);
+    out.sprites.push(AtlasInstance {
+        pos: rel,
+        half,
+        rect: [color.packed(), shape],
+        packed: FILL_BIT,
     });
 }
 
@@ -426,17 +559,27 @@ fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawIt
 /// Pushes one glyph instance per placed glyph of a text item whose text box anchor is at `rel` (y up). On screen,
 /// glyph corners round to whole virtual pixels so the 1:1 glyph bitmaps stay sharp.
 fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: &DrawItem) {
-    let DrawItem::Text {
-        text,
-        font,
-        px,
-        color,
-        align,
-        max_width,
-        ..
-    } = item
-    else {
-        return;
+    let (text, font, px, color, align, max_width, effect) = match item {
+        DrawItem::Text {
+            text,
+            font,
+            px,
+            color,
+            align,
+            max_width,
+            ..
+        } => (text, font, px, color, align, max_width, None),
+        DrawItem::StyledText {
+            text,
+            font,
+            px,
+            color,
+            align,
+            max_width,
+            effect,
+            ..
+        } => (text, font, px, color, align, max_width, Some(*effect)),
+        _ => return,
     };
     if *color == Color::Clear || *out.font.get_or_insert(*font) != *font {
         return;
@@ -452,19 +595,54 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
             Align::Right => room,
         };
     let round = |v: f32| if snap { v.round() } else { v };
-    for g in &laid.glyphs {
-        let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
-        let corner = [round(left + fx_units(g.x)), round(rel[1] - fx_units(g.y))];
-        let center = [corner[0] + half[0], corner[1] - half[1]];
-        if !visible(camera, center, half) {
+    // The effect's copies first, so the letters draw over them: offsets are right and down, and `rel` is y up.
+    let mut passes = [([0.0f32; 2], *color); 9];
+    let count = match effect {
+        None => 0,
+        Some(TextEffect::Shadow { color, offset }) => {
+            passes[0] = ([f32::from(offset[0]), -f32::from(offset[1])], color);
+            1
+        }
+        Some(TextEffect::Outline { color, width }) => {
+            let w = f32::from(width);
+            let rim = [
+                [-1, -1],
+                [0, -1],
+                [1, -1],
+                [-1, 0],
+                [1, 0],
+                [-1, 1],
+                [0, 1],
+                [1, 1],
+            ];
+            for (pass, [dx, dy]) in passes.iter_mut().zip(rim) {
+                *pass = ([dx as f32 * w, dy as f32 * w], color);
+            }
+            8
+        }
+    };
+    passes[count] = ([0.0; 2], *color);
+    for &(shift, tint) in &passes[..=count] {
+        if tint == Color::Clear {
             continue;
         }
-        let pair = |a: u32, b: u32| (a & 0xffff) | (b & 0xffff) << 16;
-        out.sprites.push(AtlasInstance {
-            pos: center,
-            half,
-            rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
-            packed: (*color as u32) << 8 | GLYPH_PAGE_BIT,
-        });
+        for g in &laid.glyphs {
+            let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
+            let corner = [
+                round(left + fx_units(g.x)) + shift[0],
+                round(rel[1] - fx_units(g.y)) + shift[1],
+            ];
+            let center = [corner[0] + half[0], corner[1] - half[1]];
+            if !visible(camera, center, half) {
+                continue;
+            }
+            let pair = |a: u32, b: u32| (a & 0xffff) | (b & 0xffff) << 16;
+            out.sprites.push(AtlasInstance {
+                pos: center,
+                half,
+                rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
+                packed: (tint as u32) << 8 | GLYPH_PAGE_BIT,
+            });
+        }
     }
 }

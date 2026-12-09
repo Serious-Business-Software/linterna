@@ -11,8 +11,8 @@
 use fixed::StateHash;
 use game::DrawList;
 use game::replay::{GAME_REPLAY_VERSION, GameReplay};
-use render::capture::{Capturer, describe};
-use render::pipeline::clear_color;
+use render::capture::{Capturer, describe, describe_plan};
+use render::compose::GameFrame;
 use std::path::{Path, PathBuf};
 
 use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
@@ -236,16 +236,33 @@ impl Engine {
                 .capturer
                 .insert(Capturer::new().map_err(capture_error)?),
         };
-        let image = capturer
-            .capture_clear(&draw, &s.view(), size, clear_color(s.background()))
+        let mut plan = game::RenderPlan::default();
+        s.render(&mut plan);
+        let (view, background, ambient) = (s.view(), s.background(), s.ambient());
+        let frame = GameFrame::still(
+            &draw,
+            &plan,
+            view,
+            background,
+            ambient,
+            s.tick(),
+            s.tick_rate(),
+        );
+        let (image, report) = capturer
+            .capture_frame(&frame, size)
             .map_err(capture_error)?;
+        // A plan's summary follows only when the game has one, so existing descriptions are unchanged.
+        let mut description = describe(&draw);
+        if !plan.is_default() {
+            description = format!("{description}\n{}", describe_plan(&plan, &report));
+        }
         let png = image.png_bytes().map_err(capture_error)?;
         prepare_capture_dir(path.parent().unwrap_or(Path::new(".")))?;
         write_new(&path, &png)?;
         Ok(Response::Captured {
             path,
             size,
-            description: describe(&draw),
+            description,
         })
     }
 

@@ -1,0 +1,88 @@
+//! Resolving widget text through the game's string tables (Fixed rule 14), outside the simulation.
+
+use crate::UiWarning;
+use game::widget::{Arg, TextRef};
+use locale::{Args, Catalog, Locale};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
+/// Resolves `TextRef`s for one locale. Never fails: a missing key shows `[missing: key]` and a message that
+/// cannot be formatted shows `[error: key]`, each reported once.
+pub struct Strings<'a> {
+    catalog: Option<&'a Catalog>,
+    locale: &'a Locale,
+    missing: RefCell<BTreeSet<String>>,
+    errors: RefCell<BTreeSet<String>>,
+}
+
+impl<'a> Strings<'a> {
+    pub fn new(catalog: Option<&'a Catalog>, locale: &'a Locale) -> Strings<'a> {
+        Strings {
+            catalog,
+            locale,
+            missing: RefCell::default(),
+            errors: RefCell::default(),
+        }
+    }
+
+    pub fn locale(&self) -> &Locale {
+        self.locale
+    }
+
+    /// The text `r` shows: raw text as written, a key formatted with its arguments along the locale's
+    /// fallback chain. A key argument is itself looked up.
+    pub fn text(&self, r: &TextRef) -> String {
+        match r {
+            TextRef::Raw(s) => s.clone(),
+            TextRef::Key { key, args } => {
+                let mut formatted = Args::new();
+                for (name, arg) in args {
+                    match arg {
+                        Arg::Int(i) => formatted.insert(*name, *i),
+                        Arg::Text(s) => formatted.insert(*name, s.as_str()),
+                        Arg::Key(k) => formatted.insert(*name, self.key(k, &Args::new())),
+                    }
+                }
+                self.key(key, &formatted)
+            }
+        }
+    }
+
+    fn key(&self, key: &str, args: &Args) -> String {
+        match self.catalog.and_then(|c| c.lookup(self.locale, key, args)) {
+            Some(Ok(text)) => text,
+            Some(Err(_)) => {
+                self.errors.borrow_mut().insert(key.to_string());
+                format!("[error: {key}]")
+            }
+            None => {
+                self.missing.borrow_mut().insert(key.to_string());
+                format!("[missing: {key}]")
+            }
+        }
+    }
+
+    /// Keys asked for and found in no table, in ascending order.
+    pub fn missing(&self) -> Vec<String> {
+        self.missing.borrow().iter().cloned().collect()
+    }
+
+    /// Keys whose message could not be formatted, in ascending order.
+    pub fn errors(&self) -> Vec<String> {
+        self.errors.borrow().iter().cloned().collect()
+    }
+
+    /// One `MissingKey` per missing key, then `RtlUnsupported` when the locale reads right to left (layout
+    /// stays left to right).
+    pub fn warnings(&self) -> Vec<UiWarning> {
+        let mut out: Vec<UiWarning> = self
+            .missing()
+            .into_iter()
+            .map(UiWarning::MissingKey)
+            .collect();
+        if self.locale.is_rtl() {
+            out.push(UiWarning::RtlUnsupported(self.locale.clone()));
+        }
+        out
+    }
+}

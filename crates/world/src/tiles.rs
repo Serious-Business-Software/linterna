@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CHUNK_SIZE, ChunkCoord, TileCoord};
 
-const CACHE_CAPACITY: usize = 64;
+/// How many generated chunks a map keeps by default.
+pub const DEFAULT_CHUNK_CACHE: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Tile {
@@ -24,9 +25,77 @@ impl Tile {
     };
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// A square of tiles. It saves as `{"runs": [[count, id, flags], ...]}`: runs of equal
+/// tiles in row-major order, with `flags` bit 0 for solid and bit 1 for opaque. Older saves
+/// that list every tile (`{"tiles": [[tile; 16]; 16]}`) still load.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Chunk {
     pub(crate) tiles: [[Tile; CHUNK_SIZE]; CHUNK_SIZE],
+}
+
+const CHUNK_TILES: usize = CHUNK_SIZE * CHUNK_SIZE;
+
+#[derive(Serialize)]
+struct ChunkRuns {
+    runs: Vec<(u16, u16, u8)>,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedChunk {
+    Runs {
+        runs: Vec<(u16, u16, u8)>,
+    },
+    Tiles {
+        tiles: Box<[[Tile; CHUNK_SIZE]; CHUNK_SIZE]>,
+    },
+}
+
+impl Serialize for Chunk {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut runs: Vec<(u16, u16, u8)> = Vec::new();
+        for tile in self.tiles.iter().flatten() {
+            let flags = u8::from(tile.solid) | (u8::from(tile.opaque) << 1);
+            match runs.last_mut() {
+                Some((count, id, f)) if (*id, *f) == (tile.id, flags) => *count += 1,
+                _ => runs.push((1, tile.id, flags)),
+            }
+        }
+        ChunkRuns { runs }.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Chunk {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let runs = match SavedChunk::deserialize(deserializer)? {
+            SavedChunk::Tiles { tiles } => return Ok(Self { tiles: *tiles }),
+            SavedChunk::Runs { runs } => runs,
+        };
+        let mut tiles = [[Tile::EMPTY; CHUNK_SIZE]; CHUNK_SIZE];
+        let mut at = 0usize;
+        for (count, id, flags) in runs {
+            if count == 0 || flags > 3 || at + usize::from(count) > CHUNK_TILES {
+                return Err(serde::de::Error::custom(
+                    "a chunk run needs a positive count, flags 0 to 3 and at most 256 tiles in all",
+                ));
+            }
+            let tile = Tile {
+                id,
+                solid: flags & 1 != 0,
+                opaque: flags & 2 != 0,
+            };
+            for i in at..at + usize::from(count) {
+                tiles[i / CHUNK_SIZE][i % CHUNK_SIZE] = tile;
+            }
+            at += usize::from(count);
+        }
+        if at != CHUNK_TILES {
+            return Err(serde::de::Error::custom(format!(
+                "a chunk's runs cover {at} tiles, not 256"
+            )));
+        }
+        Ok(Self { tiles })
+    }
 }
 
 impl Chunk {
@@ -49,6 +118,10 @@ impl Chunk {
 /// A pure function of the world seed and the chunk coordinates.
 pub type ChunkGenerator = fn(u32, ChunkCoord) -> Chunk;
 
+/// Hands out cache identities. An identity only keys a `DistanceScratch` snapshot together
+/// with the map's revision. It is never saved, hashed or compared, so it cannot affect a
+/// simulation. A clone takes a fresh one because a clone edited apart from its source can
+/// reach the same revision with different tiles.
 static NEXT_MAP_ID: AtomicU64 = AtomicU64::new(1);
 
 pub struct TileMap {
@@ -58,6 +131,7 @@ pub struct TileMap {
     generate: ChunkGenerator,
     pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
     cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
+    cache_capacity: usize,
     revision: u64,
 }
 
@@ -76,6 +150,7 @@ impl Clone for TileMap {
         Self {
             edits: self.edits.clone(),
             revision: self.revision,
+            cache_capacity: self.cache_capacity,
             ..Self::new(self.seed, self.generator_id, self.generate)
         }
     }
@@ -90,8 +165,62 @@ impl TileMap {
             generate,
             edits: BTreeMap::new(),
             cache: RefCell::new(BTreeMap::new()),
+            cache_capacity: DEFAULT_CHUNK_CACHE,
             revision: 0,
         }
+    }
+
+    /// Builds a map from a whole grid a game generated, such as a cave or a dungeon.
+    /// `tiles` holds rows of `width` tiles, top row first, placed with the first tile at
+    /// `(0, 0)` and y growing down the rows. Every tile outside the grid comes from
+    /// `generate`, and tiles that differ from it are stored as edits, so the map saves
+    /// and restores with `diff` and `from_diff` like any other.
+    ///
+    /// # Panics
+    ///
+    /// When `tiles` is not empty and is not a whole number of rows of `width`.
+    pub fn from_grid(
+        seed: u32,
+        generator_id: u32,
+        generate: ChunkGenerator,
+        width: u32,
+        tiles: &[Tile],
+    ) -> Self {
+        let mut map = Self::new(seed, generator_id, generate);
+        if tiles.is_empty() {
+            return map;
+        }
+        let width = width as usize;
+        assert!(
+            width > 0 && tiles.len().is_multiple_of(width),
+            "a grid must hold whole rows of {width} tiles, got {}",
+            tiles.len()
+        );
+        for (y, row) in tiles.chunks(width).enumerate() {
+            for (x, &tile) in row.iter().enumerate() {
+                let at = TileCoord {
+                    x: i32::try_from(x).expect("grid width fits in i32"),
+                    y: i32::try_from(y).expect("grid height fits in i32"),
+                };
+                if map.get(at) != tile {
+                    map.set(at, tile);
+                }
+            }
+        }
+        map
+    }
+
+    /// Keeps up to `chunks` generated chunks (at least one) instead of the default 64, so a
+    /// large world read over wide areas, such as a town-sized map, does not generate the same
+    /// chunks again and again. Generation stays a pure function, so this changes only speed.
+    pub fn with_chunk_cache(mut self, chunks: usize) -> Self {
+        self.cache_capacity = chunks.max(1);
+        self
+    }
+
+    /// How many generated chunks the map keeps.
+    pub fn chunk_cache(&self) -> usize {
+        self.cache_capacity
     }
 
     pub fn generator_id(&self) -> u32 {
@@ -151,7 +280,7 @@ impl TileMap {
         if !self.cache.borrow().contains_key(&coord) {
             let chunk = (self.generate)(self.seed, coord);
             let mut cache = self.cache.borrow_mut();
-            if cache.len() == CACHE_CAPACITY {
+            while cache.len() >= self.cache_capacity {
                 cache.pop_first();
             }
             cache.insert(coord, chunk);

@@ -1,10 +1,12 @@
 //! The window surface and the GPU objects that draw to it.
 
 use anyhow::Context;
+use game::render::{Quality, ShaderSource};
+use render::compose::{Composer, GameFrame};
 use render::frame::Frame;
 use render::gpu::Gpu;
 use render::instance::SpriteInstance;
-use render::pipeline::{CLEAR_COLOR, SpriteRenderer};
+use render::pipeline::CLEAR_COLOR;
 use render::present::Camera;
 use std::sync::Arc;
 use std::time::Duration;
@@ -48,12 +50,26 @@ pub fn idle_control_flow(hidden: bool, now: Instant, tick_period: Duration) -> C
     }
 }
 
+/// The limits to ask the window device for: wgpu's defaults when `offered` meets them, else the downlevel defaults
+/// with the adapter's own texture sizes and alignments. The renderer also runs on WebGL2, so it needs no more than
+/// that; the iOS simulator is one adapter below the defaults (F-140).
+pub fn device_limits(offered: &wgpu::Limits) -> wgpu::Limits {
+    let defaults = wgpu::Limits::default();
+    if defaults.check_limits(offered) {
+        return defaults;
+    }
+    wgpu::Limits::downlevel_defaults()
+        .using_resolution(offered.clone())
+        .using_alignment(offered.clone())
+}
+
 pub struct Gfx {
     pub window: Arc<Window>,
     pub surface: wgpu::Surface<'static>,
     pub config: wgpu::SurfaceConfiguration,
     pub gpu: Gpu,
-    pub renderer: SpriteRenderer,
+    /// Draws every frame; its legacy renderer draws `present` and `present_frame`.
+    pub composer: Composer,
     /// Window size in pixels; a zero side means minimized, and drawing is skipped.
     pub size: [u32; 2],
     pub lost: LostStreak,
@@ -77,6 +93,16 @@ pub fn canvas_formats(
 
 impl Gfx {
     pub fn new(window: Arc<Window>, uncapped: bool) -> anyhow::Result<Gfx> {
+        Gfx::with_shaders(window, uncapped, &[], None)
+    }
+
+    /// `new` with a composer for a game's shaders and its quality override.
+    pub fn with_shaders(
+        window: Arc<Window>,
+        uncapped: bool,
+        shaders: &[ShaderSource],
+        quality: Option<Quality>,
+    ) -> anyhow::Result<Gfx> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window.clone())?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -85,9 +111,12 @@ impl Gfx {
             ..Default::default()
         }))
         .context("no GPU adapter can draw to the window")?;
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default()))
-                .context("could not open a GPU device")?;
+        let descriptor = wgpu::DeviceDescriptor {
+            required_limits: device_limits(&adapter.limits()),
+            ..Default::default()
+        };
+        let (device, queue) = pollster::block_on(adapter.request_device(&descriptor))
+            .context("could not open a GPU device")?;
         let size = window.inner_size();
         let caps = surface.get_capabilities(&adapter);
         let mut config = surface
@@ -109,14 +138,14 @@ impl Gfx {
             queue,
         };
         eprintln!("adapter {}", gpu.adapter_summary());
-        let mut renderer = SpriteRenderer::new(&gpu, config.format);
-        renderer.target_size = [config.width, config.height];
+        let mut composer = Composer::new(&gpu, config.format, shaders, quality);
+        composer.renderer().target_size = [config.width, config.height];
         Ok(Gfx {
             window,
             surface,
             config,
             gpu,
-            renderer,
+            composer,
             size: [size.width, size.height],
             lost: LostStreak::default(),
             clear: CLEAR_COLOR,
@@ -143,27 +172,37 @@ impl Gfx {
         camera: &Camera,
         instances: &[SpriteInstance],
     ) -> anyhow::Result<bool> {
-        self.present_with(|r, gpu, encoder, view, clear| {
-            r.draw(gpu, encoder, view, camera, instances, clear)
+        self.present_with(|c, gpu, encoder, view, clear, _| {
+            c.renderer()
+                .draw(gpu, encoder, view, camera, instances, clear)
         })
     }
 
     /// Draws `frame` to the window and presents. Returns whether a frame was presented: false for a minimized
     /// window or a surface that was outdated, lost (it is recreated, and errors after repeated losses) or busy.
     pub fn present_frame(&mut self, camera: &Camera, frame: &Frame) -> anyhow::Result<bool> {
-        self.present_with(|r, gpu, encoder, view, clear| {
-            r.draw_frame(gpu, encoder, view, camera, frame, clear)
+        self.present_with(|c, gpu, encoder, view, clear, _| {
+            c.renderer()
+                .draw_frame(gpu, encoder, view, camera, frame, clear)
+        })
+    }
+
+    /// Draws a game frame through the composer to the window and presents; returns as `present_frame` does.
+    pub fn present_game(&mut self, frame: &GameFrame) -> anyhow::Result<bool> {
+        self.present_with(|c, gpu, encoder, view, _, size| {
+            c.draw(gpu, encoder, view, size, frame);
         })
     }
 
     fn present_with(
         &mut self,
         draw: impl FnOnce(
-            &mut SpriteRenderer,
+            &mut Composer,
             &Gpu,
             &mut wgpu::CommandEncoder,
             &wgpu::TextureView,
             [f64; 4],
+            [u32; 2],
         ),
     ) -> anyhow::Result<bool> {
         if self.is_hidden() {
@@ -193,12 +232,14 @@ impl Gfx {
             ..Default::default()
         });
         let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        let size = [self.config.width, self.config.height];
         draw(
-            &mut self.renderer,
+            &mut self.composer,
             &self.gpu,
             &mut encoder,
             &view,
             self.clear,
+            size,
         );
         self.gpu.queue.submit([encoder.finish()]);
         self.window.pre_present_notify();
@@ -215,7 +256,7 @@ impl Gfx {
             self.config.width = size[0];
             self.config.height = size[1];
             self.surface.configure(&self.gpu.device, &self.config);
-            self.renderer.target_size = size;
+            self.composer.renderer().target_size = size;
         }
     }
 

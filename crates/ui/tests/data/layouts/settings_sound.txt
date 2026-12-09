@@ -1,0 +1,20 @@
+screen #26152388 400,179 480x362
+  column 400,179 480x362
+    label 416,195 117x40 "Settings"
+    tabs #df297dc6 416,247 448x54 "Sound | Video | Controls" =0 focused
+    toggle #573771b3 416,313 114x48 "Mute" =off
+    slider #a6c50a34 416,373 448x86 "Volume" =0.75 in 0..1
+    row 416,471 448x54
+      spacer 416,471 348x0
+      button #83491701 764,471 100x54 "Back"
+--
+0 #26152388 400,179 480x362
+1 400,179 480x362
+2 416,195 117x40 32px ["Settings"]
+3 #df297dc6 416,247 448x54 24px ["Sound", "Video", "Controls"]
+4 #573771b3 416,313 114x48 24px ["Mute"]
+5 #a6c50a34 416,373 448x86 24px ["Volume"]
+6 416,471 448x54
+7 416,471 348x0
+8 #83491701 764,471 100x54 24px ["Back"]
+--

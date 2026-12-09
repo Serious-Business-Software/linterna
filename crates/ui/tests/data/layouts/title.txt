@@ -1,0 +1,20 @@
+screen #13da3c99 507,150 266x420
+  column 507,150 266x420
+    label 531,166 218x40 "Lantern Tactics"
+    label 536,214 207x30 "Welcome back, Ada"
+    button #b1aa8333 592,252 96x54 "Play" focused
+    button #7cc31828 572,314 136x54 "Settings"
+    button #a704874f 566,376 148x54 "Inventory"
+    button #237e60a3 542,438 195x54 "Change name"
+    button #590e1136 592,500 96x54 "Quit"
+--
+0 #13da3c99 507,150 266x420
+1 507,150 266x420
+2 531,166 218x40 32px ["Lantern Tactics"]
+3 536,214 207x30 24px ["Welcome back, Ada"]
+4 #b1aa8333 592,252 96x54 24px ["Play"]
+5 #7cc31828 572,314 136x54 24px ["Settings"]
+6 #a704874f 566,376 148x54 24px ["Inventory"]
+7 #237e60a3 542,438 195x54 24px ["Change name"]
+8 #590e1136 592,500 96x54 24px ["Quit"]
+--

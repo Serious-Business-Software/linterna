@@ -6,9 +6,7 @@ use crate::game_runner::{PlayOptions, apply_shell_settings};
 use anyhow::Context;
 use audio::{AudioBackend, AudioConfig, AudioPlayer, NullBackend};
 use game::session::Session;
-use game::{DrawList, Game, Settings, Shell};
-use render::capture::Capturer;
-use render::pipeline::clear_color;
+use game::{Game, Settings, Shell};
 use render::readback::RgbaImage;
 use runtime::config::SNAPSHOT_EVERY;
 pub use runtime::config::{Common, load_config, session_at};
@@ -102,11 +100,16 @@ impl From<GameStateArgs> for GameCommand {
 
 /// Renders the session's current state offscreen at `size`.
 pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
-    let state = session.state();
-    let mut list = DrawList::default();
-    G::draw(state, &mut list);
-    let clear = clear_color(G::background(state));
-    Capturer::new()?.capture_with_ambient(&list, &G::view(state), size, clear, G::ambient(state))
+    Ok(capture_described(session, size)?.0)
+}
+
+/// `capture_image`, with `describe_plan` of the game's plan and what drawing it reported when the plan is not
+/// default.
+pub fn capture_described<G: Game>(
+    session: &Session<G>,
+    size: [u32; 2],
+) -> anyhow::Result<(RgbaImage, Option<String>)> {
+    runtime::screenshot::Screenshots::for_game::<G>(None)?.described(session, size)
 }
 
 pub type DefaultAudioBuilder =
@@ -255,9 +258,13 @@ pub fn execute_with_audio<G: Game>(
             size,
         } => {
             let session = session_at::<G>(default_json, &common, tick)?;
-            capture_image(&session, size)?.write_png(&out)?;
+            let (image, plan) = capture_described(&session, size)?;
+            image.write_png(&out)?;
             let mut json = summary(&session);
             json["path"] = out.display().to_string().into();
+            if let Some(plan) = plan {
+                json["plan"] = plan.into();
+            }
             json
         }
         GameCommand::State { common, tick } => {

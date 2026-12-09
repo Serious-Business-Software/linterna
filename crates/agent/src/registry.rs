@@ -5,7 +5,8 @@ use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
 use game::session::{Session, SessionError};
-use game::{Color, DrawList, Game, Inputs, View};
+use game::widget::Rejection;
+use game::{Color, DrawList, Game, Inputs, RenderPlan, ShaderSource, UiTree, View};
 
 /// Snapshot interval for sessions opened through the registry.
 pub const SNAPSHOT_EVERY: u32 = 60;
@@ -27,6 +28,28 @@ pub trait DynSession: Send {
     fn view(&self) -> View;
     /// The colour behind everything drawn; `None` keeps the renderer's default.
     fn background(&self) -> Option<Color> {
+        None
+    }
+    /// The game's ambient light level (`Game::ambient`); the default is full daylight.
+    fn ambient(&self) -> u8 {
+        255
+    }
+    /// The game's ticks per second (`Game::TICK_RATE`).
+    fn tick_rate(&self) -> u32 {
+        60
+    }
+    /// Writes the game's render plan for the current state (`Game::render`); the default asks for nothing.
+    fn render(&self, _plan: &mut RenderPlan) {}
+    /// The game's shaders (`Game::shaders`).
+    fn shaders(&self) -> &'static [ShaderSource] {
+        &[]
+    }
+    /// The game's widget tree for the current state (`Game::ui`); the default declares nothing.
+    fn ui_tree(&self) -> UiTree {
+        UiTree::default()
+    }
+    /// Why the last step's UI action was dropped, if it was.
+    fn ui_rejection(&self) -> Option<Rejection> {
         None
     }
 }
@@ -112,6 +135,24 @@ where
     }
     fn background(&self) -> Option<Color> {
         G::background(self.state())
+    }
+    fn ambient(&self) -> u8 {
+        G::ambient(self.state())
+    }
+    fn tick_rate(&self) -> u32 {
+        G::TICK_RATE
+    }
+    fn render(&self, plan: &mut RenderPlan) {
+        G::render(self.state(), plan);
+    }
+    fn shaders(&self) -> &'static [ShaderSource] {
+        G::shaders()
+    }
+    fn ui_tree(&self) -> UiTree {
+        UiTree::of::<G>(self.state())
+    }
+    fn ui_rejection(&self) -> Option<Rejection> {
+        Session::ui_rejection(self)
     }
 }
 

@@ -1,4 +1,4 @@
-//! Tiled `.tmj` JSON import for orthogonal maps.
+//! Tiled `.tmj` JSON import for orthogonal, isometric and hexagonal maps.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -9,7 +9,9 @@ use serde::Deserialize;
 use super::{
     ImportError, MapObject, MapPoint, ObjectShape, PropertyMap, TileTransform, parse_value,
 };
-use crate::{Chunk, ChunkCoord, Tile, TileCoord, TileMap};
+use crate::{
+    Chunk, ChunkCoord, HexGrid, HexOffset, HexOrientation, IsoGrid, Tile, TileCoord, TileMap,
+};
 
 /// A tileset referenced by a Tiled map, with the `first_gid` that selects it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -55,9 +57,26 @@ pub enum TiledUnits {
     World,
 }
 
+/// How a Tiled map lays out its tiles. Tile layers always store column `x` and row `y`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TiledOrientation {
+    Orthogonal,
+    /// Diamonds: column `x` runs down to the right and row `y` down to the left, as
+    /// [`IsoGrid`] draws them.
+    Isometric,
+    /// Hexagons stored by offset column and row, as a [`HexGrid`] with this layout stores them.
+    /// `side_length` is Tiled's `hexsidelength` in pixels.
+    Hexagonal {
+        orientation: HexOrientation,
+        offset: HexOffset,
+        side_length: u32,
+    },
+}
+
 /// The parsed parts of a Tiled map.
 #[derive(Clone, Debug)]
 pub struct TiledMap {
+    pub orientation: TiledOrientation,
     pub width: u32,
     pub height: u32,
     pub tile_width: u32,
@@ -76,6 +95,9 @@ struct RawMap {
     tilewidth: Option<u32>,
     tileheight: Option<u32>,
     orientation: Option<String>,
+    staggeraxis: Option<String>,
+    staggerindex: Option<String>,
+    hexsidelength: Option<u32>,
     #[serde(default)]
     layers: Vec<RawLayer>,
     #[serde(default)]
@@ -315,13 +337,7 @@ impl TiledMap {
     fn parse(json: &str, base: Option<&Path>, units: TiledUnits) -> Result<Self, ImportError> {
         let raw: RawMap = serde_json::from_str(json)
             .map_err(|error| ImportError::new("map", format!("malformed JSON: {error}")))?;
-        let orientation = raw.orientation.as_deref().unwrap_or("orthogonal");
-        if orientation != "orthogonal" {
-            return Err(ImportError::new(
-                "map",
-                format!("unsupported orientation {orientation:?}"),
-            ));
-        }
+        let orientation = parse_orientation(&raw)?;
         let tile_width = required(raw.tilewidth, "map", "tilewidth")?;
         let tile_height = required(raw.tileheight, "map", "tileheight")?;
         if tile_width == 0 || tile_height == 0 {
@@ -380,8 +396,20 @@ impl TiledMap {
                     name: name.clone(),
                     properties: parse_properties(raw_layer.properties, &format!("layer {name:?}"))?,
                 });
+                // Isometric maps place objects on the unprojected grid, where a tile is
+                // `tileheight` pixels along both axes.
+                let object_width = match orientation {
+                    TiledOrientation::Isometric => tile_height,
+                    _ => tile_width,
+                };
                 for object in raw_layer.objects {
-                    objects.push(parse_object(object, &name, tile_width, tile_height, units)?);
+                    objects.push(parse_object(
+                        object,
+                        &name,
+                        object_width,
+                        tile_height,
+                        units,
+                    )?);
                 }
                 continue;
             }
@@ -478,6 +506,7 @@ impl TiledMap {
         }
 
         Ok(Self {
+            orientation,
             width: raw.width.unwrap_or(0),
             height: raw.height.unwrap_or(0),
             tile_width,
@@ -488,5 +517,95 @@ impl TiledMap {
             objects,
             tilesets,
         })
+    }
+}
+
+impl TiledMap {
+    /// The [`IsoGrid`] of an isometric map, in Tiled pixels, or `None` for other orientations
+    /// or tiles too large for `Fx`.
+    pub fn iso_grid(&self) -> Option<IsoGrid> {
+        if self.orientation != TiledOrientation::Isometric {
+            return None;
+        }
+        Some(IsoGrid::new(
+            pixels(self.tile_width)?,
+            pixels(self.tile_height)?,
+        ))
+    }
+
+    /// The [`HexGrid`] of a hexagonal map, in Tiled pixels with its side length, or `None` for
+    /// other orientations or tiles too large for `Fx`.
+    pub fn hex_grid(&self) -> Option<HexGrid> {
+        let TiledOrientation::Hexagonal {
+            orientation,
+            offset,
+            side_length,
+        } = self.orientation
+        else {
+            return None;
+        };
+        let grid = HexGrid::new(
+            orientation,
+            offset,
+            pixels(self.tile_width)?,
+            pixels(self.tile_height)?,
+        );
+        Some(grid.with_side(pixels(side_length)?))
+    }
+}
+
+/// `n` pixels as `Fx`, when it fits.
+fn pixels(n: u32) -> Option<Fx> {
+    i32::try_from(n)
+        .ok()
+        .filter(|&n| n <= i32::from(i16::MAX))
+        .map(Fx::from_int)
+}
+
+fn parse_orientation(raw: &RawMap) -> Result<TiledOrientation, ImportError> {
+    let orientation = raw.orientation.as_deref().unwrap_or("orthogonal");
+    match orientation {
+        "orthogonal" => Ok(TiledOrientation::Orthogonal),
+        "isometric" => Ok(TiledOrientation::Isometric),
+        "hexagonal" => {
+            let orientation = match raw.staggeraxis.as_deref() {
+                Some("y") => HexOrientation::PointyTop,
+                Some("x") => HexOrientation::FlatTop,
+                other => {
+                    return Err(ImportError::new(
+                        "map",
+                        format!(
+                            "hexagonal orientation needs staggeraxis \"x\" or \"y\", got {other:?}"
+                        ),
+                    ));
+                }
+            };
+            let offset = match raw.staggerindex.as_deref() {
+                Some("odd") => HexOffset::Odd,
+                Some("even") => HexOffset::Even,
+                other => {
+                    return Err(ImportError::new(
+                        "map",
+                        format!(
+                            "hexagonal orientation needs staggerindex \"odd\" or \"even\", got {other:?}"
+                        ),
+                    ));
+                }
+            };
+            let long = match orientation {
+                HexOrientation::PointyTop => raw.tileheight,
+                HexOrientation::FlatTop => raw.tilewidth,
+            };
+            let side_length = raw.hexsidelength.or(long.map(|n| n / 2)).unwrap_or(0);
+            Ok(TiledOrientation::Hexagonal {
+                orientation,
+                offset,
+                side_length,
+            })
+        }
+        other => Err(ImportError::new(
+            "map",
+            format!("unsupported orientation {other:?}"),
+        )),
     }
 }

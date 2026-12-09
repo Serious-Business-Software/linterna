@@ -1,76 +1,162 @@
 //! The only place game names appear: maps a name to the generic implementation for that game.
 
-use crate::game_cmd::{self, GameCommand};
+use crate::game_cmd::{self, DefaultAudioBuilder, GameCommand};
 use anyhow::bail;
-use game::replay::{GameReplay, load_game_replay, verify};
+use game::Game;
+use game::replay::{GameDivergence, GameReplay, load_game_replay, verify};
 use std::path::Path;
 
-const SURVIVAL_CONFIG: &str = include_str!("../../survival/survival.json");
-const PARTICLES_CONFIG: &str = include_str!("../particles.json");
-const PHYSICS_FIXTURE_CONFIG: &str = include_str!("../../physics/physics-fixture.json");
-const DODGE_CONFIG: &str = include_str!("../../samples/dodge.json");
-const PLATFORMER_CONFIG: &str = include_str!("../../samples/platformer.json");
-const POPFALL_CONFIG: &str = include_str!("../../samples/popfall.json");
-const WARREN_CONFIG: &str = include_str!("../../warren/warren.json");
-const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
+/// One registered game: its name, embedded default config and agent description, plus the generic functions the app
+/// calls for it. Build one with [`game`].
+struct Registered {
+    name: &'static str,
+    config: &'static str,
+    about: &'static str,
+    /// Previews are listed by [`agent_registry_with_previews`] only.
+    preview: bool,
+    audio: Option<DefaultAudioBuilder>,
+    run: fn(
+        &str,
+        GameCommand,
+        Option<DefaultAudioBuilder>,
+    ) -> anyhow::Result<Option<serde_json::Value>>,
+    verify: fn(&GameReplay) -> anyhow::Result<Option<GameDivergence>>,
+    agent: fn(&'static str, &'static str) -> agent::GameEntry,
+}
 
-/// The default catalog for agent sessions.
-pub fn agent_registry() -> agent::Registry {
-    agent::Registry {
-        entries: vec![
-            agent::entry::<pong::Pong>(
-                include_str!("../../pong/pong.json"),
-                "Pong for two players; each paddle is a human or a bot",
-            ),
-            agent::entry::<lantern::Lantern>(
-                include_str!("../../lantern/lantern.json"),
-                "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers \
-                 follow noise (set /bot=true for a simple bot)",
-            ),
-        ],
+/// Registers `G` with its embedded config and agent description, in the default agent catalog.
+const fn game<G: Game + 'static>(config: &'static str, about: &'static str) -> Registered
+where
+    G::State: Send + 'static,
+{
+    Registered {
+        name: G::NAME,
+        config,
+        about,
+        preview: false,
+        audio: None,
+        run: game_cmd::execute_with_audio::<G>,
+        verify: verify_as::<G>,
+        agent: agent::entry::<G>,
     }
 }
 
-/// The agent catalog with the in-development map preview enabled.
-pub fn agent_registry_with_previews() -> agent::Registry {
-    let mut registry = agent_registry();
-    registry.entries.push(agent::entry::<survival::SurvivalRun>(
-        SURVIVAL_CONFIG,
+impl Registered {
+    /// Lists the game only in the catalog with previews.
+    const fn preview(self) -> Self {
+        Registered {
+            preview: true,
+            ..self
+        }
+    }
+
+    /// Gives `play` a default audio player.
+    const fn audio(self, audio: DefaultAudioBuilder) -> Self {
+        Registered {
+            audio: Some(audio),
+            ..self
+        }
+    }
+}
+
+fn verify_as<G: Game>(r: &GameReplay) -> anyhow::Result<Option<GameDivergence>> {
+    Ok(verify::<G>(r)?)
+}
+
+/// Every game the app knows, in catalog order. Registering a game is one line here (and its Cargo dependency).
+const GAMES: &[Registered] = &[
+    game::<pong::Pong>(
+        include_str!("../../pong/pong.json"),
+        "Pong for two players; each paddle is a human or a bot",
+    )
+    .audio(pong_audio_player),
+    game::<lantern::Lantern>(
+        include_str!("../../lantern/lantern.json"),
+        "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers \
+         follow noise (set /bot=true for a simple bot)",
+    ),
+    game::<survival::SurvivalRun>(
+        include_str!("../../survival/survival.json"),
         "Survival slice (WASD move, Shift run, E interact/barricade, Click attack, Z sleep/wake). Set /layout_overlay=true before capture.",
-    ));
-    registry
-        .entries
-        .push(agent::entry::<crate::particles_preview::Particles>(
-            PARTICLES_CONFIG,
-            "Particle fountains preview. Set /count to 1..6 before capture.",
-        ));
-    registry.entries.push(agent::entry::<physics::fixture::PhysicsFixture>(
-        PHYSICS_FIXTURE_CONFIG,
+    )
+    .preview()
+    .audio(survival_audio_player),
+    game::<crate::particles_preview::Particles>(
+        include_str!("../particles.json"),
+        "Particle fountains preview. Set /count to 1..6 before capture.",
+    )
+    .preview(),
+    game::<physics::fixture::PhysicsFixture>(
+        include_str!("../../physics/physics-fixture.json"),
         "Physics fixture preview: stack, joints, bullets or character scene. Set /scene, and pin the matching scripted backend fields.",
-    ));
-    registry.entries.push(agent::entry::<samples::dodge::Dodge>(
-        DODGE_CONFIG,
+    )
+    .preview(),
+    game::<samples::dodge::Dodge>(
+        include_str!("../../samples/dodge.json"),
         "Dodge sample: move with the axis and survive the chasers; Action restarts after being caught.",
-    ));
-    registry
-        .entries
-        .push(agent::entry::<samples::platformer::Platformer>(
-            PLATFORMER_CONFIG,
-            "Platformer sample: run with the x axis, jump with Action, collect three coins.",
-        ));
-    registry.entries.push(agent::entry::<samples::popfall::Popfall>(
-        POPFALL_CONFIG,
+    )
+    .preview(),
+    game::<samples::platformer::Platformer>(
+        include_str!("../../samples/platformer.json"),
+        "Platformer sample: run with the x axis, jump with Action, collect three coins.",
+    )
+    .preview(),
+    game::<samples::popfall::Popfall>(
+        include_str!("../../samples/popfall.json"),
         "Popfall sample: aim with the x axis, fire with Action, join three of a colour to pop them; Action restarts after the ceiling comes down.",
-    ));
-    registry.entries.push(agent::entry::<warren::Warren>(
-        WARREN_CONFIG,
+    )
+    .preview(),
+    game::<warren::Warren>(
+        include_str!("../../warren/warren.json"),
         "Warren: sneak through a cave with the axis, gather every gem, then reach the exit before a guard catches you; Action restarts after being caught.",
-    ));
-    registry.entries.push(agent::entry::<wickwood::Wickwood>(
-        WICKWOOD_CONFIG,
+    )
+    .preview(),
+    game::<wickwood::Wickwood>(
+        include_str!("../../wickwood/wickwood.json"),
         "Wickwood: carry a lantern through six levels of dark wood and caves to relight their shrines. Run with the x axis, jump with Action (hold to jump higher), Start pauses. Set /skip_title=true and /start_level (0..5) to begin in a level.",
-    ));
-    registry
+    )
+    .preview()
+    .audio(wickwood_audio_player),
+    game::<garland::Garland>(
+        include_str!("../../garland/garland.json"),
+        "Garland: an endless Christmas match-3 in a portrait frame. Tap a piece then a neighbour, or drag it, to swap; the arrows move a cursor and Action picks. Set /skip_title=true and /start_level to begin in a level, and /autoplay=true to let the bot play.",
+    )
+    .preview()
+    .audio(garland_audio_player),
+];
+
+fn find(name: &str) -> Option<&'static Registered> {
+    GAMES.iter().find(|g| g.name == name)
+}
+
+fn catalog(previews: bool) -> agent::Registry {
+    agent::Registry {
+        entries: GAMES
+            .iter()
+            .filter(|g| previews || !g.preview)
+            .map(|g| (g.agent)(g.config, g.about))
+            .collect(),
+    }
+}
+
+/// The default catalog for agent sessions.
+pub fn agent_registry() -> agent::Registry {
+    catalog(false)
+}
+
+/// The agent catalog with the in-development previews enabled.
+pub fn agent_registry_with_previews() -> agent::Registry {
+    catalog(true)
+}
+
+/// Every registered game's name, in catalog order.
+pub fn registered_games() -> Vec<&'static str> {
+    GAMES.iter().map(|g| g.name).collect()
+}
+
+/// The embedded default config of a registered game.
+pub fn default_config(name: &str) -> Option<&'static str> {
+    find(name).map(|g| g.config)
 }
 
 pub fn games() -> &'static [&'static str] {
@@ -102,41 +188,17 @@ pub fn wickwood_audio_player<B: audio::AudioBackend>(
     wickwood::sounds::sounds().player(backend)
 }
 
+/// Builds Garland's audio player from its embedded music and effects (see `garland::sounds`).
+pub fn garland_audio_player<B: audio::AudioBackend>(
+    backend: B,
+) -> anyhow::Result<audio::AudioPlayer<B>> {
+    garland::sounds::sounds().player(backend)
+}
+
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).
 pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_json::Value>> {
-    match name {
-        "pong" => game_cmd::execute_with_audio::<pong::Pong>(
-            include_str!("../../pong/pong.json"),
-            cmd,
-            Some(pong_audio_player),
-        ),
-        "lantern" => {
-            game_cmd::execute::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), cmd)
-        }
-        "survival" => game_cmd::execute_with_audio::<survival::SurvivalRun>(
-            SURVIVAL_CONFIG,
-            cmd,
-            Some(survival_audio_player),
-        ),
-        "particles" => {
-            game_cmd::execute::<crate::particles_preview::Particles>(PARTICLES_CONFIG, cmd)
-        }
-        "physics-fixture" => {
-            game_cmd::execute::<physics::fixture::PhysicsFixture>(PHYSICS_FIXTURE_CONFIG, cmd)
-        }
-        "dodge" => game_cmd::execute::<samples::dodge::Dodge>(DODGE_CONFIG, cmd),
-        "platformer" => {
-            game_cmd::execute::<samples::platformer::Platformer>(PLATFORMER_CONFIG, cmd)
-        }
-        "popfall" => game_cmd::execute::<samples::popfall::Popfall>(POPFALL_CONFIG, cmd),
-        "warren" => game_cmd::execute::<warren::Warren>(WARREN_CONFIG, cmd),
-        "wickwood" => game_cmd::execute_with_audio::<wickwood::Wickwood>(
-            WICKWOOD_CONFIG,
-            cmd,
-            Some(wickwood_audio_player),
-        ),
-        other => Err(unknown(other)),
-    }
+    let g = find(name).ok_or_else(|| unknown(name))?;
+    (g.run)(g.config, cmd, g.audio)
 }
 
 pub fn dispatch(name: &str, cmd: GameCommand) -> anyhow::Result<()> {
@@ -149,19 +211,8 @@ pub fn dispatch(name: &str, cmd: GameCommand) -> anyhow::Result<()> {
 /// Re-runs a replay for the game it names: `{"ok": true}` or `{"ok": false, "tick", "what"}`. Unknown games, wrong
 /// versions and bad configs are errors, never panics.
 pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
-    let found = match r.game.as_str() {
-        "pong" => verify::<pong::Pong>(r)?,
-        "lantern" => verify::<lantern::Lantern>(r)?,
-        "survival" => verify::<survival::SurvivalRun>(r)?,
-        "particles" => verify::<crate::particles_preview::Particles>(r)?,
-        "physics-fixture" => verify::<physics::fixture::PhysicsFixture>(r)?,
-        "dodge" => verify::<samples::dodge::Dodge>(r)?,
-        "platformer" => verify::<samples::platformer::Platformer>(r)?,
-        "popfall" => verify::<samples::popfall::Popfall>(r)?,
-        "warren" => verify::<warren::Warren>(r)?,
-        "wickwood" => verify::<wickwood::Wickwood>(r)?,
-        other => return Err(unknown(other)),
-    };
+    let g = find(&r.game).ok_or_else(|| unknown(&r.game))?;
+    let found = (g.verify)(r)?;
     Ok(match found {
         None => serde_json::json!({"ok": true}),
         Some(d) => serde_json::json!({"ok": false, "tick": d.tick, "what": d.what}),

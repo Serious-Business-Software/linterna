@@ -1,7 +1,8 @@
 //! Audio playback backend trait and headless `NullBackend`.
 
 use crate::mixer::{Bus, BusVolumes, PlayParams};
-use crate::sound::SoundData;
+use crate::sound::{AudioError, SoundData};
+use crate::stream::StreamedSound;
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +20,14 @@ pub fn web_allows_one_shot(is_running: bool) -> bool {
     is_running
 }
 
+/// A stop or fade a backend was asked for, kept by a recording `NullBackend`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AudioCommand {
+    StopSound { sound: String },
+    FadeBus { bus: Bus, seconds: f32 },
+    CrossfadeMusic { sound: String, seconds: f32 },
+}
+
 pub trait AudioBackend {
     fn play_one_shot(&mut self, name: &str, sound: &Arc<SoundData>, params: PlayParams);
     fn play_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32);
@@ -26,6 +35,49 @@ pub trait AudioBackend {
     fn set_volume(&mut self, bus: Bus, volume: f32);
     fn volume(&self, bus: Bus) -> f32;
     fn unlock(&mut self) {}
+    /// Stops every playing instance of the sound called `name`. A backend that cannot does nothing.
+    fn stop_sound(&mut self, _name: &str, _sound: &Arc<SoundData>) {}
+    /// Fades everything playing on `bus` (everything for `Master`) to silence over `seconds`, then stops it; zero
+    /// seconds stops it at once. A backend that cannot fade stops the music for the music and master buses.
+    fn fade_bus(&mut self, bus: Bus, _seconds: f32) {
+        if bus != Bus::Sfx {
+            self.stop_music();
+        }
+    }
+    /// Switches the music to `sound`, fading the old music out and the new one in over `seconds`. A backend that
+    /// cannot fade switches at once.
+    fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, _seconds: f32) {
+        self.play_music(name, sound, volume);
+    }
+    /// Plays a sound decoded as it plays. Backends that cannot stream decode it whole and play it as a one-shot.
+    fn play_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        if let Ok(pcm) = sound.decode_all() {
+            self.play_one_shot(name, &Arc::new(pcm), params);
+        }
+    }
+    /// Loops a streamed sound as the music. Backends that cannot stream decode it whole and play it as music.
+    fn play_music_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        if let Ok(pcm) = sound.decode_all() {
+            self.play_music(name, &Arc::new(pcm), volume);
+        }
+    }
+    /// Stops every playing instance of the streamed sound called `name`. A backend that cannot does nothing.
+    fn stop_stream(&mut self, _name: &str, _sound: &Arc<StreamedSound>) {}
+    /// Switches the music to a streamed sound, fading over `seconds` like `crossfade_music`. A backend that cannot
+    /// fade switches at once.
+    fn crossfade_music_stream(
+        &mut self,
+        name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        _seconds: f32,
+    ) {
+        self.play_music_stream(name, sound, volume);
+    }
+    /// Opens the output stream again, keeping what is playing, after the platform stopped it or moved the output.
+    fn restart(&mut self) -> Result<(), AudioError> {
+        Ok(())
+    }
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
@@ -47,14 +99,46 @@ impl AudioBackend for Box<dyn AudioBackend> {
     fn unlock(&mut self) {
         (**self).unlock();
     }
+    fn stop_sound(&mut self, name: &str, sound: &Arc<SoundData>) {
+        (**self).stop_sound(name, sound);
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        (**self).fade_bus(bus, seconds);
+    }
+    fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        (**self).crossfade_music(name, sound, volume, seconds);
+    }
+    fn play_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, params: PlayParams) {
+        (**self).play_stream(name, sound, params);
+    }
+    fn play_music_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, volume: f32) {
+        (**self).play_music_stream(name, sound, volume);
+    }
+    fn stop_stream(&mut self, name: &str, sound: &Arc<StreamedSound>) {
+        (**self).stop_stream(name, sound);
+    }
+    fn crossfade_music_stream(
+        &mut self,
+        name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        (**self).crossfade_music_stream(name, sound, volume, seconds);
+    }
+    fn restart(&mut self) -> Result<(), AudioError> {
+        (**self).restart()
+    }
 }
 
 #[derive(Debug, Default)]
 pub struct NullBackend {
     record: bool,
     recorded: Vec<PlayedCommand>,
+    commands: Vec<AudioCommand>,
     volumes: BusVolumes,
     music: Option<String>,
+    restarts: usize,
 }
 
 impl NullBackend {
@@ -72,6 +156,26 @@ impl NullBackend {
     }
     pub fn clear_recorded(&mut self) {
         self.recorded.clear();
+        self.commands.clear();
+    }
+    /// The stops and fades asked for while recording, in order.
+    pub fn commands(&self) -> &[AudioCommand] {
+        &self.commands
+    }
+    fn command(&mut self, command: AudioCommand) {
+        if self.record {
+            self.commands.push(command);
+        }
+    }
+    fn stop_named(&mut self, name: &str) {
+        if self.music.as_deref() == Some(name) {
+            self.music = None;
+        }
+        self.command(AudioCommand::StopSound { sound: name.into() });
+    }
+    /// How many times `restart` was called.
+    pub fn restarts(&self) -> usize {
+        self.restarts
     }
     pub fn music_playing(&self) -> Option<&str> {
         self.music.as_deref()
@@ -103,10 +207,53 @@ impl AudioBackend for NullBackend {
     fn stop_music(&mut self) {
         self.music = None;
     }
+    fn play_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>, p: PlayParams) {
+        if self.record {
+            self.push(name, p.bus, p.volume, p.pan, p.looping);
+        }
+    }
+    fn play_music_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>, volume: f32) {
+        if self.record {
+            self.music = Some(name.to_string());
+            self.push(name, Bus::Music, volume, 0.0, true);
+        }
+    }
     fn set_volume(&mut self, bus: Bus, volume: f32) {
         self.volumes.set(bus, volume);
     }
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+    fn stop_sound(&mut self, name: &str, _sound: &Arc<SoundData>) {
+        self.stop_named(name);
+    }
+    fn stop_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>) {
+        self.stop_named(name);
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        if bus != Bus::Sfx {
+            self.music = None;
+        }
+        self.command(AudioCommand::FadeBus { bus, seconds });
+    }
+    fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        self.play_music(name, sound, volume);
+        let sound = name.into();
+        self.command(AudioCommand::CrossfadeMusic { sound, seconds });
+    }
+    fn crossfade_music_stream(
+        &mut self,
+        name: &str,
+        sound: &Arc<StreamedSound>,
+        volume: f32,
+        seconds: f32,
+    ) {
+        self.play_music_stream(name, sound, volume);
+        let sound = name.into();
+        self.command(AudioCommand::CrossfadeMusic { sound, seconds });
+    }
+    fn restart(&mut self) -> Result<(), AudioError> {
+        self.restarts += 1;
+        Ok(())
     }
 }

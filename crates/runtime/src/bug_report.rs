@@ -56,24 +56,22 @@ pub fn write<G: Game>(
 }
 
 /// Size of the screenshot in a report.
-pub const SCREENSHOT_SIZE: [u32; 2] = [1280, 720];
+pub const SCREENSHOT_SIZE: [u32; 2] = crate::screenshot::SIZE;
 
 /// What the window does on [`REPORT_KEY`]: draws the current state offscreen for the screenshot (left out,
 /// with the reason on stderr, when there is no GPU) and writes the report. Prints where it went.
 pub fn save<G: Game>(session: &Session<G>, dir: &Path) -> anyhow::Result<PathBuf> {
-    let state = session.state();
-    let mut list = game::DrawList::default();
-    G::draw(state, &mut list);
-    let clear = render::pipeline::clear_color(G::background(state));
-    let shot = render::capture::Capturer::new().and_then(|mut c| {
-        c.capture_with_ambient(
-            &list,
-            &G::view(state),
-            SCREENSHOT_SIZE,
-            clear,
-            G::ambient(state),
-        )
-    });
+    save_with(session, dir, None)
+}
+
+/// `save` with the screenshot drawn at the window's quality tier (`Full` when `None`).
+pub fn save_with<G: Game>(
+    session: &Session<G>,
+    dir: &Path,
+    quality: Option<game::render::Quality>,
+) -> anyhow::Result<PathBuf> {
+    let shot = crate::screenshot::Screenshots::for_game::<G>(quality)
+        .and_then(|mut shots| shots.image(session, SCREENSHOT_SIZE));
     let shot = match shot {
         Ok(image) => Some(image),
         Err(e) => {

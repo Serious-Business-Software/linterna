@@ -13,7 +13,7 @@ cargo run -p samples --bin popfall      # aim, bank off the walls and pop three 
 cargo test -p samples                   # every sample, played headlessly
 ```
 
-Keys for player one: WASD to move, J or Shift for Action, Space for Start, Escape to quit. Player two uses the arrow keys. Gamepads work too.
+Keys for player one: WASD to move, J or Shift for Action, Space for Start, Backspace for Back, Escape to quit. Player two uses the arrow keys. Gamepads work too. [Keys, buttons and Escape](#keys-buttons-and-escape) lists every default.
 
 `crates/samples/src/dodge.rs` and `crates/samples/src/platformer.rs` are complete games of about 200 lines each. Copying one is the quickest start.
 
@@ -43,14 +43,58 @@ linterna::play::<coin_rush::CoinRush>(coin_rush::Config::default())
     .run()
 ```
 
+To change the default keys for your game, add to them with `bind` or replace them with `bindings`:
+
+```rust
+use linterna::bindings::Action;
+linterna::play::<CoinRush>(config)
+    .bind(0, Action::MoveLeft, "key:ArrowLeft")   // player one also runs with the arrows
+    .bind(0, Action::Action, "key:ArrowUp")
+    .run()
+```
+
+Sources are written `key:<KeyCode>` (such as `key:KeyA`, `key:ArrowUp`, `key:Space`), `mouse:Left` or `pad:South`. `linterna::bindings::ActionMap::default()` holds the engine's defaults.
+
+`linterna::play(config).action_map()` returns the bindings `run` will use, so a test can check them.
+
 `config_file` keeps the config in `coin_rush.json` (written from `Config::default()` if missing). Edit and save it while the window is open and the game restarts on the new numbers; a file that does not load is reported in the terminal and play goes on.
+
+## Keys, buttons and Escape
+
+A game never sees keys. Each tick it gets `inputs.players[p]` for four players: `axis` (`[x, y]`, each `-1..=1`, x right and y up) and `buttons`, a bitset of the `buttons::` constants. The window turns keys, mouse buttons and gamepads into those through the bindings: each `linterna::bindings::Action` is one axis direction or one button.
+
+| `Action` | What the game sees | Player one | Player two | Gamepad (every player) |
+|---|---|---|---|---|
+| `MoveLeft`, `MoveRight` | `axis[0]` -1, 1 | A, D | Left, Right arrows | D-pad, left stick |
+| `MoveDown`, `MoveUp` | `axis[1]` -1, 1 | S, W | Down, Up arrows | D-pad, left stick |
+| `Action` | `buttons::ACTION` | J, Shift, left mouse button | `/` | South (A on Xbox) |
+| `Start` | `buttons::START` | Space | Enter, keypad Enter | Start |
+| `Back` | `buttons::BACK` | Backspace | none | Select |
+| `Secondary` | `buttons::SECONDARY` | right mouse button | none | West (X on Xbox) |
+| `Run` | `buttons::RUN` | Left Shift | none | Left trigger |
+| `Interact` | `buttons::INTERACT` | E | none | East (B on Xbox) |
+| `Sleep` | `buttons::SLEEP` | Z | none | North (Y on Xbox) |
+
+Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
+
+Two keys belong to the window: F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+
+```rust
+impl Game for CoinRush {
+    // ...
+    const ESCAPE: EscapeKey = EscapeKey::Back;
+}
+```
+
+Escape then presses player one's Back button (as Backspace and the gamepad's Select do), so `buttons::BACK` is the game's pause or back key, and the window closes with its close button or the system's quit shortcut (Cmd+Q on macOS). `ButtonEdges` tells a press from a hold, so one press of Escape pauses once. `game::Shell` owns Escape this way.
 
 ## What each part does
 
 - **`init`** builds the starting state from the config. Return `ConfigError::Invalid` with the field name for a bad config; agents and tools show it.
 - **`tick`** advances one fixed step. `inputs.players[0]` holds the axis (`-1..=1` on each) and a button bitset; test buttons with `input.buttons & buttons::ACTION != 0`.
 - **`hash`** folds the state into a hash. Include everything that affects play. Replays and tests compare these hashes.
-- **`draw`** lists what to show: rects, circles, sprites, text and numbers in world units. The id (the first argument of `push`) should stay the same for the same thing across ticks, so the renderer can smooth motion between ticks.
+  `h.write(&value)` writes any `HashState` value in one call: integers, `bool`, `Fx`, `WorldPos`, `TileCoord`, and `Vec`, `Option`, arrays, tuples and `BTreeMap`s of them. For your own types, `impl HashState for Guard { fn hash(&self, h: &mut StateHasher) { ... } }` rather than an inherent `pub fn hash`, which clippy's `should_implement_trait` flags.
+- **`draw`** lists what to show: rects, circles, see-through fills, sprites, text and numbers in world units. The id (the first argument of `push`) should stay the same for the same thing across ticks, so the renderer can smooth motion between ticks.
 - **`view`** says where the camera looks and how many world units fit half the screen height.
 
 ## The determinism rules
@@ -58,14 +102,82 @@ linterna::play::<coin_rush::CoinRush>(coin_rush::Config::default())
 Every rule below keeps a replay identical:
 
 1. **No floats in game state or logic.** Use `Fx`, a fixed-point number (`Fx::ONE` is one unit), with `+ - * /`, and `Vec2Fx` and `WorldPos` for vectors and positions. Build values with `Fx::from_int(3)` or `Fx::parse("1.5")`.
-2. **All randomness comes from `ctx.rand(stream, id)`.** It is seeded from the session seed. Give each kind of draw its own `stream` and a changing `id`, such as a spawn counter.
+2. **All randomness comes from `ctx.rand(stream, id)`.** It is seeded from the session seed. Give each kind of draw its own `stream` and a changing `id`, such as a spawn counter. Outside a tick, such as building a level in `init`, use `Rng::new(seed)` (or `Rng::with_stream(seed, stream)`) for `below`, `range`, `chance`, `fraction`, `choose` and `shuffle`; it is integer only and replays the same draws for the same seed.
 3. **No `HashMap` iteration, clocks or threads in `tick`.** Use `Vec` or `BTreeMap`.
 
 To store `Fx` or `Vec2Fx` in state or config, add `#[serde(with = "linterna::game::serde_fx")]` (or `serde_fx::vec2`). Positions use `linterna::game::serde_pos`. A config field also needs `#[schemars(with = "i32")]`. Values are written as raw integers, so `65536` is one unit.
 
+## Random numbers outside a tick
+
+`ctx.rand(stream, id)` is `linterna::fixed::rand(seed, tick, id, stream)` with the session's seed and the current tick. Where there is no `TickCtx`, such as building a level in `init`, call it yourself with the seed `init` receives. `rand_below(r, n)` maps a random `u32` to `0..n`:
+
+```rust
+use linterna::fixed::{rand, rand_below};
+
+fn init(config: &Config, seed: u32) -> Result<State, ConfigError> {
+    // Each of 64 cells holds a rock with a 30 percent chance, the same for the same seed.
+    let rocks: Vec<bool> = (0..64)
+        .map(|cell| rand_below(rand(seed, 0, cell, 1), 100) < 30)
+        .collect();
+    // ...
+}
+```
+
+The same four numbers always give the same result, so pass a different `stream` for each kind of draw and a different `id` for each thing drawn.
+
+## Light and background
+
+Two optional `Game` methods set the scene's base look. `background` is the colour wherever nothing is drawn (`None`, the default, keeps the renderer's). `ambient` is the world's base light level, from 0 (dark) to 255 (full daylight, the default):
+
+```rust
+fn background(_state: &State) -> Option<Color> {
+    Some(Color::Black)
+}
+
+fn ambient(_state: &State) -> u8 {
+    40
+}
+```
+
+With a low ambient level, `DrawItem::Light` brightens the world around a point. `intensity` 255 is full strength, and the light fades smoothly to nothing at `radius` (in world units). Lights add up, to at most full daylight. Give each light a stable id like any other item:
+
+```rust
+out.push(
+    10,
+    false,
+    DrawItem::Light {
+        center: state.player,
+        radius: Fx::from_int(5),
+        color: Color::Yellow,
+        intensity: 200,
+    },
+);
+```
+
+`crates/warren` lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
+
+## Screen space
+
+`out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel, the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them. There is no per-item "unlit" flag: something that must stay fully lit on a dark field (a pickup, a HUD) goes in screen space, converting its world position to the screen yourself if it moves with the world.
+
+```rust
+// A score 64 pixels from the left and 40 down from the top.
+out.push_in(
+    Space::Screen,
+    20,
+    false,
+    DrawItem::Number {
+        pos: WorldPos::from_units(Fx::from_int(64), Fx::from_int(40)),
+        value: state.coins,
+        digit_height: Fx::from_int(32),
+        color: Color::White,
+    },
+);
+```
+
 ## Test it
 
-A `Session` runs the game without a window. The starter's `tests/` file shows the pattern:
+A `Session` runs the game without a window. A new game starts with `tests/coin_rush.rs`, checks that hold for any game (the same inputs give the same hash, the config survives JSON, the default matches `coin_rush.json`); the starter's own coin tests are not copied, so nothing turns false as your gameplay changes. Add your gameplay tests in new files. The pattern:
 
 ```rust
 use linterna::prelude::*;
@@ -86,7 +198,62 @@ fn the_same_inputs_give_the_same_game() {
 }
 ```
 
-`session.state()` reads the state, `session.events()` the events of the last tick, `session.seek(tick)` jumps back to any earlier tick, and `session.record()` saves a replay.
+A `Session<G>` (in the prelude) is everything a test needs:
+
+| Method | What it does |
+|---|---|
+| `Session::new(config: G::Config, seed: u32, snapshot_every: u32) -> Result<Session<G>, ConfigError>` | Starts at tick 0, keeping a snapshot every `snapshot_every` ticks for `seek` (60 is a good default). |
+| `Session::from_json(config: serde_json::Value, seed, snapshot_every) -> Result<Session<G>, SessionError>` | The same from config JSON, such as a config file's text parsed. |
+| `step(&mut self, inputs: &Inputs) -> StateHash` | Runs one tick and returns the new hash. |
+| `state(&self) -> &G::State` | The state now. `state_json()` gives it as JSON. |
+| `with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R` | Changes the state directly to set up a situation, and returns what `edit` returns. |
+| `edited_at(&self) -> Option<u32>` | The first tick `with_state` changed, if any. |
+| `tick_index(&self) -> u32` | Ticks run so far. |
+| `hash(&self) -> StateHash` | The hash of the state now. |
+| `events(&self) -> &[Event]` | What `ctx.emit` sent during the last tick. |
+| `seek(&mut self, tick: u32) -> Result<StateHash, SessionError>` | Goes back (or forward again) to any tick already run. Stepping after seeking back replaces the future. |
+| `record(&self) -> GameReplay` | The run as a replay; `linterna::game::replay::verify::<G>(&replay)` re-runs one and reports the first tick that differs. |
+
+`Inputs::default()` is every player idle. Set an axis with `inputs.players[0].axis = [1, 0]` and hold a button with `inputs.players[0].buttons = buttons::ACTION`. Inputs say what is held on that tick, so for a single press of a game that reacts to presses (with `ButtonEdges`), step once with the button and once without. `with_state` puts the game in a situation without playing up to it; with the starter's state:
+
+```rust
+#[test]
+fn touching_the_coin_collects_it() {
+    let mut session = Session::<CoinRush>::new(Config::default(), 1, 60).unwrap();
+    let coin = session.with_state(|state| {
+        state.coin = state.player; // put the coin under the player
+        state.coin
+    });
+    session.step(&Inputs::default());
+    assert_eq!(session.state().coins, 1);
+    assert_ne!(session.state().coin, coin, "a new coin appears elsewhere");
+    assert_eq!(session.edited_at(), Some(0));
+}
+```
+
+An edit drops the recorded ticks after it, and a replay saved afterwards verifies only up to the edited tick, because replays start from the config.
+
+## Screenshots without a window
+
+`linterna::screenshot` draws a session's current state to a PNG with no window, through the composer the window uses, with the game's render plan and shaders, background and ambient light. It works for any game, from its own tests or examples, with no registration:
+
+```rust
+use linterna::screenshot::{SIZE, Screenshots, save_png};
+use std::path::Path;
+
+save_png(&session, SIZE, Path::new("shots/start.png"))?; // one shot, 1280x720
+
+let mut shots = Screenshots::new()?; // keep one for several shots: it opens the GPU once
+for n in 0..4 {
+    for _ in 0..60 {
+        session.step(&Inputs::default());
+    }
+    shots.save_png(&session, [640, 360], Path::new(&format!("shots/second-{n}.png")))?;
+}
+let pixel = shots.image(&session, [320, 180])?.pixel(10, 10); // or read the pixels: [r, g, b, a]
+```
+
+The world is framed by the game's `view` at the image's aspect, and screen-space items by the 1280x720 virtual screen, as in a window of that size. It needs a GPU (any Metal, Vulkan or DirectX device, or a software one such as lavapipe) and fails with the reason when there is none. A `cargo run --example shots` in your crate is a good home for it.
 
 ## Watch a run
 
@@ -100,6 +267,63 @@ cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
 `linterna play <game> --config file.json` also reloads the config file when it changes.
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
+
+## Tile maps from a sprite sheet
+
+`world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
+
+```rust
+use linterna::world::{TileArt, TileSheet, draw_tile_sprites};
+let art = |t: Tile| match t.id { 1 => Some(TileArt::Edge(0)), 2 => Some(TileArt::Frame(16)), _ => None };
+draw_tile_sprites(&map, min, max, &sheet, art, |a, b| a.id == b.id, out)?;
+```
+
+`TileArt::Frame(n)` always draws frame `n`; `TileArt::Edge(first)` picks one of sixteen frames from the four neighbours (add 1 for the one above, 2 right, 4 below, 8 left, as seen on screen); `TileArt::Blob(first)` picks one of the 47 blob frames from all eight. `draw_cell_sprites` does the same for any grid of your own, and `tile_frame` gives one cell's frame.
+
+## Isometric and hex maps
+
+Both keep their cells in an ordinary `TileMap`, so saving, hashing and diffs work as for square maps. All the math is integer; nothing here uses floats.
+
+An isometric map is the square grid drawn as 2:1 diamonds. Simulate it exactly like a square map, in tile units (`find_path`, `visible_tiles`, `distance_field` and `move_box` all apply), and use an `IsoGrid` to draw it and to pick tiles. `find_path` steps diagonally too; for four-way movement, as many iso and tactics games use, call `find_path_with(&map, from, to, limits, PathMoves::Four)`. Tile `(0, 0)` is at the top, `x` runs down to the right and `y` down to the left, as in Tiled. Draw the floor on a low layer, then give walls, units and props to `push_iso_sorted`, which orders them back to front even for long walls and things standing on blocks:
+
+```rust
+use linterna::world::{IsoArt, IsoBox, IsoDraw, IsoGrid, draw_iso_tiles, iso_tile_sprite, push_iso_sorted};
+let grid = IsoGrid::new(Fx::from_int(32), Fx::from_int(16));   // diamond size in draw units
+draw_iso_tiles(&map, grid, min, max, &floor_sheet, |_| Some(IsoArt::flat(0)), out)?;
+let wall_art = IsoArt { frame: 1, rise: Fx::from_int(16) };   // art 16 units taller than its diamond
+let mut things = vec![IsoDraw {
+    space: IsoBox::tile(wall, Fx::ZERO, Fx::ONE),             // footprint and height in levels
+    id: wall_id, snap: true,
+    item: iso_tile_sprite(grid, wall, wall_art, sprite, 1),
+}];
+things.push(IsoDraw {
+    space: IsoBox::point(unit_feet, Fx::ZERO, Fx::ONE),        // a unit is a point at its feet
+    id: unit_id, snap: false,
+    item: unit_sprite_at(grid.standing_center(unit_feet, Fx::ZERO, half_height)),
+});
+push_iso_sorted(grid, things, out);
+let under_pointer = grid.tile_at(cursor);   // cursor is a draw-space WorldPos; tile_at_level for raised floors
+```
+
+A hex map names cells by axial `Hex { q, r }` and stores them at the column and row a `HexGrid` gives (`to_offset`, `from_offset`), pointy or flat topped, odd or even offset. The square queries do not apply to hex maps; use the hex ones:
+
+```rust
+use linterna::world::{Hex, HexGrid, HexOffset, HexOrientation, draw_hex_tiles, find_hex_path, hex_move_range, hex_visible};
+let grid = HexGrid::new(HexOrientation::PointyTop, HexOffset::Odd, Fx::from_int(28), Fx::from_int(32));
+let at = grid.from_offset(stored);
+let step_cost = |t: Tile| (!t.solid).then_some(if t.id == SWAMP { 3 } else { 1 });
+let range = hex_move_range(&map, grid, at, 4, step_cost);      // cells, costs, and path_to(cell)
+let path = find_hex_path(&map, grid, at, goal, limits, step_cost)?;
+let seen = hex_visible(&map, grid, at, 6, &|t| t.opaque);       // sorted; symmetric line of sight
+let clicked = grid.hex_at(cursor);                              // exact, for any side length
+draw_hex_tiles(&map, grid, min, max, &sheet, art, out)?;        // HexArt can rise above its cell
+```
+
+`Hex` also has `neighbors`, `distance`, `ring`, `within` and `line_to`, and `HexGrid` has `center` and `corners`. `TiledMap` reads isometric and hexagonal maps: check `map.orientation`, then build the grid with `map.iso_grid()` or `map.hex_grid()` (in Tiled pixels, side length included). Staggered isometric maps are not supported.
+
+## A title screen
+
+`game::Shell<G>` wraps a game in a title screen, pause, settings and an end screen. By default the title is the game's name; implement `Game::draw_title` to draw your own logo, art or world behind the Play and Settings buttons (they sit in the middle of the screen from y 280 down, and use draw ids below 100). `game::shell::draw_heading` writes a heading the way the shell does.
 
 ## Sound
 
@@ -118,9 +342,53 @@ linterna::play::<MyGame>(config).seed(1).sounds(sounds).run()
 
 `crates/pong/audio.json` shows music, panning and falloff.
 
+Music and stopping follow events too, so they stay in step with `tick` and with replays. `music_events` switch the looping music, crossfading over `fade` seconds; `stop_events` stop every playing copy of a `sound`, or fade out a whole `bus` (`music`, `sfx` or `master`; the music bus takes the music with it). An event can do both and still play its own sound, after the stop:
+
+```json
+{ "music": { "sound": "title" },
+  "music_events": { "enter_caves": { "sound": "caves", "volume": 0.8, "fade": 1.5 } },
+  "stop_events": { "game_over": { "bus": "music", "fade": 0.5 } } }
+```
+
+One event kind may appear in `events`, `music_events` and `stop_events` at once: the stop runs first, then the music switch, then the event's own sound. A `stop_events` entry names exactly one of `{"sound": "<name>"}` (every playing copy stops at once) or `{"bus": "<bus>", "fade": <seconds>}`. A bus fade fades what is playing at that moment; it does not lower the bus's volume, so a sound or a `music_events` track started afterwards plays at the usual level. To check the wiring in a test, make the player on a recording backend, `sounds.player(linterna::audio::NullBackend::recording())?`, hand it a tick's events with `handle_events(session.events(), 0.0, 10.0)` and read `backend().recorded()` (`crates/linterna/tests/sounds.rs` does this).
+
+`AudioPlayer` also has `crossfade_music`, `stop_sound` and `fade_bus` for tools that drive it directly.
+
+Sounds can be WAV or Ogg Vorbis. Ship Ogg: it is several times smaller in the binary and the browser download. Keep the WAV sources in `audio/source/<name>.wav` in your crate and run `cargo xtask audio`, which encodes each to `audio/<name>.ogg` with a pure-Rust Vorbis encoder and records what each file was made from in `audio/encoded.json`; `cargo xtask audio --check` fails if any file is stale. Then point the config and `.file(..)` at the `.ogg` files.
+
+Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compressed bytes and is decoded a packet at a time as it plays, on the desktop and in the browser, so a long track never sits in memory decoded, and looping music starts over without a gap. Pick other sounds to stream, or change the length, with a `stream` section:
+
+```json
+"stream": { "sounds": ["theme"], "longer_than": 4 }
+```
+
+`AudioPlayer::is_streamed` says which sounds stream. Short effects are better decoded at load, which is what happens to every other sound (and to WAV files always). Streaming changes only how a sound is decoded: what plays and when is still decided by your events. Stops, fades and crossfades work the same on streamed sounds.
+
 ## Sprites
 
-List your images in an `assets.json` and run `cargo xtask assets`. It packs them into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`.
+List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.
+
+## Colour and see-through shapes
+
+`Color` names the engine's thirteen palette colours. For any other colour, or one you can see through, use `Rgba` (sRGB bytes and alpha, 255 opaque): `Rgba::new(20, 30, 60, 160)`, or `Color::Black.with_alpha(128)` from a palette colour. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:
+
+```rust
+out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
+    center: WorldPos::from_units(Fx::from_int(640), Fx::from_int(360)),
+    half: Vec2Fx::new(Fx::from_int(640), Fx::from_int(110)),
+    shape: FillShape::Rect,
+    color: Color::Black.with_alpha(150),
+    layer: 5,
+});
+```
+
+## Particles
+
+`linterna::game::particles::Emitter` keeps deterministic particles in your state; tick it, burst it from events and call `draw`. Its `EmitterConfig` sets the spawn rate, lifetimes, speeds, gravity, drag, sizes and colour stops, and how they look: a sprite, smooth circles (the default), or with `"shape": "square"` solid squares that snap to an art pixel grid (`"pixel": "0.0625"` for sixteen pixels to a tile) to match pixel art. `layer` puts them in front of or behind your sprites. An `Emitter` is `Serialize` and `Deserialize`, so it can live in saved state and restore exactly; the sprite is not saved, so set it again with `set_sprite`.
+
+## Text that reads over anything
+
+`DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The default font (Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px) is the only one so far; a frame draws text in one font.
 
 ## The rest of the engine
 
@@ -138,7 +406,76 @@ Everything is reachable through `linterna`:
 
 `Angle` (in the prelude) gives fixed-point `sin`, `cos` and a unit vector with `to_vec`, and `Angle::from_degrees(90)`.
 
+## AI in a game
+
+`linterna::ai` has a `StateMachine` for modes and a `Blackboard` for what an agent remembers. The machine is the rules, built once; each agent keeps a `MachineState` (its current mode) and its own `Blackboard`, both of which serialize and hash, so they live in your state:
+
+```rust
+use linterna::ai::{Blackboard, MachineState, StateMachine};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode { Patrol, Chase }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Cue { Spotted, Lost }
+
+fn rules() -> StateMachine<Mode, Cue, Blackboard> {
+    StateMachine::new()
+        .transition(Mode::Patrol, Cue::Spotted, Mode::Chase)
+        .transition(Mode::Chase, Cue::Lost, Mode::Patrol)
+        .on_enter(Mode::Chase, |board: &mut Blackboard| {
+            let alarms = board.get_i32("alarms").unwrap_or(0);
+            board.insert("alarms".to_string(), alarms + 1);
+        })
+}
+
+// The rules are shareable data (`Clone`, and `Send + Sync`), so build them once in a static.
+static RULES: std::sync::LazyLock<StateMachine<Mode, Cue, Blackboard>> = std::sync::LazyLock::new(rules);
+
+#[derive(Clone, Serialize)]
+pub struct Guard {
+    pub mind: MachineState<Mode, Cue>,
+    pub board: Blackboard,
+}
+
+impl Guard {
+    pub fn new() -> Guard {
+        Guard {
+            mind: RULES.start(Mode::Patrol),
+            board: Blackboard::new(),
+        }
+    }
+
+    /// Call from `tick`.
+    pub fn think(&mut self, sees_player: bool) {
+        let cue = if sees_player { Cue::Spotted } else { Cue::Lost };
+        // `send` refuses a cue with no rule from the current mode (Spotted while chasing); that is fine here.
+        let _ = RULES.send(&mut self.mind, cue, &mut self.board);
+        self.mind.tick();
+    }
+}
+
+/// Your game's `hash` calls `h.write(&guard)`.
+impl HashState for Guard {
+    fn hash(&self, h: &mut StateHasher) {
+        h.write(&self.mind);
+        h.write(&self.board);
+    }
+}
+```
+
+`self.mind.state()` is the current mode and `ticks_in_state()` how long it has lasted. `transition_if` adds a rule with a guard that reads the blackboard. `crates/warren/src/guard.rs` is a full example.
+
+## Small helpers
+
+- `ConfigError::range("speed", config.speed, 1, 40)?` checks an integer config field and names it in the error.
+- `ButtonEdges` lives in your state and tells you whether a button was pressed or released this tick, not only held.
+- `DrawIds` hands out blocks of draw ids, and `DrawList::duplicate_ids()` lists ids used twice in one frame.
+- `Camera` saves with serde; `set_keep_half_height(true)` keeps the zoom when the bounds are narrower than the screen.
+- `Session::with_state` edits a session's state in a test; a replay saved afterwards only verifies up to that tick.
+- In `linterna::world`: `TileMap::from_grid` builds a map from a whole generated grid, `reachable` and `regions` flood fill it, `move_box` slides a box through it, `PathFollower` walks a `find_path` result, `in_view_cone` checks a vision cone, and `draw_tiles_in_view` draws only what a view overlaps.
+
 ## Known gaps
 
 - Images and sounds are embedded at build time and do not reload while the game runs; configs do.
-- New games are not yet listed in the `linterna mcp` agent server; that needs an entry in `crates/app/src/registry.rs`.
+- New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

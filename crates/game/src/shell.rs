@@ -2,8 +2,8 @@
 
 use crate::text::{Align, FontId};
 use crate::{
-    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Space, StateHasher, TickCtx, Ui, UiDraw,
-    UiRect, View, buttons, mouse_buttons,
+    Color, ConfigError, DrawItem, DrawList, Game, Inputs, RenderPlan, ShaderSource, Space,
+    StateHasher, TickCtx, Ui, UiDraw, UiRect, View, buttons, mouse_buttons,
 };
 use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
@@ -119,6 +119,26 @@ fn push_text(
             px,
             color,
             align,
+            max_width: None,
+            layer: 0,
+        },
+    );
+}
+
+/// The shell's heading: `text` at 48 px, centred near the top of the virtual screen, with draw id 0. It is the
+/// default [`Game::draw_title`] and heads the pause and settings screens.
+pub fn draw_heading(out: &mut DrawList, text: &str) {
+    out.push_in(
+        Space::Screen,
+        0,
+        true,
+        DrawItem::Text {
+            pos: WorldPos::from_units(Fx::from_int(640), Fx::from_int(192)),
+            text: text.to_owned(),
+            font: FontId::DEFAULT,
+            px: 48,
+            color: Color::White,
+            align: Align::Center,
             max_width: None,
             layer: 0,
         },
@@ -292,6 +312,9 @@ impl<G: Game> Game for Shell<G> {
     type State = Self;
     const NAME: &'static str = G::NAME;
     const TICK_RATE: u32 = G::TICK_RATE;
+    const ESCAPE: crate::EscapeKey = crate::EscapeKey::Back;
+    const ORIENTATION: crate::platform::Orientation = G::ORIENTATION;
+    const TOUCH: crate::platform::TouchMode = G::TOUCH;
 
     fn init(config: &Self::Config, seed: u32) -> Result<Self, ConfigError> {
         let inner = G::init(config, seed)?;
@@ -315,7 +338,8 @@ impl<G: Game> Game for Shell<G> {
 
     fn tick(state: &mut Self, inputs: &Inputs, ctx: &mut TickCtx) {
         let pressed = inputs.players[0].buttons & !state.previous.players[0].buttons;
-        let back = pressed & buttons::BACK != 0;
+        // Going to the background pauses play, as Back does (F-154).
+        let back = pressed & (buttons::BACK | buttons::BACKGROUNDED) != 0;
         match state.phase {
             ShellPhase::Playing
                 if back || (pressed & buttons::START != 0 && !G::reserves_start(&state.inner)) =>
@@ -387,12 +411,29 @@ impl<G: Game> Game for Shell<G> {
     }
 
     fn draw(state: &Self, out: &mut DrawList) {
+        Self::draw_on(state, &crate::platform::Platform::default(), out);
+    }
+
+    fn draw_in(
+        state: &Self,
+        platform: &crate::platform::Platform,
+        view: &crate::platform::SafeView,
+        out: &mut DrawList,
+    ) {
         if state.phase == ShellPhase::Playing {
-            G::draw(&state.inner, out);
+            G::draw_in(&state.inner, platform, view, out);
+        } else {
+            Self::draw_on(state, platform, out);
+        }
+    }
+
+    fn draw_on(state: &Self, platform: &crate::platform::Platform, out: &mut DrawList) {
+        if state.phase == ShellPhase::Playing {
+            G::draw_on(&state.inner, platform, out);
             return;
         }
         if state.phase == ShellPhase::Replaying {
-            G::draw(&state.inner, out);
+            G::draw_on(&state.inner, platform, out);
             push_text(
                 out,
                 u32::MAX - 10,
@@ -436,21 +477,11 @@ impl<G: Game> Game for Shell<G> {
             return;
         }
         let (heading, items) = state.menu();
-        out.push_in(
-            Space::Screen,
-            0,
-            true,
-            DrawItem::Text {
-                pos: WorldPos::from_units(Fx::from_int(640), Fx::from_int(192)),
-                text: heading.to_owned(),
-                font: FontId::DEFAULT,
-                px: 48,
-                color: Color::White,
-                align: Align::Center,
-                max_width: None,
-                layer: 0,
-            },
-        );
+        if state.phase == ShellPhase::Title {
+            G::draw_title(&state.inner, out);
+        } else {
+            draw_heading(out, heading);
+        }
         let mut ui = state.ui.draw(out, 1);
         if state.phase == ShellPhase::Settings {
             state.draw_settings(&mut ui);
@@ -498,6 +529,24 @@ impl<G: Game> Game for Shell<G> {
             G::tick_scale(&state.inner)
         } else {
             1
+        }
+    }
+
+    /// The game's plan while it plays or replays, like its ambient light; the menus use the default plan.
+    fn render(state: &Self, plan: &mut RenderPlan) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::render(&state.inner, plan);
+        }
+    }
+
+    fn shaders() -> &'static [ShaderSource] {
+        G::shaders()
+    }
+
+    /// The game's widgets while it plays or replays; the shell's own menus declare none.
+    fn ui(state: &Self, ui: &mut crate::UiTree) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::ui(&state.inner, ui);
         }
     }
 }

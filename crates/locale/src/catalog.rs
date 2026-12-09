@@ -91,6 +91,18 @@ impl Catalog {
         Ok(format!("[missing: {key}]"))
     }
 
+    /// Formats `key` for `locale` along its fallback chain like [`Catalog::format`], without recording
+    /// anything: `None` when no table has the key.
+    pub fn lookup(
+        &self,
+        locale: &Locale,
+        key: &str,
+        args: &Args,
+    ) -> Option<Result<String, FormatError>> {
+        let (table_locale, message) = self.find(locale, key)?;
+        Some(message.format(table_locale, args))
+    }
+
     /// The missing keys recorded under each requested locale, in ascending order.
     pub fn missing_keys(&self) -> &BTreeMap<Locale, BTreeSet<String>> {
         &self.missing
