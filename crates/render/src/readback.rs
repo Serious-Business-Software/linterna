@@ -34,6 +34,24 @@ impl RgbaImage {
         self.encode_png(file)
     }
 
+    /// Writes the image as an opaque RGB PNG (no alpha channel, as the App Store requires), creating its folder.
+    pub fn write_png_opaque(&self, path: &Path) -> anyhow::Result<()> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+        let mut encoder = png::Encoder::new(file, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let rgb: Vec<u8> = self
+            .pixels
+            .chunks_exact(4)
+            .flat_map(|p| [p[0], p[1], p[2]])
+            .collect();
+        encoder.write_header()?.write_image_data(&rgb)?;
+        Ok(())
+    }
+
     /// The image encoded as a PNG file's bytes.
     pub fn png_bytes(&self) -> anyhow::Result<Vec<u8>> {
         let mut bytes = Vec::new();

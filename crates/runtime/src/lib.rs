@@ -1,6 +1,7 @@
 //! The lean game runtime: the windowed loop and its helpers, without the `linterna` tool.
 #![forbid(unsafe_code)]
 
+pub mod app_store;
 pub mod bindings;
 pub mod bug_report;
 pub mod clock;

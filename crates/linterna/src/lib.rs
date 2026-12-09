@@ -46,6 +46,18 @@ pub mod screenshot {
     pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
 }
 
+/// App Store screenshots (Q3-3): the display sizes App Store Connect needs and the headless capture of a game's
+/// `Game::store_scenes` at them. `cargo xtask screenshots <game> --app-store` makes them with [`Play::run`].
+#[cfg(feature = "window")]
+pub mod app_store {
+    pub use runtime::app_store::{STORE_DISPLAYS, StoreDisplay, capture};
+}
+
+/// Set to a folder, this makes [`Play::run`] write the game's App Store screenshots there and return without
+/// opening a window. `cargo xtask screenshots <game> --app-store` sets it.
+#[cfg(feature = "window")]
+pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
+
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::Rng;
@@ -59,7 +71,7 @@ pub mod prelude {
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
-        PlayerInput, Space, StateHasher, TickCtx, View, buttons,
+        PlayerInput, Space, StateHasher, StoreScene, TickCtx, View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
 
@@ -209,6 +221,16 @@ impl<G: game::Game> Play<G> {
         }
     }
 
+    /// Draws every scene of `Game::store_scenes`, each from the session `run` would start, at every App Store
+    /// display size the right way up for `Game::ORIENTATION`, into `out` with no window (see
+    /// [`app_store::capture`]). Returns the files written.
+    pub fn app_store_screenshots(
+        &self,
+        out: &std::path::Path,
+    ) -> anyhow::Result<Vec<std::path::PathBuf>> {
+        runtime::app_store::capture::<G>(|| self.session(), &app_store::STORE_DISPLAYS, out)
+    }
+
     /// Plays the events the game emits with `TickCtx::emit` as these sounds.
     #[cfg(feature = "audio")]
     pub fn sounds(mut self, sounds: Sounds) -> Self {
@@ -218,8 +240,15 @@ impl<G: game::Game> Play<G> {
 
     /// Opens the window and plays until the window closes, or Escape unless the game owns it (`Game::ESCAPE`
     /// set to `EscapeKey::Back` makes Escape press player one's Back instead). Sound uses the default output device,
-    /// or plays silently when there is none.
+    /// or plays silently when there is none. With [`APP_STORE_SCREENSHOTS_ENV`] set to a folder it opens no window
+    /// and writes [`Play::app_store_screenshots`] there instead.
     pub fn run(self) -> anyhow::Result<()> {
+        if let Some(out) = std::env::var_os(APP_STORE_SCREENSHOTS_ENV) {
+            for path in self.app_store_screenshots(std::path::Path::new(&out))? {
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         let session = self.session()?;
         let watch_config = self
             .config_file

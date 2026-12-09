@@ -46,6 +46,17 @@ enum Command {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
+    /// Write a game's screenshots headlessly, with no window or simulator.
+    Screenshots {
+        /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
+        package: String,
+        /// At every display size App Store Connect needs, for each of the game's `Game::store_scenes`.
+        #[arg(long, required = true)]
+        app_store: bool,
+        /// The folder for them (default dist/app-store/<Name>/).
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
         /// Write nothing; fail if any committed output differs from a fresh pack.
@@ -132,6 +143,11 @@ fn main() -> anyhow::Result<ExitCode> {
             } else {
                 xtask::ios::build(root, &package, target, release, run.as_deref())?;
             }
+            true
+        }
+        Command::Screenshots { package, out, .. } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::app_store::screenshots(root, &package, out.as_deref())?;
             true
         }
         Command::Fonts { check } => {

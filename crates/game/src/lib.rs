@@ -20,6 +20,7 @@ pub mod serde_pos;
 pub mod session;
 pub mod shell;
 pub mod state_hash;
+pub mod store;
 pub mod text;
 pub mod ui;
 pub mod widget;
@@ -43,6 +44,7 @@ pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use state_hash::HashState;
+pub use store::StoreScene;
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 pub use widget::{UiState, UiTree};
 
@@ -170,6 +172,11 @@ pub trait Game: Sized {
     /// panic on any state. `Session::step` checks recorded UI actions against this tree, and hosts lay it out and
     /// draw it. The default declares nothing.
     fn ui(_state: &Self::State, _ui: &mut UiTree) {}
+    /// The scenes `cargo xtask screenshots <game> --app-store` captures at each App Store display size, in order.
+    /// The default is one, the first state (`title`). Sessions never read it.
+    fn store_scenes() -> Vec<StoreScene> {
+        vec![StoreScene::new("title")]
+    }
     /// The game's WGSL materials and post passes, usually embedded with `include_str!`.
     fn shaders() -> &'static [ShaderSource] {
         &[]
