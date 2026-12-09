@@ -544,6 +544,14 @@ impl<G: Game> Game for Shell<G> {
         G::shaders()
     }
 
+    fn achievements() -> &'static [crate::progress::Achievement] {
+        G::achievements()
+    }
+
+    fn score_tables() -> &'static [crate::progress::ScoreTable] {
+        G::score_tables()
+    }
+
     /// The game's widgets while it plays or replays; the shell's own menus declare none.
     fn ui(state: &Self, ui: &mut crate::UiTree) {
         if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {

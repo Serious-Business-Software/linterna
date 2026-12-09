@@ -14,6 +14,7 @@ pub mod parallax;
 pub mod particles;
 pub mod platform;
 pub mod platformer;
+pub mod progress;
 pub mod render;
 pub mod replay;
 pub mod serde_fx;
@@ -183,6 +184,16 @@ pub trait Game: Sized {
     }
     /// The game's WGSL materials and post passes, usually embedded with `include_str!`.
     fn shaders() -> &'static [ShaderSource] {
+        &[]
+    }
+    /// The game's achievements, reported from `tick` by index with `TickCtx::unlock` and `TickCtx::progress`. The
+    /// default is none. Sessions never read it.
+    fn achievements() -> &'static [progress::Achievement] {
+        &[]
+    }
+    /// The game's high-score tables, reported from `tick` by index with `TickCtx::submit_score`. The default is
+    /// none. Sessions never read it.
+    fn score_tables() -> &'static [progress::ScoreTable] {
         &[]
     }
 }
