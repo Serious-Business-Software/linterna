@@ -5274,3 +5274,22 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
 TEST_EXIT=0
 ```
+
+## [Q2-5] List Aseprite files in assets.json
+
+Plan: an image in `assets.json` whose path ends in `.aseprite` or `.ase` is read with `parse` and `flatten` instead of as a PNG: its frames go into the atlas as the image's frames (a `"frame"` size is an error, since the file has its own), and each tag becomes a generated `clip_<image>_<tag>(tick_rate)` in `sprites.rs` that calls `Clip::from_millis` with the tag's frames and their own durations. The tag name is lowercased with anything but letters and digits made `_`. A forward tag loops, a reverse tag loops its frames backwards, ping-pong bounces, ping-pong reverse bounces from its last frame, and a forward or reverse tag set to repeat once plays once; other repeat counts loop for now. A file with no tags gets one looping `clip_<image>` of all its frames. A generated clip name that two images both make, or that `assets.json` also defines, is an error naming both. The guide gets an Aseprite section with a worked example. The first failing test is `xtask/tests/assets_aseprite.rs`, which packs the fixtures from a throwaway game folder and checks the packed pixels against `flatten`, the generated clips, and the refusals; on the parent an `.aseprite` path is read as a PNG and fails.
+
+Results: `assets_aseprite` passes (3 tests): packed atlas pixels equal `flatten`'s frames, the generated table has the expected `clip_hero_*` and `clip_dust` functions with per-frame milliseconds and playback, and a `"frame"` size, a clip also in `assets.json`, two images making the same clip and a truncated file are refused with messages naming them. On the parent (Q2-4) all three fail. 146 changed lines of non-test source. Checked in its own checkout, the new test on the parent, then the whole workspace on this commit:
+
+```
+--- Q2-5 test on Q2-4 (expect failure)
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+RED_EXIT=101
+=== 3ad700b3 [Q2-5] List Aseprite files in assets.json full workspace
+FMT_OK
+CLIPPY_EXIT=0
+TEST_EXIT=0
+binaries 871 passed 2833 failed 0
+```
+
+Later, not in this lane: hot reload of Aseprite art does not fit the current path. The atlas is compiled into the game with `include_bytes!` and nothing reloads images at runtime (the guide's known gaps already say images do not reload), so a watcher that reruns `cargo xtask assets` on save would still need a rebuild. It belongs with runtime image reloading generally. Repeat counts other than once, group opacity and blend modes, other layer blend modes and tilemap cels are also left for later.

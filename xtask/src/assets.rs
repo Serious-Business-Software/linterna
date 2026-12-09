@@ -37,6 +37,17 @@ pub enum ClipPlayback {
     PingPong,
 }
 
+impl ClipPlayback {
+    /// The matching `Playback` variant's name.
+    fn variant(self) -> &'static str {
+        match self {
+            ClipPlayback::Loop => "Loop",
+            ClipPlayback::Once => "Once",
+            ClipPlayback::PingPong => "PingPong",
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
 pub enum Image {
@@ -238,9 +249,86 @@ pub struct Packed {
     pub sprites: Vec<(String, u32, u32)>,
     pub rects: Vec<[u32; 5]>,
     pub clips: BTreeMap<String, ClipSpec>,
+    /// The clips read from Aseprite files' tags, in image then tag order.
+    pub file_clips: Vec<FileClip>,
     /// The path the table imports the drawing types from: `linterna::game` for a game that depends on the
     /// `linterna` facade, otherwise `game`.
     pub engine: &'static str,
+}
+
+/// A clip from an Aseprite file: one per tag, or one of every frame for a file without tags.
+#[derive(Debug, PartialEq, Eq)]
+pub struct FileClip {
+    /// The clip's name: the image's, then `_` and the tag's for a tag.
+    pub name: String,
+    /// The image the frames are of.
+    pub image: String,
+    /// `(frame, milliseconds)` in playing order.
+    pub frames: Vec<(u16, u32)>,
+    pub playback: ClipPlayback,
+}
+
+/// Reads an Aseprite image: its flattened frames, and its clips. A forward tag loops, a reverse tag loops its
+/// frames backwards, a ping-pong tag bounces (a ping-pong reverse tag from its last frame), and a forward or
+/// reverse tag set to repeat once plays once; other repeat counts loop. Untagged files get one looping clip.
+pub fn read_aseprite(path: &Path, name: &str) -> Result<(Vec<Rgba>, Vec<FileClip>)> {
+    let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
+    let ase =
+        crate::aseprite::parse(&bytes).with_context(|| format!("parse {}", path.display()))?;
+    let frames =
+        crate::aseprite::flatten(&ase).with_context(|| format!("flatten {}", path.display()))?;
+    let ms = |f: u16| (f, u32::from(ase.frames[usize::from(f)].duration_ms));
+    let all = (0..ase.frames.len() as u16).map(ms).collect();
+    let mut clips = Vec::new();
+    if ase.tags.is_empty() {
+        let (name, image) = (name.to_string(), name.to_string());
+        let playback = ClipPlayback::Loop;
+        clips.push(FileClip {
+            name,
+            image,
+            frames: all,
+            playback,
+        });
+    }
+    for tag in &ase.tags {
+        use crate::aseprite::Direction::*;
+        let tag_name: String = tag
+            .name
+            .chars()
+            .map(|c| match c {
+                'a'..='z' | '0'..='9' => c,
+                'A'..='Z' => c.to_ascii_lowercase(),
+                _ => '_',
+            })
+            .collect();
+        let clip = format!("{name}_{tag_name}");
+        ensure!(
+            clips.iter().all(|c: &FileClip| c.name != clip),
+            "{}: two tags make the clip name {clip}",
+            path.display()
+        );
+        let mut frames: Vec<(u16, u32)> = (tag.from..=tag.to).map(ms).collect();
+        if matches!(tag.direction, Reverse | PingPongReverse) {
+            frames.reverse();
+        }
+        let playback = match (tag.direction, tag.repeat) {
+            (PingPong | PingPongReverse, _) => ClipPlayback::PingPong,
+            (_, 1) => ClipPlayback::Once,
+            _ => ClipPlayback::Loop,
+        };
+        let image = name.to_string();
+        clips.push(FileClip {
+            name: clip,
+            image,
+            frames,
+            playback,
+        });
+    }
+    Ok((frames, clips))
+}
+
+fn is_aseprite(path: &str) -> bool {
+    path.ends_with(".aseprite") || path.ends_with(".ase")
 }
 
 /// Whether the crate at `dir` depends on the `linterna` facade (a `linterna` key in its `Cargo.toml`).
@@ -260,12 +348,38 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
     let text = std::fs::read_to_string(dir.join("assets.json"))
         .with_context(|| format!("read {}/assets.json", dir.display()))?;
     let manifest = read_manifest(&text)?;
-    let (mut frames, mut sprites) = (Vec::new(), Vec::new());
+    let (mut frames, mut sprites, mut file_clips) = (Vec::new(), Vec::new(), Vec::new());
     for (name, image) in &manifest.images {
-        let img = read_png(&dir.join(image.path()))?;
-        let split = split_frames(&img, image.frame()).with_context(|| format!("image {name}"))?;
+        let split = if is_aseprite(image.path()) {
+            ensure!(
+                image.frame().is_none(),
+                "image {name}: an Aseprite file has its own frames"
+            );
+            let (split, clips) = read_aseprite(&dir.join(image.path()), name)?;
+            file_clips.extend(clips);
+            split
+        } else {
+            let img = read_png(&dir.join(image.path()))?;
+            split_frames(&img, image.frame()).with_context(|| format!("image {name}"))?
+        };
         sprites.push((name.clone(), frames.len() as u32, split.len() as u32));
         frames.extend(split);
+    }
+    for (i, clip) in file_clips.iter().enumerate() {
+        if let Some(other) = file_clips[..i].iter().find(|c| c.name == clip.name) {
+            bail!(
+                "images {} and {} both make the clip {}",
+                other.image,
+                clip.image,
+                clip.name
+            );
+        }
+        ensure!(
+            !manifest.clips.contains_key(&clip.name),
+            "clip {} is both in assets.json and a tag of image {}",
+            clip.name,
+            clip.image
+        );
     }
     let sizes: Vec<[u32; 2]> = frames.iter().map(|f| [f.w, f.h]).collect();
     let at = shelf_pack(&sizes)?;
@@ -293,6 +407,7 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         sprites,
         rects: rects.collect(),
         clips: manifest.clips,
+        file_clips,
         engine: if uses_facade(dir) {
             "linterna::game"
         } else {
@@ -335,16 +450,31 @@ pub fn rust_table(p: &Packed) -> String {
             .map(|frame| frame.to_ascii_uppercase())
             .collect::<Vec<_>>()
             .join(", ");
-        let playback = match clip.playback {
-            ClipPlayback::Loop => "Loop",
-            ClipPlayback::Once => "Once",
-            ClipPlayback::PingPong => "PingPong",
-        };
+        let playback = clip.playback.variant();
         s += &format!(
             "\n#[rustfmt::skip]\npub fn clip_{name}() -> {engine}::Clip {{\n    \
              {engine}::Clip::new(vec![{frames}], {}, {engine}::Playback::{playback})\n        \
              .expect(\"validated asset clip\")\n}}\n",
             clip.ticks_per_frame,
+            engine = p.engine
+        );
+    }
+    for clip in &p.file_clips {
+        let frames: Vec<String> = clip
+            .frames
+            .iter()
+            .map(|(f, ms)| format!("({f}, {ms})"))
+            .collect();
+        s += &format!(
+            "\n/// The `{name}` clip of `{image}`, at `tick_rate` ticks per second.\n#[rustfmt::skip]\n\
+             pub fn clip_{name}(tick_rate: u32) -> {engine}::Clip {{\n    \
+             {engine}::Clip::from_millis({upper}, &[{frames}], tick_rate.max(1), {engine}::Playback::{playback})\n        \
+             .expect(\"validated asset clip\")\n}}\n",
+            name = clip.name,
+            image = clip.image,
+            upper = clip.image.to_uppercase(),
+            frames = frames.join(", "),
+            playback = clip.playback.variant(),
             engine = p.engine
         );
     }

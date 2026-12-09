@@ -368,6 +368,37 @@ Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compresse
 
 List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.
 
+### Aseprite files
+
+`assets.json` can list an `.aseprite` or `.ase` file in place of a PNG, with no `"frame"` size: the file's own frames are packed, each flattened the way Aseprite shows it (visible layers only, with layer and cel opacity), and each tag becomes a clip named after the image and the tag, lowercased, with anything but letters and digits made `_`. A forward tag loops, a reverse tag loops backwards, a ping-pong tag bounces (ping-pong reverse starts from its last frame), and a forward or reverse tag set to repeat once plays once. Every frame keeps the duration you gave it in Aseprite. A file without tags gets one looping clip of all its frames, named after the image. Only Aseprite's normal blend mode is supported; a visible layer using another one is an error that names the layer, as is a file that is truncated or damaged.
+
+```json
+{ "images": { "hero": "art/hero.aseprite" } }
+```
+
+With tags `walk` and `Hit Back` in `hero.aseprite`, `cargo xtask assets <game>` writes `sprites::clip_hero_walk` and `sprites::clip_hero_hit_back`. They take your game's tick rate, because Aseprite times frames in milliseconds and the clip turns them into ticks without drifting:
+
+```rust
+let walk = sprites::clip_hero_walk(Self::TICK_RATE);
+// `sprite_frame_at` takes the ticks since the clip started and gives the sprite and which of its frames to draw.
+let (sprite, frame) = walk.sprite_frame_at(state.tick - state.walk_started);
+out.push(
+    20,
+    true,
+    DrawItem::Sprite {
+        center: state.hero,
+        half: Vec2Fx::new(Fx::from_int(1), Fx::from_int(1)),
+        sprite,
+        frame,
+        flip_x: false,
+        tint: Color::White,
+        layer: 1,
+    },
+);
+```
+
+Save the file in Aseprite and run `cargo xtask assets <game>` again to pick up the change; like PNGs, Aseprite art is built into the game and does not reload while it runs.
+
 ## Colour and see-through shapes
 
 `Color` names the engine's thirteen palette colours. For any other colour, or one you can see through, use `Rgba` (sRGB bytes and alpha, 255 opaque): `Rgba::new(20, 30, 60, 160)`, or `Color::Black.with_alpha(128)` from a palette colour. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:
