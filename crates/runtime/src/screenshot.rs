@@ -4,6 +4,7 @@
 //! their own tests and examples; bug reports and `linterna game-capture` use it too.
 
 use game::Game;
+use game::platform::Platform;
 use game::render::Quality;
 use game::session::Session;
 use render::capture::{Capturer, describe_plan};
@@ -56,12 +57,34 @@ impl Screenshots {
         Ok(self.described(session, size)?.0)
     }
 
+    /// `image`, drawn for `platform` through `Game::draw_on` as a runner on that device draws, such as
+    /// [`Platform::touch_screen`] for a phone's "Tap" prompts. `platform` changes only what is drawn.
+    pub fn image_on<G: Game>(
+        &mut self,
+        session: &Session<G>,
+        size: [u32; 2],
+        platform: &Platform,
+    ) -> anyhow::Result<RgbaImage> {
+        let draw = |state: &G::State, list: &mut game::DrawList| G::draw_on(state, platform, list);
+        Ok(self.drawn_with(session, size, draw)?.0)
+    }
+
     /// `image`, with a description of the game's render plan and what drawing it reported (warnings and
     /// fallbacks) when the plan is not the default.
     pub fn described<G: Game>(
         &mut self,
         session: &Session<G>,
         size: [u32; 2],
+    ) -> anyhow::Result<(RgbaImage, Option<String>)> {
+        self.drawn_with(session, size, G::draw)
+    }
+
+    /// Draws `session`'s current state with `draw` filling the draw list.
+    fn drawn_with<G: Game>(
+        &mut self,
+        session: &Session<G>,
+        size: [u32; 2],
+        draw: impl FnOnce(&G::State, &mut game::DrawList),
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
         let game = std::any::type_name::<G>();
         let wanted = (!G::shaders().is_empty()).then_some(game);
@@ -71,7 +94,7 @@ impl Screenshots {
         }
         let state = session.state();
         let mut list = game::DrawList::default();
-        G::draw(state, &mut list);
+        draw(state, &mut list);
         let mut plan = game::RenderPlan::default();
         G::render(state, &mut plan);
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));

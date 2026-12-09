@@ -729,15 +729,10 @@ pub fn play_shell<G: Game>(
 
 fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
     let mobile = cfg!(target_os = "ios");
-    let platform = Platform {
-        touch: mobile,
-        mobile,
-        last_input: if mobile {
-            InputKind::Touch
-        } else {
-            InputKind::KeyboardMouse
-        },
-        ..Platform::default()
+    let platform = if mobile {
+        Platform::touch_screen()
+    } else {
+        Platform::default()
     };
     let mut curr = DrawList::default();
     G::draw_on(session.state(), &platform, &mut curr);

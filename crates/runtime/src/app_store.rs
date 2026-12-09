@@ -4,7 +4,7 @@
 
 use crate::screenshot::Screenshots;
 use game::Game;
-use game::platform::Orientation;
+use game::platform::{Orientation, Platform};
 use game::session::Session;
 use std::path::{Path, PathBuf};
 
@@ -66,7 +66,9 @@ pub const STORE_DISPLAYS: [StoreDisplay; 5] = [
 
 /// Draws every scene of `G::store_scenes()` at every display in `displays`, the right way up for
 /// `G::ORIENTATION`, as opaque PNGs at `<out>/<folder>/<NN>-<scene>.png` (numbered from 01 in the game's order).
-/// `start` makes a fresh session at tick 0 for each scene. Returns the files written, scene by scene.
+/// `start` makes a fresh session at tick 0 for each scene. Every display is a phone or tablet, so each scene is drawn
+/// through `Game::draw_on` for [`Platform::touch_screen`], as the iOS runner draws, with touch prompts rather than
+/// keyboard ones. Returns the files written, scene by scene.
 pub fn capture<G: Game>(
     start: impl Fn() -> anyhow::Result<Session<G>>,
     displays: &[StoreDisplay],
@@ -90,7 +92,9 @@ pub fn capture<G: Game>(
                 .join(display.folder)
                 .join(format!("{:02}-{}.png", n + 1, scene.name));
             let size = display.size(G::ORIENTATION);
-            shots.image(&session, size)?.write_png_opaque(&path)?;
+            shots
+                .image_on(&session, size, &Platform::touch_screen())?
+                .write_png_opaque(&path)?;
             written.push(path);
         }
     }
