@@ -5,6 +5,7 @@
 
 pub use game::{UiAction, UiDir, UiText, WidgetId};
 
+mod draw;
 mod env;
 mod input;
 mod layout;
@@ -13,6 +14,9 @@ mod theme;
 mod view;
 mod warning;
 
+pub use draw::{
+    GHOST_LAYER, MODAL_LAYER, SCREEN_LAYER, SCRIM_LAYER, TOOLTIP_LAYER, UI_IDS, draw, text_color,
+};
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
 pub use input::{Resolver, TextEvent, TouchPhase, UiCue, UiPointer, UiTouch, named};
 pub use layout::{

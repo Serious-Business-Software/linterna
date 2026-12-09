@@ -1,0 +1,118 @@
+//! Drawing (Fixed rules 16 and 17): the UI appends ordinary draw items to the game's list, in `Space::Screen`,
+//! layers 100 to 127, with ids from [`UI_IDS`] upward in tree order and `snap` set. An empty tree appends nothing.
+
+mod paint;
+
+pub use paint::text_color;
+
+use crate::{Layout, Strings, Theme, UiEnv, UiView, WidgetState};
+use game::widget::{Role, UiTree};
+use game::{DrawIds, DrawList, Rgba};
+use paint::{Painter, Px};
+
+/// The first draw id the UI uses; each item takes the next, in tree order.
+pub const UI_IDS: u32 = 0xF000_0000;
+/// The layer of the first screen; later screens take the next layers, up to 109.
+pub const SCREEN_LAYER: i8 = 100;
+/// The layer of a modal's scrim, under every modal.
+pub const SCRIM_LAYER: i8 = 110;
+/// The layer of the first modal; later modals take the next layers, up to 119.
+pub const MODAL_LAYER: i8 = 111;
+/// The layer of the tooltip.
+pub const TOOLTIP_LAYER: i8 = 126;
+/// The layer of the drag ghost.
+pub const GHOST_LAYER: i8 = 127;
+
+/// Everything drawing one tree reads.
+pub(crate) struct Scene<'a> {
+    pub tree: &'a UiTree,
+    pub layout: &'a Layout,
+    pub env: &'a UiEnv,
+}
+
+impl Scene<'_> {
+    /// Whether the widget at `i` and every container around it are enabled.
+    fn enabled(&self, i: usize) -> bool {
+        let widgets = self.tree.widgets();
+        let chain = std::iter::successors(Some(i), |&k| widgets[k].parent);
+        chain.into_iter().all(|k| widgets[k].enabled)
+    }
+
+    /// The state the widget at `i` is drawn in: disabled, then focused, then selected (or the held slot), else
+    /// normal.
+    pub fn state(&self, i: usize) -> WidgetState {
+        let w = &self.tree.widgets()[i];
+        let held = w.id.is_some() && self.tree.held() == w.id;
+        if !self.enabled(i) {
+            WidgetState::Disabled
+        } else if w.id.is_some() && self.tree.focus() == w.id {
+            WidgetState::Focused
+        } else if w.selected || held {
+            WidgetState::Selected
+        } else {
+            WidgetState::Normal
+        }
+    }
+
+    /// The widget at `i`'s rectangle in whole virtual pixels.
+    pub fn rect(&self, i: usize) -> Px {
+        self.layout.rect_at(i).to_px()
+    }
+}
+
+/// Appends `tree` as laid out in `layout`, in `theme` for `env`, to `out` (Fixed rule 17). Draws nothing for an
+/// empty tree.
+pub fn draw(
+    tree: &UiTree,
+    layout: &Layout,
+    theme: &Theme,
+    env: &UiEnv,
+    strings: &Strings,
+    view: &UiView,
+    out: &mut DrawList,
+) {
+    if tree.is_empty() {
+        return;
+    }
+    let _ = (strings, view);
+    let scene = Scene { tree, layout, env };
+    let mut p = Painter {
+        out,
+        ids: DrawIds::new(UI_IDS),
+        layer: SCREEN_LAYER,
+        theme,
+    };
+    let widgets = tree.widgets();
+    let mut layers = vec![SCREEN_LAYER; widgets.len()];
+    let (mut screens, mut modals) = (0, 0);
+    for (i, w) in widgets.iter().enumerate() {
+        layers[i] = match (w.parent, w.role) {
+            (Some(parent), _) => layers[parent],
+            (None, Role::Modal) => {
+                p.layer = SCRIM_LAYER;
+                let scrim = theme.color("scrim", env.contrast);
+                p.fill([0, 0, 1280, 720], scrim.unwrap_or(Rgba::new(0, 0, 0, 179)));
+                modals += 1;
+                MODAL_LAYER + (modals - 1).min(MODAL_LAYER_COUNT)
+            }
+            (None, _) => {
+                screens += 1;
+                SCREEN_LAYER + (screens - 1).min(SCREEN_LAYER_COUNT)
+            }
+        };
+        p.layer = layers[i];
+        widget(&mut p, &scene, i);
+    }
+}
+
+/// How many layers past the first screens and modals may take.
+const SCREEN_LAYER_COUNT: i8 = 9;
+const MODAL_LAYER_COUNT: i8 = 8;
+
+/// Draws the widget at tree index `i`: its box in its style and state.
+fn widget(p: &mut Painter, scene: &Scene, i: usize) {
+    let w = &scene.tree.widgets()[i];
+    let state = scene.state(i);
+    let style = p.theme.style(w.role, w.class, state, scene.env.contrast);
+    p.frame(scene.rect(i), &style);
+}
