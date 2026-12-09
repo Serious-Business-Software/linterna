@@ -1,6 +1,7 @@
 //! What the host knows about the player's device and settings: never part of the simulation.
 
 use game::buttons;
+use game::platform::InputKind;
 use locale::Locale;
 
 /// The player's text size setting.
@@ -71,10 +72,12 @@ pub struct UiEnv {
     pub controls: UiControls,
     /// The device's safe area as insets of the virtual screen; zero on desktop and the web.
     pub safe_area: Insets,
+    /// The kind of input the player used last, which picks the prompts shown; presentation only.
+    pub last_input: InputKind,
 }
 
 impl UiEnv {
-    /// 100% text, normal contrast, English, motion on, default controls, no safe-area insets.
+    /// 100% text, normal contrast, English, motion on, default controls, no safe-area insets, keyboard and mouse.
     pub fn headless() -> UiEnv {
         UiEnv {
             text_scale: TextScale::P100,
@@ -83,6 +86,7 @@ impl UiEnv {
             reduce_motion: false,
             controls: UiControls::default(),
             safe_area: Insets::default(),
+            last_input: InputKind::KeyboardMouse,
         }
     }
 }
