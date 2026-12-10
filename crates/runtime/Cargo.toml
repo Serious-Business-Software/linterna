@@ -19,6 +19,7 @@ fixed = { path = "../fixed" }
 game = { path = "../game" }
 audio = { path = "../audio", optional = true }
 render = { path = "../render" }
+ui = { path = "../ui" }
 wgpu = "30.0"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 serde = { version = "1", features = ["derive"] }
@@ -35,4 +36,3 @@ ios_native = { path = "../ios_native" }
 
 [dev-dependencies]
 pong = { path = "../pong" }
-ui = { path = "../ui" }

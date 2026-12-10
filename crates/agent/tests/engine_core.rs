@@ -54,7 +54,10 @@ fn open_step_matches_cli_hash() {
     let mut e = engine();
     let s = open(&mut e, &["/p1=\"bot\"", "/p2=\"bot\""]);
     let r = run(&mut e, step(&s, 3600)).unwrap();
-    let Response::Stepped { tick, hash, events } = r else {
+    let Response::Stepped {
+        tick, hash, events, ..
+    } = r
+    else {
         panic!("expected Stepped");
     };
     assert_eq!((tick, hash.as_str()), (3600, "125a5681757a3348"));

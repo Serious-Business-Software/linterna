@@ -115,9 +115,20 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         binds: Vec::new(),
         debug_overlay: false,
         progress: runtime::platform::data_dir(G::NAME).map(|dir| dir.join("saves")),
+        ui_theme: UiTheme::Default,
+        ui_strings: None,
+        ui_controls: ui::UiControls::default(),
         #[cfg(feature = "audio")]
         sounds: None,
     }
+}
+
+/// Where a game's UI theme comes from.
+#[cfg(feature = "window")]
+enum UiTheme {
+    Default,
+    File(std::path::PathBuf),
+    Embedded(&'static str),
 }
 
 /// A game ready to play in a window. Made by [`play`].
@@ -133,6 +144,9 @@ pub struct Play<G: game::Game> {
     binds: Vec<(usize, bindings::Action, String)>,
     debug_overlay: bool,
     progress: Option<std::path::PathBuf>,
+    ui_theme: UiTheme,
+    ui_strings: Option<locale::Catalog>,
+    ui_controls: ui::UiControls,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -288,6 +302,63 @@ impl<G: game::Game> Play<G> {
         runtime::app_store::capture::<G>(|| self.session(), &app_store::STORE_DISPLAYS, out)
     }
 
+    /// Draws the game's widgets (`Game::ui`) with the theme in this JSON file, reloading it whenever it is saved
+    /// while the game runs: a file that passes replaces the theme from the next frame, one that fails is reported
+    /// with its line and column and the previous theme stays. Until the file exists, and when it is invalid at
+    /// startup, the default theme draws. The simulation is never touched.
+    pub fn ui_theme(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.ui_theme = UiTheme::File(path.into());
+        self
+    }
+
+    /// Draws the game's widgets with this theme JSON, usually embedded with `include_str!` (for the web and iOS,
+    /// which have no files to watch). An invalid theme is reported and the default theme draws.
+    pub fn ui_theme_json(mut self, json: &'static str) -> Self {
+        self.ui_theme = UiTheme::Embedded(json);
+        self
+    }
+
+    /// Resolves the widgets' string keys (`t("menu.play")`) through these string tables.
+    pub fn ui_strings(mut self, catalog: locale::Catalog) -> Self {
+        self.ui_strings = Some(catalog);
+        self
+    }
+
+    /// Which of player one's buttons confirm, go back and change tabs in menus (by default Action or Start
+    /// confirms and Back goes back).
+    pub fn ui_controls(mut self, controls: ui::UiControls) -> Self {
+        self.ui_controls = controls;
+        self
+    }
+
+    /// The UI host `run` draws the widgets with: the theme, strings and controls set above, at 100% text in
+    /// English. A theme file or JSON that does not load is reported here and the default theme is used.
+    pub fn ui_host(&self) -> ui::Host {
+        let env = ui::UiEnv {
+            controls: self.ui_controls,
+            ..ui::UiEnv::headless()
+        };
+        let strings = self.ui_strings.clone();
+        let host = |theme| ui::Host::new(theme, strings.clone(), env.clone(), G::TICK_RATE);
+        match &self.ui_theme {
+            UiTheme::Default => host(ui::Theme::default()),
+            UiTheme::Embedded(json) => {
+                let (theme, error) = ui::Theme::load("ui theme", json, None);
+                if let Some(e) = error {
+                    eprintln!("ui theme not loaded, using the default: {e}");
+                }
+                host(theme)
+            }
+            UiTheme::File(path) => {
+                let (watch, error) = ui::ThemeWatch::new(path, None);
+                if let Some(e) = error {
+                    eprintln!("ui theme not loaded, using the default: {e}");
+                }
+                host(ui::Theme::default()).watching(watch)
+            }
+        }
+    }
+
     /// Plays the events the game emits with `TickCtx::emit` as these sounds.
     #[cfg(feature = "audio")]
     pub fn sounds(mut self, sounds: Sounds) -> Self {
@@ -322,6 +393,7 @@ impl<G: game::Game> Play<G> {
             bug_reports: self.bug_reports.clone(),
             debug_overlay: self.debug_overlay,
             progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
+            ui: Some(self.ui_host()),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

@@ -22,6 +22,7 @@ use runtime::input::{DefaultResolver, InputBackend, LiveInput};
 use runtime::overlay::{DebugOverlay, OverlayMeter};
 use runtime::plans::Plans;
 use runtime::progress::ProgressKeeper;
+use runtime::runner_ui::RunnerUi;
 use runtime::toast::Toasts;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -181,6 +182,8 @@ struct Player<G: Game> {
     /// The game's achievements and high scores in `localStorage`, and toasts for new unlocks.
     progress: ProgressKeeper<WebProgress<LocalStorage>>,
     toasts: Toasts,
+    /// The game's widgets, resolved and drawn as the desktop window does (UI contract, Fixed rules 10 and 17).
+    ui: RunnerUi,
 }
 
 impl<G: Game> Player<G> {
@@ -260,6 +263,8 @@ impl<G: Game> Player<G> {
         let mut events = Vec::new();
         self.host.drain(&mut events);
         self.input.ingest(&events);
+        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
+        self.ui.ingest(&events, size);
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
@@ -268,7 +273,6 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
-        let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -281,9 +285,14 @@ impl<G: Game> Player<G> {
                 pointer_camera(plan, &view, size),
                 listener_camera(plan, &view, size),
             );
-            let inputs = self
+            let mut inputs = self
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
+            let cues = self.ui.tick::<G>(state, &mut inputs);
+            if let Some(audio) = self.audio.as_mut() {
+                let theme = self.ui.host().theme();
+                ui::play_cues(theme, &cues, &mut runtime::ui_feed::AudioCues(audio));
+            }
             let settings = G::audio_settings(state);
             let started = Instant::now();
             self.session.step(&inputs);
@@ -343,11 +352,19 @@ impl<G: Game> Player<G> {
         if !g.is_hidden() {
             let (state, tick) = (self.session.state(), self.session.tick_index());
             self.toasts.advance(ns);
-            let curr = if self.debug.is_shown() || self.toasts.is_shown() {
+            let ms = u32::try_from(ns / 1_000_000).unwrap_or(u32::MAX);
+            if let Some(capture) = self.ui.frame::<G>(state, ms) {
+                self.host.push(runtime::input::HostEvent::Capture(capture));
+            }
+            let shown = self.debug.is_shown() || self.toasts.is_shown();
+            let curr = if shown || self.ui.shows() {
                 self.overlay.clear();
                 for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
                     let space = self.curr.space(i);
                     self.overlay.push_in(space, *id, *snap, item.clone());
+                }
+                for warning in self.ui.draw::<G>(state, &mut self.overlay) {
+                    web_sys::console::warn_1(&format!("ui: {warning:?}").into());
                 }
                 if self.debug.is_shown() {
                     let items = self.curr.items().len();
@@ -544,6 +561,15 @@ fn run<G: Game + 'static>(
         overlay: DrawList::default(),
         progress,
         toasts: Toasts::default(),
+        ui: RunnerUi::new(
+            ui::Host::new(
+                ui::Theme::default(),
+                None,
+                ui::UiEnv::headless(),
+                G::TICK_RATE,
+            ),
+            [1280, 720],
+        ),
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);

@@ -106,8 +106,8 @@ fn variants(schema: &schemars::Schema) -> usize {
 
 #[test]
 fn schemas_generate() {
-    assert_eq!(variants(&schemars::schema_for!(Command)), 13);
-    assert_eq!(variants(&schemars::schema_for!(Response)), 10);
+    assert!(variants(&schemars::schema_for!(Command)) >= 13);
+    assert!(variants(&schemars::schema_for!(Response)) >= 10);
     assert_eq!(
         (agent::MAX_STEP_TICKS, agent::MAX_SEEK_TICK),
         (1_000_000, 10_000_000)

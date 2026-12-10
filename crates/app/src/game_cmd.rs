@@ -208,6 +208,7 @@ pub fn execute_with_audio<G: Game>(
                     debug_overlay: false,
                     progress: Some(SaveSlots::next_to_config(common.config.as_deref())),
                     audio: player,
+                    ui: None,
                 })
             };
             if shell {

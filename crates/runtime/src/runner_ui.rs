@@ -1,0 +1,80 @@
+//! A runner's UI (UI contract, Fixed rules 10, 17 and 18): the feed of host events and the `ui::Host`, shared by the
+//! desktop window and the web player so both resolve and draw a game's widgets the same way.
+
+use crate::input::{Capture, HostEvent};
+use crate::ui_feed::UiFeed;
+use game::{DrawList, Game, Inputs, UiTree};
+
+/// A runner's UI: the feed and the host, with the tree of the state last drawn. Both runners keep one and call
+/// `ingest` once a frame after `LiveInput` has read the frame's events, `tick` on each due tick's live sample, and
+/// `frame` then `draw` once a frame. A game without widgets costs one empty tree a tick and a frame.
+pub struct RunnerUi {
+    feed: UiFeed,
+    host: ui::Host,
+    tree: UiTree,
+    /// Whether the input is captured for a text field being edited.
+    capture: bool,
+}
+
+impl RunnerUi {
+    pub fn new(host: ui::Host, viewport: [u32; 2]) -> RunnerUi {
+        RunnerUi {
+            feed: UiFeed::new(viewport),
+            host,
+            tree: UiTree::default(),
+            capture: false,
+        }
+    }
+
+    pub fn host(&self) -> &ui::Host {
+        &self.host
+    }
+
+    pub fn host_mut(&mut self) -> &mut ui::Host {
+        &mut self.host
+    }
+
+    /// Reads one frame's host events for a drawable of `viewport` pixels.
+    pub fn ingest(&mut self, events: &[HostEvent], viewport: [u32; 2]) {
+        self.feed.set_viewport(viewport);
+        self.feed.ingest(events, self.host.editing());
+        if self.feed.take_blur() {
+            self.host.blur();
+        }
+    }
+
+    /// Resolves one due tick of `G` from `state` (the pre-tick state) into `inputs`, the tick's live sample, and
+    /// returns the presentation cues for the audio player.
+    pub fn tick<G: Game>(&mut self, state: &G::State, inputs: &mut Inputs) -> Vec<ui::UiCue> {
+        let fed = self.feed.take_tick();
+        let tree = UiTree::of::<G>(state);
+        let view = G::view(state);
+        self.host
+            .resolve(&tree, &view, fed.pointer, &fed.touches, &fed.text, inputs)
+    }
+
+    /// Moves presentation on by `dt_ms` for the state about to be drawn, and returns the capture to send to the
+    /// input when editing a text field started or ended.
+    pub fn frame<G: Game>(&mut self, state: &G::State, dt_ms: u32) -> Option<Capture> {
+        self.tree = UiTree::of::<G>(state);
+        self.host.advance(&self.tree, dt_ms);
+        let editing = self.host.editing();
+        (editing != self.capture).then(|| {
+            self.capture = editing;
+            match editing {
+                true => Capture::TextField,
+                false => Capture::Play,
+            }
+        })
+    }
+
+    /// Whether `draw` appends anything this frame.
+    pub fn shows(&self) -> bool {
+        !self.tree.is_empty() || !self.host.view().disappearing().is_empty()
+    }
+
+    /// Appends the UI of the state `frame` saw to `out`, after the game's items, and returns new warnings.
+    pub fn draw<G: Game>(&mut self, state: &G::State, out: &mut DrawList) -> Vec<ui::UiWarning> {
+        self.host.draw(&self.tree, &G::view(state), out)
+    }
+}

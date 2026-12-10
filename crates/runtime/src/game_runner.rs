@@ -67,6 +67,8 @@ pub struct PlayOptions {
     pub progress: Option<crate::saves::SaveSlots>,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    /// The game's UI host (theme, strings and controls); `None` draws widgets with the default theme.
+    pub ui: Option<ui::Host>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -211,6 +213,8 @@ struct GameRunner<G: Game> {
     /// Where F9 saves a bug report; the web player has no file system to save one to.
     #[cfg(not(target_arch = "wasm32"))]
     bug_reports: Option<std::path::PathBuf>,
+    /// The game's widgets: resolved each due tick, drawn each frame (UI contract, Fixed rules 10 and 17).
+    ui: crate::runner_ui::RunnerUi,
     error: Option<anyhow::Error>,
 }
 
@@ -253,6 +257,9 @@ impl<G: Game> GameRunner<G> {
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(None);
         self.input.begin_frame();
+        self.ui.ingest(self.input.frame_events(), viewport);
+        // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
+        self.input.take_text(&mut Vec::new());
         let used = self
             .input
             .adapter_events()
@@ -279,6 +286,13 @@ impl<G: Game> GameRunner<G> {
             if std::mem::take(&mut self.resume_pending) {
                 live.players[0].buttons |= game::buttons::RESUMED;
             }
+            let cues = self.ui.tick::<G>(state, &mut live);
+            #[cfg(feature = "audio")]
+            if let Some(audio) = self.audio.as_mut() {
+                let mut sink = crate::ui_feed::AudioCues(audio);
+                ui::play_cues(self.ui.host().theme(), &cues, &mut sink);
+            }
+            let _ = cues;
             let inputs = match &self.replay {
                 Some(replay) => match replay.at(self.session.tick_index()) {
                     Some(recorded) => recorded,
@@ -320,6 +334,11 @@ impl<G: Game> GameRunner<G> {
             }
         }
         self.toasts.advance(elapsed_ns);
+        self.ui.host_mut().env.last_input = self.platform.last_input;
+        let ms = u32::try_from(elapsed_ns / 1_000_000).unwrap_or(u32::MAX);
+        if let Some(capture) = self.ui.frame::<G>(self.session.state(), ms) {
+            self.input.push(input::HostEvent::Capture(capture));
+        }
         match self.draw(frac) {
             Ok(true) => {
                 self.stats.record(elapsed_ns);
@@ -350,6 +369,11 @@ impl<G: Game> GameRunner<G> {
             }
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
             self.poll_shaders();
+            match self.ui.host_mut().poll_theme() {
+                Some(Ok(())) => println!("ui theme reloaded"),
+                Some(Err(e)) => eprintln!("ui theme not reloaded: {e}"),
+                None => {}
+            }
         }
         if self
             .exit_after_frames
@@ -390,11 +414,15 @@ impl<G: Game> GameRunner<G> {
             return Ok(false);
         }
         let (state, tick) = (self.session.state(), self.session.tick_index());
-        let curr = if self.touch.is_shown() || self.debug.is_shown() || self.toasts.is_shown() {
+        let shown = self.touch.is_shown() || self.debug.is_shown() || self.toasts.is_shown();
+        let curr = if shown || self.ui.shows() {
             self.overlay.clear();
             for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
                 let space = self.curr.space(i);
                 self.overlay.push_in(space, *id, *snap, item.clone());
+            }
+            for warning in self.ui.draw::<G>(state, &mut self.overlay) {
+                eprintln!("ui: {warning:?}");
             }
             if self.touch.is_shown() {
                 self.touch.draw(&mut self.overlay);
@@ -546,6 +574,7 @@ impl<G: Game> GameRunner<G> {
         } = report
             && code == KeyCode::Escape
             && self.escape_quits
+            && !self.ui.host().editing()
         {
             el.exit();
             return;
@@ -839,7 +868,19 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     #[cfg(target_arch = "wasm32")]
     let pads_used = None;
     let bindings = window_bindings::<G>(opts.bindings)?;
-    let mut input = RunnerInput::new(runner_input_map(&bindings)?, [1280, 720]);
+    let map = runner_input_map(&bindings)?;
+    let mut ui = opts.ui.unwrap_or_else(|| {
+        ui::Host::new(
+            ui::Theme::default(),
+            None,
+            ui::UiEnv::headless(),
+            G::TICK_RATE,
+        )
+    });
+    let controls = ui.env.controls;
+    ui.env.prompts =
+        ui::PromptTable::from_bindings(&controls, |bit, kind| input::prompt_label(&map, bit, kind));
+    let mut input = RunnerInput::new(map, [1280, 720]);
     #[cfg(not(target_arch = "wasm32"))]
     input.add_adapter(desktop.clone());
     #[cfg(target_arch = "wasm32")]
@@ -892,6 +933,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         quality: opts.quality,
         #[cfg(not(target_arch = "wasm32"))]
         bug_reports: opts.bug_reports,
+        ui: crate::runner_ui::RunnerUi::new(ui, [1280, 720]),
         error: None,
     };
     #[cfg(target_os = "ios")]
@@ -1030,6 +1072,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             progress: None,
             #[cfg(feature = "audio")]
             audio: None,
+            ui: None,
         },
     )
 }

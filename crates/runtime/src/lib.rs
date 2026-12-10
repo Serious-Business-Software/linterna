@@ -19,10 +19,12 @@ pub mod overlay;
 pub mod plans;
 pub mod platform;
 pub mod progress;
+pub mod runner_ui;
 pub mod saves;
 pub mod screenshot;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
 pub mod shader_watch;
 pub mod stats;
 pub mod toast;
+pub mod ui_feed;
 pub mod view;

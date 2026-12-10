@@ -132,6 +132,11 @@ impl UiView {
         self.seen = now;
     }
 
+    /// Whether the last tree advanced was empty and nothing is leaving, so advancing an empty tree changes nothing.
+    pub(crate) fn idle(&self) -> bool {
+        self.seen.is_empty() && self.leaving.is_empty()
+    }
+
     /// How far widget `id`'s appear tween has come, eased; `None` when it is not appearing.
     pub fn appearing(&self, id: WidgetId) -> Option<f32> {
         let start = self.appear.get(&id)?;

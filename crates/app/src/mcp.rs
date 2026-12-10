@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 13] = [
+const TOOLS: [(&str, &str); 14] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -32,6 +32,7 @@ const TOOLS: [(&str, &str); 13] = [
     ("load", "opened"),
     ("verify", "verified"),
     ("close", "closed"),
+    ("ui", "ui"),
 ];
 
 /// What the server tells a client about itself when it connects, so an agent can start without other docs.
@@ -44,7 +45,8 @@ slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick
 pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. \
 `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
 `save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
-`close` ends a session. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+`close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object \
+drives them with an optional `ui` action such as {\"activate\": id}, and `step` answers list any dropped action in `ui_rejected`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
 
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.
@@ -218,9 +220,18 @@ fn summary(r: &Response) -> String {
             tick,
             hash,
         } => format!("{session} at tick {tick}, hash {hash}"),
-        Response::Stepped { tick, hash, events } => {
-            format!("tick {tick}, hash {hash}, {} events", events.len())
-        }
+        Response::Stepped {
+            tick,
+            hash,
+            events,
+            ui_rejected,
+        } => match ui_rejected.len() {
+            0 => format!("tick {tick}, hash {hash}, {} events", events.len()),
+            n => format!(
+                "tick {tick}, hash {hash}, {} events, {n} UI actions dropped",
+                events.len()
+            ),
+        },
         Response::Tick { tick, hash } => format!("tick {tick}, hash {hash}"),
         Response::State { tick, .. } => format!("the state at tick {tick}"),
         Response::Captured {
@@ -236,6 +247,9 @@ fn summary(r: &Response) -> String {
             what.as_deref().unwrap_or("")
         ),
         Response::Closed => "closed".into(),
+        Response::Ui { tick, widgets, .. } => {
+            format!("{} widgets at tick {tick}", widgets.lines().count())
+        }
     }
 }
 

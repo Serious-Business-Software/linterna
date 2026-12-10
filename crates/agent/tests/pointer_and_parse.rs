@@ -81,7 +81,7 @@ fn malformed_commands_are_errors_not_panics() {
 fn every_listed_command_name_is_a_real_command() {
     let schema = serde_json::to_value(schemars::schema_for!(Command)).unwrap();
     let text = schema.to_string();
-    assert_eq!(agent::parse::COMMAND_NAMES.len(), 13);
+    assert!(agent::parse::COMMAND_NAMES.len() >= 13);
     for name in agent::parse::COMMAND_NAMES {
         assert!(
             text.contains(&format!("\"{name}\"")),

@@ -153,6 +153,11 @@ impl RunnerInput {
         &self.events[self.adapter_start.min(self.events.len())..]
     }
 
+    /// Every event this frame delivered, the window queue's first, as `LiveInput` read them.
+    pub fn frame_events(&self) -> &[HostEvent] {
+        &self.events
+    }
+
     pub fn window_mut(&mut self) -> &mut QueuedInput {
         &mut self.window
     }

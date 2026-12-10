@@ -14,12 +14,14 @@ version = "0.1.0"
 dependencies = [
  "fixed",
  "game",
+ "locale",
  "pong",
  "render",
  "schemars",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "ui",
 ]
 
 [[package]]
@@ -3423,8 +3425,11 @@ dependencies = [
  "pong",
  "render",
  "runtime",
+ "schemars",
+ "serde",
  "serde_json",
  "survival",
+ "ui",
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "web-sys",

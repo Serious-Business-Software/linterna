@@ -18,7 +18,7 @@ A session is one running game. `open`, `fork` and `load` create one and return i
 
 Game state is integer only. Pong's positions and speeds are fixed point with 16 fractional bits, so `491520` is 7.5 units.
 
-Inputs are given per player index as `{"players": [...]}`, with one to four players (an empty list is an error); the players not given are idle. Each player has `axis` (two values, each clamped to -1..=1; `[0, 0]` when omitted) and `buttons` (a bitset: 1 action, 2 start, 4 back, 8 secondary, 16 run, 32 interact; 0 when omitted). An optional `mouse` field may also be provided with `pos` (`{"chunk": [x, y], "local": [x, y]}`), `buttons` (1 left, 2 right, 4 middle), and `wheel` (signed integer delta); when omitted it is not written to replays. Replays always store all four players with both fields. An unknown field name is a `bad_inputs` error naming it. In Pong, player 0 is the left paddle and player 1 the right, `axis[1] = 1` moves a paddle up and `-1` down, and a paddle whose config says `bot` (`p1` or `p2`) ignores its input.
+Inputs are given per player index as `{"players": [...]}`, with one to four players (an empty list is an error); the players not given are idle. Each player has `axis` (two values, each clamped to -1..=1; `[0, 0]` when omitted) and `buttons` (a bitset: 1 action, 2 start, 4 back, 8 secondary, 16 run, 32 interact; 0 when omitted). An optional `mouse` field may also be provided with `pos` (`{"chunk": [x, y], "local": [x, y]}`), `buttons` (1 left, 2 right, 4 middle), and `wheel` (signed integer delta); when omitted it is not written to replays. Replays always store all four players with both fields. An inputs object may also carry one UI action for a game that declares widgets, in `ui` (see `ui` below). An unknown field name is a `bad_inputs` error naming it. In Pong, player 0 is the left paddle and player 1 the right, `axis[1] = 1` moves a paddle up and `-1` down, and a paddle whose config says `bot` (`p1` or `p2`) ignores its input.
 
 ## The commands
 
@@ -62,7 +62,7 @@ Starts a session at tick 0 from a game, a seed, an optional whole `config` (the 
 
 ### step
 
-Advances a session by `ticks` (at most 1,000,000 per call, and never past tick 10,000,000 in all, the furthest tick `seek` and `verify` reach; a step that would pass it is a `limit` error and changes nothing). `inputs` is one `Inputs` object held for every tick, or an array with exactly one per tick; omitted, every player is idle. The answer lists every event the game emitted during the step, in order. There is no cap on that list yet, so a long step of a busy game returns a long answer; step in smaller chunks if you only need some of them. Here the left paddle is held up for 600 ticks (ten seconds):
+Advances a session by `ticks` (at most 1,000,000 per call, and never past tick 10,000,000 in all, the furthest tick `seek` and `verify` reach; a step that would pass it is a `limit` error and changes nothing). `inputs` is one `Inputs` object held for every tick, or an array with exactly one per tick; omitted, every player is idle. The answer lists every event the game emitted during the step, in order. There is no cap on that list yet, so a long step of a busy game returns a long answer; step in smaller chunks if you only need some of them. When a UI action is dropped before its tick (the widget is unknown, disabled, out of the open dialog's scope or of the wrong kind, or the game declares no widgets), the answer also has `ui_rejected`, a list of `{"tick": 12, "reason": "disabled"}` with the tick the action was given for; it is left out when nothing was dropped. Here the left paddle is held up for 600 ticks (ten seconds):
 
 ```json
 {"command": "step", "session": "s1", "ticks": 600, "inputs": {"players": [{"axis": [0, 1]}]}}
@@ -183,6 +183,35 @@ Re-runs a replay file from tick 0 and compares every tick's hash and events with
 
 ```json
 {"response": "verified", "ok": true, "tick": null, "what": null}
+```
+
+### ui
+
+Lists a session's widgets (the menus, panels, dialogs and inventories a game declares with `Game::ui`) as a headless host lays them out: the default theme, no string tables (a text key shows as `[missing: key]`) and the game's camera. `widgets` has one line per widget in tree order, indented by depth: its role, its id in hex, its rectangle on the 1280 by 720 virtual screen as `x,y wxh`, the text it shows, its value (`=on`, a slider's `=0.5 in 0..1`, a slot's `=sprite/frame xcount` or `=empty`), a tooltip, and the flags `focused`, `held` (a slot picked up), `disabled`, `selected` and `hidden` (scrolled out of view). `warnings` lists what laying it out found, such as a missing string key. An optional `env` lays it out for another player: `text_scale` (100, 125, 150 or 200), `contrast` (`normal` or `high`), `locale` (a tag such as `pt-BR`), `safe_area` (`[top, right, bottom, left]` insets in virtual pixels) and `last_input` (`keyboard_mouse`, `touch` or `controller`, which picks the prompts shown). Pong declares no widgets, so its list is empty:
+
+```json
+{"command": "ui", "session": "s1"}
+```
+
+For a game with a column of three buttons (Load disabled) over a bag of four empty slots, the `widgets` text reads:
+
+```text
+screen #b09bf6da 512,247 256x226
+  column 512,247 256x226
+    button #09e7db86 512,247 96x54 "Play"
+    button #ba4999a0 512,301 101x54 "Load" disabled
+    button #233b3f3b 512,355 96x54 "Quit"
+    grid 512,409 256x64
+      slot #370f76a9 512,409 64x64 =empty
+      slot #e6e33798 576,409 64x64 =empty
+      slot #d767f4cb 640,409 64x64 =empty
+      slot #873bb5ba 704,409 64x64 =empty
+```
+
+Drive the widgets through `step`. An inputs object's `ui` holds one action for that tick, in the recorded forms: `{"focus": id}`, `{"activate": id}`, `{"alternate": id}` (a right click or long press), `{"set": [id, value]}` (a toggle, slider or tabs), `{"move": [from, to]}` (a slot's item dropped on another slot), `{"text": [id, "chunk", last]}` (up to 23 bytes of committed text) and `"back"`. An id is the number the `widgets` line shows in hex (Play's `#09e7db86` is 166189958):
+
+```text
+{"command": "step", "session": "s1", "ticks": 1, "inputs": {"players": [{}], "ui": {"activate": 166189958}}}
 ```
 
 ### close

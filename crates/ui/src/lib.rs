@@ -8,6 +8,7 @@ pub use game::{UiAction, UiDir, UiText, WidgetId};
 mod cue;
 mod draw;
 mod env;
+mod host;
 mod input;
 mod layout;
 mod prompts;
@@ -22,6 +23,7 @@ pub use draw::{
     GHOST_LAYER, MODAL_LAYER, SCREEN_LAYER, SCRIM_LAYER, TOOLTIP_LAYER, UI_IDS, draw, text_color,
 };
 pub use env::{Contrast, Insets, TextScale, UiControls, UiEnv};
+pub use host::{Host, draw_settled};
 pub use input::{Resolver, TextEvent, TouchPhase, UiCue, UiPointer, UiTouch, named};
 pub use layout::{
     ELLIPSIS, Hit, Layout, Run, RunKind, SCREEN, TextBox, UiRect, describe_ui, headless_prompt,
