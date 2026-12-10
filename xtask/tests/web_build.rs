@@ -1,4 +1,6 @@
-use xtask::web::{GAMES, cargo_args, check_bindgen_version, game, locked_version, page};
+use xtask::web::{
+    GAMES, bindgen_install_args, cargo_args, check_bindgen_version, game, locked_version, page,
+};
 
 const LOCK: &str = "[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.130\"\nsource = \"registry+x\"\n\n[[package]]\nname = \"wasm-bindgen-futures\"\nversion = \"0.4.80\"\n";
 
@@ -114,4 +116,34 @@ fn each_browser_game_builds_a_module_with_only_its_own_code() {
     assert!(!all.contains("--features") && all.contains("-p web") && all.contains("cdylib"));
     let e = game("tetris").unwrap_err().to_string();
     assert!(e.contains("tetris") && e.contains("knockabout"), "{e}");
+}
+
+#[test]
+fn a_missing_or_mismatched_wasm_bindgen_is_installed_at_the_locked_version() {
+    let install = Some(
+        [
+            "install",
+            "wasm-bindgen-cli",
+            "--locked",
+            "--version",
+            "0.2.130",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    assert_eq!(bindgen_install_args(None, "0.2.130"), install, "missing");
+    assert_eq!(
+        bindgen_install_args(Some("wasm-bindgen 0.2.99\n"), "0.2.130"),
+        install,
+        "another version"
+    );
+    assert_eq!(
+        bindgen_install_args(Some(""), "0.2.130"),
+        install,
+        "no version"
+    );
+    assert_eq!(
+        bindgen_install_args(Some("wasm-bindgen 0.2.130\n"), "0.2.130"),
+        None
+    );
 }

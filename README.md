@@ -59,7 +59,7 @@ cargo xtask bundle lantern --target web
 
 The macOS command runs on a Mac and writes a host-native app under `dist/mac/`.
 Opening the app starts the selected game. The build leaves distribution signing and notarization to the owner.
-The web command requires the wasm target and the version of `wasm-bindgen-cli` pinned in `Cargo.lock`.
+The web command requires the wasm target and the version of `wasm-bindgen-cli` pinned in `Cargo.lock`; `cargo xtask web` and the web bundle install that version with `cargo install` when it is missing or another version is installed.
 It writes a static site under `dist/web-bundle/<game>/` with HTTP serving instructions.
 
 `cargo xtask web <game>` builds one browser game into `dist/web/<game>/` with a wasm module carrying only that game's code and assets (`pong`, `lantern`, `survival`, `playground`, `wickwood`, `juice` or `knockabout`); `cargo xtask web` alone builds every game's folder quicker, all sharing one module with every game in it.

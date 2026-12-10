@@ -82,6 +82,53 @@ pub fn check_bindgen_version(tool_output: &str, locked: &str) -> anyhow::Result<
     Ok(())
 }
 
+/// The `cargo` arguments that install the wasm-bindgen tool matching the locked library, given the output of
+/// `wasm-bindgen --version` (`None` when it is not installed); `None` when the installed tool already matches.
+pub fn bindgen_install_args(tool_output: Option<&str>, locked: &str) -> Option<Vec<String>> {
+    if tool_output.is_some_and(|out| check_bindgen_version(out, locked).is_ok()) {
+        return None;
+    }
+    let args = [
+        "install",
+        "wasm-bindgen-cli",
+        "--locked",
+        "--version",
+        locked,
+    ];
+    Some(args.map(String::from).into())
+}
+
+/// The output of `wasm-bindgen --version`, or `None` when it does not run.
+fn bindgen_version() -> Option<String> {
+    let out = Command::new("wasm-bindgen")
+        .arg("--version")
+        .output()
+        .ok()?;
+    out.status
+        .success()
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Makes sure the wasm-bindgen tool matches the version in `Cargo.lock`, installing that version with `cargo install`
+/// when it is missing or another version.
+fn ensure_bindgen(root: &Path) -> anyhow::Result<()> {
+    let lock = std::fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
+    let locked =
+        locked_version(&lock, "wasm-bindgen").context("wasm-bindgen is not in Cargo.lock")?;
+    let found = bindgen_version();
+    if let Some(args) = bindgen_install_args(found.as_deref(), &locked) {
+        println!(
+            "wasm-bindgen {locked} is needed (found {}); running `cargo {}`",
+            found.as_deref().map_or("none", str::trim),
+            args.join(" ")
+        );
+        let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+        run(cargo.args(&args), &format!("`cargo {}`", args.join(" ")))?;
+    }
+    let found = bindgen_version().context("wasm-bindgen does not run after installing it")?;
+    check_bindgen_version(&found, &locked)
+}
+
 fn run(cmd: &mut Command, what: &str) -> anyhow::Result<()> {
     let status = cmd
         .status()
@@ -177,14 +224,7 @@ pub fn cargo_args(game: Option<&str>) -> Vec<String> {
 
 /// Builds the wasm module (every game, or only `game`) and runs wasm-bindgen on it into `out_dir`.
 fn module(root: &Path, game: Option<&str>, out_dir: &Path) -> anyhow::Result<()> {
-    let lock = std::fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
-    let locked =
-        locked_version(&lock, "wasm-bindgen").context("wasm-bindgen is not in Cargo.lock")?;
-    let tool = Command::new("wasm-bindgen")
-        .arg("--version")
-        .output()
-        .context("wasm-bindgen is not installed; run `cargo install wasm-bindgen-cli --locked --version <the version in Cargo.lock>`")?;
-    check_bindgen_version(&String::from_utf8_lossy(&tool.stdout), &locked)?;
+    ensure_bindgen(root)?;
     // Size-oriented release settings for this build only; the workspace manifest is not touched.
     let mut cargo = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     cargo
