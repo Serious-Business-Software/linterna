@@ -69,14 +69,14 @@ pub mod prelude {
     pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
     pub use game::platformer::{Jump, JumpConfig};
     pub use game::render::{
-        CameraDesc, CameraId, MaterialId, MaterialUse, PostPass, PostStage, RenderPlan,
-        ShaderSource, TargetDesc, TargetId, Viewport,
+        CameraDesc, CameraId, ColorFilter, MaterialId, MaterialUse, PostPass, PostStage, Quality,
+        RenderPlan, ShaderSource, TargetDesc, TargetId, Viewport,
     };
     pub use game::session::Session;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
-        PlayerInput, Space, StateHasher, StoreScene, TickCtx, TimeScale, View, buttons,
+        PlayerInput, Rgba, Space, StateHasher, StoreScene, TickCtx, TimeScale, View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
 
