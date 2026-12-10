@@ -7,9 +7,9 @@ screen #2de07bdb 566,8 148x40
 screen #760bdfef 844,148 131x244
   column 844,148 131x244
     button #b42271ab 852,156 115x54 "Attack" focused
-    button #2babdbd0 852,214 96x54 "Skill" disabled
-    button #2427b6e4 852,272 99x54 "Item"
-    button #1841e3da 852,330 96x54 "Wait"
+    button #2babdbd0 852,214 115x54 "Skill" disabled
+    button #2427b6e4 852,272 115x54 "Item"
+    button #1841e3da 852,330 115x54 "Wait"
 screen #aea27377 16,585 183x119
   column 16,585 183x119
     label 28,593 112x40 "Ser Ada"
@@ -27,9 +27,9 @@ screen #aea27377 16,585 183x119
 6 #760bdfef 844,148 131x244
 7 844,148 131x244
 8 #b42271ab 852,156 115x54 24px ["Attack"]
-9 #2babdbd0 852,214 96x54 24px ["Skill"]
-10 #2427b6e4 852,272 99x54 24px ["Item"]
-11 #1841e3da 852,330 96x54 24px ["Wait"]
+9 #2babdbd0 852,214 115x54 24px ["Skill"]
+10 #2427b6e4 852,272 115x54 24px ["Item"]
+11 #1841e3da 852,330 115x54 24px ["Wait"]
 12 #aea27377 16,585 183x119
 13 16,585 183x119
 14 28,593 112x40 32px ["Ser Ada"]
