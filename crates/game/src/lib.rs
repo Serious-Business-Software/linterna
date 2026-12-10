@@ -23,6 +23,7 @@ pub mod shell;
 pub mod state_hash;
 pub mod store;
 pub mod text;
+pub mod time_scale;
 pub mod ui;
 pub mod widget;
 
@@ -47,6 +48,7 @@ pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use state_hash::HashState;
 pub use store::StoreScene;
+pub use time_scale::TimeScale;
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 pub use widget::{UiState, UiTree};
 
