@@ -68,6 +68,10 @@ pub mod prelude {
     pub use game::input::ButtonEdges;
     pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
     pub use game::platformer::{Jump, JumpConfig};
+    pub use game::render::{
+        CameraDesc, CameraId, MaterialId, MaterialUse, PostPass, PostStage, RenderPlan,
+        ShaderSource, TargetDesc, TargetId, Viewport,
+    };
     pub use game::session::Session;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
@@ -104,6 +108,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         config,
         seed: 1,
         config_file: None,
+        shader_dir: None,
+        quality: None,
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         bindings: bindings::ActionMap::default(),
         binds: Vec::new(),
@@ -120,6 +126,8 @@ pub struct Play<G: game::Game> {
     config: G::Config,
     seed: u32,
     config_file: Option<std::path::PathBuf>,
+    shader_dir: Option<std::path::PathBuf>,
+    quality: Option<game::render::Quality>,
     bug_reports: Option<std::path::PathBuf>,
     bindings: bindings::ActionMap,
     binds: Vec<(usize, bindings::Action, String)>,
@@ -144,6 +152,39 @@ impl<G: game::Game> Play<G> {
     pub fn config_file(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.config_file = Some(path.into());
         self
+    }
+
+    /// Reloads the game's shaders (`Game::shaders`) from `<path>/<name>.wgsl` while the game runs, when `path` is a
+    /// folder. Saving a file that passes the engine's checks draws with it from the next frame; one that fails is
+    /// reported, with its line and column, and the previous version keeps drawing; deleting a file goes back to the
+    /// source the game embeds. While the watch is on, a material that fails draws magenta and black instead of
+    /// plainly, so it is easy to spot. The simulation is never touched. Not on the web or iOS.
+    pub fn shader_dir(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.shader_dir = Some(path.into());
+        self
+    }
+
+    /// Draws at this quality tier instead of the device's default (`Full` on desktop and WebGPU, `Reduced` on
+    /// WebGL2 and iOS). A game's own `RenderPlan::quality` still wins.
+    pub fn quality(mut self, quality: game::render::Quality) -> Self {
+        self.quality = Some(quality);
+        self
+    }
+
+    /// The quality tier `run` asks for, if any (see [`Play::quality`]).
+    pub fn quality_tier(&self) -> Option<game::render::Quality> {
+        self.quality
+    }
+
+    /// The shader watch `run` starts: on whenever [`Play::shader_dir`] is set and is a folder, like the config
+    /// file's.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    pub fn shader_watch(&self) -> Option<runtime::shader_watch::ShaderWatch> {
+        let dir = self.shader_dir.as_ref().filter(|dir| dir.is_dir())?;
+        Some(runtime::shader_watch::ShaderWatch::new(
+            dir.clone(),
+            G::shaders(),
+        ))
     }
 
     /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key
@@ -275,6 +316,9 @@ impl<G: game::Game> Play<G> {
             bindings: self.action_map()?,
             replay: None,
             watch_config,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            shader_watch: self.shader_watch(),
+            quality: self.quality,
             bug_reports: self.bug_reports.clone(),
             debug_overlay: self.debug_overlay,
             progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),

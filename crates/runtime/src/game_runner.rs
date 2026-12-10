@@ -52,6 +52,12 @@ pub struct PlayOptions {
     pub replay: Option<ReplayInputs>,
     /// Reload the config file when it changes, restarting the session on the new config.
     pub watch_config: Option<crate::config::ConfigWatch>,
+    /// Reload the game's shaders from a folder when their files change (not on the web or iOS). While a watch is
+    /// set, a material that fails draws as the engine's magenta error material instead of plainly.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    pub shader_watch: Option<crate::shader_watch::ShaderWatch>,
+    /// The quality tier the window draws at, or `None` for the device's default (render contract, Fixed rule 16).
+    pub quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
     pub bug_reports: Option<std::path::PathBuf>,
     /// Starts the debug overlay shown; F3 shows and hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false.
@@ -199,6 +205,9 @@ struct GameRunner<G: Game> {
     escape_quits: bool,
     replay: Option<ReplayInputs>,
     watch_config: Option<crate::config::ConfigWatch>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    shader_watch: Option<crate::shader_watch::ShaderWatch>,
+    quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report; the web player has no file system to save one to.
     #[cfg(not(target_arch = "wasm32"))]
     bug_reports: Option<std::path::PathBuf>,
@@ -339,6 +348,8 @@ impl<G: Game> GameRunner<G> {
                 Some(Err(e)) => eprintln!("config not reloaded: {e:#}"),
                 None => {}
             }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            self.poll_shaders();
         }
         if self
             .exit_after_frames
@@ -347,6 +358,27 @@ impl<G: Game> GameRunner<G> {
             self.exit_after_frames = None;
             println!("frames {} {}", self.frames, self.stats.summary().describe());
             el.exit();
+        }
+    }
+
+    /// Applies the shader files that changed since the last poll, between frames, and says what each change did.
+    /// While a watch is active, failed materials draw as the error material.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn poll_shaders(&mut self) {
+        use crate::shader_watch::ShaderEvent;
+        let (Some(watch), Some(g)) = (self.shader_watch.as_mut(), self.gfx.as_mut()) else {
+            return;
+        };
+        g.composer.show_material_errors(true);
+        let dir = watch.dir().display().to_string();
+        for event in watch.poll(g.composer.shaders_mut()) {
+            match event {
+                ShaderEvent::Replaced(name) => println!("shader reloaded: {dir}/{name}.wgsl"),
+                ShaderEvent::Rejected(e) => eprintln!("shader not reloaded: {e}"),
+                ShaderEvent::Reverted(name) => {
+                    println!("shader {name} back to the embedded source")
+                }
+            }
         }
     }
 
@@ -593,11 +625,13 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 let w = Arc::new(w);
                 w.set_visible(true);
                 w.focus_window();
-                Gfx::with_shaders(w, false, G::shaders(), None)
+                Gfx::with_shaders(w, false, G::shaders(), self.quality)
             });
         match made {
             Ok(g) => {
                 self.gfx = Some(g);
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+                self.poll_shaders();
                 self.last_frame = Instant::now();
                 self.update_safe_area();
                 // Put the window in the UIKit window scene, which apps built with the iOS 27 SDK need (F-155).
@@ -853,6 +887,9 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         escape_quits: !mobile && escape_quits::<G>(),
         replay: opts.replay,
         watch_config: opts.watch_config,
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        shader_watch: opts.shader_watch,
+        quality: opts.quality,
         #[cfg(not(target_arch = "wasm32"))]
         bug_reports: opts.bug_reports,
         error: None,
@@ -985,6 +1022,9 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             bindings: ActionMap::default(),
             replay: None,
             watch_config: None,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            shader_watch: None,
+            quality: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             debug_overlay: false,
             progress: None,
