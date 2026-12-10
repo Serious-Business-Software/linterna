@@ -26,11 +26,17 @@ pub const MAX_MATERIALS: usize = 32;
 
 /// The vertex stages, by `stage`: their entry points, instance strides and instance attributes. Each instance's
 /// four parameters follow at location 5 from a second buffer.
-const STAGES: [(&str, u64, &[wgpu::VertexAttribute]); 1] = [(
-    "ln_atlas_vs",
-    28,
-    &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
-)];
+const STAGES: [(&str, u64, &[wgpu::VertexAttribute]); 3] = [
+    ("ln_atlas_vs", 28, &ATLAS),
+    ("ln_transformed_vs", 28, &ATLAS),
+    (
+        "ln_target_vs",
+        40,
+        &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32],
+    ),
+];
+const ATLAS: [wgpu::VertexAttribute; 4] =
+    wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32];
 
 /// Which of `STAGES` draws `family`: atlas sprites and fills share one.
 pub fn stage(family: Family) -> usize {

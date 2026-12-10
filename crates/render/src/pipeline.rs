@@ -70,6 +70,8 @@ pub struct SpriteRenderer {
     target_samplers: [wgpu::Sampler; 2],
     /// The texture of each render target `DrawItem::Target` items may draw (`set_targets`).
     target_groups: Vec<(TargetId, wgpu::BindGroup)>,
+    /// The same targets' views and filters, which material batches of the target family sample.
+    target_views: Vec<(TargetId, wgpu::TextureView, Filter)>,
     target_instances: Instances,
     sampler: wgpu::Sampler,
     /// Camera and palette uniforms, world then screen.
@@ -260,6 +262,7 @@ impl SpriteRenderer {
             target_layout,
             target_samplers,
             target_groups: Vec::new(),
+            target_views: Vec::new(),
             target_instances: Instances::new(device, TARGET_INSTANCE_BYTES),
             sampler,
             uniforms,
@@ -280,6 +283,8 @@ impl SpriteRenderer {
     /// The render targets `DrawItem::Target` items draw from: each id's texture and filter. Items naming any
     /// other id draw nothing.
     pub fn set_targets(&mut self, gpu: &Gpu, targets: &[(TargetId, &wgpu::TextureView, Filter)]) {
+        let views = targets.iter().map(|(id, v, f)| (*id, (*v).clone(), *f));
+        self.target_views = views.collect();
         self.target_groups = targets
             .iter()
             .map(|(id, view, filter)| {
@@ -539,12 +544,20 @@ impl SpriteRenderer {
         let Some((pipeline, params)) = shade.find(material, family) else {
             return false;
         };
+        let mut sampler = &self.sampler;
         let (page, (instances, extra)) = match family {
             Family::Fill => (
                 shade.white.clone(),
                 (&self.atlas_instances, &self.params[0]),
             ),
-            Family::Target => return false,
+            Family::Target => {
+                let Some((_, view, filter)) = self.target_views.iter().find(|t| t.0.0 == source)
+                else {
+                    return true;
+                };
+                sampler = &self.target_samplers[usize::from(*filter == Filter::Linear)];
+                (view.clone(), (&self.target_instances, &self.params[1]))
+            }
             _ => {
                 let page = self
                     .atlas_view
@@ -559,7 +572,8 @@ impl SpriteRenderer {
                 (page, (&self.atlas_instances, &self.params[0]))
             }
         };
-        let source = shade.source(gpu, areas[s], (&page, &self.sampler), false);
+        let premultiplied = family == Family::Target;
+        let source = shade.source(gpu, areas[s], (&page, sampler), premultiplied);
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &source, &[]);
         pass.set_bind_group(1, params, &[]);
