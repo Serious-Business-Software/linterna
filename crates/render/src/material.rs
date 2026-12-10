@@ -7,9 +7,9 @@ use crate::frame::{Family, Frame, Pipe};
 use crate::gpu::Gpu;
 use crate::pipeline::OFFSCREEN_FORMAT;
 use crate::plan::uniforms::{frame_uniforms, param_block};
-use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState};
+use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, check};
 use fixed::Fx;
-use game::render::{MaterialId, ShaderKind};
+use game::render::{MaterialId, ShaderKind, ShaderSource};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
 
@@ -20,6 +20,18 @@ const FAMILIES: &str = include_str!("shader/families.wgsl");
 pub fn family_module(composed: &str) -> String {
     format!("{composed}\n{FAMILIES}")
 }
+
+/// The engine's error material: a magenta and black checker of 8 pixel cells over the item's coverage, drawn in
+/// place of a material that is unknown or failed while errors are shown (`Materials::show_errors`).
+pub const ERROR_MATERIAL: ShaderSource = ShaderSource::material(
+    "builtin-error",
+    "fn material(i: LnMaterialIn) -> vec4<f32> {
+    let cell = vec2<i32>(floor(i.frag_px / 8.0));
+    let on = ((cell.x + cell.y) & 1) == 0;
+    return select(vec4<f32>(0.0, 0.0, 0.0, 1.0), vec4<f32>(1.0, 0.0, 1.0, 1.0), on) * ln_sprite(i).a;
+}
+",
+);
 
 /// The most materials one draw shades; items of any further material draw plainly (Fixed rule 13).
 pub const MAX_MATERIALS: usize = 32;
@@ -60,6 +72,15 @@ pub struct Materials {
     /// The game's material shaders by name: a pipeline per vertex stage, or why there are none.
     pub pipelines: BTreeMap<String, Result<Vec<wgpu::RenderPipeline>, ShaderError>>,
     generation: Option<u64>,
+    /// Whether unknown and failed materials draw with the error material instead of plainly (Fixed rule 10: while a
+    /// `ShaderWatch` is active).
+    pub show_errors: bool,
+    /// The error material's pipelines, made when errors are first shown.
+    error: Option<Vec<wgpu::RenderPipeline>>,
+    /// Shaders whose pipelines are made to fail inside their error scope (`Composer::force_pipeline_error`).
+    broken: Vec<String>,
+    /// The materials that could not draw since the composer last took this list, in the order met.
+    pub fallbacks: Vec<ShaderError>,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -163,12 +184,25 @@ impl Materials {
             sampler,
             pipelines: BTreeMap::new(),
             generation: None,
+            show_errors: false,
+            error: None,
+            broken: Vec::new(),
+            fallbacks: Vec::new(),
         }
     }
 
     /// Makes the pipelines of every material shader of `set` that passed its checks, once per generation of the
     /// set; a shader that fell back keeps its error.
     pub fn sync(&mut self, gpu: &Gpu, set: &ShaderSet) {
+        if self.show_errors && self.error.is_none() {
+            let e = ERROR_MATERIAL;
+            let made = check(e.kind, e.name, e.wgsl).ok().and_then(|c| {
+                let module = family_module(&c.composed);
+                let each = STAGES.iter().map(|s| self.create(gpu, e.name, &module, *s));
+                each.collect::<Result<Vec<_>, _>>().ok()
+            });
+            self.error = made;
+        }
         if self.generation == Some(set.generation()) {
             return;
         }
@@ -186,6 +220,14 @@ impl Materials {
             self.pipelines.insert(name, made);
         }
         self.generation = Some(set.generation());
+    }
+
+    /// Makes the pipelines of material `name` fail inside their error scope from now on, and the game's pipelines
+    /// again.
+    pub fn break_pipeline(&mut self, gpu: &Gpu, set: &ShaderSet, name: &str) {
+        self.broken.push(name.to_string());
+        self.generation = None;
+        self.sync(gpu, set);
     }
 
     /// One pipeline of material `name`, created inside a validation error scope so that a driver's refusal is an
@@ -233,7 +275,11 @@ impl Materials {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("ln_family_fs"),
+                entry_point: Some(if self.broken.iter().any(|b| b == name) {
+                    "ln_family_refused"
+                } else {
+                    "ln_family_fs"
+                }),
                 compilation_options: Default::default(),
                 targets: &[Some(target)],
             }),
@@ -261,7 +307,7 @@ impl Materials {
     /// What a renderer draws the material batches of `frame` with: the first `MAX_MATERIALS` materials it uses that
     /// have pipelines, each with its parameter group, and the frame block's inputs (`out_height` sets the virtual
     /// pixel size).
-    pub fn shade(&self, gpu: &Gpu, frame: &Frame, game: &GameFrame, out_height: u32) -> Shade {
+    pub fn shade(&mut self, gpu: &Gpu, frame: &Frame, game: &GameFrame, out_height: u32) -> Shade {
         let mut used: Vec<MaterialId> = Vec::new();
         for b in &frame.batches {
             if let Pipe::Material { material, .. } = b.pipe
@@ -273,8 +319,19 @@ impl Materials {
         used.truncate(MAX_MATERIALS);
         let mut materials = Vec::new();
         for m in used {
-            let Some(Ok(pipelines)) = self.pipelines.get(m.name()) else {
-                continue;
+            let pipelines = match self.pipelines.get(m.name()) {
+                Some(Ok(pipelines)) => pipelines,
+                found => {
+                    let message = format!("no material shader named `{}` is registered", m.name());
+                    let unknown =
+                        || ShaderError::new(m.name(), ShaderErrorKind::Unknown, None, message);
+                    let error = found.and_then(|f| f.clone().err()).unwrap_or_else(unknown);
+                    self.fallbacks.push(error);
+                    match &self.error {
+                        Some(error) if self.show_errors => error,
+                        _ => continue,
+                    }
+                }
             };
             let values = game.plan.params(m).map_or([[Fx::ZERO; 4]; 4], |p| p.0);
             let params = uniform(gpu, &param_block(&values));

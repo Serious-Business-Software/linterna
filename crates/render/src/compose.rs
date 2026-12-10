@@ -215,7 +215,10 @@ impl Composer {
     pub fn status(&self) -> Vec<(String, ShaderState)> {
         let mut status = self.shaders.status();
         for (name, state) in &mut status {
-            if let Some(Err(e)) = self.chain.custom.get(name.as_str()) {
+            let material = self.materials.pipelines.get(name.as_str());
+            let custom = self.chain.custom.get(name.as_str());
+            let material = material.and_then(|r| r.as_ref().err());
+            if let Some(e) = custom.and_then(|r| r.as_ref().err()).or(material) {
                 *state = ShaderState::FellBack(e.clone());
             }
         }
@@ -231,6 +234,13 @@ impl Composer {
     /// would, and the game's pipelines are made again.
     pub fn force_pipeline_error(&mut self, gpu: &Gpu, name: &str) {
         self.chain.break_pipeline(gpu, &self.shaders, name);
+        self.materials.break_pipeline(gpu, &self.shaders, name);
+    }
+
+    /// Whether materials that are unknown or failed draw with the engine's magenta error material instead of
+    /// plainly, from the next frame on (Fixed rule 10). Hot reload turns it on while its `ShaderWatch` is active (R-5).
+    pub fn show_material_errors(&mut self, on: bool) {
+        self.materials.show_errors = on;
     }
 
     /// Prints a shader failure the first time this composer meets it, and gives its text.
@@ -447,7 +457,9 @@ impl Composer {
             }
         }
         let mut report = self.report(warnings);
-        for e in std::mem::take(&mut self.chain.fallbacks) {
+        let mut failed = std::mem::take(&mut self.chain.fallbacks);
+        failed.append(&mut self.materials.fallbacks);
+        for e in failed {
             let text = self.note(&e);
             if !report.fallbacks.contains(&text) {
                 report.fallbacks.push(text);
