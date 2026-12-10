@@ -5,9 +5,8 @@ use super::Scene;
 use super::paint::{Painter, Px};
 use super::widgets::{font, lines, named, whole};
 use crate::layout::width_of;
-use crate::{Style, WidgetState};
+use crate::{SCROLL_BAR, Style, WidgetState};
 use game::Rgba;
-use game::widget::Axis;
 
 /// The slider at `i`: its label over a 32 high track row, 8 below. The rail is the content box's width (the
 /// track U-4's drags read), filled to the value, with a 12 wide knob centred on the value.
@@ -129,30 +128,39 @@ pub(crate) fn field(p: &mut Painter, scene: &Scene, i: usize, c: Px, style: &Sty
     }
 }
 
-/// A scroll area's bar, 6 wide inside the viewport's far edge, when its content is longer than the viewport:
-/// a track and a thumb as long as the visible part, where the visible part is.
+/// A scroll area's bar, `SCROLL_BAR` wide in the column its layout reserved at its content box's far edge (inside
+/// its padding), exactly when layout reserved it (its content overflows the content box): a track along the
+/// content box and a thumb as long as the content box's share of the content, where the visible part is.
 pub(crate) fn scroll_bar(p: &mut Painter, scene: &Scene, i: usize, text: Rgba) {
     let w = &scene.tree.widgets()[i];
-    let Some(id) = w.id else { return };
-    let Some(size) = scene.layout.content_size(id) else {
+    let Some([axis, offset, max]) = w.id.and_then(|id| scene.layout.scrolled(id)) else {
         return;
     };
     let r = scene.rect(i);
-    let axis = usize::from(w.axis == Axis::Vertical);
-    let (view, total) = (i64::from(r[2 + axis]), i64::from(size[axis].raw() >> 16));
-    if total <= view || view <= 0 {
+    let pad = w.padding.map(i32::from);
+    // The content box: top, right, bottom, left padding inside the rectangle.
+    let c = [
+        r[0] + pad[3],
+        r[1] + pad[0],
+        r[2] - pad[1] - pad[3],
+        r[3] - pad[0] - pad[2],
+    ];
+    let axis = axis as usize;
+    let view = i64::from(c[2 + axis]);
+    let (offset, max) = (offset >> 16, max >> 16);
+    if max <= 0 || view <= 0 {
         return;
     }
-    let offset = i64::from(scene.view.scroll(id)[axis].raw() >> 16).clamp(0, total - view);
+    let total = view + max;
     let thumb = (view * view / total).max(6);
-    let start = (offset * (view - thumb) / (total - view)) as i32;
-    let (thumb, view) = (thumb as i32, view as i32);
+    let start = (offset.clamp(0, max) * (view - thumb) / max) as i32;
+    let (thumb, view, b) = (thumb as i32, view as i32, SCROLL_BAR);
     let (track, bar) = if axis == 1 {
-        let x = r[0] + r[2] - 6;
-        ([x, r[1], 6, view], [x, r[1] + start, 6, thumb])
+        let x = c[0] + c[2] - b;
+        ([x, c[1], b, view], [x, c[1] + start, b, thumb])
     } else {
-        let y = r[1] + r[3] - 6;
-        ([r[0], y, view, 6], [r[0] + start, y, thumb, 6])
+        let y = c[1] + c[3] - b;
+        ([c[0], y, view, b], [c[0] + start, y, thumb, b])
     };
     p.fill(track, named(p, scene, "track", text));
     p.fill(bar, named(p, scene, "edge", text));

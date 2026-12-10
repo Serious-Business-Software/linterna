@@ -374,8 +374,7 @@ impl Showcase {
                             }
                         })
                         .height(Size::Px(120))
-                        .width(Size::Fill(1))
-                        .padding([0, 6, 0, 0]);
+                        .width(Size::Fill(1));
                     }
                 }
                 n.row(|n| {

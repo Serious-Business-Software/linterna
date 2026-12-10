@@ -32,8 +32,8 @@ pub use layout::{
 pub use prompts::{PromptTable, default_prompt};
 pub use strings::Strings;
 pub use theme::{
-    EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState, luminance,
-    packed_px, ratio,
+    EDGE_RATIO, SCROLL_BAR, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState,
+    luminance, packed_px, ratio,
 };
 pub use tween::{APPEAR, DISAPPEAR, Ease, SLIDE, Tween};
 pub use view::UiView;

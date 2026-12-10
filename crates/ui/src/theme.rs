@@ -20,6 +20,10 @@ use std::fmt;
 
 const DEFAULT_JSON: &str = include_str!("theme/default.json");
 
+/// The thickness of every scroll bar in virtual pixels (Clarifications, default theme metrics). A scroll area
+/// whose content overflows reserves this much of its content box, across its axis, for the bar.
+pub const SCROLL_BAR: i32 = 6;
+
 /// A theme file that failed to parse or validate. Displays as `<file>:<line>:<column>: <pointer>: <message>`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ThemeError {
