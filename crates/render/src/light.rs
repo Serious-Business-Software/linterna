@@ -6,24 +6,26 @@ use crate::gpu::Gpu;
 use crate::pipeline::{Instances, make_pipeline};
 
 const LIGHT_BYTES: u64 = std::mem::size_of::<LightInstance>() as u64;
-/// Half floats keep the smooth falloff free of banding and let lights add past 1 before the composite caps them.
-const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 pub(crate) struct Lighting {
     lights: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     instances: Instances,
+    /// The light buffer's format: half floats keep the smooth falloff free of banding and let lights add past 1
+    /// before the composite caps them; `Rgba8Unorm` on a device that cannot render to them (`effect_format`).
+    format: wgpu::TextureFormat,
     /// The light buffer, its size and the composite's bind group on it, kept until the target size changes.
     buffer: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 impl Lighting {
-    /// `world` is the sprite pipelines' layout, whose world bind group carries the camera and palette.
+    /// `world` is the sprite pipelines' layout, whose world bind group carries the camera and palette; `format` is
+    /// the light buffer's.
     pub(crate) fn new(
         device: &wgpu::Device,
         world: &wgpu::PipelineLayout,
-        target_format: wgpu::TextureFormat,
+        [target_format, format]: [wgpu::TextureFormat; 2],
     ) -> Lighting {
         use wgpu::BlendFactor::{Dst, One, Zero};
         let factors = |src_factor, dst_factor| wgpu::BlendComponent {
@@ -43,7 +45,7 @@ impl Lighting {
             &device.create_shader_module(wgpu::include_wgsl!("shaders/light.wgsl")),
             LIGHT_BYTES,
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Uint32],
-            target(LIGHT_FORMAT, add, add),
+            target(format, add, add),
         );
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light buffer"),
@@ -78,6 +80,7 @@ impl Lighting {
             composite,
             layout,
             instances: Instances::new(device, LIGHT_BYTES),
+            format,
             buffer: None,
         }
     }
@@ -145,7 +148,7 @@ impl Lighting {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: LIGHT_FORMAT,
+            format: self.format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });

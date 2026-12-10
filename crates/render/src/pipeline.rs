@@ -248,7 +248,8 @@ impl SpriteRenderer {
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32],
             atlas_target,
         );
-        let lighting = Lighting::new(device, &pipeline_layout, target_format);
+        let light_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
+        let lighting = Lighting::new(device, &pipeline_layout, [target_format, light_format]);
         let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
         let atlas_view = atlas::upload(gpu, None);
         let atlas_groups = bind_groups(device, &layout, &uniforms, &atlas_view, &sampler);

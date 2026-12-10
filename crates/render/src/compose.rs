@@ -98,14 +98,33 @@ pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
     let float = gpu
         .adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
-    let float_render = float
-        .allowed_usages
-        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
+    let float_render = float_renders(&float);
     let max_texture_side = gpu.device.limits().max_texture_dimension_2d;
     DeviceCaps {
         max_texture_side,
         float_render,
         backend,
+    }
+}
+
+/// Whether a format with `features` can hold the light buffer and a post chain's steps: the light pass blends into
+/// it, and bloom filters it as well as rendering to it.
+pub fn float_renders(features: &wgpu::TextureFormatFeatures) -> bool {
+    let flags =
+        wgpu::TextureFormatFeatureFlags::FILTERABLE | wgpu::TextureFormatFeatureFlags::BLENDABLE;
+    features
+        .allowed_usages
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        && features.flags.contains(flags)
+}
+
+/// The format of the light buffer and of a post chain's steps: half floats, or `Rgba8Unorm` on a device that cannot
+/// render to them (WebGL2 without `EXT_color_buffer_float`).
+pub fn effect_format(caps: &DeviceCaps) -> wgpu::TextureFormat {
+    if caps.float_render {
+        wgpu::TextureFormat::Rgba16Float
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
     }
 }
 

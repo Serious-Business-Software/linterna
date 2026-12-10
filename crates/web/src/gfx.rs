@@ -22,7 +22,7 @@ pub async fn init_gfx(window: Arc<Window>, shaders: &[ShaderSource]) -> anyhow::
         .await
         .context("no WebGPU or WebGL2 adapter can draw to the canvas")?;
     let required_limits = if adapter.get_info().backend == wgpu::Backend::Gl {
-        wgpu::Limits::downlevel_webgl2_defaults()
+        render::gpu::web_limits(&adapter.limits())
     } else {
         wgpu::Limits::default()
     };

@@ -35,3 +35,9 @@ impl Gpu {
         format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type)
     }
 }
+
+/// What the web build asks of a WebGL2 adapter: the WebGL2 defaults, raised to the texture sizes the adapter allows,
+/// so a canvas wider than 2048 pixels still fits (render contract, integration notes).
+pub fn web_limits(adapter: &wgpu::Limits) -> wgpu::Limits {
+    wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.clone())
+}

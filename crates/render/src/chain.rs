@@ -18,10 +18,6 @@ use game::{AtlasRect, SpriteId};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
 
-/// What a chain's passes draw into: linear colour in half floats (render contract, integration notes), so 8-bit
-/// rounding happens once, when the chain's result is drawn back into its target.
-const FLOAT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-
 /// Draws a chain's result back into an `OFFSCREEN_FORMAT` texture, texel for texel.
 const COPY: ShaderSource = ShaderSource::post(
     "builtin-copy",
@@ -50,6 +46,10 @@ pub struct Chain {
     sprites: Vec<((SpriteId, AtlasRect), wgpu::TextureView)>,
     /// The frame's quality tier, which sets bloom's levels.
     pub quality: Quality,
+    /// What the passes draw into: linear colour in half floats (render contract, integration notes), so 8-bit
+    /// rounding happens once, when the chain's result is drawn back into its target; `Rgba8Unorm` on a device that
+    /// cannot render to half floats (`effect_format`).
+    format: wgpu::TextureFormat,
     /// Built-in pipelines, made on first use; an error keeps its pass the identity.
     pipelines: BTreeMap<&'static str, Result<wgpu::RenderPipeline, ShaderError>>,
     /// The game's post shaders, by name, made from the shader set of `generation`: a pipeline, or why there is none.
@@ -121,6 +121,7 @@ impl Chain {
             blank,
             sprites,
             quality: Quality::Full,
+            format: crate::compose::effect_format(&crate::compose::device_caps(gpu)),
             pipelines,
             custom: BTreeMap::new(),
             generation: None,
@@ -141,11 +142,9 @@ impl Chain {
         drawn: &[(TargetId, Slot, Filter)],
     ) {
         let size = [area[2], area[3]];
-        // Devices that cannot render to `Rgba16Float` (`DeviceCaps::float_render` false) would take `Rgba8Unorm`
-        // here; that fallback belongs to R-5.
         let (mut a, mut b) = (
-            pool.take_as(gpu, size, FLOAT_FORMAT),
-            pool.take_as(gpu, size, FLOAT_FORMAT),
+            pool.take_as(gpu, size, self.format),
+            pool.take_as(gpu, size, self.format),
         );
         let source = pool.take(gpu, size);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
@@ -221,9 +220,9 @@ impl Chain {
         for s in steps {
             let out = match s.output {
                 BloomTexture::Output => output.clone(),
-                // Levels are half floats too, so 8-bit rounding does not build up from level to level; the same
-                // `Rgba8Unorm` fallback (R-5) would apply here.
-                _ => pool.take_as(gpu, s.size, FLOAT_FORMAT),
+                // Levels are in the chain's format too, so on half floats 8-bit rounding does not build up from
+                // level to level.
+                _ => pool.take_as(gpu, s.size, self.format),
             };
             levels.push((s.output, out.clone()));
             let find = |t| levels.iter().find(|l| l.0 == t).map(|l| l.1.view.clone());
@@ -328,7 +327,7 @@ impl Chain {
             let format = if name == COPY.name {
                 OFFSCREEN_FORMAT
             } else {
-                FLOAT_FORMAT
+                self.format
             };
             let composed = compose(ShaderKind::Post, source.wgsl);
             let made = create(gpu, &self.layout, name, &composed, false, format);
@@ -352,7 +351,7 @@ impl Chain {
                 (ShaderState::FellBack(e), _) => Err(e),
                 (_, Some(c)) if c.kind == ShaderKind::Post => {
                     let broken = self.broken.contains(&name);
-                    create(gpu, &self.layout, &name, &c.composed, broken, FLOAT_FORMAT)
+                    create(gpu, &self.layout, &name, &c.composed, broken, self.format)
                 }
                 _ => continue,
             };
