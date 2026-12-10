@@ -1,11 +1,29 @@
 {
   "images": {
+    "clank": "assets/brawl/sprites/clank.aseprite",
     "coin": { "path": "art/coin.png", "frame": [16, 16] },
     "dirt": "art/dirt.png",
     "dodge_chaser": { "path": "art/dodge_chaser.png", "frame": [16, 16] },
     "dodge_floor": "art/dodge_floor.png",
     "dodge_player": { "path": "art/dodge_player.png", "frame": [16, 16] },
+    "ember": "assets/brawl/sprites/ember.aseprite",
+    "fx_dust": "assets/brawl/ui/fx_dust.aseprite",
+    "fx_spark": "assets/brawl/ui/fx_spark.aseprite",
     "grass": "art/grass.png",
-    "hero": { "path": "art/hero.png", "frame": [16, 16] }
+    "harbor_back": "assets/brawl/stages/harbor_back.png",
+    "harbor_floor": "assets/brawl/stages/harbor_floor.png",
+    "harbor_mid": "assets/brawl/stages/harbor_mid.aseprite",
+    "hero": { "path": "art/hero.png", "frame": [16, 16] },
+    "hud": "assets/brawl/ui/hud.png",
+    "logo": "assets/brawl/ui/logo.png",
+    "market_back": "assets/brawl/stages/market_back.png",
+    "market_floor": "assets/brawl/stages/market_floor.png",
+    "market_mid": "assets/brawl/stages/market_mid.aseprite",
+    "pip": "assets/brawl/sprites/pip.aseprite",
+    "portrait_clank": "assets/brawl/ui/portrait_clank.png",
+    "portrait_ember": "assets/brawl/ui/portrait_ember.png",
+    "portrait_pip": "assets/brawl/ui/portrait_pip.png",
+    "portrait_rook": "assets/brawl/ui/portrait_rook.png",
+    "rook": "assets/brawl/sprites/rook.aseprite"
   }
 }

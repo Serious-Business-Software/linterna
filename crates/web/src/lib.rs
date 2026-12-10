@@ -55,6 +55,7 @@ pub const GAMES: &[&str] = &[
     "playground",
     "wickwood",
     "juice",
+    "knockabout",
 ];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
@@ -114,8 +115,11 @@ pub fn start(
 pub(crate) const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
 /// Juice lab's built-in default config: every effect off.
 pub(crate) const JUICE_CONFIG: &str = include_str!("../../samples/juice.json");
+/// Knockabout's built-in default config: hit stop, shake, sparks and slow motion on the deciding knockout.
+pub(crate) const KNOCKABOUT_CONFIG: &str = include_str!("../../samples/knockabout.json");
 
-/// The audio player for a game that has sounds (Pong and Wickwood), built on `backend`; `None` for a silent game.
+/// The audio player for a game that has sounds (Pong, Wickwood and Knockabout), built on `backend`; `None` for a
+/// silent game.
 pub fn game_audio_player<B: audio::AudioBackend>(
     game_name: &str,
     backend: B,
@@ -123,6 +127,7 @@ pub fn game_audio_player<B: audio::AudioBackend>(
     match game_name {
         "pong" => Some(pong::sounds::audio_player(backend)),
         "wickwood" => Some(wickwood::sounds::sounds().player(backend)),
+        "knockabout" => Some(samples::brawl::sounds::sounds().player(backend)),
         _ => None,
     }
 }
@@ -154,6 +159,7 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
         ),
         "wickwood" => validate_restart::<wickwood::Wickwood>(WICKWOOD_CONFIG, sets),
         "juice" => validate_restart::<samples::juice::JuiceLab>(JUICE_CONFIG, sets),
+        "knockabout" => validate_restart::<samples::brawl::Knockabout>(KNOCKABOUT_CONFIG, sets),
         other => Err(format!(
             "unknown game {other:?}; valid games: {}",
             GAMES.join(", ")

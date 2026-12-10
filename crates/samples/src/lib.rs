@@ -4,6 +4,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod brawl;
 pub mod dodge;
 pub mod juice;
 pub mod platformer;
