@@ -6,7 +6,7 @@
 use anyhow::{Context, Result, bail, ensure};
 
 mod flatten;
-pub use flatten::flatten;
+pub use flatten::{Layers, flatten, flatten_layers};
 
 /// The widest or tallest canvas or cel accepted, in pixels.
 pub const MAX_SIDE: u16 = 4096;

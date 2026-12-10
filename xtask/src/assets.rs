@@ -55,6 +55,20 @@ pub enum Image {
     Path(String),
     /// Frames of `frame` size, read row by row.
     Strip(Strip),
+    /// An Aseprite file with only some of its layers drawn.
+    Layered(Layered),
+}
+
+/// An Aseprite file drawn from the layers named in `layers` (hidden in the file or not; a group with its visible
+/// layers), or from its visible layers but those in `hide_layers` (a guide or a reference sketch). Name one of the two.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Layered {
+    pub path: String,
+    #[serde(default)]
+    pub layers: Vec<String>,
+    #[serde(default)]
+    pub hide_layers: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -69,12 +83,26 @@ impl Image {
         match self {
             Image::Path(p) => p,
             Image::Strip(s) => &s.path,
+            Image::Layered(l) => &l.path,
         }
+    }
+
+    /// The layers to draw from an Aseprite file.
+    pub fn layers(&self) -> Result<crate::aseprite::Layers> {
+        use crate::aseprite::Layers;
+        let Image::Layered(l) = self else {
+            return Ok(Layers::Visible);
+        };
+        Ok(match (l.layers.is_empty(), l.hide_layers.is_empty()) {
+            (false, true) => Layers::Only(l.layers.clone()),
+            (true, false) => Layers::Hide(l.hide_layers.clone()),
+            _ => bail!("{}: name one of layers and hide_layers", l.path),
+        })
     }
 
     pub fn frame(&self) -> Option<[u32; 2]> {
         match self {
-            Image::Path(_) => None,
+            Image::Path(_) | Image::Layered(_) => None,
             Image::Strip(s) => Some(s.frame),
         }
     }
@@ -271,12 +299,16 @@ pub struct FileClip {
 /// Reads an Aseprite image: its flattened frames, and its clips. A forward tag loops, a reverse tag loops its
 /// frames backwards, a ping-pong tag bounces (a ping-pong reverse tag from its last frame), and a forward or
 /// reverse tag set to repeat once plays once; other repeat counts loop. Untagged files get one looping clip.
-pub fn read_aseprite(path: &Path, name: &str) -> Result<(Vec<Rgba>, Vec<FileClip>)> {
+pub fn read_aseprite(
+    path: &Path,
+    name: &str,
+    layers: &crate::aseprite::Layers,
+) -> Result<(Vec<Rgba>, Vec<FileClip>)> {
     let bytes = std::fs::read(path).with_context(|| format!("read {}", path.display()))?;
     let ase =
         crate::aseprite::parse(&bytes).with_context(|| format!("parse {}", path.display()))?;
-    let frames =
-        crate::aseprite::flatten(&ase).with_context(|| format!("flatten {}", path.display()))?;
+    let frames = crate::aseprite::flatten_layers(&ase, layers)
+        .with_context(|| format!("flatten {}", path.display()))?;
     let ms = |f: u16| (f, u32::from(ase.frames[usize::from(f)].duration_ms));
     let all = (0..ase.frames.len() as u16).map(ms).collect();
     let mut clips = Vec::new();
@@ -355,10 +387,15 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
                 image.frame().is_none(),
                 "image {name}: an Aseprite file has its own frames"
             );
-            let (split, clips) = read_aseprite(&dir.join(image.path()), name)?;
+            let layers = image.layers().with_context(|| format!("image {name}"))?;
+            let (split, clips) = read_aseprite(&dir.join(image.path()), name, &layers)?;
             file_clips.extend(clips);
             split
         } else {
+            ensure!(
+                !matches!(image, Image::Layered(_)),
+                "image {name}: only an Aseprite file has layers to pick"
+            );
             let img = read_png(&dir.join(image.path()))?;
             split_frames(&img, image.frame()).with_context(|| format!("image {name}"))?
         };

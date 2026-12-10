@@ -120,3 +120,45 @@ fn aseprite_images_refuse_frame_sizes_and_clashing_clip_names() {
         "{err}"
     );
 }
+
+#[test]
+fn an_image_picks_its_aseprite_layers_by_name() {
+    let root = game(
+        "layers",
+        r#"{"images": {
+            "hero": {"path": "hero.aseprite", "layers": ["hidden"]},
+            "dust": {"path": "dust.ase", "hide_layers": []}
+        }}"#,
+    );
+    let refused = pack_game(&root).unwrap_err();
+    std::fs::write(
+        root.join("assets.json"),
+        r#"{"images": {"hero": {"path": "hero.aseprite", "layers": ["hidden"]}}}"#,
+    )
+    .unwrap();
+    let packed = pack_game(&root).unwrap();
+    std::fs::write(
+        root.join("assets.json"),
+        r#"{"images": {"hero": {"path": "hero.aseprite", "hide_layers": ["guide"]}}}"#,
+    )
+    .unwrap();
+    let missing = pack_game(&root).unwrap_err();
+    std::fs::remove_dir_all(&root).unwrap();
+    assert!(
+        format!("{refused:#}").contains("name one of layers and hide_layers"),
+        "{refused:#}"
+    );
+    assert!(
+        format!("{missing:#}").contains("no layer \"guide\""),
+        "{missing:#}"
+    );
+    let hero = packed.sprites.iter().find(|s| s.0 == "hero").unwrap();
+    let [page, x, y, w, h] = packed.rects[hero.1 as usize];
+    let page = &packed.pages[page as usize];
+    for row in 0..h {
+        for col in 0..w {
+            let at = (((y + row) * page.w + x + col) * 4) as usize;
+            assert_eq!(page.px[at..at + 4], [9, 9, 9, 255], "only the hidden layer");
+        }
+    }
+}

@@ -495,6 +495,8 @@ List your images in an `assets.json` and run `cargo xtask assets <game>` (the cr
 { "images": { "hero": "art/hero.aseprite" } }
 ```
 
+To pick layers, give the image as an object: `{ "path": "art/stage.aseprite", "layers": ["mid"] }` draws only the named layers (even ones hidden in the file; a named group draws its visible layers), and `{ "path": "art/hero.aseprite", "hide_layers": ["guide", "sketch"] }` draws the visible layers but those. Name one of the two; a name no layer has is an error that lists the file's layers.
+
 With tags `walk` and `Hit Back` in `hero.aseprite`, `cargo xtask assets <game>` writes `sprites::clip_hero_walk` and `sprites::clip_hero_hit_back`. They take your game's tick rate, because Aseprite times frames in milliseconds and the clip turns them into ticks without drifting:
 
 ```rust
