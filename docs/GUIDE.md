@@ -469,6 +469,8 @@ Music and stopping follow events too, so they stay in step with `tick` and with 
 
 One event kind may appear in `events`, `music_events` and `stop_events` at once: the stop runs first, then the music switch, then the event's own sound. A `stop_events` entry names exactly one of `{"sound": "<name>"}` (every playing copy stops at once) or `{"bus": "<bus>", "fade": <seconds>}`. A bus fade fades what is playing at that moment; it does not lower the bus's volume, so a sound or a `music_events` track started afterwards plays at the usual level. To check the wiring in a test, make the player on a recording backend, `sounds.player(linterna::audio::NullBackend::recording())?`, hand it a tick's events with `handle_events(session.events(), 0.0, 10.0)` and read `backend().recorded()` (`crates/linterna/tests/sounds.rs` does this).
 
+A sound effect loops when its `events` entry says `"looping": true`, for ambience such as a crowd or a machine's hum. It plays until something stops it: an event in its own `stop_on` list (`"stop_on": ["victory", "music_title"]`), a `stop_events` entry naming its sound, or the event again, which starts the loop over instead of stacking a second copy.
+
 `AudioPlayer` also has `crossfade_music`, `stop_sound` and `fade_bus` for tools that drive it directly.
 
 Sounds can be WAV or Ogg Vorbis. Ship Ogg: it is several times smaller in the binary and the browser download. Keep the WAV sources in `audio/source/<name>.wav` in your crate and run `cargo xtask audio`, which encodes each to `audio/<name>.ogg` with a pure-Rust Vorbis encoder and records what each file was made from in `audio/encoded.json`; `cargo xtask audio --check` fails if any file is stale. Then point the config and `.file(..)` at the `.ogg` files.

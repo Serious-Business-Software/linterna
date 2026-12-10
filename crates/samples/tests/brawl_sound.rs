@@ -101,7 +101,7 @@ fn every_event_plays_a_sound_or_switches_the_music() {
 }
 
 #[test]
-fn the_victory_sting_fades_the_stage_music_and_the_title_stops_the_crowd() {
+fn the_crowd_loops_until_the_victory_sting_fades_the_stage_music_or_the_title_stops_it() {
     let mut player = sounds::sounds().player(NullBackend::recording()).unwrap();
     let event = |kind| {
         [Event {
@@ -112,8 +112,19 @@ fn the_victory_sting_fades_the_stage_music_and_the_title_stops_the_crowd() {
     };
     player.handle_events(&event("music_market"), 0.0, 160.0);
     player.handle_events(&event("crowd_loop"), 0.0, 160.0);
+    let crowd = player.backend().recorded().last().unwrap();
+    assert!(
+        crowd.sound == "crowd_loop" && crowd.looping,
+        "the crowd loops"
+    );
     player.handle_events(&event("victory"), 0.0, 160.0);
     let commands = player.backend().commands().to_vec();
+    assert!(
+        commands
+            .iter()
+            .any(|c| matches!(c, AudioCommand::StopSound { sound } if sound == "crowd_loop")),
+        "the victory stops the crowd: {commands:?}"
+    );
     assert!(
         commands.iter().any(|c| matches!(
             c,
@@ -126,6 +137,8 @@ fn the_victory_sting_fades_the_stage_music_and_the_title_stops_the_crowd() {
     );
     let sting = player.backend().recorded().last().unwrap();
     assert_eq!((sting.sound.as_str(), sting.bus), ("victory", Bus::Music));
+    player.handle_events(&event("crowd_loop"), 0.0, 160.0);
+    player.backend_mut().clear_recorded();
     player.handle_events(&event("music_title"), 0.0, 160.0);
     let commands = player.backend().commands();
     assert!(

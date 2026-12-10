@@ -124,3 +124,85 @@ fn music_and_stop_events_are_checked() {
     let good = AudioConfig::from_json(r#"{"stop_events":{"x":{"bus":"sfx"}}}"#).unwrap();
     assert_eq!(good.stop_events["x"].fade, 0.0);
 }
+
+/// A backend that plays into a `Mixer` rendered by hand, the way the desktop backend's callback does.
+struct MixerBackend(audio::Mixer);
+
+impl audio::AudioBackend for MixerBackend {
+    fn play_one_shot(
+        &mut self,
+        _: &str,
+        sound: &std::sync::Arc<audio::SoundData>,
+        p: audio::PlayParams,
+    ) {
+        self.0.play_one_shot(std::sync::Arc::clone(sound), p);
+    }
+    fn play_music(&mut self, _: &str, sound: &std::sync::Arc<audio::SoundData>, volume: f32) {
+        self.0.play_music(std::sync::Arc::clone(sound), volume);
+    }
+    fn stop_music(&mut self) {
+        self.0.stop_music();
+    }
+    fn set_volume(&mut self, bus: Bus, volume: f32) {
+        self.0.set_volume(bus, volume);
+    }
+    fn volume(&self, bus: Bus) -> f32 {
+        self.0.volume(bus)
+    }
+    fn stop_sound(&mut self, _: &str, sound: &std::sync::Arc<audio::SoundData>) {
+        self.0.stop_sound(sound);
+    }
+}
+
+#[test]
+fn a_looping_event_plays_until_an_event_stops_it() {
+    let config = AudioConfig::from_json(
+        r#"{
+  "sounds": { "hum": "h.wav", "lost": "l.wav" },
+  "events": {
+    "hum": { "sound": "hum", "looping": true, "stop_on": ["quiet", "lost"] },
+    "lost": { "sound": "lost" }
+  }
+}"#,
+    )
+    .unwrap();
+    assert!(config.events["hum"].looping && !config.events["lost"].looping);
+    let mut player = AudioPlayer::new(MixerBackend(audio::Mixer::new(22_050)), config);
+    for name in ["hum", "lost"] {
+        player.load_sound_bytes(name, &tiny_wav()).unwrap();
+    }
+    let mut out = vec![0.0; 2 * 64];
+    player.handle_events(&[event("hum")], 0.0, 10.0);
+    player.handle_events(&[event("hum")], 0.0, 10.0);
+    player.backend_mut().0.render_stereo(&mut out);
+    // The sound is four frames long: a one-shot would be over, the loop goes on, and the event again restarts it.
+    assert_eq!(player.backend().0.active_voices(), 1);
+    player.handle_events(&[event("lost")], 0.0, 10.0);
+    player.backend_mut().0.render_stereo(&mut out);
+    assert_eq!(player.backend().0.active_voices(), 0, "lost stops the hum");
+    player.handle_events(&[event("hum")], 0.0, 10.0);
+    player.handle_event_records(
+        &[EventRecord {
+            kind: "quiet".into(),
+            id: 0,
+            value: 0,
+        }],
+        0.0,
+        10.0,
+    );
+    assert_eq!(
+        player.backend().0.active_voices(),
+        0,
+        "so does a replayed quiet"
+    );
+    let mut recorder = AudioPlayer::new(
+        NullBackend::recording(),
+        AudioConfig::from_json(
+            r#"{"sounds":{"hum":"h.wav"},"events":{"hum":{"sound":"hum","looping":true}}}"#,
+        )
+        .unwrap(),
+    );
+    recorder.load_sound_bytes("hum", &tiny_wav()).unwrap();
+    recorder.handle_events(&[event("hum")], 0.0, 10.0);
+    assert!(recorder.backend().recorded()[0].looping);
+}
