@@ -21,6 +21,8 @@ pub mod platform;
 pub mod progress;
 pub mod saves;
 pub mod screenshot;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+pub mod shader_watch;
 pub mod stats;
 pub mod toast;
 pub mod view;
