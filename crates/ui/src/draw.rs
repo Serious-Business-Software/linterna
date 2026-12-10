@@ -8,7 +8,7 @@ mod widgets;
 
 pub use paint::text_color;
 
-use crate::{Layout, Strings, Theme, UiEnv, UiView, WidgetState};
+use crate::{Layout, SLIDE, Strings, Theme, UiEnv, UiView, WidgetState};
 use game::widget::{Role, UiTree};
 use game::{DrawIds, DrawList, Rgba, WidgetId};
 use paint::{Painter, Px, clip_of};
@@ -75,8 +75,8 @@ impl Scene<'_> {
     }
 }
 
-/// Appends `tree` as laid out in `layout`, in `theme` for `env`, to `out` (Fixed rule 17). Draws nothing for an
-/// empty tree.
+/// Appends `tree` as laid out in `layout`, in `theme` for `env`, to `out` (Fixed rule 17), with the roots leaving
+/// the tree fading out after it (Fixed rule 18). Draws nothing for an empty tree with nothing leaving.
 pub fn draw(
     tree: &UiTree,
     layout: &Layout,
@@ -86,7 +86,7 @@ pub fn draw(
     view: &UiView,
     out: &mut DrawList,
 ) {
-    if tree.is_empty() {
+    if tree.is_empty() && view.leaving.is_empty() {
         return;
     }
     let scene = Scene {
@@ -102,19 +102,64 @@ pub fn draw(
         layer: SCREEN_LAYER,
         clip: None,
         theme,
+        shift: 0,
+        alpha: 1.0,
     };
+    let appear = |id: Option<WidgetId>| {
+        let t = id.and_then(|id| view.appearing(id))?;
+        Some(((1.0 - t) * SLIDE, t))
+    };
+    paint(&mut p, &scene, None, appear);
+    for l in &view.leaving {
+        let (tree, layout) = (&l.snap.0, &l.snap.1);
+        let old = Scene {
+            tree,
+            layout,
+            ..scene
+        };
+        let root = tree.widgets()[l.root].id;
+        let motion = view.leaving_motion(l);
+        paint(&mut p, &old, Some(l.root), |id| {
+            (id == root).then_some(motion)
+        });
+    }
+    (p.shift, p.alpha) = (0, 1.0);
+    overlay::tooltip(&mut p, &scene);
+    overlay::ghost(&mut p, &scene);
+}
+
+/// Draws the scene's widgets (only those under root `only` when given), each moved down and faded by its own
+/// `motion` and its containers', then the scroll bars and the focus ring.
+fn paint(
+    p: &mut Painter,
+    scene: &Scene,
+    only: Option<usize>,
+    motion: impl Fn(Option<WidgetId>) -> Option<(f32, f32)>,
+) {
+    let (tree, layout, env, theme) = (scene.tree, scene.layout, scene.env, p.theme);
     // Items inside a scroll area are cut to its viewport (Fixed rule 17).
     let clip = |i: usize| layout.clip(i).map(|r| clip_of(r.to_px()));
     let widgets = tree.widgets();
     let mut layers = vec![SCREEN_LAYER; widgets.len()];
+    let mut roots = vec![0; widgets.len()];
+    let mut moves = vec![(0.0, 1.0); widgets.len()];
     let (mut screens, mut modals) = (0, 0);
     for (i, w) in widgets.iter().enumerate() {
+        let (dy, alpha) = w.parent.map_or((0.0, 1.0), |q| moves[q]);
+        let (own_dy, own_alpha) = motion(w.id).unwrap_or((0.0, 1.0));
+        moves[i] = (dy + own_dy, alpha * own_alpha);
+        roots[i] = w.parent.map_or(i, |q| roots[q]);
+        let shown = only.is_none_or(|r| r == roots[i]);
+        (p.shift, p.alpha) = (moves[i].0.round() as i32, moves[i].1);
         layers[i] = match (w.parent, w.role) {
             (Some(parent), _) => layers[parent],
             (None, Role::Modal) => {
                 (p.layer, p.clip) = (SCRIM_LAYER, None);
                 let scrim = theme.color("scrim", env.contrast);
-                p.fill([0, 0, 1280, 720], scrim.unwrap_or(Rgba::new(0, 0, 0, 179)));
+                if shown {
+                    p.shift = 0;
+                    p.fill([0, 0, 1280, 720], scrim.unwrap_or(Rgba::new(0, 0, 0, 179)));
+                }
                 modals += 1;
                 MODAL_LAYER + (modals - 1).min(MODAL_LAYER_COUNT)
             }
@@ -123,26 +168,31 @@ pub fn draw(
                 SCREEN_LAYER + (screens - 1).min(SCREEN_LAYER_COUNT)
             }
         };
-        (p.layer, p.clip) = (layers[i], clip(i));
-        widget(&mut p, &scene, i);
+        if shown {
+            (p.layer, p.clip, p.shift) = (layers[i], clip(i), moves[i].0.round() as i32);
+            widget(p, scene, i);
+        }
     }
+    let moved = |p: &mut Painter, i: usize| {
+        (p.layer, p.clip) = (layers[i], clip(i));
+        (p.shift, p.alpha) = (moves[i].0.round() as i32, moves[i].1);
+        only.is_none_or(|r| r == roots[i])
+    };
     // Scroll bars draw over their content, in their root's layer.
     for (i, w) in widgets.iter().enumerate() {
-        if matches!(w.role, Role::Scroll | Role::List) {
-            (p.layer, p.clip) = (layers[i], clip(i));
+        if matches!(w.role, Role::Scroll | Role::List) && moved(p, i) {
             let text = theme
                 .style(w.role, w.class, scene.state(i), env.contrast)
                 .text;
-            values::scroll_bar(&mut p, &scene, i, text);
+            values::scroll_bar(p, scene, i, text);
         }
     }
     // The focus ring, 3 wide outside the focused widget, over its neighbours in its root's layer.
-    if let Some(i) = tree.focus().and_then(|id| tree.index(id)) {
-        (p.layer, p.clip) = (layers[i], clip(i));
+    if let Some(i) = tree.focus().and_then(|id| tree.index(id))
+        && moved(p, i)
+    {
         p.ring(scene.rect(i), 3, theme.focus_color(env.contrast));
     }
-    overlay::tooltip(&mut p, &scene);
-    overlay::ghost(&mut p, &scene);
 }
 
 /// How many layers past the first screens and modals may take.

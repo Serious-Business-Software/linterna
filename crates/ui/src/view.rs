@@ -1,13 +1,26 @@
 //! Host-owned presentation, keyed by widget id, never serialized into state: hover, the pressed widget, scroll
-//! offsets, the drag ghost, the edit buffer and the tooltip. Layout reads only the scroll offsets.
+//! offsets, the drag ghost, the edit buffer, the tooltip and the appear and disappear tweens. Layout reads only the
+//! scroll offsets.
 
-use crate::Layout;
+use crate::{APPEAR, DISAPPEAR, Layout, UiEnv};
 use fixed::{Fx, Vec2Fx};
 use game::WidgetId;
 use game::widget::{Role, UiTree};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// A tree and its layout as the resolver saw them, kept to draw roots that leave it.
+pub(crate) type Snapshot = Arc<(UiTree, Layout)>;
+
+/// A root fading out of the tree: the snapshot it is drawn from, its index there and when it left.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Leaving {
+    pub snap: Snapshot,
+    pub root: usize,
+    pub start: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiView {
     scroll: BTreeMap<WidgetId, [Fx; 2]>,
     pub(crate) tooltip: Option<WidgetId>,
@@ -17,6 +30,16 @@ pub struct UiView {
     pub(crate) pressed: Option<WidgetId>,
     /// The focus the scroll offsets were last moved to show.
     pub(crate) revealed: Option<WidgetId>,
+    /// Presentation time in milliseconds, from `advance`.
+    clock: u64,
+    /// The named widgets of the tree last advanced.
+    seen: BTreeSet<WidgetId>,
+    /// When each appearing widget entered the tree.
+    appear: BTreeMap<WidgetId, u64>,
+    pub(crate) leaving: Vec<Leaving>,
+    /// The tree the resolver saw first after the last `advance`, and whether it has been taken since.
+    last: Option<Snapshot>,
+    taken: bool,
 }
 
 impl UiView {
@@ -59,6 +82,92 @@ impl UiView {
 
     pub fn set_scroll(&mut self, id: WidgetId, offset: [Fx; 2]) {
         self.scroll.insert(id, offset);
+    }
+
+    /// Moves presentation time on by `dt_ms` of the host's frame clock and compares `tree` with the tree last
+    /// advanced: each widget that entered starts an appear tween (the outermost only, so a new screen tweens once),
+    /// and each root that left starts a disappear tween, drawn from the tree the resolver last saw. Reduce motion
+    /// ends every tween at once and starts none. Finished tweens are dropped.
+    pub fn advance(&mut self, tree: &UiTree, dt_ms: u32, env: &UiEnv) {
+        self.clock += u64::from(dt_ms);
+        self.taken = false;
+        let widgets = tree.widgets();
+        let now: BTreeSet<WidgetId> = widgets.iter().filter_map(|w| w.id).collect();
+        if env.reduce_motion {
+            (self.appear, self.leaving, self.last) = Default::default();
+            self.seen = now;
+            return;
+        }
+        let new = |id: Option<WidgetId>| id.filter(|id| !self.seen.contains(id));
+        let entered: Vec<WidgetId> = widgets
+            .iter()
+            .filter_map(|w| {
+                let id = new(w.id)?;
+                let mut up = w.parent;
+                while let Some(p) = up {
+                    if new(widgets[p].id).is_some() {
+                        return None;
+                    }
+                    up = widgets[p].parent;
+                }
+                Some(id)
+            })
+            .collect();
+        for id in entered {
+            self.appear.insert(id, self.clock);
+        }
+        if let Some(snap) = self.last.clone() {
+            for (root, w) in snap.0.widgets().iter().enumerate() {
+                let gone =
+                    w.id.filter(|id| self.seen.contains(id) && !now.contains(id));
+                if let (None, Some(_)) = (w.parent, gone) {
+                    let (snap, start) = (snap.clone(), self.clock);
+                    self.leaving.push(Leaving { snap, root, start });
+                }
+            }
+        }
+        let clock = self.clock;
+        self.appear.retain(|_, &mut s| !APPEAR.done(clock - s));
+        self.leaving.retain(|l| !DISAPPEAR.done(clock - l.start));
+        self.seen = now;
+    }
+
+    /// How far widget `id`'s appear tween has come, eased; `None` when it is not appearing.
+    pub fn appearing(&self, id: WidgetId) -> Option<f32> {
+        let start = self.appear.get(&id)?;
+        Some(APPEAR.at(self.clock - start))
+    }
+
+    /// The roots leaving the tree, oldest first, with how far each disappear tween has come, eased.
+    pub fn disappearing(&self) -> Vec<(WidgetId, f32)> {
+        self.leaving
+            .iter()
+            .filter_map(|l| {
+                let id = l.snap.0.widgets()[l.root].id?;
+                Some((id, DISAPPEAR.at(self.clock - l.start)))
+            })
+            .collect()
+    }
+
+    /// How far down, in virtual pixels, and how opaque the leaving root `l` draws.
+    pub(crate) fn leaving_motion(&self, l: &Leaving) -> (f32, f32) {
+        let p = DISAPPEAR.at(self.clock - l.start);
+        (p * crate::SLIDE, 1.0 - p)
+    }
+
+    /// The resolver's tree and layout, kept once per frame (and only when they changed) for roots that leave.
+    pub(crate) fn saw(&mut self, tree: &UiTree, layout: &Layout, env: &UiEnv) {
+        if self.taken || env.reduce_motion {
+            return;
+        }
+        self.taken = true;
+        if self
+            .last
+            .as_ref()
+            .is_none_or(|s| s.0 != *tree || s.1 != *layout)
+        {
+            self.last = Some(Arc::new((tree.clone(), layout.clone())));
+        }
     }
 
     /// Sets scroll area `id`'s offset along `axis` (0 across, 1 down) to `raw` units.

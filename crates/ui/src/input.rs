@@ -136,6 +136,7 @@ impl Resolver {
             layout,
             cues: Vec::new(),
         };
+        view.saw(tree, layout, env);
         if let Some(action) = inputs.ui.take() {
             self.push(action);
         }

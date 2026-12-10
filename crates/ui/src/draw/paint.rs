@@ -63,22 +63,33 @@ pub(crate) struct Painter<'a> {
     /// The viewport the items are cut to, for widgets inside a scroll area.
     pub clip: Option<ClipRect>,
     pub theme: &'a Theme,
+    /// How far down the items move, in whole virtual pixels, and how opaque fills are, for tweens. Text and
+    /// sprites, which draw in palette colours, show only from half opacity.
+    pub shift: i32,
+    pub alpha: f32,
 }
 
 impl Painter<'_> {
     pub fn push(&mut self, item: DrawItem) {
         let id = self.ids.one();
         match self.clip {
-            Some(clip) => self.out.push_clipped(id, true, item, clip),
+            Some(c) => {
+                let y =
+                    (i32::from(c.y) + self.shift).clamp(i32::from(i16::MIN), i32::from(i16::MAX));
+                let clip = ClipRect::new(c.x, y as i16, c.w, c.h);
+                self.out.push_clipped(id, true, item, clip)
+            }
             None => self.out.push_in(Space::Screen, id, true, item),
         }
     }
 
     /// A flat rectangle; nothing when it is empty or invisible.
-    pub fn fill(&mut self, r: Px, color: Rgba) {
+    pub fn fill(&mut self, r: Px, mut color: Rgba) {
+        color.a = (f32::from(color.a) * self.alpha.clamp(0.0, 1.0)).round() as u8;
         if r[2] <= 0 || r[3] <= 0 || color.a == 0 {
             return;
         }
+        let r = [r[0], r[1] + self.shift, r[2], r[3]];
         let half = Vec2Fx::new(Fx(r[2] << 15), Fx(r[3] << 15));
         let center = WorldPos::from_units(fx(r[0]).add(half.x), fx(r[1]).add(half.y));
         let (shape, layer) = (FillShape::Rect, self.layer);
@@ -132,7 +143,11 @@ impl Painter<'_> {
         let Some(frame) = sprite.rect(0) else {
             return;
         };
+        if self.alpha < 0.5 {
+            return;
+        }
         let (w, h) = (frame.w, frame.h);
+        let r = [r[0], r[1] + self.shift, r[2], r[3]];
         let slice = NineSlice::new([w, h], [w / 3; 2], [h / 3; 2]);
         let at = Vec2Fx::new(fx(r[0]), fx(r[1]));
         let size = Vec2Fx::new(fx(r[2]), fx(r[3]));
@@ -143,9 +158,10 @@ impl Painter<'_> {
 
     /// `frame` of `sprite` stretched over `r`.
     pub fn sprite(&mut self, r: Px, sprite: SpriteId, frame: u16) {
-        if r[2] <= 0 || r[3] <= 0 {
+        if r[2] <= 0 || r[3] <= 0 || self.alpha < 0.5 {
             return;
         }
+        let r = [r[0], r[1] + self.shift, r[2], r[3]];
         let half = Vec2Fx::new(Fx(r[2] << 15), Fx(r[3] << 15));
         let center = WorldPos::from_units(fx(r[0]).add(half.x), fx(r[1]).add(half.y));
         self.push(DrawItem::Sprite {
@@ -161,11 +177,11 @@ impl Painter<'_> {
 
     /// One line of text in the default font at `px`, its top-left at `(x, y)`.
     pub fn text(&mut self, x: i32, y: i32, text: &str, px: u16, color: Rgba) {
-        if text.is_empty() {
+        if text.is_empty() || self.alpha < 0.5 {
             return;
         }
         self.push(DrawItem::Text {
-            pos: WorldPos::from_units(fx(x), fx(y)),
+            pos: WorldPos::from_units(fx(x), fx(y + self.shift)),
             text: text.to_string(),
             font: FontId::DEFAULT,
             px,

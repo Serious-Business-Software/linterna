@@ -12,6 +12,7 @@ mod layout;
 mod prompts;
 mod strings;
 mod theme;
+mod tween;
 mod view;
 mod warning;
 
@@ -30,5 +31,6 @@ pub use theme::{
     EDGE_RATIO, Style, TEXT_RATIO, Theme, ThemeError, ThemeWatch, WidgetState, luminance,
     packed_px, ratio,
 };
+pub use tween::{APPEAR, DISAPPEAR, Ease, SLIDE, Tween};
 pub use view::UiView;
 pub use warning::UiWarning;
