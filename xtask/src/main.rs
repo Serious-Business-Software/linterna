@@ -17,7 +17,7 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(Box<GateArgs>),
-    /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
+    /// Build the browser games into dist/web/<game>/: Pong, Lantern, the playground, Wickwood and Juice lab.
     Web,
     /// Package one game for macOS or the web.
     Bundle {
@@ -39,9 +39,23 @@ enum Command {
         /// Instead, write the Xcode project for running on a device into ios/<Name>/ (or --out) and run xcodegen.
         #[arg(long, conflicts_with_all = ["run", "release", "target"])]
         xcode: bool,
-        /// With --xcode, the folder for the project, inside the repository.
-        #[arg(long, requires = "xcode")]
+        /// Instead, add one to `ios_build` in the game's manifest and regenerate its Xcode project (or --out).
+        #[arg(long, conflicts_with_all = ["run", "release", "target", "xcode"])]
+        bump_build: bool,
+        /// With --xcode or --bump-build, the folder for the project, inside the repository.
+        #[arg(long)]
         out: Option<std::path::PathBuf>,
+    },
+    /// Write a game's screenshots headlessly, with no window or simulator.
+    Screenshots {
+        /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
+        package: String,
+        /// At every display size App Store Connect needs, for each of the game's `Game::store_scenes`.
+        #[arg(long, required = true)]
+        app_store: bool,
+        /// The folder for them (default dist/app-store/<Name>/).
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
@@ -113,14 +127,27 @@ fn main() -> anyhow::Result<ExitCode> {
             release,
             run,
             xcode,
+            bump_build,
             out,
         } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-            if xcode {
+            if out.is_some() && !xcode && !bump_build {
+                anyhow::bail!("--out needs --xcode or --bump-build");
+            }
+            if bump_build {
+                let build = xtask::ios::bump_build(root, &package)?;
+                println!("{package} is now build {build}");
+                xtask::ios_xcode::generate(root, &package, out.as_deref())?;
+            } else if xcode {
                 xtask::ios_xcode::generate(root, &package, out.as_deref())?;
             } else {
                 xtask::ios::build(root, &package, target, release, run.as_deref())?;
             }
+            true
+        }
+        Command::Screenshots { package, out, .. } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::app_store::screenshots(root, &package, out.as_deref())?;
             true
         }
         Command::Fonts { check } => {

@@ -49,6 +49,17 @@ pub struct Platform {
 }
 
 impl Platform {
+    /// A phone or tablet that the player is touching, as the iOS runner starts and App Store screenshots draw:
+    /// touch, mobile and touch as the last input, with no safe area.
+    pub fn touch_screen() -> Platform {
+        Platform {
+            touch: true,
+            mobile: true,
+            last_input: InputKind::Touch,
+            safe_area: SafeArea::default(),
+        }
+    }
+
     /// Whether prompts should say "Tap" rather than name keys or buttons: the player is touching the screen.
     pub fn prefers_touch_prompts(&self) -> bool {
         self.last_input == InputKind::Touch

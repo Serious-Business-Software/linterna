@@ -315,6 +315,7 @@ impl<G: Game> Game for Shell<G> {
     const ESCAPE: crate::EscapeKey = crate::EscapeKey::Back;
     const ORIENTATION: crate::platform::Orientation = G::ORIENTATION;
     const TOUCH: crate::platform::TouchMode = G::TOUCH;
+    const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
 
     fn init(config: &Self::Config, seed: u32) -> Result<Self, ConfigError> {
         let inner = G::init(config, seed)?;
@@ -424,6 +425,14 @@ impl<G: Game> Game for Shell<G> {
             G::draw_in(&state.inner, platform, view, out);
         } else {
             Self::draw_on(state, platform, out);
+        }
+    }
+
+    fn draw_with(state: &Self, ctx: &crate::progress::DrawCtx, out: &mut DrawList) {
+        if state.phase == ShellPhase::Playing {
+            G::draw_with(&state.inner, ctx, out);
+        } else {
+            ctx.draw_without_record::<Self>(state, out);
         }
     }
 
@@ -541,6 +550,14 @@ impl<G: Game> Game for Shell<G> {
 
     fn shaders() -> &'static [ShaderSource] {
         G::shaders()
+    }
+
+    fn achievements() -> &'static [crate::progress::Achievement] {
+        G::achievements()
+    }
+
+    fn score_tables() -> &'static [crate::progress::ScoreTable] {
+        G::score_tables()
     }
 
     /// The game's widgets while it plays or replays; the shell's own menus declare none.

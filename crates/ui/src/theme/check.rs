@@ -10,6 +10,9 @@ const STATES: [&str; 7] = [
     "normal", "hovered", "focused", "pressed", "disabled", "selected", "checked",
 ];
 
+/// The cues a theme's cue table may name.
+const CUES: [&str; 4] = ["hover", "drag_start", "drop_rejected", "scroll"];
+
 /// Text needs 4.5 to 1 against its fill; the focus ring and control edges need 3 to 1 against the background.
 pub const TEXT_RATIO: f64 = 4.5;
 pub const EDGE_RATIO: f64 = 3.0;
@@ -31,6 +34,11 @@ pub(super) fn validate(
             message,
         }
     };
+    if let Some(name) = raw.cues.keys().find(|k| !CUES.contains(&k.as_str())) {
+        let expected = CUES.join(", ");
+        let message = format!("unknown cue `{name}`; expected one of {expected}");
+        return Err(fail(format!("/cues/{name}"), message));
+    }
     let high = raw.high_contrast.clone().unwrap_or_default();
     for (contrast, base, section) in [
         (Contrast::Normal, "", raw.section()),

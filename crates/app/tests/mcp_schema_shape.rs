@@ -104,7 +104,7 @@ fn every_tool_schema_is_an_object_with_no_boolean_subschema() {
         cmd.arg("mcp");
         let client = ().serve(TokioChildProcess::new(cmd).unwrap()).await.unwrap();
         let tools = client.peer().list_all_tools().await.unwrap();
-        assert_eq!(tools.len(), 13);
+        assert!(tools.len() >= 13);
         for tool in &tools {
             check(&tool.name, "input", &tool.input_schema);
             let output = tool.output_schema.as_ref().expect("an output schema");

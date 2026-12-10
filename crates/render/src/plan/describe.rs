@@ -82,6 +82,9 @@ pub fn pass_text(p: &PostPass) -> String {
         } => format!("vignette strength {s} radius {} color {}", fx(r), rgba(c)),
         PostPass::Pixelate { cell } => format!("pixelate cell {cell}"),
         PostPass::Chromatic { offset } => format!("chromatic offset {}", fx(offset)),
+        PostPass::ColorFilter { filter, strength } => {
+            format!("color filter {filter:?} strength {strength}")
+        }
         PostPass::Custom { shader, .. } => format!("custom {shader:?}"),
     }
 }
@@ -207,6 +210,11 @@ impl fmt::Display for PlanWarning {
             PlanWarning::MaterialIgnored { material, item } => {
                 write!(f, "material {material:?} ignored on a {item}")
             }
+            PlanWarning::MaterialDropped(m) => write!(
+                f,
+                "material {:?} drawn plainly: at most 32 materials in one frame",
+                m.name()
+            ),
         }
     }
 }

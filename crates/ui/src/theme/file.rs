@@ -19,6 +19,9 @@ pub(crate) struct ThemeFile {
     pub styles: BTreeMap<String, StyleSet>,
     #[serde(default)]
     pub high_contrast: Option<Section>,
+    /// A presentation cue (`hover`, `drag_start`, `drop_rejected`, `scroll`) to the sound the host plays for it.
+    #[serde(default)]
+    pub cues: BTreeMap<String, String>,
 }
 
 impl ThemeFile {

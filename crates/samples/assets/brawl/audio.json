@@ -1,0 +1,409 @@
+{
+  "volumes": {
+    "master": 1.0,
+    "music": 0.6,
+    "sfx": 0.9
+  },
+  "sounds": {
+    "ann_choose_your_brawler": "audio/announcer/choose_your_brawler.ogg",
+    "ann_clank": "audio/announcer/clank.ogg",
+    "ann_clank_wins": "audio/announcer/clank_wins.ogg",
+    "ann_double_knockout": "audio/announcer/double_knockout.ogg",
+    "ann_ember": "audio/announcer/ember.ogg",
+    "ann_ember_wins": "audio/announcer/ember_wins.ogg",
+    "ann_fight": "audio/announcer/fight.ogg",
+    "ann_final_round": "audio/announcer/final_round.ogg",
+    "ann_knockabout": "audio/announcer/knockabout.ogg",
+    "ann_knockout": "audio/announcer/knockout.ogg",
+    "ann_perfect": "audio/announcer/perfect.ogg",
+    "ann_pip": "audio/announcer/pip.ogg",
+    "ann_pip_wins": "audio/announcer/pip_wins.ogg",
+    "ann_rooftop_market": "audio/announcer/rooftop_market.ogg",
+    "ann_rook": "audio/announcer/rook.ogg",
+    "ann_rook_wins": "audio/announcer/rook_wins.ogg",
+    "ann_round_one": "audio/announcer/round_one.ogg",
+    "ann_round_two": "audio/announcer/round_two.ogg",
+    "ann_the_harbour": "audio/announcer/the_harbour.ogg",
+    "ann_time": "audio/announcer/time.ogg",
+    "bell": "audio/sfx/bell.ogg",
+    "clank_effort_1": "audio/voice/clank_effort_1.ogg",
+    "clank_effort_2": "audio/voice/clank_effort_2.ogg",
+    "clank_effort_3": "audio/voice/clank_effort_3.ogg",
+    "clank_hurt": "audio/voice/clank_hurt.ogg",
+    "clank_intro": "audio/voice/clank_intro.ogg",
+    "clank_ko": "audio/voice/clank_ko.ogg",
+    "clank_ratchet": "audio/sfx/clank_ratchet.ogg",
+    "clank_win": "audio/voice/clank_win.ogg",
+    "crowd_cheer": "audio/sfx/crowd_cheer.ogg",
+    "crowd_gasp": "audio/sfx/crowd_gasp.ogg",
+    "crowd_loop": "audio/sfx/crowd_loop.ogg",
+    "ember_effort_1": "audio/voice/ember_effort_1.ogg",
+    "ember_effort_2": "audio/voice/ember_effort_2.ogg",
+    "ember_effort_3": "audio/voice/ember_effort_3.ogg",
+    "ember_hurt": "audio/voice/ember_hurt.ogg",
+    "ember_intro": "audio/voice/ember_intro.ogg",
+    "ember_ko": "audio/voice/ember_ko.ogg",
+    "ember_win": "audio/voice/ember_win.ogg",
+    "ko_fall": "audio/sfx/ko_fall.ogg",
+    "menu_move": "audio/sfx/menu_move.ogg",
+    "menu_select": "audio/sfx/menu_select.ogg",
+    "music_harbor": "audio/music/harbor.ogg",
+    "music_market": "audio/music/market.ogg",
+    "music_title": "audio/music/title.ogg",
+    "pip_effort_1": "audio/voice/pip_effort_1.ogg",
+    "pip_effort_2": "audio/voice/pip_effort_2.ogg",
+    "pip_effort_3": "audio/voice/pip_effort_3.ogg",
+    "pip_hurt": "audio/voice/pip_hurt.ogg",
+    "pip_intro": "audio/voice/pip_intro.ogg",
+    "pip_ko": "audio/voice/pip_ko.ogg",
+    "pip_win": "audio/voice/pip_win.ogg",
+    "punch_heavy": "audio/sfx/punch_heavy.ogg",
+    "punch_light": "audio/sfx/punch_light.ogg",
+    "rook_effort_1": "audio/voice/rook_effort_1.ogg",
+    "rook_effort_2": "audio/voice/rook_effort_2.ogg",
+    "rook_effort_3": "audio/voice/rook_effort_3.ogg",
+    "rook_hurt": "audio/voice/rook_hurt.ogg",
+    "rook_intro": "audio/voice/rook_intro.ogg",
+    "rook_ko": "audio/voice/rook_ko.ogg",
+    "rook_win": "audio/voice/rook_win.ogg",
+    "victory": "audio/music/victory.ogg",
+    "whoosh_heavy": "audio/sfx/whoosh_heavy.ogg",
+    "whoosh_light": "audio/sfx/whoosh_light.ogg"
+  },
+  "stream": {
+    "longer_than": 4
+  },
+  "events": {
+    "ann_choose_your_brawler": {
+      "sound": "ann_choose_your_brawler",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_clank": {
+      "sound": "ann_clank",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_clank_wins": {
+      "sound": "ann_clank_wins",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_double_knockout": {
+      "sound": "ann_double_knockout",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_ember": {
+      "sound": "ann_ember",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_ember_wins": {
+      "sound": "ann_ember_wins",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_fight": {
+      "sound": "ann_fight",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_final_round": {
+      "sound": "ann_final_round",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_knockabout": {
+      "sound": "ann_knockabout",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_knockout": {
+      "sound": "ann_knockout",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_perfect": {
+      "sound": "ann_perfect",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_pip": {
+      "sound": "ann_pip",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_pip_wins": {
+      "sound": "ann_pip_wins",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_rooftop_market": {
+      "sound": "ann_rooftop_market",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_rook": {
+      "sound": "ann_rook",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_rook_wins": {
+      "sound": "ann_rook_wins",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_round_one": {
+      "sound": "ann_round_one",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_round_two": {
+      "sound": "ann_round_two",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_the_harbour": {
+      "sound": "ann_the_harbour",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "ann_time": {
+      "sound": "ann_time",
+      "bus": "sfx",
+      "volume": 1.0
+    },
+    "bell": {
+      "sound": "bell",
+      "bus": "sfx",
+      "volume": 0.8
+    },
+    "clank_effort_1": {
+      "sound": "clank_effort_1",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "clank_effort_2": {
+      "sound": "clank_effort_2",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "clank_effort_3": {
+      "sound": "clank_effort_3",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "clank_hurt": {
+      "sound": "clank_hurt",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "clank_intro": {
+      "sound": "clank_intro",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "clank_ko": {
+      "sound": "clank_ko",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "clank_ratchet": {
+      "sound": "clank_ratchet",
+      "bus": "sfx",
+      "volume": 0.6
+    },
+    "clank_win": {
+      "sound": "clank_win",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "crowd_cheer": {
+      "sound": "crowd_cheer",
+      "bus": "sfx",
+      "volume": 0.7
+    },
+    "crowd_gasp": {
+      "sound": "crowd_gasp",
+      "bus": "sfx",
+      "volume": 0.6
+    },
+    "crowd_loop": {
+      "sound": "crowd_loop",
+      "bus": "sfx",
+      "volume": 0.35
+    },
+    "ember_effort_1": {
+      "sound": "ember_effort_1",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "ember_effort_2": {
+      "sound": "ember_effort_2",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "ember_effort_3": {
+      "sound": "ember_effort_3",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "ember_hurt": {
+      "sound": "ember_hurt",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "ember_intro": {
+      "sound": "ember_intro",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "ember_ko": {
+      "sound": "ember_ko",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "ember_win": {
+      "sound": "ember_win",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "ko_fall": {
+      "sound": "ko_fall",
+      "bus": "sfx",
+      "volume": 0.8
+    },
+    "menu_move": {
+      "sound": "menu_move",
+      "bus": "sfx",
+      "volume": 0.45
+    },
+    "menu_select": {
+      "sound": "menu_select",
+      "bus": "sfx",
+      "volume": 0.6
+    },
+    "pip_effort_1": {
+      "sound": "pip_effort_1",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "pip_effort_2": {
+      "sound": "pip_effort_2",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "pip_effort_3": {
+      "sound": "pip_effort_3",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "pip_hurt": {
+      "sound": "pip_hurt",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "pip_intro": {
+      "sound": "pip_intro",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "pip_ko": {
+      "sound": "pip_ko",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "pip_win": {
+      "sound": "pip_win",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "punch_heavy": {
+      "sound": "punch_heavy",
+      "bus": "sfx",
+      "volume": 0.9
+    },
+    "punch_light": {
+      "sound": "punch_light",
+      "bus": "sfx",
+      "volume": 0.7
+    },
+    "rook_effort_1": {
+      "sound": "rook_effort_1",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "rook_effort_2": {
+      "sound": "rook_effort_2",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "rook_effort_3": {
+      "sound": "rook_effort_3",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "rook_hurt": {
+      "sound": "rook_hurt",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "rook_intro": {
+      "sound": "rook_intro",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "rook_ko": {
+      "sound": "rook_ko",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "rook_win": {
+      "sound": "rook_win",
+      "bus": "sfx",
+      "volume": 0.85
+    },
+    "victory": {
+      "sound": "victory",
+      "bus": "music",
+      "volume": 0.9
+    },
+    "whoosh_heavy": {
+      "sound": "whoosh_heavy",
+      "bus": "sfx",
+      "volume": 0.55
+    },
+    "whoosh_light": {
+      "sound": "whoosh_light",
+      "bus": "sfx",
+      "volume": 0.4
+    }
+  },
+  "music_events": {
+    "music_title": {
+      "sound": "music_title",
+      "volume": 0.7,
+      "fade": 1.0
+    },
+    "music_market": {
+      "sound": "music_market",
+      "volume": 0.7,
+      "fade": 1.0
+    },
+    "music_harbor": {
+      "sound": "music_harbor",
+      "volume": 0.7,
+      "fade": 1.0
+    }
+  },
+  "stop_events": {
+    "victory": {
+      "bus": "music",
+      "fade": 0.4
+    },
+    "music_title": {
+      "sound": "crowd_loop"
+    }
+  }
+}

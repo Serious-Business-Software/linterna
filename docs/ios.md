@@ -21,9 +21,47 @@ cargo xtask ios wickwood --xcode                         # writes ios/Wickwood/ 
 cargo xtask ios warren --xcode --out .scratch/xcode/Warren   # anywhere inside the repository
 ```
 
-The package needs a binary of the same name whose `main` does not read files from the source folder. The command writes `project.yml` (the XcodeGen spec) and `build-rust.sh` (the Run Script), then runs `xcodegen`, which makes `<Name>.xcodeproj` and `Info.plist`. Names come from the package: `coin_rush` becomes the project, target and app `CoinRush`, shown on the home screen as "Coin Rush", with bundle id `dev.seriousbusiness.CoinRush`. Every project signs automatically for team $(DEVELOPMENT_TEAM), targets iOS 16 and later on iPhone and iPad, runs full screen in landscape (or upright, for a package with `orientation = "portrait"` under `[package.metadata.linterna]` in its manifest, M-32), declares the UIKit window scene that iOS 27 requires (F-155), says it uses no non-exempt encryption, and takes the workspace version as its marketing version. There are no Swift or Objective-C sources: the Run Script builds the game with cargo for a phone or a simulator, debug or release to match the scheme, in a clean environment (Xcode's iOS settings break the Mac build scripts cargo also runs), and copies the binary in as the app's executable. The user script sandbox is off because the binary comes from the shared `target/` folder at the repository root.
+The package needs a binary of the same name whose `main` does not read files from the source folder. The command writes `project.yml` (the XcodeGen spec) and `build-rust.sh` (the Run Script), then runs `xcodegen`, which makes `<Name>.xcodeproj` and `Info.plist`. Names come from the package: `coin_rush` becomes the project, target and app `CoinRush`, shown on the home screen as "Coin Rush", with bundle id `dev.seriousbusiness.CoinRush`. Every project signs automatically for team $(DEVELOPMENT_TEAM), targets iOS 16 and later on iPhone and iPad, runs full screen in landscape (or upright, for a package with `orientation = "portrait"` under `[package.metadata.linterna]` in its manifest, M-32), declares the UIKit window scene that iOS 27 requires (F-155), says it uses no non-exempt encryption, and takes the game's version and build number (below). There are no Swift or Objective-C sources: the Run Script builds the game with cargo for a phone or a simulator, debug or release to match the scheme, in a clean environment (Xcode's iOS settings break the Mac build scripts cargo also runs), and copies the binary in as the app's executable. The user script sandbox is off because the binary comes from the shared `target/` folder at the repository root.
 
 The default folder, `ios/<Name>/`, is committed (with `xcuserdata/` ignored), so a game's project opens from a known place and its settings are shared. The generator is the only writer of that folder: change `xtask/src/ios_xcode.rs` and regenerate rather than editing the files or the project in Xcode. `xtask/tests/ios_xcode.rs` and `xtask/tests/ios_garland.rs` check that Wickwood's and Garland's committed files are exactly the generator's output. Use `--out` for a project that should not be committed, as for the Warren check below.
+
+## Versions, build numbers and App Store screenshots
+
+A game's version on the App Store, `MARKETING_VERSION` in its project, is the package's version as cargo reports it: its own `version` in its manifest, or the workspace's for `version.workspace = true` (Garland and Wickwood today). A game that ships sets its own, such as `version = "1.0.0"`, and raises it for each release by Semantic Versioning. The build number, `CURRENT_PROJECT_VERSION`, is `ios_build` under `[package.metadata.linterna]`, 1 when unset; App Store Connect needs a higher one for every upload of the same version.
+
+```sh
+cargo xtask ios garland --bump-build             # ios_build 1 -> 2 in crates/garland/Cargo.toml, then regenerates ios/Garland/
+cargo xtask ios warren --bump-build --out .scratch/xcode/Warren
+```
+
+`--bump-build` changes only the `ios_build` line (adding it, or the table, when missing), reads the manifest back with `cargo metadata`, and regenerates the project, so commit the manifest and the project together. `xtask::ios::IosVersion` reads both numbers.
+
+```sh
+cargo xtask screenshots garland --app-store                    # dist/app-store/Garland/
+cargo xtask screenshots wickwood --app-store --out .scratch/shots
+```
+
+This builds and runs the game's own binary with `LINTERNA_APP_STORE_SCREENSHOTS` set to the folder, so `linterna::Play::run` opens no window: it draws each of the game's scenes headlessly through `linterna::screenshot`, from the session a window would start, at each display size App Store Connect requires, turned for `Game::ORIENTATION`, as opaque PNGs (App Store Connect refuses an alpha channel) named `<folder>/<NN>-<scene>.png`. No simulator or Xcode is involved. The sizes, the largest of each required display, are `STORE_DISPLAYS` in `crates/runtime/src/app_store.rs`, with Apple's page in a comment:
+
+| Folder | Display | Upright size |
+|---|---|---|
+| `iphone-large` | iPhone Dynamic Island (large), 6.9-inch | 1320 x 2868 |
+| `iphone-medium` | iPhone Dynamic Island (medium), 6.3-inch | 1206 x 2622 |
+| `iphone-duo-outer` | iPhone Duo, outer screen (required from April 2027 with the iOS 27.1 SDK) | 1398 x 2034 |
+| `iphone-duo-inner` | iPhone Duo, inner screen (the same) | 2007 x 2853 |
+| `ipad-13` | 13-inch iPad | 2064 x 2752 |
+
+A game picks its scenes with `Game::store_scenes`, in upload order; the default is one, `title`, the first state. Each scene is a name and the inputs stepped from the start, one per tick:
+
+```rust
+fn store_scenes() -> Vec<StoreScene> {
+    let mut play = Inputs::default();
+    play.players[0].buttons = buttons::ACTION;
+    vec![StoreScene::new("title"), StoreScene::new("level-1").hold(play, 1).wait(120)]
+}
+```
+
+The capture draws with `Game::draw`, as every headless screenshot does, so touch prompts that `draw_on` adds on a phone do not show; a game that wants them in its store art draws them from state in a scene.
 
 ## What works
 
@@ -109,7 +147,7 @@ The merge gate's static check (`xtask/src/gate/checks/static_checks.rs`) allows 
 
 ## Device builds and TestFlight
 
-Development builds on the owner's devices work through the generated Xcode project. Wickwood was a device test and is not being released, so its project has no icon, privacy manifest or archive set up. A game that ships to TestFlight and the App Store still needs an app icon (an asset catalog), build numbers that go up with each upload (`CURRENT_PROJECT_VERSION`), a privacy manifest (`PrivacyInfo.xcprivacy`) declaring only the required-reason APIs it uses, an App Store Connect record, an archive with Apple Distribution signing built from a clean `main`, and manual release in App Store Connect, per the owner's standing rule. Those belong in the generator when the first game ships.
+Development builds on the owner's devices work through the generated Xcode project. Wickwood was a device test and is not being released, so its project has no icon, privacy manifest or archive set up. A game that ships to TestFlight and the App Store still needs an app icon (an asset catalog), a privacy manifest (`PrivacyInfo.xcprivacy`) declaring only the required-reason APIs it uses, an App Store Connect record, an archive with Apple Distribution signing built from a clean `main`, and manual release in App Store Connect, per the owner's standing rule. Those belong in the generator when the first game ships.
 
 ## Remaining work by area
 
@@ -120,7 +158,7 @@ Development builds on the owner's devices work through the generated Xcode proje
 | Touch polish | Tap latch, per-game layouts (a second button, hiding the stick), translucent controls | 2 days |
 | Device API | Done (F-157 to F-161); the web player should fill in `Platform` too | half a day |
 | iPhone Duo | Find why it draws black on the 27.1 simulator | 1 day |
-| Packaging | Project generator done (F-162); icon, privacy manifest, versioning and archive for the first game that ships | 1 day |
+| Packaging | Project generator done (F-162), versions, build numbers and store screenshots done (Q3-1 to Q3-3); icon, privacy manifest and archive for the first game that ships | 1 day |
 | Device testing | Real iPhone and iPad: frame times, thermal, battery, memory, haptics | 2 days |
 
 About a week of focused work for a first shippable iOS game, most of it in device testing, touch polish and packaging.

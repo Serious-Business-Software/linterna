@@ -10,6 +10,8 @@ From the repository root:
 cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
 cargo run -p samples --bin popfall      # aim, bank off the walls and pop three of a colour
+cargo run -p samples --bin tag          # two players on a split screen, with a minimap, a hit flash and a CRT
+cargo run -p samples --bin juice        # a tiny brawler: switch hit stop, shake, flash, slow motion, sparks, CRT and bloom
 cargo test -p samples                   # every sample, played headlessly
 ```
 
@@ -77,7 +79,7 @@ A game never sees keys. Each tick it gets `inputs.players[p]` for four players: 
 
 Players three and four have the gamepad column only. The stick deadzone is 0.25. Left Shift is both Action and Run for player one, so a game that uses both should rebind one. In a `bind` or `bindings` source, keys use winit's `KeyCode` names: `KeyA` to `KeyZ`, `Digit0` to `Digit9`, `ArrowUp`, `Space`, `Enter`, `Escape`, `Backspace`, `Tab`, `ShiftLeft`, `ControlLeft`, `AltLeft` (and their `Right` forms), `Slash`, `Period`, `Comma`, `Semicolon`, `Quote`, `BracketLeft`, `BracketRight`, `Minus`, `Equal`, `Backquote`, `Backslash`, `Numpad0` to `Numpad9`, `NumpadEnter` and `F1` to `F12`. Mouse buttons are `mouse:Left`, `mouse:Right` and `mouse:Middle`; gamepad buttons are `pad:South`, `East`, `West`, `North`, `DPadUp`, `DPadDown`, `DPadLeft`, `DPadRight`, `LeftBumper`, `RightBumper`, `LeftTrigger`, `RightTrigger`, `Start`, `Select`, `LeftThumb` and `RightThumb`.
 
-Two keys belong to the window: F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
+Three keys belong to the window: F3 shows and hides the debug overlay (see [The debug overlay](#the-debug-overlay)), F9 saves a bug report (see [Watch a run](#watch-a-run)), and Escape closes the window by default, before the game sees it. A game that pauses or goes back on Escape, as most games do, owns it with one line in its `Game` impl:
 
 ```rust
 impl Game for CoinRush {
@@ -155,6 +157,26 @@ out.push(
 ```
 
 `crates/warren` lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
+
+## Colour vision filters
+
+Any game can offer colour-blind players a filter with one call. `ColorFilter` (in `linterna::game::render`) is `Off`, correction for `Protanopia`, `Deuteranopia` or `Tritanopia`, the same three simulated (`SimulateProtanopia` and so on, for checking your own game's colours), or `HighContrast`. Keep the player's choice in your config, where it is saved with the rest (in JSON it reads `"off"`, `"protanopia"`, `"simulate_tritanopia"` and so on), and pass it to the render plan in `Game::render`:
+
+```rust
+use linterna::game::render::{ColorFilter, RenderPlan};
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct Config {
+    pub color_filter: ColorFilter,
+}
+
+fn render(state: &State, plan: &mut RenderPlan) {
+    plan.color_filter(state.config.color_filter);
+}
+```
+
+`plan.color_filter` adds the filter to the end of the Final post stage, so it covers everything, the HUD too; call it after any `post` of your own. `Off` adds nothing. For an options screen, `ColorFilter::ALL` lists every filter in a fixed order. Like every post pass it is presentation only: it never changes a hash or a replay, and screenshots and the web player show it as the window does. For part of the effect, add `PostPass::ColorFilter { filter, strength }` yourself, with `strength` from 0 to 255. The simulations use the published matrices of Machado, Oliveira and Fernandes (2009) and the corrections daltonize after Fidaner, Lin and Ozguven (2005); `crates/render/src/post/color.rs` has the details.
 
 ## Screen space
 
@@ -268,6 +290,101 @@ cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
 
+## The debug overlay
+
+Every game gets a debug overlay for free. Press F3 in the window or the web player to show a small panel in the top-left corner with the frame time (median and 99th percentile), the time one sim tick takes, ticks run per second, the number of items the game drew, the current tick and the first eight hex digits of the state hash. Press F3 again to hide it. `linterna::play(config).debug_overlay(true)` starts it shown.
+
+The overlay is drawn on top of a copy of the frame's draw list and never touches the session, so it changes no state hash, recorded input, replay or capture. F3 itself never reaches the game. A game that wants F3 for itself turns the key off with one line in its `Game` impl:
+
+```rust
+impl Game for CoinRush {
+    // ...
+    const DEBUG_OVERLAY_KEY: bool = false;
+}
+```
+
+The same numbers are there without a window: `linterna::runtime::overlay::OverlayStats` gives the panel's lines with `lines()` or one line with `describe()`.
+
+## Achievements and high scores
+
+A game declares its achievements and high-score tables as fixed lists and reports them from `tick`. The reports are events, like sounds and rumble, so they never change the state, a hash or a replay. The window, the iPhone and iPad app and the web player record them on the device, show a toast when an achievement unlocks, and keep them between runs. Headless runs, replays and the agent tools never write anything.
+
+```rust
+use linterna::game::progress::{Achievement, ScoreTable};
+
+static ACHIEVEMENTS: [Achievement; 3] = [
+    Achievement::new("first-coin", "First coin", "Pick up a coin."),
+    Achievement::new("vault", "The vault", "Find the hidden vault.").hidden(),
+    Achievement::new("hoarder", "Hoarder", "Pick up 1,000 coins in all.").target(1000),
+];
+const FIRST_COIN: u32 = 0; // the index in ACHIEVEMENTS
+const VAULT: u32 = 1;
+const HOARDER: u32 = 2;
+
+static TABLES: [ScoreTable; 2] = [
+    ScoreTable::new("coins", "Most coins", 10),
+    ScoreTable::new("fastest", "Fastest vault", 5).lower_is_better(),
+];
+const MOST_COINS: u32 = 0;
+
+impl Game for CoinRush {
+    // ...
+    fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+        if state.picked_up_a_coin {
+            ctx.unlock(FIRST_COIN);       // harmless to report again
+            ctx.add_progress(HOARDER, 1); // a count kept across runs; unlocks at 1,000
+        }
+        if state.in_vault {
+            ctx.unlock(VAULT);
+        }
+        if state.run_just_ended {
+            ctx.submit_score(MOST_COINS, state.coins as i32);
+        }
+    }
+
+    fn achievements() -> &'static [Achievement] {
+        &ACHIEVEMENTS
+    }
+
+    fn score_tables() -> &'static [ScoreTable] {
+        &TABLES
+    }
+}
+```
+
+`ctx.progress(id, value)` reports a value reached instead of an amount to add, such as the best combo in a run; the save keeps the highest. Progress stops at the target and unlocks the achievement there, and an achievement without a target only unlocks. The `id` strings are what the save keeps, so never change one once the game ships; the lists themselves can be reordered or grown.
+
+Each table keeps its best `size` scores, best first. A score equal to one already in the table ranks below it, so whoever reached a score first keeps the higher place, and a score that only ties the last place does not get in.
+
+On the desktop and on iOS the record is the `linterna-progress.json` save slot in `saves/` inside the game's data folder (`linterna::data_dir`); `linterna::play(config).progress_saves(Some(dir))` keeps it elsewhere and `.progress_saves(None)` keeps nothing. `linterna play` keeps it in `saves/` beside the config, with the shell's save slots. The web player keeps it in the browser's `localStorage` under `linterna.progress.<game>`. A record that cannot be read is moved aside (to `linterna-progress-unreadable.json`, or the same key with `.unreadable` added), reported, and play starts a new one.
+
+To show the table or the list, draw them in `draw_with`, which the window, the iPhone and iPad app and the web player call with a `DrawCtx`: the `platform` and safe `view` that `draw_on` and `draw_in` get, and `record`, the device's saved achievements and high scores, read-only. Drawing is not simulation, so reading the record there changes no state, hash or replay; `tick` never gets it. A replay draws the record as it was loaded, and headless screenshots draw with an empty one. Keep the game's other drawing in `draw` (or `draw_on`, `draw_in`) and draw it first with `ctx.draw_without_record::<Self>`, which picks the one the runner would have called:
+
+```rust
+use linterna::game::progress::{DrawCtx, Record};
+
+impl Game for CoinRush {
+    // ...
+    fn draw_with(state: &State, ctx: &DrawCtx, out: &mut DrawList) {
+        ctx.draw_without_record::<Self>(state, out);
+        if !state.on_title_screen {
+            return;
+        }
+        for (place, entry) in ctx.record.scores("coins").iter().enumerate() {
+            draw_line(out, place, format!("{}. {}", place + 1, entry.score));
+        }
+        for (n, a) in ACHIEVEMENTS.iter().enumerate() {
+            let mark = if ctx.record.is_unlocked(a.id) { "[x]" } else { "[ ]" };
+            draw_line(out, 12 + n, format!("{mark} {}", ctx.record.shown_title(a))); // ??? while hidden
+        }
+    }
+}
+```
+
+`ctx.record.progress(id)` gives an achievement's progress for a bar. A game that does not override `draw_with` draws exactly as before. Under `Shell`, the game's `draw_with` gets the record while it plays.
+
+The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
@@ -368,6 +485,37 @@ Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compresse
 
 List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.
 
+### Aseprite files
+
+`assets.json` can list an `.aseprite` or `.ase` file in place of a PNG, with no `"frame"` size: the file's own frames are packed, each flattened the way Aseprite shows it (visible layers only, with layer and cel opacity), and each tag becomes a clip named after the image and the tag, lowercased, with anything but letters and digits made `_`. A forward tag loops, a reverse tag loops backwards, a ping-pong tag bounces (ping-pong reverse starts from its last frame), and a forward or reverse tag set to repeat once plays once. Every frame keeps the duration you gave it in Aseprite. A file without tags gets one looping clip of all its frames, named after the image. Only Aseprite's normal blend mode is supported; a visible layer using another one is an error that names the layer, as is a file that is truncated or damaged.
+
+```json
+{ "images": { "hero": "art/hero.aseprite" } }
+```
+
+With tags `walk` and `Hit Back` in `hero.aseprite`, `cargo xtask assets <game>` writes `sprites::clip_hero_walk` and `sprites::clip_hero_hit_back`. They take your game's tick rate, because Aseprite times frames in milliseconds and the clip turns them into ticks without drifting:
+
+```rust
+let walk = sprites::clip_hero_walk(Self::TICK_RATE);
+// `sprite_frame_at` takes the ticks since the clip started and gives the sprite and which of its frames to draw.
+let (sprite, frame) = walk.sprite_frame_at(state.tick - state.walk_started);
+out.push(
+    20,
+    true,
+    DrawItem::Sprite {
+        center: state.hero,
+        half: Vec2Fx::new(Fx::from_int(1), Fx::from_int(1)),
+        sprite,
+        frame,
+        flip_x: false,
+        tint: Color::White,
+        layer: 1,
+    },
+);
+```
+
+Save the file in Aseprite and run `cargo xtask assets <game>` again to pick up the change; like PNGs, Aseprite art is built into the game and does not reload while it runs.
+
 ## Colour and see-through shapes
 
 `Color` names the engine's thirteen palette colours. For any other colour, or one you can see through, use `Rgba` (sRGB bytes and alpha, 255 opaque): `Rgba::new(20, 30, 60, 160)`, or `Color::Black.with_alpha(128)` from a palette colour. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:
@@ -386,9 +534,183 @@ out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
 
 `linterna::game::particles::Emitter` keeps deterministic particles in your state; tick it, burst it from events and call `draw`. Its `EmitterConfig` sets the spawn rate, lifetimes, speeds, gravity, drag, sizes and colour stops, and how they look: a sprite, smooth circles (the default), or with `"shape": "square"` solid squares that snap to an art pixel grid (`"pixel": "0.0625"` for sixteen pixels to a tile) to match pixel art. `layer` puts them in front of or behind your sprites. An `Emitter` is `Serialize` and `Deserialize`, so it can live in saved state and restore exactly; the sprite is not saved, so set it again with `set_sprite`.
 
+## Platformer jumps
+
+`Jump` and `JumpConfig` (both in the prelude, from `linterna::game::platformer`) give any platformer the jump touches that make it feel good, so a game only moves and collides its player:
+
+- Coyote time: a jump still works for `coyote_ticks` ticks after running off a ledge (6 by default), once.
+- Jump buffering: a press up to `buffer_ticks` ticks before landing jumps on landing (7 by default). Holding jump through a landing does not jump again.
+- Variable height: letting go while the jump still rises faster than `cut_speed` cuts it to that speed, so a tap hops and a hold jumps high.
+- A heavier fall: `fall_gravity` applies when still or falling, `rise_gravity` going up, capped at `max_fall`.
+- An optional hang at the top: while jump is held and the vertical speed is within `apex_speed` of zero, gravity is `apex_gravity`. It is off (`apex_speed` 0) by default.
+
+Speeds are world units per tick, positive up. The defaults are Wickwood's jump in tiles at 60 ticks a second, about three tiles high. `JumpConfig` is `serde(default)`, so a config file sets only what it changes, with fixed-point fields as raw integers (`65536` is one). Keep one `Jump` per player in your state; it saves with serde and hashes with `h.write(&self.jump)`.
+
+Each tick, tell it whether the player stood on the ground after last tick's move, whether jump is held and the vertical speed, and move by the speed it gives back:
+
+```rust
+use linterna::game::serde_fx;
+use linterna::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Serialize, Deserialize)]
+struct Player {
+    #[serde(with = "serde_fx::vec2")]
+    pos: Vec2Fx,
+    #[serde(with = "serde_fx::vec2")]
+    vel: Vec2Fx,
+    on_ground: bool,
+    jump: Jump,
+}
+
+fn tick_player(p: &mut Player, config: &JumpConfig, input: PlayerInput, ctx: &mut TickCtx) {
+    let held = input.buttons & buttons::ACTION != 0;
+    let step = p.jump.step(config, p.on_ground, held, p.vel.y);
+    p.vel.y = step.vy;
+    if step.jumped {
+        ctx.emit("jump", 0, 0);
+    }
+    // Move by p.vel and collide as before (for example with `world::move_box`), then set p.on_ground
+    // to whether the player now stands on something.
+}
+```
+
+`can_jump`, `buffered` and `rising` read the state for animation or a debug overlay. A game that is y-down negates the speed it passes in and gets back. `crates/game/tests/platformer_jump.rs` checks the exact windows and heights.
+
+## Hit stop and slow motion
+
+`TimeScale` (in the prelude) freezes or slows your game's own update while the session keeps its fixed ticks, so a heavy hit can stop the action for a few frames, or a near miss can play at a third speed. It counts ticks, never time, so a replay or a seek freezes and slows on exactly the same ticks. Keep one in your state, hash it, and gate your update on it:
+
+```rust
+fn tick(state: &mut MyState, inputs: &Inputs, ctx: &mut TickCtx) {
+    state.edges.update(inputs);
+    state.camera.tick(u64::from(ctx.tick())); // outside the gate, so the shake keeps going during a hit stop
+    if !state.time.tick() {
+        return; // frozen or slowed this tick
+    }
+    // ... the rest of the update ...
+    if heavy_hit {
+        state.time.hit_stop(6); // the next 6 ticks are frozen
+    }
+    if near_miss {
+        state.time.slow_every(3, 45); // for the next 45 ticks, update on every third
+    }
+}
+```
+
+`slow_motion(updates, per, ticks)` takes any ratio below one, such as `(2, 3)` for two thirds speed, spread evenly and starting with an update. The rules when calls overlap: a new hit stop extends rather than stacks (the freeze lasts the longer of what is left and the new length), a new slow motion replaces the current one, and a hit stop pauses slow motion, whose ticks do not count down while frozen. `resume()` ends both. `updates()` counts the ticks the update has run, a clock that stops and slows with the game, so animation clips and tweens timed by it freeze and slow too, while ones timed by `ctx.tick()` keep going. The window and the web player keep drawing during a hit stop: a frozen state draws the same frame again.
+
 ## Text that reads over anything
 
 `DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The default font (Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px) is the only one so far; a frame draws text in one font.
+
+## Split screen, render targets, shaders and post effects
+
+`Game::render` describes how a frame is drawn, apart from what is drawn: cameras with viewports, offscreen render targets, post passes and material parameters. It is called on a cleared `RenderPlan` after `draw` each tick and only reads the state, so it never changes a hash, a replay or the agent's view of the game. A game without it draws exactly as before. `crates/samples/src/tag.rs` (`cargo run -p samples --bin tag`) uses every part:
+
+```rust
+fn render(state: &TagState, plan: &mut RenderPlan) {
+    // Split screen: one camera per player, each in its half (up to four cameras; Viewport::quadrant for four).
+    for (n, half) in [Viewport::LEFT_HALF, Viewport::RIGHT_HALF].into_iter().enumerate() {
+        let view = View { center: state.players[n].pos, half_height: Fx::from_int(5) };
+        plan.camera(CameraId(n as u8), CameraDesc::new(view).viewport(half));
+    }
+    // A minimap: a 96x64 target drawn from its own list, shown by a DrawItem::Target in `draw`.
+    let map = TargetDesc::new([96, 64], Tag::view(state)).list().clear(Rgba::new(16, 24, 40, 230));
+    let dots = plan.target(TargetId(0), map);
+    dots.push(1, false, DrawItem::Circle { center: state.players[0].pos, radius: Fx::ONE, color: Color::Red });
+    // A CRT finish over everything, the HUD included.
+    plan.post(PostStage::Final, PostPass::Crt { curvature: Fx(Fx::ONE.raw() / 5), scanlines: 90, mask: 40 });
+}
+```
+
+- **Cameras** replace the game's `view`. Screen items draw once, over all of them. The mouse and the sound listener follow the lowest camera id unless one sets `.pointer()` or `.listener()`.
+- **Render targets** draw either the world's items in a layer range (`.layers(-2..=3)`) through their own view, or their own list (`.list()`). Draw one anywhere with `DrawItem::Target`, in the world or on the screen. A target may draw only lower-numbered targets inside it.
+- **Post passes** run in the `World` stage (under the HUD), the `Final` stage (over it), or per camera and per target. The built-ins are `Bloom`, `Crt`, `Grade`, `Lut`, `Vignette`, `Pixelate` and `Chromatic`; `PostPass::Custom` runs your own. `plan.resolution(Resolution::Fixed { .. })` draws at a fixed low resolution and scales up by whole pixels.
+- **Materials** are your own WGSL for one sprite. Register the source in `Game::shaders` and draw the item with `push_material`:
+
+```rust
+const SHADERS: &[ShaderSource] = &[ShaderSource::material("flash", include_str!("../shaders/flash.wgsl"))];
+fn shaders() -> &'static [ShaderSource] { SHADERS }
+
+// In draw: the first of the four per-item values is the flash strength, 0 to 1.
+let flash = MaterialUse::new(MaterialId::new("flash"), [strength, Fx::ZERO, Fx::ZERO, Fx::ZERO]);
+out.push_material(Space::World, 2, false, sprite, flash);
+```
+
+```wgsl
+// shaders/flash.wgsl: one function, no bindings. Colours are linear and premultiplied.
+fn material(i: LnMaterialIn) -> vec4<f32> {
+    let colour = ln_sprite(i);
+    return vec4<f32>(mix(colour.rgb, vec3<f32>(colour.a), clamp(i.custom.x, 0.0, 1.0)), colour.a);
+}
+```
+
+A material file holds `fn material(i: LnMaterialIn) -> vec4<f32>` and a post file `fn post(i: LnPostIn) -> vec4<f32>`, plus any helpers. They read `i.uv`, `i.custom` (the item's four values), `ln_param(n)` (sixteen values per material or pass from `plan.material_params`), `ln_frame.time` and `ln_frame.tick`, and `ln_sprite`, `ln_source` or the two extra textures. The engine checks every shader when the game starts, including that WebGL2 can run it. A shader that fails is reported once as `shaders/flash.wgsl:3:12: parse: ...` and the game keeps going: a material draws the sprite plainly and a post pass does nothing. Nothing panics.
+
+### Edit shaders while the game runs
+
+```rust
+linterna::play::<Tag>(TagConfig::default())
+    .shader_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders"))
+    .run()
+```
+
+With `shader_dir` set to a folder that exists, the window reads `<folder>/<name>.wgsl` for each registered shader about twice a second. A saved file that passes the checks draws from the next frame; one that fails prints its error with the line and column and the last good version keeps drawing; deleting the file goes back to the source embedded in the game. While the watch is on, a material that fails draws as magenta and black squares so it is easy to spot. The session is never restarted, so ticks and hashes carry on. The folder above exists only on your machine, so a shipped game simply embeds its shaders; the watch is not available on the web or iOS. `.quality(Quality::Reduced)` picks the cheaper tier (smaller bloom and targets), which WebGL2 and iOS use by default.
+
+`linterna::screenshot` draws through the same plan and shaders, and `Screenshots::described` also returns a line naming the plan and any warning or shader fallback, which makes a good test that a shader still draws.
+
+## Menus, panels, dialogs and inventories
+
+`Game::ui` declares the game's widgets for the current state, the way `draw` declares what is drawn. The engine lays them out, draws them over the game (in screen space, layers 100 to 127), and turns clicks, taps, keys and gamepad presses into recorded UI actions (`Inputs::ui`). Your `tick` reads what happened with `ui_tick`, so everything that matters (the open screen, the focus, a held slot, a slider's value) is state, changed only by recorded inputs: replays, the agent and bug reports see the same menus. Hover, tweens and scrolling are presentation and never touch a hash. `crates/samples/src/tactics.rs` (`cargo run -p samples --bin tactics`) shows a unit panel, an action menu anchored to a unit on the board, a confirm dialog and an inventory with drag and drop:
+
+```rust
+fn tick(state: &mut TacticsState, inputs: &Inputs, ctx: &mut TickCtx) {
+    if let Some(event) = ui_tick::<Tactics>(state, inputs, ctx, |s| &mut s.ui) {
+        match event {
+            UiEvent::Activated(END_TURN) => state.confirm = Some(Ask::EndTurn),
+            UiEvent::Moved { from, to } => state.swap_slots(from, to),
+            _ => {}
+        }
+    }
+}
+
+fn ui(state: &TacticsState, ui: &mut UiTree) {
+    ui.begin(&state.ui);
+    // A panel in the safe area's top left corner, clear of notches.
+    ui.screen(PANEL, Place::safe(Anchor::TopLeft).offset(16, 16), |n| {
+        n.column(|n| {
+            n.label(unit.name).class("heading");
+            n.progress(hp_fraction).width(Size::Px(200));
+        })
+        .class("panel");
+    });
+    // A menu beside a unit on the board: anchored to the world, it follows the unit and the camera.
+    ui.screen(ACTIONS, Place::world(tile_center(unit.tile), Anchor::Left).offset(40, 0), |n| {
+        n.column(|n| {
+            n.button(ADVANCE, "Advance").enabled(ready);
+            n.button(ATTACK, "Attack").enabled(ready && in_reach);
+        });
+    });
+    // A modal dialog: only its widgets take input while it is open, and Back closes it.
+    if let Some(ask) = state.confirm {
+        ui.modal(CONFIRM, Place::screen(Anchor::Center), |n| {
+            n.label("End the turn?");
+            n.row(|n| {
+                n.button(YES, "Yes");
+                n.button(NO, "No");
+            });
+        });
+    }
+}
+```
+
+- **Ids.** `WidgetId::of("bag.slot", 3)` names a widget by key and index; keep them stable across states so focus and a held slot survive. An action for an unknown, disabled or out-of-scope widget is dropped before the tick (`Session::ui_rejection` says why).
+- **Text.** A `&str` or `String` label is shown as it is; `t("menu.play")` and `t_args` are looked up in the string tables given to `Play::ui_strings`, so the simulation never formats text.
+- **Slots.** `n.slot(id, content, accepts)` with `SlotContent { sprite, frame, count, tags }`: dragging with a mouse or finger, or picking up and putting down with keys or a pad, records one `Move { from, to }` when a slot accepts the item's tags. `.alternate()` adds a right click or long press (`UiEvent::Alternate`).
+- **Theme.** `linterna::play::<G>(config).ui_theme("ui-theme.json")` draws with a JSON theme (colours, text sizes, styles per role and state, a high-contrast variant and cue sounds) and reloads it when the file is saved; an invalid edit prints its line and column and the last good theme stays. `ui_theme_json(include_str!(...))` embeds one for the web and iOS. `ui_controls` picks which buttons confirm, go back and change tabs.
+- **Sounds.** The theme's `cues` name the sounds for hover, drag, a refused drop and scrolling; the window plays them as events of the game's audio config (`events["ui.hover"]`). They are presentation: never in a replay.
+- **Tests and tools.** `UiTree::of::<G>(&state).describe()` lists the tree; `linterna::ui::layout` and `describe_ui` place it as a host does. Captures (`linterna::screenshot`, `game-capture`, F9 reports, the agent's `capture`) draw the widgets settled, with the default theme and no string tables. The agent's `ui` command lists them and its `step` accepts `{"ui": {"activate": "menu.play"}}` and `{"ui": {"navigate": "down"}}` (see `docs/AGENT-INTERFACE.md`).
 
 ## The rest of the engine
 
@@ -477,5 +799,6 @@ impl HashState for Guard {
 
 ## Known gaps
 
-- Images and sounds are embedded at build time and do not reload while the game runs; configs do.
+- Game Center is not connected; achievements and high scores are kept on the device only.
+- Images and sounds are embedded at build time and do not reload while the game runs; configs and shaders do.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

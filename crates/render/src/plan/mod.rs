@@ -16,8 +16,8 @@ use crate::present::Camera;
 use game::Rgba;
 use game::View;
 use game::render::{
-    CameraId, Filter, HudResolution, LayerRange, PostPass, PostStage, Quality, RenderPlan,
-    Resolution, Scale, TargetContent, TargetId,
+    CameraId, Filter, HudResolution, LayerRange, MaterialId, PostPass, PostStage, Quality,
+    RenderPlan, Resolution, Scale, TargetContent, TargetId,
 };
 
 pub const MAX_CAMERAS: usize = 4;
@@ -78,6 +78,8 @@ pub enum PlanWarning {
         material: &'static str,
         item: &'static str,
     },
+    /// A material past the 32 one frame may draw; its items draw plainly.
+    MaterialDropped(MaterialId),
 }
 
 /// Whose post passes a `Pass::Post` belongs to.

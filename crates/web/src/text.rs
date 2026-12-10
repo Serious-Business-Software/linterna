@@ -123,6 +123,9 @@ mod glue {
     /// The queue one attached field appends host events to.
     pub type FieldQueue = Rc<RefCell<Vec<HostEvent>>>;
 
+    /// A DOM event name and the closure listening for it.
+    type Listener = (&'static str, Closure<dyn FnMut(Event)>);
+
     /// Attaches composition, insertion, focus and blur listeners to one DOM field.
     ///
     /// The listeners stay attached while this value lives and are removed when it drops. A focus
@@ -131,7 +134,7 @@ mod glue {
         field: HtmlInputElement,
         state: Rc<RefCell<FieldText>>,
         queue: FieldQueue,
-        callbacks: Vec<(&'static str, Closure<dyn FnMut(Event)>)>,
+        callbacks: Vec<Listener>,
     }
 
     impl FieldListeners {

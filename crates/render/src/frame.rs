@@ -3,13 +3,15 @@
 
 use crate::draw_list::{fx_units, place, place_angle, push_shape, q4, visible};
 use crate::instance::SpriteInstance;
+use crate::plan::takes_material;
+use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;
 use crate::sprites::SpriteKind;
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
-use game::render::TargetId;
+use game::render::{MaterialId, MaterialUse, TargetId};
 use game::text::{Align, FontId};
-use game::{Atlas, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
+use game::{Atlas, ClipRect, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
 use std::ops::Range;
 
 /// One atlas sprite for the GPU.
@@ -91,6 +93,9 @@ pub const GLYPH_PAGE_BIT: u32 = 1 << 17;
 /// Set in `AtlasInstance::packed` for a `DrawItem::Fill`, which samples nothing: `rect` is then the colour
 /// (`Rgba::packed`) and the shape (0 a rectangle, 1 an ellipse).
 pub const FILL_BIT: u32 = 1 << 18;
+/// Set in `AtlasInstance::packed` for a snapped screen item: the screen pass rounds its corners to whole output
+/// pixels and breaks texel ties one way (`atlas.wgsl`), so it rasterises the same on every conforming GPU.
+pub const SNAP_BIT: u32 = 1 << 19;
 
 /// Which pipeline draws a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,6 +110,44 @@ pub enum Pipe {
     TransformedAtlas,
     /// Render target `TargetId` drawn as sprites (`TargetInstance`).
     Target(TargetId),
+    /// Items drawn with `material` compiled for `family`: `source` is the atlas page of the atlas families, the
+    /// target id of `Target` and 0 for `Fill`. The instances are the family's own (`sprites`, or `targets` for
+    /// `Target`), with their parameters index for index in `sprite_params` or `target_params`.
+    Material {
+        family: Family,
+        source: u16,
+        material: MaterialId,
+    },
+}
+
+/// The item families a material is compiled for (render contract, WGSL ABI), each with its own vertex stage and
+/// its own meaning of `ln_sprite`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Family {
+    /// `Sprite` and `SpriteRect`.
+    Atlas,
+    /// `SpriteEx`.
+    TransformedAtlas,
+    Target,
+    Fill,
+}
+
+impl Family {
+    pub const ALL: [Family; 4] = [
+        Family::Atlas,
+        Family::TransformedAtlas,
+        Family::Target,
+        Family::Fill,
+    ];
+
+    /// The pipe that draws the family's items without a material.
+    pub fn plain(self, source: u16) -> Pipe {
+        match self {
+            Family::Atlas | Family::Fill => Pipe::Atlas,
+            Family::TransformedAtlas => Pipe::TransformedAtlas,
+            Family::Target => Pipe::Target(TargetId(source)),
+        }
+    }
 }
 
 /// One render target drawn like a sprite, for the GPU.
@@ -134,6 +177,11 @@ pub struct Frame {
     pub shapes: Vec<SpriteInstance>,
     pub sprites: Vec<AtlasInstance>,
     pub targets: Vec<TargetInstance>,
+    /// Each sprite's material parameters (`MaterialUse::params`), index for index with `sprites`; zero for plain
+    /// items, and shorter than `sprites` when the last sprites are plain.
+    pub sprite_params: Vec<[f32; 4]>,
+    /// The same for `targets`.
+    pub target_params: Vec<[f32; 4]>,
     pub batches: Vec<Batch>,
     /// The atlas of the first sprite in the list. Sprites from any other atlas are skipped.
     pub atlas: Option<&'static Atlas>,
@@ -145,6 +193,9 @@ pub struct Frame {
     pub ambient: u8,
     /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
     pub screen: Option<Camera>,
+    /// The batches drawn inside a clip (virtual screen pixels), by batch index, in ascending order. Batches split
+    /// where the clip changes.
+    pub clips: Vec<(usize, ClipRect)>,
     order: Vec<(Space, i8, usize)>,
 }
 
@@ -154,12 +205,15 @@ impl Default for Frame {
             shapes: Vec::new(),
             sprites: Vec::new(),
             targets: Vec::new(),
+            sprite_params: Vec::new(),
+            target_params: Vec::new(),
             batches: Vec::new(),
             atlas: None,
             font: None,
             lights: Vec::new(),
             ambient: 255,
             screen: None,
+            clips: Vec::new(),
             order: Vec::new(),
         }
     }
@@ -170,12 +224,21 @@ impl Frame {
         self.shapes.clear();
         self.sprites.clear();
         self.targets.clear();
+        self.sprite_params.clear();
+        self.target_params.clear();
         self.batches.clear();
         self.atlas = None;
         self.font = None;
         self.lights.clear();
         self.ambient = 255;
         self.screen = None;
+        self.clips.clear();
+    }
+
+    /// The clip of batch `index`, if it has one.
+    pub fn clip(&self, index: usize) -> Option<ClipRect> {
+        let i = self.clips.binary_search_by_key(&index, |c| c.0).ok()?;
+        Some(self.clips[i].1)
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -199,7 +262,12 @@ impl Frame {
         match pipe {
             Pipe::Shapes | Pipe::TransformedShapes => self.shapes.len() as u32,
             Pipe::Atlas | Pipe::TransformedAtlas => self.sprites.len() as u32,
-            Pipe::Target(_) => self.targets.len() as u32,
+            Pipe::Target(_)
+            | Pipe::Material {
+                family: Family::Target,
+                ..
+            } => self.targets.len() as u32,
+            Pipe::Material { .. } => self.sprites.len() as u32,
         }
     }
 }
@@ -340,17 +408,59 @@ fn fill(
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
         let end = out.len(pipe);
+        if space == Space::Screen && curr.items()[i].1 && pipe == Pipe::Atlas {
+            let range = start as usize..end as usize;
+            out.sprites[range]
+                .iter_mut()
+                .for_each(|s| s.packed |= SNAP_BIT);
+        }
         if end == start {
             continue;
         }
+        let pipe = match curr.material(i).filter(|_| takes_material(item)) {
+            Some(m) => material_pipe(out, pipe, m, start as usize..end as usize),
+            None => pipe,
+        };
+        let clip = curr.clip(i);
+        let last = out.batches.len().checked_sub(1);
+        let same_clip = last.is_some_and(|b| out.clip(b) == clip);
         match out.batches.last_mut() {
-            Some(b) if b.space == space && b.pipe == pipe => b.range.end = end,
-            _ => out.batches.push(Batch {
-                space,
-                pipe,
-                range: start..end,
-            }),
+            Some(b) if b.space == space && b.pipe == pipe && same_clip => b.range.end = end,
+            _ => {
+                if let Some(clip) = clip {
+                    out.clips.push((out.batches.len(), clip));
+                }
+                out.batches.push(Batch {
+                    space,
+                    pipe,
+                    range: start..end,
+                })
+            }
         }
+    }
+}
+
+/// The material pipe of items `range` (the instances one item just pushed), whose plain pipe is `pipe`, with their
+/// parameters recorded.
+fn material_pipe(out: &mut Frame, pipe: Pipe, m: MaterialUse, range: Range<usize>) -> Pipe {
+    let first = out.sprites.get(range.start).map_or(0, |s| s.packed);
+    let (family, source) = match pipe {
+        Pipe::Target(id) => (Family::Target, id.0),
+        Pipe::TransformedAtlas => (Family::TransformedAtlas, (first & 0xff) as u16),
+        _ if first & FILL_BIT != 0 => (Family::Fill, 0),
+        _ => (Family::Atlas, (first & 0xff) as u16),
+    };
+    let params = match family {
+        Family::Target => &mut out.target_params,
+        _ => &mut out.sprite_params,
+    };
+    params.resize(range.start, [0.0; 4]);
+    params.resize(range.end, m.params.map(fx_to_f32));
+    let material = m.material;
+    Pipe::Material {
+        family,
+        source,
+        material,
     }
 }
 

@@ -58,5 +58,6 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["f
 
 [dev-dependencies]
 proptest = "1"
+ui = { path = "../ui" }
 png = "0.17"
 rmcp = { version = "3.12", default-features = false, features = ["client", "transport-child-process"] }

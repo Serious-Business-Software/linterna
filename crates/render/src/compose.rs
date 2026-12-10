@@ -2,18 +2,22 @@
 //! as the sprite renderer always has; any other frame draws pass by pass into an `Rgba8UnormSrgb` scene texture,
 //! which the last pass copies into the output (a window surface or a texture to read back).
 
+use crate::chain::Chain;
 use crate::draw_list::camera_for_view_in;
 use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
 use crate::gpu::Gpu;
 use crate::light::begin;
+use crate::material::Materials;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
-    BackendKind, DeviceCaps, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
+    BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
     resolve, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
+use crate::scope::Made;
+use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
 use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
 use wgpu::util::DeviceExt;
@@ -83,26 +87,50 @@ pub struct FrameReport {
 
 /// What plan resolution needs to know about `gpu`'s device.
 pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
+    let backend = backend_kind(gpu.adapter.get_info().backend);
+    let float = gpu
+        .adapter
+        .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
+    let float_render = float_renders(&float);
+    let max_texture_side = gpu.device.limits().max_texture_dimension_2d;
+    DeviceCaps {
+        max_texture_side,
+        float_render,
+        backend,
+    }
+}
+
+/// The kind of a wgpu backend, as quality defaults read it: `Gl` is WebGL2 in a browser (and OpenGL ES elsewhere).
+pub fn backend_kind(backend: wgpu::Backend) -> BackendKind {
     use wgpu::Backend as B;
-    let backend = match gpu.adapter.get_info().backend {
+    match backend {
         B::Metal => BackendKind::Metal,
         B::Vulkan => BackendKind::Vulkan,
         B::Dx12 => BackendKind::Dx12,
         B::Gl => BackendKind::Gl,
         B::BrowserWebGpu => BackendKind::BrowserWebGpu,
         _ => BackendKind::Other,
-    };
-    let float = gpu
-        .adapter
-        .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
-    let float_render = float
+    }
+}
+
+/// Whether a format with `features` can hold the light buffer and a post chain's steps: the light pass blends into
+/// it, and bloom filters it as well as rendering to it.
+pub fn float_renders(features: &wgpu::TextureFormatFeatures) -> bool {
+    let flags =
+        wgpu::TextureFormatFeatureFlags::FILTERABLE | wgpu::TextureFormatFeatureFlags::BLENDABLE;
+    features
         .allowed_usages
-        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT);
-    let max_texture_side = gpu.device.limits().max_texture_dimension_2d;
-    DeviceCaps {
-        max_texture_side,
-        float_render,
-        backend,
+        .contains(wgpu::TextureUsages::RENDER_ATTACHMENT)
+        && features.flags.contains(flags)
+}
+
+/// The format of the light buffer and of a post chain's steps: half floats, or `Rgba8Unorm` on a device that cannot
+/// render to them (WebGL2 without `EXT_color_buffer_float`).
+pub fn effect_format(caps: &DeviceCaps) -> wgpu::TextureFormat {
+    if caps.float_render {
+        wgpu::TextureFormat::Rgba16Float
+    } else {
+        wgpu::TextureFormat::Rgba8Unorm
     }
 }
 
@@ -120,10 +148,18 @@ pub struct Composer {
     upscale: wgpu::RenderPipeline,
     copy_layout: wgpu::BindGroupLayout,
     scene: Option<Slot>,
-    /// Target textures, and the area-sized copies a camera's post chain runs on (R-4).
+    /// Target textures, and the area-sized copies a post chain runs on.
     pool: Pool,
+    chain: Chain,
+    /// The game's material pipelines.
+    materials: Materials,
     frame: Frame,
     warned: WarnOnce,
+    shaders: ShaderSet,
+    /// Shader failures already printed, so each prints once for the life of the composer.
+    printed: Vec<String>,
+    /// On the web, where stderr goes nowhere, what was printed since the player last took it for the console.
+    unread: Vec<String>,
     /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
     safe: [f32; 4],
 }
@@ -134,7 +170,7 @@ impl Composer {
     pub fn new(
         gpu: &Gpu,
         output_format: wgpu::TextureFormat,
-        _shaders: &[ShaderSource],
+        shaders: &[ShaderSource],
         quality: Option<Quality>,
     ) -> Composer {
         let caps = device_caps(gpu);
@@ -173,7 +209,7 @@ impl Composer {
         let shader = device.create_shader_module(wgpu::include_wgsl!("shaders/compose.wgsl"));
         let copy = make_pipeline(device, &layout, &shader, 0, &[], output_format.into());
         let upscale = make_pipeline(device, &layout, &shader, 0, &[], OFFSCREEN_FORMAT.into());
-        Composer {
+        let mut composer = Composer {
             format: output_format,
             quality,
             caps,
@@ -184,10 +220,75 @@ impl Composer {
             copy_layout,
             scene: None,
             pool: Pool::default(),
+            chain: Chain::new(gpu),
+            materials: Materials::new(gpu),
             frame: Frame::default(),
             warned: WarnOnce::default(),
+            shaders: ShaderSet::new(shaders),
+            printed: Vec::new(),
+            unread: Vec::new(),
             safe: [0.0; 4],
+        };
+        composer.chain.sync(gpu, &composer.shaders);
+        composer.materials.sync(gpu, &composer.shaders);
+        for (_, state) in composer.status() {
+            if let ShaderState::FellBack(e) = state {
+                composer.note(&e);
+            }
         }
+        composer
+    }
+
+    /// Every registered shader and where it stands, sorted by name: a shader whose pipeline failed has fallen back.
+    pub fn status(&self) -> Vec<(String, ShaderState)> {
+        let mut status = self.shaders.status();
+        for (name, state) in &mut status {
+            let material = self.materials.pipelines.get(name.as_str());
+            let custom = self.chain.custom.get(name.as_str());
+            let error = custom.and_then(Made::error);
+            if let Some(e) = error.or(material.and_then(|r| r.as_ref().err())) {
+                *state = ShaderState::FellBack(e.clone());
+            } else if custom.is_some_and(Made::is_pending)
+                || self.materials.pending.contains_key(name.as_str())
+            {
+                *state = ShaderState::Pending;
+            }
+        }
+        status
+    }
+
+    /// Makes every built-in post pipeline now and reports where each stands, sorted by name: on the web a pipeline
+    /// is `Pending` until its error scope resolves.
+    pub fn engine_status(&mut self, gpu: &Gpu) -> Vec<(String, ShaderState)> {
+        self.chain.builtin_status(gpu)
+    }
+
+    /// The game's shaders; pipelines follow a replaced or reverted shader from the next frame.
+    pub fn shaders_mut(&mut self) -> &mut ShaderSet {
+        &mut self.shaders
+    }
+
+    /// Test hook: from now on the pipeline of shader `name` fails inside its error scope, as a driver's refusal
+    /// would, and the game's pipelines are made again.
+    pub fn force_pipeline_error(&mut self, gpu: &Gpu, name: &str) {
+        self.chain.break_pipeline(gpu, &self.shaders, name);
+        self.materials.break_pipeline(gpu, &self.shaders, name);
+    }
+
+    /// Whether materials that are unknown or failed draw with the engine's magenta error material instead of
+    /// plainly, from the next frame on (Fixed rule 10). Hot reload turns it on while its `ShaderWatch` is active (R-5).
+    pub fn show_material_errors(&mut self, on: bool) {
+        self.materials.show_errors = on;
+    }
+
+    /// Prints a shader failure the first time this composer meets it, and gives its text.
+    fn note(&mut self, error: &ShaderError) -> String {
+        let text = error.to_string();
+        if !self.printed.contains(&text) {
+            self.print(format!("render: {text}"));
+            self.printed.push(text.clone());
+        }
+        text
     }
 
     /// Fits the game's view inside the safe part of the output from the next frame on, `safe` being the covered
@@ -196,6 +297,11 @@ impl Composer {
     /// the same camera with `plan::pointer_camera_in`. Zero, the default, draws as before.
     pub fn set_safe_area(&mut self, safe: [f32; 4]) {
         self.safe = safe;
+    }
+
+    /// What plan resolution knows about this composer's device.
+    pub fn caps(&self) -> DeviceCaps {
+        self.caps
     }
 
     /// The quality tier chosen when the composer was made.
@@ -243,6 +349,9 @@ impl Composer {
         }
         let quality = frame.plan.quality_override().unwrap_or(self.quality);
         let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
+        self.chain.sync(gpu, &self.shaders);
+        self.materials.sync(gpu, &self.shaders);
+        self.chain.quality = quality;
         let scene_size = resolved.scene();
         if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
             self.scene = Some(slot(gpu, scene_size));
@@ -255,7 +364,8 @@ impl Composer {
         let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];
         self.pool.recycle();
         let mut drawn: Vec<(TargetId, Slot, Filter)> = Vec::new();
-        for pass in resolved.passes() {
+        for chain in resolved.passes().chunk_by(same_chain) {
+            let pass = &chain[0];
             match pass {
                 Pass::Target {
                     id,
@@ -298,7 +408,8 @@ impl Composer {
                             rect: [0, 0, w, h],
                             ambient,
                         };
-                        self.world(gpu, &target, job, frame.alpha, &drawn);
+                        let game = (frame, scene_size[1]);
+                        self.world(gpu, &target, job, game, &drawn);
                     }
                     drawn.push((*id, target, *filter));
                 }
@@ -340,7 +451,7 @@ impl Composer {
                         rect: *rect,
                         ambient,
                     };
-                    self.world(gpu, &scene, job, frame.alpha, &drawn);
+                    self.world(gpu, &scene, job, (frame, scene_size[1]), &drawn);
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
@@ -353,7 +464,8 @@ impl Composer {
                             rect: *rect,
                             ambient: 255,
                         };
-                        self.world(gpu, &current, job, frame.alpha, &drawn);
+                        let game = (frame, current.size[1]);
+                        self.world(gpu, &current, job, game, &drawn);
                     }
                 }
                 Pass::Upscale { rect, .. } => {
@@ -366,29 +478,59 @@ impl Composer {
                     gpu.queue.submit([enc.finish()]);
                     current = out;
                 }
+                Pass::Post { owner, area, .. } => {
+                    // Camera, World and Final chains run on the texture being drawn (the scene, or the output
+                    // sized texture after an upscale), a target's on that target.
+                    let (on, out_height) = match owner {
+                        Owner::Target(id) => match drawn.iter().rfind(|d| d.0 == *id) {
+                            Some(d) => (d.1.clone(), scene_size[1]),
+                            None => continue,
+                        },
+                        _ => (current.clone(), current.size[1]),
+                    };
+                    let (pool, at) = (&mut self.pool, (&on, *area));
+                    self.chain
+                        .run(gpu, pool, at, chain, (frame, out_height), &drawn);
+                }
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
                     let black = wgpu::Color::BLACK;
                     self.copy_into(gpu, encoder, &self.copy, output, &current, whole, black);
                 }
-                _ => {}
             }
         }
-        self.report(warnings)
+        let dropped = self.materials.dropped.drain(..);
+        warnings.extend(dropped.map(PlanWarning::MaterialDropped));
+        let mut report = self.report(warnings);
+        let mut failed = std::mem::take(&mut self.chain.fallbacks);
+        failed.append(&mut self.materials.fallbacks);
+        for e in failed {
+            let text = self.note(&e);
+            if !report.fallbacks.contains(&text) {
+                report.fallbacks.push(text);
+            }
+        }
+        report
     }
 
-    /// Draws `job` at interpolation fraction `alpha` into `target`, with the targets `drawn` so far, and submits.
+    /// Draws `job` of `game` into `target`, with the targets `drawn` so far, and submits. `game` carries the height of
+    /// the output `target` belongs to, which sets the virtual pixel size of materials.
     fn world(
         &mut self,
         gpu: &Gpu,
         target: &Slot,
         job: Job,
-        alpha: f32,
+        (game, out_height): (&GameFrame, u32),
         drawn: &[(TargetId, Slot, Filter)],
     ) {
         let mut f = std::mem::take(&mut self.frame);
         let cameras = [&job.cameras[0], &job.cameras[1]];
-        build_frame_items_on(job.lists, &job.idx, alpha, cameras, &mut f);
+        build_frame_items_on(job.lists, &job.idx, game.alpha, cameras, &mut f);
+        let chain = &mut self.chain;
+        let mut extra = |t| chain.texture(gpu, t, drawn);
+        let shade = self
+            .materials
+            .shade(gpu, &f, (game, out_height), &mut extra);
         f.ambient = job.ambient;
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
@@ -398,6 +540,7 @@ impl Composer {
         };
         let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
         r.set_targets(gpu, &views);
+        r.shade = Some(shade);
         r.target_size = target.size;
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let (camera, rect) = (&job.cameras[0], job.rect);
@@ -457,12 +600,27 @@ impl Composer {
         }
     }
 
+    /// Prints `line` to stderr, or keeps it for `take_messages` on the web.
+    fn print(&mut self, line: String) {
+        if cfg!(target_arch = "wasm32") {
+            self.unread.push(line);
+        } else {
+            eprintln!("{line}");
+        }
+    }
+
+    /// On the web, the shader failures and plan warnings printed since the last call, for the browser console
+    /// (render contract, error behavior). Always empty elsewhere, where they go to stderr.
+    pub fn take_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.unread)
+    }
+
     /// The frame's report: each warning once, in the order found; one this composer has not seen before is printed.
     fn report(&mut self, warnings: Vec<PlanWarning>) -> FrameReport {
         let mut seen: Vec<PlanWarning> = Vec::new();
         for w in warnings {
             if self.warned.first(&w) {
-                eprintln!("render: {w}");
+                self.print(format!("render: {w}"));
             }
             if !seen.contains(&w) {
                 seen.push(w);
@@ -485,8 +643,13 @@ struct Job<'a> {
     ambient: u8,
 }
 
+/// Whether `b` continues `a`'s post chain: both post passes of one owner.
+fn same_chain(a: &Pass, b: &Pass) -> bool {
+    matches!((a, b), (Pass::Post { owner: x, .. }, Pass::Post { owner: y, .. }) if x == y)
+}
+
 /// Clears `view` to `c` (linear RGBA) and submits.
-fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
+pub(crate) fn fill(gpu: &Gpu, view: &wgpu::TextureView, c: [f64; 4]) {
     let mut enc = gpu.device.create_command_encoder(&Default::default());
     let [r, g, b, a] = c;
     let clear = wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a });

@@ -2,7 +2,9 @@
 #![forbid(unsafe_code)]
 
 pub mod atlas;
+pub mod bench;
 pub mod capture;
+pub mod chain;
 pub mod compare;
 pub mod compose;
 pub mod draw_list;
@@ -11,11 +13,14 @@ pub mod from_sim;
 pub mod gpu;
 pub mod instance;
 mod light;
+pub mod material;
 pub mod pipeline;
 pub mod plan;
 pub mod pool;
+pub mod post;
 pub mod present;
 pub mod readback;
+pub mod scope;
 pub mod shader;
 pub mod sprites;
 pub mod text;

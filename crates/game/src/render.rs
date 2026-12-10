@@ -349,11 +349,65 @@ pub enum PostPass {
     Chromatic {
         offset: Fx,
     },
+    /// A colour vision filter; `strength` (0 to 255, `n / 255`) blends from the input to the filtered colour.
+    ColorFilter {
+        filter: ColorFilter,
+        strength: u8,
+    },
     Custom {
         shader: &'static str,
         params: [[Fx; 4]; 4],
         textures: [Option<TextureRef>; 2],
     },
+}
+
+/// A colour vision filter for the Final stage (Q-4): correction for players with a colour vision deficiency, the
+/// same deficiencies simulated so a designer can check a game, or higher contrast. Presentation only. It is plain
+/// data a game can keep in its config: in JSON `"off"`, `"protanopia"`, `"simulate_tritanopia"` and so on.
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    serde::Serialize,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorFilter {
+    /// No filter.
+    #[default]
+    Off,
+    /// Correction for red-blind players: red and green differences moved to where they can be seen.
+    Protanopia,
+    /// Correction for green-blind players.
+    Deuteranopia,
+    /// Correction for blue-blind players: blue and yellow differences moved into red and green.
+    Tritanopia,
+    /// Shows the picture as a red-blind player sees it.
+    SimulateProtanopia,
+    /// Shows the picture as a green-blind player sees it.
+    SimulateDeuteranopia,
+    /// Shows the picture as a blue-blind player sees it.
+    SimulateTritanopia,
+    /// Stronger contrast and saturation.
+    HighContrast,
+}
+
+impl ColorFilter {
+    /// Every filter, `Off` first, in a fixed order (for an options list).
+    pub const ALL: [ColorFilter; 8] = [
+        ColorFilter::Off,
+        ColorFilter::Protanopia,
+        ColorFilter::Deuteranopia,
+        ColorFilter::Tritanopia,
+        ColorFilter::SimulateProtanopia,
+        ColorFilter::SimulateDeuteranopia,
+        ColorFilter::SimulateTritanopia,
+        ColorFilter::HighContrast,
+    ];
 }
 
 /// The quality tier. `Reduced` changes only bloom and the target size cap.
@@ -409,6 +463,20 @@ impl RenderPlan {
         match stage {
             PostStage::World => self.world.push(pass),
             PostStage::Final => self.last.push(pass),
+        }
+    }
+
+    /// Adds a colour vision filter at full strength to the end of the Final stage, so it runs over everything drawn,
+    /// screen items too; `Off` adds nothing. A game keeps the player's choice in its config or state and calls this
+    /// from `Game::render`, after any `post` of its own, so the filter sees the finished picture. Presentation only:
+    /// it never changes a hash or a replay.
+    pub fn color_filter(&mut self, filter: ColorFilter) {
+        if filter != ColorFilter::Off {
+            let pass = PostPass::ColorFilter {
+                filter,
+                strength: 255,
+            };
+            self.last.push(pass);
         }
     }
 

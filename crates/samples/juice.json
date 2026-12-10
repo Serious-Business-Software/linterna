@@ -1,0 +1,9 @@
+{
+  "hit_stop": false,
+  "shake": false,
+  "flash": false,
+  "slow_motion": false,
+  "particles": false,
+  "crt": false,
+  "bloom": false
+}

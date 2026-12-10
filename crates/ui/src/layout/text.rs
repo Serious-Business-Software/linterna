@@ -4,7 +4,7 @@
 
 use super::PX;
 use super::flow::{Ctx, px};
-use super::rich::{Run, RunKind, headless_prompt, wrap_rich};
+use super::rich::{Run, RunKind, wrap_rich};
 use crate::UiWarning;
 use fixed::Fx;
 use game::text::{Align, FontId, FontSize, layout, measure};
@@ -31,7 +31,7 @@ fn fx(v: i64) -> Fx {
     Fx(v.clamp(0, i64::from(i32::MAX)) as i32)
 }
 
-fn width_of(font: &FontSize, text: &str) -> i64 {
+pub(crate) fn width_of(font: &FontSize, text: &str) -> i64 {
     ceil_px(i64::from(measure(font, text).0))
 }
 
@@ -146,7 +146,7 @@ impl Ctx<'_> {
             .map(|s| {
                 let text = match &s {
                     Span::Text { text, .. } => self.strings.text(text),
-                    Span::Prompt(c) => headless_prompt(*c),
+                    Span::Prompt(c) => self.env.prompts.label(*c, self.env.last_input),
                     Span::Icon { .. } => String::new(),
                 };
                 (s, text)

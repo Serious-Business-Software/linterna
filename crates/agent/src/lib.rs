@@ -9,8 +9,11 @@ pub use game::overrides;
 pub mod parse;
 pub mod pointer;
 pub mod registry;
+mod widgets;
 
-pub use command::{Command, GameInfo, Response, StepInputs};
+pub use command::{
+    Command, GameInfo, Response, StepInputs, UiContrast, UiEnvArgs, UiInputKind, UiRejected,
+};
 pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY, within_session_limit};
 pub use error::{AgentError, ErrorCode};
 pub use files::FileRoot;

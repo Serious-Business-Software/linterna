@@ -1,14 +1,14 @@
 //! Parsing a raw JSON command, with errors that say what is wrong instead of serde's untagged-enum message.
 
 use crate::{AgentError, Command, ErrorCode};
-use game::Inputs;
+use game::{Inputs, UiDir};
 use serde::Deserialize;
 use serde_json::Value;
 
 /// Every command name, as the `command` field spells it.
-pub const COMMAND_NAMES: [&str; 13] = [
+pub const COMMAND_NAMES: [&str; 14] = [
     "games", "schema", "open", "step", "seek", "state", "capture", "hash", "fork", "save", "load",
-    "verify", "close",
+    "verify", "close", "ui",
 ];
 
 const INPUT_SHAPES: &str =
@@ -25,7 +25,7 @@ fn bad(message: String, valid: Vec<String>) -> AgentError {
 /// Parses one command. Malformed JSON, a missing or unknown command name, inputs that fit neither shape and any
 /// other field error are all `BadInputs`; an unknown name lists the valid ones.
 pub fn parse_command(json: &str) -> Result<Command, AgentError> {
-    let value: Value = serde_json::from_str(json)
+    let mut value: Value = serde_json::from_str(json)
         .map_err(|e| bad(format!("the command is not valid JSON: {e}"), Vec::new()))?;
     let names = || COMMAND_NAMES.iter().map(|n| n.to_string()).collect();
     let name = match value.get("command") {
@@ -36,12 +36,84 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
             return Err(bad(message, names()));
         }
     };
+    let mut navigate = Vec::new();
     if name == "step"
-        && let Some(inputs) = value.get("inputs")
+        && let Some(inputs) = value.get_mut("inputs")
     {
+        navigate = sugar(inputs)?;
         check_inputs(inputs)?;
     }
-    Command::deserialize(&value).map_err(|e| bad(format!("command {name:?}: {e}"), Vec::new()))
+    let command = Command::deserialize(&value)
+        .map_err(|e| bad(format!("command {name:?}: {e}"), Vec::new()))?;
+    Ok(match command {
+        Command::Step {
+            session,
+            ticks,
+            inputs,
+        } if navigate.iter().any(Option::is_some) => Command::StepNavigate {
+            session,
+            ticks,
+            inputs,
+            navigate,
+        },
+        other => other,
+    })
+}
+
+const DIRS: [(&str, UiDir); 4] = [
+    ("up", UiDir::Up),
+    ("down", UiDir::Down),
+    ("left", UiDir::Left),
+    ("right", UiDir::Right),
+];
+
+/// Resolves the agent's UI sugar in place, before the inputs are read: a widget named by key in a recorded form
+/// (`{"activate": "inventory.slot#3"}`) becomes its id, and `{"navigate": "down"}` is taken out of the inputs and
+/// returned, one entry per inputs object, for the engine to resolve on each tick.
+fn sugar(inputs: &mut Value) -> Result<Vec<Option<UiDir>>, AgentError> {
+    match inputs {
+        Value::Object(_) => Ok(vec![sugar_one(inputs)?]),
+        Value::Array(items) => items.iter_mut().map(sugar_one).collect(),
+        _ => Ok(Vec::new()),
+    }
+}
+
+fn sugar_one(item: &mut Value) -> Result<Option<UiDir>, AgentError> {
+    let Some(ui) = item.get_mut("ui") else {
+        return Ok(None);
+    };
+    if let Some(dir) = ui.get("navigate") {
+        let found = DIRS.iter().find(|(name, _)| Some(*name) == dir.as_str());
+        let Some(&(_, dir)) = found else {
+            let valid = DIRS.iter().map(|(n, _)| n.to_string()).collect();
+            return Err(bad(format!("navigate takes a direction, not {dir}"), valid));
+        };
+        if let Some(object) = item.as_object_mut() {
+            object.remove("ui");
+        }
+        return Ok(Some(dir));
+    }
+    let Some(object) = ui.as_object_mut() else {
+        return Ok(None);
+    };
+    for (form, value) in object.iter_mut() {
+        let ids: Vec<&mut Value> = match (form.as_str(), value) {
+            ("focus" | "activate" | "alternate", v) => vec![v],
+            ("set" | "text", Value::Array(a)) => a.iter_mut().take(1).collect(),
+            ("move", Value::Array(a)) => a.iter_mut().take(2).collect(),
+            _ => Vec::new(),
+        };
+        for id in ids {
+            if let Value::String(name) = id {
+                let Some(widget) = ui::named(name) else {
+                    let message = format!("{name:?} does not name a widget as key or key#index");
+                    return Err(bad(message, Vec::new()));
+                };
+                *id = Value::from(widget.0);
+            }
+        }
+    }
+    Ok(None)
 }
 
 /// Says which shape the inputs were meant to have and what is wrong with them.

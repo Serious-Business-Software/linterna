@@ -25,6 +25,8 @@ pub(crate) struct Ctx<'a> {
     pub clip: Option<[i64; 4]>,
     /// Each named scroll area's content size.
     pub content: BTreeMap<WidgetId, [i64; 2]>,
+    /// Each named scroll area's axis (0 across, 1 down), the offset it was laid out at and its largest offset.
+    pub scrolls: BTreeMap<WidgetId, [i64; 3]>,
     /// Each text widget's laid-out text.
     pub texts: Vec<Option<TextBox>>,
     pub warnings: Vec<UiWarning>,
@@ -140,7 +142,14 @@ impl Ctx<'_> {
             Role::Grid => self.measure_grid(i, inner),
             Role::Stack => self.measure_stack(i, inner),
             Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
-                self.measure_line(i, 0, inner)
+                // A strip that overflows as `arrange_scroll` judges it fits its bar below its content.
+                let mut size = self.measure_line(i, 0, inner);
+                let kids = self.kids[i].clone();
+                let gaps = px(self.widget(i).gap) * (kids.len().max(1) as i64 - 1);
+                if self.widget(i).id.is_some() && self.lengths(&kids, 0, inner) + gaps > inner {
+                    size[1] += px(crate::SCROLL_BAR);
+                }
+                size
             }
             r if is_leaf(r) => self.leaf(i, inner),
             _ => self.measure_line(i, 1, inner),

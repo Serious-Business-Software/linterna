@@ -2,6 +2,8 @@
 
 use anyhow::{Context, bail};
 use game::SaveSlot;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -24,6 +26,16 @@ impl SaveSlots {
         Self { dir }
     }
 
+    /// Slots in `dir`, such as `data_dir(app)` joined with `saves`. The folder is made by the first write.
+    pub fn in_dir(dir: impl Into<PathBuf>) -> Self {
+        Self { dir: dir.into() }
+    }
+
+    /// The folder the slots are kept in.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
     fn path(&self, name: &str) -> anyhow::Result<PathBuf> {
         if name.is_empty()
             || !name
@@ -37,6 +49,11 @@ impl SaveSlots {
 
     /// Returns an empty slot if its file is absent, and an error if the JSON is invalid.
     pub fn read(&self, name: &str) -> anyhow::Result<Option<SaveSlot>> {
+        self.read_json(name)
+    }
+
+    /// Reads any JSON document from a slot: `None` if its file is absent, an error if it is not valid `T`.
+    pub fn read_json<T: DeserializeOwned>(&self, name: &str) -> anyhow::Result<Option<T>> {
         let path = self.path(name)?;
         match File::open(&path) {
             Ok(file) => serde_json::from_reader(BufReader::new(file))
@@ -49,25 +66,44 @@ impl SaveSlots {
 
     /// Replaces a slot by rename after its full JSON has been written and flushed.
     pub fn write(&self, name: &str, slot: &SaveSlot) -> anyhow::Result<()> {
+        self.write_json(name, slot)
+    }
+
+    /// Writes any JSON document to a slot the way [`SaveSlots::write`] does.
+    pub fn write_json<T: Serialize>(&self, name: &str, value: &T) -> anyhow::Result<()> {
         let path = self.path(name)?;
-        let bytes = serde_json::to_vec(slot)?;
+        let bytes = serde_json::to_vec(value)?;
         fs::create_dir_all(&self.dir)
             .with_context(|| format!("creating {}", self.dir.display()))?;
         let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
         let temp = self
             .dir
             .join(format!(".{name}.{}.{seq}.tmp", std::process::id()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temp)
-            .with_context(|| format!("creating {}", temp.display()))?;
-        let result = file.write_all(&bytes).and_then(|()| file.sync_all());
-        drop(file);
+        // The file closes at the end of this block, before the rename.
+        let result = {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+                .with_context(|| format!("creating {}", temp.display()))?;
+            file.write_all(&bytes).and_then(|()| file.sync_all())
+        };
         let result = result.and_then(|()| fs::rename(&temp, &path));
         if result.is_err() {
             let _ = fs::remove_file(&temp);
         }
         result.with_context(|| format!("writing save {}", path.display()))
+    }
+
+    /// Moves a slot's file to `<name>-unreadable.json`, replacing an older one, so a save that could not be read is
+    /// kept rather than overwritten. Does nothing if the slot has no file.
+    pub fn set_aside(&self, name: &str) -> anyhow::Result<()> {
+        let (path, aside) = (self.path(name)?, self.path(&format!("{name}-unreadable"))?);
+        match fs::rename(&path, &aside) {
+            Err(err) if err.kind() != ErrorKind::NotFound => {
+                Err(err).with_context(|| format!("moving {} aside", path.display()))
+            }
+            _ => Ok(()),
+        }
     }
 }

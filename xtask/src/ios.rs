@@ -50,11 +50,7 @@ impl Orientation {
 
     /// The orientation `package` asks for in `cargo metadata --format-version 1` output.
     pub fn from_metadata(metadata: &serde_json::Value, package: &str) -> Result<Orientation> {
-        let found = metadata["packages"]
-            .as_array()
-            .and_then(|all| all.iter().find(|p| p["name"] == package))
-            .with_context(|| format!("no package {package} in the workspace"))?;
-        match &found["metadata"]["linterna"]["orientation"] {
+        match &package_entry(metadata, package)?["metadata"]["linterna"]["orientation"] {
             serde_json::Value::Null => Ok(Orientation::Landscape),
             serde_json::Value::String(s) if s == "landscape" => Ok(Orientation::Landscape),
             serde_json::Value::String(s) if s == "portrait" => Ok(Orientation::Portrait),
@@ -66,16 +62,116 @@ impl Orientation {
 
     /// The orientation of `package` in the workspace at `root`, read with `cargo metadata`.
     pub fn of_package(root: &Path, package: &str) -> Result<Orientation> {
-        let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
-            .current_dir(root)
-            .args(["metadata", "--no-deps", "--format-version", "1"])
-            .stderr(Stdio::inherit())
-            .output()
-            .context("could not start cargo")?;
-        if !output.status.success() {
-            bail!("cargo metadata failed ({})", output.status);
+        Orientation::from_metadata(&cargo_metadata(root)?, package)
+    }
+}
+
+/// The workspace at `root` as `cargo metadata --no-deps --format-version 1` describes it.
+pub fn cargo_metadata(root: &Path) -> Result<serde_json::Value> {
+    let output = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(root)
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .stderr(Stdio::inherit())
+        .output()
+        .context("could not start cargo")?;
+    if !output.status.success() {
+        bail!("cargo metadata failed ({})", output.status);
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
+/// The entry for `package` in `cargo metadata` output.
+pub fn package_entry<'a>(
+    metadata: &'a serde_json::Value,
+    package: &str,
+) -> Result<&'a serde_json::Value> {
+    metadata["packages"]
+        .as_array()
+        .and_then(|all| all.iter().find(|p| p["name"] == package))
+        .with_context(|| format!("no package {package} in the workspace"))
+}
+
+/// A game's version on the App Store (Q3-1). `marketing` (`MARKETING_VERSION`, the version players see) is the
+/// package's version as cargo reports it: its own `version`, or the workspace's when it has `version.workspace =
+/// true`. `build` (`CURRENT_PROJECT_VERSION`) is `ios_build` under `[package.metadata.linterna]`, 1 when unset; each
+/// upload to App Store Connect needs a higher one (`cargo xtask ios <game> --bump-build`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IosVersion {
+    /// The version players see, such as `1.2.0`.
+    pub marketing: String,
+    /// The build number, at least 1.
+    pub build: u64,
+}
+
+impl IosVersion {
+    /// The version of `package` in `cargo metadata --format-version 1` output.
+    pub fn from_metadata(metadata: &serde_json::Value, package: &str) -> Result<IosVersion> {
+        let found = package_entry(metadata, package)?;
+        let marketing = found["version"]
+            .as_str()
+            .with_context(|| format!("{package} has no version"))?
+            .to_string();
+        let build = match &found["metadata"]["linterna"]["ios_build"] {
+            serde_json::Value::Null => 1,
+            value => match value.as_u64() {
+                Some(n) if n >= 1 => n,
+                _ => bail!(
+                    "{package}: package.metadata.linterna.ios_build must be a whole number from 1, not {value}"
+                ),
+            },
+        };
+        Ok(IosVersion { marketing, build })
+    }
+
+    /// The version of `package` in the workspace at `root`, read with `cargo metadata`.
+    pub fn of_package(root: &Path, package: &str) -> Result<IosVersion> {
+        IosVersion::from_metadata(&cargo_metadata(root)?, package)
+    }
+}
+
+/// Raises `ios_build` under `[package.metadata.linterna]` in `package`'s manifest by one (from 1 when unset) and
+/// returns the new build number. Only that line changes, or one is added; the result is read back with `cargo
+/// metadata`, and the manifest is put back as it was if it does not say the new number.
+pub fn bump_build(root: &Path, package: &str) -> Result<u64> {
+    let metadata = cargo_metadata(root)?;
+    let build = IosVersion::from_metadata(&metadata, package)?.build + 1;
+    let path = package_entry(&metadata, package)?["manifest_path"]
+        .as_str()
+        .map(PathBuf::from)
+        .with_context(|| format!("cargo did not say where {package}'s manifest is"))?;
+    let before =
+        fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let line = format!("ios_build = {build}");
+    let mut lines: Vec<String> = before.lines().map(str::to_string).collect();
+    let header = lines
+        .iter()
+        .position(|l| l.trim() == "[package.metadata.linterna]");
+    match header {
+        Some(at) => {
+            let end = (at + 1..lines.len())
+                .find(|&i| lines[i].trim_start().starts_with('['))
+                .unwrap_or(lines.len());
+            let key = (at + 1..end).find(|&i| {
+                let rest = lines[i].trim_start().strip_prefix("ios_build");
+                rest.is_some_and(|r| r.trim_start().starts_with('='))
+            });
+            match key {
+                Some(i) => lines[i] = line,
+                None => lines.insert(at + 1, line),
+            }
         }
-        Orientation::from_metadata(&serde_json::from_slice(&output.stdout)?, package)
+        None => lines.extend([String::new(), "[package.metadata.linterna]".into(), line]),
+    }
+    fs::write(&path, lines.join("\n") + "\n")?;
+    match IosVersion::of_package(root, package) {
+        Ok(read) if read.build == build => Ok(build),
+        _ => {
+            fs::write(&path, &before)?;
+            bail!(
+                "could not set ios_build = {build} in {}; set it by hand under [package.metadata.linterna]",
+                path.display()
+            )
+        }
     }
 }
 
@@ -267,11 +363,12 @@ pub fn build(
     let app = root.join(app_dir(package, target));
     let name = display_name(package);
     let identifier = ios_bundle_identifier(package);
+    let version = IosVersion::of_package(root, package)?;
     let plist = IosPlist {
         name: &name,
         identifier: &identifier,
         executable: package,
-        version: env!("CARGO_PKG_VERSION"),
+        version: &version.marketing,
     };
     fs::create_dir_all(&app)?;
     fs::copy(&binary, app.join(package))

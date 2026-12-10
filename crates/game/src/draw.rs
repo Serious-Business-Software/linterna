@@ -422,12 +422,44 @@ impl DrawIds {
 ///
 /// The renderer pairs items by id, kind and space, so an id should appear once per space for each kind of item.
 /// A repeat is kept (it draws, but may not interpolate), and `duplicate_ids` lists them, for example in a test.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct DrawList {
     items: Vec<(u32, bool, DrawItem)>,
     spaces: Vec<Space>,
     /// The items drawn with a material, by index, in ascending order.
     materials: Vec<(usize, MaterialUse)>,
+    /// The screen items drawn inside a clip, by index, in ascending order.
+    clips: Vec<(usize, ClipRect)>,
+}
+
+/// Shows the clips only when there are any, so a list without them prints as it did before clips existed.
+impl std::fmt::Debug for DrawList {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("DrawList");
+        d.field("items", &self.items)
+            .field("spaces", &self.spaces)
+            .field("materials", &self.materials);
+        if !self.clips.is_empty() {
+            d.field("clips", &self.clips);
+        }
+        d.finish()
+    }
+}
+
+/// A screen-space rectangle in virtual pixels, `x` right and `y` down from the top-left: an item pushed with
+/// [`DrawList::push_clipped`] draws only inside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ClipRect {
+    pub x: i16,
+    pub y: i16,
+    pub w: u16,
+    pub h: u16,
+}
+
+impl ClipRect {
+    pub const fn new(x: i16, y: i16, w: u16, h: u16) -> ClipRect {
+        ClipRect { x, y, w, h }
+    }
 }
 
 impl DrawList {
@@ -435,6 +467,7 @@ impl DrawList {
         self.items.clear();
         self.spaces.clear();
         self.materials.clear();
+        self.clips.clear();
     }
 
     /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.
@@ -480,6 +513,22 @@ impl DrawList {
     pub fn material(&self, index: usize) -> Option<MaterialUse> {
         let i = self.materials.binary_search_by_key(&index, |m| m.0).ok()?;
         Some(self.materials[i].1)
+    }
+
+    /// Adds a screen item drawn only inside `clip` (Fixed rule 19 of the UI toolkit contract). Clips are screen
+    /// space only; every item pushed another way has none and draws as before.
+    pub fn push_clipped(&mut self, id: u32, snap: bool, item: DrawItem, clip: ClipRect) {
+        self.clips.push((self.items.len(), clip));
+        self.push_in(Space::Screen, id, snap, item);
+    }
+
+    /// The clip of item `index`: `None` for an unclipped item, a world item or past the end.
+    pub fn clip(&self, index: usize) -> Option<ClipRect> {
+        if self.space(index) != Space::Screen {
+            return None;
+        }
+        let i = self.clips.binary_search_by_key(&index, |c| c.0).ok()?;
+        Some(self.clips[i].1)
     }
 
     /// The space of item `index` (`World` past the end).

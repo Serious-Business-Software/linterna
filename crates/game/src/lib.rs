@@ -13,6 +13,8 @@ pub mod overrides;
 pub mod parallax;
 pub mod particles;
 pub mod platform;
+pub mod platformer;
+pub mod progress;
 pub mod render;
 pub mod replay;
 pub mod serde_fx;
@@ -20,15 +22,17 @@ pub mod serde_pos;
 pub mod session;
 pub mod shell;
 pub mod state_hash;
+pub mod store;
 pub mod text;
+pub mod time_scale;
 pub mod ui;
 pub mod widget;
 
-pub use anim::{Clip, Playback};
+pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
-    Atlas, AtlasRect, AtlasSprite, Color, DrawIds, DrawItem, DrawList, FillShape, Rgba,
+    Atlas, AtlasRect, AtlasSprite, ClipRect, Color, DrawIds, DrawItem, DrawList, FillShape, Rgba,
     SCREEN_SIZE, SourceRect, Space, SpriteId, TextEffect, View,
 };
 pub use event_position::{EventPosition, EventPositions};
@@ -40,9 +44,12 @@ pub use input::{
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
+pub use platformer::{Jump, JumpConfig, JumpStep};
 pub use render::{RenderPlan, ShaderSource};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use state_hash::HashState;
+pub use store::StoreScene;
+pub use time_scale::TimeScale;
 pub use ui::{Ui, UiDraw, UiRect, UiTick};
 pub use widget::{UiState, UiTree};
 
@@ -96,6 +103,9 @@ pub trait Game: Sized {
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
     /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
     const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
+    /// Whether F3 shows and hides the debug overlay in the desktop window and the web player: true by default. A
+    /// game that uses F3 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
+    const DEBUG_OVERLAY_KEY: bool = true;
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
@@ -119,6 +129,13 @@ pub trait Game: Sized {
     ) {
         let _ = view;
         Self::draw_on(state, platform, out);
+    }
+    /// Draws with everything the runner knows besides the state ([`progress::DrawCtx`]): the device, the safe
+    /// view, and the device's saved achievements and high scores, for a high-score table or an achievements list.
+    /// The window and web runners call this; by default it ignores the record and is `draw_in` (or `draw_on`
+    /// without a safe view). Like `platform`, the record is not state, so it must change only what is drawn.
+    fn draw_with(state: &Self::State, ctx: &progress::DrawCtx, out: &mut DrawList) {
+        ctx.draw_without_record::<Self>(state, out);
     }
     /// The coordinate space live input records for the mouse. UI games can choose
     /// [`Space::Screen`] for virtual pixel coordinates.
@@ -167,8 +184,23 @@ pub trait Game: Sized {
     /// panic on any state. `Session::step` checks recorded UI actions against this tree, and hosts lay it out and
     /// draw it. The default declares nothing.
     fn ui(_state: &Self::State, _ui: &mut UiTree) {}
+    /// The scenes `cargo xtask screenshots <game> --app-store` captures at each App Store display size, in order.
+    /// The default is one, the first state (`title`). Sessions never read it.
+    fn store_scenes() -> Vec<StoreScene> {
+        vec![StoreScene::new("title")]
+    }
     /// The game's WGSL materials and post passes, usually embedded with `include_str!`.
     fn shaders() -> &'static [ShaderSource] {
+        &[]
+    }
+    /// The game's achievements, reported from `tick` by index with `TickCtx::unlock` and `TickCtx::progress`. The
+    /// default is none. Sessions never read it.
+    fn achievements() -> &'static [progress::Achievement] {
+        &[]
+    }
+    /// The game's high-score tables, reported from `tick` by index with `TickCtx::submit_score`. The default is
+    /// none. Sessions never read it.
+    fn score_tables() -> &'static [progress::ScoreTable] {
         &[]
     }
 }

@@ -9,8 +9,13 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = ["window"]
+# The bins play in a window; without it the crate is the games alone, as the web player uses them.
+window = ["linterna/window"]
+
 [dependencies]
-linterna = { path = "../linterna" }
+linterna = { path = "../linterna", default-features = false, features = ["audio", "gamepad"] }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 anyhow = "1"

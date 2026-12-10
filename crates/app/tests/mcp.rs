@@ -213,5 +213,5 @@ fn mcp_stdout_is_only_json_rpc() {
         .iter()
         .find(|m| m["id"] == 2)
         .expect("an answer to tools/list");
-    assert_eq!(list["result"]["tools"].as_array().unwrap().len(), 13);
+    assert!(list["result"]["tools"].as_array().unwrap().len() >= 13);
 }

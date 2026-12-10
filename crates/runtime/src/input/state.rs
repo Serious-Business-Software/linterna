@@ -12,6 +12,10 @@ use super::{
 
 /// The production shared state. It owns assignment, held controls, capture, text, gestures,
 /// and the canonical mouse projection sampled once per due tick.
+///
+/// A key, mouse or pad button that goes down is latched until the next sample, so a tap whose press and release
+/// both arrive between two ticks still reads as down for one tick. The sample is what the session records, so
+/// replays see the tap exactly as the live run did.
 pub struct LiveState {
     pads: [Option<PadId>; 4],
     waiting: VecDeque<PadId>,
@@ -19,6 +23,9 @@ pub struct LiveState {
     pad_axes: [HashMap<PadAxis, f32>; 4],
     keys: HashSet<DigitalSource>,
     mouse_buttons: HashSet<DigitalSource>,
+    /// Keys and mouse buttons pressed since the last sample, and pad buttons per slot.
+    tapped: HashSet<DigitalSource>,
+    pad_tapped: [HashSet<DigitalSource>; 4],
     mouse: InputState,
     gestures: Gestures,
     capture: Capture,
@@ -41,6 +48,8 @@ impl LiveState {
             pad_axes: Default::default(),
             keys: HashSet::new(),
             mouse_buttons: HashSet::new(),
+            tapped: HashSet::new(),
+            pad_tapped: Default::default(),
             mouse: InputState::new(Default::default()),
             gestures,
             capture: Capture::Play,
@@ -67,6 +76,7 @@ impl LiveState {
     fn disconnect(&mut self, id: PadId) {
         if let Some(slot) = self.slot(id) {
             self.pad_buttons[slot].clear();
+            self.pad_tapped[slot].clear();
             self.pad_axes[slot].clear();
             self.pads[slot] = self.waiting.pop_front();
         } else {
@@ -77,6 +87,10 @@ impl LiveState {
     fn clear(&mut self, viewport: [u32; 2]) {
         self.keys.clear();
         self.mouse_buttons.clear();
+        self.tapped.clear();
+        for tapped in &mut self.pad_tapped {
+            tapped.clear();
+        }
         self.mouse.clear_focus();
         self.gestures.reset(viewport);
         self.text.clear();
@@ -90,26 +104,27 @@ impl LiveState {
         use DeviceEvent as D;
         match *event {
             D::Key(key, down) if self.capture == Capture::Play => {
-                level(&mut self.keys, DigitalSource::Key(key), down);
+                let key = DigitalSource::Key(key);
+                level(&mut self.keys, &mut self.tapped, key, down);
             }
             D::Pointer(px) => self.mouse.set_cursor_px(px),
             D::PointerLeft => {
                 self.mouse.cursor_left();
                 self.mouse_buttons.clear();
+                self.tapped
+                    .retain(|s| !matches!(s, DigitalSource::Mouse(_)));
             }
             D::MouseButton(button, down) => {
                 self.mouse.set_mouse_button(button, down);
-                level(&mut self.mouse_buttons, DigitalSource::Mouse(button), down);
+                let source = DigitalSource::Mouse(button);
+                level(&mut self.mouse_buttons, &mut self.tapped, source, down);
             }
             D::WheelLines(lines) => self.mouse.add_wheel_lines(lines),
             D::WheelPixels(pixels) => self.mouse.add_wheel_pixels(pixels),
             D::PadButton(id, button, down) => {
                 if let Some(slot) = self.slot(id) {
-                    level(
-                        &mut self.pad_buttons[slot],
-                        DigitalSource::Pad(button),
-                        down,
-                    );
+                    let (held, tapped) = (&mut self.pad_buttons[slot], &mut self.pad_tapped[slot]);
+                    level(held, tapped, DigitalSource::Pad(button), down);
                 }
             }
             D::PadAxis(id, axis, value) => {
@@ -128,9 +143,16 @@ impl LiveState {
     }
 }
 
-fn level(held: &mut HashSet<DigitalSource>, source: DigitalSource, down: bool) {
+/// Holds or releases `source`; a press is also latched in `tapped` until the next sample.
+fn level(
+    held: &mut HashSet<DigitalSource>,
+    tapped: &mut HashSet<DigitalSource>,
+    source: DigitalSource,
+    down: bool,
+) {
     if down {
         held.insert(source);
+        tapped.insert(source);
     } else {
         held.remove(&source);
     }
@@ -147,6 +169,7 @@ impl LiveInputState for LiveState {
             HostEvent::Viewport(_) => self.gestures.reset(viewport),
             HostEvent::Capture(capture) if *capture != self.capture => {
                 self.keys.clear();
+                self.tapped.retain(|s| !matches!(s, DigitalSource::Key(_)));
                 if *capture == Capture::Rebind {
                     self.clear(viewport);
                 }
@@ -193,6 +216,8 @@ impl LiveInputState for LiveState {
                     .iter()
                     .chain(&self.mouse_buttons)
                     .chain(&self.pad_buttons[slot])
+                    .chain(&self.tapped)
+                    .chain(&self.pad_tapped[slot])
                     .copied(),
             );
             if touch.tap {
@@ -222,6 +247,10 @@ impl LiveInputState for LiveState {
             }
             sources
         });
+        self.tapped.clear();
+        for tapped in &mut self.pad_tapped {
+            tapped.clear();
+        }
         let mouse = self
             .mouse
             .take_tick_inputs_in(camera, viewport, space)

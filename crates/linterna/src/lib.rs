@@ -46,6 +46,18 @@ pub mod screenshot {
     pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
 }
 
+/// App Store screenshots (Q3-3): the display sizes App Store Connect needs and the headless capture of a game's
+/// `Game::store_scenes` at them. `cargo xtask screenshots <game> --app-store` makes them with [`Play::run`].
+#[cfg(feature = "window")]
+pub mod app_store {
+    pub use runtime::app_store::{STORE_DISPLAYS, StoreDisplay, capture};
+}
+
+/// Set to a folder, this makes [`Play::run`] write the game's App Store screenshots there and return without
+/// opening a window. `cargo xtask screenshots <game> --app-store` sets it.
+#[cfg(feature = "window")]
+pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
+
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::Rng;
@@ -55,11 +67,16 @@ pub mod prelude {
     pub use game::haptics::Rumble;
     pub use game::input::ButtonEdges;
     pub use game::platform::{InputKind, Orientation, Platform, SafeArea, SafeView, TouchMode};
+    pub use game::platformer::{Jump, JumpConfig};
+    pub use game::render::{
+        CameraDesc, CameraId, ColorFilter, MaterialId, MaterialUse, PostPass, PostStage, Quality,
+        RenderPlan, ShaderSource, TargetDesc, TargetId, Viewport,
+    };
     pub use game::session::Session;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
-        PlayerInput, Space, StateHasher, TickCtx, View, buttons,
+        PlayerInput, Rgba, Space, StateHasher, StoreScene, TickCtx, TimeScale, View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
 
@@ -91,12 +108,27 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         config,
         seed: 1,
         config_file: None,
+        shader_dir: None,
+        quality: None,
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         bindings: bindings::ActionMap::default(),
         binds: Vec::new(),
+        debug_overlay: false,
+        progress: runtime::platform::data_dir(G::NAME).map(|dir| dir.join("saves")),
+        ui_theme: UiTheme::Default,
+        ui_strings: None,
+        ui_controls: ui::UiControls::default(),
         #[cfg(feature = "audio")]
         sounds: None,
     }
+}
+
+/// Where a game's UI theme comes from.
+#[cfg(feature = "window")]
+enum UiTheme {
+    Default,
+    File(std::path::PathBuf),
+    Embedded(&'static str),
 }
 
 /// A game ready to play in a window. Made by [`play`].
@@ -105,9 +137,16 @@ pub struct Play<G: game::Game> {
     config: G::Config,
     seed: u32,
     config_file: Option<std::path::PathBuf>,
+    shader_dir: Option<std::path::PathBuf>,
+    quality: Option<game::render::Quality>,
     bug_reports: Option<std::path::PathBuf>,
     bindings: bindings::ActionMap,
     binds: Vec<(usize, bindings::Action, String)>,
+    debug_overlay: bool,
+    progress: Option<std::path::PathBuf>,
+    ui_theme: UiTheme,
+    ui_strings: Option<locale::Catalog>,
+    ui_controls: ui::UiControls,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -129,11 +168,70 @@ impl<G: game::Game> Play<G> {
         self
     }
 
+    /// Reloads the game's shaders (`Game::shaders`) from `<path>/<name>.wgsl` while the game runs, when `path` is a
+    /// folder. Saving a file that passes the engine's checks draws with it from the next frame; one that fails is
+    /// reported, with its line and column, and the previous version keeps drawing; deleting a file goes back to the
+    /// source the game embeds. While the watch is on, a material that fails draws magenta and black instead of
+    /// plainly, so it is easy to spot. The simulation is never touched. Not on the web or iOS.
+    pub fn shader_dir(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.shader_dir = Some(path.into());
+        self
+    }
+
+    /// Draws at this quality tier instead of the device's default (`Full` on desktop and WebGPU, `Reduced` on
+    /// WebGL2 and iOS). A game's own `RenderPlan::quality` still wins.
+    pub fn quality(mut self, quality: game::render::Quality) -> Self {
+        self.quality = Some(quality);
+        self
+    }
+
+    /// The quality tier `run` asks for, if any (see [`Play::quality`]).
+    pub fn quality_tier(&self) -> Option<game::render::Quality> {
+        self.quality
+    }
+
+    /// The shader watch `run` starts: on whenever [`Play::shader_dir`] is set and is a folder, like the config
+    /// file's.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    pub fn shader_watch(&self) -> Option<runtime::shader_watch::ShaderWatch> {
+        let dir = self.shader_dir.as_ref().filter(|dir| dir.is_dir())?;
+        Some(runtime::shader_watch::ShaderWatch::new(
+            dir.clone(),
+            G::shaders(),
+        ))
+    }
+
     /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key
     /// off. By default `bug-reports/` in the folder the game was started from (F-95).
     pub fn bug_reports(mut self, dir: Option<std::path::PathBuf>) -> Self {
         self.bug_reports = dir;
         self
+    }
+
+    /// Starts the debug overlay shown (`true`) or hidden (`false`, the default). It shows the frame and tick times,
+    /// ticks per second, the draw item count, the tick and the state hash in the top-left corner, and F3 shows and
+    /// hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false. It never changes a hash or a replay.
+    pub fn debug_overlay(mut self, shown: bool) -> Self {
+        self.debug_overlay = shown;
+        self
+    }
+
+    /// Keeps the game's achievements and high scores (`Game::achievements`, `Game::score_tables`) in the
+    /// `linterna-progress` save slot in `dir`, or nowhere with `None`. By default `saves` in [`data_dir`] for the
+    /// game's name, or nowhere when the platform has none.
+    pub fn progress_saves(mut self, dir: Option<std::path::PathBuf>) -> Self {
+        self.progress = dir;
+        self
+    }
+
+    /// The folder `run` keeps achievements and high scores in, if any (see [`Play::progress_saves`]).
+    pub fn progress_dir(&self) -> Option<&std::path::Path> {
+        self.progress.as_deref()
+    }
+
+    /// The debug overlay `run` starts with: shown as [`Play::debug_overlay`] says, with the game's F3 setting.
+    pub fn overlay(&self) -> runtime::overlay::DebugOverlay {
+        runtime::overlay::DebugOverlay::for_game::<G>(self.debug_overlay)
     }
 
     /// Replaces the engine's default bindings (WASD, J or Shift and Space for player one, the arrows, `/` and Enter
@@ -194,6 +292,73 @@ impl<G: game::Game> Play<G> {
         }
     }
 
+    /// Draws every scene of `Game::store_scenes`, each from the session `run` would start, at every App Store
+    /// display size the right way up for `Game::ORIENTATION`, into `out` with no window (see
+    /// [`app_store::capture`]). Returns the files written.
+    pub fn app_store_screenshots(
+        &self,
+        out: &std::path::Path,
+    ) -> anyhow::Result<Vec<std::path::PathBuf>> {
+        runtime::app_store::capture::<G>(|| self.session(), &app_store::STORE_DISPLAYS, out)
+    }
+
+    /// Draws the game's widgets (`Game::ui`) with the theme in this JSON file, reloading it whenever it is saved
+    /// while the game runs: a file that passes replaces the theme from the next frame, one that fails is reported
+    /// with its line and column and the previous theme stays. Until the file exists, and when it is invalid at
+    /// startup, the default theme draws. The simulation is never touched.
+    pub fn ui_theme(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.ui_theme = UiTheme::File(path.into());
+        self
+    }
+
+    /// Draws the game's widgets with this theme JSON, usually embedded with `include_str!` (for the web and iOS,
+    /// which have no files to watch). An invalid theme is reported and the default theme draws.
+    pub fn ui_theme_json(mut self, json: &'static str) -> Self {
+        self.ui_theme = UiTheme::Embedded(json);
+        self
+    }
+
+    /// Resolves the widgets' string keys (`t("menu.play")`) through these string tables.
+    pub fn ui_strings(mut self, catalog: locale::Catalog) -> Self {
+        self.ui_strings = Some(catalog);
+        self
+    }
+
+    /// Which of player one's buttons confirm, go back and change tabs in menus (by default Action or Start
+    /// confirms and Back goes back).
+    pub fn ui_controls(mut self, controls: ui::UiControls) -> Self {
+        self.ui_controls = controls;
+        self
+    }
+
+    /// The UI host `run` draws the widgets with: the theme, strings and controls set above, at 100% text in
+    /// English. A theme file or JSON that does not load is reported here and the default theme is used.
+    pub fn ui_host(&self) -> ui::Host {
+        let env = ui::UiEnv {
+            controls: self.ui_controls,
+            ..ui::UiEnv::headless()
+        };
+        let strings = self.ui_strings.clone();
+        let host = |theme| ui::Host::new(theme, strings.clone(), env.clone(), G::TICK_RATE);
+        match &self.ui_theme {
+            UiTheme::Default => host(ui::Theme::default()),
+            UiTheme::Embedded(json) => {
+                let (theme, error) = ui::Theme::load("ui theme", json, None);
+                if let Some(e) = error {
+                    eprintln!("ui theme not loaded, using the default: {e}");
+                }
+                host(theme)
+            }
+            UiTheme::File(path) => {
+                let (watch, error) = ui::ThemeWatch::new(path, None);
+                if let Some(e) = error {
+                    eprintln!("ui theme not loaded, using the default: {e}");
+                }
+                host(ui::Theme::default()).watching(watch)
+            }
+        }
+    }
+
     /// Plays the events the game emits with `TickCtx::emit` as these sounds.
     #[cfg(feature = "audio")]
     pub fn sounds(mut self, sounds: Sounds) -> Self {
@@ -203,8 +368,15 @@ impl<G: game::Game> Play<G> {
 
     /// Opens the window and plays until the window closes, or Escape unless the game owns it (`Game::ESCAPE`
     /// set to `EscapeKey::Back` makes Escape press player one's Back instead). Sound uses the default output device,
-    /// or plays silently when there is none.
+    /// or plays silently when there is none. With [`APP_STORE_SCREENSHOTS_ENV`] set to a folder it opens no window
+    /// and writes [`Play::app_store_screenshots`] there instead.
     pub fn run(self) -> anyhow::Result<()> {
+        if let Some(out) = std::env::var_os(APP_STORE_SCREENSHOTS_ENV) {
+            for path in self.app_store_screenshots(std::path::Path::new(&out))? {
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         let session = self.session()?;
         let watch_config = self
             .config_file
@@ -215,7 +387,13 @@ impl<G: game::Game> Play<G> {
             bindings: self.action_map()?,
             replay: None,
             watch_config,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            shader_watch: self.shader_watch(),
+            quality: self.quality,
             bug_reports: self.bug_reports.clone(),
+            debug_overlay: self.debug_overlay,
+            progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
+            ui: Some(self.ui_host()),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

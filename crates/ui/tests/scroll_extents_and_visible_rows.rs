@@ -1,6 +1,9 @@
 //! Conformance test 14 of the UI toolkit contract: scroll areas and lists lay their content out at its full
 //! length, report it as their content size, shift it by the view's offset (clamped to the content and floored to
 //! a whole pixel) and clip every descendant to the viewport, so which rows are visible follows from the offset.
+//! An area whose content overflows reserves its 6 pixel scroll bar across its axis (Clarifications, owner-approved
+//! 2026-12-10): an overflowing list's rows are 6 narrower than it, and an overflowing strip is 6 taller than its
+//! tiles.
 
 use fixed::Fx;
 use game::WidgetId;
@@ -57,7 +60,7 @@ fn a_list_reports_its_content_and_clips_its_rows() {
     let (tree, out) = lay(&UiView::new(), rows);
     assert_eq!(out.rect(LIST).unwrap().to_px(), [0, 0, 300, 200]);
     let size = out.content_size(LIST).unwrap().map(|v| v.0 >> 16);
-    assert_eq!(size, [300, 10 * 48 + 9 * 4]);
+    assert_eq!(size, [294, 10 * 48 + 9 * 4]);
     for r in 2..12 {
         assert_eq!(out.clip(r), out.rect(LIST), "row {r}");
     }
@@ -66,7 +69,7 @@ fn a_list_reports_its_content_and_clips_its_rows() {
         (None, None),
         "the list itself is not clipped"
     );
-    assert_eq!(out.rect_at(5).to_px(), [0, 156, 300, 48]);
+    assert_eq!(out.rect_at(5).to_px(), [0, 156, 294, 48]);
     assert_eq!(visible(&out), [0, 1, 2, 3]);
     assert_eq!(tree.widgets().len(), 12);
     assert_eq!(out.content_size(WidgetId::of("root", 0)), None);
@@ -142,7 +145,7 @@ fn a_horizontal_strip_inside_a_list_clips_to_both() {
         .width(Size::Px(300))
         .height(Size::Px(200));
     });
-    assert_eq!(out.rect(STRIP).unwrap().to_px(), [0, 18, 300, 64]);
+    assert_eq!(out.rect(STRIP).unwrap().to_px(), [0, 18, 294, 70]);
     let size = out.content_size(STRIP).unwrap().map(|v| v.0 >> 16);
     assert_eq!(size, [6 * 64 + 5 * 8, 64]);
     assert_eq!(
@@ -150,7 +153,7 @@ fn a_horizontal_strip_inside_a_list_clips_to_both() {
         [-90, 18, 64, 64],
         "the first tile, scrolled left"
     );
-    assert_eq!(out.clip(4).unwrap().to_px(), [0, 18, 300, 64]);
+    assert_eq!(out.clip(4).unwrap().to_px(), [0, 18, 294, 70]);
     let (_, out) = lay(&scrolled(LIST, Fx::ZERO, Fx::from_int(60)), |n| {
         n.list(LIST, |n| {
             n.spacer().height(Size::Px(48));
@@ -163,10 +166,10 @@ fn a_horizontal_strip_inside_a_list_clips_to_both() {
         .width(Size::Px(300))
         .height(Size::Px(200));
     });
-    assert_eq!(out.rect(STRIP).unwrap().to_px(), [0, -12, 300, 64]);
+    assert_eq!(out.rect(STRIP).unwrap().to_px(), [0, -12, 294, 70]);
     assert_eq!(
         out.clip(4).unwrap().to_px(),
-        [0, 0, 300, 52],
+        [0, 0, 294, 58],
         "the overlap of both viewports"
     );
 }

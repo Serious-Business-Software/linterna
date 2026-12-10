@@ -4,10 +4,14 @@
 
 #![forbid(unsafe_code)]
 
+pub mod brawl;
 pub mod dodge;
+pub mod juice;
 pub mod platformer;
 pub mod popfall;
 pub mod sprites;
+pub mod tactics;
+pub mod tag;
 
 use linterna::game::SpriteId;
 use linterna::prelude::*;

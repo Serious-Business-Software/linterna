@@ -290,10 +290,12 @@ impl Showcase {
         let at = Place::world(state.unit, Anchor::Left).offset(24, 0);
         ui.screen(ACTIONS, at, |n| {
             n.column(|n| {
-                n.button(ATTACK, t("action.attack"));
-                n.button(SKILL, t("action.skill")).enabled(false);
-                n.button(ITEM, t("action.item"));
-                n.button(WAIT, t("action.wait"));
+                n.button(ATTACK, t("action.attack")).width(Size::Fill(1));
+                n.button(SKILL, t("action.skill"))
+                    .enabled(false)
+                    .width(Size::Fill(1));
+                n.button(ITEM, t("action.item")).width(Size::Fill(1));
+                n.button(WAIT, t("action.wait")).width(Size::Fill(1));
             })
             .class("menu")
             .gap(4)

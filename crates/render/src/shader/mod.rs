@@ -98,11 +98,21 @@ const POST: &str = include_str!("post.wgsl");
 /// The module the engine builds: the game's source, then the prelude, then the entry points (WGSL ABI), so naga's
 /// positions inside the game's part are positions in the game's file.
 pub fn compose(kind: ShaderKind, wgsl: &str) -> String {
-    let own = match kind {
+    format!("{wgsl}\n{FRAME}{}", prelude(kind))
+}
+
+fn prelude(kind: ShaderKind) -> &'static str {
+    match kind {
         ShaderKind::Material => MATERIAL,
         ShaderKind::Post => POST,
-    };
-    format!("{wgsl}\n{FRAME}{own}")
+    }
+}
+
+/// How many lines at the start of `c.composed` are the game's own file, which `compose` puts first.
+pub fn own_lines(c: &CheckedShader) -> u32 {
+    let tail = 1 + FRAME.len() + prelude(c.kind).len();
+    let own = &c.composed[..c.composed.len().saturating_sub(tail)];
+    own.lines().count() as u32
 }
 
 /// Checks one game shader file: the rules, naga parsing and validation of the composed module, the deny list and

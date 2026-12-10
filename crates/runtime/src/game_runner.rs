@@ -8,13 +8,17 @@ use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
+use crate::overlay::{DebugOverlay, OverlayMeter};
 use crate::plans::Plans;
+use crate::progress::ProgressKeeper;
 use crate::stats::{FrameStats, WINDOW};
+use crate::toast::Toasts;
 #[cfg(feature = "audio")]
 use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
 use game::platform::{InputKind, Platform, SafeView, TouchMode};
+use game::progress::{DrawCtx, NoRecord, Record};
 use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
@@ -32,6 +36,11 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::KeyCode;
 use winit::window::{Window, WindowId};
 
+/// Nanoseconds since `start`.
+fn nanos_since(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// Frames between title updates.
 const TITLE_EVERY: u64 = 30;
 
@@ -43,10 +52,23 @@ pub struct PlayOptions {
     pub replay: Option<ReplayInputs>,
     /// Reload the config file when it changes, restarting the session on the new config.
     pub watch_config: Option<crate::config::ConfigWatch>,
+    /// Reload the game's shaders from a folder when their files change (not on the web or iOS). While a watch is
+    /// set, a material that fails draws as the engine's magenta error material instead of plainly.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    pub shader_watch: Option<crate::shader_watch::ShaderWatch>,
+    /// The quality tier the window draws at, or `None` for the device's default (render contract, Fixed rule 16).
+    pub quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
     pub bug_reports: Option<std::path::PathBuf>,
+    /// Starts the debug overlay shown; F3 shows and hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false.
+    pub debug_overlay: bool,
+    /// The save slots that keep the game's achievements and high scores (Q-8); `None` keeps nothing. A replay
+    /// never writes them.
+    pub progress: Option<crate::saves::SaveSlots>,
     #[cfg(feature = "audio")]
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    /// The game's UI host (theme, strings and controls); `None` draws widgets with the default theme.
+    pub ui: Option<ui::Host>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -148,8 +170,16 @@ struct GameRunner<G: Game> {
     touch: TouchPad,
     /// The first finger as the pointer, for games whose `Game::TOUCH` is `TouchMode::Pointer` (M-31).
     pointer: TouchPointer,
-    /// The current draw list with the touch controls added, rebuilt each frame they are shown.
+    /// The current draw list with the touch controls or the debug overlay added, rebuilt each frame they are shown.
     overlay: DrawList,
+    /// Whether the debug overlay is shown, and its key.
+    debug: DebugOverlay,
+    /// Frame and tick times for the debug overlay.
+    meter: OverlayMeter,
+    /// The game's achievements and high scores, recorded after each live tick.
+    progress: Option<ProgressKeeper<crate::saves::SaveSlots>>,
+    /// Toasts for achievements unlocked while playing.
+    toasts: Toasts,
     /// The app is in the background (iOS): no ticks and no drawing until it resumes.
     suspended: bool,
     /// The device as games see it in `draw_on` (F-159).
@@ -177,7 +207,14 @@ struct GameRunner<G: Game> {
     escape_quits: bool,
     replay: Option<ReplayInputs>,
     watch_config: Option<crate::config::ConfigWatch>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    shader_watch: Option<crate::shader_watch::ShaderWatch>,
+    quality: Option<game::render::Quality>,
+    /// Where F9 saves a bug report; the web player has no file system to save one to.
+    #[cfg(not(target_arch = "wasm32"))]
     bug_reports: Option<std::path::PathBuf>,
+    /// The game's widgets: resolved each due tick, drawn each frame (UI contract, Fixed rules 10 and 17).
+    ui: crate::runner_ui::RunnerUi,
     error: Option<anyhow::Error>,
 }
 
@@ -220,6 +257,9 @@ impl<G: Game> GameRunner<G> {
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(None);
         self.input.begin_frame();
+        self.ui.ingest(self.input.frame_events(), viewport);
+        // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
+        self.input.take_text(&mut Vec::new());
         let used = self
             .input
             .adapter_events()
@@ -246,6 +286,13 @@ impl<G: Game> GameRunner<G> {
             if std::mem::take(&mut self.resume_pending) {
                 live.players[0].buttons |= game::buttons::RESUMED;
             }
+            let cues = self.ui.tick::<G>(state, &mut live);
+            #[cfg(feature = "audio")]
+            if let Some(audio) = self.audio.as_mut() {
+                let mut sink = crate::ui_feed::AudioCues(audio);
+                ui::play_cues(self.ui.host().theme(), &cues, &mut sink);
+            }
+            let _ = cues;
             let inputs = match &self.replay {
                 Some(replay) => match replay.at(self.session.tick_index()) {
                     Some(recorded) => recorded,
@@ -255,9 +302,17 @@ impl<G: Game> GameRunner<G> {
             };
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
+            let started = Instant::now();
             self.session.step(&inputs);
+            self.meter.tick(nanos_since(started));
             if self.replay.is_none() {
                 self.send_rumbles();
+            }
+            if let Some(keeper) = self.progress.as_mut() {
+                if let Err(e) = keeper.after_tick(self.session.events()) {
+                    eprintln!("achievements and scores not saved: {e}");
+                }
+                self.toasts.push_all(keeper.take_unlocked());
             }
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
@@ -278,8 +333,17 @@ impl<G: Game> GameRunner<G> {
                 break;
             }
         }
+        self.toasts.advance(elapsed_ns);
+        self.ui.host_mut().env.last_input = self.platform.last_input;
+        let ms = u32::try_from(elapsed_ns / 1_000_000).unwrap_or(u32::MAX);
+        if let Some(capture) = self.ui.frame::<G>(self.session.state(), ms) {
+            self.input.push(input::HostEvent::Capture(capture));
+        }
         match self.draw(frac) {
-            Ok(true) => self.stats.record(elapsed_ns),
+            Ok(true) => {
+                self.stats.record(elapsed_ns);
+                self.meter.frame(elapsed_ns);
+            }
             Ok(false) => {}
             Err(e) => {
                 self.error = Some(e);
@@ -303,6 +367,13 @@ impl<G: Game> GameRunner<G> {
                 Some(Err(e)) => eprintln!("config not reloaded: {e:#}"),
                 None => {}
             }
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            self.poll_shaders();
+            match self.ui.host_mut().poll_theme() {
+                Some(Ok(())) => println!("ui theme reloaded"),
+                Some(Err(e)) => eprintln!("ui theme not reloaded: {e}"),
+                None => {}
+            }
         }
         if self
             .exit_after_frames
@@ -314,6 +385,27 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
+    /// Applies the shader files that changed since the last poll, between frames, and says what each change did.
+    /// While a watch is active, failed materials draw as the error material.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    fn poll_shaders(&mut self) {
+        use crate::shader_watch::ShaderEvent;
+        let (Some(watch), Some(g)) = (self.shader_watch.as_mut(), self.gfx.as_mut()) else {
+            return;
+        };
+        g.composer.show_material_errors(true);
+        let dir = watch.dir().display().to_string();
+        for event in watch.poll(g.composer.shaders_mut()) {
+            match event {
+                ShaderEvent::Replaced(name) => println!("shader reloaded: {dir}/{name}.wgsl"),
+                ShaderEvent::Rejected(e) => eprintln!("shader not reloaded: {e}"),
+                ShaderEvent::Reverted(name) => {
+                    println!("shader {name} back to the embedded source")
+                }
+            }
+        }
+    }
+
     fn draw(&mut self, t: f32) -> anyhow::Result<bool> {
         let Some(g) = self.gfx.as_mut() else {
             return Ok(false);
@@ -322,13 +414,25 @@ impl<G: Game> GameRunner<G> {
             return Ok(false);
         }
         let (state, tick) = (self.session.state(), self.session.tick_index());
-        let curr = if self.touch.is_shown() {
+        let shown = self.touch.is_shown() || self.debug.is_shown() || self.toasts.is_shown();
+        let curr = if shown || self.ui.shows() {
             self.overlay.clear();
             for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
                 let space = self.curr.space(i);
                 self.overlay.push_in(space, *id, *snap, item.clone());
             }
-            self.touch.draw(&mut self.overlay);
+            for warning in self.ui.draw::<G>(state, &mut self.overlay) {
+                eprintln!("ui: {warning:?}");
+            }
+            if self.touch.is_shown() {
+                self.touch.draw(&mut self.overlay);
+            }
+            if self.debug.is_shown() {
+                let items = self.curr.items().len();
+                let stats = self.meter.stats(tick, self.session.hash(), items);
+                stats.draw(&mut self.overlay);
+            }
+            self.toasts.draw(&mut self.overlay);
             &self.overlay
         } else {
             &self.curr
@@ -368,8 +472,12 @@ impl<G: Game> GameRunner<G> {
     fn redraw(&mut self) {
         std::mem::swap(&mut self.prev, &mut self.curr);
         self.curr.clear();
-        let view = self.safe_view();
-        G::draw_in(self.session.state(), &self.platform, &view, &mut self.curr);
+        let ctx = DrawCtx {
+            platform: self.platform,
+            view: Some(self.safe_view()),
+            record: record(&self.progress),
+        };
+        G::draw_with(self.session.state(), &ctx, &mut self.curr);
         self.plans.advance::<G>(self.session.state());
     }
 
@@ -466,6 +574,7 @@ impl<G: Game> GameRunner<G> {
         } = report
             && code == KeyCode::Escape
             && self.escape_quits
+            && !self.ui.host().editing()
         {
             el.exit();
             return;
@@ -482,6 +591,12 @@ impl<G: Game> GameRunner<G> {
             if let Err(e) = crate::bug_report::save_with(&self.session, dir, quality) {
                 eprintln!("bug report not saved: {e:#}");
             }
+            return;
+        }
+        // F3 shows and hides the debug overlay; its press and release never reach the game.
+        if let Some(input::HostEvent::Device(device)) = crate::input::desktop::translate(report)
+            && self.debug.takes(&device)
+        {
             return;
         }
         self.desktop.push(report);
@@ -539,11 +654,13 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 let w = Arc::new(w);
                 w.set_visible(true);
                 w.focus_window();
-                Gfx::with_shaders(w, false, G::shaders(), None)
+                Gfx::with_shaders(w, false, G::shaders(), self.quality)
             });
         match made {
             Ok(g) => {
                 self.gfx = Some(g);
+                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+                self.poll_shaders();
                 self.last_frame = Instant::now();
                 self.update_safe_area();
                 // Put the window in the UIKit window scene, which apps built with the iOS 27 SDK need (F-155).
@@ -699,20 +816,32 @@ pub fn play_shell<G: Game>(
 
 fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
     let mobile = cfg!(target_os = "ios");
-    let platform = Platform {
-        touch: mobile,
-        mobile,
-        last_input: if mobile {
-            InputKind::Touch
-        } else {
-            InputKind::KeyboardMouse
-        },
-        ..Platform::default()
+    let platform = if mobile {
+        Platform::touch_screen()
+    } else {
+        Platform::default()
+    };
+    let progress = opts.progress.map(|slots| {
+        let (keeper, warning) = ProgressKeeper::for_run(
+            slots,
+            G::achievements(),
+            G::score_tables(),
+            opts.replay.is_some(),
+        );
+        if let Some(warning) = warning {
+            eprintln!("achievements and scores: {warning}");
+        }
+        keeper
+    });
+    let ctx = DrawCtx {
+        platform,
+        view: None,
+        record: record(&progress),
     };
     let mut curr = DrawList::default();
-    G::draw_on(session.state(), &platform, &mut curr);
+    G::draw_with(session.state(), &ctx, &mut curr);
     let mut prev = DrawList::default();
-    G::draw_on(session.state(), &platform, &mut prev);
+    G::draw_with(session.state(), &ctx, &mut prev);
     let plans = Plans::new::<G>(session.state());
     #[cfg(feature = "audio")]
     let audio = opts.audio.map(|mut audio| {
@@ -739,7 +868,19 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     #[cfg(target_arch = "wasm32")]
     let pads_used = None;
     let bindings = window_bindings::<G>(opts.bindings)?;
-    let mut input = RunnerInput::new(runner_input_map(&bindings)?, [1280, 720]);
+    let map = runner_input_map(&bindings)?;
+    let mut ui = opts.ui.unwrap_or_else(|| {
+        ui::Host::new(
+            ui::Theme::default(),
+            None,
+            ui::UiEnv::headless(),
+            G::TICK_RATE,
+        )
+    });
+    let controls = ui.env.controls;
+    ui.env.prompts =
+        ui::PromptTable::from_bindings(&controls, |bit, kind| input::prompt_label(&map, bit, kind));
+    let mut input = RunnerInput::new(map, [1280, 720]);
     #[cfg(not(target_arch = "wasm32"))]
     input.add_adapter(desktop.clone());
     #[cfg(target_arch = "wasm32")]
@@ -761,6 +902,10 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
             touch
         },
         overlay: DrawList::default(),
+        debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
+        meter: OverlayMeter::default(),
+        progress,
+        toasts: Toasts::default(),
         suspended: false,
         platform,
         safe: [0.0; 4],
@@ -783,7 +928,12 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         escape_quits: !mobile && escape_quits::<G>(),
         replay: opts.replay,
         watch_config: opts.watch_config,
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        shader_watch: opts.shader_watch,
+        quality: opts.quality,
+        #[cfg(not(target_arch = "wasm32"))]
         bug_reports: opts.bug_reports,
+        ui: crate::runner_ui::RunnerUi::new(ui, [1280, 720]),
         error: None,
     };
     #[cfg(target_os = "ios")]
@@ -792,6 +942,14 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner.error.map_or(Ok(runner.session), Err)
+}
+
+/// The record a runner's draws read: the keeper's, or none.
+fn record(progress: &Option<ProgressKeeper<crate::saves::SaveSlots>>) -> &dyn Record {
+    match progress {
+        Some(keeper) => keeper.progress(),
+        None => &NoRecord,
+    }
 }
 
 /// Registers the UIKit scene delegate before the event loop starts (F-155).
@@ -906,9 +1064,15 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             bindings: ActionMap::default(),
             replay: None,
             watch_config: None,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            shader_watch: None,
+            quality: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
+            debug_overlay: false,
+            progress: None,
             #[cfg(feature = "audio")]
             audio: None,
+            ui: None,
         },
     )
 }

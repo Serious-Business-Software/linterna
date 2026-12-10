@@ -6,7 +6,7 @@
 //! `ios/<Name>/` is committed (so the project opens from a known place and its signing settings are shared), and the
 //! generator is the only thing that writes it: regenerating must not lose anything.
 
-use crate::ios::{Orientation, display_name, ios_bundle_identifier};
+use crate::ios::{IosVersion, Orientation, display_name, ios_bundle_identifier};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -60,7 +60,7 @@ targets:
         PRODUCT_NAME: {NAME}
         TARGETED_DEVICE_FAMILY: \"1,2\"
         MARKETING_VERSION: \"{VERSION}\"
-        CURRENT_PROJECT_VERSION: \"1\"
+        CURRENT_PROJECT_VERSION: \"{BUILD}\"
         # The script writes the binary cargo builds into the shared target folder at the repository root, outside
         # what Xcode's user script sandbox allows, so the sandbox is off for this target.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
@@ -115,6 +115,7 @@ pub struct XcodeProject {
     identifier: String,
     root: String,
     orientation: Orientation,
+    version: IosVersion,
 }
 
 impl XcodeProject {
@@ -131,7 +132,17 @@ impl XcodeProject {
             identifier: ios_bundle_identifier(package),
             root: root.to_string(),
             orientation: Orientation::Landscape,
+            version: IosVersion {
+                marketing: env!("CARGO_PKG_VERSION").to_string(),
+                build: 1,
+            },
         }
+    }
+
+    /// The same project at `version` (the workspace version and build 1 unless changed).
+    pub fn with_version(mut self, version: &IosVersion) -> XcodeProject {
+        self.version = version.clone();
+        self
     }
 
     /// The same project for a game played in `orientation` (landscape unless changed).
@@ -160,7 +171,8 @@ impl XcodeProject {
             .replace("{PACKAGE}", &self.package)
             .replace("{ID}", &self.identifier)
             .replace("{TEAM}", TEAM)
-            .replace("{VERSION}", env!("CARGO_PKG_VERSION"))
+            .replace("{VERSION}", &self.version.marketing)
+            .replace("{BUILD}", &self.version.build.to_string())
             .replace("{ROOT}", &self.root)
     }
 
@@ -200,7 +212,8 @@ pub fn generate(root: &Path, package: &str, out: Option<&Path>) -> Result<PathBu
         None => root.join("ios").join(&name),
     };
     let project = XcodeProject::new(package, &path_to_root(root, &dir)?)
-        .with_orientation(Orientation::of_package(root, package)?);
+        .with_orientation(Orientation::of_package(root, package)?)
+        .with_version(&IosVersion::of_package(root, package)?);
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("project.yml"), project.project_yml())?;
     let script = dir.join("build-rust.sh");

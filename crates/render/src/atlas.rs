@@ -78,7 +78,9 @@ pub fn upload_with_font(
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba8UnormSrgb,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
     for (layer, page) in pages.iter().enumerate() {
@@ -111,4 +113,48 @@ pub fn upload_with_font(
         dimension: Some(wgpu::TextureViewDimension::D2Array),
         ..Default::default()
     })
+}
+
+/// Whether material batches on `backend` sample copies of the atlas layers rather than one-layer views of the array:
+/// wgpu's GL backend (WebGL2 included) ignores a view's dimension, so a 2D view of one layer of an array there is
+/// the whole array bound as a 2D texture, which samples as opaque black.
+pub fn copies_layers(backend: wgpu::Backend) -> bool {
+    backend == wgpu::Backend::Gl
+}
+
+/// Each layer of the array `texture` copied, by `encoder`, into a 2D texture of its own, as views in layer order.
+pub fn layer_copies(
+    gpu: &Gpu,
+    encoder: &mut wgpu::CommandEncoder,
+    texture: &wgpu::Texture,
+) -> Vec<wgpu::TextureView> {
+    let size = wgpu::Extent3d {
+        depth_or_array_layers: 1,
+        ..texture.size()
+    };
+    let copy = |layer: u32| {
+        let page = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("atlas layer"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: texture.format(),
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let from = wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: layer,
+            },
+            aspect: wgpu::TextureAspect::All,
+        };
+        encoder.copy_texture_to_texture(from, page.as_image_copy(), size);
+        page.create_view(&Default::default())
+    };
+    (0..texture.depth_or_array_layers()).map(copy).collect()
 }

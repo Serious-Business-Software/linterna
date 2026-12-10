@@ -20,7 +20,7 @@ use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
 use crate::{
     AgentError, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK, MAX_STEP_TICKS,
-    Registry, Response, StepInputs,
+    Registry, Response, StepInputs, UiRejected,
 };
 
 /// How often, in ticks, a long `step` reports progress (it also reports at the end).
@@ -153,7 +153,16 @@ impl Engine {
                 session,
                 ticks,
                 inputs,
-            } => self.step(&session, ticks, &inputs, progress),
+            } => self.step(&session, ticks, &inputs, &[], progress),
+            Command::StepNavigate {
+                session,
+                ticks,
+                inputs,
+                navigate,
+            } => self.step(&session, ticks, &inputs, &navigate, progress),
+            Command::Ui { session, env } => {
+                crate::widgets::describe(self.session(&session)?, env.as_ref())
+            }
             Command::Seek { session, tick } => {
                 self.index_of(&session)?;
                 if tick > MAX_SEEK_TICK {
@@ -230,6 +239,8 @@ impl Engine {
         let s = self.sessions[i].1.as_ref();
         let mut draw = DrawList::default();
         s.draw(&mut draw);
+        // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
+        ui::draw_capture(&s.ui_tree(), &s.view(), &mut draw);
         let capturer = match &mut self.capturer {
             Some(c) => c,
             None => self
@@ -421,6 +432,7 @@ impl Engine {
         id: &str,
         ticks: u32,
         inputs: &StepInputs,
+        navigate: &[Option<game::UiDir>],
         progress: &dyn Progress,
     ) -> Result<Response, AgentError> {
         if ticks > MAX_STEP_TICKS {
@@ -438,20 +450,30 @@ impl Engine {
         }
         let s = self.session_mut(id)?;
         within_session_limit(s.tick(), ticks)?;
-        let mut events = Vec::new();
+        let (mut events, mut ui_rejected) = (Vec::new(), Vec::new());
         run_ticks(s, ticks, progress, |s, done| {
-            let input = match inputs {
+            let mut input = *match inputs {
                 StepInputs::Hold(held) => held,
                 StepInputs::PerTick(list) => &list[done as usize],
             };
-            s.step(input);
+            let dir = navigate.get(done as usize).or(navigate.first()).copied();
+            if let Some(dir) = dir.flatten() {
+                input.ui = crate::widgets::navigate(s, dir);
+            }
+            let tick = s.tick();
+            s.step(&input);
             events.extend(s.last_events());
+            if let Some(r) = s.ui_rejection() {
+                let reason = crate::widgets::reason(r);
+                ui_rejected.push(UiRejected { tick, reason });
+            }
             true
         })?;
         Ok(Response::Stepped {
             tick: s.tick(),
             hash: s.hash().to_hex(),
             events,
+            ui_rejected,
         })
     }
 }

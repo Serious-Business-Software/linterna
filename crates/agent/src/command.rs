@@ -1,7 +1,7 @@
 //! The command set and its responses.
 
-use game::Inputs;
 use game::replay::EventRecord;
+use game::{Inputs, UiDir};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -70,6 +70,62 @@ pub enum Command {
     Verify { path: PathBuf },
     /// Close a session.
     Close { session: String },
+    /// List a session's widgets: one line each with its role, id, rectangle, text, value and flags, laid out for
+    /// the default host or the `env` given, and the warnings laying them out gave.
+    Ui {
+        session: String,
+        env: Option<UiEnvArgs>,
+    },
+    /// A `step` whose inputs used `{"navigate": dir}`: made by `parse_command`, never read or written as JSON.
+    /// `navigate` has one entry for held inputs or one per tick.
+    #[serde(skip)]
+    StepNavigate {
+        session: String,
+        ticks: u32,
+        inputs: StepInputs,
+        navigate: Vec<Option<UiDir>>,
+    },
+}
+
+/// The host the `ui` command lays the widgets out for; every field is optional.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UiEnvArgs {
+    /// Text size in percent: 100 (the default), 125, 150 or 200.
+    pub text_scale: Option<u16>,
+    /// Normal (the default) or high contrast.
+    pub contrast: Option<UiContrast>,
+    /// A locale tag such as "en" (the default) or "pt-BR".
+    pub locale: Option<String>,
+    /// Safe-area insets in virtual pixels: [top, right, bottom, left] (all 0 by default).
+    pub safe_area: Option<[u16; 4]>,
+    /// The kind of input used last, which picks the prompts shown (keyboard_mouse by default).
+    pub last_input: Option<UiInputKind>,
+}
+
+/// The theme's colour set the `ui` command lays out for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiContrast {
+    Normal,
+    High,
+}
+
+/// The kind of input the player used last.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum UiInputKind {
+    KeyboardMouse,
+    Touch,
+    Controller,
+}
+
+/// A UI action dropped before its tick: the tick it was given for and why (`unknown`, `disabled`, `out_of_scope`,
+/// `wrong_role`, `bad_value`, `same_slot`, `empty`, `not_accepted`, or `no_tree` when nothing is declared).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UiRejected {
+    pub tick: u32,
+    pub reason: String,
 }
 
 /// One registered game, as `games` lists it.
@@ -99,6 +155,9 @@ pub enum Response {
         tick: u32,
         hash: String,
         events: Vec<EventRecord>,
+        /// The UI actions dropped during the step; omitted when there were none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ui_rejected: Vec<UiRejected>,
     },
     /// The answer to `seek` and `hash`.
     Tick {
@@ -124,4 +183,10 @@ pub enum Response {
         what: Option<String>,
     },
     Closed,
+    /// The answer to `ui`: the widget lines and the layout's warnings.
+    Ui {
+        tick: u32,
+        widgets: String,
+        warnings: Vec<String>,
+    },
 }
