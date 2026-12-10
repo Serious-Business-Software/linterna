@@ -8,17 +8,29 @@ publish = false
 [lints]
 workspace = true
 
+# One feature per browser game, so `cargo xtask web <game>` builds a wasm with only that game's code and assets
+# (the module links every game it can start). The default is every game, as the tests and the shared build use it.
+[features]
+default = ["pong", "lantern", "survival", "playground", "wickwood", "juice", "knockabout"]
+pong = ["dep:pong"]
+lantern = ["dep:lantern"]
+survival = ["dep:survival"]
+playground = ["dep:playground"]
+wickwood = ["dep:wickwood"]
+juice = ["dep:samples"]
+knockabout = ["dep:samples"]
+
 [dependencies]
 runtime = { path = "../runtime", default-features = false, features = ["audio"] }
 audio = { path = "../audio" }
 game = { path = "../game" }
 fixed = { path = "../fixed" }
-pong = { path = "../pong", features = ["audio"] }
-lantern = { path = "../lantern" }
-survival = { path = "../survival" }
-playground = { path = "../playground" }
-wickwood = { path = "../wickwood", default-features = false }
-samples = { path = "../samples", default-features = false }
+pong = { path = "../pong", features = ["audio"], optional = true }
+lantern = { path = "../lantern", optional = true }
+survival = { path = "../survival", optional = true }
+playground = { path = "../playground", optional = true }
+wickwood = { path = "../wickwood", default-features = false, optional = true }
+samples = { path = "../samples", default-features = false, optional = true }
 render = { path = "../render" }
 ui = { path = "../ui" }
 wasm-bindgen = "0.2"

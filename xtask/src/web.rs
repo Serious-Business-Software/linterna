@@ -1,5 +1,5 @@
 //! `cargo xtask web`: builds the browser versions of the games into `dist/web/<game>/`, Juice lab's and Knockabout's
-//! included.
+//! included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and assets.
 
 use anyhow::{Context, bail};
 use std::path::Path;
@@ -98,7 +98,85 @@ fn compressed_size(tool: &str, args: &[&str], path: &Path) -> Option<usize> {
     out.status.success().then_some(out.stdout.len())
 }
 
-pub fn build(root: &Path) -> anyhow::Result<()> {
+/// A browser game: its name (the `web` crate's feature for it and its folder `dist/web/<name>/`) and the files its
+/// folder gets besides the module, by name.
+#[derive(Debug)]
+pub struct WebGame {
+    pub name: &'static str,
+    pub files: &'static [(&'static str, &'static str)],
+}
+
+/// Every browser game `cargo xtask web` builds.
+pub static GAMES: [WebGame; 7] = [
+    WebGame {
+        name: "pong",
+        files: &[("index.html", PAGE)],
+    },
+    WebGame {
+        name: "lantern",
+        files: &[("index.html", LANTERN_PAGE)],
+    },
+    WebGame {
+        name: "survival",
+        files: &[],
+    },
+    WebGame {
+        name: "playground",
+        files: &[("index.html", PLAYGROUND_PAGE)],
+    },
+    WebGame {
+        name: "wickwood",
+        files: &[
+            ("index.html", WICKWOOD_PAGE),
+            ("embed.html", WICKWOOD_EMBED),
+            ("play.js", WICKWOOD_SCRIPT),
+        ],
+    },
+    WebGame {
+        name: "juice",
+        files: &[("index.html", JUICE_PAGE)],
+    },
+    WebGame {
+        name: "knockabout",
+        files: &[("index.html", KNOCKABOUT_PAGE)],
+    },
+];
+
+/// The browser game called `name`, or an error naming the choices.
+pub fn game(name: &str) -> anyhow::Result<&'static WebGame> {
+    GAMES.iter().find(|g| g.name == name).with_context(|| {
+        let names: Vec<&str> = GAMES.iter().map(|g| g.name).collect();
+        format!(
+            "no browser game {name:?}; choose one of {}",
+            names.join(", ")
+        )
+    })
+}
+
+/// The `cargo` arguments that build the wasm module: with every game (the `web` crate's default features), or with
+/// only `game`'s code and assets.
+pub fn cargo_args(game: Option<&str>) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "rustc",
+        "-p",
+        "web",
+        "--lib",
+        "--release",
+        "--target",
+        TARGET,
+        "--crate-type",
+        "cdylib",
+    ]
+    .map(String::from)
+    .into();
+    if let Some(game) = game {
+        args.extend(["--no-default-features", "--features", game].map(String::from));
+    }
+    args
+}
+
+/// Builds the wasm module (every game, or only `game`) and runs wasm-bindgen on it into `out_dir`.
+fn module(root: &Path, game: Option<&str>, out_dir: &Path) -> anyhow::Result<()> {
     let lock = std::fs::read_to_string(root.join("Cargo.lock")).context("reading Cargo.lock")?;
     let locked =
         locked_version(&lock, "wasm-bindgen").context("wasm-bindgen is not in Cargo.lock")?;
@@ -112,17 +190,7 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
     cargo
         .current_dir(root)
         // `cargo rustc --crate-type cdylib` makes the wasm module without a `[lib]` section in the crate's manifest.
-        .args([
-            "rustc",
-            "-p",
-            "web",
-            "--lib",
-            "--release",
-            "--target",
-            TARGET,
-            "--crate-type",
-            "cdylib",
-        ])
+        .args(cargo_args(game))
         .env("CARGO_PROFILE_RELEASE_OPT_LEVEL", "s")
         .env("CARGO_PROFILE_RELEASE_LTO", "true")
         .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
@@ -130,11 +198,11 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
     run(
         &mut cargo,
         &format!(
-            "`cargo rustc -p web --lib --release --target {TARGET} --crate-type cdylib` (is the target installed? `rustup target add {TARGET}`)"
+            "`cargo {}` (is the target installed? `rustup target add {TARGET}`)",
+            cargo_args(game).join(" ")
         ),
     )?;
-    let out_dir = root.join("dist/web/pong");
-    std::fs::create_dir_all(&out_dir)?;
+    std::fs::create_dir_all(out_dir)?;
     let mut bindgen = Command::new("wasm-bindgen");
     bindgen
         .current_dir(root)
@@ -146,58 +214,62 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
             OUT_NAME,
             "--out-dir",
         ])
-        .arg(&out_dir)
+        .arg(out_dir)
         .arg(root.join(format!("target/{TARGET}/release/web.wasm")));
-    run(&mut bindgen, "wasm-bindgen")?;
-    let [index, js, wasm] = OUTPUT_FILES;
-    std::fs::write(out_dir.join(index), PAGE)?;
-    // The same module serves both pages: one game per page, picked by `start`.
-    let lantern_dir = root.join("dist/web/lantern");
-    std::fs::create_dir_all(&lantern_dir)?;
-    for file in [js, wasm] {
-        std::fs::copy(out_dir.join(file), lantern_dir.join(file))?;
+    run(&mut bindgen, "wasm-bindgen")
+}
+
+/// Writes `game`'s own files into its folder.
+fn pages(game: &WebGame, dir: &Path) -> anyhow::Result<()> {
+    for (name, text) in game.files {
+        std::fs::write(dir.join(name), text)?;
     }
-    std::fs::write(lantern_dir.join(index), LANTERN_PAGE)?;
-    println!("wrote {}", lantern_dir.display());
-    let playground_dir = root.join("dist/web/playground");
-    std::fs::create_dir_all(&playground_dir)?;
-    for file in [js, wasm] {
-        std::fs::copy(out_dir.join(file), playground_dir.join(file))?;
-    }
-    std::fs::write(playground_dir.join(index), PLAYGROUND_PAGE)?;
-    println!("wrote {}", playground_dir.display());
-    let wickwood_dir = root.join("dist/web/wickwood");
-    std::fs::create_dir_all(&wickwood_dir)?;
-    for file in [js, wasm] {
-        std::fs::copy(out_dir.join(file), wickwood_dir.join(file))?;
-    }
-    std::fs::write(wickwood_dir.join(index), WICKWOOD_PAGE)?;
-    std::fs::write(wickwood_dir.join("embed.html"), WICKWOOD_EMBED)?;
-    std::fs::write(wickwood_dir.join("play.js"), WICKWOOD_SCRIPT)?;
-    println!("wrote {}", wickwood_dir.display());
-    let juice_dir = root.join("dist/web/juice");
-    std::fs::create_dir_all(&juice_dir)?;
-    for file in [js, wasm] {
-        std::fs::copy(out_dir.join(file), juice_dir.join(file))?;
-    }
-    std::fs::write(juice_dir.join(index), JUICE_PAGE)?;
-    println!("wrote {}", juice_dir.display());
-    let knockabout_dir = root.join("dist/web/knockabout");
-    std::fs::create_dir_all(&knockabout_dir)?;
-    for file in [js, wasm] {
-        std::fs::copy(out_dir.join(file), knockabout_dir.join(file))?;
-    }
-    std::fs::write(knockabout_dir.join(index), KNOCKABOUT_PAGE)?;
-    println!("wrote {}", knockabout_dir.display());
-    let wasm = out_dir.join(wasm);
+    Ok(())
+}
+
+/// Prints the module's size in `dir`, raw and compressed.
+fn report(dir: &Path) -> anyhow::Result<()> {
+    let wasm = dir.join(OUTPUT_FILES[2]);
     let raw = std::fs::metadata(&wasm)?.len();
     let gzip = compressed_size("gzip", &["-9", "-c"], &wasm);
     let brotli = compressed_size("brotli", &["-q", "11", "-c"], &wasm);
     println!(
         "wrote {} (wasm {raw} bytes, gzip {}, brotli {})",
-        out_dir.display(),
+        dir.display(),
         gzip.map_or("n/a".into(), |n| n.to_string()),
         brotli.map_or("n/a".into(), |n| n.to_string())
     );
     Ok(())
+}
+
+/// `cargo xtask web <game>`: one game's folder, `dist/web/<game>/`, with a module carrying only that game.
+pub fn build_game(root: &Path, name: &str) -> anyhow::Result<()> {
+    let game = game(name)?;
+    let dir = root.join("dist/web").join(game.name);
+    module(root, Some(game.name), &dir)?;
+    pages(game, &dir)?;
+    report(&dir)
+}
+
+/// `cargo xtask web`: every game's folder, all sharing one module that carries every game (quicker to build than one
+/// module per game, but each page downloads every game).
+pub fn build(root: &Path) -> anyhow::Result<()> {
+    let out_dir = root.join("dist/web/pong");
+    module(root, None, &out_dir)?;
+    let [_, js, wasm] = OUTPUT_FILES;
+    for game in &GAMES {
+        let dir = root.join("dist/web").join(game.name);
+        if game.files.is_empty() {
+            continue;
+        }
+        if dir != out_dir {
+            std::fs::create_dir_all(&dir)?;
+            for file in [js, wasm] {
+                std::fs::copy(out_dir.join(file), dir.join(file))?;
+            }
+        }
+        pages(game, &dir)?;
+        println!("wrote {}", dir.display());
+    }
+    report(&out_dir)
 }

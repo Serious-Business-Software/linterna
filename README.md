@@ -62,6 +62,8 @@ Opening the app starts the selected game. The build leaves distribution signing 
 The web command requires the wasm target and the version of `wasm-bindgen-cli` pinned in `Cargo.lock`.
 It writes a static site under `dist/web-bundle/<game>/` with HTTP serving instructions.
 
+`cargo xtask web <game>` builds one browser game into `dist/web/<game>/` with a wasm module carrying only that game's code and assets (`pong`, `lantern`, `survival`, `playground`, `wickwood`, `juice` or `knockabout`); `cargo xtask web` alone builds every game's folder quicker, all sharing one module with every game in it.
+
 ## Documentation
 
 - `docs/AGENT-INTERFACE.md`: MCP, REPL, and library interface for driving games

@@ -17,8 +17,9 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(Box<GateArgs>),
-    /// Build the browser games into dist/web/<game>/: Pong, Lantern, the playground, Wickwood and Juice lab.
-    Web,
+    /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
+    /// module carrying only that game's code and assets (pong, lantern, playground, wickwood, juice, knockabout).
+    Web { game: Option<String> },
     /// Package one game for macOS or the web.
     Bundle {
         game: Game,
@@ -112,8 +113,12 @@ enum Command {
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
         Command::Gate(args) => gate::run(&args)?,
-        Command::Web => {
-            xtask::web::build(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+        Command::Web { game } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            match game {
+                Some(game) => xtask::web::build_game(root, &game)?,
+                None => xtask::web::build(root)?,
+            }
             true
         }
         Command::Bundle { game, target } => {
