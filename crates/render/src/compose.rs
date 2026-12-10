@@ -7,6 +7,7 @@ use crate::draw_list::camera_for_view_in;
 use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
 use crate::gpu::Gpu;
 use crate::light::begin;
+use crate::material::Materials;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
@@ -125,6 +126,8 @@ pub struct Composer {
     /// Target textures, and the area-sized copies a post chain runs on.
     pool: Pool,
     chain: Chain,
+    /// The game's material pipelines.
+    materials: Materials,
     frame: Frame,
     warned: WarnOnce,
     shaders: ShaderSet,
@@ -191,6 +194,7 @@ impl Composer {
             scene: None,
             pool: Pool::default(),
             chain: Chain::new(gpu),
+            materials: Materials::new(gpu),
             frame: Frame::default(),
             warned: WarnOnce::default(),
             shaders: ShaderSet::new(shaders),
@@ -198,6 +202,7 @@ impl Composer {
             safe: [0.0; 4],
         };
         composer.chain.sync(gpu, &composer.shaders);
+        composer.materials.sync(gpu, &composer.shaders);
         for (_, state) in composer.status() {
             if let ShaderState::FellBack(e) = state {
                 composer.note(&e);
@@ -292,6 +297,7 @@ impl Composer {
         let quality = frame.plan.quality_override().unwrap_or(self.quality);
         let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
         self.chain.sync(gpu, &self.shaders);
+        self.materials.sync(gpu, &self.shaders);
         self.chain.quality = quality;
         let scene_size = resolved.scene();
         if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
