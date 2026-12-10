@@ -12,6 +12,7 @@ workspace = true
 runtime = { path = "../runtime", default-features = false, features = ["audio"] }
 audio = { path = "../audio" }
 game = { path = "../game" }
+fixed = { path = "../fixed" }
 pong = { path = "../pong", features = ["audio"] }
 lantern = { path = "../lantern" }
 survival = { path = "../survival" }
