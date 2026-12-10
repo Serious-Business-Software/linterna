@@ -48,7 +48,14 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
 }
 
 /// Games that can be played in the browser.
-pub const GAMES: &[&str] = &["pong", "lantern", "survival", "playground", "wickwood"];
+pub const GAMES: &[&str] = &[
+    "pong",
+    "lantern",
+    "survival",
+    "playground",
+    "wickwood",
+    "juice",
+];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
 pub const AUDIO_UNLOCK_EVENTS: &[&str] = &["pointerdown", "keydown"];
@@ -105,6 +112,8 @@ pub fn start(
 
 /// Wickwood's built-in default config.
 pub(crate) const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
+/// Juice lab's built-in default config: every effect off.
+pub(crate) const JUICE_CONFIG: &str = include_str!("../../samples/juice.json");
 
 /// The audio player for a game that has sounds (Pong and Wickwood), built on `backend`; `None` for a silent game.
 pub fn game_audio_player<B: audio::AudioBackend>(
@@ -144,6 +153,7 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
             sets,
         ),
         "wickwood" => validate_restart::<wickwood::Wickwood>(WICKWOOD_CONFIG, sets),
+        "juice" => validate_restart::<samples::juice::JuiceLab>(JUICE_CONFIG, sets),
         other => Err(format!(
             "unknown game {other:?}; valid games: {}",
             GAMES.join(", ")

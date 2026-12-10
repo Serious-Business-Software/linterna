@@ -1,4 +1,4 @@
-//! `cargo xtask web`: builds the browser versions of the games into `dist/web/<game>/`.
+//! `cargo xtask web`: builds the browser versions of the games into `dist/web/<game>/`, Juice lab's included.
 
 use anyhow::{Context, bail};
 use std::path::Path;
@@ -13,6 +13,8 @@ const WICKWOOD_PAGE: &str = include_str!("../assets/wickwood.html");
 const WICKWOOD_EMBED: &str = include_str!("../assets/wickwood-embed.html");
 /// The script both Wickwood pages share: it loads the module when Play is pressed.
 const WICKWOOD_SCRIPT: &str = include_str!("../assets/wickwood.js");
+/// Juice lab's page: the canvas, a Play button and the keys.
+const JUICE_PAGE: &str = include_str!("../assets/juice.html");
 const TARGET: &str = "wasm32-unknown-unknown";
 /// The name of the generated module files: `linterna_web.js` and `linterna_web_bg.wasm`.
 const OUT_NAME: &str = "linterna_web";
@@ -41,6 +43,10 @@ pub fn wickwood_embed() -> &'static str {
 
 pub fn wickwood_script() -> &'static str {
     WICKWOOD_SCRIPT
+}
+
+pub fn juice_page() -> &'static str {
+    JUICE_PAGE
 }
 
 /// The version of `package` in the text of a `Cargo.lock`.
@@ -162,6 +168,13 @@ pub fn build(root: &Path) -> anyhow::Result<()> {
     std::fs::write(wickwood_dir.join("embed.html"), WICKWOOD_EMBED)?;
     std::fs::write(wickwood_dir.join("play.js"), WICKWOOD_SCRIPT)?;
     println!("wrote {}", wickwood_dir.display());
+    let juice_dir = root.join("dist/web/juice");
+    std::fs::create_dir_all(&juice_dir)?;
+    for file in [js, wasm] {
+        std::fs::copy(out_dir.join(file), juice_dir.join(file))?;
+    }
+    std::fs::write(juice_dir.join(index), JUICE_PAGE)?;
+    println!("wrote {}", juice_dir.display());
     let wasm = out_dir.join(wasm);
     let raw = std::fs::metadata(&wasm)?.len();
     let gzip = compressed_size("gzip", &["-9", "-c"], &wasm);

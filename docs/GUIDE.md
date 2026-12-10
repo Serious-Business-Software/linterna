@@ -11,6 +11,7 @@ cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
 cargo run -p samples --bin popfall      # aim, bank off the walls and pop three of a colour
 cargo run -p samples --bin tag          # two players on a split screen, with a minimap, a hit flash and a CRT
+cargo run -p samples --bin juice        # a tiny brawler: switch hit stop, shake, flash, slow motion, sparks, CRT and bloom
 cargo test -p samples                   # every sample, played headlessly
 ```
 

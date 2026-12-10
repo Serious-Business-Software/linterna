@@ -676,6 +676,14 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 false,
             )
         }
+        "juice" => {
+            // Keys 1 to 7 switch the effects: the game's own bindings, not the default ones.
+            set_bindings(ActionMap::from_json(samples::juice::BINDINGS)?);
+            let default = crate::JUICE_CONFIG;
+            run::<samples::juice::JuiceLab>(
+                canvas, at, default, seed, sets, None, None, false, false,
+            )
+        }
         other => anyhow::bail!(
             "unknown game {other:?}; valid games: {}",
             crate::GAMES.join(", ")

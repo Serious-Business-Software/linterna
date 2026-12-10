@@ -17,7 +17,7 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(Box<GateArgs>),
-    /// Build the browser versions of Pong and Lantern into dist/web/pong/ and dist/web/lantern/.
+    /// Build the browser games into dist/web/<game>/: Pong, Lantern, the playground, Wickwood and Juice lab.
     Web,
     /// Package one game for macOS or the web.
     Bundle {
