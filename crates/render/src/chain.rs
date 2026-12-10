@@ -343,6 +343,30 @@ impl Chain {
         made.ready()
     }
 
+    /// Makes every built-in post pipeline now and reports where each stands, sorted by name.
+    pub fn builtin_status(&mut self, gpu: &Gpu) -> Vec<(String, ShaderState)> {
+        let names = crate::post::ALL_SHADERS
+            .iter()
+            .chain([&COPY])
+            .map(|s| s.name);
+        let mut status = Vec::new();
+        for name in names {
+            self.builtin_pipeline(gpu, name);
+            let made = self.pipelines.get(name);
+            let state = match (
+                made.and_then(Made::error),
+                made.is_some_and(Made::is_pending),
+            ) {
+                (Some(e), _) => ShaderState::FellBack(e.clone()),
+                (None, true) => ShaderState::Pending,
+                _ => ShaderState::Ready,
+            };
+            status.push((name.to_string(), state));
+        }
+        status.sort_by(|a, b| a.0.cmp(&b.0));
+        status
+    }
+
     /// Makes a pipeline for every post shader of `set` that passed its checks, once per generation of the set; a
     /// shader that fell back keeps its error.
     pub fn sync(&mut self, gpu: &Gpu, set: &ShaderSet) {

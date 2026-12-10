@@ -153,6 +153,8 @@ pub struct Composer {
     shaders: ShaderSet,
     /// Shader failures already printed, so each prints once for the life of the composer.
     printed: Vec<String>,
+    /// On the web, where stderr goes nowhere, what was printed since the player last took it for the console.
+    unread: Vec<String>,
     /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
     safe: [f32; 4],
 }
@@ -219,6 +221,7 @@ impl Composer {
             warned: WarnOnce::default(),
             shaders: ShaderSet::new(shaders),
             printed: Vec::new(),
+            unread: Vec::new(),
             safe: [0.0; 4],
         };
         composer.chain.sync(gpu, &composer.shaders);
@@ -240,11 +243,19 @@ impl Composer {
             let error = custom.and_then(Made::error);
             if let Some(e) = error.or(material.and_then(|r| r.as_ref().err())) {
                 *state = ShaderState::FellBack(e.clone());
-            } else if custom.is_some_and(Made::is_pending) {
+            } else if custom.is_some_and(Made::is_pending)
+                || self.materials.pending.contains_key(name.as_str())
+            {
                 *state = ShaderState::Pending;
             }
         }
         status
+    }
+
+    /// Makes every built-in post pipeline now and reports where each stands, sorted by name: on the web a pipeline
+    /// is `Pending` until its error scope resolves.
+    pub fn engine_status(&mut self, gpu: &Gpu) -> Vec<(String, ShaderState)> {
+        self.chain.builtin_status(gpu)
     }
 
     /// The game's shaders; pipelines follow a replaced or reverted shader from the next frame.
@@ -269,7 +280,7 @@ impl Composer {
     fn note(&mut self, error: &ShaderError) -> String {
         let text = error.to_string();
         if !self.printed.contains(&text) {
-            eprintln!("render: {text}");
+            self.print(format!("render: {text}"));
             self.printed.push(text.clone());
         }
         text
@@ -579,12 +590,27 @@ impl Composer {
         }
     }
 
+    /// Prints `line` to stderr, or keeps it for `take_messages` on the web.
+    fn print(&mut self, line: String) {
+        if cfg!(target_arch = "wasm32") {
+            self.unread.push(line);
+        } else {
+            eprintln!("{line}");
+        }
+    }
+
+    /// On the web, the shader failures and plan warnings printed since the last call, for the browser console
+    /// (render contract, error behavior). Always empty elsewhere, where they go to stderr.
+    pub fn take_messages(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.unread)
+    }
+
     /// The frame's report: each warning once, in the order found; one this composer has not seen before is printed.
     fn report(&mut self, warnings: Vec<PlanWarning>) -> FrameReport {
         let mut seen: Vec<PlanWarning> = Vec::new();
         for w in warnings {
             if self.warned.first(&w) {
-                eprintln!("render: {w}");
+                self.print(format!("render: {w}"));
             }
             if !seen.contains(&w) {
                 seen.push(w);

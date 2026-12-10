@@ -366,6 +366,9 @@ impl<G: Game> Player<G> {
                 Ok(_) => {}
                 Err(e) => show_fallback(&format!("drawing failed: {e:#}")),
             }
+            for line in g.composer.take_messages() {
+                web_sys::console::warn_1(&line.into());
+            }
         }
         g.window.request_redraw();
     }

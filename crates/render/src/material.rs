@@ -7,7 +7,8 @@ use crate::frame::{Family, Frame, Pipe};
 use crate::gpu::Gpu;
 use crate::pipeline::OFFSCREEN_FORMAT;
 use crate::plan::uniforms::{frame_uniforms, param_block};
-use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, check};
+use crate::scope::{Made, Scoped, made};
+use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, check, own_lines};
 use fixed::Fx;
 use game::render::{MaterialId, ShaderKind, ShaderSource, TextureRef};
 use std::collections::BTreeMap;
@@ -71,12 +72,14 @@ pub struct Materials {
     sampler: wgpu::Sampler,
     /// The game's material shaders by name: a pipeline per vertex stage, or why there are none.
     pub pipelines: BTreeMap<String, Result<Vec<wgpu::RenderPipeline>, ShaderError>>,
+    /// On the web, the materials whose error scope has not resolved yet; they draw plainly until it does.
+    pub pending: BTreeMap<String, Scoped<Vec<wgpu::RenderPipeline>>>,
     generation: Option<u64>,
     /// Whether unknown and failed materials draw with the error material instead of plainly (Fixed rule 10: while a
     /// `ShaderWatch` is active).
     pub show_errors: bool,
     /// The error material's pipelines, made when errors are first shown.
-    error: Option<Vec<wgpu::RenderPipeline>>,
+    error: Option<Made<Vec<wgpu::RenderPipeline>>>,
     /// Shaders whose pipelines are made to fail inside their error scope (`Composer::force_pipeline_error`).
     broken: Vec<String>,
     /// The materials that could not draw since the composer last took this list, in the order met.
@@ -185,6 +188,7 @@ impl Materials {
             blank: texel(gpu, [0; 4]),
             sampler,
             pipelines: BTreeMap::new(),
+            pending: BTreeMap::new(),
             generation: None,
             show_errors: false,
             error: None,
@@ -199,30 +203,42 @@ impl Materials {
     pub fn sync(&mut self, gpu: &Gpu, set: &ShaderSet) {
         if self.show_errors && self.error.is_none() {
             let e = ERROR_MATERIAL;
-            let made = check(e.kind, e.name, e.wgsl).ok().and_then(|c| {
-                let module = family_module(&c.composed);
-                let each = STAGES.iter().map(|s| self.create(gpu, e.name, &module, *s));
-                each.collect::<Result<Vec<_>, _>>().ok()
-            });
+            let made = check(e.kind, e.name, e.wgsl)
+                .ok()
+                .map(|c| self.create(gpu, (e.name, 0), &family_module(&c.composed)));
             self.error = made;
+        }
+        self.error.iter_mut().for_each(Made::settle);
+        for (name, scope) in std::mem::take(&mut self.pending) {
+            let mut made = Made::Pending(scope);
+            made.settle();
+            self.keep(name, made);
         }
         if self.generation == Some(set.generation()) {
             return;
         }
         self.pipelines.clear();
+        self.pending.clear();
         for (name, state) in set.status() {
             let made = match (state, set.shader(&name)) {
-                (ShaderState::FellBack(e), _) => Err(e),
+                (ShaderState::FellBack(e), _) => Made::Failed(e),
                 (_, Some(c)) if c.kind == ShaderKind::Material => {
-                    let module = family_module(&c.composed);
-                    let each = STAGES.iter().map(|s| self.create(gpu, &name, &module, *s));
-                    each.collect()
+                    let shader = (name.as_str(), own_lines(c));
+                    self.create(gpu, shader, &family_module(&c.composed))
                 }
                 _ => continue,
             };
-            self.pipelines.insert(name, made);
+            self.keep(name, made);
         }
         self.generation = Some(set.generation());
+    }
+
+    /// Files the pipelines of material `name` by where their error scope stands.
+    fn keep(&mut self, name: String, made: Made<Vec<wgpu::RenderPipeline>>) {
+        match made.resolved() {
+            Ok(result) => drop(self.pipelines.insert(name, result)),
+            Err(scope) => drop(self.pending.insert(name, scope)),
+        }
     }
 
     /// Makes the pipelines of material `name` fail inside their error scope from now on, and the game's pipelines
@@ -233,21 +249,35 @@ impl Materials {
         self.sync(gpu, set);
     }
 
-    /// One pipeline of material `name`, created inside a validation error scope so that a driver's refusal is an
-    /// error and never a panic (Fixed rule 12). On the web the scope resolves later (R-5); here it is taken as passed.
+    /// The pipelines of material `name`, one per vertex stage, created inside one validation error scope so that a
+    /// driver's or browser's refusal is an error and never a panic (Fixed rule 12; on the web they stay pending
+    /// until the scope resolves). The game's file is the first `own_lines` lines of `module`.
     fn create(
         &self,
         gpu: &Gpu,
-        name: &str,
+        (name, own_lines): (&str, u32),
         module: &str,
-        (vs, stride, attributes): (&str, u64, &[wgpu::VertexAttribute]),
-    ) -> Result<wgpu::RenderPipeline, ShaderError> {
+    ) -> Made<Vec<wgpu::RenderPipeline>> {
         let device = &gpu.device;
         let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some(name),
             source: wgpu::ShaderSource::Wgsl(module.into()),
         });
+        let each = STAGES.iter().map(|s| self.stage(gpu, name, &module, *s));
+        let pipelines = each.collect();
+        made(pipelines, name, own_lines, scope, &module)
+    }
+
+    /// The pipeline of one vertex stage of material `name` from `module`.
+    fn stage(
+        &self,
+        gpu: &Gpu,
+        name: &str,
+        module: &wgpu::ShaderModule,
+        (vs, stride, attributes): (&str, u64, &[wgpu::VertexAttribute]),
+    ) -> wgpu::RenderPipeline {
+        let device = &gpu.device;
         let params = wgpu::vertex_attr_array![5 => Float32x4];
         let step_mode = wgpu::VertexStepMode::Instance;
         let buffers = [
@@ -267,17 +297,17 @@ impl Materials {
             blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
             write_mask: wgpu::ColorWrites::ALL,
         };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(name),
             layout: Some(&self.layout),
             vertex: wgpu::VertexState {
-                module: &module,
+                module,
                 entry_point: Some(vs),
                 compilation_options: Default::default(),
                 buffers: &buffers,
             },
             fragment: Some(wgpu::FragmentState {
-                module: &module,
+                module,
                 entry_point: Some(if self.broken.iter().any(|b| b == name) {
                     "ln_family_refused"
                 } else {
@@ -291,20 +321,7 @@ impl Materials {
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
-        });
-        let error = scope.pop();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(e) = pollster::block_on(error) {
-            let text = e.to_string();
-            let lines = text.lines().map(str::trim);
-            let skip = |l: &&str| l.is_empty() || *l == "Validation Error" || *l == "Caused by:";
-            let message = lines.filter(|l| !skip(l)).collect::<Vec<_>>().join(": ");
-            let kind = ShaderErrorKind::Pipeline;
-            return Err(ShaderError::new(name, kind, None, message));
-        }
-        #[cfg(target_arch = "wasm32")]
-        drop(error);
-        Ok(pipeline)
+        })
     }
 
     /// What a renderer draws the material batches of `frame` with: of the first `MAX_MATERIALS` materials it uses,
@@ -334,13 +351,15 @@ impl Materials {
         for m in used {
             let pipelines = match self.pipelines.get(m.name()) {
                 Some(Ok(pipelines)) => pipelines,
+                // Drawn plainly until the browser answers, with nothing to report yet.
+                None if self.pending.contains_key(m.name()) => continue,
                 found => {
                     let message = format!("no material shader named `{}` is registered", m.name());
                     let unknown =
                         || ShaderError::new(m.name(), ShaderErrorKind::Unknown, None, message);
-                    let error = found.and_then(|f| f.clone().err()).unwrap_or_else(unknown);
-                    self.fallbacks.push(error);
-                    match &self.error {
+                    let error = found.and_then(|f| f.clone().err());
+                    self.fallbacks.push(error.unwrap_or_else(unknown));
+                    match self.error.as_ref().and_then(Made::ready) {
                         Some(error) if self.show_errors => error,
                         _ => continue,
                     }
