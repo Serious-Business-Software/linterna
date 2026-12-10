@@ -9,7 +9,7 @@ use crate::pipeline::OFFSCREEN_FORMAT;
 use crate::plan::uniforms::{frame_uniforms, param_block};
 use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, check};
 use fixed::Fx;
-use game::render::{MaterialId, ShaderKind, ShaderSource};
+use game::render::{MaterialId, ShaderKind, ShaderSource, TextureRef};
 use std::collections::BTreeMap;
 use wgpu::util::DeviceExt;
 
@@ -307,7 +307,13 @@ impl Materials {
     /// What a renderer draws the material batches of `frame` with: the first `MAX_MATERIALS` materials it uses that
     /// have pipelines, each with its parameter group, and the frame block's inputs (`out_height` sets the virtual
     /// pixel size).
-    pub fn shade(&mut self, gpu: &Gpu, frame: &Frame, game: &GameFrame, out_height: u32) -> Shade {
+    pub fn shade(
+        &mut self,
+        gpu: &Gpu,
+        frame: &Frame,
+        (game, out_height): (&GameFrame, u32),
+        extra: &mut dyn FnMut(TextureRef) -> Option<wgpu::TextureView>,
+    ) -> Shade {
         let mut used: Vec<MaterialId> = Vec::new();
         for b in &frame.batches {
             if let Pipe::Material { material, .. } = b.pipe
@@ -333,14 +339,23 @@ impl Materials {
                     }
                 }
             };
-            let values = game.plan.params(m).map_or([[Fx::ZERO; 4]; 4], |p| p.0);
+            let (values, textures) = game
+                .plan
+                .params(m)
+                .map_or(([[Fx::ZERO; 4]; 4], [None; 2]), |p| *p);
             let params = uniform(gpu, &param_block(&values));
-            let (s, e) = (wgpu::BindingResource::Sampler(&self.sampler), &self.blank);
+            // An unset slot, or one naming a target not drawn yet this frame or a sprite frame that cannot be
+            // found, reads transparent black, as a post pass's does.
+            let [e0, e1] = textures.map(|t| {
+                t.and_then(&mut *extra)
+                    .unwrap_or_else(|| self.blank.clone())
+            });
+            let s = wgpu::BindingResource::Sampler(&self.sampler);
             let resources = vec![
                 params.as_entire_binding(),
-                wgpu::BindingResource::TextureView(e),
+                wgpu::BindingResource::TextureView(&e0),
                 s.clone(),
-                wgpu::BindingResource::TextureView(e),
+                wgpu::BindingResource::TextureView(&e1),
                 s,
             ];
             let group = bind(gpu, &self.groups[1], resources);

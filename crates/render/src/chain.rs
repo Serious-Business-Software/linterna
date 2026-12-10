@@ -296,7 +296,7 @@ impl Chain {
 
     /// The texture a pass's extra slot names: a target drawn this frame, or a sprite frame, copied out of its atlas
     /// page the first time.
-    fn texture(
+    pub(crate) fn texture(
         &mut self,
         gpu: &Gpu,
         t: TextureRef,

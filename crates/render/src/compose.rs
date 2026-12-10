@@ -481,7 +481,11 @@ impl Composer {
         let mut f = std::mem::take(&mut self.frame);
         let cameras = [&job.cameras[0], &job.cameras[1]];
         build_frame_items_on(job.lists, &job.idx, game.alpha, cameras, &mut f);
-        let shade = self.materials.shade(gpu, &f, game, out_height);
+        let chain = &mut self.chain;
+        let mut extra = |t| chain.texture(gpu, t, drawn);
+        let shade = self
+            .materials
+            .shade(gpu, &f, (game, out_height), &mut extra);
         f.ambient = job.ambient;
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
