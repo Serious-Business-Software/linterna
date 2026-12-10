@@ -19,6 +19,7 @@
   },
   "text": { "small": 20, "body": 24, "heading": 32, "title": 48 },
   "focus": "focus",
+  "cues": { "hover": "ui.hover", "drag_start": "ui.drag_start", "drop_rejected": "ui.drop_rejected", "scroll": "ui.scroll" },
   "styles": {
     "label": { "normal": { "text": "text" }, "disabled": { "text": "disabled_text" } },
     "rich": { "normal": { "text": "text" }, "disabled": { "text": "disabled_text" } },

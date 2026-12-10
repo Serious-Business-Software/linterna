@@ -5,6 +5,7 @@
 
 pub use game::{UiAction, UiDir, UiText, WidgetId};
 
+mod cue;
 mod draw;
 mod env;
 mod input;
@@ -16,6 +17,7 @@ mod tween;
 mod view;
 mod warning;
 
+pub use cue::{CueSink, play_cues};
 pub use draw::{
     GHOST_LAYER, MODAL_LAYER, SCREEN_LAYER, SCRIM_LAYER, TOOLTIP_LAYER, UI_IDS, draw, text_color,
 };

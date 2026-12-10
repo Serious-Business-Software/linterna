@@ -9,11 +9,13 @@ mod watch;
 pub use check::{EDGE_RATIO, TEXT_RATIO, luminance, ratio};
 pub use watch::ThemeWatch;
 
+use crate::UiCue;
 use crate::env::{Contrast, TextScale};
 use file::{Section, StyleFile, ThemeFile};
 use game::text::FontId;
 use game::widget::Role;
 use game::{Atlas, Rgba};
+use std::collections::BTreeMap;
 use std::fmt;
 
 const DEFAULT_JSON: &str = include_str!("theme/default.json");
@@ -80,6 +82,7 @@ pub struct Style {
 pub struct Theme {
     sections: [Section; 2],
     atlas: Option<&'static Atlas>,
+    cues: BTreeMap<String, String>,
 }
 
 impl Default for Theme {
@@ -122,6 +125,7 @@ impl Theme {
         let theme = Theme {
             sections: [normal, high],
             atlas,
+            cues: parsed.cues.clone(),
         };
         check::validate(&theme, &parsed, file, json)?;
         Ok(theme)
@@ -154,6 +158,11 @@ impl Theme {
             Some(hex) => parse_hex(hex),
             None => parse_hex(self.section(contrast).colors.get(name)?.strip_prefix('#')?),
         }
+    }
+
+    /// The sound the theme's cue table names for `cue`, if any (Fixed rule 20).
+    pub fn cue_sound(&self, cue: UiCue) -> Option<&str> {
+        self.cues.get(cue.name()).map(String::as_str)
     }
 
     /// The focus ring's colour.
