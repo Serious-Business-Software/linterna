@@ -168,3 +168,44 @@ fn a_capture_of_a_hit_shows_both_fighters_and_the_health_bars() {
     );
     assert!(colourful(&image, (640, 60), (50, 50)) > 500, "the VS badge");
 }
+
+/// Where the screen text `text` is drawn.
+fn text_at(out: &DrawList, text: &str) -> Option<WorldPos> {
+    out.items().iter().find_map(|(_, _, item)| match item {
+        DrawItem::StyledText { pos, text: t, .. } if t == text => Some(*pos),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_hud_is_laid_out_from_measured_sizes() {
+    let mut s = Session::<Knockabout>::new(DEFAULT, 9, 60).unwrap();
+    s.step(&Inputs::default());
+    let mut out = DrawList::default();
+    Knockabout::draw(s.state(), &mut out);
+    let logo = out.items().iter().find_map(|(_, _, item)| match item {
+        DrawItem::Sprite { center, sprite, .. } if *sprite == samples::sprites::LOGO => {
+            Some(*center)
+        }
+        _ => None,
+    });
+    let at = |x: Fx, y: i32| WorldPos::from_units(x, Fx::from_int(y));
+    assert_eq!(
+        logo,
+        Some(at(Fx::from_int(640), 70 + 96)),
+        "the logo is centred"
+    );
+    let s = ember_against_the_cpu();
+    let mut out = DrawList::default();
+    Knockabout::draw(s.state(), &mut out);
+    let cpu = s.state().game.as_ref().unwrap().brawlers[1];
+    // Each side's P1 or CPU tag sits 20 pixels past its brawler's name, as wide as the font draws it.
+    let width = |name: &str| {
+        let w = FontId::DEFAULT.measure(24, name).unwrap()[0];
+        Fx::from_int((w.raw() + 0xffff) >> 16)
+    };
+    let p1 = text_at(&out, "P1").unwrap();
+    assert_eq!(p1, at(Fx::from_int(40 + 20) + width("EMBER"), 90));
+    let tag = text_at(&out, "CPU").unwrap();
+    assert_eq!(tag, at(Fx::from_int(1240 - 20) - width(cpu.name()), 90));
+}

@@ -100,7 +100,7 @@ impl Ui<'_> {
     ) {
         let [sw, sh] = match source {
             Some([_, _, w, h]) => [i32::from(w), i32::from(h)],
-            None => size(sprite),
+            None => sprite.size(0).map(i32::from),
         };
         let (w, h) = (sw * scale, sh * scale);
         let center = WorldPos::from_units(
@@ -141,15 +141,6 @@ fn styled((x, y): (i32, i32), px: u16, color: Color, align: Align, text: String)
             color: Color::Black,
             width: if px >= 40 { 3 } else { 2 },
         },
-    }
-}
-
-/// An image's pixel size.
-fn size(sprite: SpriteId) -> [i32; 2] {
-    match sprite {
-        s if s == sprites::LOGO => [256, 64],
-        s if s == sprites::HUD => [288, 48],
-        _ => [48, 48],
     }
 }
 
@@ -208,7 +199,8 @@ pub fn draw(state: &BrawlState, out: &mut DrawList) {
 
 fn title(state: &BrawlState, ui: &mut Ui) {
     ui.fill((0, 0), (1280, 720), Rgba::new(8, 6, 24, 70));
-    ui.image(sprites::LOGO, None, (640 - 384, 70), 3, false);
+    let logo = i32::from(sprites::LOGO.size(0)[0]) * 3;
+    ui.image(sprites::LOGO, None, (640 - logo / 2, 70), 3, false);
     ui.fill((390, 322), (500, 150), NIGHT);
     for (n, label) in ["1 PLAYER VS CPU", "2 PLAYERS"].into_iter().enumerate() {
         let on = state.choice == n;
@@ -415,11 +407,12 @@ fn bars(state: &BrawlState, fight: &Fight, ui: &mut Ui) {
             (_, 0) => "P1",
             _ => "P2",
         };
-        let who_x = if right {
-            name_x - 18 * f.brawler.name().len() as i32 - 20
-        } else {
-            name_x + 18 * f.brawler.name().len() as i32 + 20
-        };
+        let name = FontId::DEFAULT
+            .measure(24, f.brawler.name())
+            .unwrap_or_default()[0];
+        // Whole pixels, rounded up (Fx has 16 fraction bits).
+        let gap = ((name.raw() + 0xffff) >> 16) + 20;
+        let who_x = if right { name_x - gap } else { name_x + gap };
         ui.text(
             (who_x, 90),
             16,

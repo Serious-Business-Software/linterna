@@ -223,6 +223,14 @@ impl FontId {
             .get_or_init(|| Font::from_json(asset.json).expect("packed font metrics parse"))
     }
 
+    /// The size `[width, height]`, in pixels, of `text` drawn at `px` without wrapping: its widest line and its lines
+    /// times the line height, as a text item lays it out (an outline effect draws past it by its width). `None` when
+    /// the font was not packed at that size.
+    pub fn measure(self, px: u16, text: &str) -> Option<[Fx; 2]> {
+        let laid = self.layout(px, text, None, Align::Left)?;
+        Some([laid.width, laid.height])
+    }
+
     /// [`layout`] at `px`, or `None` when the font was not packed at that size.
     pub fn layout(
         self,

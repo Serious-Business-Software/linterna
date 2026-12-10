@@ -63,6 +63,7 @@ pub mod prelude {
     pub use fixed::Rng;
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
     pub use game::HashState;
+    pub use game::SpriteId;
     pub use game::draw::DrawIds;
     pub use game::haptics::Rumble;
     pub use game::input::ButtonEdges;
@@ -73,6 +74,7 @@ pub mod prelude {
         RenderPlan, ShaderSource, TargetDesc, TargetId, Viewport,
     };
     pub use game::session::Session;
+    pub use game::text::FontId;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,

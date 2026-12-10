@@ -357,6 +357,12 @@ impl SpriteId {
         self.entry().map_or(0, |s| s.frames)
     }
 
+    /// The pixel size `[w, h]` of `frame`, counted modulo the frame count, as packed (`[0, 0]` for a broken id): to
+    /// place or centre the image without hard-coding its size.
+    pub fn size(self, frame: u16) -> [u16; 2] {
+        self.rect(frame).map_or([0, 0], |r| [r.w, r.h])
+    }
+
     /// The rectangle of `frame`, counted modulo the frame count; `None` for a broken id.
     pub fn rect(self, frame: u16) -> Option<AtlasRect> {
         let s = self.entry().filter(|s| s.frames > 0)?;
