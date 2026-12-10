@@ -170,6 +170,20 @@ impl UiView {
         }
     }
 
+    /// What captures draw (Fixed rule 18): no hover or press, every tween at its end and nothing leaving, no drag
+    /// ghost, tooltip or edit buffer, and each scroll offset the nearest to 0 that shows the tree's focus whole
+    /// (else 0), found on `layout` (the tree laid out with this view). Lay the tree out again with the settled view
+    /// before drawing it, so a capture is a pure function of the state, the environment, the theme and the size.
+    pub fn settled(&self, tree: &UiTree, layout: &Layout) -> UiView {
+        let mut out = UiView::new();
+        if let Some(focus) = tree.focus() {
+            for (id, axis, offset) in reveal(tree, layout, focus, |_| 0) {
+                out.scroll_to(id, axis, offset);
+            }
+        }
+        out
+    }
+
     /// Sets scroll area `id`'s offset along `axis` (0 across, 1 down) to `raw` units.
     pub(crate) fn scroll_to(&mut self, id: WidgetId, axis: usize, raw: i64) {
         let mut offset = self.scroll(id);
