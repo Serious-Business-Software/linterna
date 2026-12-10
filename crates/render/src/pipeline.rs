@@ -451,6 +451,11 @@ impl SpriteRenderer {
                 pass.set_scissor_rect(x, y, w, h);
                 clipped = false;
             }
+            // A material batch draws plainly until the composer gives the renderer its pipelines.
+            let pipe = match pipe {
+                Pipe::Material { family, source, .. } => &family.plain(*source),
+                pipe => pipe,
+            };
             let (pipeline, group, buffer) = match pipe {
                 Pipe::Shapes => (&self.shapes, &self.shape_groups[s], &self.shape_instances),
                 Pipe::Atlas => (&self.sprites, &self.atlas_groups[s], &self.atlas_instances),
@@ -471,6 +476,7 @@ impl SpriteRenderer {
                     pass.set_bind_group(1, g, &[]);
                     (&self.targets, &self.shape_groups[s], &self.target_instances)
                 }
+                Pipe::Material { .. } => continue,
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
