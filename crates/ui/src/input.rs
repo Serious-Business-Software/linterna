@@ -4,6 +4,7 @@
 
 mod nav;
 mod pointer;
+mod present;
 mod text;
 mod touch;
 
@@ -139,9 +140,12 @@ impl Resolver {
             self.push(action);
         }
         let mut found = Vec::new();
+        present::hover(&mut cx, view, pointer);
+        present::wheel(&mut cx, view, pointer);
         self.mouse.resolve(&mut cx, view, pointer, &mut found);
         self.touch
             .resolve(&mut cx, view, self.hold, touches, &mut found);
+        view.pressed = self.mouse.pressing(&cx, pointer).or(self.touch.pressing());
         if let Some(mouse) = inputs.mouse.as_mut() {
             mouse.buttons &= !self.mouse.consumed();
         }
@@ -152,6 +156,7 @@ impl Resolver {
         if self.text(tree, view, text) {
             inputs.players[0] = PlayerInput::default();
         }
+        present::keep_visible(&cx, view, self.focus(tree));
         inputs.ui = self.queue.pop_front();
         cx.cues.append(&mut self.dropped);
         cx.cues
@@ -166,6 +171,8 @@ impl Resolver {
         view.tooltip = None;
         view.drag = None;
         view.edit = None;
+        view.hover = None;
+        view.pressed = None;
     }
 
     /// Agent sugar: the `Focus` a press of `dir` would record from the tree's focus on `layout` (Fixed rule 11),

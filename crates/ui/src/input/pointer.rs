@@ -36,6 +36,13 @@ impl Mouse {
         self.consumed
     }
 
+    /// The widget a held press is on while the pointer is over it, unless it is being dragged.
+    pub fn pressing(&self, cx: &Cx, p: super::UiPointer) -> Option<WidgetId> {
+        let press = self.press.filter(|press| !press.dragging)?;
+        let over = p.pos.filter(|&pos| on_screen(pos))?;
+        (cx.layout.hit(over, false)?.id == press.target).then_some(press.target)
+    }
+
     pub fn resolve(
         &mut self,
         cx: &mut Cx,

@@ -10,7 +10,7 @@ pub use paint::text_color;
 
 use crate::{Layout, Strings, Theme, UiEnv, UiView, WidgetState};
 use game::widget::{Role, UiTree};
-use game::{DrawIds, DrawList, Rgba};
+use game::{DrawIds, DrawList, Rgba, WidgetId};
 use paint::{Painter, Px, clip_of};
 
 /// The first draw id the UI uses; each item takes the next, in tree order.
@@ -49,16 +49,21 @@ impl Scene<'_> {
         w.selected || (w.id.is_some() && self.tree.held() == w.id)
     }
 
-    /// The state the widget at `i` is drawn in: disabled, then focused, then selected (or the held slot), else
-    /// normal.
+    /// The state the widget at `i` is drawn in: disabled, then pressed, focused, selected (or the held slot) and
+    /// hovered, else normal.
     pub fn state(&self, i: usize) -> WidgetState {
         let w = &self.tree.widgets()[i];
+        let is = |id: Option<WidgetId>| w.id.is_some() && id == w.id;
         if !self.enabled(i) {
             WidgetState::Disabled
-        } else if w.id.is_some() && self.tree.focus() == w.id {
+        } else if is(self.view.pressed()) {
+            WidgetState::Pressed
+        } else if is(self.tree.focus()) {
             WidgetState::Focused
         } else if self.selected(i) {
             WidgetState::Selected
+        } else if is(self.view.hover()) {
+            WidgetState::Hovered
         } else {
             WidgetState::Normal
         }

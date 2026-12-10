@@ -25,6 +25,8 @@ pub(crate) struct Ctx<'a> {
     pub clip: Option<[i64; 4]>,
     /// Each named scroll area's content size.
     pub content: BTreeMap<WidgetId, [i64; 2]>,
+    /// Each named scroll area's axis (0 across, 1 down), the offset it was laid out at and its largest offset.
+    pub scrolls: BTreeMap<WidgetId, [i64; 3]>,
     /// Each text widget's laid-out text.
     pub texts: Vec<Option<TextBox>>,
     pub warnings: Vec<UiWarning>,

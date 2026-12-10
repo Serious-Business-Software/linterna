@@ -58,6 +58,13 @@ pub(crate) fn drop_at(cx: &mut Cx, from: WidgetId, p: Vec2Fx, touch: bool) -> Op
 }
 
 impl Touch {
+    /// The widget the contact is on, until it moves, is held or ends.
+    pub fn pressing(&self) -> Option<WidgetId> {
+        self.contact
+            .filter(|c| !c.moved && !c.held)
+            .and_then(|c| c.target)
+    }
+
     /// This tick's contact events, then the hold after `hold` ticks.
     pub fn resolve(
         &mut self,

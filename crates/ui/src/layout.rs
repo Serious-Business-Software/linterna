@@ -74,6 +74,7 @@ pub struct Layout {
     texts: Vec<Option<TextBox>>,
     clips: Vec<Option<UiRect>>,
     content: BTreeMap<WidgetId, [Fx; 2]>,
+    scrolls: BTreeMap<WidgetId, [i64; 3]>,
     ids: BTreeMap<WidgetId, usize>,
     targets: Vec<hit::Target>,
 }
@@ -98,6 +99,12 @@ impl Layout {
     /// content is.
     pub fn content_size(&self, scroll: WidgetId) -> Option<[Fx; 2]> {
         self.content.get(&scroll).copied()
+    }
+
+    /// Scroll area `id`'s axis (0 across, 1 down), the offset it was laid out at and its largest offset, in raw
+    /// units.
+    pub(crate) fn scrolled(&self, id: WidgetId) -> Option<[i64; 3]> {
+        self.scrolls.get(&id).copied()
     }
 
     /// The text the widget at tree index `index` shows, as laid out: its size and lines.
@@ -136,6 +143,7 @@ pub fn layout(
         clips: vec![None; widgets.len()],
         clip: None,
         content: BTreeMap::new(),
+        scrolls: BTreeMap::new(),
         texts: vec![None; widgets.len()],
         warnings: tree
             .warnings()
@@ -165,6 +173,7 @@ pub fn layout(
                 .iter()
                 .map(|(&id, &[w, h])| (id, [w, h].map(fx)))
                 .collect(),
+            scrolls: ctx.scrolls,
             ids,
             targets,
         },

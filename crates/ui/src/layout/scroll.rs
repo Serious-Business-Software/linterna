@@ -36,6 +36,7 @@ impl Ctx<'_> {
         content[2 + axis] = len;
         if let Some(id) = id {
             self.content.insert(id, [content[2], content[3]]);
+            self.scrolls.insert(id, [axis as i64, offset, len - room]);
         }
         let outer = self.clip;
         let viewport = self.rects[i];
