@@ -81,6 +81,8 @@ pub struct Materials {
     broken: Vec<String>,
     /// The materials that could not draw since the composer last took this list, in the order met.
     pub fallbacks: Vec<ShaderError>,
+    /// The materials past `MAX_MATERIALS` in a draw since the composer last took this list, in the order met.
+    pub dropped: Vec<MaterialId>,
 }
 
 fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
@@ -188,6 +190,7 @@ impl Materials {
             error: None,
             broken: Vec::new(),
             fallbacks: Vec::new(),
+            dropped: Vec::new(),
         }
     }
 
@@ -304,9 +307,9 @@ impl Materials {
         Ok(pipeline)
     }
 
-    /// What a renderer draws the material batches of `frame` with: the first `MAX_MATERIALS` materials it uses that
-    /// have pipelines, each with its parameter group, and the frame block's inputs (`out_height` sets the virtual
-    /// pixel size).
+    /// What a renderer draws the material batches of `frame` with: of the first `MAX_MATERIALS` materials it uses,
+    /// those that have pipelines, each with its parameter group, and the frame block's inputs (`out_height` sets the
+    /// virtual pixel size). Any further material is noted in `dropped`, and its items draw plainly.
     pub fn shade(
         &mut self,
         gpu: &Gpu,
@@ -322,7 +325,11 @@ impl Materials {
                 used.push(material);
             }
         }
-        used.truncate(MAX_MATERIALS);
+        for m in used.split_off(MAX_MATERIALS.min(used.len())) {
+            if !self.dropped.contains(&m) {
+                self.dropped.push(m);
+            }
+        }
         let mut materials = Vec::new();
         for m in used {
             let pipelines = match self.pipelines.get(m.name()) {

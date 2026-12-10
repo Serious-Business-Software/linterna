@@ -475,6 +475,8 @@ impl Composer {
                 }
             }
         }
+        let dropped = self.materials.dropped.drain(..);
+        warnings.extend(dropped.map(PlanWarning::MaterialDropped));
         let mut report = self.report(warnings);
         let mut failed = std::mem::take(&mut self.chain.fallbacks);
         failed.append(&mut self.materials.fallbacks);

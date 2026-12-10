@@ -210,6 +210,11 @@ impl fmt::Display for PlanWarning {
             PlanWarning::MaterialIgnored { material, item } => {
                 write!(f, "material {material:?} ignored on a {item}")
             }
+            PlanWarning::MaterialDropped(m) => write!(
+                f,
+                "material {:?} drawn plainly: at most 32 materials in one frame",
+                m.name()
+            ),
         }
     }
 }
