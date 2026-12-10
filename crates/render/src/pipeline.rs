@@ -80,6 +80,9 @@ pub struct SpriteRenderer {
     atlas_groups: [wgpu::BindGroup; 2],
     /// The uploaded atlas pages, whose layers material batches sample one at a time.
     atlas_view: wgpu::TextureView,
+    /// On GL only, each layer of `atlas_view` copied into a 2D texture, which material batches sample there
+    /// (`atlas::copies_layers`); made at the first draw after the atlas changes.
+    atlas_layers: Vec<wgpu::TextureView>,
     /// What material batches draw with (`Materials::shade`); without it they draw plainly.
     pub shade: Option<Shade>,
     /// Each instance's material parameters, for the atlas and target instances.
@@ -270,6 +273,7 @@ impl SpriteRenderer {
             shape_groups,
             atlas_groups,
             atlas_view,
+            atlas_layers: Vec::new(),
             shade: None,
             params: [0, 1].map(|_| Instances::new(device, 16)),
             atlas: None,
@@ -364,6 +368,10 @@ impl SpriteRenderer {
             let (device, layout) = (&gpu.device, &self.layout);
             self.atlas_groups = bind_groups(device, layout, &self.uniforms, &view, &self.sampler);
             (self.atlas, self.font, self.atlas_view) = (a, f, view);
+            self.atlas_layers.clear();
+        }
+        if self.atlas_layers.is_empty() && atlas::copies_layers(gpu.adapter.get_info().backend) {
+            self.atlas_layers = atlas::layer_copies(gpu, encoder, self.atlas_view.texture());
         }
         self.shape_instances
             .upload(gpu, bytemuck::cast_slice(&frame.shapes));
@@ -558,6 +566,11 @@ impl SpriteRenderer {
                 };
                 sampler = &self.target_samplers[usize::from(*filter == Filter::Linear)];
                 (view.clone(), (&self.target_instances, &self.params[1]))
+            }
+            _ if !self.atlas_layers.is_empty() => {
+                let last = self.atlas_layers.len() - 1;
+                let page = self.atlas_layers[usize::from(source).min(last)].clone();
+                (page, (&self.atlas_instances, &self.params[0]))
             }
             _ => {
                 let page = self
