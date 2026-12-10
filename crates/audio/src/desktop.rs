@@ -159,6 +159,12 @@ impl AudioBackend for DesktopBackend {
     fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         self.with_mixer(|m| m.fade_bus(bus, seconds));
     }
+    fn fade_sound(&mut self, _name: &str, sound: &Arc<SoundData>, seconds: f32) {
+        self.with_mixer(|m| m.fade_sound(sound, seconds));
+    }
+    fn fade_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, seconds: f32) {
+        self.with_mixer(|m| m.fade_stream(sound, seconds));
+    }
     fn crossfade_music(&mut self, _name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
         self.with_mixer(|m| m.crossfade_music(Arc::clone(sound), volume, seconds));
     }

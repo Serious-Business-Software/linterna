@@ -271,17 +271,21 @@ impl AudioBackend for WebBackend {
         }
     }
 
-    fn stop_sound(&mut self, name: &str, _sound: &Arc<SoundData>) {
+    fn stop_sound(&mut self, name: &str, sound: &Arc<SoundData>) {
+        self.fade_sound(name, sound, 0.0);
+    }
+
+    fn fade_sound(&mut self, name: &str, _sound: &Arc<SoundData>, seconds: f32) {
         let now = self.ctx.current_time();
         self.playing.retain(|p| {
             let stop = p.name == name && p.ends > now;
             if stop {
-                p.fade_out(now, 0.0);
+                p.fade_out(now, seconds);
             }
             !stop && p.ends > now
         });
-        if self.music_src.as_ref().is_some_and(|m| m.name == name) {
-            self.stop_music();
+        if let Some(m) = self.music_src.take_if(|m| m.name == name) {
+            m.fade_out(now, seconds);
         }
     }
 
@@ -333,6 +337,12 @@ impl AudioBackend for WebBackend {
     fn stop_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>) {
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().stop_stream(sound);
+        }
+    }
+
+    fn fade_stream(&mut self, _name: &str, sound: &Arc<StreamedSound>, seconds: f32) {
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().fade_stream(sound, seconds);
         }
     }
 

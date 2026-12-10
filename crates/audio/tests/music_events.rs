@@ -152,6 +152,12 @@ impl audio::AudioBackend for MixerBackend {
     fn stop_sound(&mut self, _: &str, sound: &std::sync::Arc<audio::SoundData>) {
         self.0.stop_sound(sound);
     }
+    fn fade_sound(&mut self, _: &str, sound: &std::sync::Arc<audio::SoundData>, seconds: f32) {
+        self.0.fade_sound(sound, seconds);
+    }
+    fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        self.0.fade_bus(bus, seconds);
+    }
 }
 
 #[test]
@@ -205,4 +211,58 @@ fn a_looping_event_plays_until_an_event_stops_it() {
     recorder.load_sound_bytes("hum", &tiny_wav()).unwrap();
     recorder.handle_events(&[event("hum")], 0.0, 10.0);
     assert!(recorder.backend().recorded()[0].looping);
+}
+
+/// Loudest sample of `frames` frames of output.
+fn peak(player: &mut AudioPlayer<MixerBackend>, frames: usize) -> f32 {
+    let mut out = vec![0.0; 2 * frames];
+    player.backend_mut().0.render_stereo(&mut out);
+    out.iter().fold(0.0, |m, s| m.max(s.abs()))
+}
+
+#[test]
+fn a_stop_event_fades_one_track_and_leaves_the_rest_of_the_music_bus() {
+    let config = AudioConfig::from_json(
+        r#"{
+  "sounds": { "title": "t.wav", "sting": "s.wav" },
+  "music": { "sound": "title" },
+  "events": { "sting": { "sound": "sting", "bus": "music", "looping": true } },
+  "stop_events": { "stage": { "sound": "title", "fade": 0.01 } }
+}"#,
+    )
+    .unwrap();
+    let mut player = AudioPlayer::new(MixerBackend(audio::Mixer::new(22_050)), config);
+    for name in ["title", "sting"] {
+        player.load_sound_bytes(name, &tiny_wav()).unwrap();
+    }
+    player.start_configured_music();
+    player.handle_events(&[event("sting")], 0.0, 10.0);
+    assert_eq!(
+        player.backend().0.active_voices(),
+        2,
+        "the music and the sting"
+    );
+    player.handle_events(&[event("stage")], 0.0, 10.0);
+    // A tenth of the fade in, the title still sounds; after it (220 frames), only the sting is left, at full level.
+    let _ = peak(&mut player, 20);
+    assert_eq!(player.backend().0.active_voices(), 2);
+    let _ = peak(&mut player, 400);
+    assert_eq!(player.backend().0.active_voices(), 1);
+    assert!(peak(&mut player, 8) > 0.2, "the sting was not faded");
+    let mut recorder = AudioPlayer::new(
+        NullBackend::recording(),
+        AudioConfig::from_json(
+            r#"{"sounds":{"hum":"h.wav"},"stop_events":{"x":{"sound":"hum","fade":0.5}}}"#,
+        )
+        .unwrap(),
+    );
+    recorder.load_sound_bytes("hum", &tiny_wav()).unwrap();
+    recorder.handle_events(&[event("x")], 0.0, 10.0);
+    assert_eq!(
+        recorder.backend().commands(),
+        [AudioCommand::FadeSound {
+            sound: "hum".into(),
+            seconds: 0.5
+        }]
+    );
 }

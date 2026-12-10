@@ -113,8 +113,9 @@ pub struct MusicEvent {
     pub fade: f32,
 }
 
-/// An event that stops sound: every playing instance of `sound` at once, or everything on `bus` (the music with it
-/// on the music and master buses) faded out over `fade` seconds (at once for 0). Name one of `sound` and `bus`.
+/// An event that stops sound: every playing instance of `sound` (the music too when it is that track, and nothing
+/// else), or everything on `bus` (the music with it on the music and master buses), faded out over `fade` seconds
+/// (at once for 0). Name one of `sound` and `bus`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopEvent {
@@ -314,6 +315,15 @@ impl<B: AudioBackend> AudioPlayer<B> {
             self.backend.stop_stream(name, sound);
         }
     }
+    /// Fades every playing instance of the loaded sound `name`, streamed or not and the music included when it is
+    /// that track, to silence over `seconds` (at once for 0), leaving every other sound alone.
+    pub fn fade_sound(&mut self, name: &str, seconds: f32) {
+        if let Some(data) = self.sounds.get(name) {
+            self.backend.fade_sound(name, data, seconds);
+        } else if let Some(sound) = self.streams.get(name) {
+            self.backend.fade_stream(name, sound, seconds);
+        }
+    }
     /// Fades everything on `bus` to silence over `seconds` (at once for 0).
     pub fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         self.backend.fade_bus(bus, seconds);
@@ -328,7 +338,7 @@ impl<B: AudioBackend> AudioPlayer<B> {
         }
         if let Some(stop) = self.config.stop_events.get(kind).cloned() {
             match (stop.sound, stop.bus) {
-                (Some(sound), _) => self.stop_sound(&sound),
+                (Some(sound), _) => self.fade_sound(&sound, stop.fade),
                 (None, Some(bus)) => self.fade_bus(bus, stop.fade),
                 (None, None) => {}
             }

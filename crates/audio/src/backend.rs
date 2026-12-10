@@ -25,6 +25,7 @@ pub fn web_allows_one_shot(is_running: bool) -> bool {
 pub enum AudioCommand {
     StopSound { sound: String },
     FadeBus { bus: Bus, seconds: f32 },
+    FadeSound { sound: String, seconds: f32 },
     CrossfadeMusic { sound: String, seconds: f32 },
 }
 
@@ -37,6 +38,11 @@ pub trait AudioBackend {
     fn unlock(&mut self) {}
     /// Stops every playing instance of the sound called `name`. A backend that cannot does nothing.
     fn stop_sound(&mut self, _name: &str, _sound: &Arc<SoundData>) {}
+    /// Fades every playing instance of the sound called `name`, the music included when it is that sound, to silence
+    /// over `seconds`, then stops it, leaving every other sound alone. A backend that cannot fade stops it at once.
+    fn fade_sound(&mut self, name: &str, sound: &Arc<SoundData>, _seconds: f32) {
+        self.stop_sound(name, sound);
+    }
     /// Fades everything playing on `bus` (everything for `Master`) to silence over `seconds`, then stops it; zero
     /// seconds stops it at once. A backend that cannot fade stops the music for the music and master buses.
     fn fade_bus(&mut self, bus: Bus, _seconds: f32) {
@@ -63,6 +69,11 @@ pub trait AudioBackend {
     }
     /// Stops every playing instance of the streamed sound called `name`. A backend that cannot does nothing.
     fn stop_stream(&mut self, _name: &str, _sound: &Arc<StreamedSound>) {}
+    /// Fades every playing instance of the streamed sound called `name` like `fade_sound`. A backend that cannot fade
+    /// stops it at once.
+    fn fade_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, _seconds: f32) {
+        self.stop_stream(name, sound);
+    }
     /// Switches the music to a streamed sound, fading over `seconds` like `crossfade_music`. A backend that cannot
     /// fade switches at once.
     fn crossfade_music_stream(
@@ -101,6 +112,12 @@ impl AudioBackend for Box<dyn AudioBackend> {
     }
     fn stop_sound(&mut self, name: &str, sound: &Arc<SoundData>) {
         (**self).stop_sound(name, sound);
+    }
+    fn fade_sound(&mut self, name: &str, sound: &Arc<SoundData>, seconds: f32) {
+        (**self).fade_sound(name, sound, seconds);
+    }
+    fn fade_stream(&mut self, name: &str, sound: &Arc<StreamedSound>, seconds: f32) {
+        (**self).fade_stream(name, sound, seconds);
     }
     fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         (**self).fade_bus(bus, seconds);
@@ -173,6 +190,16 @@ impl NullBackend {
         }
         self.command(AudioCommand::StopSound { sound: name.into() });
     }
+    fn fade_named(&mut self, name: &str, seconds: f32) {
+        if seconds <= 0.0 {
+            return self.stop_named(name);
+        }
+        if self.music.as_deref() == Some(name) {
+            self.music = None;
+        }
+        let sound = name.into();
+        self.command(AudioCommand::FadeSound { sound, seconds });
+    }
     /// How many times `restart` was called.
     pub fn restarts(&self) -> usize {
         self.restarts
@@ -229,6 +256,12 @@ impl AudioBackend for NullBackend {
     }
     fn stop_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>) {
         self.stop_named(name);
+    }
+    fn fade_sound(&mut self, name: &str, _sound: &Arc<SoundData>, seconds: f32) {
+        self.fade_named(name, seconds);
+    }
+    fn fade_stream(&mut self, name: &str, _sound: &Arc<StreamedSound>, seconds: f32) {
+        self.fade_named(name, seconds);
     }
     fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         if bus != Bus::Sfx {
