@@ -428,6 +428,14 @@ impl<G: Game> Game for Shell<G> {
         }
     }
 
+    fn draw_with(state: &Self, ctx: &crate::progress::DrawCtx, out: &mut DrawList) {
+        if state.phase == ShellPhase::Playing {
+            G::draw_with(&state.inner, ctx, out);
+        } else {
+            ctx.draw_without_record::<Self>(state, out);
+        }
+    }
+
     fn draw_on(state: &Self, platform: &crate::platform::Platform, out: &mut DrawList) {
         if state.phase == ShellPhase::Playing {
             G::draw_on(&state.inner, platform, out);

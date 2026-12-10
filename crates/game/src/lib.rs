@@ -130,6 +130,13 @@ pub trait Game: Sized {
         let _ = view;
         Self::draw_on(state, platform, out);
     }
+    /// Draws with everything the runner knows besides the state ([`progress::DrawCtx`]): the device, the safe
+    /// view, and the device's saved achievements and high scores, for a high-score table or an achievements list.
+    /// The window and web runners call this; by default it ignores the record and is `draw_in` (or `draw_on`
+    /// without a safe view). Like `platform`, the record is not state, so it must change only what is drawn.
+    fn draw_with(state: &Self::State, ctx: &progress::DrawCtx, out: &mut DrawList) {
+        ctx.draw_without_record::<Self>(state, out);
+    }
     /// The coordinate space live input records for the mouse. UI games can choose
     /// [`Space::Screen`] for virtual pixel coordinates.
     fn mouse_space(_state: &Self::State) -> Space {

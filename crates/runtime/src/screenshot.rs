@@ -57,7 +57,7 @@ impl Screenshots {
         Ok(self.described(session, size)?.0)
     }
 
-    /// `image`, drawn for `platform` through `Game::draw_on` as a runner on that device draws, such as
+    /// `image`, drawn for `platform` through `Game::draw_with` as a runner on that device draws, such as
     /// [`Platform::touch_screen`] for a phone's "Tap" prompts. `platform` changes only what is drawn.
     pub fn image_on<G: Game>(
         &mut self,
@@ -65,7 +65,11 @@ impl Screenshots {
         size: [u32; 2],
         platform: &Platform,
     ) -> anyhow::Result<RgbaImage> {
-        let draw = |state: &G::State, list: &mut game::DrawList| G::draw_on(state, platform, list);
+        let ctx = game::progress::DrawCtx {
+            platform: *platform,
+            ..game::progress::DrawCtx::plain()
+        };
+        let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
         Ok(self.drawn_with(session, size, draw)?.0)
     }
 
@@ -76,7 +80,12 @@ impl Screenshots {
         session: &Session<G>,
         size: [u32; 2],
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
-        self.drawn_with(session, size, G::draw)
+        let ctx = game::progress::DrawCtx::plain();
+        self.drawn_with(
+            session,
+            size,
+            |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list),
+        )
     }
 
     /// Draws `session`'s current state with `draw` filling the draw list.

@@ -9,6 +9,7 @@ use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
+use game::progress::{DrawCtx, Record};
 use game::session::Session;
 use game::{DrawList, Game};
 use render::plan::{listener_camera, pointer_camera};
@@ -217,8 +218,9 @@ impl<G: Game> Player<G> {
                 self.session = session;
                 self.prev.clear();
                 self.curr.clear();
-                G::draw(self.session.state(), &mut self.prev);
-                G::draw(self.session.state(), &mut self.curr);
+                let record = self.progress.progress();
+                draw::<G>(self.session.state(), record, &mut self.prev);
+                draw::<G>(self.session.state(), record, &mut self.curr);
                 self.plans = Plans::new::<G>(self.session.state());
                 self.ends = crate::EndWatch::default();
                 self.clock = TickClock::new(G::TICK_RATE);
@@ -311,7 +313,11 @@ impl<G: Game> Player<G> {
             }
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
-            G::draw(self.session.state(), &mut self.curr);
+            draw::<G>(
+                self.session.state(),
+                self.progress.progress(),
+                &mut self.curr,
+            );
             self.plans.advance::<G>(self.session.state());
             if self.session.tick_index() == self.checkpoint {
                 let hash = self.session.hash().to_hex();
@@ -478,9 +484,10 @@ fn run<G: Game + 'static>(
         ..Common::default()
     };
     let session = session_at::<G>(default_config, &common, 0)?;
+    let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
-    G::draw(session.state(), &mut prev);
-    G::draw(session.state(), &mut curr);
+    draw::<G>(session.state(), progress.progress(), &mut prev);
+    draw::<G>(session.state(), progress.progress(), &mut curr);
     let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
@@ -532,13 +539,22 @@ fn run<G: Game + 'static>(
         debug: DebugOverlay::for_game::<G>(false),
         meter: OverlayMeter::default(),
         overlay: DrawList::default(),
-        progress: web_progress::<G>(),
+        progress,
         toasts: Toasts::default(),
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);
     el.spawn_app(player);
     Ok(())
+}
+
+/// Draws `state` as the browser shows it: a desktop with no safe view, and the device's saved `record`.
+fn draw<G: Game>(state: &G::State, record: &dyn Record, out: &mut DrawList) {
+    let ctx = DrawCtx {
+        record,
+        ..DrawCtx::plain()
+    };
+    G::draw_with(state, &ctx, out);
 }
 
 /// The game's achievements and high scores in the page's `localStorage`; an unreadable record is set aside and

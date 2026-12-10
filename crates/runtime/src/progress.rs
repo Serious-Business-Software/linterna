@@ -2,7 +2,8 @@
 //! `tick` (see `game::progress`). Only hosts keep it: it is never game state, so it cannot change a hash or a replay.
 
 use game::Event;
-use game::progress::{Achievement, Report, ScoreTable};
+pub use game::progress::ScoreEntry;
+use game::progress::{Achievement, Record, Report, ScoreTable};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -15,15 +16,6 @@ pub struct AchievementRecord {
     /// The best progress reported, at most the target.
     #[serde(default)]
     pub progress: u32,
-}
-
-/// One high-score entry.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ScoreEntry {
-    /// The score.
-    pub score: i32,
-    /// When it was entered: entries made any table in this order, from 0.
-    pub entry: u64,
 }
 
 /// A score that made its table, from [`Progress::record`].
@@ -182,6 +174,21 @@ impl Progress {
     /// A record from saved JSON, or why it is not one.
     pub fn from_json(text: &str) -> Result<Progress, String> {
         serde_json::from_str(text).map_err(|e| e.to_string())
+    }
+}
+
+/// What drawing reads (`Game::draw_with`): the same record, read-only.
+impl Record for Progress {
+    fn is_unlocked(&self, id: &str) -> bool {
+        Progress::is_unlocked(self, id)
+    }
+
+    fn progress(&self, id: &str) -> u32 {
+        Progress::progress(self, id)
+    }
+
+    fn scores(&self, table: &str) -> &[ScoreEntry] {
+        Progress::scores(self, table)
     }
 }
 

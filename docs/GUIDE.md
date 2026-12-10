@@ -356,6 +356,31 @@ Each table keeps its best `size` scores, best first. A score equal to one alread
 
 On the desktop and on iOS the record is the `linterna-progress.json` save slot in `saves/` inside the game's data folder (`linterna::data_dir`); `linterna::play(config).progress_saves(Some(dir))` keeps it elsewhere and `.progress_saves(None)` keeps nothing. `linterna play` keeps it in `saves/` beside the config, with the shell's save slots. The web player keeps it in the browser's `localStorage` under `linterna.progress.<game>`. A record that cannot be read is moved aside (to `linterna-progress-unreadable.json`, or the same key with `.unreadable` added), reported, and play starts a new one.
 
+To show the table or the list, draw them in `draw_with`, which the window, the iPhone and iPad app and the web player call with a `DrawCtx`: the `platform` and safe `view` that `draw_on` and `draw_in` get, and `record`, the device's saved achievements and high scores, read-only. Drawing is not simulation, so reading the record there changes no state, hash or replay; `tick` never gets it. A replay draws the record as it was loaded, and headless screenshots draw with an empty one. Keep the game's other drawing in `draw` (or `draw_on`, `draw_in`) and draw it first with `ctx.draw_without_record::<Self>`, which picks the one the runner would have called:
+
+```rust
+use linterna::game::progress::{DrawCtx, Record};
+
+impl Game for CoinRush {
+    // ...
+    fn draw_with(state: &State, ctx: &DrawCtx, out: &mut DrawList) {
+        ctx.draw_without_record::<Self>(state, out);
+        if !state.on_title_screen {
+            return;
+        }
+        for (place, entry) in ctx.record.scores("coins").iter().enumerate() {
+            draw_line(out, place, format!("{}. {}", place + 1, entry.score));
+        }
+        for (n, a) in ACHIEVEMENTS.iter().enumerate() {
+            let mark = if ctx.record.is_unlocked(a.id) { "[x]" } else { "[ ]" };
+            draw_line(out, 12 + n, format!("{mark} {}", ctx.record.shown_title(a))); // ??? while hidden
+        }
+    }
+}
+```
+
+`ctx.record.progress(id)` gives an achievement's progress for a bar. A game that does not override `draw_with` draws exactly as before. Under `Shell`, the game's `draw_with` gets the record while it plays.
+
 The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
 
 ## Tile maps from a sprite sheet
@@ -664,6 +689,6 @@ impl HashState for Guard {
 
 ## Known gaps
 
-- A game cannot yet draw its own achievements list or high-score table from the saved record, because the simulation never reads the device's saves; the runners' toast is the only in-game view. Game Center is not connected.
+- Game Center is not connected; achievements and high scores are kept on the device only.
 - Images and sounds are embedded at build time and do not reload while the game runs; configs do.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

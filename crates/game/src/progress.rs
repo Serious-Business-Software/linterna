@@ -173,3 +173,82 @@ impl TickCtx {
         self.emit(SCORE, table, score);
     }
 }
+
+/// One high-score entry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ScoreEntry {
+    /// The score.
+    pub score: i32,
+    /// When it was entered: entries made any table in this order, from 0.
+    pub entry: u64,
+}
+
+/// The device's saved achievements and high scores, read-only, as drawing sees them through [`DrawCtx`]. A tick
+/// never gets one, so a record can change what is drawn but never the state, a hash or a replay.
+pub trait Record {
+    /// Whether the achievement with this id is unlocked.
+    fn is_unlocked(&self, id: &str) -> bool;
+    /// The achievement's saved progress, 0 if it has none.
+    fn progress(&self, id: &str) -> u32;
+    /// The table's entries, best first; empty if it has none.
+    fn scores(&self, table: &str) -> &[ScoreEntry];
+
+    /// The title to show for `achievement` in a list: its own, or `???` while it is hidden and locked.
+    fn shown_title(&self, achievement: &Achievement) -> &'static str {
+        if achievement.hidden && !self.is_unlocked(achievement.id) {
+            "???"
+        } else {
+            achievement.title
+        }
+    }
+}
+
+/// No saved record: what headless draws, screenshots and hosts without saves see.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NoRecord;
+
+impl Record for NoRecord {
+    fn is_unlocked(&self, _: &str) -> bool {
+        false
+    }
+
+    fn progress(&self, _: &str) -> u32 {
+        0
+    }
+
+    fn scores(&self, _: &str) -> &[ScoreEntry] {
+        &[]
+    }
+}
+
+/// What a frame is drawn for besides the state, for [`Game::draw_with`](crate::Game::draw_with): the device, the
+/// safe part of the world view when the runner knows it, and the device's saved record. None of it is state.
+#[derive(Clone, Copy)]
+pub struct DrawCtx<'a> {
+    /// The device, as `Game::draw_on` gets it.
+    pub platform: crate::platform::Platform,
+    /// The safe part of the world view, as `Game::draw_in` gets it; `None` where the runner does not work it out.
+    pub view: Option<crate::platform::SafeView>,
+    /// The device's achievements and high scores.
+    pub record: &'a dyn Record,
+}
+
+impl DrawCtx<'_> {
+    /// A desktop with no safe view and no record, which draws exactly as `Game::draw` does.
+    pub fn plain() -> DrawCtx<'static> {
+        DrawCtx {
+            platform: crate::platform::Platform::default(),
+            view: None,
+            record: &NoRecord,
+        }
+    }
+
+    /// Draws `state` for this context the way the runners did before `draw_with`: `Game::draw_in` with the safe
+    /// view when there is one, else `Game::draw_on`. The default `draw_with` is this.
+    pub fn draw_without_record<G: crate::Game>(&self, state: &G::State, out: &mut crate::DrawList) {
+        match &self.view {
+            Some(view) => G::draw_in(state, &self.platform, view, out),
+            None => G::draw_on(state, &self.platform, out),
+        }
+    }
+}

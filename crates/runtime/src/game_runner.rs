@@ -18,6 +18,7 @@ use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
 use game::platform::{InputKind, Platform, SafeView, TouchMode};
+use game::progress::{DrawCtx, NoRecord, Record};
 use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
@@ -411,8 +412,12 @@ impl<G: Game> GameRunner<G> {
     fn redraw(&mut self) {
         std::mem::swap(&mut self.prev, &mut self.curr);
         self.curr.clear();
-        let view = self.safe_view();
-        G::draw_in(self.session.state(), &self.platform, &view, &mut self.curr);
+        let ctx = DrawCtx {
+            platform: self.platform,
+            view: Some(self.safe_view()),
+            record: record(&self.progress),
+        };
+        G::draw_with(self.session.state(), &ctx, &mut self.curr);
         self.plans.advance::<G>(self.session.state());
     }
 
@@ -753,10 +758,27 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     } else {
         Platform::default()
     };
+    let progress = opts.progress.map(|slots| {
+        let (keeper, warning) = ProgressKeeper::for_run(
+            slots,
+            G::achievements(),
+            G::score_tables(),
+            opts.replay.is_some(),
+        );
+        if let Some(warning) = warning {
+            eprintln!("achievements and scores: {warning}");
+        }
+        keeper
+    });
+    let ctx = DrawCtx {
+        platform,
+        view: None,
+        record: record(&progress),
+    };
     let mut curr = DrawList::default();
-    G::draw_on(session.state(), &platform, &mut curr);
+    G::draw_with(session.state(), &ctx, &mut curr);
     let mut prev = DrawList::default();
-    G::draw_on(session.state(), &platform, &mut prev);
+    G::draw_with(session.state(), &ctx, &mut prev);
     let plans = Plans::new::<G>(session.state());
     #[cfg(feature = "audio")]
     let audio = opts.audio.map(|mut audio| {
@@ -807,18 +829,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),
-        progress: opts.progress.map(|slots| {
-            let (keeper, warning) = ProgressKeeper::for_run(
-                slots,
-                G::achievements(),
-                G::score_tables(),
-                opts.replay.is_some(),
-            );
-            if let Some(warning) = warning {
-                eprintln!("achievements and scores: {warning}");
-            }
-            keeper
-        }),
+        progress,
         toasts: Toasts::default(),
         suspended: false,
         platform,
@@ -852,6 +863,14 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner.error.map_or(Ok(runner.session), Err)
+}
+
+/// The record a runner's draws read: the keeper's, or none.
+fn record(progress: &Option<ProgressKeeper<crate::saves::SaveSlots>>) -> &dyn Record {
+    match progress {
+        Some(keeper) => keeper.progress(),
+        None => &NoRecord,
+    }
 }
 
 /// Registers the UIKit scene delegate before the event loop starts (F-155).
