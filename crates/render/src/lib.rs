@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub mod atlas;
+pub mod bench;
 pub mod capture;
 pub mod chain;
 pub mod compare;
