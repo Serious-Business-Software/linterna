@@ -87,15 +87,7 @@ pub struct FrameReport {
 
 /// What plan resolution needs to know about `gpu`'s device.
 pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
-    use wgpu::Backend as B;
-    let backend = match gpu.adapter.get_info().backend {
-        B::Metal => BackendKind::Metal,
-        B::Vulkan => BackendKind::Vulkan,
-        B::Dx12 => BackendKind::Dx12,
-        B::Gl => BackendKind::Gl,
-        B::BrowserWebGpu => BackendKind::BrowserWebGpu,
-        _ => BackendKind::Other,
-    };
+    let backend = backend_kind(gpu.adapter.get_info().backend);
     let float = gpu
         .adapter
         .get_texture_format_features(wgpu::TextureFormat::Rgba16Float);
@@ -105,6 +97,19 @@ pub fn device_caps(gpu: &Gpu) -> DeviceCaps {
         max_texture_side,
         float_render,
         backend,
+    }
+}
+
+/// The kind of a wgpu backend, as quality defaults read it: `Gl` is WebGL2 in a browser (and OpenGL ES elsewhere).
+pub fn backend_kind(backend: wgpu::Backend) -> BackendKind {
+    use wgpu::Backend as B;
+    match backend {
+        B::Metal => BackendKind::Metal,
+        B::Vulkan => BackendKind::Vulkan,
+        B::Dx12 => BackendKind::Dx12,
+        B::Gl => BackendKind::Gl,
+        B::BrowserWebGpu => BackendKind::BrowserWebGpu,
+        _ => BackendKind::Other,
     }
 }
 
@@ -292,6 +297,11 @@ impl Composer {
     /// the same camera with `plan::pointer_camera_in`. Zero, the default, draws as before.
     pub fn set_safe_area(&mut self, safe: [f32; 4]) {
         self.safe = safe;
+    }
+
+    /// What plan resolution knows about this composer's device.
+    pub fn caps(&self) -> DeviceCaps {
+        self.caps
     }
 
     /// The quality tier chosen when the composer was made.
