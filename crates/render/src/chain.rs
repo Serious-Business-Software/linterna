@@ -11,7 +11,8 @@ use crate::plan::Pass;
 use crate::plan::uniforms::{frame_uniforms, param_block};
 use crate::pool::{Pool, Slot, copy_rect};
 use crate::post::{BloomStep, BloomTexture, Builtin, bloom, builtin};
-use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, compose};
+use crate::scope::{Made, made};
+use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, compose, own_lines};
 use fixed::Fx;
 use game::render::{Filter, PostPass, Quality, ShaderKind, ShaderSource, TargetId, TextureRef};
 use game::{AtlasRect, SpriteId};
@@ -50,10 +51,11 @@ pub struct Chain {
     /// rounding happens once, when the chain's result is drawn back into its target; `Rgba8Unorm` on a device that
     /// cannot render to half floats (`effect_format`).
     format: wgpu::TextureFormat,
-    /// Built-in pipelines, made on first use; an error keeps its pass the identity.
-    pipelines: BTreeMap<&'static str, Result<wgpu::RenderPipeline, ShaderError>>,
-    /// The game's post shaders, by name, made from the shader set of `generation`: a pipeline, or why there is none.
-    pub custom: BTreeMap<String, Result<wgpu::RenderPipeline, ShaderError>>,
+    /// Built-in pipelines, made on first use; until one is ready its pass is the identity.
+    pipelines: BTreeMap<&'static str, Made<wgpu::RenderPipeline>>,
+    /// The game's post shaders, by name, made from the shader set of `generation`: a pipeline, one whose error scope
+    /// has not resolved, or why there is none.
+    pub custom: BTreeMap<String, Made<wgpu::RenderPipeline>>,
     generation: Option<u64>,
     /// Shaders whose pipelines are made to fail inside their error scope (`Composer::force_pipeline_error`).
     broken: Vec<String>,
@@ -330,28 +332,32 @@ impl Chain {
                 self.format
             };
             let composed = compose(ShaderKind::Post, source.wgsl);
-            let made = create(gpu, &self.layout, name, &composed, false, format);
-            if let Err(e) = &made {
+            let made = create(gpu, &self.layout, (name, 0), &composed, false, format);
+            if let Some(e) = made.error() {
                 eprintln!("render: {e}");
             }
             self.pipelines.insert(name, made);
         }
-        self.pipelines.get(name)?.as_ref().ok()
+        let made = self.pipelines.get_mut(name)?;
+        made.settle();
+        made.ready()
     }
 
     /// Makes a pipeline for every post shader of `set` that passed its checks, once per generation of the set; a
     /// shader that fell back keeps its error.
     pub fn sync(&mut self, gpu: &Gpu, set: &ShaderSet) {
+        self.custom.values_mut().for_each(Made::settle);
         if self.generation == Some(set.generation()) {
             return;
         }
         self.custom.clear();
         for (name, state) in set.status() {
             let made = match (state, set.shader(&name)) {
-                (ShaderState::FellBack(e), _) => Err(e),
+                (ShaderState::FellBack(e), _) => Made::Failed(e),
                 (_, Some(c)) if c.kind == ShaderKind::Post => {
                     let broken = self.broken.contains(&name);
-                    create(gpu, &self.layout, &name, &c.composed, broken, self.format)
+                    let shader = (name.as_str(), own_lines(c));
+                    create(gpu, &self.layout, shader, &c.composed, broken, self.format)
                 }
                 _ => continue,
             };
@@ -371,8 +377,10 @@ impl Chain {
     /// checks or its pipeline failed.
     fn custom_pipeline(&mut self, name: &str) -> Option<wgpu::RenderPipeline> {
         let error = match self.custom.get(name) {
-            Some(Ok(pipeline)) => return Some(pipeline.clone()),
-            Some(Err(e)) => e.clone(),
+            Some(Made::Ready(pipeline)) => return Some(pipeline.clone()),
+            // Drawn as the identity until the browser answers, with nothing to report yet.
+            Some(Made::Pending(_)) => return None,
+            Some(Made::Failed(e)) => e.clone(),
             None => {
                 let message = format!("no post shader named `{name}` is registered");
                 ShaderError::new(name, ShaderErrorKind::Unknown, None, message)
@@ -383,18 +391,18 @@ impl Chain {
     }
 }
 
-/// A post pipeline for shader `name`, composed as `composed`, created inside a validation error scope so a driver's
-/// refusal is an error and never a panic (Fixed rule 12). `broken` names a fragment entry point that does not
-/// exist, the test hook for such a refusal. On the web the scope resolves later, which R-5 handles; here it is taken
-/// as passed.
+/// A post pipeline for shader `name`, whose file is the first `own_lines` lines of `composed`, created inside a
+/// validation error scope so a driver's or browser's refusal is an error and never a panic (Fixed rule 12; on the
+/// web it stays pending until the scope resolves). `broken` names a fragment entry point that does not exist, the
+/// test hook for such a refusal.
 fn create(
     gpu: &Gpu,
     layout: &wgpu::PipelineLayout,
-    name: &str,
+    (name, own_lines): (&str, u32),
     composed: &str,
     broken: bool,
     format: wgpu::TextureFormat,
-) -> Result<wgpu::RenderPipeline, ShaderError> {
+) -> Made<wgpu::RenderPipeline> {
     let device = &gpu.device;
     let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -427,25 +435,7 @@ fn create(
         multiview_mask: None,
         cache: None,
     });
-    let error = scope.pop();
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(e) = pollster::block_on(error) {
-        // One line: the error and its causes, without wgpu's headings.
-        let text = e.to_string();
-        let lines = text.lines().map(str::trim);
-        let lines =
-            lines.filter(|l| !l.is_empty() && *l != "Validation Error" && *l != "Caused by:");
-        let message = lines.collect::<Vec<_>>().join(": ");
-        return Err(ShaderError::new(
-            name,
-            ShaderErrorKind::Pipeline,
-            None,
-            message,
-        ));
-    }
-    #[cfg(target_arch = "wasm32")]
-    drop(error);
-    Ok(pipeline)
+    made(pipeline, name, own_lines, scope, &module)
 }
 
 /// `rect` of `page` as its own sampleable sRGB texture; `None` when the rectangle is empty or leaves the page.

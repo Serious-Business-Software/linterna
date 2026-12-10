@@ -19,6 +19,7 @@ pub mod pool;
 pub mod post;
 pub mod present;
 pub mod readback;
+pub mod scope;
 pub mod shader;
 pub mod sprites;
 pub mod text;

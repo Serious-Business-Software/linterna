@@ -16,6 +16,7 @@ use crate::plan::{
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
+use crate::scope::Made;
 use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
 use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
@@ -236,9 +237,11 @@ impl Composer {
         for (name, state) in &mut status {
             let material = self.materials.pipelines.get(name.as_str());
             let custom = self.chain.custom.get(name.as_str());
-            let material = material.and_then(|r| r.as_ref().err());
-            if let Some(e) = custom.and_then(|r| r.as_ref().err()).or(material) {
+            let error = custom.and_then(Made::error);
+            if let Some(e) = error.or(material.and_then(|r| r.as_ref().err())) {
                 *state = ShaderState::FellBack(e.clone());
+            } else if custom.is_some_and(Made::is_pending) {
+                *state = ShaderState::Pending;
             }
         }
         status
