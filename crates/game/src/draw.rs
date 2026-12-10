@@ -415,6 +415,27 @@ impl DrawIds {
     pub const fn next_id(&self) -> u32 {
         self.next
     }
+
+    /// A stable id for the item named `key`: the same every tick whatever else is drawn, so an item that comes and
+    /// goes (blinking text, a banner, a puff) moves no other item's id, and the items around it keep blending from
+    /// themselves. Use a key per item, prefixed with the game or system (`"hud/press_enter"`). Keyed ids always have
+    /// the top bit ([`DrawIds::KEYED`]) set, so they never meet ids handed out in blocks below it; two keys can still
+    /// share an id (about one pair in two billion), which [`DrawList::duplicate_ids`] would report.
+    pub const fn keyed(key: &str) -> u32 {
+        // 32-bit FNV-1a: fixed constants, so the id is the same on every platform and build.
+        let bytes = key.as_bytes();
+        let mut hash: u32 = 0x811c_9dc5;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u32;
+            hash = hash.wrapping_mul(0x0100_0193);
+            i += 1;
+        }
+        hash | DrawIds::KEYED
+    }
+
+    /// The bit every [`DrawIds::keyed`] id has set.
+    pub const KEYED: u32 = 1 << 31;
 }
 
 /// Items with a stable id (so the renderer can pair them across ticks to interpolate) and a `snap`

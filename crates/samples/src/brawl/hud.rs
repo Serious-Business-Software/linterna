@@ -41,6 +41,7 @@ fn pos(x: i32, y: i32) -> WorldPos {
 struct Ui<'a> {
     out: &'a mut DrawList,
     next: u32,
+    tick: u32,
 }
 
 impl Ui<'_> {
@@ -57,22 +58,19 @@ impl Ui<'_> {
         align: Align,
         text: impl Into<String>,
     ) {
-        let item = DrawItem::StyledText {
-            pos: pos(x, y),
-            text: text.into(),
-            font: FontId::DEFAULT,
-            px,
-            color,
-            align,
-            max_width: None,
-            layer: LAYER + 1,
-            effect: TextEffect::Outline {
-                color: Color::Black,
-                width: if px >= 40 { 3 } else { 2 },
-            },
-        };
         let id = self.id();
+        let item = styled((x, y), px, color, align, text.into());
         self.out.push_in(Space::Screen, id, true, item);
+    }
+
+    /// Centred text that blinks, half a second on and half off, unless `steady`: on the off ticks it is left out, and
+    /// since its draw id is keyed by its text, no other item's id moves.
+    fn blink(&mut self, at: (i32, i32), px: u16, color: Color, text: &'static str, steady: bool) {
+        if steady || blink_on(self.tick) {
+            let id = DrawIds::keyed(&format!("knockabout/hud/{text}"));
+            let item = styled(at, px, color, Align::Center, text.to_string());
+            self.out.push_in(Space::Screen, id, true, item);
+        }
     }
 
     /// A filled box by its top left corner and size.
@@ -128,6 +126,24 @@ impl Ui<'_> {
     }
 }
 
+/// Outlined screen text with its top at `(x, y)`.
+fn styled((x, y): (i32, i32), px: u16, color: Color, align: Align, text: String) -> DrawItem {
+    DrawItem::StyledText {
+        pos: pos(x, y),
+        text,
+        font: FontId::DEFAULT,
+        px,
+        color,
+        align,
+        max_width: None,
+        layer: LAYER + 1,
+        effect: TextEffect::Outline {
+            color: Color::Black,
+            width: if px >= 40 { 3 } else { 2 },
+        },
+    }
+}
+
 /// An image's pixel size.
 fn size(sprite: SpriteId) -> [i32; 2] {
     match sprite {
@@ -137,8 +153,8 @@ fn size(sprite: SpriteId) -> [i32; 2] {
     }
 }
 
-/// Whether blinking text shows on `tick`: half a second on, half a second off. Hidden blinking text is still drawn,
-/// see-through, so every item keeps its draw id and nothing else on the screen moves.
+/// Whether blinking text shows on `tick`: half a second on, half a second off. Hidden blinking text is left out; its
+/// draw id is keyed, so nothing else on the screen moves.
 pub fn blink_on(tick: u32) -> bool {
     (tick / 30).is_multiple_of(2)
 }
@@ -158,7 +174,11 @@ pub fn lines(state: &BrawlState) -> Vec<String> {
 }
 
 pub fn draw(state: &BrawlState, out: &mut DrawList) {
-    let mut ui = Ui { out, next: 0 };
+    let mut ui = Ui {
+        out,
+        next: 0,
+        tick: state.tick,
+    };
     match state.screen {
         Screen::Title => title(state, &mut ui),
         Screen::Select => select(state, &mut ui),
@@ -200,12 +220,7 @@ fn title(state: &BrawlState, ui: &mut Ui) {
         let color = if on { Color::Yellow } else { Color::Gray };
         ui.text((640, 340 + 56 * n as i32), 40, color, Align::Center, label);
     }
-    let shown = if blink_on(state.tick) {
-        Color::White
-    } else {
-        Color::Clear
-    };
-    ui.text((640, 492), 24, shown, Align::Center, "PRESS ENTER");
+    ui.blink((640, 492), 24, Color::White, "PRESS ENTER", false);
     ui.text((640, 640), 16, Color::Gray, Align::Center, KEYS);
 }
 
@@ -551,9 +566,7 @@ fn replay(state: &BrawlState, ui: &mut Ui) {
         return;
     };
     ui.fill((0, 640), (1280, 64), NIGHT);
-    let shown = blink_on(state.tick) || r.matched.is_some();
-    let color = if shown { Color::Cyan } else { Color::Clear };
-    ui.text((640, 180), 40, color, Align::Center, "REPLAY");
+    ui.blink((640, 180), 40, Color::Cyan, "REPLAY", r.matched.is_some());
     let (text, color) = match r.matched {
         None => (
             format!(

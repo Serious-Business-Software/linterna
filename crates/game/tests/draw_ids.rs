@@ -79,3 +79,40 @@ fn repeated_ids_are_kept_and_reported() {
     assert_eq!(out.items().len(), 5);
     assert_eq!(out.duplicate_ids(), [(Space::World, 7), (Space::Screen, 3)]);
 }
+
+#[test]
+fn keyed_ids_stay_put_when_another_item_is_left_out() {
+    let screen = |blink: bool| {
+        let mut out = DrawList::default();
+        out.push_in(
+            Space::Screen,
+            DrawIds::keyed("hud/title"),
+            true,
+            dot(Color::Red),
+        );
+        if blink {
+            out.push_in(
+                Space::Screen,
+                DrawIds::keyed("hud/press_enter"),
+                true,
+                dot(Color::White),
+            );
+        }
+        out.push_in(
+            Space::Screen,
+            DrawIds::keyed("hud/keys"),
+            true,
+            dot(Color::Gray),
+        );
+        out.items().iter().map(|(id, ..)| *id).collect::<Vec<_>>()
+    };
+    let (on, off) = (screen(true), screen(false));
+    assert_eq!(off, [on[0], on[2]]);
+    assert!(on.iter().all(|id| id & DrawIds::KEYED != 0));
+    assert_ne!(on[0], on[1]);
+    // The same on every platform and build: FNV-1a with the top bit set.
+    assert_eq!(DrawIds::keyed(""), 0x811c_9dc5);
+    assert_eq!(DrawIds::keyed("a"), 0xe40c_292c);
+    let mut block = DrawIds::new(0);
+    assert_eq!(block.take(1000) & DrawIds::KEYED, 0);
+}
