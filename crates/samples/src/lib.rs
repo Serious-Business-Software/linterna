@@ -8,6 +8,7 @@ pub mod dodge;
 pub mod platformer;
 pub mod popfall;
 pub mod sprites;
+pub mod tag;
 
 use linterna::game::SpriteId;
 use linterna::prelude::*;

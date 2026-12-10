@@ -10,6 +10,7 @@ From the repository root:
 cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
 cargo run -p samples --bin popfall      # aim, bank off the walls and pop three of a colour
+cargo run -p samples --bin tag          # two players on a split screen, with a minimap, a hit flash and a CRT
 cargo test -p samples                   # every sample, played headlessly
 ```
 
@@ -602,6 +603,62 @@ fn tick(state: &mut MyState, inputs: &Inputs, ctx: &mut TickCtx) {
 
 `DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The default font (Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px) is the only one so far; a frame draws text in one font.
 
+## Split screen, render targets, shaders and post effects
+
+`Game::render` describes how a frame is drawn, apart from what is drawn: cameras with viewports, offscreen render targets, post passes and material parameters. It is called on a cleared `RenderPlan` after `draw` each tick and only reads the state, so it never changes a hash, a replay or the agent's view of the game. A game without it draws exactly as before. `crates/samples/src/tag.rs` (`cargo run -p samples --bin tag`) uses every part:
+
+```rust
+fn render(state: &TagState, plan: &mut RenderPlan) {
+    // Split screen: one camera per player, each in its half (up to four cameras; Viewport::quadrant for four).
+    for (n, half) in [Viewport::LEFT_HALF, Viewport::RIGHT_HALF].into_iter().enumerate() {
+        let view = View { center: state.players[n].pos, half_height: Fx::from_int(5) };
+        plan.camera(CameraId(n as u8), CameraDesc::new(view).viewport(half));
+    }
+    // A minimap: a 96x64 target drawn from its own list, shown by a DrawItem::Target in `draw`.
+    let map = TargetDesc::new([96, 64], Tag::view(state)).list().clear(Rgba::new(16, 24, 40, 230));
+    let dots = plan.target(TargetId(0), map);
+    dots.push(1, false, DrawItem::Circle { center: state.players[0].pos, radius: Fx::ONE, color: Color::Red });
+    // A CRT finish over everything, the HUD included.
+    plan.post(PostStage::Final, PostPass::Crt { curvature: Fx(Fx::ONE.raw() / 5), scanlines: 90, mask: 40 });
+}
+```
+
+- **Cameras** replace the game's `view`. Screen items draw once, over all of them. The mouse and the sound listener follow the lowest camera id unless one sets `.pointer()` or `.listener()`.
+- **Render targets** draw either the world's items in a layer range (`.layers(-2..=3)`) through their own view, or their own list (`.list()`). Draw one anywhere with `DrawItem::Target`, in the world or on the screen. A target may draw only lower-numbered targets inside it.
+- **Post passes** run in the `World` stage (under the HUD), the `Final` stage (over it), or per camera and per target. The built-ins are `Bloom`, `Crt`, `Grade`, `Lut`, `Vignette`, `Pixelate` and `Chromatic`; `PostPass::Custom` runs your own. `plan.resolution(Resolution::Fixed { .. })` draws at a fixed low resolution and scales up by whole pixels.
+- **Materials** are your own WGSL for one sprite. Register the source in `Game::shaders` and draw the item with `push_material`:
+
+```rust
+const SHADERS: &[ShaderSource] = &[ShaderSource::material("flash", include_str!("../shaders/flash.wgsl"))];
+fn shaders() -> &'static [ShaderSource] { SHADERS }
+
+// In draw: the first of the four per-item values is the flash strength, 0 to 1.
+let flash = MaterialUse::new(MaterialId::new("flash"), [strength, Fx::ZERO, Fx::ZERO, Fx::ZERO]);
+out.push_material(Space::World, 2, false, sprite, flash);
+```
+
+```wgsl
+// shaders/flash.wgsl: one function, no bindings. Colours are linear and premultiplied.
+fn material(i: LnMaterialIn) -> vec4<f32> {
+    let colour = ln_sprite(i);
+    return vec4<f32>(mix(colour.rgb, vec3<f32>(colour.a), clamp(i.custom.x, 0.0, 1.0)), colour.a);
+}
+```
+
+A material file holds `fn material(i: LnMaterialIn) -> vec4<f32>` and a post file `fn post(i: LnPostIn) -> vec4<f32>`, plus any helpers. They read `i.uv`, `i.custom` (the item's four values), `ln_param(n)` (sixteen values per material or pass from `plan.material_params`), `ln_frame.time` and `ln_frame.tick`, and `ln_sprite`, `ln_source` or the two extra textures. The engine checks every shader when the game starts, including that WebGL2 can run it. A shader that fails is reported once as `shaders/flash.wgsl:3:12: parse: ...` and the game keeps going: a material draws the sprite plainly and a post pass does nothing. Nothing panics.
+
+### Edit shaders while the game runs
+
+```rust
+linterna::play::<Tag>(TagConfig::default())
+    .shader_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/shaders"))
+    .run()
+```
+
+With `shader_dir` set to a folder that exists, the window reads `<folder>/<name>.wgsl` for each registered shader about twice a second. A saved file that passes the checks draws from the next frame; one that fails prints its error with the line and column and the last good version keeps drawing; deleting the file goes back to the source embedded in the game. While the watch is on, a material that fails draws as magenta and black squares so it is easy to spot. The session is never restarted, so ticks and hashes carry on. The folder above exists only on your machine, so a shipped game simply embeds its shaders; the watch is not available on the web or iOS. `.quality(Quality::Reduced)` picks the cheaper tier (smaller bloom and targets), which WebGL2 and iOS use by default.
+
+`linterna::screenshot` draws through the same plan and shaders, and `Screenshots::described` also returns a line naming the plan and any warning or shader fallback, which makes a good test that a shader still draws.
+
 ## The rest of the engine
 
 Everything is reachable through `linterna`:
@@ -690,5 +747,5 @@ impl HashState for Guard {
 ## Known gaps
 
 - Game Center is not connected; achievements and high scores are kept on the device only.
-- Images and sounds are embedded at build time and do not reload while the game runs; configs do.
+- Images and sounds are embedded at build time and do not reload while the game runs; configs and shaders do.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.
