@@ -46,7 +46,8 @@ pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` ren
 `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
 `save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
 `close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object \
-drives them with an optional `ui` action such as {\"activate\": id}, and `step` answers list any dropped action in `ui_rejected`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+drives them with an optional `ui` action such as {\"activate\": \"menu.play\"} (a widget named by key or key#index) or \
+{\"navigate\": \"down\"}, and `step` answers list any dropped action in `ui_rejected`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
 
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.

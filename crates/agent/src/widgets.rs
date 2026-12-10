@@ -1,12 +1,14 @@
-//! The agent's widget query (UI contract, agent JSON). A session is laid out as a headless host lays
+//! The agent's widget query and UI sugar (UI contract, agent JSON). A session is laid out as a headless host lays
 //! it out: the default theme, no string tables, a fresh view and the game's camera, for `UiEnv::headless()` or the
-//! environment the `ui` command names. Nothing here enters the simulation.
+//! environment the `ui` command names. Nothing here enters the simulation: `navigate` only picks the recorded
+//! action a key press would have.
 
 use crate::command::{UiContrast, UiEnvArgs, UiInputKind};
 use crate::{AgentError, DynSession, ErrorCode, Response};
 use game::platform::InputKind;
 use game::widget::Rejection;
-use ui::{Contrast, Insets, Layout, Strings, TextScale, Theme, UiEnv, UiView, UiWarning};
+use game::{UiAction, UiDir};
+use ui::{Contrast, Insets, Layout, Resolver, Strings, TextScale, Theme, UiEnv, UiView, UiWarning};
 
 fn bad(message: String) -> AgentError {
     AgentError {
@@ -96,6 +98,12 @@ pub(crate) fn describe(
         widgets: ui::describe_ui(&tree, &layout, &strings),
         warnings: warnings.iter().map(|w| format!("{w:?}")).collect(),
     })
+}
+
+/// The action a press of `dir` records from the session's current focus, as the headless layout places it.
+pub(crate) fn navigate(s: &dyn DynSession, dir: UiDir) -> Option<UiAction> {
+    let (tree, layout, _) = laid_out(s, &UiEnv::headless());
+    Resolver::navigate(&tree, &layout, dir)
 }
 
 /// The rejection as the `ui_rejected` reason spells it.

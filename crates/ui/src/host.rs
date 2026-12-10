@@ -167,3 +167,12 @@ pub fn draw_settled(
     warnings.extend(strings.warnings());
     warnings
 }
+
+/// What `game-capture`, F9 reports and the agent's `capture` append for a state's widgets: `draw_settled` with the
+/// default theme, the headless environment and no string tables (a key shows as `[missing: key]`), framed by the
+/// game's `view`. The window's theme and strings are its own; a capture does not know them.
+pub fn draw_capture(tree: &UiTree, view: &View, out: &mut DrawList) -> Vec<UiWarning> {
+    let env = UiEnv::headless();
+    let strings = Strings::new(None, &env.locale);
+    draw_settled(tree, Some(view), &Theme::default(), &env, &strings, out)
+}

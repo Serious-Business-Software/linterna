@@ -33,6 +33,8 @@ pub(crate) struct Scene<'a> {
     pub env: &'a UiEnv,
     pub view: &'a UiView,
     pub strings: &'a Strings<'a>,
+    /// The tree's repaired focus, found once per draw rather than once per widget.
+    pub focus: Option<WidgetId>,
 }
 
 impl Scene<'_> {
@@ -58,7 +60,7 @@ impl Scene<'_> {
             WidgetState::Disabled
         } else if is(self.view.pressed()) {
             WidgetState::Pressed
-        } else if is(self.tree.focus()) {
+        } else if is(self.focus) {
             WidgetState::Focused
         } else if self.selected(i) {
             WidgetState::Selected
@@ -95,6 +97,7 @@ pub fn draw(
         env,
         view,
         strings,
+        focus: tree.focus(),
     };
     let mut p = Painter {
         out,
@@ -115,6 +118,7 @@ pub fn draw(
         let old = Scene {
             tree,
             layout,
+            focus: tree.focus(),
             ..scene
         };
         let root = tree.widgets()[l.root].id;

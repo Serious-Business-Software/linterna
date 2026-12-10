@@ -659,6 +659,58 @@ With `shader_dir` set to a folder that exists, the window reads `<folder>/<name>
 
 `linterna::screenshot` draws through the same plan and shaders, and `Screenshots::described` also returns a line naming the plan and any warning or shader fallback, which makes a good test that a shader still draws.
 
+## Menus, panels, dialogs and inventories
+
+`Game::ui` declares the game's widgets for the current state, the way `draw` declares what is drawn. The engine lays them out, draws them over the game (in screen space, layers 100 to 127), and turns clicks, taps, keys and gamepad presses into recorded UI actions (`Inputs::ui`). Your `tick` reads what happened with `ui_tick`, so everything that matters (the open screen, the focus, a held slot, a slider's value) is state, changed only by recorded inputs: replays, the agent and bug reports see the same menus. Hover, tweens and scrolling are presentation and never touch a hash. `crates/samples/src/tactics.rs` (`cargo run -p samples --bin tactics`) shows a unit panel, an action menu anchored to a unit on the board, a confirm dialog and an inventory with drag and drop:
+
+```rust
+fn tick(state: &mut TacticsState, inputs: &Inputs, ctx: &mut TickCtx) {
+    if let Some(event) = ui_tick::<Tactics>(state, inputs, ctx, |s| &mut s.ui) {
+        match event {
+            UiEvent::Activated(END_TURN) => state.confirm = Some(Ask::EndTurn),
+            UiEvent::Moved { from, to } => state.swap_slots(from, to),
+            _ => {}
+        }
+    }
+}
+
+fn ui(state: &TacticsState, ui: &mut UiTree) {
+    ui.begin(&state.ui);
+    // A panel in the safe area's top left corner, clear of notches.
+    ui.screen(PANEL, Place::safe(Anchor::TopLeft).offset(16, 16), |n| {
+        n.column(|n| {
+            n.label(unit.name).class("heading");
+            n.progress(hp_fraction).width(Size::Px(200));
+        })
+        .class("panel");
+    });
+    // A menu beside a unit on the board: anchored to the world, it follows the unit and the camera.
+    ui.screen(ACTIONS, Place::world(tile_center(unit.tile), Anchor::Left).offset(40, 0), |n| {
+        n.column(|n| {
+            n.button(ADVANCE, "Advance").enabled(ready);
+            n.button(ATTACK, "Attack").enabled(ready && in_reach);
+        });
+    });
+    // A modal dialog: only its widgets take input while it is open, and Back closes it.
+    if let Some(ask) = state.confirm {
+        ui.modal(CONFIRM, Place::screen(Anchor::Center), |n| {
+            n.label("End the turn?");
+            n.row(|n| {
+                n.button(YES, "Yes");
+                n.button(NO, "No");
+            });
+        });
+    }
+}
+```
+
+- **Ids.** `WidgetId::of("bag.slot", 3)` names a widget by key and index; keep them stable across states so focus and a held slot survive. An action for an unknown, disabled or out-of-scope widget is dropped before the tick (`Session::ui_rejection` says why).
+- **Text.** A `&str` or `String` label is shown as it is; `t("menu.play")` and `t_args` are looked up in the string tables given to `Play::ui_strings`, so the simulation never formats text.
+- **Slots.** `n.slot(id, content, accepts)` with `SlotContent { sprite, frame, count, tags }`: dragging with a mouse or finger, or picking up and putting down with keys or a pad, records one `Move { from, to }` when a slot accepts the item's tags. `.alternate()` adds a right click or long press (`UiEvent::Alternate`).
+- **Theme.** `linterna::play::<G>(config).ui_theme("ui-theme.json")` draws with a JSON theme (colours, text sizes, styles per role and state, a high-contrast variant and cue sounds) and reloads it when the file is saved; an invalid edit prints its line and column and the last good theme stays. `ui_theme_json(include_str!(...))` embeds one for the web and iOS. `ui_controls` picks which buttons confirm, go back and change tabs.
+- **Sounds.** The theme's `cues` name the sounds for hover, drag, a refused drop and scrolling; the window plays them as events of the game's audio config (`events["ui.hover"]`). They are presentation: never in a replay.
+- **Tests and tools.** `UiTree::of::<G>(&state).describe()` lists the tree; `linterna::ui::layout` and `describe_ui` place it as a host does. Captures (`linterna::screenshot`, `game-capture`, F9 reports, the agent's `capture`) draw the widgets settled, with the default theme and no string tables. The agent's `ui` command lists them and its `step` accepts `{"ui": {"activate": "menu.play"}}` and `{"ui": {"navigate": "down"}}` (see `docs/AGENT-INTERFACE.md`).
+
 ## The rest of the engine
 
 Everything is reachable through `linterna`:

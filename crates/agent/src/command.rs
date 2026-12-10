@@ -1,7 +1,7 @@
 //! The command set and its responses.
 
-use game::Inputs;
 use game::replay::EventRecord;
+use game::{Inputs, UiDir};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -75,6 +75,15 @@ pub enum Command {
     Ui {
         session: String,
         env: Option<UiEnvArgs>,
+    },
+    /// A `step` whose inputs used `{"navigate": dir}`: made by `parse_command`, never read or written as JSON.
+    /// `navigate` has one entry for held inputs or one per tick.
+    #[serde(skip)]
+    StepNavigate {
+        session: String,
+        ticks: u32,
+        inputs: StepInputs,
+        navigate: Vec<Option<UiDir>>,
     },
 }
 

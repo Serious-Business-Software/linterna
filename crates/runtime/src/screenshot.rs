@@ -104,6 +104,8 @@ impl Screenshots {
         let state = session.state();
         let mut list = game::DrawList::default();
         draw(state, &mut list);
+        // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
+        ui::draw_capture(&game::UiTree::of::<G>(state), &G::view(state), &mut list);
         let mut plan = game::RenderPlan::default();
         G::render(state, &mut plan);
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));

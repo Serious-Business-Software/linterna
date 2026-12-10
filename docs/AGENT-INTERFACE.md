@@ -208,11 +208,14 @@ screen #b09bf6da 512,247 256x226
       slot #873bb5ba 704,409 64x64 =empty
 ```
 
-Drive the widgets through `step`. An inputs object's `ui` holds one action for that tick, in the recorded forms: `{"focus": id}`, `{"activate": id}`, `{"alternate": id}` (a right click or long press), `{"set": [id, value]}` (a toggle, slider or tabs), `{"move": [from, to]}` (a slot's item dropped on another slot), `{"text": [id, "chunk", last]}` (up to 23 bytes of committed text) and `"back"`. An id is the number the `widgets` line shows in hex (Play's `#09e7db86` is 166189958):
+Drive the widgets through `step`. An inputs object's `ui` holds one action for that tick, in the recorded forms: `{"focus": id}`, `{"activate": id}`, `{"alternate": id}` (a right click or long press), `{"set": [id, value]}` (a toggle, slider or tabs), `{"move": [from, to]}` (a slot's item dropped on another slot), `{"text": [id, "chunk", last]}` (up to 23 bytes of committed text) and `"back"`. Wherever an id goes, the widget may be named by its key instead, `"menu.play"` or `"bag.slot#3"` (the key, then `#` and the index, 0 when left out); the name is turned into the id before stepping, so the replay records the id. `{"navigate": "down"}` (or `up`, `left`, `right`) moves the focus as an arrow key would from the current focus, resolved on the headless layout each tick and recorded as the `focus` action it gives (nothing when there is nowhere to go):
 
 ```text
-{"command": "step", "session": "s1", "ticks": 1, "inputs": {"players": [{}], "ui": {"activate": 166189958}}}
+{"command": "step", "session": "s1", "ticks": 1, "inputs": {"players": [{}], "ui": {"activate": "menu.play"}}}
+{"command": "step", "session": "s1", "ticks": 2, "inputs": [{"players": [{}], "ui": {"navigate": "down"}}, {"players": [{}], "ui": {"activate": "menu.quit"}}]}
 ```
+
+`capture` draws the widgets over the frame as they look once settled, with the default theme.
 
 ### close
 
