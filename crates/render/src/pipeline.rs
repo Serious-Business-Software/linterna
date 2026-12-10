@@ -4,10 +4,13 @@
 //! fixed virtual screen in a letterboxed viewport.
 
 use crate::atlas;
-use crate::frame::{AtlasInstance, Batch, Frame, Pipe, TargetInstance, letterbox, screen_camera};
+use crate::frame::{
+    AtlasInstance, Batch, Family, Frame, Pipe, TargetInstance, letterbox, screen_camera,
+};
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
 use crate::light::{Lighting, begin};
+use crate::material::Shade;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
@@ -73,6 +76,12 @@ pub struct SpriteRenderer {
     uniforms: [wgpu::Buffer; 2],
     shape_groups: [wgpu::BindGroup; 2],
     atlas_groups: [wgpu::BindGroup; 2],
+    /// The uploaded atlas pages, whose layers material batches sample one at a time.
+    atlas_view: wgpu::TextureView,
+    /// What material batches draw with (`Materials::shade`); without it they draw plainly.
+    pub shade: Option<Shade>,
+    /// Each instance's material parameters, for the atlas and target instances.
+    params: [Instances; 2],
     /// The atlas whose pages are uploaded, kept until a frame names another.
     atlas: Option<&'static Atlas>,
     /// The font whose glyph atlas is uploaded as the last layer, kept likewise.
@@ -256,6 +265,9 @@ impl SpriteRenderer {
             uniforms,
             shape_groups,
             atlas_groups,
+            atlas_view,
+            shade: None,
+            params: [0, 1].map(|_| Instances::new(device, 16)),
             atlas: None,
             font: None,
             shape_instances: Instances::new(device, INSTANCE_BYTES),
@@ -345,7 +357,7 @@ impl SpriteRenderer {
             let view = atlas::upload_with_font(gpu, a, f);
             let (device, layout) = (&gpu.device, &self.layout);
             self.atlas_groups = bind_groups(device, layout, &self.uniforms, &view, &self.sampler);
-            (self.atlas, self.font) = (a, f);
+            (self.atlas, self.font, self.atlas_view) = (a, f, view);
         }
         self.shape_instances
             .upload(gpu, bytemuck::cast_slice(&frame.shapes));
@@ -353,6 +365,17 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.sprites));
         self.target_instances
             .upload(gpu, bytemuck::cast_slice(&frame.targets));
+        let sets = [(&frame.sprite_params, frame.sprites.len())];
+        let sets = sets
+            .into_iter()
+            .chain([(&frame.target_params, frame.targets.len())]);
+        for ((params, len), buffer) in sets.zip(&mut self.params) {
+            if !params.is_empty() {
+                let mut all = params.clone();
+                all.resize(len, [0.0; 4]);
+                buffer.upload(gpu, bytemuck::cast_slice(&all));
+            }
+        }
         let size = self.target_size;
         let known = size[0] > 0 && size[1] > 0;
         let (screen, [world_wh, screen_wh]) = (
@@ -387,13 +410,14 @@ impl SpriteRenderer {
         // batches. Lighting needs the target size, so a renderer that does not know it draws in daylight.
         if frame.ambient == 255 || !known {
             let mut pass = begin(encoder, target, clear, "sprites");
-            self.record_batches(&mut pass, frame, 0..frame.batches.len(), areas);
+            self.record_batches(gpu, &mut pass, frame, 0..frame.batches.len(), areas);
             return;
         }
         let all = frame.batches.len();
         let split = frame.batches.iter().position(|b| b.space == Space::Screen);
         let (world, screen) = (0..split.unwrap_or(all), split.unwrap_or(all)..all);
         self.record_batches(
+            gpu,
             &mut begin(encoder, target, clear, "sprites"),
             frame,
             world,
@@ -404,6 +428,7 @@ impl SpriteRenderer {
             .record(gpu, encoder, target, size, areas[0], frame, group);
         let load = wgpu::LoadOp::Load;
         self.record_batches(
+            gpu,
             &mut begin(encoder, target, load, "screen"),
             frame,
             screen,
@@ -416,6 +441,7 @@ impl SpriteRenderer {
     /// letterbox (`clip_scissor`). None of this applies when the target size is unknown.
     fn record_batches(
         &self,
+        gpu: &Gpu,
         pass: &mut wgpu::RenderPass<'_>,
         frame: &Frame,
         which: std::ops::Range<usize>,
@@ -451,7 +477,16 @@ impl SpriteRenderer {
                 pass.set_scissor_rect(x, y, w, h);
                 clipped = false;
             }
-            // A material batch draws plainly until the composer gives the renderer its pipelines.
+            if let Pipe::Material {
+                family,
+                source,
+                material,
+            } = *pipe
+                && self.draw_material(gpu, pass, (family, source, material), s, areas, range)
+            {
+                continue;
+            }
+            // A material batch without a pipeline draws plainly.
             let pipe = match pipe {
                 Pipe::Material { family, source, .. } => &family.plain(*source),
                 pipe => pipe,
@@ -483,6 +518,56 @@ impl SpriteRenderer {
             pass.set_vertex_buffer(0, buffer.buffer.slice(..));
             pass.draw(0..6, range.clone());
         }
+    }
+}
+
+impl SpriteRenderer {
+    /// Records a material batch of `family`, from source `source`, in space `s`; false when the shade has no
+    /// pipeline for it, so the batch draws plainly.
+    fn draw_material(
+        &self,
+        gpu: &Gpu,
+        pass: &mut wgpu::RenderPass<'_>,
+        (family, source, material): (Family, u16, game::render::MaterialId),
+        s: usize,
+        areas: [[u32; 4]; 2],
+        range: &std::ops::Range<u32>,
+    ) -> bool {
+        let Some(shade) = &self.shade else {
+            return false;
+        };
+        let Some((pipeline, params)) = shade.find(material, family) else {
+            return false;
+        };
+        let (page, (instances, extra)) = match family {
+            Family::Fill => (
+                shade.white.clone(),
+                (&self.atlas_instances, &self.params[0]),
+            ),
+            Family::Target => return false,
+            _ => {
+                let page = self
+                    .atlas_view
+                    .texture()
+                    .create_view(&wgpu::TextureViewDescriptor {
+                        dimension: Some(wgpu::TextureViewDimension::D2),
+                        base_array_layer: u32::from(source)
+                            .min(self.atlas_view.texture().depth_or_array_layers() - 1),
+                        array_layer_count: Some(1),
+                        ..Default::default()
+                    });
+                (page, (&self.atlas_instances, &self.params[0]))
+            }
+        };
+        let source = shade.source(gpu, areas[s], (&page, &self.sampler), false);
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &source, &[]);
+        pass.set_bind_group(1, params, &[]);
+        pass.set_bind_group(2, &shade.camera(gpu, &self.uniforms[s]), &[]);
+        pass.set_vertex_buffer(0, instances.buffer.slice(..));
+        pass.set_vertex_buffer(1, extra.buffer.slice(..));
+        pass.draw(0..6, range.clone());
+        true
     }
 }
 

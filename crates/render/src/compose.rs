@@ -355,7 +355,8 @@ impl Composer {
                             rect: [0, 0, w, h],
                             ambient,
                         };
-                        self.world(gpu, &target, job, frame.alpha, &drawn);
+                        let game = (frame, scene_size[1]);
+                        self.world(gpu, &target, job, game, &drawn);
                     }
                     drawn.push((*id, target, *filter));
                 }
@@ -397,7 +398,7 @@ impl Composer {
                         rect: *rect,
                         ambient,
                     };
-                    self.world(gpu, &scene, job, frame.alpha, &drawn);
+                    self.world(gpu, &scene, job, (frame, scene_size[1]), &drawn);
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
@@ -410,7 +411,8 @@ impl Composer {
                             rect: *rect,
                             ambient: 255,
                         };
-                        self.world(gpu, &current, job, frame.alpha, &drawn);
+                        let game = (frame, current.size[1]);
+                        self.world(gpu, &current, job, game, &drawn);
                     }
                 }
                 Pass::Upscale { rect, .. } => {
@@ -454,18 +456,20 @@ impl Composer {
         report
     }
 
-    /// Draws `job` at interpolation fraction `alpha` into `target`, with the targets `drawn` so far, and submits.
+    /// Draws `job` of `game` into `target`, with the targets `drawn` so far, and submits. `game` carries the height of
+    /// the output `target` belongs to, which sets the virtual pixel size of materials.
     fn world(
         &mut self,
         gpu: &Gpu,
         target: &Slot,
         job: Job,
-        alpha: f32,
+        (game, out_height): (&GameFrame, u32),
         drawn: &[(TargetId, Slot, Filter)],
     ) {
         let mut f = std::mem::take(&mut self.frame);
         let cameras = [&job.cameras[0], &job.cameras[1]];
-        build_frame_items_on(job.lists, &job.idx, alpha, cameras, &mut f);
+        build_frame_items_on(job.lists, &job.idx, game.alpha, cameras, &mut f);
+        let shade = self.materials.shade(gpu, &f, game, out_height);
         f.ambient = job.ambient;
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
@@ -475,6 +479,7 @@ impl Composer {
         };
         let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
         r.set_targets(gpu, &views);
+        r.shade = Some(shade);
         r.target_size = target.size;
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         let (camera, rect) = (&job.cameras[0], job.rect);

@@ -2,12 +2,16 @@
 //! registers is composed with the engine's family entry points (`shader/families.wgsl`) and made into one pipeline
 //! per vertex stage it draws with. A material that has no pipeline draws its items plainly.
 
-use crate::frame::Family;
+use crate::compose::GameFrame;
+use crate::frame::{Family, Frame, Pipe};
 use crate::gpu::Gpu;
 use crate::pipeline::OFFSCREEN_FORMAT;
+use crate::plan::uniforms::{frame_uniforms, param_block};
 use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState};
-use game::render::ShaderKind;
+use fixed::Fx;
+use game::render::{MaterialId, ShaderKind};
 use std::collections::BTreeMap;
+use wgpu::util::DeviceExt;
 
 const FAMILIES: &str = include_str!("shader/families.wgsl");
 
@@ -16,6 +20,9 @@ const FAMILIES: &str = include_str!("shader/families.wgsl");
 pub fn family_module(composed: &str) -> String {
     format!("{composed}\n{FAMILIES}")
 }
+
+/// The most materials one draw shades; items of any further material draw plainly (Fixed rule 13).
+pub const MAX_MATERIALS: usize = 32;
 
 /// The vertex stages, by `stage`: their entry points, instance strides and instance attributes. Each instance's
 /// four parameters follow at location 5 from a second buffer.
@@ -40,6 +47,10 @@ pub struct Materials {
     /// The three bind group layouts, in group order.
     pub groups: [wgpu::BindGroupLayout; 3],
     layout: wgpu::PipelineLayout,
+    /// One opaque white texel, the source a fill samples; and one transparent texel, an unset extra slot.
+    white: wgpu::TextureView,
+    blank: wgpu::TextureView,
+    sampler: wgpu::Sampler,
     /// The game's material shaders by name: a pipeline per vertex stage, or why there are none.
     pub pipelines: BTreeMap<String, Result<Vec<wgpu::RenderPipeline>, ShaderError>>,
     generation: Option<u64>,
@@ -54,6 +65,43 @@ fn entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {
         ty,
         count,
     }
+}
+
+/// A uniform buffer holding `bytes`.
+fn uniform(gpu: &Gpu, contents: &[u8]) -> wgpu::Buffer {
+    let usage = wgpu::BufferUsages::UNIFORM;
+    let desc = wgpu::util::BufferInitDescriptor {
+        label: Some("material"),
+        contents,
+        usage,
+    };
+    gpu.device.create_buffer_init(&desc)
+}
+
+/// A bind group of `resources` at bindings 0, 1, 2 and so on.
+fn bind(
+    gpu: &Gpu,
+    layout: &wgpu::BindGroupLayout,
+    resources: Vec<wgpu::BindingResource>,
+) -> wgpu::BindGroup {
+    let entries: Vec<_> = (0..)
+        .zip(resources)
+        .map(|(binding, resource)| wgpu::BindGroupEntry { binding, resource })
+        .collect();
+    let (label, entries) = (Some("material"), &entries);
+    gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label,
+        layout,
+        entries,
+    })
+}
+
+/// A texture of one texel of `rgba`.
+fn texel(gpu: &Gpu, rgba: [u8; 4]) -> wgpu::TextureView {
+    let slot = crate::pool::slot(gpu, [1, 1]);
+    let c = rgba.map(|v| f64::from(v) / 255.0);
+    crate::compose::fill(gpu, &slot.view, c);
+    slot.view
 }
 
 impl Materials {
@@ -96,9 +144,17 @@ impl Materials {
                 bind_group_layouts: &[Some(&groups[0]), Some(&groups[1]), Some(&groups[2])],
                 immediate_size: 0,
             });
+        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         Materials {
             groups,
             layout,
+            white: texel(gpu, [255; 4]),
+            blank: texel(gpu, [0; 4]),
+            sampler,
             pipelines: BTreeMap::new(),
             generation: None,
         }
@@ -194,5 +250,101 @@ impl Materials {
         #[cfg(target_arch = "wasm32")]
         drop(error);
         Ok(pipeline)
+    }
+
+    /// What a renderer draws the material batches of `frame` with: the first `MAX_MATERIALS` materials it uses that
+    /// have pipelines, each with its parameter group, and the frame block's inputs (`out_height` sets the virtual
+    /// pixel size).
+    pub fn shade(&self, gpu: &Gpu, frame: &Frame, game: &GameFrame, out_height: u32) -> Shade {
+        let mut used: Vec<MaterialId> = Vec::new();
+        for b in &frame.batches {
+            if let Pipe::Material { material, .. } = b.pipe
+                && !used.contains(&material)
+            {
+                used.push(material);
+            }
+        }
+        used.truncate(MAX_MATERIALS);
+        let mut materials = Vec::new();
+        for m in used {
+            let Some(Ok(pipelines)) = self.pipelines.get(m.name()) else {
+                continue;
+            };
+            let values = game.plan.params(m).map_or([[Fx::ZERO; 4]; 4], |p| p.0);
+            let params = uniform(gpu, &param_block(&values));
+            let (s, e) = (wgpu::BindingResource::Sampler(&self.sampler), &self.blank);
+            let resources = vec![
+                params.as_entire_binding(),
+                wgpu::BindingResource::TextureView(e),
+                s.clone(),
+                wgpu::BindingResource::TextureView(e),
+                s,
+            ];
+            let group = bind(gpu, &self.groups[1], resources);
+            materials.push((m, pipelines.clone(), group));
+        }
+        Shade {
+            materials,
+            groups: [self.groups[0].clone(), self.groups[2].clone()],
+            white: self.white.clone(),
+            frame: (game.tick, game.tick_rate, game.alpha, out_height),
+        }
+    }
+}
+
+/// What a renderer draws one job's material batches with (`Materials::shade`).
+#[derive(Clone)]
+pub struct Shade {
+    materials: Vec<(MaterialId, Vec<wgpu::RenderPipeline>, wgpu::BindGroup)>,
+    /// The source group's layout and the camera group's.
+    groups: [wgpu::BindGroupLayout; 2],
+    /// The source of a fill.
+    pub white: wgpu::TextureView,
+    /// Tick, tick rate, interpolation fraction and output height.
+    frame: (u32, u32, f32, u32),
+}
+
+impl Shade {
+    /// The pipeline and parameter group drawing `family` with `material`, when it has one.
+    pub fn find(
+        &self,
+        material: MaterialId,
+        family: Family,
+    ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)> {
+        let (_, pipelines, group) = self.materials.iter().find(|m| m.0 == material)?;
+        Some((pipelines.get(stage(family))?, group))
+    }
+
+    /// The source group of a draw into `area` (`[x, y, w, h]`) sampling `view` with `sampler`; `premultiplied`
+    /// when the source already holds premultiplied colour.
+    pub fn source(
+        &self,
+        gpu: &Gpu,
+        area: [u32; 4],
+        (view, sampler): (&wgpu::TextureView, &wgpu::Sampler),
+        premultiplied: bool,
+    ) -> wgpu::BindGroup {
+        let (tick, rate, alpha, out_height) = self.frame;
+        let block = frame_uniforms(tick, rate, alpha, [area[2], area[3]], out_height);
+        let frame = uniform(gpu, bytemuck::bytes_of(&block));
+        let place = [
+            area[0] as f32,
+            area[1] as f32,
+            f32::from(u8::from(premultiplied)),
+            0.0,
+        ];
+        let draw = uniform(gpu, bytemuck::bytes_of(&place));
+        let resources = vec![
+            frame.as_entire_binding(),
+            wgpu::BindingResource::TextureView(view),
+            wgpu::BindingResource::Sampler(sampler),
+            draw.as_entire_binding(),
+        ];
+        bind(gpu, &self.groups[0], resources)
+    }
+
+    /// The camera group of the renderer's camera block `buffer`.
+    pub fn camera(&self, gpu: &Gpu, buffer: &wgpu::Buffer) -> wgpu::BindGroup {
+        bind(gpu, &self.groups[1], vec![buffer.as_entire_binding()])
     }
 }
