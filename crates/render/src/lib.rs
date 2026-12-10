@@ -12,6 +12,7 @@ pub mod from_sim;
 pub mod gpu;
 pub mod instance;
 mod light;
+pub mod material;
 pub mod pipeline;
 pub mod plan;
 pub mod pool;
