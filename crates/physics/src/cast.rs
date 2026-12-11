@@ -4,8 +4,8 @@
 //! feature cannot close faster than the full displacement speed, so the advance never passes a
 //! contact. Time is reported in Q16.16 and quantized toward the start of the displacement.
 
-use crate::collide::{closest_features, contact, cores_meet, dot_raw, length, radii, unit};
-use crate::*;
+use crate::collide::{Convex, closest_features, contact, cores_meet, dot_raw, length, radii, unit};
+use fixed::{Fx, Vec2Fx};
 
 /// The step budget of one cast.
 ///
