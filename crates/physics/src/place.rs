@@ -68,22 +68,9 @@ pub(crate) fn place_segments(
     let center = body.add(rotate(local.offset, sin, cos));
     let place = |p: Vec2Fx| center.add(rotate(p, sin_local, cos_local));
     let placed: Vec<Vec2Fx> = points.iter().map(|&p| place(p)).collect();
-    let n = placed.len();
-    let count = if closed { n } else { n - 1 };
-    let at = |i: usize| placed[i % n];
-    (0..count)
-        .map(|i| {
-            let before = (i > 0 || closed).then(|| at(i + n - 1));
-            let after = (i + 2 < n || closed).then(|| at(i + 2));
-            let ghost = match sided {
-                Sidedness::One => [
-                    before.or(ghost[0].map(place)),
-                    after.or(ghost[1].map(place)),
-                ],
-                Sidedness::Two => [None, None],
-            };
-            let (a, b) = (at(i), at(i + 1));
-            (first + i as u32, geom::Segment { a, b, ghost, sided })
-        })
+    geom::chain_segments(&placed, closed, ghost.map(|g| g.map(place)), sided)
+        .into_iter()
+        .zip(first..)
+        .map(|(segment, index)| (index, segment))
         .collect()
 }

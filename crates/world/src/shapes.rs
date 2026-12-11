@@ -82,6 +82,19 @@ impl ShapeFilter {
     }
 }
 
+/// A layer ray or cast hit (rule 4): the fraction of the displacement, quantized toward the
+/// start, the shape, the ring (0 for a polyline or outer ring, `1 + hole` for a hole) and the
+/// segment index within the ring after subdivision. A start inside a filled shape hits it at
+/// time zero with no normal, ring 0 and segment 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShapeHit {
+    pub toi: Fx,
+    pub shape: ShapeId,
+    pub ring: u16,
+    pub segment: u32,
+    pub normal: Option<Vec2Fx>,
+}
+
 /// Stored geometry, relative to the shape's anchor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeGeometry {
@@ -126,6 +139,8 @@ pub const MAX_SHAPE_EXTENT: Fx = Fx(4096 << 16);
 pub const MAX_SEGMENT: Fx = Fx(128 << 16);
 /// The largest side of a `region` query: 4096 units.
 pub const MAX_REGION_SIDE: Fx = Fx(4096 << 16);
+/// The longest displacement of a layer ray or shape cast: 1024 units.
+pub const MAX_SHAPE_QUERY: Fx = Fx(1024 << 16);
 /// The most shapes one `region` query may match.
 pub const MAX_REGION_RESULTS: usize = 65_536;
 pub const MAX_RING_POINTS: usize = 4096;
@@ -351,20 +366,33 @@ impl Shape {
     /// Whether a filled shape holds the raw point, its boundary and its holes' boundaries
     /// included. Polylines hold nothing.
     pub(crate) fn contains(&self, raw: [i64; 2]) -> bool {
+        self.side(raw) != RingSide::Outside
+    }
+
+    /// Where a raw point lies against a filled shape's area, holes cut out; polylines have no
+    /// inside.
+    pub(crate) fn side(&self, raw: [i64; 2]) -> RingSide {
         let bounds = self.bounds();
         let within = (0..2).all(|k| (bounds.min[k]..=bounds.max[k]).contains(&raw[k]));
         let ShapeGeometry::Filled { outer, holes } = &self.geometry else {
-            return false;
+            return RingSide::Outside;
         };
         let p = Vec2Fx::new(
             Fx((raw[0] - bounds.min[0]) as i32),
             Fx((raw[1] - bounds.min[1]) as i32),
         );
-        within
-            && point_in_ring(outer, p) != RingSide::Outside
-            && holes
-                .iter()
-                .all(|hole| point_in_ring(hole, p) != RingSide::Inside)
+        if !within || point_in_ring(outer, p) == RingSide::Outside {
+            return RingSide::Outside;
+        }
+        let mut side = point_in_ring(outer, p);
+        for hole in holes {
+            match point_in_ring(hole, p) {
+                RingSide::Inside => return RingSide::Outside,
+                RingSide::Boundary => side = RingSide::Boundary,
+                RingSide::Outside => (),
+            }
+        }
+        side
     }
 
     /// Whether the shape's geometry (a filled shape's area, a polyline's segments) meets the

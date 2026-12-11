@@ -374,6 +374,80 @@ impl ShapeLayer {
         Ok(hits)
     }
 
+    /// The first boundary a ray meets (rule 4), ties broken by time, shape, ring and segment. A
+    /// ray starting strictly inside a filled shape hits it at time zero with no normal.
+    pub fn raycast(
+        &self,
+        start: WorldPos,
+        delta: Vec2Fx,
+        filter: &ShapeFilter,
+    ) -> Result<Option<ShapeHit>, ShapeError> {
+        self.sweep(&geom::Convex::circle(Fx::ZERO), start, delta, filter)
+    }
+
+    /// Sweeps `probe` (placed relative to `start`) over every matching shape's stitched boundary
+    /// runs with `geom::segment_cast` in that shape's anchor frame, as physics casts the same runs
+    /// as chains; the kernels are translation-invariant, so times and normals agree.
+    pub(crate) fn sweep(
+        &self,
+        probe: &geom::Convex,
+        start: WorldPos,
+        delta: Vec2Fx,
+        filter: &ShapeFilter,
+    ) -> Result<Option<ShapeHit>, ShapeError> {
+        let wide = |v: Fx| i128::from(v.raw());
+        let limit = wide(MAX_SHAPE_QUERY);
+        if wide(delta.x).pow(2) + wide(delta.y).pow(2) > limit * limit {
+            return Err(ShapeError::QueryLimit);
+        }
+        let origin = raw_pos(start);
+        let (low, high) = probe.bounds();
+        let step = [delta.x, delta.y].map(|v| i64::from(v.raw()));
+        let reach = |p: Vec2Fx, k: usize| origin[k] + i64::from([p.x, p.y][k].raw());
+        let min = [0, 1].map(|k| reach(low, k) + step[k].min(0));
+        let max = [0, 1].map(|k| reach(high, k) + step[k].max(0));
+        let centre = [0, 1].map(|k| reach(probe.center(), k));
+        let key = |hit: &ShapeHit| (hit.toi, hit.shape, hit.ring, hit.segment);
+        let mut best: Option<ShapeHit> = None;
+        let mut offer = |hit: ShapeHit| {
+            if best.as_ref().is_none_or(|known| key(&hit) < key(known)) {
+                best = Some(hit);
+            }
+        };
+        for (id, shape) in self.candidates(min, max) {
+            if !filter.matches(shape) {
+                continue;
+            }
+            if shape.side(centre) == geom::RingSide::Inside {
+                offer(ShapeHit {
+                    toi: Fx::ZERO,
+                    shape: id,
+                    ring: 0,
+                    segment: 0,
+                    normal: None,
+                });
+            }
+            let anchor = raw_pos(shape.anchor);
+            let shift = |k: usize| Fx((origin[k] - anchor[k]) as i32);
+            let moved = probe.translate(Vec2Fx::new(shift(0), shift(1)));
+            for run in self.boundary(id).unwrap_or_default() {
+                let segments = geom::chain_segments(&run.points, run.closed, run.ghost, run.sided);
+                for (segment, index) in segments.iter().zip(run.first_segment..) {
+                    if let Some(hit) = geom::segment_cast(&moved, segment, delta) {
+                        offer(ShapeHit {
+                            toi: hit.toi,
+                            shape: id,
+                            ring: run.ring,
+                            segment: index,
+                            normal: hit.normal,
+                        });
+                    }
+                }
+            }
+        }
+        Ok(best)
+    }
+
     pub fn diff(&self) -> ShapeLayerDiff {
         ShapeLayerDiff {
             version: DIFF_VERSION,

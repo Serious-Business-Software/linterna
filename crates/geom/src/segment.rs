@@ -226,6 +226,37 @@ pub fn segment_contact(mover: &Convex, segment: &Segment) -> Option<Contact> {
     }
 }
 
+/// The segments of a chain of `points` (an edge is a two-point chain), in order. A one-sided
+/// segment's ghosts are its neighbors, wrapping when `closed`, else the chain's end `ghost`;
+/// two-sided segments have none. Physics placement and the shape layer both build segments here,
+/// so they cast against exactly the same segments.
+pub fn chain_segments(
+    points: &[Vec2Fx],
+    closed: bool,
+    ghost: [Option<Vec2Fx>; 2],
+    sided: Sidedness,
+) -> Vec<Segment> {
+    let n = points.len();
+    let count = if closed { n } else { n.saturating_sub(1) };
+    let at = |i: usize| points[i % n];
+    (0..count)
+        .map(|i| {
+            let before = (i > 0 || closed).then(|| at(i + n - 1));
+            let after = (i + 2 < n || closed).then(|| at(i + 2));
+            let ghost = match sided {
+                Sidedness::One => [before.or(ghost[0]), after.or(ghost[1])],
+                Sidedness::Two => [None, None],
+            };
+            Segment {
+                a: at(i),
+                b: at(i + 1),
+                ghost,
+                sided,
+            }
+        })
+        .collect()
+}
+
 /// Casts a mover along `delta` against a segment, with the rules of [`cast`]: endpoint hits count,
 /// a start that only touches counts when the motion goes into or along the segment, a start that
 /// overlaps it reports time zero with no normal, and a zero displacement is an overlap test.
