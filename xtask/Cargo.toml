@@ -19,6 +19,7 @@ miniz_oxide = "0.8"
 fixed = { path = "../crates/fixed" }
 sim = { path = "../crates/sim" }
 replay = { path = "../crates/replay" }
+world = { path = "../crates/world" }
 # Scalar path only (no `simd`), so the glyph atlas is the same bytes on every CPU.
 # WAV in and Ogg Vorbis out for `cargo xtask audio`: hound reads, vorbis-enc (pure Rust, no unsafe outside its
 # tests, no dependencies) encodes.

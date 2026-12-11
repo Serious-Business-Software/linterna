@@ -5,6 +5,7 @@
 //! the same result.
 
 mod geo;
+mod geo_files;
 mod geo_rules;
 mod geo_tiles;
 mod ldtk;
@@ -17,6 +18,9 @@ pub use geo::{
     parse_decimal_e7, parse_geojson,
 };
 
+pub use geo_files::{
+    GeoFormat, ImportFiles, import_map, load_shape_base, load_tile_base, projection_args,
+};
 pub use geo_rules::{GeoImport, GeoKind, GeoRule, GeoRules, build};
 pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,

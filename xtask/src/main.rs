@@ -81,6 +81,8 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Bake a GeoJSON or Overpass file into base layers: shapes.base.json, tiles.base.json, points.json, report.txt.
+    ImportMap(Box<xtask::import_map::ImportMapArgs>),
     /// Start a new game from the starter: `crates/<name>`, or a standalone crate at `--path`.
     New {
         name: String,
@@ -179,6 +181,10 @@ fn main() -> anyhow::Result<ExitCode> {
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
             check,
         )?,
+        Command::ImportMap(args) => {
+            xtask::import_map::run(&args)?;
+            true
+        }
         Command::New { name, path } => {
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             let dest = xtask::new_game::create(repo, &name, path.as_deref())?;
