@@ -385,6 +385,36 @@ impl ShapeLayer {
         self.sweep(&geom::Convex::circle(Fx::ZERO), start, delta, filter)
     }
 
+    /// The first boundary a convex probe, placed relative to `start`, meets along `delta` (rule
+    /// 4); a probe whose centre starts strictly inside a filled shape hits it at time zero.
+    pub fn shape_cast(
+        &self,
+        probe: &geom::Convex,
+        start: WorldPos,
+        delta: Vec2Fx,
+        filter: &ShapeFilter,
+    ) -> Result<Option<ShapeHit>, ShapeError> {
+        self.sweep(probe, start, delta, filter)
+    }
+
+    /// Whether the closed segment from `start` to `end` meets no `OPAQUE` shape: a ray from
+    /// `start` that hits nothing, so a viewer inside an opaque filled shape sees nothing. A
+    /// segment longer than `MAX_SHAPE_QUERY` is `QueryLimit`.
+    pub fn line_of_sight(&self, start: WorldPos, end: WorldPos) -> Result<bool, ShapeError> {
+        let (from, to) = (raw_pos(start), raw_pos(end));
+        let gap = [0, 1].map(|k| to[k] - from[k]);
+        let limit = i128::from(MAX_SHAPE_QUERY.raw());
+        if gap.iter().map(|&d| i128::from(d).pow(2)).sum::<i128>() > limit * limit {
+            return Err(ShapeError::QueryLimit);
+        }
+        let delta = Vec2Fx::new(Fx(gap[0] as i32), Fx(gap[1] as i32));
+        let opaque = ShapeFilter {
+            require: ShapeFlags::OPAQUE,
+            ..ShapeFilter::ALL
+        };
+        Ok(self.raycast(start, delta, &opaque)?.is_none())
+    }
+
     /// Sweeps `probe` (placed relative to `start`) over every matching shape's stitched boundary
     /// runs with `geom::segment_cast` in that shape's anchor frame, as physics casts the same runs
     /// as chains; the kernels are translation-invariant, so times and normals agree.
@@ -681,4 +711,24 @@ impl<'de> Deserialize<'de> for Shape {
         shape.validate().map_err(serde::de::Error::custom)?;
         Ok(shape)
     }
+}
+
+/// Whether the closed segment from `start` to `end` touches no opaque tile and no `OPAQUE`
+/// shape; `world::line_of_sight` stays tiles only. The tile errors come first; a segment the
+/// shape layer refuses as too long is `RayLimit`, and any other shape error `OutOfRange`.
+pub fn line_of_sight_with_shapes(
+    map: &crate::TileMap,
+    layer: &ShapeLayer,
+    start: WorldPos,
+    end: WorldPos,
+) -> Result<bool, crate::QueryError> {
+    if !crate::line_of_sight(map, start, end)? {
+        return Ok(false);
+    }
+    layer
+        .line_of_sight(start, end)
+        .map_err(|error| match error {
+            ShapeError::QueryLimit => crate::QueryError::RayLimit,
+            _ => crate::QueryError::OutOfRange,
+        })
 }
