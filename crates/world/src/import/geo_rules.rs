@@ -176,6 +176,69 @@ fn fits<'a>(points: impl IntoIterator<Item = &'a Raw>) -> bool {
     (0..2).all(|axis| max[axis] - min[axis] <= i64::from(MAX_SHAPE_EXTENT.raw()))
 }
 
+/// Exact intermediate points (rule 1) on every segment longer than `limit` on either axis, each
+/// marked as a forced split.
+fn subdivided(points: &[Raw], limit: i64) -> Result<Vec<(Raw, bool)>, &'static str> {
+    let mut out = vec![(points[0], false)];
+    for pair in points.windows(2) {
+        let d = sub(pair[0], pair[1]);
+        let n = (d[0].abs().max(d[1].abs()) + i128::from(limit) - 1) / i128::from(limit);
+        for k in 1..n {
+            let at = |axis: usize| -> Result<i64, &'static str> {
+                let step = geom::round_div(k * d[axis], n).map_err(|_| "far")?;
+                i64::try_from(i128::from(pair[0][axis]) + step).map_err(|_| "far")
+            };
+            out.push(([at(0)?, at(1)?], true));
+        }
+        out.push((pair[1], false));
+    }
+    Ok(out)
+}
+
+/// A piece of a split line: its points and its ghosts.
+type Piece = (Vec<Raw>, [Option<Raw>; 2]);
+
+/// Splits an open line (or a closed one given with its first point repeated, `wrap`) into the
+/// longest runs that fit `MAX_RING_POINTS` points and `MAX_SHAPE_EXTENT`, ghosts included. A
+/// one-sided line takes its neighbors' points as ghosts, so its segments are first cut to a third
+/// of the extent, which guarantees a segment with both ghosts fits.
+fn split(points: &[Raw], one_sided: bool, wrap: bool) -> Result<Vec<Piece>, &'static str> {
+    let extent = i64::from(MAX_SHAPE_EXTENT.raw());
+    let marked = subdivided(points, if one_sided { extent / 3 } else { extent })?;
+    let (all, forced): (Vec<Raw>, Vec<bool>) = marked.into_iter().unzip();
+    let n = all.len();
+    let ghosts = |s: usize, e: usize| -> [Option<Raw>; 2] {
+        if !one_sided {
+            return [None, None];
+        }
+        let before = if s > 0 {
+            Some(all[s - 1])
+        } else {
+            wrap.then(|| all[n - 2])
+        };
+        let after = if e + 1 < n {
+            Some(all[e + 1])
+        } else {
+            wrap.then(|| all[1])
+        };
+        [before, after]
+    };
+    let (mut pieces, mut s) = (Vec::new(), 0);
+    while s + 1 < n {
+        let mut e = s + 1;
+        while e + 1 < n && !forced[e] && e + 1 - s < MAX_RING_POINTS {
+            let ghost = ghosts(s, e + 1);
+            if !fits(all[s..=e + 1].iter().chain(ghost.iter().flatten())) {
+                break;
+            }
+            e += 1;
+        }
+        pieces.push((all[s..=e].to_vec(), ghosts(s, e)));
+        s = e;
+    }
+    Ok(pieces)
+}
+
 fn shape_of(
     spec: (ShapeClass, ShapeFlags, u32),
     geometry: WorldGeometry,
@@ -194,23 +257,39 @@ fn shapes_for(
         GeoGeometry::Line(line) => {
             let raw = project(projection, line)?;
             let closed = raw.len() >= 4 && raw.first() == raw.last();
-            let points = clean(&raw, closed);
+            let mut points = clean(&raw, closed);
             if points.len() < if closed { 3 } else { 2 } {
                 return Err("invalid_geometry");
             }
-            if points.len() > MAX_RING_POINTS || !fits(&points) {
-                return Err("oversized");
-            }
-            let points = points.into_iter().map(world_pos).collect();
-            let ghost = [None, None];
-            Ok(vec![shape_of(
-                spec,
-                WorldGeometry::Polyline {
+            if closed && points.len() <= MAX_RING_POINTS && fits(&points) {
+                let points = points.into_iter().map(world_pos).collect();
+                let geometry = WorldGeometry::Polyline {
                     points,
-                    closed,
-                    ghost,
-                },
-            )?])
+                    closed: true,
+                    ghost: [None, None],
+                };
+                return Ok(vec![shape_of(spec, geometry)?]);
+            }
+            if closed {
+                points.push(points[0]);
+            }
+            let one_sided = spec.1.contains(ShapeFlags::ONE_SIDED);
+            let pieces = split(&points, one_sided, closed)?;
+            pieces
+                .into_iter()
+                .map(|(points, ghost)| {
+                    let points = points.into_iter().map(world_pos).collect();
+                    let ghost = ghost.map(|g| g.map(world_pos));
+                    shape_of(
+                        spec,
+                        WorldGeometry::Polyline {
+                            points,
+                            closed: false,
+                            ghost,
+                        },
+                    )
+                })
+                .collect()
         }
         GeoGeometry::Area { outer, holes } => {
             let ring = |ring: &[super::GeoCoord]| -> Result<Vec<Raw>, &'static str> {
