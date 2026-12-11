@@ -2470,8 +2470,8 @@ impl FixedWorld {
         Self::validate_state(id, config, (topology, bodies, joint_warm, contact_warm))
     }
 
-    /// The extended payload: the same state with segment features and parked flags, of which
-    /// parked bodies restore from SB-4.
+    /// The extended payload: the same state with segment features and parked flags, each flag
+    /// matching the topology's parked set.
     fn decode_lnfx(
         id: &BackendId,
         config: &PhysicsConfig,
@@ -2481,7 +2481,10 @@ impl FixedWorld {
         if payload.position_iterations != config.solver.position_iterations {
             return Err(PhysicsError::IncompatibleCheckpoint);
         }
-        if !payload.topology.is_extended() || payload.bodies.values().any(|row| row.parked) {
+        let topology = &payload.topology;
+        let flags_match =
+            (payload.bodies.iter()).all(|(id, row)| row.parked == topology.is_parked(*id));
+        if !topology.is_extended() || !flags_match {
             return Err(PhysicsError::InvalidCheckpoint);
         }
         let contacts = payload
