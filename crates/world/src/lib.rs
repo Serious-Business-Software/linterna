@@ -31,6 +31,7 @@ mod sweep;
 mod tile_base;
 mod tile_sprites;
 mod tiles;
+mod vault;
 mod visibility;
 
 pub use autotile::{

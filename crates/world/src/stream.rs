@@ -3,6 +3,7 @@
 //! of the committed resident set and the given focuses; `commit` is the only mutation.
 
 use crate::shapes::ChunkBounds;
+pub use crate::vault::ChunkVault;
 use crate::{ChunkCoord, TileCoord};
 use fixed::{Fx, WorldPos};
 use game::{HashState, StateHasher};
@@ -52,6 +53,14 @@ pub enum StreamError {
     InvalidConfig,
     StalePlan,
 }
+
+impl std::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
+impl std::error::Error for StreamError {}
 
 /// The committed focuses and resident chunks. Equality, saves and the hash cover the config,
 /// focuses and resident set; `revision` only guards against stale plans.
@@ -267,7 +276,7 @@ impl Serialize for Residency {
 impl<'de> Deserialize<'de> for Residency {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Residency, D::Error> {
         let repr = ResidencyRepr::deserialize(deserializer)?;
-        let invalid = |e: StreamError| serde::de::Error::custom(format!("{e:?}"));
+        let invalid = |e: StreamError| serde::de::Error::custom(e);
         let mut residency = Residency::new(repr.config).map_err(invalid)?;
         let mut focuses = BTreeMap::new();
         for (id, [chunk, local], load, keep) in repr.focuses {
