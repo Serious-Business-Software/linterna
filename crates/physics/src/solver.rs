@@ -128,6 +128,7 @@ impl PhysicsFactory for FixedFactory {
                 | Capability::CcdMotion
                 | Capability::TileContacts
                 | Capability::Parking
+                | Capability::EdgeContacts
         )
     }
 
@@ -1235,8 +1236,10 @@ impl FixedWorld {
         manifolds: &mut Vec<Manifold>,
     ) -> Result<(), PhysicsError> {
         use crate::collide::{ContactPoint, dot_raw};
-        type Group = (Vec2Fx, Vec<(ContactPoint, u32)>);
-        let mut groups: BTreeMap<(ColliderId, ColliderId), Vec<Group>> = BTreeMap::new();
+        // One group per convex, line body, mixed material and normal, so a box over a seam
+        // between two stitched chains still gets one manifold; each point keeps its own key.
+        type Group = (Vec2Fx, Vec<(ContactPoint, ContactKey)>);
+        let mut groups: BTreeMap<(ColliderId, BodyId, i32, i32), Vec<Group>> = BTreeMap::new();
         for (convex_id, line_id, index) in broad.segment_pairs() {
             let (Some((body, shape, kind, filter, _)), Some(line_def), Some(segment)) = (
                 placed.get(&convex_id),
@@ -1266,8 +1269,20 @@ impl FixedWorld {
             let Some(contact) = geom::raw::segment_manifold(shape, segment) else {
                 continue;
             };
-            let group = groups.entry((convex_id, line_id)).or_default();
-            let points = contact.points.into_iter().map(|point| (point, index));
+            let mixed = placed[&convex_id].4.mix(line_def.material);
+            let group = (
+                convex_id,
+                line_def.body,
+                mixed.friction.raw(),
+                mixed.restitution.raw(),
+            );
+            let group = groups.entry(group).or_default();
+            let key = ContactKey {
+                first: convex_id,
+                second: line_id,
+                feature: ContactFeature::Segment(index),
+            };
+            let points = contact.points.into_iter().map(|point| (point, key));
             match group
                 .iter_mut()
                 .find(|(normal, _)| *normal == contact.normal)
@@ -1276,21 +1291,19 @@ impl FixedWorld {
                 None => group.push((contact.normal, points.collect())),
             }
         }
-        for ((first, second), group) in groups {
-            let (Some((body, _, _, _, material)), Some(line_def)) =
-                (placed.get(&first), self.topology.collider(second))
-            else {
+        for ((first, line_body, friction, restitution), group) in groups {
+            let Some((body, ..)) = placed.get(&first) else {
                 continue;
             };
-            let mixed = material.mix(line_def.material);
             for (normal, found) in group {
                 // A flat contact needs only its two extreme points along the tangent.
                 let tangent = Vec2Fx::new(normal.y.neg(), normal.x);
-                let along = |(point, _): &&(ContactPoint, u32)| dot_raw(point.point, tangent);
-                let mut merged: Vec<(ContactPoint, u32)> = Vec::new();
-                for (point, index) in found {
+                let along =
+                    |(point, _): &&(ContactPoint, ContactKey)| dot_raw(point.point, tangent);
+                let mut merged: Vec<(ContactPoint, ContactKey)> = Vec::new();
+                for (point, key) in found {
                     if merged.iter().all(|(known, _)| known.point != point.point) {
-                        merged.push((point, index));
+                        merged.push((point, key));
                     }
                 }
                 if merged.len() > 2 {
@@ -1301,7 +1314,7 @@ impl FixedWorld {
                     merged = [low, high].into_iter().flatten().copied().collect();
                 }
                 let contact_points: Vec<_> = merged.iter().map(|(point, _)| *point).collect();
-                if self.centered_contact(*body, line_def.body, normal, &contact_points)? {
+                if self.centered_contact(*body, line_body, normal, &contact_points)? {
                     let (low, high) = (contact_points[0], contact_points[1]);
                     let midpoint = Vec2Fx::new(
                         low.point.x.add(high.point.x).div(Fx::from_int(2)),
@@ -1318,12 +1331,7 @@ impl FixedWorld {
                 }
                 let points = merged
                     .into_iter()
-                    .map(|(point, index)| {
-                        let key = ContactKey {
-                            first,
-                            second,
-                            feature: ContactFeature::Segment(index),
-                        };
+                    .map(|(point, key)| {
                         let warm = self.contact_warm.get(&key).copied().unwrap_or_default();
                         ManifoldPoint {
                             key,
@@ -1337,10 +1345,10 @@ impl FixedWorld {
                     .collect();
                 manifolds.push(Manifold {
                     a: *body,
-                    b: line_def.body,
+                    b: line_body,
                     normal,
-                    friction: mixed.friction,
-                    restitution: mixed.restitution,
+                    friction: Fx(friction),
+                    restitution: Fx(restitution),
                     points: keep_contact_warm(points, &self.contact_warm),
                 });
             }
@@ -2752,12 +2760,6 @@ impl PhysicsBackend for FixedWorld {
 
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
         let staged = self.topology.stage(&self.config, commands)?;
-        if staged.regular.iter().any(|command| {
-            matches!(command, PhysicsCommand::InsertCollider(_, def)
-                if def.shape.segment_parts().is_some_and(|parts| parts.3 == Sidedness::One))
-        }) {
-            return Err(PhysicsError::InvalidValue("unsupported by this profile"));
-        }
         let mut next = self.clone();
         next.topology = staged.state.clone();
         next.sync_bodies(&staged.state);
