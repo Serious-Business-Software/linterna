@@ -22,7 +22,7 @@ pub use geo::{
 pub use geo_files::{
     GeoFormat, ImportFiles, import_map, load_shape_base, load_tile_base, projection_args,
 };
-pub use geo_rules::{GeoImport, GeoKind, GeoRule, GeoRules, build};
+pub use geo_rules::{GeoImport, GeoKind, GeoRule, GeoRules, build, build_with_tile_budget};
 pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
     LdtkNeighbour, LdtkPoint, LdtkProject,

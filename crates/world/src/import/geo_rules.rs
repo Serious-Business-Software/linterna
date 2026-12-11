@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use fixed::{Fx, WorldPos};
 use serde::{Deserialize, Serialize};
 
-use super::geo_tiles::Raster;
+use super::geo_tiles::{MAX_TILE_WORK, Raster};
 use super::{GeoFeature, GeoGeometry, GeoSource, ImportError, ImportReport, Projection};
 use crate::coords::{raw_pos, world_pos};
 use crate::shapes::{
@@ -330,6 +330,18 @@ pub fn build(
     projection: &Projection,
     rules: &GeoRules,
 ) -> Result<GeoImport, ImportError> {
+    build_with_tile_budget(features, projection, rules, MAX_TILE_WORK)
+}
+
+/// `build` with tile rasterization allowed `budget` work instead of `MAX_TILE_WORK`, so tests can
+/// reach the limit cheaply.
+#[doc(hidden)]
+pub fn build_with_tile_budget(
+    features: &[GeoFeature],
+    projection: &Projection,
+    rules: &GeoRules,
+    budget: u64,
+) -> Result<GeoImport, ImportError> {
     let mut report = ImportReport::default();
     let mut order = Vec::new();
     for (index, feature) in features.iter().enumerate() {
@@ -344,7 +356,7 @@ pub fn build(
         }
     }
     order.sort_unstable();
-    let (mut shapes, mut points, mut raster) = (Vec::new(), Vec::new(), Raster::default());
+    let (mut shapes, mut points, mut raster) = (Vec::new(), Vec::new(), Raster::new(budget));
     for (rule_index, index) in order {
         let (rule, feature) = (&rules.rules[rule_index], &features[index]);
         let built = match (&feature.geometry, rule.shape) {

@@ -2,7 +2,7 @@
 //! sets every tile whose centre is inside an area (boundary included) or within half the line
 //! width of a line (closed), exactly, later features overwriting earlier ones.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use fixed::Fx;
 
@@ -13,10 +13,9 @@ type Raw = [i64; 2];
 
 /// Raw units per tile.
 const UNIT: i128 = 1 << 16;
-/// The most tiles one import may set: a full `TileBase`.
-const MAX_TILES: usize = MAX_BASE_CHUNKS * CHUNK_SIZE * CHUNK_SIZE;
-/// The most rasterization work one import may do, whether or not it sets tiles: scanline rows
-/// times edges for areas and rows times candidate columns for lines, charged before the work.
+/// The most rasterization work one import may do, whether or not it sets new tiles: scanline
+/// rows times edges and every filled tile (rewrites included) for areas, and rows times candidate
+/// columns for lines, charged before the work.
 pub const MAX_TILE_WORK: u64 = 1 << 28;
 
 fn floor_div(n: i128, d: i128) -> i128 {
@@ -57,44 +56,65 @@ fn square_at_most(a: u128, b: u128, c: u128) -> bool {
     wide(a, a) <= wide(b, c)
 }
 
-/// The tiles set so far, with the cap on their number.
-#[derive(Default)]
+/// The chunks set so far and the work done, with their caps.
 pub(crate) struct Raster {
-    tiles: BTreeMap<TileCoord, Tile>,
-    chunks: BTreeSet<ChunkCoord>,
+    chunks: BTreeMap<ChunkCoord, Chunk>,
     work: u64,
+    budget: u64,
 }
 
 impl Raster {
-    /// Counts `amount` work against `MAX_TILE_WORK`.
+    /// An empty raster allowed `budget` work (`MAX_TILE_WORK` for `build`).
+    pub(crate) fn new(budget: u64) -> Self {
+        Raster {
+            chunks: BTreeMap::new(),
+            work: 0,
+            budget,
+        }
+    }
+
+    /// Counts `amount` work against the budget.
     fn charge(&mut self, amount: i128) -> Result<(), ImportError> {
         let amount = u64::try_from(amount.max(0)).unwrap_or(u64::MAX);
         self.work = self.work.saturating_add(amount);
-        if self.work > MAX_TILE_WORK {
-            let message = format!("more than {MAX_TILE_WORK} rasterization work");
+        if self.work > self.budget {
+            let message = format!("more than {} rasterization work", self.budget);
             return Err(ImportError::new("geo tiles", message));
         }
         Ok(())
     }
 
-    fn set(&mut self, x: i128, y: i128, tile: Tile) -> Result<(), ImportError> {
+    /// Sets tiles `first..=last` of a row, charging every one, rewrites of set tiles included.
+    fn span(&mut self, first: i128, last: i128, row: i128, tile: Tile) -> Result<(), ImportError> {
+        if first <= last {
+            self.charge(last - first + 1)?;
+            self.fill(first, last, row, tile)?;
+        }
+        Ok(())
+    }
+
+    /// Sets tiles `first..=last` of a row (already charged), a chunk at a time, refusing a chunk
+    /// past `MAX_BASE_CHUNKS`.
+    fn fill(&mut self, first: i128, last: i128, row: i128, tile: Tile) -> Result<(), ImportError> {
         let coord = |v: i128| {
             i32::try_from(v).map_err(|_| ImportError::new("geo tiles", "tile out of range"))
         };
-        let at = TileCoord {
-            x: coord(x)?,
-            y: coord(y)?,
-        };
-        self.tiles.insert(at, tile);
-        if self.chunks.insert(at.split().0) && self.chunks.len() > MAX_BASE_CHUNKS {
-            let message = format!("more than {MAX_BASE_CHUNKS} chunks");
-            return Err(ImportError::new("geo tiles", message));
-        }
-        if self.tiles.len() > MAX_TILES {
-            return Err(ImportError::new(
-                "geo tiles",
-                format!("more than {MAX_TILES} tiles"),
-            ));
+        let (y, last) = (coord(row)?, i64::from(coord(last)?));
+        let mut x = i64::from(coord(first)?);
+        while x <= last {
+            let (chunk, [local, local_y]) = TileCoord { x: x as i32, y }.split();
+            let end = last.min(x - i64::from(local) + CHUNK_SIZE as i64 - 1);
+            if !self.chunks.contains_key(&chunk) && self.chunks.len() >= MAX_BASE_CHUNKS {
+                let message = format!("more than {MAX_BASE_CHUNKS} chunks");
+                return Err(ImportError::new("geo tiles", message));
+            }
+            let cells = self
+                .chunks
+                .entry(chunk)
+                .or_insert_with(|| Chunk::filled(Tile::EMPTY));
+            let (from, to) = (usize::from(local), usize::from(local) + (end - x) as usize);
+            cells.tiles[usize::from(local_y)][from..=to].fill(tile);
+            x = end + 1;
         }
         Ok(())
     }
@@ -120,10 +140,8 @@ impl Raster {
                 let (ax, ay, bx, by) = (a[0] as i128, a[1] as i128, b[0] as i128, b[1] as i128);
                 if ay == by {
                     if ay == y {
-                        for x in first_at_or_after(ax.min(bx), 1)..=last_at_or_before(ax.max(bx), 1)
-                        {
-                            self.set(x, row, tile)?;
-                        }
+                        let first = first_at_or_after(ax.min(bx), 1);
+                        self.span(first, last_at_or_before(ax.max(bx), 1), row, tile)?;
                     }
                     continue;
                 }
@@ -134,7 +152,8 @@ impl Raster {
                 let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
                 // A centre exactly on the edge is on the boundary.
                 if (2 * n - UNIT * d).rem_euclid(2 * UNIT * d) == 0 {
-                    self.set(first_at_or_after(n, d), row, tile)?;
+                    let at = first_at_or_after(n, d);
+                    self.span(at, at, row, tile)?;
                 }
                 if (ay <= y) != (by <= y) {
                     crossings.push((n, d));
@@ -143,9 +162,8 @@ impl Raster {
             crossings.sort_by(|&(n1, d1), &(n2, d2)| (n1 * d2).cmp(&(n2 * d1)));
             for pair in crossings.chunks(2) {
                 if let [(n0, d0), (n1, d1)] = *pair {
-                    for x in first_at_or_after(n0, d0)..=last_at_or_before(n1, d1) {
-                        self.set(x, row, tile)?;
-                    }
+                    let first = first_at_or_after(n0, d0);
+                    self.span(first, last_at_or_before(n1, d1), row, tile)?;
                 }
             }
         }
@@ -210,7 +228,7 @@ impl Raster {
                         square_at_most(2 * cross, w as u128, (w * len2) as u128)
                     };
                     if inside {
-                        self.set(x, row, tile)?;
+                        self.fill(x, x, row, tile)?;
                     }
                 }
             }
@@ -220,14 +238,6 @@ impl Raster {
 
     /// The tiles grouped into chunks, unset tiles empty.
     pub(crate) fn chunks(self) -> BTreeMap<ChunkCoord, Chunk> {
-        let mut chunks = BTreeMap::new();
-        for (coord, tile) in self.tiles {
-            let (chunk, local) = coord.split();
-            chunks
-                .entry(chunk)
-                .or_insert_with(|| Chunk::filled(Tile::EMPTY))
-                .set(local, tile);
-        }
-        chunks
+        self.chunks
     }
 }
