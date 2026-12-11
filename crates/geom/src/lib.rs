@@ -6,11 +6,13 @@
 mod cast;
 mod collide;
 mod ring;
+mod segment;
 
 pub use cast::{CAST_STEP_BUDGET, CastHit, cast};
 pub use collide::{Contact, Convex, contact};
 use fixed::{Fx, Vec2Fx};
 pub use ring::{RingSide, point_in_ring, ring_area2, ring_is_simple};
+pub use segment::{segment_cast, segment_contact};
 
 /// Solver and predicate helpers: public for `physics` and `world`, not part of the supported API.
 #[doc(hidden)]
