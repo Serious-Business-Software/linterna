@@ -11,6 +11,7 @@ use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
 use crate::light::{Lighting, begin};
 use crate::material::Shade;
+use crate::mesh::MESH_VERTEX_BYTES;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
@@ -64,6 +65,9 @@ pub struct SpriteRenderer {
     transformed_shapes: wgpu::RenderPipeline,
     transformed_sprites: wgpu::RenderPipeline,
     targets: wgpu::RenderPipeline,
+    /// Polygons and strokes: plain triangles from `Frame::meshes` (`Pipe::Mesh`).
+    mesh: wgpu::RenderPipeline,
+    mesh_vertices: Instances,
     layout: wgpu::BindGroupLayout,
     target_layout: wgpu::BindGroupLayout,
     /// Nearest, then linear, both clamping to the edge.
@@ -249,6 +253,14 @@ impl SpriteRenderer {
             &device.create_shader_module(wgpu::include_wgsl!("shaders/target.wgsl")),
             TARGET_INSTANCE_BYTES,
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32],
+            atlas_target.clone(),
+        );
+        let mesh = make_pipeline_stepped(
+            device,
+            &pipeline_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/mesh.wgsl")),
+            (MESH_VERTEX_BYTES, wgpu::VertexStepMode::Vertex),
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
             atlas_target,
         );
         let light_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
@@ -262,6 +274,8 @@ impl SpriteRenderer {
             transformed_shapes,
             transformed_sprites,
             targets,
+            mesh,
+            mesh_vertices: Instances::new(device, MESH_VERTEX_BYTES),
             layout,
             target_layout,
             target_samplers,
@@ -379,6 +393,8 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.sprites));
         self.target_instances
             .upload(gpu, bytemuck::cast_slice(&frame.targets));
+        self.mesh_vertices
+            .upload(gpu, bytemuck::cast_slice(&frame.meshes));
         let sets = [(&frame.sprite_params, frame.sprites.len())];
         let sets = sets
             .into_iter()
@@ -525,7 +541,14 @@ impl SpriteRenderer {
                     pass.set_bind_group(1, g, &[]);
                     (&self.targets, &self.shape_groups[s], &self.target_instances)
                 }
-                Pipe::Material { .. } | Pipe::Mesh => continue,
+                Pipe::Mesh => {
+                    pass.set_pipeline(&self.mesh);
+                    pass.set_bind_group(0, &self.shape_groups[s], &[]);
+                    pass.set_vertex_buffer(0, self.mesh_vertices.buffer.slice(..));
+                    pass.draw(range.clone(), 0..1);
+                    continue;
+                }
+                Pipe::Material { .. } => continue,
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
@@ -660,6 +683,19 @@ pub(crate) fn make_pipeline(
     attributes: &[wgpu::VertexAttribute],
     target: wgpu::ColorTargetState,
 ) -> wgpu::RenderPipeline {
+    let step = (stride, wgpu::VertexStepMode::Instance);
+    make_pipeline_stepped(device, layout, shader, step, attributes, target)
+}
+
+/// `make_pipeline` with the vertex buffer stepped per vertex or per instance: `(stride, step)`.
+fn make_pipeline_stepped(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    (stride, step_mode): (u64, wgpu::VertexStepMode),
+    attributes: &[wgpu::VertexAttribute],
+    target: wgpu::ColorTargetState,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprites"),
         layout: Some(layout),
@@ -669,7 +705,7 @@ pub(crate) fn make_pipeline(
             compilation_options: Default::default(),
             buffers: &[(stride > 0).then_some(wgpu::VertexBufferLayout {
                 array_stride: stride,
-                step_mode: wgpu::VertexStepMode::Instance,
+                step_mode,
                 attributes,
             })],
         },

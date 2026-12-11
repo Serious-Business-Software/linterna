@@ -6299,3 +6299,20 @@ Plan: SA-19 is split in two. This half builds the triangles on the CPU, and SA-1
 The first failing test is `polygons_and_strokes_become_mesh_triangles` in `crates/render/tests/mesh_frame.rs`, which fails on the parent because `render::mesh` and `Pipe::Mesh` do not exist.
 
 Results: the new test passes. A square polygon gives six vertices at its exact positions in one mesh batch. An open L of width 2 gives two trapezoids of area 19 that meet at the inner corner (9, 1), and a bevel from there to the outer corners. Every triangle keeps the same winding, and together they sum to exactly 39.5, the area of the strip's outline, so none covers another. A closed triangle gives three quads and three bevels, a holed shape's three rings stroke under one batch, a polygon and a stroke in a row share one batch, and clear colours, zero widths, bad indices and lone points give nothing. The `render` and `game` suites, clippy and the legacy physics baseline pass.
+
+## [SA-19b] The mesh pipeline draws polygons and strokes, with goldens
+
+Plan: SA-19a builds the triangles; this half draws them.
+- **Shader:** `crates/render/src/shaders/mesh.wgsl` takes one vertex per triangle corner (camera-relative position and packed sRGB colour). It scales the position by the camera uniform's `scale`, as the sprite shaders do, and outputs the colour converted to linear and premultiplied, for the `One, OneMinusSrcAlpha` blend the atlas and fill pipelines use.
+- **Pipeline:** `SpriteRenderer` gains a mesh pipeline stepped per vertex. `make_pipeline` now wraps `make_pipeline_stepped`, which takes the step mode, so every existing pipeline is built exactly as before. `Frame::meshes` uploads into its own growing vertex buffer, and a `Pipe::Mesh` batch draws its vertex range as one instance, with the world or screen camera's bind group like the shapes.
+- **Goldens:** two new 160 by 90 goldens under the protected `golden/` directory, as the contract places them. This step needs `--allow-protected-edits` for `golden/shapes/fills.png` and `golden/shapes/strokes.png`.
+
+The first failing test is test 34, `shape_fills_and_strokes_match_goldens` in `crates/render/tests/shape_goldens.rs`. It fails on the parent with an assertion, because the parent skips mesh batches on the GPU, so the holed square's frame pixel is the background.
+
+Results: test 34 passes.
+- **Fills:** the holed square's frame is filled and its hole shows the background. The L shape's notch stays empty, and a translucent triangle blends over what is below.
+- **Strokes:** a closed square's edge is stroked and its inside is not. Both rings of a two-ring stroke are drawn with nothing between them, and a screen-space stroke draws top-left with y down.
+- **Blending once:** the translucent zigzag's join interior matches the middle of a segment within 1 per channel, so no pixel blends twice.
+- **Goldens:** both images match within 3 per channel.
+
+The `render` and `game` suites, clippy and the legacy physics baseline pass.
