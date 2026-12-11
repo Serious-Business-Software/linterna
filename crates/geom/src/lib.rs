@@ -5,18 +5,21 @@
 
 mod cast;
 mod collide;
+mod ring;
 
 pub use cast::{CAST_STEP_BUDGET, CastHit, cast};
 pub use collide::{Contact, Convex, contact};
 use fixed::Vec2Fx;
+pub use ring::{RingSide, point_in_ring, ring_area2, ring_is_simple};
 
-/// Solver helpers: public for `physics`, not part of the supported API.
+/// Solver and predicate helpers: public for `physics` and `world`, not part of the supported API.
 #[doc(hidden)]
 pub mod raw {
     pub use crate::collide::{
         ContactManifold, ContactPoint, closest_features, contact_manifold, cores_meet, dot_raw,
         length, radii, unit,
     };
+    pub use crate::ring::{on_segment, orient, segments_meet};
 }
 
 /// Why a geometry kernel refused its input.

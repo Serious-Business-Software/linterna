@@ -3938,6 +3938,7 @@ version = "0.1.0"
 dependencies = [
  "fixed",
  "game",
+ "geom",
  "serde",
  "serde_json",
 ]

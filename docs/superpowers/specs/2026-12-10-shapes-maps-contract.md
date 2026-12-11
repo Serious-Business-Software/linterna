@@ -227,7 +227,7 @@ const MAX_REGION_SIDE: Fx;    // 4096 units
 const MAX_REGION_RESULTS: usize = 65_536;
 enum ShapeError {
     TooFewPoints, TooManyPoints, TooManyHoles, ZeroLengthSegment, ExtentTooLarge, Collinear,
-    Winding, NotSimple, HoleOutside, HolesTouch, GhostNotAllowed, FlagsNeedFilled, InvalidId, DuplicateId(ShapeId),
+    NotCanonical, NotSimple, HoleOutside, HolesTouch, GhostNotAllowed, FlagsNeedFilled, InvalidId, DuplicateId(ShapeId),
     UnknownShape(ShapeId), IdSpaceFull, TooManyShapes, QueryLimit, OutOfRange, CutDegenerate(ShapeId), InvalidCutter,
     BaseMismatch, InvalidDiff,
 }
