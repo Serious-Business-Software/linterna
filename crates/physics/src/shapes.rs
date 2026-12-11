@@ -2,12 +2,13 @@
 //! each boundary run becomes one keyed chain on `STREAM_BODY`.
 
 use fixed::WorldPos;
-use world::shapes::{MAX_RUN_SEGMENTS, ShapeClass, ShapeFlags, ShapeId, ShapeLayer};
+use std::collections::BTreeMap;
+use world::shapes::{MAX_RUN_SEGMENTS, ShapeChange, ShapeClass, ShapeFlags, ShapeId, ShapeLayer};
 
 use crate::keyed::{STREAM_BODY, shape_collider};
 use crate::{
     Angle, ChainShape, ColliderDef, ColliderId, ColliderKind, ColliderShape, CollisionFilter,
-    LocalPose, MAX_CHAIN_POINTS, Material, PhysicsError,
+    LocalPose, MAX_CHAIN_POINTS, Material, PhysicsCommand, PhysicsError, PhysicsWorld,
 };
 
 const _: () = assert!(MAX_RUN_SEGMENTS + 1 == MAX_CHAIN_POINTS);
@@ -66,4 +67,54 @@ pub fn shape_colliders(
             Ok((key, def))
         })
         .collect()
+}
+
+/// Commands that bring the topology's keyed colliders of `layer_index` to exactly the colliders
+/// of every resident shape (fixed rule 15). This re-derives every resident shape, the superset
+/// the rule allows, so neighbors whose seams opened or closed heal from any starting topology,
+/// including shapes whose every edge was shared. `changed` lists the game's edits; an `Added` or
+/// `Replaced` shape the layer does not hold is `InvalidValue`. The batch removes, ascending,
+/// every keyed collider of the layer that is unwanted or differs, then inserts, ascending, every
+/// wanted one the topology lacks or holds differently. Offsets are relative to `STREAM_BODY`'s
+/// position, so that body must exist.
+pub fn sync_commands(
+    world: &PhysicsWorld,
+    layer_index: u8,
+    layer: &ShapeLayer,
+    changed: &[ShapeChange],
+    policy: &dyn ShapePolicy,
+    resident: &dyn Fn(ShapeId) -> bool,
+) -> Result<Vec<PhysicsCommand>, PhysicsError> {
+    for change in changed {
+        if let ShapeChange::Added(id) | ShapeChange::Replaced(id) = *change {
+            layer
+                .get(id)
+                .ok_or(PhysicsError::InvalidValue("unknown shape"))?;
+        }
+    }
+    let topology = world
+        .topology()
+        .ok_or(PhysicsError::InvalidValue("no topology"))?;
+    let origin = topology
+        .body(STREAM_BODY)
+        .ok_or(PhysicsError::MissingBody(STREAM_BODY))?
+        .pose
+        .position;
+    let mut wanted = BTreeMap::new();
+    for (id, _) in layer.iter().filter(|&(id, _)| resident(id)) {
+        wanted.extend(shape_colliders(layer_index, layer, id, policy, origin)?);
+    }
+    let first = shape_collider(layer_index, ShapeId(0), 0, 0)?;
+    let last = shape_collider(layer_index, ShapeId(u32::MAX), (1 << 9) - 1, (1 << 15) - 1)?;
+    let existing = topology.colliders.range(first..=last);
+    let stale = existing.filter(|&(id, def)| wanted.get(id) != Some(def));
+    let mut commands: Vec<_> = stale
+        .map(|(&id, _)| PhysicsCommand::RemoveCollider(id))
+        .collect();
+    for (id, def) in wanted {
+        if topology.collider(id) != Some(&def) {
+            commands.push(PhysicsCommand::InsertCollider(id, def));
+        }
+    }
+    Ok(commands)
 }
