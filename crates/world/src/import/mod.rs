@@ -5,6 +5,7 @@
 //! the same result.
 
 mod geo;
+mod geo_rules;
 mod ldtk;
 mod overpass;
 mod projection;
@@ -15,6 +16,7 @@ pub use geo::{
     parse_geojson,
 };
 
+pub use geo_rules::{GeoImport, GeoKind, GeoRule, GeoRules, build};
 pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
     LdtkNeighbour, LdtkPoint, LdtkProject,
