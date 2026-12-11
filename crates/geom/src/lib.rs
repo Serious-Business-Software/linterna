@@ -19,7 +19,7 @@ pub use segment::{front_normal, segment_cast, segment_contact};
 pub mod raw {
     pub use crate::collide::{
         ContactManifold, ContactPoint, closest_features, contact_manifold, cores_meet, dot_raw,
-        length, radii, unit,
+        length, radii, segment_manifold, unit,
     };
     pub use crate::ring::{on_segment, orient, segments_meet};
 }

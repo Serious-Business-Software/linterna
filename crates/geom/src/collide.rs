@@ -262,6 +262,55 @@ fn sat_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
     Some(ContactManifold { normal, points })
 }
 
+/// Up to two contact points between a mover and a segment along `segment_contact`'s normal: a
+/// polygon with no radius whose normal is the face normal (within two raw units) clips its incident
+/// face to the segment as polygons do; anything else gets the single contact point.
+pub fn segment_manifold(mover: &Convex, segment: &crate::Segment) -> Option<ContactManifold> {
+    let hit = crate::segment_contact(mover, segment)?;
+    let single = ContactManifold {
+        normal: hit.normal,
+        points: vec![ContactPoint {
+            point: hit.point,
+            depth: hit.depth,
+        }],
+    };
+    let edge = segment.b.sub(segment.a);
+    let span = i128::from(edge.length_raw());
+    if mover.core.len() < 3
+        || mover.radius != Fx::ZERO
+        || span == 0
+        || dot_raw(hit.normal, edge).abs() > 2 * span
+    {
+        return Some(single);
+    }
+    let into = Vec2Fx::new(hit.normal.x.neg(), hit.normal.y.neg());
+    let (incident_a, incident_b) = face(&mover.core, face_index(&mover.core, into));
+    let Some(clipped) = clip_face(incident_a, incident_b, segment.a, segment.b) else {
+        return Some(single);
+    };
+    let mut points: Vec<ContactPoint> = Vec::new();
+    for point in clipped {
+        let value = ((dot_raw(point.sub(segment.a), hit.normal) + 32_768) >> 16) as i32;
+        if value > 1 {
+            continue;
+        }
+        let midpoint = point.sub(hit.normal.scale(Fx(value >> 1)));
+        if points.last().is_none_or(|last| last.point != midpoint) {
+            points.push(ContactPoint {
+                point: midpoint,
+                depth: Fx((-value).max(0)),
+            });
+        }
+    }
+    if points.is_empty() {
+        return Some(single);
+    }
+    Some(ContactManifold {
+        normal: hit.normal,
+        points,
+    })
+}
+
 fn face_index(core: &[Vec2Fx], direction: Vec2Fx) -> usize {
     let mut best = (i128::MIN, 0);
     for (index, axis) in axes(core).into_iter().enumerate() {

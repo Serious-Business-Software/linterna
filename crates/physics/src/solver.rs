@@ -75,6 +75,9 @@ type DecodedState = (
     BTreeMap<ContactKey, ContactImpulse>,
 );
 
+/// A placed convex collider: owner, shape, kind, filter and material.
+type PlacedConvex = (BodyId, Convex, ColliderKind, CollisionFilter, Material);
+
 struct TileContacts {
     a: BodyId,
     b: BodyId,
@@ -164,8 +167,9 @@ impl FixedWorld {
         }
     }
 
-    /// Removing a keyed collider wakes every body whose island touched it in the previous tick, so
-    /// an unloaded chunk or a cut drops a sleeping stack. Other removals keep today's behavior.
+    /// Removing a keyed, edge or chain collider wakes every body whose island touched it in the
+    /// previous tick, so an unloaded chunk or a cut drops a sleeping stack. Other removals keep
+    /// today's behavior.
     fn wake_on_keyed_removal(&mut self, before: &CommandState, commands: &[PhysicsCommand]) {
         let mut removed = BTreeSet::new();
         for command in commands {
@@ -179,7 +183,10 @@ impl FixedWorld {
                 _ => {}
             }
         }
-        removed.retain(|id| keyed::is_keyed(id.0));
+        removed.retain(|id| {
+            keyed::is_keyed(id.0)
+                || (before.collider(*id)).is_some_and(|def| def.shape.segment_parts().is_some())
+        });
         let owner = |id: &ColliderId| before.collider(*id).map(|def| def.body);
         let mut links: BTreeMap<BodyId, Vec<BodyId>> = BTreeMap::new();
         let mut pending = Vec::new();
@@ -960,6 +967,7 @@ impl FixedWorld {
         let disabled = self.disabled_contact_pairs();
         let mut broad = BroadPhase::new();
         let mut placed = BTreeMap::new();
+        let mut segments = BTreeMap::new();
         for (&collider, def) in &self.topology.colliders {
             match &def.shape {
                 ColliderShape::Convex(shape) => {
@@ -978,7 +986,15 @@ impl FixedWorld {
                 ColliderShape::TileMap { bounds, solid } => {
                     broad.insert_tiles(collider, def.body, *bounds, solid);
                 }
-                ColliderShape::Edge(_) | ColliderShape::Chain(_) => {}
+                ColliderShape::Edge(_) | ColliderShape::Chain(_) => {
+                    let owner =
+                        (self.bodies.get(&def.body)).ok_or(PhysicsError::MissingBody(def.body))?;
+                    let position = relative_vec(&self.config, owner.pose.position)?;
+                    let placed =
+                        place_segments(&def.shape, position, owner.pose.rotation, def.local_pose);
+                    broad.insert_segments(collider, def.body, &placed);
+                    segments.insert(collider, placed.into_iter().collect());
+                }
             }
         }
         let mut manifolds = Vec::new();
@@ -1203,7 +1219,133 @@ impl FixedWorld {
                 });
             }
         }
+        self.segment_manifolds(&broad, &placed, &segments, &disabled, &mut manifolds)?;
         Ok(manifolds)
+    }
+
+    /// Convex-to-segment manifolds: each candidate segment's manifold (`geom::raw::segment_manifold`)
+    /// in ascending segment index, grouped per collider pair and normal, with identical points kept
+    /// once (from the lower segment) and warm rows keyed by segment index.
+    fn segment_manifolds(
+        &self,
+        broad: &BroadPhase,
+        placed: &BTreeMap<ColliderId, PlacedConvex>,
+        segments: &BTreeMap<ColliderId, BTreeMap<u32, geom::Segment>>,
+        disabled: &BTreeSet<(BodyId, BodyId)>,
+        manifolds: &mut Vec<Manifold>,
+    ) -> Result<(), PhysicsError> {
+        use crate::collide::{ContactPoint, dot_raw};
+        type Group = (Vec2Fx, Vec<(ContactPoint, u32)>);
+        let mut groups: BTreeMap<(ColliderId, ColliderId), Vec<Group>> = BTreeMap::new();
+        for (convex_id, line_id, index) in broad.segment_pairs() {
+            let (Some((body, shape, kind, filter, _)), Some(line_def), Some(segment)) = (
+                placed.get(&convex_id),
+                self.topology.collider(line_id),
+                segments.get(&line_id).and_then(|lines| lines.get(&index)),
+            ) else {
+                continue;
+            };
+            let view = ColliderView {
+                id: convex_id,
+                body: *body,
+                filter: *filter,
+                kind: *kind,
+            };
+            let line_view = ColliderView {
+                id: line_id,
+                body: line_def.body,
+                filter: line_def.filter,
+                kind: line_def.kind,
+            };
+            if !solid_pair(view, line_view)
+                || !self.is_dynamic(*body)
+                || disabled.contains(&ordered_pair(*body, line_def.body))
+            {
+                continue;
+            }
+            let Some(contact) = geom::raw::segment_manifold(shape, segment) else {
+                continue;
+            };
+            let group = groups.entry((convex_id, line_id)).or_default();
+            let points = contact.points.into_iter().map(|point| (point, index));
+            match group
+                .iter_mut()
+                .find(|(normal, _)| *normal == contact.normal)
+            {
+                Some((_, known)) => known.extend(points),
+                None => group.push((contact.normal, points.collect())),
+            }
+        }
+        for ((first, second), group) in groups {
+            let (Some((body, _, _, _, material)), Some(line_def)) =
+                (placed.get(&first), self.topology.collider(second))
+            else {
+                continue;
+            };
+            let mixed = material.mix(line_def.material);
+            for (normal, found) in group {
+                // A flat contact needs only its two extreme points along the tangent.
+                let tangent = Vec2Fx::new(normal.y.neg(), normal.x);
+                let along = |(point, _): &&(ContactPoint, u32)| dot_raw(point.point, tangent);
+                let mut merged: Vec<(ContactPoint, u32)> = Vec::new();
+                for (point, index) in found {
+                    if merged.iter().all(|(known, _)| known.point != point.point) {
+                        merged.push((point, index));
+                    }
+                }
+                if merged.len() > 2 {
+                    let (low, high) = (
+                        merged.iter().min_by_key(along),
+                        merged.iter().rev().max_by_key(along),
+                    );
+                    merged = [low, high].into_iter().flatten().copied().collect();
+                }
+                let contact_points: Vec<_> = merged.iter().map(|(point, _)| *point).collect();
+                if self.centered_contact(*body, line_def.body, normal, &contact_points)? {
+                    let (low, high) = (contact_points[0], contact_points[1]);
+                    let midpoint = Vec2Fx::new(
+                        low.point.x.add(high.point.x).div(Fx::from_int(2)),
+                        low.point.y.add(high.point.y).div(Fx::from_int(2)),
+                    );
+                    let depth = low.depth.max(high.depth);
+                    merged = vec![(
+                        ContactPoint {
+                            point: midpoint,
+                            depth,
+                        },
+                        merged[0].1,
+                    )];
+                }
+                let points = merged
+                    .into_iter()
+                    .map(|(point, index)| {
+                        let key = ContactKey {
+                            first,
+                            second,
+                            feature: ContactFeature::Segment(index),
+                        };
+                        let warm = self.contact_warm.get(&key).copied().unwrap_or_default();
+                        ManifoldPoint {
+                            key,
+                            point: point.point,
+                            depth: point.depth,
+                            normal_impulse: warm.normal,
+                            tangent_impulse: warm.tangent,
+                            bias: Fx::ZERO,
+                        }
+                    })
+                    .collect();
+                manifolds.push(Manifold {
+                    a: *body,
+                    b: line_def.body,
+                    normal,
+                    friction: mixed.friction,
+                    restitution: mixed.restitution,
+                    points: keep_contact_warm(points, &self.contact_warm),
+                });
+            }
+        }
+        Ok(())
     }
 
     fn solve_contacts(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
@@ -2611,7 +2753,8 @@ impl PhysicsBackend for FixedWorld {
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
         let staged = self.topology.stage(&self.config, commands)?;
         if staged.regular.iter().any(|command| {
-            matches!(command, PhysicsCommand::InsertCollider(_, def) if def.shape.segment_parts().is_some())
+            matches!(command, PhysicsCommand::InsertCollider(_, def)
+                if def.shape.segment_parts().is_some_and(|parts| parts.3 == Sidedness::One))
         }) {
             return Err(PhysicsError::InvalidValue("unsupported by this profile"));
         }

@@ -9,6 +9,7 @@ struct Entry {
     body: BodyId,
     boxes: Vec<Bounds>,
     cells: Vec<Option<TileCoord>>,
+    segments: Vec<Option<u32>>,
 }
 
 /// Collider bounds for the broad phase.
@@ -35,6 +36,7 @@ impl BroadPhase {
                 body,
                 boxes: vec![shape.bounds()],
                 cells: vec![None],
+                segments: vec![None],
             },
         );
     }
@@ -58,9 +60,63 @@ impl BroadPhase {
             Entry {
                 body,
                 boxes,
+                segments: vec![None; cells.len()],
                 cells: cells.into_iter().map(Some).collect(),
             },
         );
+    }
+
+    /// Adds or replaces an edge or chain collider, one bound per segment, tagged by segment index.
+    pub fn insert_segments(
+        &mut self,
+        id: ColliderId,
+        body: BodyId,
+        segments: &[(u32, geom::Segment)],
+    ) {
+        let bound =
+            |s: &geom::Segment| Convex::from_parts_unchecked(vec![s.a, s.b], Fx::ZERO).bounds();
+        self.entries.insert(
+            id,
+            Entry {
+                body,
+                boxes: segments.iter().map(|(_, s)| bound(s)).collect(),
+                cells: vec![None; segments.len()],
+                segments: segments.iter().map(|&(index, _)| Some(index)).collect(),
+            },
+        );
+    }
+
+    /// Candidate `(convex, edge or chain, segment index)` pairs, ascending; segments pair only with
+    /// convex colliders.
+    pub fn segment_pairs(&self) -> Vec<(ColliderId, ColliderId, u32)> {
+        let mut boxes = Vec::new();
+        for (&id, entry) in &self.entries {
+            for ((&(min, max), &cell), &segment) in
+                entry.boxes.iter().zip(&entry.cells).zip(&entry.segments)
+            {
+                if cell.is_none() {
+                    boxes.push((id, min, max, segment));
+                }
+            }
+        }
+        boxes.sort_unstable_by_key(|&(id, min, _, _)| (min.x.0, id.0, min.y.0));
+        let mut pairs = BTreeSet::new();
+        for (i, &(first, a_min, a_max, a_segment)) in boxes.iter().enumerate() {
+            for &(second, b_min, b_max, b_segment) in &boxes[i + 1..] {
+                if b_min.x.0 > a_max.x.0 {
+                    break;
+                }
+                if a_min.y.0 > b_max.y.0 || b_min.y.0 > a_max.y.0 {
+                    continue;
+                }
+                pairs.extend(match (a_segment, b_segment) {
+                    (None, Some(index)) => Some((first, second, index)),
+                    (Some(index), None) => Some((second, first, index)),
+                    _ => None,
+                });
+            }
+        }
+        pairs.into_iter().collect()
     }
 
     /// Inserts a tile map collider shape. Returns false for a convex shape.
