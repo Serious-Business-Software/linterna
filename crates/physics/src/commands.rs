@@ -1,4 +1,5 @@
 use crate::config::{require, within_length};
+use crate::keyed::is_keyed;
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -120,6 +121,7 @@ impl CommandState {
                 reserve(
                     &mut self.high_water[0],
                     id.0,
+                    self.bodies.contains_key(id),
                     self.bodies.len(),
                     config.limits.max_bodies,
                 )?;
@@ -133,6 +135,7 @@ impl CommandState {
                 reserve(
                     &mut self.high_water[1],
                     id.0,
+                    self.colliders.contains_key(id),
                     self.colliders.len(),
                     config.limits.max_colliders,
                 )?;
@@ -143,9 +146,14 @@ impl CommandState {
                     self.body(body).ok_or(PhysicsError::MissingBody(body))?;
                 }
                 config.validate_joint(def)?;
+                invalid_if(
+                    is_keyed(id.0) || def.bodies.iter().any(|body| is_keyed(body.0)),
+                    "keyed joint",
+                )?;
                 reserve(
                     &mut self.high_water[2],
                     id.0,
+                    false,
                     self.joints.len(),
                     config.limits.max_joints,
                 )?;
@@ -282,7 +290,18 @@ impl CommandState {
     }
 }
 
-fn reserve(high: &mut u64, new: u64, len: usize, limit: u32) -> Result<(), PhysicsError> {
+/// Unkeyed IDs must pass the high-water mark and raise it; keyed IDs skip it and must not be live.
+fn reserve(
+    high: &mut u64,
+    new: u64,
+    live: bool,
+    len: usize,
+    limit: u32,
+) -> Result<(), PhysicsError> {
+    if is_keyed(new) {
+        invalid_if(live, "live keyed ID")?;
+        return require(len < limit as usize, "object count");
+    }
     invalid_if(new <= *high, "stale or zero ID")?;
     require(len < limit as usize, "object count")?;
     *high = new;

@@ -25,6 +25,7 @@ mod definitions;
 mod filter;
 pub mod fixture;
 mod game_world;
+pub mod keyed;
 mod math;
 mod place;
 pub mod scripted;

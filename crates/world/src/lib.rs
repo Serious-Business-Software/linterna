@@ -22,6 +22,7 @@ mod ray;
 mod regions;
 #[cfg(feature = "import")]
 mod serde_fx;
+pub mod shapes;
 mod state;
 mod sweep;
 mod tile_sprites;

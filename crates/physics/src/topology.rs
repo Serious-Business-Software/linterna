@@ -8,6 +8,7 @@
 //! the same domain-tagged hasher.
 
 use crate::commands::contains_tile;
+use crate::keyed::is_keyed;
 use crate::*;
 use std::collections::BTreeMap;
 
@@ -19,11 +20,14 @@ pub const EXTENDED_COMMAND_STATE_VERSION: u32 = 1;
 const EXTENDED_MAGIC: [u8; 4] = *b"LNCX";
 
 impl CommandState {
-    /// True when the state needs the extended encoding (`LNCX`): it holds an edge or a chain.
+    /// True when the state needs the extended encoding (`LNCX`): it holds an edge, a chain or a
+    /// keyed ID.
     pub fn is_extended(&self) -> bool {
-        self.colliders
-            .values()
-            .any(|def| def.shape.segment_parts().is_some())
+        self.bodies.keys().any(|id| is_keyed(id.0))
+            || self
+                .colliders
+                .iter()
+                .any(|(id, def)| is_keyed(id.0) || def.shape.segment_parts().is_some())
     }
 
     /// Canonical bytes for this committed topology. Equal states encode identically.
@@ -316,14 +320,14 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
     let body_count = reader.count(BODY_MIN_BYTES)?;
     let mut previous = 0;
     for _ in 0..body_count {
-        let id = next_id(&mut reader, &mut previous, high_water[0])?;
+        let id = next_id(&mut reader, &mut previous, high_water[0], extended)?;
         bodies.insert(BodyId(id), read_body(&mut reader)?);
     }
     let mut colliders = BTreeMap::new();
     let collider_count = reader.count(COLLIDER_MIN_BYTES)?;
     previous = 0;
     for _ in 0..collider_count {
-        let id = next_id(&mut reader, &mut previous, high_water[1])?;
+        let id = next_id(&mut reader, &mut previous, high_water[1], extended)?;
         let def = read_collider(&mut reader, extended)?;
         if !bodies.contains_key(&def.body) {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -334,9 +338,10 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
     let joint_count = reader.count(JOINT_MIN_BYTES)?;
     previous = 0;
     for _ in 0..joint_count {
-        let id = next_id(&mut reader, &mut previous, high_water[2])?;
+        let id = next_id(&mut reader, &mut previous, high_water[2], false)?;
         let def = read_joint(&mut reader)?;
         if def.bodies[0] == def.bodies[1]
+            || def.bodies.iter().any(|body| is_keyed(body.0))
             || def.bodies.iter().any(|body| !bodies.contains_key(body))
         {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -370,9 +375,10 @@ fn next_id(
     reader: &mut Reader<'_>,
     previous: &mut u64,
     high_water: u64,
+    keyed: bool,
 ) -> Result<u64, PhysicsError> {
     let id = reader.long()?;
-    if id == 0 || id <= *previous || id > high_water {
+    if id == 0 || id <= *previous || (id > high_water && !(keyed && is_keyed(id))) {
         return Err(PhysicsError::InvalidCheckpoint);
     }
     *previous = id;
