@@ -525,7 +525,7 @@ impl SpriteRenderer {
                     pass.set_bind_group(1, g, &[]);
                     (&self.targets, &self.shape_groups[s], &self.target_instances)
                 }
-                Pipe::Material { .. } => continue,
+                Pipe::Material { .. } | Pipe::Mesh => continue,
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);

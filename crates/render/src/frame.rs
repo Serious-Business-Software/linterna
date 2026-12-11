@@ -110,6 +110,9 @@ pub enum Pipe {
     TransformedAtlas,
     /// Render target `TargetId` drawn as sprites (`TargetInstance`).
     Target(TargetId),
+    /// Polygons and strokes as coloured triangles (`MeshVertex`, three per triangle); a batch's
+    /// range indexes `Frame::meshes`.
+    Mesh,
     /// Items drawn with `material` compiled for `family`: `source` is the atlas page of the atlas families, the
     /// target id of `Target` and 0 for `Fill`. The instances are the family's own (`sprites`, or `targets` for
     /// `Target`), with their parameters index for index in `sprite_params` or `target_params`.
@@ -177,6 +180,8 @@ pub struct Frame {
     pub shapes: Vec<SpriteInstance>,
     pub sprites: Vec<AtlasInstance>,
     pub targets: Vec<TargetInstance>,
+    /// The triangle corners of polygon and stroke items (`Pipe::Mesh`).
+    pub meshes: Vec<crate::mesh::MeshVertex>,
     /// Each sprite's material parameters (`MaterialUse::params`), index for index with `sprites`; zero for plain
     /// items, and shorter than `sprites` when the last sprites are plain.
     pub sprite_params: Vec<[f32; 4]>,
@@ -205,6 +210,7 @@ impl Default for Frame {
             shapes: Vec::new(),
             sprites: Vec::new(),
             targets: Vec::new(),
+            meshes: Vec::new(),
             sprite_params: Vec::new(),
             target_params: Vec::new(),
             batches: Vec::new(),
@@ -224,6 +230,7 @@ impl Frame {
         self.shapes.clear();
         self.sprites.clear();
         self.targets.clear();
+        self.meshes.clear();
         self.sprite_params.clear();
         self.target_params.clear();
         self.batches.clear();
@@ -268,6 +275,7 @@ impl Frame {
                 ..
             } => self.targets.len() as u32,
             Pipe::Material { .. } => self.sprites.len() as u32,
+            Pipe::Mesh => self.meshes.len() as u32,
         }
     }
 }
@@ -379,6 +387,7 @@ fn fill(
             DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
             DrawItem::Target { target, .. } => Pipe::Target(*target),
+            DrawItem::Polygon { .. } | DrawItem::Polyline { .. } => Pipe::Mesh,
             DrawItem::Sprite { .. }
             | DrawItem::SpriteRect { .. }
             | DrawItem::Text { .. }
@@ -403,6 +412,9 @@ fn fill(
                 push_text(cam, out, rel, space == Space::Screen, item)
             }
             DrawItem::Fill { .. } => push_fill(cam, out, rel, item),
+            DrawItem::Polygon { .. } | DrawItem::Polyline { .. } => {
+                crate::mesh::push_mesh(&mut out.meshes, rel, space == Space::Screen, item)
+            }
             DrawItem::Target { .. } => {
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
                 push_target(cam, out, rel, item, angle)

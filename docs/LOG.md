@@ -6287,3 +6287,15 @@ Results: test 33 passes:
 - **ID limit:** a base whose last ID would reach `KEYED` draws nothing and is `OutOfRange`, and one less ends exactly at `KEYED - 1`.
 
 The `world`, `physics`, `geom`, `nav`, `game` and `render` suites, clippy and the legacy physics baseline pass.
+
+## [SA-19a] The mesh pipe for polygons and strokes (CPU)
+
+Plan: SA-19 is split in two. This half builds the triangles on the CPU, and SA-19b adds the GPU pipeline that draws them, with the goldens.
+- **The pipe:** `Frame` gains a `Pipe::Mesh` and a `meshes: Vec<MeshVertex>` (`pos` in camera-relative units, `color` as `Rgba::packed`). `DrawItem::Polygon` and `DrawItem::Polyline` batch there, so a batch's range counts vertices, three per triangle. Until SA-19b, the GPU skips mesh batches, as it skipped these items before.
+- **Polygons:** the indexed triangles as given, placed at the item's origin. A clear colour or any index past the points draws nothing.
+- **Strokes:** each ring becomes one strip in which no triangle overlaps another, so a translucent stroke blends once everywhere. Each segment is a quad offset half the width to each side. At a join, both quads end on the inner side at the point where their offset edges cross, and one triangle from that point to the two outer corners fills the outside of the turn as a bevel. If that crossing lies further along either segment than half its length (a turn too sharp for it), both quads end at the join's centre point instead. Closed rings add the closing segment and the join at the first point. Zero-length segments are skipped, and a clear colour or a width of zero draws nothing.
+- **Screen space:** y is mirrored, as for the other pipes.
+
+The first failing test is `polygons_and_strokes_become_mesh_triangles` in `crates/render/tests/mesh_frame.rs`, which fails on the parent because `render::mesh` and `Pipe::Mesh` do not exist.
+
+Results: the new test passes. A square polygon gives six vertices at its exact positions in one mesh batch. An open L of width 2 gives two trapezoids of area 19 that meet at the inner corner (9, 1), and a bevel from there to the outer corners. Every triangle keeps the same winding, and together they sum to exactly 39.5, the area of the strip's outline, so none covers another. A closed triangle gives three quads and three bevels, a holed shape's three rings stroke under one batch, a polygon and a stroke in a row share one batch, and clear colours, zero widths, bad indices and lone points give nothing. The `render` and `game` suites, clippy and the legacy physics baseline pass.
