@@ -6,6 +6,7 @@
 mod cast;
 mod clip;
 mod collide;
+pub mod poly;
 mod repair;
 mod ring;
 mod segment;

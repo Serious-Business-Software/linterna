@@ -11,8 +11,8 @@ pub mod steering;
 pub mod tilemap;
 pub mod triangulate;
 
+pub use crate::geom::{NavError, NavPolygon, point_in_polygon, polygon_area2};
 pub use dynamic::{DynamicNavMesh, NavSource};
-pub use geom::{NavError, NavPolygon, point_in_polygon, polygon_area2};
 pub use mesh::{NavMesh, Portal, merge_triangles};
 pub use offset::shrink_polygons;
 pub use path::{

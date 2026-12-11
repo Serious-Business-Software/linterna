@@ -10,5 +10,6 @@ workspace = true
 
 [dependencies]
 fixed = { path = "../fixed" }
+geom = { path = "../geom" }
 world = { path = "../world" }
 serde = { version = "1", features = ["derive"] }

@@ -6242,3 +6242,9 @@ So the count is already exact, and this step only adds the test that keeps it so
 It then checks that a budget of exactly the decoded state length admits the run with identical state bytes, and that one byte less refuses it with `LimitExceeded("checkpoint state bytes")`. One-sided fronts face right of travel, so the open floors run right to left and the box on the loop sits on its top edge.
 
 Results: the test passes with no source change. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-17a] Nav polygon predicates move into `geom::poly`
+
+Plan: the six predicates of `nav/src/geom.rs` (`polygon_area2`, `cross`, `collinear`, `point_in_polygon`, `point_on_segment`, `segments_touch`) move unchanged into `crates/geom/src/poly/mod.rs`, a module directory published as `geom::poly`, so later polygon helpers sit beside them. `NavError`, `NavPolygon` and `Point` stay in `nav/src/geom.rs`, which re-exports the six through `pub use ::geom::poly::{...}`. Every existing path (`nav::geom::cross`, `nav::point_in_polygon`, `crate::geom::segments_touch` inside nav) resolves as before. `nav` gains a path dependency on the workspace `geom` crate. Because nav has both a `geom` module and the `geom` crate, its root re-export now names the module as `crate::geom` and the re-export names the crate as `::geom`. No test is added (`--no-test-reason`): the step only moves code, and test 2 and the rest of nav's tests rerun unchanged.
+
+Results: nav's tests (test 2 included), the `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass. The diff counts 168 source lines: the 85-line move counted on both sides plus the re-export and module lines.
