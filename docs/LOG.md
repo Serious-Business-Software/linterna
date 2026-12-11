@@ -6387,3 +6387,23 @@ Results: test 52 passes in about 10 s. The ball crosses at least 40 chunks onto 
 Plan: SB-15b is split in two halves to stay under 300 source lines; this half adds the counters the benchmark needs, and SB-15c adds `physics::stream::bench` and test 54. `SolverStats` gains `pairs_tested`: the convex, tile cell and segment candidate pairs `manifolds` hands the narrow phase. Each list is built once and passed on, so `segment_manifolds` takes the segment pairs instead of the broad phase. `ShapeIndex::candidates` now returns how many index nodes it visited: each occupied cell read plus each ID it held, and every occupied cell once when it scans them all for a tall box. A doc-hidden `ShapeLayer::index_visits(area)` reports that for a query box, over the base and the overlay. Neither change alters any result or encoding. The first failing test is `solver_and_layer_count_their_operations` in `crates/physics/tests/operation_counters.rs`, which fails on the parent because `pairs_tested` and `index_visits` are missing.
 
 Results: the test passes. A box on a static slab tests one pair per tick, and none once the slab is removed. Index visits are 2 for a box over one base shape's cell, 4 once an overlay shape shares the cell, 0 for an empty area, and 6 for a box taller than the occupied rows, which scans the one occupied cell of each index.
+
+## [SB-15c] Shapes and streaming benchmark
+
+Plan: this is the second half of SB-15b. New `physics::stream::bench` in `crates/physics/src/stream/bench.rs` with `run`, `BenchCounts`, `BenchReport`, `QUERIES` and the frozen `BUDGETS`. `run` has four sections, each timed with `Instant` for the report only:
+- Residency plans and chunk batches: a focus crosses 60 chunks over a tile floor in test 41's shrunk scene, one plan and `stream_commands` batch per tick.
+- Chain contacts: 1,000 boxes settle for 30 ticks on ten stitched slabs mapped to chains by `shape_colliders`.
+- Import: a 100 by 100 grid of 4-unit buildings, 10 units apart, goes through `world::import::build`.
+- Layer queries: 100 regions, 100 points and 100 rays over the imported layer.
+It counts chunks loaded plus unloaded, commands emitted, broad-phase pairs tested (SB-15b's `pairs_tested`), shape index nodes visited (SB-15b's `index_visits`), checkpoint bytes and shapes imported. `BUDGETS` holds the counts measured when the bench landed, as upper bounds, so more work fails test 54 until a budget is raised on purpose. The test, not `src`, compares each count with its budget and prints wall time, plus index nodes and time per layer query. The first failing test is test 54, `shapes_streaming_benchmark_within_budgets` in `crates/physics/tests/stream_bench.rs`, which fails on the parent because `physics::stream::bench` is missing.
+
+Results: test 54 passes in 6.5 s in debug and 0.38 s in release. Counts: 9,861 chunks planned, 175 commands, 64,177 pairs tested, 194,525 index nodes, 194,989 checkpoint bytes and 10,000 shapes. Release times on this Mac:
+
+| Section | Time |
+|---|---|
+| Residency and batches | 20 ms |
+| Chain contacts | 146 ms |
+| Import | 10 ms |
+| Queries | 203 ms |
+
+That baseline is 648 index nodes and 678 µs per layer query. Each 256-unit index cell holds about 625 of the grid's buildings, so every query tests hundreds of candidates exactly; the index step after this one targets that. A first draft with 400 queries spent 32 s in debug in its query section.

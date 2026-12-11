@@ -15,6 +15,8 @@ use world::shapes::{ChunkBounds, MAX_SEGMENT};
 use world::stream::{MAX_RADIUS, Residency, StreamConfig, StreamError, StreamPlan};
 use world::{CHUNK_SIZE, ChunkCoord};
 
+pub mod bench;
+
 /// Checkpoint bytes of one fully solid 16 by 16 chunk collider, as measured.
 pub const CHUNK_CHECKPOINT_BYTES: u64 = 2_122;
 
