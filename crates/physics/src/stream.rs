@@ -559,3 +559,59 @@ pub fn stream_commands(
         unparks: changes.unparks,
     })
 }
+
+/// The commands that bring the topology's streamed tile colliders in step with tile edits the game
+/// has already applied to `map` (fixed rule 14). For each resident chunk an edited tile lies in,
+/// ascending: `EditTiles` with the edited tiles' new solidity when the topology holds the chunk's
+/// collider and the chunk still has a solid tile, `RemoveCollider` when it holds it and the chunk is
+/// now empty, and `InsertCollider` (built as `stream_commands` builds it) when it lacks it and the
+/// chunk now has a solid tile. Send them as game commands in the same step, before the stream batch.
+pub fn tile_edit_commands(
+    world: &PhysicsWorld,
+    policy: &StreamPolicy,
+    residency: &Residency,
+    map: &TileMap,
+    edited: &[TileCoord],
+) -> Result<Vec<PhysicsCommand>, PhysicsError> {
+    let config = world.config();
+    let topology = world
+        .topology()
+        .ok_or(PhysicsError::InvalidValue("stream topology"))?;
+    let origin = absolute_raw(config.origin.rebase()).map(|v| v.div_euclid(ONE));
+    let mut touched: BTreeMap<ChunkCoord, BTreeSet<TileCoord>> = BTreeMap::new();
+    for &tile in edited {
+        let chunk = tile.split().0;
+        if residency.is_resident(chunk) {
+            touched.entry(chunk).or_default().insert(tile);
+        }
+    }
+    let mut commands = Vec::new();
+    for (chunk, tiles) in touched {
+        let id = keyed::chunk_tiles(policy.tile_layer, chunk)?;
+        let fresh = chunk_collider(config, policy, map, chunk)?;
+        match (topology.collider(id).is_some(), fresh) {
+            (true, Some(_)) => {
+                let mut edits = Vec::new();
+                for tile in tiles {
+                    let shift = |v: i32, o: i64| {
+                        i32::try_from(i64::from(v) - o)
+                            .map_err(|_| PhysicsError::LimitExceeded("stream tile"))
+                    };
+                    let at = TileCoord {
+                        x: shift(tile.x, origin[0])?,
+                        y: shift(tile.y, origin[1])?,
+                    };
+                    edits.push(TileEdit {
+                        at,
+                        solid: map.get(tile).solid,
+                    });
+                }
+                commands.push(PhysicsCommand::EditTiles(id, edits));
+            }
+            (true, None) => commands.push(PhysicsCommand::RemoveCollider(id)),
+            (false, Some((_, def))) => commands.push(PhysicsCommand::InsertCollider(id, def)),
+            (false, None) => (),
+        }
+    }
+    Ok(commands)
+}
