@@ -312,6 +312,14 @@ pub struct QueryFilter {
     pub include_one_way: bool,
 }
 
+/// A query hit with the segment index it struck: `first_segment` plus the index inside the edge
+/// (always 0) or chain, and `None` for other colliders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeatureHit {
+    pub hit: Hit,
+    pub segment: Option<u32>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hit {
     /// Fraction of the supplied displacement in Q16.16.

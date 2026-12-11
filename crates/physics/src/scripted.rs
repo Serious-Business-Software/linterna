@@ -237,15 +237,17 @@ impl PhysicsBackend for ScriptedWorld {
             .iter()
             .flat_map(|node| node.to_le_bytes())
             .collect();
-        encode_checkpoint(&self.id, &self.config, self.topology.tick(), &payload)
+        let encode = match self.topology.is_extended() {
+            true => encode_extended_checkpoint,
+            false => encode_checkpoint,
+        };
+        encode(&self.id, &self.config, self.topology.tick(), &payload)
             .expect("validated scripted state fits its budget")
     }
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
-        if is_extended_checkpoint(bytes) {
-            return Err(PhysicsError::InvalidCheckpoint);
-        }
+        let extended = is_extended_checkpoint(bytes);
         let parts = checkpoint.state.chunks_exact(4);
         if !parts.remainder().is_empty() || parts.len() as u64 != checkpoint.tick {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -277,7 +279,8 @@ impl PhysicsBackend for ScriptedWorld {
             .encode()
             .map_err(|_| PhysicsError::InvalidCheckpoint)?;
         let decoded = CommandState::decode(&bytes).map_err(|_| PhysicsError::InvalidCheckpoint)?;
-        if decoded != restored.topology {
+        // An extended state travels only in the extended envelope, and a legacy one only in the legacy one.
+        if decoded != restored.topology || decoded.is_extended() != extended {
             return Err(PhysicsError::InvalidCheckpoint);
         }
         restored.topology = decoded;
