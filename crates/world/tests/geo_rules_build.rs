@@ -1,7 +1,7 @@
 //! Test 48 (shapes and maps contract, fixed rule 9), first half: `GeoRules` from JSON, first-match
 //! rules with wildcards and kinds, shape IDs in (rule, feature) order, long straight segments kept
-//! whole, points, and every skip reason, on fixtures with no area over `MAX_SHAPE_EXTENT` and
-//! rules with no `tile`.
+//! whole, points, and every skip reason, on fixtures whose only area over `MAX_SHAPE_EXTENT` is
+//! too wide for SB-14 to clip, and rules with no `tile`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -107,7 +107,7 @@ fn geo_rules_build_shapes() {
         feature(
             6,
             &[("building", "yes")],
-            area(&[(0, 0), (4097, 0), (4097, 10), (0, 10)]),
+            area(&[(0, 0), (40_000, 0), (40_000, 10), (0, 10)]),
         ),
         feature(7, &[("highway", "path")], line(&[(0, 0), (200_000, 0)])),
         feature(8, &[("name", "nowhere")], line(&[(0, 0), (1, 0)])),

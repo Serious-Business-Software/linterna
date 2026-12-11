@@ -5,6 +5,7 @@
 //! the same result.
 
 mod geo;
+mod geo_clip;
 mod geo_files;
 mod geo_rules;
 mod geo_tiles;

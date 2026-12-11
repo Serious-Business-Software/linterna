@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use fixed::{Fx, WorldPos};
 use serde::{Deserialize, Serialize};
 
+use super::geo_clip::clip_area;
 use super::geo_tiles::{MAX_TILE_WORK, Raster};
 use super::{GeoFeature, GeoGeometry, GeoSource, ImportError, ImportReport, Projection};
 use crate::coords::{raw_pos, world_pos};
@@ -247,14 +248,15 @@ fn shape_of(
     Shape::from_world(spec.0, spec.1, spec.2, geometry).map_err(|_| "invalid_geometry")
 }
 
-/// The shapes one feature becomes, or the reason it is skipped.
+/// The shapes one feature becomes and the rings repair dropped clipping it, or the reason it is
+/// skipped.
 fn shapes_for(
     spec: (ShapeClass, ShapeFlags, u32),
     projection: &Projection,
     geometry: &GeoGeometry,
-) -> Result<Vec<Shape>, &'static str> {
+) -> Result<(Vec<Shape>, u32), &'static str> {
     match geometry {
-        GeoGeometry::Point(_) => Ok(Vec::new()),
+        GeoGeometry::Point(_) => Ok((Vec::new(), 0)),
         GeoGeometry::Line(line) => {
             let raw = project(projection, line)?;
             let closed = raw.len() >= 4 && raw.first() == raw.last();
@@ -269,14 +271,14 @@ fn shapes_for(
                     closed: true,
                     ghost: [None, None],
                 };
-                return Ok(vec![shape_of(spec, geometry)?]);
+                return Ok((vec![shape_of(spec, geometry)?], 0));
             }
             if closed {
                 points.push(points[0]);
             }
             let one_sided = spec.1.contains(ShapeFlags::ONE_SIDED);
             let pieces = split(&points, one_sided, closed)?;
-            pieces
+            let shapes = pieces
                 .into_iter()
                 .map(|(points, ghost)| {
                     let points = points.into_iter().map(world_pos).collect();
@@ -290,7 +292,8 @@ fn shapes_for(
                         },
                     )
                 })
-                .collect()
+                .collect::<Result<_, _>>()?;
+            Ok((shapes, 0))
         }
         GeoGeometry::Area { outer, holes } => {
             let ring = |ring: &[super::GeoCoord]| -> Result<Vec<Raw>, &'static str> {
@@ -304,19 +307,21 @@ fn shapes_for(
                 .collect::<Result<Vec<_>, _>>()?;
             // Bounded before validation, so its cost (all hole pairs) stays bounded per feature.
             let rings = || std::iter::once(&outer).chain(&holes);
-            let too_many = |r: &Vec<Raw>| r.len() > MAX_RING_POINTS || !fits(r);
-            if holes.len() > MAX_HOLES || rings().any(too_many) {
+            if holes.len() > MAX_HOLES || rings().any(|r| r.len() > MAX_RING_POINTS) {
                 return Err("oversized");
             }
             let to_world = |ring: Vec<Raw>| ring.into_iter().map(world_pos).collect();
-            let holes = holes.into_iter().map(to_world).collect();
-            Ok(vec![shape_of(
-                spec,
-                WorldGeometry::Filled {
-                    outer: to_world(outer),
-                    holes,
-                },
-            )?])
+            let filled = |(outer, holes): (Vec<Raw>, Vec<Vec<Raw>>)| {
+                let holes = holes.into_iter().map(to_world).collect();
+                let outer = to_world(outer);
+                shape_of(spec, WorldGeometry::Filled { outer, holes })
+            };
+            if rings().all(fits) {
+                return Ok((vec![filled((outer, holes))?], 0));
+            }
+            let clipped = clip_area(&outer, &holes)?;
+            let shapes = clipped.pieces.into_iter().map(filled);
+            Ok((shapes.collect::<Result<_, _>>()?, clipped.dropped))
         }
     }
 }
@@ -360,10 +365,10 @@ pub fn build_with_tile_budget(
     for (rule_index, index) in order {
         let (rule, feature) = (&rules.rules[rule_index], &features[index]);
         let built = match (&feature.geometry, rule.shape) {
-            (_, None) => Ok(Vec::new()),
+            (_, None) => Ok((Vec::new(), 0)),
             (GeoGeometry::Point(at), Some((class, ..))) => project(projection, &[*at]).map(|raw| {
                 points.push((feature.source.clone(), class, world_pos(raw[0])));
-                Vec::new()
+                (Vec::new(), 0)
             }),
             (geometry, Some(spec)) => shapes_for(spec, projection, geometry),
         };
@@ -385,7 +390,7 @@ pub fn build_with_tile_budget(
             _ => Ok(Vec::new()),
         };
         match built.and_then(|built| tiles.map(|tiles| (built, tiles))) {
-            Ok((built, tiles)) => {
+            Ok(((built, dropped), tiles)) => {
                 match (&feature.geometry, rule.tile) {
                     (GeoGeometry::Line(_), Some((tile, width))) => {
                         raster.line(&tiles[0], width, tile)?
@@ -395,6 +400,9 @@ pub fn build_with_tile_budget(
                 }
                 *report.matched.entry(rule_index as u32).or_default() += 1;
                 shapes.extend(built);
+                for _ in 0..dropped {
+                    report.skip("repair_dropped");
+                }
             }
             Err(reason) => report.skip(reason),
         }
