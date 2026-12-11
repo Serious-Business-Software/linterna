@@ -6316,3 +6316,24 @@ Results: test 34 passes.
 - **Goldens:** both images match within 3 per channel.
 
 The `render` and `game` suites, clippy and the legacy physics baseline pass.
+
+## [SA-20a] `geom::merge_shared_edges`
+
+Plan: SA-20 is split, because together the merge and `NavSource::from_shapes` come to 334 engine lines. This half adds the merge on its own; SA-20b uses it for navigation.
+- **Splitting:** every edge is first split at each other ring's vertex that lies on it strictly between its ends (exact orientation zero). Rings abutting along partial edges then share exact pieces. The usual case is a small building against the middle of a larger one's wall, a T-junction.
+- **Cancellation:** every piece whose exact reverse (the same two points the other way) is also a piece is dropped.
+- **Rejoining:** the remaining pieces are sorted by start point and followed into closed rings. Each ring keeps its winding, loses the vertices left straight between collinear edges, and starts at its smallest `(x, y)` vertex. Rings come out sorted by that vertex.
+- **Refusals:** a ring of fewer than three points is `TooFewPoints`. These are `NotSimple`: a piece given twice in the same direction, a vertex where two remaining pieces start (rings meeting only at a point), and a rejoined ring that is not simple. A ring that collapses below three vertices is `Degenerate`.
+- **Not a union:** output rings are not checked against each other, so rings that overlap without sharing an edge come back unchanged. `NavSource::from_shapes` checks those pairs itself and names them.
+- **Contract text:** the `geom` line and rule 16 now describe the splitting and say T-junctions merge, and test 35's row lists the T-junction among the merged cases.
+
+The first failing test is `shared_edges_cancel_and_the_rest_rejoin` in `crates/geom/tests/merge_shared_edges.rs`, which fails on the parent because `merge_shared_edges` is missing.
+
+Results: the new test passes.
+- **Rejoining:** a canonical ring comes back unchanged. Two abutting squares give one rectangle with the seam's ends straightened away, and three squares in an L give one six-cornered ring.
+- **T-junctions:** a small square against the middle of a big square's side gives one eight-cornered outline. Squares whose sides overlap only partly cancel where they meet and give one outline.
+- **Rings of blockers:** eight squares around an open middle give the outline and a clockwise courtyard.
+- **Apart and overlapping:** apart squares come back sorted, and overlapping ones come back unchanged.
+- **Refusals:** a corner touch and a repeated ring are `NotSimple`, and a two-point ring is `TooFewPoints`.
+
+The `geom`, `nav`, `world` and `physics` suites, clippy and the legacy physics baseline pass.
