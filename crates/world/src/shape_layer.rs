@@ -1,16 +1,18 @@
-//! `ShapeLayer` (shapes and maps contract, fixed rule 3): IDs, live count, chunk lookups and the
-//! cached layer hash. Lookups scan until SA-7 adds the spatial index.
+//! `ShapeLayer` (shapes and maps contract, fixed rule 3): IDs, live count, chunk lookups, saves
+//! and the cached layer hash. Lookups scan until SA-7 adds the spatial index.
 
 use crate::coords::raw_pos;
 use crate::shapes::*;
 use crate::{ChunkCoord, TileCoord};
-use fixed::{Fx, StateHash};
+use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
 use game::{HashState, StateHasher};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, OnceLock};
 
 /// Live shapes in one layer at once; IDs run to `u32::MAX - 1`.
 pub const MAX_LIVE_SHAPES: usize = 1 << 20;
+const DIFF_VERSION: u32 = 1;
 
 /// What an edit did to one shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +33,40 @@ pub struct ChunkBounds {
 #[derive(Debug)]
 pub struct ShapeBase {
     _private: (),
+}
+
+/// A save's reference to its base: the base's content hash and byte length.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "(u32, u32, u64)", into = "(u32, u32, u64)")]
+pub struct BaseRef {
+    pub hash: StateHash,
+    pub len: u64,
+}
+
+impl From<(u32, u32, u64)> for BaseRef {
+    fn from((a, b, len): (u32, u32, u64)) -> Self {
+        BaseRef {
+            hash: StateHash { a, b },
+            len,
+        }
+    }
+}
+
+impl From<BaseRef> for (u32, u32, u64) {
+    fn from(base: BaseRef) -> Self {
+        (base.hash.a, base.hash.b, base.len)
+    }
+}
+
+/// A layer save (version 1): the base reference, the high-water mark, the removed base IDs and
+/// the overlay shapes, all sorted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShapeLayerDiff {
+    pub version: u32,
+    pub base: Option<BaseRef>,
+    pub high_water: u32,
+    pub removed: Vec<ShapeId>,
+    pub shapes: Vec<(ShapeId, Shape)>,
 }
 
 /// The shapes of one layer.
@@ -171,6 +207,51 @@ impl ShapeLayer {
             })
             .collect()
     }
+
+    pub fn diff(&self) -> ShapeLayerDiff {
+        ShapeLayerDiff {
+            version: DIFF_VERSION,
+            base: None,
+            high_water: self.high_water,
+            removed: self.removed.iter().copied().collect(),
+            shapes: self
+                .overlay
+                .iter()
+                .map(|(&id, shape)| (id, shape.clone()))
+                .collect(),
+        }
+    }
+
+    /// Loads a save after checking every rule; a base that does not match is `BaseMismatch`.
+    pub fn from_diff(
+        diff: ShapeLayerDiff,
+        base: Option<Arc<ShapeBase>>,
+    ) -> Result<ShapeLayer, ShapeError> {
+        if diff.base.is_some() || base.is_some() {
+            return Err(ShapeError::BaseMismatch);
+        }
+        let ids = diff.shapes.iter().map(|(id, _)| id.0);
+        let sorted = diff.shapes.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        if diff.version != DIFF_VERSION
+            || !diff.removed.is_empty()
+            || !sorted
+            || diff.high_water == u32::MAX
+            || ids.clone().any(|id| id == 0 || id > diff.high_water)
+        {
+            return Err(ShapeError::InvalidDiff);
+        }
+        if diff.shapes.len() > MAX_LIVE_SHAPES {
+            return Err(ShapeError::TooManyShapes);
+        }
+        for (_, shape) in &diff.shapes {
+            shape.validate()?;
+        }
+        Ok(ShapeLayer {
+            high_water: diff.high_water,
+            overlay: diff.shapes.into_iter().collect(),
+            ..ShapeLayer::default()
+        })
+    }
 }
 
 /// The layer hash, cached until the next edit: the `SHP1` tag, the base reference (0 for none),
@@ -217,5 +298,98 @@ fn hash_shape(shape: &Shape, h: &mut StateHasher) {
             h.write_u32(holes.len() as u32);
             holes.iter().for_each(|hole| h.write(&**hole));
         }
+    }
+}
+
+type RawRing = Vec<[i32; 2]>;
+type RawGhosts = [Option<[i32; 2]>; 2];
+
+/// The saved form of a shape: raw integers, validated on load.
+#[derive(Serialize, Deserialize)]
+struct ShapeRepr {
+    class: u16,
+    flags: u16,
+    data: u32,
+    anchor: [[i32; 2]; 2],
+    polyline: Option<(RawRing, bool, RawGhosts)>,
+    filled: Option<(RawRing, Vec<RawRing>)>,
+}
+
+fn raw(v: &Vec2Fx) -> [i32; 2] {
+    [v.x.raw(), v.y.raw()]
+}
+
+fn ring(points: &[[i32; 2]]) -> Arc<[Vec2Fx]> {
+    points
+        .iter()
+        .map(|&[x, y]| Vec2Fx::new(Fx(x), Fx(y)))
+        .collect()
+}
+
+impl Serialize for Shape {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (polyline, filled) = match &self.geometry {
+            ShapeGeometry::Polyline {
+                points,
+                closed,
+                ghost,
+            } => (
+                Some((
+                    points.iter().map(raw).collect(),
+                    *closed,
+                    ghost.map(|g| g.as_ref().map(raw)),
+                )),
+                None,
+            ),
+            ShapeGeometry::Filled { outer, holes } => {
+                let holes = holes.iter().map(|h| h.iter().map(raw).collect()).collect();
+                (None, Some((outer.iter().map(raw).collect(), holes)))
+            }
+        };
+        let anchor = [self.anchor.chunk, self.anchor.local.map(Fx::raw)];
+        let repr = ShapeRepr {
+            class: self.class.0,
+            flags: self.flags.0,
+            data: self.data,
+            anchor,
+            polyline,
+            filled,
+        };
+        repr.serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for Shape {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Shape, D::Error> {
+        let repr = ShapeRepr::deserialize(deserializer)?;
+        let geometry = match (repr.polyline, repr.filled) {
+            (Some((points, closed, ghost)), None) => {
+                let ghost = ghost.map(|g| g.map(|[x, y]| Vec2Fx::new(Fx(x), Fx(y))));
+                ShapeGeometry::Polyline {
+                    points: ring(&points),
+                    closed,
+                    ghost,
+                }
+            }
+            (None, Some((outer, holes))) => ShapeGeometry::Filled {
+                outer: ring(&outer),
+                holes: holes.iter().map(|h| ring(h)).collect(),
+            },
+            _ => return Err(serde::de::Error::custom("a shape is a polyline or filled")),
+        };
+        let [chunk, local] = repr.anchor;
+        let anchor = WorldPos {
+            chunk,
+            local: local.map(Fx),
+        };
+        let shape = Shape {
+            class: ShapeClass(repr.class),
+            flags: ShapeFlags(repr.flags),
+            data: repr.data,
+            anchor,
+            geometry,
+        };
+        shape.validate().map_err(serde::de::Error::custom)?;
+        Ok(shape)
     }
 }
