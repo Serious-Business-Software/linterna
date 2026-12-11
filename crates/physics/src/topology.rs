@@ -10,7 +10,7 @@
 use crate::commands::contains_tile;
 use crate::keyed::is_keyed;
 use crate::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const COMMAND_STATE_VERSION: u32 = 1;
 const MAGIC: [u8; 4] = *b"LNCS";
@@ -20,10 +20,11 @@ pub const EXTENDED_COMMAND_STATE_VERSION: u32 = 1;
 const EXTENDED_MAGIC: [u8; 4] = *b"LNCX";
 
 impl CommandState {
-    /// True when the state needs the extended encoding (`LNCX`): it holds an edge, a chain or a
-    /// keyed ID.
+    /// True when the state needs the extended encoding (`LNCX`): it holds an edge, a chain, a
+    /// keyed ID or a parked body.
     pub fn is_extended(&self) -> bool {
-        self.bodies.keys().any(|id| is_keyed(id.0))
+        !self.parked.is_empty()
+            || self.bodies.keys().any(|id| is_keyed(id.0))
             || self
                 .colliders
                 .iter()
@@ -76,6 +77,10 @@ pub fn encode_command_state(state: &CommandState) -> Result<Vec<u8>, PhysicsErro
     for (&id, def) in &state.joints {
         put_u64(&mut bytes, id.0);
         put_joint(&mut bytes, def);
+    }
+    if state.is_extended() {
+        put_u32(&mut bytes, count(state.parked.len(), "parked bodies")?);
+        state.parked.iter().for_each(|id| put_u64(&mut bytes, id.0));
     }
     Ok(bytes)
 }
@@ -348,6 +353,22 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
         }
         joints.insert(JointId(id), def);
     }
+    let mut parked = BTreeSet::new();
+    if extended {
+        let parked_count = reader.count(8)?;
+        previous = 0;
+        for _ in 0..parked_count {
+            let id = reader.long()?;
+            let parkable = bodies
+                .get(&BodyId(id))
+                .is_some_and(|def| def.kind != BodyKind::Static);
+            if id <= previous || is_keyed(id) || !parkable {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            previous = id;
+            parked.insert(BodyId(id));
+        }
+    }
     if !reader.is_empty() {
         return Err(PhysicsError::InvalidCheckpoint);
     }
@@ -357,7 +378,11 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
         bodies,
         colliders,
         joints,
+        parked,
     };
+    if state.check_park_joints(&BTreeSet::new()).is_err() {
+        return Err(PhysicsError::InvalidCheckpoint);
+    }
     // One encoding per state: an extended magic on a legacy state is not canonical.
     if state.is_extended() != extended {
         return Err(PhysicsError::InvalidCheckpoint);

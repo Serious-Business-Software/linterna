@@ -247,6 +247,10 @@ pub enum PhysicsCommand {
     },
     SetKinematicTarget(BodyId, Pose),
     MoveCharacter(CharacterMove),
+    /// Takes a kinematic or dynamic body out of the simulation, keeping its state exactly.
+    Park(BodyId),
+    /// Puts a parked body back exactly as parked.
+    Unpark(BodyId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

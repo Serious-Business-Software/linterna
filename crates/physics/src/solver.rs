@@ -2530,6 +2530,7 @@ impl PhysicsBackend for FixedWorld {
         let staged = self.topology.stage(&self.config, commands)?;
         if staged.regular.iter().any(|command| {
             matches!(command, PhysicsCommand::InsertCollider(_, def) if def.shape.segment_parts().is_some())
+                || matches!(command, PhysicsCommand::Park(_) | PhysicsCommand::Unpark(_))
         }) {
             return Err(PhysicsError::InvalidValue("unsupported by this profile"));
         }

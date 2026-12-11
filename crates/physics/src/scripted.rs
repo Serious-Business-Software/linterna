@@ -170,7 +170,11 @@ impl PhysicsBackend for ScriptedWorld {
             }
         }
         for &(id, body) in &frame.bodies {
-            *bodies.get_mut(&id).ok_or(PhysicsError::MissingBody(id))? = body;
+            let slot = bodies.get_mut(&id).ok_or(PhysicsError::MissingBody(id))?;
+            // A parked body keeps its state exactly, whatever the script says.
+            if !topology.is_parked(id) {
+                *slot = body;
+            }
         }
         for (&id, body) in &mut bodies {
             body.pose = self.config.validate_pose(body.pose)?;
@@ -195,6 +199,10 @@ impl PhysicsBackend for ScriptedWorld {
 
     fn topology(&self) -> Option<&CommandState> {
         Some(&self.topology)
+    }
+
+    fn is_parked(&self, id: BodyId) -> bool {
+        self.topology.is_parked(id)
     }
 
     fn raycast(
