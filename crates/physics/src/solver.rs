@@ -2307,6 +2307,31 @@ impl FixedWorld {
         }
     }
 
+    /// Refuses a step whose committed state would not fit `max_checkpoint_bytes`, so `snapshot`
+    /// never reaches its `expect` (shapes and maps contract, fixed rule 14).
+    fn check_checkpoint_budget(&self) -> Result<(), PhysicsError> {
+        if self.state_len() > self.config.limits.max_checkpoint_bytes as usize {
+            return Err(PhysicsError::LimitExceeded("checkpoint state bytes"));
+        }
+        Ok(())
+    }
+
+    /// The exact length of `encode_state`, counted from row counts without encoding.
+    fn state_len(&self) -> usize {
+        let extended = self.topology.is_extended();
+        let body = if extended { 46 } else { 45 };
+        let contacts: usize = (self.contact_warm.keys())
+            .map(|key| match key.feature {
+                ContactFeature::Tile(_) => 33,
+                _ => 29,
+            })
+            .sum();
+        28 + crate::topology::encoded_len(&self.topology)
+            + body * self.bodies.len()
+            + 24 * self.joint_warm.len()
+            + contacts
+    }
+
     fn encode_state(&self) -> Result<Vec<u8>, PhysicsError> {
         if self.topology.is_extended() {
             return solver_codec::encode_lnfx(&self.payload());
@@ -2610,6 +2635,7 @@ impl PhysicsBackend for FixedWorld {
         next.check_envelope()?;
         next.topology = staged.state;
         next.bring_back(aside);
+        next.check_checkpoint_budget()?;
         *self = next;
         Ok(TickResult {
             tick: self.topology.tick(),

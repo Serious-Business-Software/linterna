@@ -85,6 +85,64 @@ pub fn encode_command_state(state: &CommandState) -> Result<Vec<u8>, PhysicsErro
     Ok(bytes)
 }
 
+/// The exact length of `encode_command_state(state)`, counted without encoding, so the fixed
+/// backend can check its checkpoint budget every step cheaply. Mirrors the writers below.
+pub(crate) fn encoded_len(state: &CommandState) -> usize {
+    let pose = 20;
+    let body = |def: &BodyDef| match def.kind {
+        BodyKind::Dynamic { .. } => 11,
+        _ => 1,
+    } + pose + 12;
+    let convex = |shape: &ConvexShape| match shape {
+        ConvexShape::Circle { .. } => 5,
+        ConvexShape::Polygon { vertices } => 5 + 8 * vertices.len(),
+        _ => 9,
+    };
+    let shape = |shape: &ColliderShape| match shape {
+        ColliderShape::Convex(inner) => 1 + convex(inner),
+        ColliderShape::TileMap { solid, .. } => 21 + 8 * solid.len(),
+        _ => shape.segment_parts().map_or(0, |(points, _, ghost, _, _)| {
+            let ghosts: usize = ghost.iter().map(|g| 1 + 8 * usize::from(g.is_some())).sum();
+            11 + 8 * points.len() + ghosts
+        }),
+    };
+    let collider = |def: &ColliderDef| {
+        let kind = match def.kind {
+            ColliderKind::OneWay { .. } => 9,
+            _ => 1,
+        };
+        20 + shape(&def.shape) + 16 + kind
+    };
+    let joint = |def: &JointDef| {
+        33 + match def.kind {
+            JointKind::Distance { .. } | JointKind::Weld { .. } => 5,
+            JointKind::Revolute => 1,
+            JointKind::Prismatic { travel, .. } => 14 + 8 * usize::from(travel.is_some()),
+        }
+    };
+    let parked = match state.is_extended() {
+        true => 4 + 8 * state.parked.len(),
+        false => 0,
+    };
+    40 + 12
+        + state
+            .bodies
+            .values()
+            .map(|def| 8 + body(def))
+            .sum::<usize>()
+        + state
+            .colliders
+            .values()
+            .map(|def| 8 + collider(def))
+            .sum::<usize>()
+        + state
+            .joints
+            .values()
+            .map(|def| 8 + joint(def))
+            .sum::<usize>()
+        + parked
+}
+
 /// The topology hash is the checkpoint hash of its canonical bytes.
 pub fn hash_command_state(bytes: &[u8]) -> StateHash {
     hash_checkpoint(bytes)

@@ -488,6 +488,13 @@ pub fn stream_commands(
         return Err(PhysicsError::InvalidValue("stale stream plan"));
     }
     let config = world.config();
+    let bounds = stream_bounds(config);
+    let inside = |c: &ChunkCoord| {
+        (bounds.min.x..bounds.end.x).contains(&c.x) && (bounds.min.y..bounds.end.y).contains(&c.y)
+    };
+    if !plan.resident.iter().all(inside) {
+        return Err(PhysicsError::LimitExceeded("stream bounds"));
+    }
     let before = world
         .topology()
         .ok_or(PhysicsError::InvalidValue("stream topology"))?;
@@ -531,6 +538,19 @@ pub fn stream_commands(
         }
     }
     commands.extend(changes.unparks.iter().map(|&id| PhysicsCommand::Unpark(id)));
+    let limits = &config.limits;
+    if game.len() + commands.len() > limits.max_commands as usize {
+        return Err(PhysicsError::LimitExceeded("stream commands"));
+    }
+    let removes = (commands.iter())
+        .filter(|c| matches!(c, PhysicsCommand::RemoveCollider(_)))
+        .count();
+    let inserts = (commands.iter())
+        .filter(|c| matches!(c, PhysicsCommand::InsertCollider(..)))
+        .count();
+    if after.colliders.len() - removes + inserts > limits.max_colliders as usize {
+        return Err(PhysicsError::LimitExceeded("stream colliders"));
+    }
     Ok(StreamBatch {
         commands,
         plan: plan.clone(),
