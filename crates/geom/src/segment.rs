@@ -236,13 +236,13 @@ pub fn segment_contact(mover: &Convex, segment: &Segment) -> Option<Contact> {
 pub fn segment_cast(mover: &Convex, segment: &Segment, delta: Vec2Fx) -> Option<CastHit> {
     let (moved, line) = relative(mover, segment, delta)?;
     let Some((end, ghost)) = one_sided(segment, &line) else {
-        return cast(&moved, &line, delta);
+        return cast(&moved, &line, delta).map(|hit| touch_normal(hit, &line, delta));
     };
     let front = perp(wide(end));
     if dot(wide(moved.center()), front) <= 0 || dot(wide(delta), front) >= 0 {
         return None;
     }
-    let hit = cast(&moved, &line, delta)?;
+    let hit = touch_normal(cast(&moved, &line, delta)?, &line, delta);
     let Some(normal) = hit.normal else {
         return Some(hit);
     };
@@ -255,5 +255,29 @@ pub fn segment_cast(mover: &Convex, segment: &Segment, delta: Vec2Fx) -> Option<
             normal: Some(front_normal(Vec2Fx::ZERO, end)),
             ..hit
         }),
+    }
+}
+
+/// A zero-radius mover touching a zero-radius segment has no round normal there, so the face that
+/// meets the motion stands in, or the reverse of the motion when it runs along the line.
+fn touch_normal(hit: CastHit, line: &Convex, delta: Vec2Fx) -> CastHit {
+    if hit.normal != Some(Vec2Fx::ZERO) {
+        return hit;
+    }
+    let back = Vec2Fx::new(delta.x.neg(), delta.y.neg()).normalize_or_zero();
+    let normal = match line.core() {
+        &[_, end] => {
+            let face = front_normal(Vec2Fx::ZERO, end);
+            match dot(wide(face), wide(delta)).signum() {
+                1 => Vec2Fx::new(face.x.neg(), face.y.neg()),
+                -1 => face,
+                _ => back,
+            }
+        }
+        _ => back,
+    };
+    CastHit {
+        normal: Some(normal),
+        ..hit
     }
 }

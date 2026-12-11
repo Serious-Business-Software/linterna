@@ -594,6 +594,69 @@ impl FixedWorld {
         Ok(best)
     }
 
+    /// The query engine (fixed rule 4): the earliest hit of `probe` moving by `delta` over every
+    /// collider the filter admits, skipping parked bodies. Ties go to the lower collider ID (the
+    /// ascending walk keeps the first), then the lower tile coordinate, then the lower segment.
+    fn query_hit(
+        &self,
+        probe: &Convex,
+        delta: Vec2Fx,
+        filter: QueryFilter,
+    ) -> Result<Option<FeatureHit>, PhysicsError> {
+        let mut best: Option<FeatureHit> = None;
+        for (&id, def) in &self.topology.colliders {
+            let view = ColliderView {
+                id,
+                body: def.body,
+                filter: def.filter,
+                kind: def.kind,
+            };
+            if self.topology.is_parked(def.body) || !crate::filter::query_pair(filter, view) {
+                continue;
+            }
+            let Some(body) = self.bodies.get(&def.body) else {
+                continue;
+            };
+            let position = relative_vec(&self.config, body.pose.position)?;
+            let found = match &def.shape {
+                ColliderShape::Convex(shape) => {
+                    let target = place_shape(shape, position, body.pose.rotation, def.local_pose);
+                    crate::cast::cast(probe, &target, delta).map(|hit| (hit, None, None))
+                }
+                ColliderShape::TileMap { bounds, solid } => {
+                    cast_tile_map(probe, *bounds, solid, delta)
+                        .map(|found| (found.hit, Some(found.tile), None))
+                }
+                ColliderShape::Edge(_) | ColliderShape::Chain(_) => {
+                    let placed =
+                        place_segments(&def.shape, position, body.pose.rotation, def.local_pose);
+                    let mut first: Option<(crate::cast::CastHit, u32)> = None;
+                    for (index, segment) in placed {
+                        let hit = geom::segment_cast(probe, &segment, delta);
+                        if let Some(hit) = hit
+                            && first.is_none_or(|(known, _)| hit.toi < known.toi)
+                        {
+                            first = Some((hit, index));
+                        }
+                    }
+                    first.map(|(hit, index)| (hit, None, Some(index)))
+                }
+            };
+            if let Some((hit, tile, segment)) = found
+                && best.is_none_or(|known| hit.toi < known.hit.toi)
+            {
+                let hit = Hit {
+                    toi: hit.toi,
+                    collider: id,
+                    tile,
+                    normal: hit.normal,
+                };
+                best = Some(FeatureHit { hit, segment });
+            }
+        }
+        Ok(best)
+    }
+
     /// Moves a CCD body ahead of a kinematic body whose target teleported through it this tick.
     fn kinematic_shove(
         &self,
@@ -2803,21 +2866,49 @@ impl PhysicsBackend for FixedWorld {
     }
     fn raycast(
         &self,
-        _start: WorldPos,
-        _delta: Vec2Fx,
-        _filter: QueryFilter,
+        start: WorldPos,
+        delta: Vec2Fx,
+        filter: QueryFilter,
     ) -> Result<Option<Hit>, PhysicsError> {
-        Ok(None)
+        Ok(self
+            .raycast_feature(start, delta, filter)?
+            .map(|hit| hit.hit))
     }
 
     fn shape_cast(
         &self,
-        _shape: &ConvexShape,
-        _start: Pose,
-        _delta: Vec2Fx,
-        _filter: QueryFilter,
+        shape: &ConvexShape,
+        start: Pose,
+        delta: Vec2Fx,
+        filter: QueryFilter,
     ) -> Result<Option<Hit>, PhysicsError> {
-        Ok(None)
+        Ok(self
+            .shape_cast_feature(shape, start, delta, filter)?
+            .map(|hit| hit.hit))
+    }
+
+    fn raycast_feature(
+        &self,
+        start: WorldPos,
+        delta: Vec2Fx,
+        filter: QueryFilter,
+    ) -> Result<Option<FeatureHit>, PhysicsError> {
+        let start = self.config.validate_query(start, delta)?;
+        let point = Convex::circle(Fx::ZERO).translate(relative_vec(&self.config, start)?);
+        self.query_hit(&point, delta, filter)
+    }
+
+    fn shape_cast_feature(
+        &self,
+        shape: &ConvexShape,
+        start: Pose,
+        delta: Vec2Fx,
+        filter: QueryFilter,
+    ) -> Result<Option<FeatureHit>, PhysicsError> {
+        let start = self.config.validate_shape_cast(shape, start, delta)?;
+        let position = relative_vec(&self.config, start.position)?;
+        let probe = place_shape(shape, position, start.rotation, LocalPose::default());
+        self.query_hit(&probe, delta, filter)
     }
 
     fn state_hash(&self) -> StateHash {
