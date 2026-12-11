@@ -3,7 +3,10 @@
 use geom::{GeomError, mul_round_div, round_div};
 
 use crate::config::POLYGON_VERTEX_CEILING;
-use crate::{Angle, ConvexShape, Fx, LocalPose, PhysicsError, Vec2Fx, sin_cos};
+use crate::{
+    Angle, BodyDef, BodyId, BodyKind, ColliderDef, ColliderId, ColliderShape, ConvexShape, Fx,
+    LocalPose, PhysicsCommand, PhysicsError, PhysicsWorld, Pose, Vec2Fx, Velocity, rotate, sin_cos,
+};
 
 /// A cutting line in the collider's local frame: through `point`, along `direction`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +76,9 @@ pub fn split_convex(
     ]))
 }
 
+/// `2 pi` in Q16.16: the lever term of a turning body's point velocity, since
+/// `Velocity::angular` is in turns per second.
+const TAU: i128 = 411_775;
 const ONE: i128 = 1 << 16;
 
 /// A convex collider's area, mass, centroid and inertia.
@@ -151,6 +157,26 @@ fn second_moment(ring: &[Vec2Fx]) -> Result<(i128, i128), PhysicsError> {
     Ok((area2, n))
 }
 
+/// The core in the body frame: each vertex turned by the local rotation (an AABB does not turn)
+/// with one rule 1 rounding per coordinate, then offset.
+fn body_frame(shape: &ConvexShape, local: LocalPose) -> Result<Vec<Vec2Fx>, PhysicsError> {
+    let turn = match shape {
+        ConvexShape::Aabb { .. } => Angle(0),
+        _ => local.rotation,
+    };
+    let (sin, cos) = sin_cos(turn);
+    let (s, c) = (i128::from(sin.raw()), i128::from(cos.raw()));
+    core(shape)?
+        .into_iter()
+        .map(|v| {
+            let (x, y) = (i128::from(v.x.raw()), i128::from(v.y.raw()));
+            let rx = fx(round_div(c * x - s * y, ONE).map_err(limit)?)?;
+            let ry = fx(round_div(s * x + c * y, ONE).map_err(limit)?)?;
+            Ok(local.offset.add(Vec2Fx::new(rx, ry)))
+        })
+        .collect()
+}
+
 /// Area, mass at `density`, body-frame centroid and inertia about the centroid of a box, AABB or
 /// polygon collider (circles and capsules are `InvalidValue`), each rounded once by rule 1 from
 /// checked exact sums; a mass or inertia past `Fx` is `LimitExceeded`.
@@ -187,4 +213,145 @@ pub fn mass_properties(
         centroid,
         inertia: fx(mul_round_div(density, n, 36 * area2 * ONE * ONE * ONE * ONE).map_err(limit)?)?,
     })
+}
+
+/// The new IDs of a fracture's two pieces, `[left, right]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FractureIds {
+    pub bodies: [BodyId; 2],
+    pub colliders: [ColliderId; 2],
+}
+
+/// The commands that break a dynamic body's only collider along `line` (fixed rule 8): remove the
+/// body, then insert each piece as a body at its own rounded centroid with the parent's angle,
+/// angular velocity and point velocity, and a polygon collider with the identity pose and the
+/// parent's filter, material and kind. `Ok(None)` changes nothing: the line misses, or a piece is
+/// too small, has too many vertices for this world, or reaches past `max_shape_extent` from its
+/// centroid.
+pub fn fracture(
+    world: &PhysicsWorld,
+    collider: ColliderId,
+    line: SplitLine,
+    min_area_raw: i64,
+    ids: FractureIds,
+) -> Result<Option<Vec<PhysicsCommand>>, PhysicsError> {
+    let topology = world
+        .topology()
+        .ok_or(PhysicsError::InvalidValue("fracture needs topology"))?;
+    let def = topology
+        .colliders
+        .get(&collider)
+        .ok_or(PhysicsError::MissingCollider(collider))?;
+    let ColliderShape::Convex(shape) = &def.shape else {
+        return Err(PhysicsError::InvalidValue(
+            "fracture needs a convex collider",
+        ));
+    };
+    if matches!(shape, ConvexShape::Aabb { .. }) {
+        return Err(PhysicsError::InvalidValue(
+            "an AABB does not turn with its body",
+        ));
+    }
+    let parent = topology
+        .bodies
+        .get(&def.body)
+        .ok_or(PhysicsError::MissingBody(def.body))?;
+    let BodyKind::Dynamic {
+        mass,
+        ccd,
+        can_sleep,
+        ..
+    } = parent.kind
+    else {
+        return Err(PhysicsError::InvalidValue("fracture needs a dynamic body"));
+    };
+    let alone = topology
+        .colliders
+        .values()
+        .filter(|other| other.body == def.body)
+        .count()
+        == 1;
+    let jointed = topology
+        .joints
+        .values()
+        .any(|joint| joint.bodies.contains(&def.body));
+    if !alone || jointed {
+        return Err(PhysicsError::InvalidValue(
+            "fracture needs one collider and no joints",
+        ));
+    }
+    let state = world
+        .body(def.body)
+        .ok_or(PhysicsError::MissingBody(def.body))?;
+    let Some(pieces) = split_convex(shape, line, min_area_raw)? else {
+        return Ok(None);
+    };
+    let (parent_area2, ..) = first_moments(&core(shape)?)?;
+    let limits = &world.config().limits;
+    let extent = limits.max_shape_extent;
+    let (sin, cos) = sin_cos(state.pose.rotation);
+    let spin = i128::from(state.velocity.angular.raw());
+    let mut commands = vec![PhysicsCommand::RemoveBody(def.body)];
+    for (i, piece) in pieces.iter().enumerate() {
+        let vertices = body_frame(piece, def.local_pose)?;
+        let (area2, sx, sy) = first_moments(&vertices)?;
+        let centre = |a: i128| round_div(a, 3 * area2).map_err(limit).and_then(fx);
+        let c = Vec2Fx::new(centre(sx)?, centre(sy)?);
+        let relative = vertices.iter().map(|&p| p.sub(c)).collect();
+        let Some(relative) = geom::raw::repair_convex(relative) else {
+            return Ok(None);
+        };
+        let far = relative
+            .iter()
+            .any(|p| p.x.abs() > extent || p.y.abs() > extent);
+        if far || !piece_fits(&relative, min_area_raw, limits.max_polygon_vertices) {
+            return Ok(None);
+        }
+        let (area2, n) = second_moment(&relative)?;
+        let piece_mass = round_div(i128::from(mass.raw()) * area2, parent_area2).map_err(limit)?;
+        let scale = area2
+            .checked_mul(area2)
+            .and_then(|t| t.checked_mul(18 * ONE * ONE))
+            .ok_or(limit(GeomError::OutOfRange))?;
+        let inertia = mul_round_div(piece_mass, n, scale).map_err(limit)?;
+        let (piece_mass, inertia) = (fx(piece_mass)?, fx(inertia)?);
+        if piece_mass <= Fx::ZERO || inertia <= Fx::ZERO {
+            return Err(PhysicsError::LimitExceeded("fracture piece mass"));
+        }
+        let lever = rotate(c, sin, cos);
+        let push = |r: Fx| {
+            round_div(TAU * spin * i128::from(r.raw()), ONE * ONE)
+                .map_err(limit)
+                .and_then(fx)
+        };
+        let velocity = Velocity {
+            linear: state
+                .velocity
+                .linear
+                .add(Vec2Fx::new(push(lever.y.neg())?, push(lever.x)?)),
+            angular: state.velocity.angular,
+        };
+        let body = BodyDef {
+            kind: BodyKind::Dynamic {
+                mass: piece_mass,
+                inertia,
+                ccd,
+                can_sleep,
+            },
+            pose: Pose {
+                position: state.pose.position + lever,
+                rotation: state.pose.rotation,
+            },
+            velocity,
+        };
+        let collider = ColliderDef {
+            body: ids.bodies[i],
+            local_pose: LocalPose::default(),
+            shape: ColliderShape::Convex(ConvexShape::Polygon { vertices: relative }),
+            ..def.clone()
+        };
+        commands.push(PhysicsCommand::InsertBody(ids.bodies[i], body));
+        commands.push(PhysicsCommand::InsertCollider(ids.colliders[i], collider));
+    }
+    Ok(Some(commands))
 }
