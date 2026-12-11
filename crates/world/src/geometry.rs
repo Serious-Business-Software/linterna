@@ -6,8 +6,8 @@ use crate::coords::{UNIT, raw_pos, world_pos};
 use crate::{TileCoord, TileMap};
 
 pub const MAX_BOX_EXTENT: Fx = Fx::from_int(16);
-const GRID_MIN: i64 = i32::MIN as i64 * UNIT;
-const GRID_MAX: i64 = (i32::MAX as i64 + 1) * UNIT;
+pub(crate) const GRID_MIN: i64 = i32::MIN as i64 * UNIT;
+pub(crate) const GRID_MAX: i64 = (i32::MAX as i64 + 1) * UNIT;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum QueryError {
