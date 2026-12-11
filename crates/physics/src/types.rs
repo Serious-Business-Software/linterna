@@ -1,4 +1,5 @@
-use crate::{Fx, TileCoord, TileRect, Vec2Fx, WorldPos};
+use crate::{Fx, Sidedness, TileCoord, TileRect, Vec2Fx, WorldPos};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId(pub u64);
@@ -90,6 +91,63 @@ pub enum ColliderShape {
         bounds: TileRect,
         solid: Vec<TileCoord>,
     },
+    Edge(EdgeShape),
+    Chain(ChainShape),
+}
+
+/// The most points one chain may hold.
+pub const MAX_CHAIN_POINTS: usize = 4096;
+
+/// One segment from `a` to `b`, relative to the collider's local pose. Ghosts before `a` and after
+/// `b` smooth seams and need `Sidedness::One`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeShape {
+    pub a: Vec2Fx,
+    pub b: Vec2Fx,
+    pub ghost: [Option<Vec2Fx>; 2],
+    pub sided: Sidedness,
+}
+
+/// A sequence of segments through `points`, relative to the collider's local pose; a closed chain
+/// wraps. An open chain's end ghosts come from `ghost`. Segment `i` reports as `first_segment + i`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainShape {
+    pub points: Arc<[Vec2Fx]>,
+    pub closed: bool,
+    pub ghost: [Option<Vec2Fx>; 2],
+    pub sided: Sidedness,
+    pub first_segment: u32,
+}
+
+/// The segment view of an edge or chain: points, closed, ghosts, sidedness and first segment.
+pub(crate) type SegmentParts<'a> = (
+    std::borrow::Cow<'a, [Vec2Fx]>,
+    bool,
+    [Option<Vec2Fx>; 2],
+    Sidedness,
+    u32,
+);
+
+impl ColliderShape {
+    pub(crate) fn segment_parts(&self) -> Option<SegmentParts<'_>> {
+        match self {
+            ColliderShape::Edge(edge) => Some((
+                vec![edge.a, edge.b].into(),
+                false,
+                edge.ghost,
+                edge.sided,
+                0,
+            )),
+            ColliderShape::Chain(chain) => Some((
+                chain.points[..].into(),
+                chain.closed,
+                chain.ghost,
+                chain.sided,
+                chain.first_segment,
+            )),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

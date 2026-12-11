@@ -75,7 +75,7 @@ impl BroadPhase {
                 self.insert_tiles(id, body, *bounds, solid);
                 true
             }
-            ColliderShape::Convex(_) => false,
+            _ => false,
         }
     }
 

@@ -165,6 +165,9 @@ fn put_shape(bytes: &mut Vec<u8>, shape: &ColliderShape) -> Result<(), PhysicsEr
                 put_u32(bytes, tile.y as u32);
             }
         }
+        ColliderShape::Edge(_) | ColliderShape::Chain(_) => {
+            return Err(PhysicsError::InvalidValue("unsupported by this profile"));
+        }
     }
     Ok(())
 }

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 pub use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
+pub use geom::Sidedness;
 pub use world::{TileCoord, TileRect};
 
 mod backend;

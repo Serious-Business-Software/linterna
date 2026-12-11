@@ -532,7 +532,7 @@ impl FixedWorld {
                         target_def.local_pose,
                     )
                 }
-                ColliderShape::TileMap { .. } => continue,
+                _ => continue,
             };
             for (&collider, def) in &self.topology.colliders {
                 if def.body != id {
@@ -687,6 +687,7 @@ impl FixedWorld {
                             .iter()
                             .any(|contact| contact.contact.depth > Fx::ZERO)
                     }
+                    ColliderShape::Edge(_) | ColliderShape::Chain(_) => false,
                 };
                 if overlaps {
                     return Ok(true);
@@ -886,6 +887,7 @@ impl FixedWorld {
                 ColliderShape::TileMap { bounds, solid } => {
                     broad.insert_tiles(collider, def.body, *bounds, solid);
                 }
+                ColliderShape::Edge(_) | ColliderShape::Chain(_) => {}
             }
         }
         let mut manifolds = Vec::new();
@@ -2413,6 +2415,11 @@ impl PhysicsBackend for FixedWorld {
 
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
         let staged = self.topology.stage(&self.config, commands)?;
+        if staged.regular.iter().any(|command| {
+            matches!(command, PhysicsCommand::InsertCollider(_, def) if def.shape.segment_parts().is_some())
+        }) {
+            return Err(PhysicsError::InvalidValue("unsupported by this profile"));
+        }
         let mut next = self.clone();
         next.topology = staged.state.clone();
         next.sync_bodies(&staged.state);

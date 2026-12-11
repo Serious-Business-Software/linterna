@@ -1,5 +1,7 @@
 use crate::commands::contains_tile;
 use crate::config::{absolute_raw, require, within_axes};
+use crate::math::sin_cos;
+use crate::types::SegmentParts;
 use crate::*;
 
 impl PhysicsConfig {
@@ -25,6 +27,9 @@ impl PhysicsConfig {
         collider: &ColliderDef,
         owner: BodyDef,
     ) -> Result<(), PhysicsError> {
+        if let Some(parts) = collider.shape.segment_parts() {
+            return self.validate_segments(collider, owner, parts);
+        }
         valid(
             within_axes(collider.local_pose.offset, self.limits.max_shape_extent),
             "collider offset",
@@ -61,7 +66,83 @@ impl PhysicsConfig {
                 )?;
                 self.validate_tiles(*bounds, solid)
             }
+            ColliderShape::Edge(_) | ColliderShape::Chain(_) => Ok(()),
         }
+    }
+
+    /// Edges and chains: static or kinematic owners, solid, point and segment limits, ghosts only
+    /// when one-sided, and every placed point inside the scene extent.
+    fn validate_segments(
+        &self,
+        collider: &ColliderDef,
+        owner: BodyDef,
+        (points, closed, ghost, sided, first): SegmentParts<'_>,
+    ) -> Result<(), PhysicsError> {
+        valid(
+            matches!(owner.kind, BodyKind::Static | BodyKind::Kinematic),
+            "edge or chain owner",
+        )?;
+        valid(collider.kind == ColliderKind::Solid, "edge or chain kind")?;
+        let least = if closed { 3 } else { 2 };
+        valid(
+            (least..=MAX_CHAIN_POINTS).contains(&points.len()),
+            "chain points",
+        )?;
+        valid(
+            ghost == [None, None] || (sided == Sidedness::One && !closed),
+            "edge or chain ghosts",
+        )?;
+        let segments = if closed {
+            points.len()
+        } else {
+            points.len() - 1
+        };
+        valid(
+            u64::from(first) + segments as u64 - 1 <= u64::from(u32::MAX),
+            "chain segment index",
+        )?;
+        let extent = i64::from(self.limits.max_shape_extent.raw());
+        for i in 0..segments {
+            let (a, b) = (points[i], points[(i + 1) % points.len()]);
+            let d = [
+                i64::from(b.x.raw()) - i64::from(a.x.raw()),
+                i64::from(b.y.raw()) - i64::from(a.y.raw()),
+            ];
+            valid(
+                d != [0, 0] && d.iter().all(|v| v.abs() <= extent),
+                "edge or chain segment",
+            )?;
+        }
+        self.check_segment_points(collider, owner.pose)
+    }
+
+    /// Every point of an edge or chain collider, ghosts included, placed at the owner's `pose`, lies
+    /// inside the scene extent. Other shapes always pass.
+    pub(crate) fn check_segment_points(
+        &self,
+        collider: &ColliderDef,
+        pose: Pose,
+    ) -> Result<(), PhysicsError> {
+        let Some((points, _, ghost, _, _)) = collider.shape.segment_parts() else {
+            return Ok(());
+        };
+        let body = self.relative_raw(pose.position)?;
+        let (sin, cos) = sin_cos(pose.rotation);
+        let (sin_local, cos_local) =
+            sin_cos(pose.rotation.wrapping_add(collider.local_pose.rotation));
+        let rotate = |v: Vec2Fx, sin: Fx, cos: Fx| {
+            let (x, y) = (i64::from(v.x.raw()), i64::from(v.y.raw()));
+            let (s, c) = (i64::from(sin.raw()), i64::from(cos.raw()));
+            [(x * c - y * s) >> 16, (x * s + y * c) >> 16]
+        };
+        let offset = rotate(collider.local_pose.offset, sin, cos);
+        for &point in points.iter().chain(ghost.iter().flatten()) {
+            let placed = rotate(point, sin_local, cos_local);
+            let at = [0, 1].map(|axis| body[axis] + offset[axis] + placed[axis]);
+            self.check_scene(at)
+                .map_err(|_| PhysicsError::InvalidValue("edge or chain scene extent"))?;
+        }
+        Ok(())
     }
 
     fn validate_tiles(&self, bounds: TileRect, solid: &[TileCoord]) -> Result<(), PhysicsError> {

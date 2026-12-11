@@ -216,6 +216,9 @@ impl CommandState {
                         <= square(i64::from(config.limits.max_motion.raw())),
                     "kinematic target motion",
                 )?;
+                for def in self.colliders.values().filter(|def| def.body == *id) {
+                    config.check_segment_points(def, *target)?;
+                }
             }
             MoveCharacter(_) => unreachable!("character commands are staged separately"),
         }

@@ -294,7 +294,7 @@ impl<'a> TileMapCollider<'a> {
     pub fn from_shape(shape: &'a ColliderShape) -> Option<Self> {
         match shape {
             ColliderShape::TileMap { bounds, solid } => Some(Self::new(*bounds, solid)),
-            ColliderShape::Convex(_) => None,
+            _ => None,
         }
     }
 
