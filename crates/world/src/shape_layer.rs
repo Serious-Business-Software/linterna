@@ -29,10 +29,68 @@ pub struct ChunkBounds {
     pub end: ChunkCoord,
 }
 
-/// Immutable imported shapes shared by every layer built on them. Opaque until SM0-11.
-#[derive(Debug)]
+/// Immutable imported shapes shared by every layer built on them.
+#[derive(Clone, Debug)]
 pub struct ShapeBase {
-    _private: (),
+    shapes: Arc<BTreeMap<ShapeId, Shape>>,
+    reference: BaseRef,
+}
+
+/// Bases compare by content hash and byte length only.
+impl PartialEq for ShapeBase {
+    fn eq(&self, other: &Self) -> bool {
+        self.reference == other.reference
+    }
+}
+
+impl Eq for ShapeBase {}
+
+impl ShapeBase {
+    /// Builds a base from shapes in any order. Its canonical bytes are the `SBS1` tag, the shape
+    /// count, then each shape's ID and words (`shape_words`) in ascending ID, all little-endian
+    /// `u32`s; the content hash folds exactly those words.
+    pub fn new(shapes: Vec<(ShapeId, Shape)>) -> Result<ShapeBase, ShapeError> {
+        if shapes.len() > MAX_LIVE_SHAPES {
+            return Err(ShapeError::TooManyShapes);
+        }
+        let mut sorted = BTreeMap::new();
+        for (id, shape) in shapes {
+            if id.0 == 0 || id.0 == u32::MAX {
+                return Err(ShapeError::InvalidId);
+            }
+            shape.validate()?;
+            if sorted.insert(id, shape).is_some() {
+                return Err(ShapeError::DuplicateId(id));
+            }
+        }
+        let mut words = vec![u32::from_le_bytes(*b"SBS1"), sorted.len() as u32];
+        for (id, shape) in &sorted {
+            words.push(id.0);
+            shape_words(shape, &mut words);
+        }
+        let mut h = StateHasher::new();
+        words.iter().for_each(|&word| h.write_u32(word));
+        let reference = BaseRef {
+            hash: h.finish(),
+            len: 4 * words.len() as u64,
+        };
+        Ok(ShapeBase {
+            shapes: Arc::new(sorted),
+            reference,
+        })
+    }
+
+    pub fn content_hash(&self) -> StateHash {
+        self.reference.hash
+    }
+
+    pub fn byte_len(&self) -> u64 {
+        self.reference.len
+    }
+
+    fn top(&self) -> u32 {
+        self.shapes.keys().next_back().map_or(0, |id| id.0)
+    }
 }
 
 /// A save's reference to its base: the base's content hash and byte length.
@@ -72,7 +130,6 @@ pub struct ShapeLayerDiff {
 /// The shapes of one layer.
 #[derive(Clone, Debug, Default)]
 pub struct ShapeLayer {
-    #[expect(dead_code, reason = "the base's shapes arrive in SM0-11")]
     base: Option<Arc<ShapeBase>>,
     overlay: BTreeMap<ShapeId, Shape>,
     removed: BTreeSet<ShapeId>,
@@ -84,8 +141,17 @@ pub struct ShapeLayer {
 /// Equal content: the cache and the revision counter do not count.
 impl PartialEq for ShapeLayer {
     fn eq(&self, other: &Self) -> bool {
-        (self.high_water, &self.removed, &self.overlay)
-            == (other.high_water, &other.removed, &other.overlay)
+        (
+            self.reference(),
+            self.high_water,
+            &self.removed,
+            &self.overlay,
+        ) == (
+            other.reference(),
+            other.high_water,
+            &other.removed,
+            &other.overlay,
+        )
     }
 }
 
@@ -96,8 +162,10 @@ impl ShapeLayer {
         ShapeLayer::default()
     }
 
+    /// A layer starting with the base's shapes, its high-water mark at the base's largest ID.
     pub fn with_base(base: Arc<ShapeBase>) -> ShapeLayer {
         ShapeLayer {
+            high_water: base.top(),
             base: Some(base),
             ..ShapeLayer::default()
         }
@@ -131,25 +199,54 @@ impl ShapeLayer {
         Ok(ShapeChange::Added(id))
     }
 
+    /// Removes a shape; a base shape is recorded as removed and the base is never touched.
     pub fn remove(&mut self, id: ShapeId) -> Result<ShapeChange, ShapeError> {
-        self.overlay
-            .remove(&id)
-            .ok_or(ShapeError::UnknownShape(id))?;
+        if self.get(id).is_none() {
+            return Err(ShapeError::UnknownShape(id));
+        }
+        self.overlay.remove(&id);
+        if self.base_shape(id).is_some() {
+            self.removed.insert(id);
+        }
         self.edited();
         Ok(ShapeChange::Removed(id))
     }
 
+    fn base_shape(&self, id: ShapeId) -> Option<&Shape> {
+        self.base.as_ref()?.shapes.get(&id)
+    }
+
+    fn reference(&self) -> Option<BaseRef> {
+        self.base.as_ref().map(|base| base.reference)
+    }
+
+    /// The overlay first, then the base unless removed.
     pub fn get(&self, id: ShapeId) -> Option<&Shape> {
-        self.overlay.get(&id)
+        let base = || self.base_shape(id).filter(|_| !self.removed.contains(&id));
+        self.overlay.get(&id).or_else(base)
     }
 
-    /// Every shape in ascending ID.
+    /// Every shape in ascending ID, base and overlay merged.
     pub fn iter(&self) -> impl Iterator<Item = (ShapeId, &Shape)> {
-        self.overlay.iter().map(|(&id, shape)| (id, shape))
+        let base = self.base.iter().flat_map(|base| base.shapes.iter());
+        let kept = base.filter(|(id, _)| !self.removed.contains(id));
+        let merged: BTreeMap<ShapeId, &Shape> = kept
+            .chain(&self.overlay)
+            .map(|(&id, shape)| (id, shape))
+            .collect();
+        merged.into_iter()
     }
 
+    /// Overlay shapes above the base's largest ID are new, so only those below it are scanned.
     pub fn len(&self) -> usize {
-        self.overlay.len()
+        let Some(base) = &self.base else {
+            return self.overlay.len();
+        };
+        let below = self.overlay.range(..=ShapeId(base.top()));
+        let replaced = below
+            .filter(|&(id, _)| base.shapes.contains_key(id))
+            .count();
+        self.overlay.len() + base.shapes.len() - self.removed.len() - replaced
     }
 
     pub fn is_empty(&self) -> bool {
@@ -211,7 +308,7 @@ impl ShapeLayer {
     pub fn diff(&self) -> ShapeLayerDiff {
         ShapeLayerDiff {
             version: DIFF_VERSION,
-            base: None,
+            base: self.reference(),
             high_water: self.high_water,
             removed: self.removed.iter().copied().collect(),
             shapes: self
@@ -227,16 +324,30 @@ impl ShapeLayer {
         diff: ShapeLayerDiff,
         base: Option<Arc<ShapeBase>>,
     ) -> Result<ShapeLayer, ShapeError> {
-        if diff.base.is_some() || base.is_some() {
+        if diff.base != base.as_ref().map(|base| base.reference) {
             return Err(ShapeError::BaseMismatch);
         }
+        let mut layer = ShapeLayer {
+            base,
+            ..ShapeLayer::default()
+        };
         let ids = diff.shapes.iter().map(|(id, _)| id.0);
         let sorted = diff.shapes.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        let removed_sorted = diff.removed.windows(2).all(|pair| pair[0] < pair[1]);
         if diff.version != DIFF_VERSION
-            || !diff.removed.is_empty()
             || !sorted
+            || !removed_sorted
             || diff.high_water == u32::MAX
+            || diff.high_water < layer.high_water()
             || ids.clone().any(|id| id == 0 || id > diff.high_water)
+            || diff
+                .removed
+                .iter()
+                .any(|&id| layer.base_shape(id).is_none())
+            || diff
+                .shapes
+                .iter()
+                .any(|(id, _)| diff.removed.binary_search(id).is_ok())
         {
             return Err(ShapeError::InvalidDiff);
         }
@@ -246,22 +357,32 @@ impl ShapeLayer {
         for (_, shape) in &diff.shapes {
             shape.validate()?;
         }
-        Ok(ShapeLayer {
-            high_water: diff.high_water,
-            overlay: diff.shapes.into_iter().collect(),
-            ..ShapeLayer::default()
-        })
+        layer.high_water = diff.high_water;
+        layer.removed = diff.removed.into_iter().collect();
+        layer.overlay = diff.shapes.into_iter().collect();
+        if layer.len() > MAX_LIVE_SHAPES {
+            return Err(ShapeError::TooManyShapes);
+        }
+        Ok(layer)
     }
 }
 
-/// The layer hash, cached until the next edit: the `SHP1` tag, the base reference (0 for none),
-/// the high-water mark, the removed IDs and every overlay shape in order with lengths.
+/// The layer hash, cached until the next edit: the `SHP1` tag, the base reference (0, or 1 then
+/// the hash words and length), the high-water mark, the removed IDs and every overlay shape in order with lengths.
 impl HashState for ShapeLayer {
     fn hash(&self, h: &mut StateHasher) {
         let cached = *self.cache.get_or_init(|| {
             let mut inner = StateHasher::new();
             inner.write_u32(u32::from_le_bytes(*b"SHP1"));
-            inner.write_u32(0);
+            match self.reference() {
+                None => inner.write_u32(0),
+                Some(BaseRef { hash, len }) => {
+                    inner.write_u32(1);
+                    inner.write_u32(hash.a);
+                    inner.write_u32(hash.b);
+                    inner.write(&len);
+                }
+            }
             inner.write_u32(self.high_water);
             inner.write(&self.removed.iter().map(|id| id.0).collect::<Vec<_>>());
             inner.write_u32(self.overlay.len() as u32);
@@ -277,26 +398,48 @@ impl HashState for ShapeLayer {
 }
 
 fn hash_shape(shape: &Shape, h: &mut StateHasher) {
-    h.write_u32(u32::from(shape.class.0));
-    h.write_u32(u32::from(shape.flags.0));
-    h.write_u32(shape.data);
-    h.write_pos(shape.anchor);
+    let mut words = Vec::new();
+    shape_words(shape, &mut words);
+    words.iter().for_each(|&word| h.write_u32(word));
+}
+
+/// A shape's canonical words: class, flags, data, the anchor's chunk and local words, then 0 and
+/// the points, closed flag and ghosts of a polyline, or 1 and the outer ring and holes of a filled
+/// shape, every sequence led by its length and every absent ghost by a 0.
+fn shape_words(shape: &Shape, out: &mut Vec<u32>) {
+    let points = |out: &mut Vec<u32>, ring: &[Vec2Fx]| {
+        out.push(ring.len() as u32);
+        ring.iter()
+            .for_each(|p| out.extend(raw(p).map(|v| v as u32)));
+    };
+    out.extend([
+        u32::from(shape.class.0),
+        u32::from(shape.flags.0),
+        shape.data,
+    ]);
+    out.extend(shape.anchor.chunk.map(|v| v as u32));
+    out.extend(shape.anchor.local.map(|v| v.raw() as u32));
     match &shape.geometry {
         ShapeGeometry::Polyline {
-            points,
+            points: line,
             closed,
             ghost,
         } => {
-            h.write_u32(0);
-            h.write(&**points);
-            h.write(closed);
-            h.write(ghost);
+            out.push(0);
+            points(out, line);
+            out.push(u32::from(*closed));
+            for g in ghost {
+                match g {
+                    None => out.push(0),
+                    Some(p) => out.extend([1, p.x.raw() as u32, p.y.raw() as u32]),
+                }
+            }
         }
         ShapeGeometry::Filled { outer, holes } => {
-            h.write_u32(1);
-            h.write(&**outer);
-            h.write_u32(holes.len() as u32);
-            holes.iter().for_each(|hole| h.write(&**hole));
+            out.push(1);
+            points(out, outer);
+            out.push(holes.len() as u32);
+            holes.iter().for_each(|hole| points(out, hole));
         }
     }
 }
