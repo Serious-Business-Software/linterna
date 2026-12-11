@@ -4,12 +4,15 @@
 use crate::config::absolute_raw;
 use crate::keyed::is_keyed;
 use crate::math::{rotate, sin_cos};
+use crate::shapes::{ShapeColliderSettings, ShapePolicy, shape_colliders};
 use crate::*;
 use game::{HashState, StateHasher};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use world::TileMap;
+use world::shapes::ShapeLayer;
 use world::shapes::{ChunkBounds, MAX_SEGMENT};
-use world::stream::{MAX_RADIUS, Residency, StreamConfig};
+use world::stream::{MAX_RADIUS, Residency, StreamConfig, StreamError, StreamPlan};
 use world::{CHUNK_SIZE, ChunkCoord};
 
 /// Checkpoint bytes of one fully solid 16 by 16 chunk collider, as measured.
@@ -308,4 +311,231 @@ pub fn park_changes(
     }
     changes.state = state;
     Ok(changes)
+}
+
+/// What the adapter streams in: the tile and shape layers it owns, their collider settings, and
+/// bodies it must never park.
+#[derive(Clone, Copy)]
+pub struct StreamPolicy<'a> {
+    pub tile_layer: u8,
+    pub tiles: ShapeColliderSettings,
+    pub shape_layer: u8,
+    pub shapes: &'a dyn ShapePolicy,
+    pub keep: &'a BTreeSet<BodyId>,
+}
+
+/// One tick's streaming batch, to step after the game's commands and commit on success.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamBatch {
+    pub commands: Vec<PhysicsCommand>,
+    pub plan: StreamPlan,
+    pub state: StreamState,
+    parks: Vec<BodyId>,
+    unparks: Vec<BodyId>,
+}
+
+impl StreamBatch {
+    /// Bodies this batch parks, in batch order.
+    pub fn parks(&self) -> &[BodyId] {
+        &self.parks
+    }
+
+    /// Bodies this batch unparks, in batch order.
+    pub fn unparks(&self) -> &[BodyId] {
+        &self.unparks
+    }
+
+    /// Commits the plan and the adapter's parks; call only after the step succeeded.
+    pub fn commit(
+        self,
+        residency: &mut Residency,
+        state: &mut StreamState,
+    ) -> Result<(), StreamError> {
+        residency.commit(self.plan)?;
+        *state = self.state;
+        Ok(())
+    }
+}
+
+/// The keyed tile collider of one chunk on `STREAM_BODY`, or `None` when no tile in it is solid.
+fn chunk_collider(
+    config: &PhysicsConfig,
+    policy: &StreamPolicy,
+    map: &TileMap,
+    chunk: ChunkCoord,
+) -> Result<Option<(ColliderId, ColliderDef)>, PhysicsError> {
+    let id = keyed::chunk_tiles(policy.tile_layer, chunk)?;
+    let tiles = map
+        .chunk(chunk)
+        .ok_or(PhysicsError::InvalidValue("stream chunk"))?;
+    let origin = absolute_raw(config.origin.rebase()).map(|v| v.div_euclid(ONE));
+    let side = CHUNK_SIZE as i64;
+    let to_tile = |v: i64| i32::try_from(v).map_err(|_| PhysicsError::LimitExceeded("stream tile"));
+    let min = [chunk.x, chunk.y].map(|c| i64::from(c) * side);
+    let mut solid = Vec::new();
+    for x in 0..CHUNK_SIZE as u8 {
+        for y in 0..CHUNK_SIZE as u8 {
+            if tiles.get([x, y]).is_some_and(|tile| tile.solid) {
+                let at = [x, y].map(i64::from);
+                let (tx, ty) = (min[0] + at[0] - origin[0], min[1] + at[1] - origin[1]);
+                solid.push(TileCoord {
+                    x: to_tile(tx)?,
+                    y: to_tile(ty)?,
+                });
+            }
+        }
+    }
+    if solid.is_empty() {
+        return Ok(None);
+    }
+    solid.sort_unstable();
+    let bounds = TileRect {
+        min: TileCoord {
+            x: to_tile(min[0] - origin[0])?,
+            y: to_tile(min[1] - origin[1])?,
+        },
+        size: [CHUNK_SIZE as u32; 2],
+    };
+    let def = ColliderDef {
+        body: keyed::STREAM_BODY,
+        local_pose: LocalPose::default(),
+        shape: ColliderShape::TileMap { bounds, solid },
+        filter: policy.tiles.filter,
+        material: policy.tiles.material,
+        kind: ColliderKind::Solid,
+    };
+    Ok(Some((id, def)))
+}
+
+/// Every keyed collider the plan wants: a tile collider per resident chunk with a solid tile, and
+/// the chains of every resident shape (wholly inside the envelope and touching a resident chunk).
+/// Tiles are read only for chunks the plan loads; a resident chunk keeps the collider the topology
+/// holds, which `tile_edit_commands` keeps in step with edits, so a tick costs no tile reads.
+fn wanted(
+    config: &PhysicsConfig,
+    held: &BTreeMap<ColliderId, &ColliderDef>,
+    loaded: &BTreeSet<ChunkCoord>,
+    resident: &BTreeSet<ChunkCoord>,
+    map: &TileMap,
+    layer: &ShapeLayer,
+    policy: &StreamPolicy,
+) -> Result<BTreeMap<ColliderId, ColliderDef>, PhysicsError> {
+    let mut wanted = BTreeMap::new();
+    for &chunk in resident {
+        let id = keyed::chunk_tiles(policy.tile_layer, chunk)?;
+        match held.get(&id) {
+            Some(&def) => _ = wanted.insert(id, def.clone()),
+            None if loaded.contains(&chunk) => {
+                wanted.extend(chunk_collider(config, policy, map, chunk)?)
+            }
+            None => (),
+        }
+    }
+    let (Some(first), Some(last)) = (resident.first(), resident.last()) else {
+        return Ok(wanted);
+    };
+    let (lo, hi) = resident
+        .iter()
+        .fold((first.y, last.y), |(lo, hi), c| (lo.min(c.y), hi.max(c.y)));
+    let span = ChunkBounds {
+        min: ChunkCoord { x: first.x, y: lo },
+        end: ChunkCoord {
+            x: last.x + 1,
+            y: hi + 1,
+        },
+    };
+    let envelope = stream_bounds(config);
+    for id in layer.shapes_touching(span) {
+        let Some(own) = layer.chunks(id) else {
+            continue;
+        };
+        let enclosed = own.min.x >= envelope.min.x
+            && own.min.y >= envelope.min.y
+            && own.end.x <= envelope.end.x
+            && own.end.y <= envelope.end.y;
+        let touches = (own.min.x..own.end.x).any(|x| {
+            let row = ChunkCoord { x, y: own.min.y }..ChunkCoord { x, y: own.end.y };
+            resident.range(row).next().is_some()
+        });
+        if enclosed && touches {
+            let colliders =
+                shape_colliders(policy.shape_layer, layer, id, policy.shapes, config.origin)?;
+            wanted.extend(colliders);
+        }
+    }
+    Ok(wanted)
+}
+
+/// Builds the adapter's batch for this tick from `plan` without changing anything (fixed rule 14):
+/// parks, removes of unwanted or changed keyed colliders of the policy's layers, `STREAM_BODY` if
+/// absent, inserts of wanted colliders the topology lacks, then unparks. It reconciles against the
+/// topology as it will be after the game's own commands, so it goes after them in the same step.
+#[allow(clippy::too_many_arguments)]
+pub fn stream_commands(
+    world: &PhysicsWorld,
+    game: &[PhysicsCommand],
+    plan: &StreamPlan,
+    residency: &Residency,
+    state: &StreamState,
+    map: &TileMap,
+    layer: &ShapeLayer,
+    policy: &StreamPolicy,
+) -> Result<StreamBatch, PhysicsError> {
+    // A cheap check that the plan's diff starts from `residency`; `commit` checks the whole plan.
+    let fresh = plan.unloaded.iter().all(|&c| residency.is_resident(c))
+        && !plan.loaded.iter().any(|&c| residency.is_resident(c));
+    if !fresh {
+        return Err(PhysicsError::InvalidValue("stale stream plan"));
+    }
+    let config = world.config();
+    let before = world
+        .topology()
+        .ok_or(PhysicsError::InvalidValue("stream topology"))?;
+    let after = before.stage(config, game)?.state;
+    let changes = park_changes(world, game, &plan.resident, state, policy.keep)?;
+    let ours = |id: &ColliderId| match keyed::decode_collider(*id) {
+        Some(keyed::KeyedCollider::ChunkTiles { layer, .. }) => layer == policy.tile_layer,
+        Some(keyed::KeyedCollider::ShapePiece { layer, .. }) => layer == policy.shape_layer,
+        None => false,
+    };
+    let mut commands: Vec<PhysicsCommand> = changes
+        .parks
+        .iter()
+        .map(|&id| PhysicsCommand::Park(id))
+        .collect();
+    let held: BTreeMap<ColliderId, &ColliderDef> = (after.colliders.iter())
+        .filter(|(id, _)| ours(id))
+        .map(|(&id, def)| (id, def))
+        .collect();
+    let loaded = plan.loaded.iter().copied().collect();
+    let wanted = wanted(config, &held, &loaded, &plan.resident, map, layer, policy)?;
+    for (&id, def) in &held {
+        if wanted.get(&id) != Some(*def) {
+            commands.push(PhysicsCommand::RemoveCollider(id));
+        }
+    }
+    if after.body(keyed::STREAM_BODY).is_none() {
+        let def = BodyDef {
+            kind: BodyKind::Static,
+            pose: Pose {
+                position: config.origin,
+                rotation: Angle(0),
+            },
+            velocity: Velocity::default(),
+        };
+        commands.push(PhysicsCommand::InsertBody(keyed::STREAM_BODY, def));
+    }
+    for (id, def) in wanted {
+        if held.get(&id) != Some(&&def) {
+            commands.push(PhysicsCommand::InsertCollider(id, def));
+        }
+    }
+    commands.extend(changes.unparks.iter().map(|&id| PhysicsCommand::Unpark(id)));
+    Ok(StreamBatch {
+        commands,
+        plan: plan.clone(),
+        state: changes.state,
+        parks: changes.parks,
+        unparks: changes.unparks,
+    })
 }
