@@ -4,8 +4,13 @@
 //! No simulation state is mutated and every collection is ordered, so the same file always gives
 //! the same result.
 
+mod geo;
 mod ldtk;
 mod tiled;
+
+pub use geo::{
+    GeoCoord, GeoFeature, GeoGeometry, GeoKey, GeoSource, ImportReport, parse_decimal_e7,
+};
 
 pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
