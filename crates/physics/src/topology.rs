@@ -13,8 +13,19 @@ use std::collections::BTreeMap;
 
 pub const COMMAND_STATE_VERSION: u32 = 1;
 const MAGIC: [u8; 4] = *b"LNCS";
+/// States that use edges or chains encode under their own magic and version, so legacy states
+/// keep their bytes and an older build reads an extended state as `InvalidCheckpoint`.
+pub const EXTENDED_COMMAND_STATE_VERSION: u32 = 1;
+const EXTENDED_MAGIC: [u8; 4] = *b"LNCX";
 
 impl CommandState {
+    /// True when the state needs the extended encoding (`LNCX`): it holds an edge or a chain.
+    pub fn is_extended(&self) -> bool {
+        self.colliders
+            .values()
+            .any(|def| def.shape.segment_parts().is_some())
+    }
+
     /// Canonical bytes for this committed topology. Equal states encode identically.
     pub fn encode(&self) -> Result<Vec<u8>, PhysicsError> {
         encode_command_state(self)
@@ -27,8 +38,13 @@ impl CommandState {
 /// collider and joint maps. Each map is a count followed by ascending IDs.
 pub fn encode_command_state(state: &CommandState) -> Result<Vec<u8>, PhysicsError> {
     let mut bytes = Vec::new();
-    bytes.extend(MAGIC);
-    put_u32(&mut bytes, COMMAND_STATE_VERSION);
+    if state.is_extended() {
+        bytes.extend(EXTENDED_MAGIC);
+        put_u32(&mut bytes, EXTENDED_COMMAND_STATE_VERSION);
+    } else {
+        bytes.extend(MAGIC);
+        put_u32(&mut bytes, COMMAND_STATE_VERSION);
+    }
     put_u64(&mut bytes, state.tick);
     for high in state.high_water {
         put_u64(&mut bytes, high);
@@ -166,7 +182,24 @@ fn put_shape(bytes: &mut Vec<u8>, shape: &ColliderShape) -> Result<(), PhysicsEr
             }
         }
         ColliderShape::Edge(_) | ColliderShape::Chain(_) => {
-            return Err(PhysicsError::InvalidValue("unsupported by this profile"));
+            // Both share one layout; an edge is a two-point open chain starting at segment 0.
+            let (points, closed, ghost, sided, first) = shape
+                .segment_parts()
+                .expect("edges and chains have segments");
+            bytes.push(if closed || matches!(shape, ColliderShape::Chain(_)) {
+                3
+            } else {
+                2
+            });
+            put_u32(bytes, count(points.len(), "command state chain points")?);
+            points.iter().for_each(|&point| put_vec(bytes, point));
+            bytes.push(closed as u8);
+            for ghost in ghost {
+                bytes.push(ghost.is_some() as u8);
+                ghost.into_iter().for_each(|point| put_vec(bytes, point));
+            }
+            bytes.push((sided == Sidedness::One) as u8);
+            put_u32(bytes, first);
         }
     }
     Ok(())
@@ -261,10 +294,17 @@ impl CommandState {
 
 pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> {
     let mut reader = Reader::new(bytes);
-    if reader.take(MAGIC.len())? != MAGIC {
+    let magic = reader.take(MAGIC.len())?;
+    let extended = magic == EXTENDED_MAGIC;
+    if magic != MAGIC && !extended {
         return Err(PhysicsError::InvalidCheckpoint);
     }
-    if reader.word()? != COMMAND_STATE_VERSION {
+    let version = if extended {
+        EXTENDED_COMMAND_STATE_VERSION
+    } else {
+        COMMAND_STATE_VERSION
+    };
+    if reader.word()? != version {
         return Err(PhysicsError::IncompatibleCheckpoint);
     }
     let tick = reader.long()?;
@@ -284,7 +324,7 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
     previous = 0;
     for _ in 0..collider_count {
         let id = next_id(&mut reader, &mut previous, high_water[1])?;
-        let def = read_collider(&mut reader)?;
+        let def = read_collider(&mut reader, extended)?;
         if !bodies.contains_key(&def.body) {
             return Err(PhysicsError::InvalidCheckpoint);
         }
@@ -306,13 +346,18 @@ pub fn decode_command_state(bytes: &[u8]) -> Result<CommandState, PhysicsError> 
     if !reader.is_empty() {
         return Err(PhysicsError::InvalidCheckpoint);
     }
-    Ok(CommandState {
+    let state = CommandState {
         tick,
         high_water,
         bodies,
         colliders,
         joints,
-    })
+    };
+    // One encoding per state: an extended magic on a legacy state is not canonical.
+    if state.is_extended() != extended {
+        return Err(PhysicsError::InvalidCheckpoint);
+    }
+    Ok(state)
 }
 
 /// Bodies, colliders and joints occupy at least this many bytes, so a count
@@ -444,13 +489,13 @@ fn read_body(reader: &mut Reader<'_>) -> Result<BodyDef, PhysicsError> {
     })
 }
 
-fn read_collider(reader: &mut Reader<'_>) -> Result<ColliderDef, PhysicsError> {
+fn read_collider(reader: &mut Reader<'_>, extended: bool) -> Result<ColliderDef, PhysicsError> {
     let body = BodyId(reader.long()?);
     let local_pose = LocalPose {
         offset: reader.vector()?,
         rotation: Angle(reader.word()?),
     };
-    let shape = read_shape(reader)?;
+    let shape = read_shape(reader, extended)?;
     let filter = CollisionFilter {
         layers: reader.word()?,
         mask: reader.word()?,
@@ -477,7 +522,7 @@ fn read_collider(reader: &mut Reader<'_>) -> Result<ColliderDef, PhysicsError> {
     })
 }
 
-fn read_shape(reader: &mut Reader<'_>) -> Result<ColliderShape, PhysicsError> {
+fn read_shape(reader: &mut Reader<'_>, extended: bool) -> Result<ColliderShape, PhysicsError> {
     match reader.byte()? {
         0 => Ok(ColliderShape::Convex(read_convex(reader)?)),
         1 => {
@@ -501,6 +546,43 @@ fn read_shape(reader: &mut Reader<'_>) -> Result<ColliderShape, PhysicsError> {
                 solid.push(tile);
             }
             Ok(ColliderShape::TileMap { bounds, solid })
+        }
+        tag @ (2 | 3) if extended => {
+            let count = reader.count(VERTEX_MIN_BYTES)?;
+            if !(2..=MAX_CHAIN_POINTS).contains(&count) || (tag == 2 && count != 2) {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let points = (0..count)
+                .map(|_| reader.vector())
+                .collect::<Result<Vec<_>, _>>()?;
+            let closed = reader.flag()?;
+            let mut ghost = [None, None];
+            for slot in &mut ghost {
+                if reader.flag()? {
+                    *slot = Some(reader.vector()?);
+                }
+            }
+            let sided = match reader.flag()? {
+                true => Sidedness::One,
+                false => Sidedness::Two,
+            };
+            let first_segment = reader.word()?;
+            if tag == 3 {
+                let points = points.into();
+                let chain = ChainShape {
+                    points,
+                    closed,
+                    ghost,
+                    sided,
+                    first_segment,
+                };
+                return Ok(ColliderShape::Chain(chain));
+            }
+            if closed || first_segment != 0 {
+                return Err(PhysicsError::InvalidCheckpoint);
+            }
+            let (a, b) = (points[0], points[1]);
+            Ok(ColliderShape::Edge(EdgeShape { a, b, ghost, sided }))
         }
         _ => Err(PhysicsError::InvalidCheckpoint),
     }

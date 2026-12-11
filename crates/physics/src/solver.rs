@@ -4,6 +4,9 @@
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[doc(hidden)]
+pub mod solver_codec;
+
 const SOLVER_MAGIC: [u8; 4] = *b"LNFS";
 const SOLVER_VERSION: u32 = 3;
 
@@ -2487,6 +2490,9 @@ impl PhysicsBackend for FixedWorld {
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
+        if is_extended_checkpoint(bytes) {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
         let (topology, bodies, joint_warm, contact_warm) =
             Self::decode_state(&self.id, &self.config, checkpoint.state)?;
         if topology.tick() != checkpoint.tick {

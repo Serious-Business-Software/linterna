@@ -243,6 +243,9 @@ impl PhysicsBackend for ScriptedWorld {
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
+        if is_extended_checkpoint(bytes) {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
         let parts = checkpoint.state.chunks_exact(4);
         if !parts.remainder().is_empty() || parts.len() as u64 != checkpoint.tick {
             return Err(PhysicsError::InvalidCheckpoint);

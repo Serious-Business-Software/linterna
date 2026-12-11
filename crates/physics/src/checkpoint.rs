@@ -5,6 +5,27 @@ use game::StateHasher;
 
 const MAGIC: [u8; 4] = *b"LNPH";
 pub const CHECKPOINT_VERSION: u32 = 1;
+/// The envelope of a state that uses edges, chains, keyed IDs or parking, with its own version.
+const EXTENDED_MAGIC: [u8; 4] = *b"LNPX";
+pub const EXTENDED_CHECKPOINT_VERSION: u32 = 1;
+
+/// The same envelope as [`encode_checkpoint`] under `LNPX` and its own version.
+pub fn encode_extended_checkpoint(
+    id: &BackendId,
+    config: &PhysicsConfig,
+    tick: u64,
+    state: &[u8],
+) -> Result<Vec<u8>, PhysicsError> {
+    let mut bytes = encode_checkpoint(id, config, tick, state)?;
+    bytes[..4].copy_from_slice(&EXTENDED_MAGIC);
+    bytes[4..8].copy_from_slice(&EXTENDED_CHECKPOINT_VERSION.to_le_bytes());
+    Ok(bytes)
+}
+
+/// True when `bytes` carry the extended (`LNPX`) envelope magic.
+pub fn is_extended_checkpoint(bytes: &[u8]) -> bool {
+    bytes.starts_with(&EXTENDED_MAGIC)
+}
 
 #[derive(Debug)]
 pub struct Checkpoint<'a> {
@@ -41,7 +62,7 @@ pub fn encode_checkpoint(
     Ok(bytes)
 }
 
-/// Validate the envelope against the expected backend and canonical config.
+/// Validate the envelope (`LNPH` or `LNPX`) against the expected backend and canonical config.
 /// The caller validates the returned state before replacing a live world.
 pub fn decode_checkpoint<'a>(
     id: &BackendId,
@@ -50,10 +71,12 @@ pub fn decode_checkpoint<'a>(
 ) -> Result<Checkpoint<'a>, PhysicsError> {
     id.validate()?;
     let config = config.validate()?;
-    if take(&mut bytes, MAGIC.len())? != MAGIC {
-        return Err(PhysicsError::InvalidCheckpoint);
-    }
-    if word(&mut bytes)? != CHECKPOINT_VERSION {
+    let version = match take(&mut bytes, MAGIC.len())? {
+        magic if magic == MAGIC => CHECKPOINT_VERSION,
+        magic if magic == EXTENDED_MAGIC => EXTENDED_CHECKPOINT_VERSION,
+        _ => return Err(PhysicsError::InvalidCheckpoint),
+    };
+    if word(&mut bytes)? != version {
         return Err(PhysicsError::IncompatibleCheckpoint);
     }
     let name_len = word(&mut bytes)? as usize;
