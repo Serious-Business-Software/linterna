@@ -98,7 +98,7 @@ struct Edge {
     from: Point,
     to: Point,
     dir: [i128; 2],
-    parent: (u8, usize),
+    parent: (usize, usize),
 }
 
 /// The order in which outgoing directions are tried after arriving along `-r`: the first turn
@@ -115,17 +115,18 @@ fn clockwise_before(r: [i128; 2], w1: [i128; 2], w2: [i128; 2]) -> bool {
 }
 
 fn validate(target: &Polygon, cutter: &[Vec2Fx]) -> Result<(), GeomError> {
-    if !target.holes.is_empty() {
-        // SA-13 adds holes.
-        return Err(GeomError::Degenerate);
-    }
-    if target.outer.len() < 3 || cutter.len() < 3 {
+    if target.holes.iter().any(|hole| hole.len() < 3) || target.outer.len() < 3 || cutter.len() < 3
+    {
         return Err(GeomError::TooFewPoints);
     }
     if cutter.len() > MAX_CUTTER_POINTS {
         return Err(GeomError::TooManyPoints);
     }
-    if ring_area2(&target.outer) <= 0 || !ring_is_simple(&target.outer) {
+    let bad_hole = |hole: &Vec<Vec2Fx>| ring_area2(hole) >= 0 || !ring_is_simple(hole);
+    if ring_area2(&target.outer) <= 0
+        || !ring_is_simple(&target.outer)
+        || target.holes.iter().any(bad_hole)
+    {
         return Err(GeomError::NotSimple);
     }
     let n = cutter.len();
@@ -137,32 +138,38 @@ fn validate(target: &Polygon, cutter: &[Vec2Fx]) -> Result<(), GeomError> {
 }
 
 /// `target` minus the convex, counterclockwise `cutter` (at most 64 points), as rounded rings:
-/// outer pieces counterclockwise and a hole the cutter leaves clockwise, never repaired. A
-/// target with holes is refused (`Degenerate`) until SA-13.
+/// outer pieces counterclockwise and holes clockwise, in the order of their first kept edge
+/// (target rings first, then the cutter), never repaired. Hole assignment belongs to `repair`.
 pub fn subtract_convex(target: &Polygon, cutter: &[Vec2Fx]) -> Result<Vec<Vec<Vec2Fx>>, GeomError> {
     validate(target, cutter)?;
-    let rings: [Vec<[i128; 2]>; 2] = [
-        target.outer.iter().map(|&p| wide(p)).collect(),
-        cutter.iter().map(|&p| wide(p)).collect(),
-    ];
+    let all = std::iter::once(&target.outer)
+        .chain(&target.holes)
+        .map(Vec::as_slice);
+    let rings: Vec<Vec<[i128; 2]>> = all
+        .chain([cutter])
+        .map(|ring| ring.iter().map(|&p| wide(p)).collect())
+        .collect();
+    let cut = rings.len() - 1;
     let edge = |k: usize, i: usize| (rings[k][i], rings[k][(i + 1) % rings[k].len()]);
-    let mut params: [Vec<Vec<(i128, i128)>>; 2] = rings
-        .each_ref()
-        .map(|ring| vec![vec![(0, 1), (1, 1)]; ring.len()]);
-    for i in 0..rings[0].len() {
-        for j in 0..rings[1].len() {
-            let ((a, b), (c, d)) = (edge(0, i), edge(1, j));
+    let mut params: Vec<Vec<Vec<(i128, i128)>>> = rings
+        .iter()
+        .map(|ring| vec![vec![(0, 1), (1, 1)]; ring.len()])
+        .collect();
+    let pairs = (0..cut).flat_map(|k| (0..rings[k].len()).map(move |i| (k, i)));
+    for (k, i) in pairs.collect::<Vec<_>>() {
+        for j in 0..rings[cut].len() {
+            let ((a, b), (c, d)) = (edge(k, i), edge(cut, j));
             let (e, f, r) = (sub(b, a), sub(d, c), sub(c, a));
             let denom = cross(e, f);
             if denom != 0 {
                 let sign = denom.signum();
                 let (t, u, denom) = (sign * cross(r, f), sign * cross(r, e), sign * denom);
                 if (0..=denom).contains(&t) && (0..=denom).contains(&u) {
-                    params[0][i].push((t, denom));
-                    params[1][j].push((u, denom));
+                    params[k][i].push((t, denom));
+                    params[cut][j].push((u, denom));
                 }
             } else if cross(r, e) == 0 {
-                for (k, index, from, step, ends) in [(0, i, a, e, [c, d]), (1, j, c, f, [a, b])] {
+                for (k, index, from, step, ends) in [(k, i, a, e, [c, d]), (cut, j, c, f, [a, b])] {
                     let length = dot(step, step);
                     for end in ends {
                         let t = dot(sub(end, from), step);
@@ -184,8 +191,8 @@ pub fn subtract_convex(target: &Polygon, cutter: &[Vec2Fx]) -> Result<Vec<Vec<Ve
             for pair in list.windows(2) {
                 let test = along(a, e, (pair[0].0 + pair[1].0, pair[0].1 + pair[1].1));
                 let (from, to) = (reduced(along(a, e, pair[0])), reduced(along(a, e, pair[1])));
-                let keep = if k == 0 {
-                    let cutter = &rings[1];
+                let keep = if k < cut {
+                    let cutter = &rings[cut];
                     let m = cutter.len();
                     let sides: Vec<Ordering> = (0..m)
                         .map(|j| side(cutter[j], cutter[(j + 1) % m], test))
@@ -198,21 +205,24 @@ pub fn subtract_convex(target: &Polygon, cutter: &[Vec2Fx]) -> Result<Vec<Vec<Ve
                         false
                     }
                 } else {
+                    let outside =
+                        |hole: &Vec<[i128; 2]>| ring_side(hole, test) == RingSide::Outside;
                     ring_side(&rings[0], test) == RingSide::Inside
+                        && rings[1..cut].iter().all(outside)
                 };
-                match (keep, k) {
+                match (keep, k < cut) {
                     (false, _) => {}
-                    (true, 0) => edges.push(Edge {
+                    (true, true) => edges.push(Edge {
                         from,
                         to,
                         dir: e,
-                        parent: (0, i),
+                        parent: (k, i),
                     }),
                     (true, _) => edges.push(Edge {
                         from: to,
                         to: from,
                         dir: [-e[0], -e[1]],
-                        parent: (1, i),
+                        parent: (k, i),
                     }),
                 }
             }
@@ -228,7 +238,7 @@ pub fn subtract_convex(target: &Polygon, cutter: &[Vec2Fx]) -> Result<Vec<Vec<Ve
         if used[start] {
             continue;
         }
-        let mut ring: Vec<(Point, (u8, usize))> = Vec::new();
+        let mut ring: Vec<(Point, (usize, usize))> = Vec::new();
         let mut current = start;
         loop {
             used[current] = true;

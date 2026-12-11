@@ -6149,3 +6149,17 @@ Results: test 27 passes:
 - **Refusals:** a clockwise cutter, a concave cutter, two points, 65 points and a clockwise target are refused. The hole refusal is not frozen in test 27, since SA-13 lifts it.
 
 The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-13] `subtract_convex` with holes and multiple pieces
+
+Plan: `subtract_convex` takes the target's holes. Each hole needs three points (`TooFewPoints`) and must be simple and clockwise (`NotSimple`); containment is left to the caller and to `repair`. The kernel now holds the target's rings (outer, then holes) and the cutter as one list of rings. Every target ring's edges are split against the cutter's edges, and hole edges are classified exactly like outer edges, since a clockwise hole also has the polygon's area on its left. A cutter piece is kept, reversed, only when its test point is inside the outer ring and outside every hole (a piece on a hole's boundary is dropped). Linking is unchanged, so pieces, surviving holes, holes grown by the cutter and holes the cutter joins all come out as rings with their orientation, in the order of their first kept edge. The first failing test is test 28, `subtract_convex_with_holes_and_pieces` in `crates/geom/tests/subtract_holes.rs`, which fails on the parent because SA-12 refuses holes with `Degenerate`.
+
+Results: test 28 passes:
+- **Inside or beside the hole:** a cutter inside the hole leaves the target unchanged. A corner cutter beside the hole gives a notched counterclockwise outer and the clockwise hole.
+- **Band through the hole:** the target splits into two pieces and the hole disappears.
+- **Across the hole's corner:** the hole grows into the expected clockwise ring, with exactly the union's area.
+- **Along the hole's sides:** a band whose sides run along the hole's sides gives two pieces that keep the hole's edges, with the unrepaired collinear vertices.
+- **Two holes joined:** a cutter joining two holes leaves the outer and one clockwise hole of the right area.
+- **Bad holes:** a counterclockwise hole and a two-point hole are refused.
+
+Test 27 still passes. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
