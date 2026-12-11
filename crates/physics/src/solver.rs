@@ -1061,6 +1061,7 @@ impl FixedWorld {
             });
         }
         let mut tile_contacts: BTreeMap<(ColliderId, ColliderId), TileContacts> = BTreeMap::new();
+        let mut surfaces: BTreeMap<ColliderId, ColliderId> = BTreeMap::new();
         for (first, second, tile) in broad.tile_cell_pairs() {
             let (convex_id, tile_id) = if placed.contains_key(&first) {
                 (first, second)
@@ -1100,8 +1101,11 @@ impl FixedWorld {
             if seam_is_internal(&self.topology, tile_id, tile, contact.normal) {
                 continue;
             }
+            let surface = *surfaces
+                .entry(tile_id)
+                .or_insert_with(|| seam_surface(&self.topology, tile_id));
             let group = tile_contacts
-                .entry((convex_id, tile_id))
+                .entry((convex_id, surface))
                 .or_insert_with(|| TileContacts {
                     a: *body,
                     b: tile_def.body,
