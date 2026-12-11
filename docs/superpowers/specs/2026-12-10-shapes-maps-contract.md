@@ -203,7 +203,7 @@ impl ShapeLayer {
     fn boundary(&self, id: ShapeId) -> Option<Vec<BoundaryRun>>;     // Fixed rule 15
     fn diff(&self) -> ShapeLayerDiff;
     fn from_diff(diff: ShapeLayerDiff, base: Option<Arc<ShapeBase>>) -> Result<ShapeLayer, ShapeError>;
-    fn hash(&self, h: &mut StateHasher);                            // cached per revision
+    fn hash(&self, h: &mut StateHasher);                            // cached per revision; the `game::HashState` impl, not inherent
     // SA
     fn point_query(&self, at: WorldPos, filter: &ShapeFilter) -> Result<Vec<ShapeId>, ShapeError>;
     fn raycast(&self, start: WorldPos, delta: Vec2Fx, filter: &ShapeFilter) -> Result<Option<ShapeHit>, ShapeError>;

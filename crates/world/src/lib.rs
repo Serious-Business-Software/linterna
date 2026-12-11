@@ -26,6 +26,7 @@ mod shape_layer;
 pub mod shapes;
 mod state;
 mod sweep;
+mod tile_base;
 mod tile_sprites;
 mod tiles;
 mod visibility;
@@ -56,6 +57,7 @@ pub use ray::{MAX_RAY_DELTA, RayHit, ViewCone, in_view_cone, line_of_sight, rayc
 pub use regions::{MAX_REGION_CELLS, StepField};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
 pub use sweep::{BoxMove, MAX_SWEEP_DELTA, SweepResult, move_box, sweep_aabb};
+pub use tile_base::{MAX_BASE_CHUNKS, TileBase, TileMapDiffV2};
 pub use tile_sprites::{TileArt, TileSheet, draw_cell_sprites, draw_tile_sprites, tile_frame};
 pub use tiles::{Chunk, ChunkGenerator, DEFAULT_CHUNK_CACHE, Tile, TileMap};
 pub use visibility::{VisibilitySet, visible_tiles};

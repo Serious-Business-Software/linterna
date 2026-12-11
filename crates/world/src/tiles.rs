@@ -1,11 +1,12 @@
 use std::cell::{Ref, RefCell};
 use std::collections::BTreeMap;
 use std::fmt;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{CHUNK_SIZE, ChunkCoord, TileCoord};
+use crate::{CHUNK_SIZE, ChunkCoord, TileBase, TileCoord};
 
 /// How many generated chunks a map keeps by default.
 pub const DEFAULT_CHUNK_CACHE: usize = 64;
@@ -129,10 +130,11 @@ pub struct TileMap {
     pub(crate) seed: u32,
     pub(crate) generator_id: u32,
     generate: ChunkGenerator,
+    pub(crate) base: Option<Arc<TileBase>>,
     pub(crate) edits: BTreeMap<ChunkCoord, Chunk>,
     cache: RefCell<BTreeMap<ChunkCoord, Chunk>>,
     cache_capacity: usize,
-    revision: u64,
+    pub(crate) revision: u64,
 }
 
 impl fmt::Debug for TileMap {
@@ -149,6 +151,7 @@ impl Clone for TileMap {
     fn clone(&self) -> Self {
         Self {
             edits: self.edits.clone(),
+            base: self.base.clone(),
             revision: self.revision,
             cache_capacity: self.cache_capacity,
             ..Self::new(self.seed, self.generator_id, self.generate)
@@ -163,6 +166,7 @@ impl TileMap {
             seed,
             generator_id,
             generate,
+            base: None,
             edits: BTreeMap::new(),
             cache: RefCell::new(BTreeMap::new()),
             cache_capacity: DEFAULT_CHUNK_CACHE,
@@ -237,7 +241,7 @@ impl TileMap {
             self.edits
                 .get(&coord)
                 .cloned()
-                .unwrap_or_else(|| self.generated(coord).clone())
+                .unwrap_or_else(|| self.beneath(coord, Chunk::clone))
         })
     }
 
@@ -245,7 +249,7 @@ impl TileMap {
         let (chunk, local) = coord.split();
         match self.edits.get(&chunk) {
             Some(edited) => edited.get(local).unwrap(),
-            None => self.generated(chunk).get(local).unwrap(),
+            None => self.beneath(chunk, |below| below.get(local).unwrap()),
         }
     }
 
@@ -253,12 +257,9 @@ impl TileMap {
         self.revision = self.revision.wrapping_add(1);
         let (chunk, local) = coord.split();
         let edited = self.edits.remove(&chunk);
-        let base = self.generated(chunk);
-        let mut edited = edited.unwrap_or_else(|| base.clone());
+        let mut edited = edited.unwrap_or_else(|| self.beneath(chunk, Chunk::clone));
         let previous = edited.set(local, tile).unwrap();
-        let changed = edited != *base;
-        drop(base);
-        if changed {
+        if self.beneath(chunk, |below| edited != *below) {
             self.edits.insert(chunk, edited);
         }
         previous
@@ -274,6 +275,14 @@ impl TileMap {
             .0
             .nearby(radius)
             .map(|coord| (coord, self.chunk(coord).unwrap()))
+    }
+
+    /// The chunk under the edits: the base's when it has one, else the generator's.
+    pub(crate) fn beneath<R>(&self, coord: ChunkCoord, read: impl FnOnce(&Chunk) -> R) -> R {
+        match self.base.as_ref().and_then(|base| base.chunk(coord)) {
+            Some(chunk) => read(chunk),
+            None => read(&self.generated(coord)),
+        }
     }
 
     fn generated(&self, coord: ChunkCoord) -> Ref<'_, Chunk> {
