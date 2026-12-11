@@ -323,15 +323,29 @@ impl ShapeLayer {
     /// (removed IDs drop out, replaced ones resolve to the overlay) and the overlay index.
     pub(crate) fn candidates(&self, min: [i64; 2], max: [i64; 2]) -> Vec<(ShapeId, &Shape)> {
         let mut ids = BTreeSet::new();
-        if let Some(base) = &self.base {
-            base.index.candidates(min, max, &mut ids);
-        }
-        self.index.candidates(min, max, &mut ids);
+        self.index_candidates(min, max, &mut ids);
         let meets = |b: WorldAabb| (0..2).all(|k| b.min[k] <= max[k] && min[k] <= b.max[k]);
         ids.into_iter()
             .filter_map(|id| self.get(id).map(|shape| (id, shape)))
             .filter(|(_, shape)| meets(shape.bounds()))
             .collect()
+    }
+
+    /// Index candidates for a closed raw box from the base and the overlay, and the index nodes
+    /// visited finding them.
+    fn index_candidates(&self, min: [i64; 2], max: [i64; 2], ids: &mut BTreeSet<ShapeId>) -> u64 {
+        let base = self
+            .base
+            .as_ref()
+            .map_or(0, |b| b.index.candidates(min, max, ids));
+        base + self.index.candidates(min, max, ids)
+    }
+
+    /// How many index nodes (occupied cells and the IDs they hold, base and overlay) a query over
+    /// `area` visits before its exact tests, for operation-count benchmarks.
+    #[doc(hidden)]
+    pub fn index_visits(&self, area: WorldAabb) -> u64 {
+        self.index_candidates(area.min, area.max, &mut BTreeSet::new())
     }
 
     /// Shapes whose chunks meet `chunks`, ascending.

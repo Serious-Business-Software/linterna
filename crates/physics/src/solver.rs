@@ -1055,7 +1055,8 @@ impl FixedWorld {
         pairs
     }
 
-    fn manifolds(&self) -> Result<Vec<Manifold>, PhysicsError> {
+    /// Every contact manifold, and how many broad-phase candidate pairs were tested.
+    fn manifolds(&self) -> Result<(Vec<Manifold>, u32), PhysicsError> {
         let disabled = self.disabled_contact_pairs();
         let mut broad = BroadPhase::new();
         let mut placed = BTreeMap::new();
@@ -1090,7 +1091,13 @@ impl FixedWorld {
             }
         }
         let mut manifolds = Vec::new();
-        for (first, second) in broad.pairs() {
+        let (pairs, tile_pairs) = (broad.pairs(), broad.tile_cell_pairs());
+        let segment_pairs = broad.segment_pairs();
+        let tested = [pairs.len(), tile_pairs.len(), segment_pairs.len()];
+        let tested = tested
+            .iter()
+            .fold(0u32, |sum, &n| sum.saturating_add(n as u32));
+        for (first, second) in pairs {
             let (Some(a), Some(b)) = (placed.get(&first), placed.get(&second)) else {
                 continue;
             };
@@ -1170,7 +1177,7 @@ impl FixedWorld {
         }
         let mut tile_contacts: BTreeMap<(ColliderId, ColliderId), TileContacts> = BTreeMap::new();
         let mut surfaces: BTreeMap<ColliderId, ColliderId> = BTreeMap::new();
-        for (first, second, tile) in broad.tile_cell_pairs() {
+        for (first, second, tile) in tile_pairs {
             let (convex_id, tile_id) = if placed.contains_key(&first) {
                 (first, second)
             } else {
@@ -1311,8 +1318,8 @@ impl FixedWorld {
                 });
             }
         }
-        self.segment_manifolds(&broad, &placed, &segments, &disabled, &mut manifolds)?;
-        Ok(manifolds)
+        self.segment_manifolds(segment_pairs, &placed, &segments, &disabled, &mut manifolds)?;
+        Ok((manifolds, tested))
     }
 
     /// Convex-to-segment manifolds: each candidate segment's manifold (`geom::raw::segment_manifold`)
@@ -1320,7 +1327,7 @@ impl FixedWorld {
     /// once (from the lower segment) and warm rows keyed by segment index.
     fn segment_manifolds(
         &self,
-        broad: &BroadPhase,
+        pairs: Vec<(ColliderId, ColliderId, u32)>,
         placed: &BTreeMap<ColliderId, PlacedConvex>,
         segments: &BTreeMap<ColliderId, BTreeMap<u32, geom::Segment>>,
         disabled: &BTreeSet<(BodyId, BodyId)>,
@@ -1331,7 +1338,7 @@ impl FixedWorld {
         // between two stitched chains still gets one manifold; each point keeps its own key.
         type Group = (Vec2Fx, Vec<(ContactPoint, ContactKey)>);
         let mut groups: BTreeMap<(ColliderId, BodyId, i32, i32), Vec<Group>> = BTreeMap::new();
-        for (convex_id, line_id, index) in broad.segment_pairs() {
+        for (convex_id, line_id, index) in pairs {
             let (Some((body, shape, kind, filter, _)), Some(line_def), Some(segment)) = (
                 placed.get(&convex_id),
                 self.topology.collider(line_id),
@@ -1449,7 +1456,8 @@ impl FixedWorld {
 
     fn solve_contacts(&mut self, moving: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
         self.stats = SolverStats::default();
-        let mut manifolds = self.manifolds()?;
+        let (mut manifolds, tested) = self.manifolds()?;
+        self.stats.pairs_tested = tested;
         let joints = self.joint_list();
         self.wake_islands(&manifolds, &joints, moving);
         if !manifolds.is_empty() {

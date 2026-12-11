@@ -291,12 +291,14 @@ pub struct SensorEvent {
 }
 
 /// Work the fixed solver did on the committed tick. Rows are contact normal and tangent rows plus
-/// joint constraint rows; a sleeping island contributes no solved rows.
+/// joint constraint rows; a sleeping island contributes no solved rows. `pairs_tested` counts the
+/// broad-phase candidate pairs (convex, tile cell and segment) the narrow phase examined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolverStats {
     pub awake_rows: u32,
     pub sleeping_rows: u32,
     pub solved_rows: u32,
+    pub pairs_tested: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

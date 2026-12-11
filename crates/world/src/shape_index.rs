@@ -44,22 +44,35 @@ impl ShapeIndex {
         }
     }
 
-    /// Adds every ID held by a cell the closed raw box touches. A box spanning more rows than
-    /// there are occupied cells scans the occupied cells instead, so a huge box stays cheap.
-    pub(crate) fn candidates(&self, min: [i64; 2], max: [i64; 2], out: &mut BTreeSet<ShapeId>) {
+    /// Adds every ID held by a cell the closed raw box touches, and returns how many index nodes
+    /// it visited (occupied cells read plus IDs they held). A box spanning more rows than there
+    /// are occupied cells scans the occupied cells instead, so a huge box stays cheap.
+    pub(crate) fn candidates(
+        &self,
+        min: [i64; 2],
+        max: [i64; 2],
+        out: &mut BTreeSet<ShapeId>,
+    ) -> u64 {
         let (low, high) = cell_range(min, max);
         let rows = high[1].saturating_sub(low[1]).saturating_add(1);
+        let mut visited = 0u64;
+        let mut take = |ids: &BTreeSet<ShapeId>| {
+            visited += 1 + ids.len() as u64;
+            out.extend(ids);
+        };
         if rows > self.cells.len() as i64 {
+            let scanned = self.cells.len() as u64;
             let touched = self.cells.iter().filter(|((y, x), _)| {
                 (low[1]..=high[1]).contains(y) && (low[0]..=high[0]).contains(x)
             });
-            touched.for_each(|(_, ids)| out.extend(ids));
-            return;
+            touched.for_each(|(_, ids)| take(ids));
+            return visited + scanned;
         }
         for y in low[1]..=high[1] {
             for (_, ids) in self.cells.range((y, low[0])..=(y, high[0])) {
-                out.extend(ids);
+                take(ids);
             }
         }
+        visited
     }
 }
