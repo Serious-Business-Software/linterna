@@ -6163,3 +6163,22 @@ Results: test 28 passes:
 - **Bad holes:** a counterclockwise hole and a two-point hole are refused.
 
 Test 27 still passes. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-14] `repair`
+
+Plan: new `geom::repair(rings, min_area2)` in `crates/geom/src/repair.rs`, following rule 8's four steps:
+1. **Clean:** drop repeated consecutive vertices and collinear vertices (including a segment that reverses onto the previous one) until none remain; a ring left with fewer than three vertices disappears.
+2. **Split:** for the first ring still pending, find the first pair of crossing or touching non-adjacent segments in (segment, segment) order. Split the ring there into two rings, at a touching endpoint as it is or at the proper crossing rounded by rule 1, and put both pieces back at the front to be cleaned and checked first. A 65th split is `Degenerate`.
+3. **Classify:** drop rings whose absolute doubled area is below `min_area2`; counterclockwise rings become outers and clockwise ones holes. Each hole, rotated to its canonical first vertex, goes to the smallest outer that strictly contains that vertex; a hole no outer contains is dropped.
+4. **Canonicalize and validate:** every ring starts at its smallest `(x, y)` vertex, holes are sorted by it, and polygons are ordered by their outer's. Each polygon must have simple rings, holes strictly inside the outer and touching neither it nor each other, else `Degenerate`.
+
+The first failing test is test 29, `repair_resolves_snapping_or_fails_cleanly` in `crates/geom/tests/repair.rs`, which fails on the parent because `repair` is missing.
+
+Results: test 29 passes:
+- **Cleaning:** a rotated square comes back canonical; repeated and collinear vertices and a reversing spike are dropped.
+- **Splits:** a figure eight touching at a vertex splits into two squares. A bowtie keeps its counterclockwise lobe and drops the clockwise lobe as an orphan hole. A crossing at (1.5, 1) raw rounds to (1, 1).
+- **Slivers:** a sliver under `min_area2` is dropped, while one exactly at it stays.
+- **Hole assignment:** scrambled rings for an island in a moat with a pond give the moat to the big outer and the pond to the island, and drop an orphan hole.
+- **Failures:** a hole touching its outer, two touching holes, and a zigzag crossed by its own return segment (more than 64 splits) are `Degenerate`. A ring that cleans away entirely leaves nothing.
+
+The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.

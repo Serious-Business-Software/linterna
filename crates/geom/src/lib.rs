@@ -5,6 +5,7 @@
 
 mod cast;
 mod collide;
+mod repair;
 mod ring;
 mod segment;
 mod split;
@@ -14,6 +15,7 @@ mod wide;
 pub use cast::{CAST_STEP_BUDGET, CastHit, cast};
 pub use collide::{Contact, Convex, contact};
 use fixed::{Fx, Vec2Fx};
+pub use repair::repair;
 pub use ring::{RingSide, point_in_ring, ring_area2, ring_is_simple};
 pub use segment::{chain_segments, front_normal, segment_cast, segment_contact};
 pub use split::split_convex_polygon;
