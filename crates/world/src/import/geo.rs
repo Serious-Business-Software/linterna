@@ -273,7 +273,7 @@ pub(crate) fn geometry_words(geometry: &GeoGeometry) -> Vec<i64> {
 
 /// Numbers parts by their canonical first vertex (a line's first point, a ring's smallest vertex),
 /// then by their whole canonical words.
-fn number_parts(parts: Vec<GeoGeometry>) -> Vec<GeoGeometry> {
+pub(crate) fn number_parts(parts: Vec<GeoGeometry>) -> Vec<GeoGeometry> {
     let first = |words: &[i64]| match words.first() {
         Some(0) => words.get(1..3).map(<[i64]>::to_vec),
         _ => words.get(2..4).map(<[i64]>::to_vec),

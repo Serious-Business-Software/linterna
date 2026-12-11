@@ -6,6 +6,7 @@
 
 mod geo;
 mod ldtk;
+mod overpass;
 mod projection;
 mod tiled;
 
@@ -18,6 +19,7 @@ pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
     LdtkNeighbour, LdtkPoint, LdtkProject,
 };
+pub use overpass::parse_overpass;
 pub use projection::Projection;
 pub use tiled::{
     TiledLayer, TiledMap, TiledObjectLayer, TiledOrientation, TiledTileset, TiledUnits,
