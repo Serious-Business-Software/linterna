@@ -1,7 +1,10 @@
 //! `ShapeLayer` (shapes and maps contract, fixed rule 3): IDs, live count, chunk lookups, saves
-//! and the cached layer hash. Lookups scan until SA-7 adds the spatial index.
+//! and the cached layer hash. Spatial lookups go through `ShapeIndex`: one built once per base and
+//! shared, one kept for the overlay.
 
 use crate::coords::raw_pos;
+use crate::geometry::WorldAabb;
+use crate::shape_index::ShapeIndex;
 use crate::shapes::*;
 use crate::{ChunkCoord, TileCoord};
 use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
@@ -34,6 +37,7 @@ pub struct ChunkBounds {
 pub struct ShapeBase {
     shapes: Arc<BTreeMap<ShapeId, Shape>>,
     reference: BaseRef,
+    index: Arc<ShapeIndex>,
 }
 
 /// Bases compare by content hash and byte length only.
@@ -74,9 +78,14 @@ impl ShapeBase {
             hash: h.finish(),
             len: 4 * words.len() as u64,
         };
+        let mut index = ShapeIndex::default();
+        sorted
+            .iter()
+            .for_each(|(&id, shape)| index.insert(id, shape.bounds()));
         Ok(ShapeBase {
             shapes: Arc::new(sorted),
             reference,
+            index: Arc::new(index),
         })
     }
 
@@ -136,6 +145,8 @@ pub struct ShapeLayer {
     high_water: u32,
     revision: u64,
     cache: OnceLock<StateHash>,
+    /// The overlay's shapes only; never compared or saved.
+    index: ShapeIndex,
 }
 
 /// Equal content: the cache and the revision counter do not count.
@@ -193,6 +204,7 @@ impl ShapeLayer {
             return Err(ShapeError::TooManyShapes);
         }
         shape.validate()?;
+        self.index.insert(id, shape.bounds());
         self.overlay.insert(id, shape);
         self.high_water = id.0;
         self.edited();
@@ -204,7 +216,9 @@ impl ShapeLayer {
         if self.get(id).is_none() {
             return Err(ShapeError::UnknownShape(id));
         }
-        self.overlay.remove(&id);
+        if let Some(shape) = self.overlay.remove(&id) {
+            self.index.remove(id, shape.bounds());
+        }
         if self.base_shape(id).is_some() {
             self.removed.insert(id);
         }
@@ -290,9 +304,31 @@ impl ShapeLayer {
         })
     }
 
+    /// The live shapes whose closed bounds meet the closed raw box, ascending, from the base index
+    /// (removed IDs drop out, replaced ones resolve to the overlay) and the overlay index.
+    fn candidates(&self, min: [i64; 2], max: [i64; 2]) -> Vec<(ShapeId, &Shape)> {
+        let mut ids = BTreeSet::new();
+        if let Some(base) = &self.base {
+            base.index.candidates(min, max, &mut ids);
+        }
+        self.index.candidates(min, max, &mut ids);
+        let meets = |b: WorldAabb| (0..2).all(|k| b.min[k] <= max[k] && min[k] <= b.max[k]);
+        ids.into_iter()
+            .filter_map(|id| self.get(id).map(|shape| (id, shape)))
+            .filter(|(_, shape)| meets(shape.bounds()))
+            .collect()
+    }
+
     /// Shapes whose chunks meet `chunks`, ascending.
     pub fn shapes_touching(&self, chunks: ChunkBounds) -> Vec<ShapeId> {
-        self.iter()
+        let unit = i64::from(Fx::ONE.raw()) * crate::CHUNK_SIZE as i64;
+        let min = [chunks.min.x, chunks.min.y].map(|v| i64::from(v) * unit);
+        let max = [chunks.end.x, chunks.end.y].map(|v| i64::from(v) * unit - 1);
+        if min[0] > max[0] || min[1] > max[1] {
+            return Vec::new();
+        }
+        self.candidates(min, max)
+            .into_iter()
             .map(|(id, _)| id)
             .filter(|&id| {
                 self.chunks(id).is_some_and(|own| {
@@ -303,6 +339,39 @@ impl ShapeLayer {
                 })
             })
             .collect()
+    }
+
+    /// Filled shapes holding the point, boundary included and holes excluded, ascending.
+    pub fn point_query(
+        &self,
+        at: WorldPos,
+        filter: &ShapeFilter,
+    ) -> Result<Vec<ShapeId>, ShapeError> {
+        let raw = raw_pos(at);
+        let found = self.candidates(raw, raw).into_iter();
+        let hits = found.filter(|(_, shape)| filter.matches(shape) && shape.contains(raw));
+        Ok(hits.map(|(id, _)| id).collect())
+    }
+
+    /// Every shape whose geometry touches the closed area, ascending. A side over
+    /// `MAX_REGION_SIDE` or more than `MAX_REGION_RESULTS` matches is `QueryLimit`.
+    pub fn region(
+        &self,
+        area: WorldAabb,
+        filter: &ShapeFilter,
+    ) -> Result<Vec<ShapeId>, ShapeError> {
+        let side = i64::from(MAX_REGION_SIDE.raw());
+        if (0..2).any(|k| area.max[k] - area.min[k] > side) {
+            return Err(ShapeError::QueryLimit);
+        }
+        let found = self.candidates(area.min, area.max).into_iter();
+        let hits =
+            found.filter(|(_, shape)| filter.matches(shape) && shape.touches(area.min, area.max));
+        let hits: Vec<ShapeId> = hits.map(|(id, _)| id).collect();
+        if hits.len() > MAX_REGION_RESULTS {
+            return Err(ShapeError::QueryLimit);
+        }
+        Ok(hits)
     }
 
     pub fn diff(&self) -> ShapeLayerDiff {
@@ -360,6 +429,9 @@ impl ShapeLayer {
         layer.high_water = diff.high_water;
         layer.removed = diff.removed.into_iter().collect();
         layer.overlay = diff.shapes.into_iter().collect();
+        for (&id, shape) in &layer.overlay {
+            layer.index.insert(id, shape.bounds());
+        }
         if layer.len() > MAX_LIVE_SHAPES {
             return Err(ShapeError::TooManyShapes);
         }

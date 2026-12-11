@@ -59,6 +59,29 @@ impl ShapeFlags {
     }
 }
 
+/// Which shapes a query sees: every `require` flag set, no `exclude` flag set, and a class in
+/// `classes`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShapeFilter {
+    pub require: ShapeFlags,
+    pub exclude: ShapeFlags,
+    pub classes: ClassRange,
+}
+
+impl ShapeFilter {
+    pub const ALL: Self = Self {
+        require: ShapeFlags(0),
+        exclude: ShapeFlags(0),
+        classes: ClassRange::ALL,
+    };
+
+    pub fn matches(&self, shape: &Shape) -> bool {
+        shape.flags.contains(self.require)
+            && shape.flags.0 & self.exclude.0 == 0
+            && self.classes.contains(shape.class)
+    }
+}
+
 /// Stored geometry, relative to the shape's anchor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ShapeGeometry {
@@ -101,6 +124,10 @@ pub enum WorldGeometry {
 pub const MAX_SHAPE_EXTENT: Fx = Fx(4096 << 16);
 /// The longest boundary segment after subdivision (rule 2): 128 units.
 pub const MAX_SEGMENT: Fx = Fx(128 << 16);
+/// The largest side of a `region` query: 4096 units.
+pub const MAX_REGION_SIDE: Fx = Fx(4096 << 16);
+/// The most shapes one `region` query may match.
+pub const MAX_REGION_RESULTS: usize = 65_536;
 pub const MAX_RING_POINTS: usize = 4096;
 pub const MAX_HOLES: usize = 256;
 
@@ -318,6 +345,65 @@ impl Shape {
         WorldAabb {
             min,
             max: [min[0] + max[0], min[1] + max[1]],
+        }
+    }
+
+    /// Whether a filled shape holds the raw point, its boundary and its holes' boundaries
+    /// included. Polylines hold nothing.
+    pub(crate) fn contains(&self, raw: [i64; 2]) -> bool {
+        let bounds = self.bounds();
+        let within = (0..2).all(|k| (bounds.min[k]..=bounds.max[k]).contains(&raw[k]));
+        let ShapeGeometry::Filled { outer, holes } = &self.geometry else {
+            return false;
+        };
+        let p = Vec2Fx::new(
+            Fx((raw[0] - bounds.min[0]) as i32),
+            Fx((raw[1] - bounds.min[1]) as i32),
+        );
+        within
+            && point_in_ring(outer, p) != RingSide::Outside
+            && holes
+                .iter()
+                .all(|hole| point_in_ring(hole, p) != RingSide::Inside)
+    }
+
+    /// Whether the shape's geometry (a filled shape's area, a polyline's segments) meets the
+    /// closed raw box. Only the box's part inside the shape's bounds matters, which keeps every
+    /// coordinate anchor-relative and small.
+    pub(crate) fn touches(&self, min: [i64; 2], max: [i64; 2]) -> bool {
+        let bounds = self.bounds();
+        let low = [0, 1].map(|k| min[k].max(bounds.min[k]) - bounds.min[k]);
+        let high = [0, 1].map(|k| max[k].min(bounds.max[k]) - bounds.min[k]);
+        if low[0] > high[0] || low[1] > high[1] {
+            return false;
+        }
+        let at = |x: i64, y: i64| Vec2Fx::new(Fx(x as i32), Fx(y as i32));
+        let corners = [
+            at(low[0], low[1]),
+            at(high[0], low[1]),
+            at(high[0], high[1]),
+            at(low[0], high[1]),
+        ];
+        let inside = |p: Vec2Fx| {
+            (low[0]..=high[0]).contains(&i64::from(p.x.raw()))
+                && (low[1]..=high[1]).contains(&i64::from(p.y.raw()))
+        };
+        let meets = |a: Vec2Fx, b: Vec2Fx| {
+            inside(a) || (0..4).any(|i| segments_meet(a, b, corners[i], corners[(i + 1) % 4]))
+        };
+        let cyclic =
+            |ring: &[Vec2Fx]| (0..ring.len()).any(|i| meets(ring[i], ring[(i + 1) % ring.len()]));
+        match &self.geometry {
+            ShapeGeometry::Polyline { points, closed, .. } => {
+                points.windows(2).any(|pair| meets(pair[0], pair[1]))
+                    || (*closed && cyclic(points))
+                    || points.last().is_some_and(|&p| inside(p))
+            }
+            ShapeGeometry::Filled { outer, holes } => {
+                cyclic(outer)
+                    || holes.iter().any(|hole| cyclic(hole))
+                    || self.contains([low[0] + bounds.min[0], low[1] + bounds.min[1]])
+            }
         }
     }
 
