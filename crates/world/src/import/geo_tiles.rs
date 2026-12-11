@@ -2,7 +2,7 @@
 //! sets every tile whose centre is inside an area (boundary included) or within half the line
 //! width of a line (closed), exactly, later features overwriting earlier ones.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use fixed::Fx;
 
@@ -15,6 +15,9 @@ type Raw = [i64; 2];
 const UNIT: i128 = 1 << 16;
 /// The most tiles one import may set: a full `TileBase`.
 const MAX_TILES: usize = MAX_BASE_CHUNKS * CHUNK_SIZE * CHUNK_SIZE;
+/// The most rasterization work one import may do, whether or not it sets tiles: scanline rows
+/// times edges for areas and rows times candidate columns for lines, charged before the work.
+pub const MAX_TILE_WORK: u64 = 1 << 28;
 
 fn floor_div(n: i128, d: i128) -> i128 {
     n.div_euclid(d)
@@ -58,20 +61,35 @@ fn square_at_most(a: u128, b: u128, c: u128) -> bool {
 #[derive(Default)]
 pub(crate) struct Raster {
     tiles: BTreeMap<TileCoord, Tile>,
+    chunks: BTreeSet<ChunkCoord>,
+    work: u64,
 }
 
 impl Raster {
+    /// Counts `amount` work against `MAX_TILE_WORK`.
+    fn charge(&mut self, amount: i128) -> Result<(), ImportError> {
+        let amount = u64::try_from(amount.max(0)).unwrap_or(u64::MAX);
+        self.work = self.work.saturating_add(amount);
+        if self.work > MAX_TILE_WORK {
+            let message = format!("more than {MAX_TILE_WORK} rasterization work");
+            return Err(ImportError::new("geo tiles", message));
+        }
+        Ok(())
+    }
+
     fn set(&mut self, x: i128, y: i128, tile: Tile) -> Result<(), ImportError> {
         let coord = |v: i128| {
             i32::try_from(v).map_err(|_| ImportError::new("geo tiles", "tile out of range"))
         };
-        self.tiles.insert(
-            TileCoord {
-                x: coord(x)?,
-                y: coord(y)?,
-            },
-            tile,
-        );
+        let at = TileCoord {
+            x: coord(x)?,
+            y: coord(y)?,
+        };
+        self.tiles.insert(at, tile);
+        if self.chunks.insert(at.split().0) && self.chunks.len() > MAX_BASE_CHUNKS {
+            let message = format!("more than {MAX_BASE_CHUNKS} chunks");
+            return Err(ImportError::new("geo tiles", message));
+        }
         if self.tiles.len() > MAX_TILES {
             return Err(ImportError::new(
                 "geo tiles",
@@ -92,7 +110,9 @@ impl Raster {
             .iter()
             .flat_map(|ring| (0..ring.len()).map(move |i| (ring[i], ring[(i + 1) % ring.len()])))
             .collect();
-        for row in first_at_or_after(lo.into(), 1)..=last_at_or_before(hi.into(), 1) {
+        let rows = first_at_or_after(lo.into(), 1)..=last_at_or_before(hi.into(), 1);
+        self.charge((rows.end() - rows.start() + 1) * edges.len() as i128)?;
+        for row in rows {
             let y = centre(row);
             // Crossings as fractions n / d with d > 0, by the half-open rule.
             let mut crossings: Vec<(i128, i128)> = Vec::new();
@@ -146,6 +166,20 @@ impl Raster {
             [p] => vec![(*p, *p)],
             _ => points.windows(2).map(|s| (s[0], s[1])).collect(),
         };
+        // Every segment's rows times its candidate columns per row, charged before any work.
+        let work = segments.iter().map(|&(a, b)| {
+            let (dx, dy) = (
+                (i128::from(b[0]) - i128::from(a[0])).abs(),
+                (i128::from(b[1]) - i128::from(a[1])).abs(),
+            );
+            let rows = (dy + 2 * r) / UNIT + 2;
+            let across = match dy {
+                0 => (dx + 2 * r) / UNIT,
+                _ => (dx * (2 * r + 2 * UNIT)) / (dy * UNIT) + 2 * r / UNIT,
+            };
+            rows * (across + 4)
+        });
+        self.charge(work.sum())?;
         for (a, b) in segments {
             let [ax, ay, bx, by] = [a[0], a[1], b[0], b[1]].map(i128::from);
             let (dx, dy) = (bx - ax, by - ay);

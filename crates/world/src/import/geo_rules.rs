@@ -358,6 +358,14 @@ pub fn build(
         // Tiles from the projected geometry, as lines or as rings; points set no tiles.
         let tiles = match (&feature.geometry, rule.tile) {
             (GeoGeometry::Line(line), Some(_)) => project(projection, line).map(|p| vec![p]),
+            (GeoGeometry::Area { outer, holes }, Some(_))
+                if holes.len() > MAX_HOLES
+                    || std::iter::once(outer)
+                        .chain(holes)
+                        .any(|r| r.len() > MAX_RING_POINTS) =>
+            {
+                Err("oversized")
+            }
             (GeoGeometry::Area { outer, holes }, Some(_)) => std::iter::once(outer)
                 .chain(holes)
                 .map(|ring| project(projection, ring))

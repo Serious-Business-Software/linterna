@@ -8,6 +8,7 @@ mod geo;
 mod geo_files;
 mod geo_rules;
 mod geo_tiles;
+pub use geo_tiles::MAX_TILE_WORK;
 mod ldtk;
 mod overpass;
 mod projection;
