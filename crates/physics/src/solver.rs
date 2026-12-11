@@ -549,9 +549,9 @@ impl FixedWorld {
                 if target_def.body == id || disabled.contains(&ordered_pair(id, target_def.body)) {
                     continue;
                 }
-                let ColliderShape::Convex(target_shape) = &target_def.shape else {
+                if matches!(target_def.shape, ColliderShape::TileMap { .. }) {
                     continue;
-                };
+                }
                 let target_view = ColliderView {
                     id: target_id,
                     body: target_def.body,
@@ -565,29 +565,45 @@ impl FixedWorld {
                     continue;
                 };
                 let target_position = relative_vec(&self.config, target.pose.position)?;
-                let target_convex = place_shape(
-                    target_shape,
-                    target_position,
-                    target.pose.rotation,
-                    target_def.local_pose,
-                );
                 let target_delta = deltas.get(&target_def.body).copied().unwrap_or_default();
                 let relative_delta = delta.sub(target_delta);
-                let Some(hit) = crate::cast::cast(&moving, &target_convex, relative_delta) else {
+                // Only a closing surface hit counts; edges and chains are thin solids whose
+                // segments are cast in ascending index, so the lower segment wins a tie.
+                let closing = |hit: crate::cast::CastHit| {
+                    hit.normal
+                        .filter(|&normal| crate::collide::dot_raw(relative_delta, normal) < 0)
+                        .map(|normal| (hit.toi, normal))
+                };
+                let found = match &target_def.shape {
+                    ColliderShape::Convex(target_shape) => {
+                        let target_convex = place_shape(
+                            target_shape,
+                            target_position,
+                            target.pose.rotation,
+                            target_def.local_pose,
+                        );
+                        crate::cast::cast(&moving, &target_convex, relative_delta).and_then(closing)
+                    }
+                    _ => place_segments(
+                        &target_def.shape,
+                        target_position,
+                        target.pose.rotation,
+                        target_def.local_pose,
+                    )
+                    .into_iter()
+                    .filter_map(|(_, segment)| {
+                        geom::segment_cast(&moving, &segment, relative_delta).and_then(closing)
+                    })
+                    .fold(None, |first: Option<(Fx, Vec2Fx)>, hit| {
+                        first.filter(|known| known.0 <= hit.0).or(Some(hit))
+                    }),
+                };
+                let Some((toi, normal)) = found else {
                     continue;
                 };
-                if crate::collide::dot_raw(relative_delta, hit.normal.unwrap_or_default()) >= 0 {
-                    continue;
-                }
-                let normal = hit.normal.or_else(|| {
-                    contact_manifold(&moving, &target_convex).map(|contact| contact.normal)
-                });
-                let Some(normal) = normal else {
-                    continue;
-                };
-                if best.is_none_or(|(toi, _, _, _)| hit.toi < toi) {
+                if best.is_none_or(|(known, _, _, _)| toi < known) {
                     let restitution = def.material.mix(target_def.material).restitution;
-                    best = Some((hit.toi, normal, restitution, target_delta));
+                    best = Some((toi, normal, restitution, target_delta));
                 }
             }
         }
@@ -849,7 +865,19 @@ impl FixedWorld {
                             .iter()
                             .any(|contact| contact.contact.depth > Fx::ZERO)
                     }
-                    ColliderShape::Edge(_) | ColliderShape::Chain(_) => false,
+                    ColliderShape::Edge(_) | ColliderShape::Chain(_) => {
+                        let position = relative_vec(&self.config, target.pose.position)?;
+                        let placed = place_segments(
+                            &target_def.shape,
+                            position,
+                            target.pose.rotation,
+                            target_def.local_pose,
+                        );
+                        placed.iter().any(|(_, segment)| {
+                            geom::segment_contact(&moving, segment)
+                                .is_some_and(|contact| contact.depth > Fx::ZERO)
+                        })
+                    }
                 };
                 if overlaps {
                     return Ok(true);
