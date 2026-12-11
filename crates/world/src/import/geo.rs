@@ -126,10 +126,13 @@ pub fn parse_decimal_e7(text: &str) -> Result<i64, String> {
     i64::try_from(value).map_err(|_| overflow())
 }
 
-/// How much output one parse may emit per input byte: each coordinate costs 16 and each
-/// property its key and value bytes, so a feature copied into many parts or relations cannot
-/// grow the output past 16 times the input.
+/// How much output one parse may emit per input byte: each emitted feature or part costs
+/// `PART_COST`, each coordinate 16, and each property and text ID its bytes, so a feature copied
+/// into many parts or relations, empty parts and huge keys cannot grow the output past 16 times
+/// the input.
 pub const MAX_OUTPUT_PER_INPUT_BYTE: u64 = 16;
+/// The fixed cost of one emitted feature or part, more than 16 times an empty GeoJSON part (`[],`).
+const PART_COST: u64 = 64;
 
 /// The output a parse has left (see `MAX_OUTPUT_PER_INPUT_BYTE`).
 pub(crate) struct OutputBudget(u64);
@@ -157,7 +160,11 @@ impl OutputBudget {
             .iter()
             .map(|(k, v)| k.len() + v.len())
             .sum();
-        let cost = 16 * coords as u64 + tags as u64;
+        let key = match &feature.source {
+            GeoSource::Feature(Some(GeoKey::Text(text))) => text.len(),
+            _ => 0,
+        };
+        let cost = PART_COST + 16 * coords as u64 + (tags + key) as u64;
         self.0 = self.0.checked_sub(cost).ok_or_else(|| {
             ImportError::new(
                 context,

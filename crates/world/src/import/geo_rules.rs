@@ -10,8 +10,8 @@ use serde::{Deserialize, Serialize};
 use super::{GeoFeature, GeoGeometry, GeoSource, ImportError, ImportReport, Projection};
 use crate::coords::{raw_pos, world_pos};
 use crate::shapes::{
-    MAX_RING_POINTS, MAX_SHAPE_EXTENT, Shape, ShapeBase, ShapeClass, ShapeFlags, ShapeId,
-    WorldGeometry,
+    MAX_HOLES, MAX_RING_POINTS, MAX_SHAPE_EXTENT, Shape, ShapeBase, ShapeClass, ShapeFlags,
+    ShapeId, WorldGeometry,
 };
 use crate::{Tile, TileBase};
 
@@ -301,7 +301,10 @@ fn shapes_for(
                 .iter()
                 .map(|h| ring(h))
                 .collect::<Result<Vec<_>, _>>()?;
-            if !fits(&outer) {
+            // Bounded before validation, so its cost (all hole pairs) stays bounded per feature.
+            let rings = || std::iter::once(&outer).chain(&holes);
+            let too_many = |r: &Vec<Raw>| r.len() > MAX_RING_POINTS || !fits(r);
+            if holes.len() > MAX_HOLES || rings().any(too_many) {
                 return Err("oversized");
             }
             let to_world = |ring: Vec<Raw>| ring.into_iter().map(world_pos).collect();
