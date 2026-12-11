@@ -831,7 +831,7 @@ impl FixedWorld {
                         return false;
                     };
                     crate::collide::dot_raw(delta, normal) < 0
-                        && !tile_face_is_internal(solid, hit.tile, normal)
+                        && !seam_is_internal(&self.topology, tile_id, hit.tile, normal)
                 }) else {
                     continue;
                 };
@@ -1023,7 +1023,7 @@ impl FixedWorld {
             let Some(tile_def) = self.topology.collider(tile_id) else {
                 continue;
             };
-            let ColliderShape::TileMap { solid, .. } = &tile_def.shape else {
+            let ColliderShape::TileMap { .. } = &tile_def.shape else {
                 continue;
             };
             let view = ColliderView {
@@ -1047,7 +1047,7 @@ impl FixedWorld {
             let Some(contact) = contact_manifold(shape, &tile_shape(tile)) else {
                 continue;
             };
-            if tile_face_is_internal(solid, tile, contact.normal) {
+            if seam_is_internal(&self.topology, tile_id, tile, contact.normal) {
                 continue;
             }
             let group = tile_contacts

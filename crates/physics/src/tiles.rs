@@ -149,6 +149,35 @@ pub(crate) fn tile_face_is_internal(solid: &[TileCoord], tile: TileCoord, normal
         || (normal.y < Fx::ZERO && occupied(0, -1))
 }
 
+/// Whether a face of tile map `id` is internal (shapes and maps contract, fixed rule 7): the
+/// neighbor cell is solid in the same map or, for a map on a keyed body only, in another
+/// non-sensor tile map on that body with an equal filter and material. Streamed chunks all hang
+/// on `STREAM_BODY`, so a body crossing a chunk border never snags; game bodies keep the old rule.
+pub(crate) fn seam_is_internal(
+    state: &CommandState,
+    id: ColliderId,
+    tile: TileCoord,
+    normal: Vec2Fx,
+) -> bool {
+    let internal = |def: &ColliderDef| match &def.shape {
+        ColliderShape::TileMap { solid, .. } => tile_face_is_internal(solid, tile, normal),
+        _ => false,
+    };
+    let Some(def) = state.collider(id) else {
+        return false;
+    };
+    internal(def)
+        || crate::keyed::is_keyed(def.body.0)
+            && state.colliders.iter().any(|(&other, sibling)| {
+                other != id
+                    && sibling.body == def.body
+                    && sibling.filter == def.filter
+                    && sibling.material == def.material
+                    && sibling.kind != ColliderKind::Sensor
+                    && internal(sibling)
+            })
+}
+
 /// Whether a tile lies inside `bounds`. Negative coordinates use Euclidean offsets.
 pub fn tile_in_bounds(bounds: TileRect, at: TileCoord) -> bool {
     let dx = i64::from(at.x) - i64::from(bounds.min.x);

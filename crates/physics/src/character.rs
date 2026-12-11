@@ -144,7 +144,12 @@ pub fn move_character(
     };
     let solids = staged_solids(config, state)?;
     let tiles = staged_tile_maps(state)?;
-    Ok(resolve_with_tiles(request, &mover, &solids, &tiles))
+    let view = StagedView {
+        solids: &solids,
+        tiles: &tiles,
+        seams: Some(state),
+    };
+    Ok(resolve_in(request, &mover, view))
 }
 
 fn relative(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, PhysicsError> {
@@ -167,6 +172,8 @@ struct SweepHit {
 struct StagedView<'a, 'b> {
     solids: &'a [StagedCollider],
     tiles: &'a [StagedTileMap<'b>],
+    /// The staged topology, when known, for keyed tile seams (fixed rule 7).
+    seams: Option<&'b CommandState>,
 }
 
 impl SweepHit {
@@ -191,7 +198,22 @@ pub fn resolve_with_tiles(
     solids: &[StagedCollider],
     tiles: &[StagedTileMap<'_>],
 ) -> CharacterResult {
-    let view = StagedView { solids, tiles };
+    resolve_in(
+        request,
+        mover,
+        StagedView {
+            solids,
+            tiles,
+            seams: None,
+        },
+    )
+}
+
+fn resolve_in(
+    request: &CharacterMove,
+    mover: &CharacterMover,
+    view: StagedView,
+) -> CharacterResult {
     let inflated = mover.shape.inflate(request.skin);
     let start = mover.position;
     let mut position = start;
@@ -460,7 +482,7 @@ fn sweep(
             continue;
         }
         let Some(hit) = cast_tile_map_where(placed, tile.bounds, tile.solid, delta, |hit| {
-            !tile_hit_is_internal(*tile, hit)
+            !tile_hit_is_internal(*tile, hit, view.seams)
                 && hit
                     .hit
                     .normal
@@ -489,10 +511,15 @@ fn tile_eligible(tile: StagedTileMap<'_>, mover: &CharacterMover) -> bool {
 ///
 /// A continuous wall is stored as adjacent cells, so its internal seams are not union-boundary
 /// faces. Ignoring those hits keeps a near-wall slide from catching on a cell corner.
-fn tile_hit_is_internal(tile: StagedTileMap<'_>, hit: TileCastHit) -> bool {
-    hit.hit
-        .normal
-        .is_some_and(|normal| tile_face_is_internal(tile.solid, hit.tile, normal))
+fn tile_hit_is_internal(
+    tile: StagedTileMap<'_>,
+    hit: TileCastHit,
+    seams: Option<&CommandState>,
+) -> bool {
+    hit.hit.normal.is_some_and(|normal| match seams {
+        Some(state) => seam_is_internal(state, tile.id, hit.tile, normal),
+        None => tile_face_is_internal(tile.solid, hit.tile, normal),
+    })
 }
 
 fn probe(
