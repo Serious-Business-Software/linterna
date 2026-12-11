@@ -6195,3 +6195,29 @@ Results: test 30 passes:
 - **Refusals:** one point and a clockwise cutter are refused.
 
 The repair report test counts a bowtie's dropped lobe (50), a sliver (20) and a ring that cleans to a line (0) as three rings and 70 doubled area. Its polygons equal `repair`'s, and it reports nothing for a clean square. Tests 27 to 29, the `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-16] `ShapeLayer::cut`
+
+Plan: new `crates/world/src/shape_cut.rs` holds `Cutter` (re-exported through `world::shapes`) and `ShapeLayer::cut`, following rule 8:
+- **Cutter checks:** a convex cutter must be counterclockwise, strictly convex and simple, with 3 to 64 points. A circle has 8 to 64 sides and a positive radius; vertex `k` sits at `k / sides` turns, its angle bits and each coordinate rounded once by rule 1. Either must be at most `MAX_SHAPE_EXTENT` across, else `InvalidCutter`.
+- **Filled targets:** every live shape whose bounds meet the cutter's and that matches the filter is cut in ascending ID, in its anchor-relative frame. A filled target goes through `subtract_convex`; it is unchanged when the rings come back as they were or repair to the original, otherwise `repair` runs with `min_area2 = 2 * min_area_raw`.
+- **Polyline targets:** a polyline goes through `clip_polyline`, with a closed one passed with its first point repeated. Per the coordinator, when the last part ends and the first part starts at the original first vertex, the two are joined, so a loop cut once becomes one open polyline. Ghosts stay only on surviving original ends.
+- **IDs:** pieces sort by their first vertex. The piece holding the target's first vertex (inside or on a filled piece, or a vertex of a polyline part) keeps the ID through a new crate-private `ShapeLayer::replace`; otherwise the target is removed, and the rest are inserted as new IDs.
+- **Atomicity:** every target is planned before anything is applied, and the plan is applied to a clone that replaces the layer only on success. Any failure is `CutDegenerate` naming the target and leaves the layer unchanged.
+
+The first failing test is test 31, `cutting_terrain_keeps_ids_and_drops_bodies` in `crates/physics/tests/terrain_cut.rs`, which fails on the parent because `Cutter` and `ShapeLayer::cut` are missing.
+
+Results: test 31 passes:
+- **Falling through the hole:** a sleeping two-box stack of non-CCD bodies on a slab wakes when a cut's changes go through `sync_commands`, and falls below the slab within 60 ticks. The slab's left piece keeps its ID and class data, and the right piece is `Added`.
+- **Unchanged targets:** cutters touching from outside or missing, and a filter excluding the target, change and report nothing.
+- **Cutting filled shapes:**
+  - A cutter inside a target adds a hole under the same ID.
+  - Cutting away the first vertex's corner removes the target and adds its remains.
+  - Cutting a target away entirely removes it.
+  - A band across two targets gives `Replaced`, `Added`, `Replaced`, `Added` in target order.
+  - A piece under `min_area_raw` is dropped.
+- **Atomic failure:** a cut that would leave two holes touching at a vertex fails with `CutDegenerate(second)`, after the first target was planned cleanly, and the layer is unchanged.
+- **Cutters:** five invalid cutters are refused, and a 12-sided circle cuts a 12-vertex hole.
+- **Polylines:** an open one-sided line splits in two with ghosts only on the original ends. A closed loop cut once becomes the single open polyline `(24,10) .. (26,10)` under its ID.
+
+The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.

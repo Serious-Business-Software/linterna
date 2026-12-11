@@ -226,6 +226,21 @@ impl ShapeLayer {
         Ok(ShapeChange::Removed(id))
     }
 
+    /// Puts new geometry under a live shape's ID.
+    pub(crate) fn replace(&mut self, id: ShapeId, shape: Shape) -> Result<ShapeChange, ShapeError> {
+        if self.get(id).is_none() {
+            return Err(ShapeError::UnknownShape(id));
+        }
+        shape.validate()?;
+        if let Some(old) = self.overlay.remove(&id) {
+            self.index.remove(id, old.bounds());
+        }
+        self.index.insert(id, shape.bounds());
+        self.overlay.insert(id, shape);
+        self.edited();
+        Ok(ShapeChange::Replaced(id))
+    }
+
     fn base_shape(&self, id: ShapeId) -> Option<&Shape> {
         self.base.as_ref()?.shapes.get(&id)
     }
@@ -306,7 +321,7 @@ impl ShapeLayer {
 
     /// The live shapes whose closed bounds meet the closed raw box, ascending, from the base index
     /// (removed IDs drop out, replaced ones resolve to the overlay) and the overlay index.
-    fn candidates(&self, min: [i64; 2], max: [i64; 2]) -> Vec<(ShapeId, &Shape)> {
+    pub(crate) fn candidates(&self, min: [i64; 2], max: [i64; 2]) -> Vec<(ShapeId, &Shape)> {
         let mut ids = BTreeSet::new();
         if let Some(base) = &self.base {
             base.index.candidates(min, max, &mut ids);
