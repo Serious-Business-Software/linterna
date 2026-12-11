@@ -8,6 +8,7 @@ mod collide;
 mod ring;
 mod segment;
 mod split;
+mod subtract;
 mod wide;
 
 pub use cast::{CAST_STEP_BUDGET, CastHit, cast};
@@ -16,6 +17,7 @@ use fixed::{Fx, Vec2Fx};
 pub use ring::{RingSide, point_in_ring, ring_area2, ring_is_simple};
 pub use segment::{chain_segments, front_normal, segment_cast, segment_contact};
 pub use split::split_convex_polygon;
+pub use subtract::{Polygon, subtract_convex};
 pub use wide::mul_round_div;
 
 /// Solver and predicate helpers: public for `physics` and `world`, not part of the supported API.

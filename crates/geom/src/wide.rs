@@ -71,3 +71,23 @@ pub fn mul_round_div(a: i128, b: i128, d: i128) -> Result<i128, GeomError> {
     let value = i128::try_from(quotient).map_err(|_| GeomError::OutOfRange)?;
     Ok(if negative { -value } else { value })
 }
+
+/// How `a * b` compares with `c * d`, with both products held exactly.
+pub(crate) fn cmp_products(a: i128, b: i128, c: i128, d: i128) -> std::cmp::Ordering {
+    let signed = |x: i128, y: i128| {
+        let magnitude = mul_wide(x.unsigned_abs(), y.unsigned_abs());
+        let negative = (x < 0) != (y < 0) && magnitude != (0, 0);
+        (negative, magnitude)
+    };
+    match (signed(a, b), signed(c, d)) {
+        ((false, p), (false, q)) => p.cmp(&q),
+        ((true, p), (true, q)) => q.cmp(&p),
+        ((negative, _), _) => {
+            if negative {
+                std::cmp::Ordering::Less
+            } else {
+                std::cmp::Ordering::Greater
+            }
+        }
+    }
+}

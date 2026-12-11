@@ -228,6 +228,10 @@ pub struct FractureIds {
 /// parent's filter, material and kind. `Ok(None)` changes nothing: the line misses, or a piece is
 /// too small, has too many vertices for this world, or reaches past `max_shape_extent` from its
 /// centroid.
+///
+/// The two pieces touch along the cut, so they contact each other on the next tick unless the
+/// game's collision filter keeps them apart. A piece much larger than about 68 by 68 units is
+/// `LimitExceeded`, because its exact inertia denominator no longer fits `i128`.
 pub fn fracture(
     world: &PhysicsWorld,
     collider: ColliderId,
