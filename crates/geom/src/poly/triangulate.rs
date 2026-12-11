@@ -1,8 +1,9 @@
-//! Deterministic ear-clipping triangulation for simple polygons.
+//! Deterministic ear-clipping triangulation for simple polygons, moved from `nav` (shapes and
+//! maps contract, SA-17b); `nav::triangulate` wraps it and maps the errors back.
 
-use crate::geom::{
-    NavError, Point, collinear, cross, point_in_polygon, polygon_area2, segments_touch,
-};
+use super::{collinear, cross, point_in_polygon, polygon_area2, segments_touch};
+use crate::GeomError;
+use fixed::Vec2Fx as Point;
 
 /// A triangulated polygon. Triangles index into `vertices` and wind counterclockwise.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct Triangulation {
 ///
 /// The loop may be clockwise or counterclockwise on input. Ears are clipped in index order, so
 /// equal input always gives equal output.
-pub fn triangulate_simple(outer: &[Point]) -> Result<Triangulation, NavError> {
+pub fn triangulate_simple(outer: &[Point]) -> Result<Triangulation, GeomError> {
     validate(outer)?;
     let vertices = outer.to_vec();
     let mut ring: Vec<u32> = (0..outer.len() as u32).collect();
@@ -35,20 +36,20 @@ pub fn triangulate_simple(outer: &[Point]) -> Result<Triangulation, NavError> {
 /// Loops may be clockwise or counterclockwise on input. Holes are bridged into the outer loop
 /// from their rightmost vertex, then ears are clipped in index order, so equal input always gives
 /// equal output.
-pub fn triangulate(outer: &[Point], holes: &[Vec<Point>]) -> Result<Triangulation, NavError> {
+pub fn triangulate(outer: &[Point], holes: &[Vec<Point>]) -> Result<Triangulation, GeomError> {
     validate(outer)?;
     for (i, hole) in holes.iter().enumerate() {
         validate(hole)?;
         if !point_in_polygon(outer, hole[0]) {
-            return Err(NavError::HoleOutside);
+            return Err(GeomError::HoleOutside);
         }
         for other in holes.iter().take(i) {
             if loops_touch(hole, other) {
-                return Err(NavError::SelfIntersecting);
+                return Err(GeomError::SelfIntersecting);
             }
         }
         if loops_touch(outer, hole) {
-            return Err(NavError::SelfIntersecting);
+            return Err(GeomError::SelfIntersecting);
         }
     }
     let mut vertices = outer.to_vec();
@@ -92,13 +93,13 @@ fn bridge(
     hole: &[u32],
     source_outer: &[Point],
     source_holes: &[Vec<Point>],
-) -> Result<Vec<u32>, NavError> {
+) -> Result<Vec<u32>, GeomError> {
     let h = (0..hole.len())
         .max_by_key(|&i| {
             let p = vertices[hole[i] as usize];
             (p.x.raw(), !p.y.raw())
         })
-        .ok_or(NavError::TooFewVertices)?;
+        .ok_or(GeomError::TooFewPoints)?;
     let from = vertices[hole[h] as usize];
     let mut best: Option<(u128, usize)> = None;
     for (at, &candidate) in outer.iter().enumerate() {
@@ -113,18 +114,18 @@ fn bridge(
             best = Some((distance, at));
         }
     }
-    let (_, at) = best.ok_or(NavError::HoleOutside)?;
+    let (_, at) = best.ok_or(GeomError::HoleOutside)?;
     let mid = Point::new(
         fixed::Fx((from.x.raw() + vertices[outer[at] as usize].x.raw()) / 2),
         fixed::Fx((from.y.raw() + vertices[outer[at] as usize].y.raw()) / 2),
     );
     for hole_points in source_holes {
         if point_in_polygon(hole_points, mid) {
-            return Err(NavError::HoleOutside);
+            return Err(GeomError::HoleOutside);
         }
     }
     if !point_in_polygon(source_outer, mid) {
-        return Err(NavError::HoleOutside);
+        return Err(GeomError::HoleOutside);
     }
     let mut merged = Vec::with_capacity(outer.len() + hole.len() + 2);
     merged.extend_from_slice(&outer[..=at]);
@@ -169,28 +170,28 @@ fn bridge_clear(
     true
 }
 
-fn validate(points: &[Point]) -> Result<(), NavError> {
+fn validate(points: &[Point]) -> Result<(), GeomError> {
     if points.len() < 3 {
-        return Err(NavError::TooFewVertices);
+        return Err(GeomError::TooFewPoints);
     }
     for i in 0..points.len() {
         let a = points[i];
         let b = points[(i + 1) % points.len()];
         let c = points[(i + 2) % points.len()];
         if a == b || collinear(a, b, c) {
-            return Err(NavError::Degenerate);
+            return Err(GeomError::Degenerate);
         }
         for j in (i + 2)..points.len() {
             if i == 0 && j == points.len() - 1 {
                 continue;
             }
             if segments_touch(a, b, points[j], points[(j + 1) % points.len()]) {
-                return Err(NavError::SelfIntersecting);
+                return Err(GeomError::SelfIntersecting);
             }
         }
     }
     if polygon_area2(points) == 0 {
-        return Err(NavError::Degenerate);
+        return Err(GeomError::Degenerate);
     }
     Ok(())
 }
@@ -216,7 +217,7 @@ fn without_collinear(vertices: &[Point], mut ring: Vec<u32>) -> Vec<u32> {
     }
 }
 
-fn clip(vertices: &[Point], mut ring: Vec<u32>) -> Result<Vec<[u32; 3]>, NavError> {
+fn clip(vertices: &[Point], mut ring: Vec<u32>) -> Result<Vec<[u32; 3]>, GeomError> {
     let mut triangles = Vec::with_capacity(ring.len().saturating_sub(2));
     while ring.len() > 3 {
         let mut clipped = false;
@@ -248,7 +249,7 @@ fn clip(vertices: &[Point], mut ring: Vec<u32>) -> Result<Vec<[u32; 3]>, NavErro
             break;
         }
         if !clipped {
-            return Err(NavError::Degenerate);
+            return Err(GeomError::Degenerate);
         }
     }
     if cross(
@@ -257,7 +258,7 @@ fn clip(vertices: &[Point], mut ring: Vec<u32>) -> Result<Vec<[u32; 3]>, NavErro
         vertices[ring[2] as usize],
     ) <= 0
     {
-        return Err(NavError::Degenerate);
+        return Err(GeomError::Degenerate);
     }
     triangles.push([ring[0], ring[1], ring[2]]);
     Ok(triangles)

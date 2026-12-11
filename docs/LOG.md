@@ -6248,3 +6248,18 @@ Results: the test passes with no source change. The `world`, `physics` and `geom
 Plan: the six predicates of `nav/src/geom.rs` (`polygon_area2`, `cross`, `collinear`, `point_in_polygon`, `point_on_segment`, `segments_touch`) move unchanged into `crates/geom/src/poly/mod.rs`, a module directory published as `geom::poly`, so later polygon helpers sit beside them. `NavError`, `NavPolygon` and `Point` stay in `nav/src/geom.rs`, which re-exports the six through `pub use ::geom::poly::{...}`. Every existing path (`nav::geom::cross`, `nav::point_in_polygon`, `crate::geom::segments_touch` inside nav) resolves as before. `nav` gains a path dependency on the workspace `geom` crate. Because nav has both a `geom` module and the `geom` crate, its root re-export now names the module as `crate::geom` and the re-export names the crate as `::geom`. No test is added (`--no-test-reason`): the step only moves code, and test 2 and the rest of nav's tests rerun unchanged.
 
 Results: nav's tests (test 2 included), the `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass. The diff counts 168 source lines: the 85-line move counted on both sides plus the re-export and module lines.
+
+## [SA-17b] `geom::triangulate` and `triangulate_simple`, with nav wrappers
+
+Plan: `nav/src/triangulate.rs` moves to `crates/geom/src/poly/triangulate.rs` with `git mv`, so git records the rename. Its edits:
+- **Imports:** the predicates come from `geom::poly`, and `Point` is `fixed::Vec2Fx`.
+- **Errors:** `NavError::TooFewVertices` becomes `GeomError::TooFewPoints`; `Degenerate`, `SelfIntersecting` and `HoleOutside` keep their names.
+
+`geom` exports `Triangulation`, `triangulate` and `triangulate_simple` at its root and from `geom::poly`. `nav` keeps `pub mod triangulate` as an inline module in its `lib.rs`. It holds `pub use ::geom::Triangulation` and the two wrappers with unchanged signatures, mapping errors back (`TooFewPoints` to `TooFewVertices`, `SelfIntersecting`, `HoleOutside` and `OutOfRange` by name, anything else to `Degenerate`, which triangulation never returns). The frozen `nav/tests/holes.rs` imports (`nav::triangulate::triangulate`, `nav::{NavError, point_in_polygon, polygon_area2}`) and nav's own `crate::triangulate::...` paths resolve unchanged.
+
+The first failing test is test 32, `geom_triangulation_matches_nav` in `crates/nav/tests/geom_triangulation.rs`, which fails on the parent because `geom::triangulate` and `geom::triangulate_simple` are missing. On nav's square, L-shape, clockwise, bowtie, collinear and two-point loops, and its one-hole, two-hole, concave-bridge, clockwise-hole, overlapping-hole, outside-hole and no-hole fixtures, it checks:
+- geom's results, errors mapped, equal both nav paths;
+- geom's errors are `SelfIntersecting`, `Degenerate` and `TooFewPoints` where expected;
+- a nav `Triangulation` value is a `geom::Triangulation`.
+
+Results: test 32 passes, and nav's frozen tests (2, `holes`, `triangulate`, `mesh` and the rest) pass unchanged. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass. The diff counts 80 source lines with the rename counted only by its edits (23 added and 22 removed in the moved file, 30 in nav's `lib.rs`, 5 in geom).

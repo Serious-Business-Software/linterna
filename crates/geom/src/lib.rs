@@ -18,6 +18,7 @@ pub use cast::{CAST_STEP_BUDGET, CastHit, cast};
 pub use clip::clip_polyline;
 pub use collide::{Contact, Convex, contact};
 use fixed::{Fx, Vec2Fx};
+pub use poly::{Triangulation, triangulate, triangulate_simple};
 pub use repair::{RepairReport, repair, repair_with_report};
 pub use ring::{RingSide, point_in_ring, ring_area2, ring_is_simple};
 pub use segment::{chain_segments, front_normal, segment_cast, segment_contact};

@@ -3,6 +3,10 @@
 
 use fixed::Vec2Fx;
 
+mod triangulate;
+
+pub use triangulate::{Triangulation, triangulate, triangulate_simple};
+
 /// Returns twice the signed area of a loop, using raw coordinates. Counterclockwise is positive.
 pub fn polygon_area2(points: &[Vec2Fx]) -> i128 {
     let mut sum: i128 = 0;
