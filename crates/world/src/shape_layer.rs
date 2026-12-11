@@ -23,7 +23,7 @@ pub enum ShapeChange {
 }
 
 /// Tile chunks, half-open: `min <= c < end` per axis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChunkBounds {
     pub min: ChunkCoord,
     pub end: ChunkCoord,

@@ -26,6 +26,7 @@ mod serde_fx;
 mod shape_layer;
 pub mod shapes;
 mod state;
+pub mod stream;
 mod sweep;
 mod tile_base;
 mod tile_sprites;
