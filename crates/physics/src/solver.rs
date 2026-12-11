@@ -61,6 +61,13 @@ struct Manifold {
     points: Vec<ManifoldPoint>,
 }
 
+/// Parked bodies' solver state, held out of one tick's solve.
+struct Aside {
+    bodies: BTreeMap<BodyId, FixedBody>,
+    joints: BTreeMap<JointId, JointWarm>,
+    contacts: BTreeMap<ContactKey, ContactImpulse>,
+}
+
 type DecodedState = (
     CommandState,
     BTreeMap<BodyId, FixedBody>,
@@ -117,6 +124,7 @@ impl PhysicsFactory for FixedFactory {
                 | Capability::JointLoad
                 | Capability::CcdMotion
                 | Capability::TileContacts
+                | Capability::Parking
         )
     }
 
@@ -205,6 +213,48 @@ impl FixedWorld {
                 body.still = 0;
             }
             pending.extend(links.get(&id).into_iter().flatten().copied());
+        }
+    }
+
+    /// Takes parked bodies out of the solve (fixed rule 12): their rows, colliders, joints and warm
+    /// rows wait aside, so no contact, joint, integration or wake (keyed removal, `EditTiles`)
+    /// reaches them, and [`Self::bring_back`] returns them untouched.
+    fn set_aside(&mut self) -> Aside {
+        let parked = self.topology.parked.clone();
+        let on_parked = |def: &ColliderDef| parked.contains(&def.body);
+        let colliders: BTreeSet<ColliderId> = (self.topology.colliders.iter())
+            .filter(|(_, def)| on_parked(def))
+            .map(|(&id, _)| id)
+            .collect();
+        let topology = &mut self.topology;
+        topology.colliders.retain(|id, _| !colliders.contains(id));
+        topology.bodies.retain(|id, _| !parked.contains(id));
+        let joints = take_where(&mut topology.joints, |_, joint| {
+            joint.bodies.iter().any(|body| parked.contains(body))
+        });
+        Aside {
+            bodies: take_where(&mut self.bodies, |id, _| parked.contains(id)),
+            joints: take_where(&mut self.joint_warm, |id, _| joints.contains_key(id)),
+            contacts: take_where(&mut self.contact_warm, |key, _| {
+                colliders.contains(&key.first) || colliders.contains(&key.second)
+            }),
+        }
+    }
+
+    /// Returns parked state after the solve, dropping warm rows whose joint or other collider the
+    /// batch removed, and marks every body row with its parked flag.
+    fn bring_back(&mut self, aside: Aside) {
+        let topology = &self.topology;
+        self.bodies.extend(aside.bodies);
+        let joints = aside.joints.into_iter();
+        (self.joint_warm).extend(joints.filter(|(id, _)| topology.joints.contains_key(id)));
+        let contacts = aside.contacts.into_iter().filter(|(key, _)| {
+            topology.colliders.contains_key(&key.first)
+                && topology.colliders.contains_key(&key.second)
+        });
+        self.contact_warm.extend(contacts);
+        for (id, body) in &mut self.bodies {
+            body.parked = topology.is_parked(*id);
         }
     }
 
@@ -2530,13 +2580,13 @@ impl PhysicsBackend for FixedWorld {
         let staged = self.topology.stage(&self.config, commands)?;
         if staged.regular.iter().any(|command| {
             matches!(command, PhysicsCommand::InsertCollider(_, def) if def.shape.segment_parts().is_some())
-                || matches!(command, PhysicsCommand::Park(_) | PhysicsCommand::Unpark(_))
         }) {
             return Err(PhysicsError::InvalidValue("unsupported by this profile"));
         }
         let mut next = self.clone();
         next.topology = staged.state.clone();
         next.sync_bodies(&staged.state);
+        let aside = next.set_aside();
         next.wake_on_keyed_removal(&self.topology, &staged.regular);
         let again = keyed::reinserted(&staged.regular);
         next.contact_warm
@@ -2552,6 +2602,7 @@ impl PhysicsBackend for FixedWorld {
         next.stats = stats;
         next.check_envelope()?;
         next.topology = staged.state;
+        next.bring_back(aside);
         *self = next;
         Ok(TickResult {
             tick: self.topology.tick(),
@@ -2635,7 +2686,25 @@ impl PhysicsBackend for FixedWorld {
         )
     }
 
+    fn is_parked(&self, id: BodyId) -> bool {
+        self.topology.is_parked(id)
+    }
+
     fn debug_draw(&self, _flags: DebugFlags, _sink: &mut dyn DebugSink) {}
+}
+
+/// Removes and returns the entries `pick` selects.
+fn take_where<K: Ord + Copy, V>(
+    map: &mut BTreeMap<K, V>,
+    mut pick: impl FnMut(&K, &V) -> bool,
+) -> BTreeMap<K, V> {
+    let keys: Vec<K> = (map.iter())
+        .filter(|(k, v)| pick(k, v))
+        .map(|(k, _)| *k)
+        .collect();
+    keys.into_iter()
+        .filter_map(|k| map.remove_entry(&k))
+        .collect()
 }
 
 fn ordered_pair(a: BodyId, b: BodyId) -> (BodyId, BodyId) {
