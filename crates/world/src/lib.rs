@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod autotile;
+mod boundary;
 mod coords;
 mod distance;
 mod draw;

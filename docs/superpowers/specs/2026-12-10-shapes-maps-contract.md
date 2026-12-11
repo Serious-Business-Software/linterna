@@ -121,7 +121,7 @@ fn is_keyed(raw: u64) -> bool;
 struct ShapeColliderSettings { filter: CollisionFilter, material: Material }
 trait ShapePolicy { fn collider(&self, class: ShapeClass, flags: ShapeFlags) -> Option<ShapeColliderSettings>; }
 fn shape_colliders(layer_index: u8, layer: &ShapeLayer, id: ShapeId, policy: &dyn ShapePolicy, origin: WorldPos)
-    -> Result<Vec<(ColliderId, ColliderDef)>, PhysicsError>;          // all on STREAM_BODY
+    -> Result<Vec<(ColliderId, ColliderDef)>, PhysicsError>;          // all on STREAM_BODY; an unknown id is InvalidValue
 fn sync_commands(world: &PhysicsWorld, layer_index: u8, layer: &ShapeLayer, changed: &[ShapeChange],
     policy: &dyn ShapePolicy, resident: &dyn Fn(ShapeId) -> bool) -> Result<Vec<PhysicsCommand>, PhysicsError>;
 
@@ -174,7 +174,9 @@ impl Shape {
     fn rings(&self) -> u16;                      // 1 for a polyline, 1 + holes for a filled shape
     fn bounds(&self) -> WorldAabb;
 }
-/// One run of a shape's collision boundary after stitching (Fixed rule 15), anchor-relative.
+/// One run of a shape's collision boundary after stitching (Fixed rule 15), anchor-relative. `ring` is 0 for a polyline or
+/// an outer ring and `1 + hole index` for a hole; segment indices (`first_segment`, `ShapeHit::segment`) count per ring after
+/// subdivision, and `piece` numbers a ring's runs from 0 in ascending `first_segment`.
 struct BoundaryRun { ring: u16, piece: u16, first_segment: u32, points: Arc<[Vec2Fx]>, closed: bool, ghost: [Option<Vec2Fx>; 2], sided: Sidedness }
 enum ShapeChange { Added(ShapeId), Removed(ShapeId), Replaced(ShapeId) }
 struct ShapeFilter { require: ShapeFlags, exclude: ShapeFlags, classes: ClassRange }

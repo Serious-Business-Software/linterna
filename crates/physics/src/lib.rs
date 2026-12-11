@@ -30,6 +30,7 @@ mod math;
 mod place;
 pub mod scripted;
 mod sensors;
+pub mod shapes;
 mod solver;
 mod tiles;
 pub mod topology;

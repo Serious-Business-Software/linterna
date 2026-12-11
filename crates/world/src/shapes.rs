@@ -9,6 +9,7 @@ use geom::{RingSide, point_in_ring, ring_area2, ring_is_simple};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
+pub use crate::boundary::*;
 pub use crate::shape_layer::*;
 
 /// A shape's ID in its layer. 0 is never valid, and IDs are never reused.
