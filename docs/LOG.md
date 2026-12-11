@@ -6221,3 +6221,9 @@ Results: test 31 passes:
 - **Polylines:** an open one-sided line splits in two with ghosts only on the original ends. A closed loop cut once becomes the single open polyline `(24,10) .. (26,10)` under its ID.
 
 The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-16b] A cut never adds material
+
+Plan: SA-16 followed rule 8 literally. When a cut's notch reached a hole at a single point, the outer and the hole linked into one self-touching ring, repair split the hole off, and since no outer strictly contains its first vertex (it lies on the outer) the hole was dropped and its area filled in. The cut succeeded while adding material. Per the coordinator, `cut` now repairs with `min_area2 = 0` through `repair_with_report` and refuses, with `CutDegenerate`, any target whose repair dropped a ring of nonzero area. `min_area_raw` then drops whole pieces by their outer's area, holes included, so a small hole is never dropped from a kept piece. Rule 8 in the contract gains a sentence saying so. The first failing test is `cut_refuses_to_fill_a_hole` in `crates/world/tests/cut_never_fills.rs`, the wedge-apex-at-hole-corner scene, which fails on the parent because SA-16 returns `Ok` with the hole filled.
+
+Results: the wedge cut is refused with `CutDegenerate(id)`, and the layer and its revision are unchanged. Test 31 still passes, including its sliver-piece case. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.

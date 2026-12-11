@@ -6,7 +6,10 @@ use crate::geometry::{GRID_MAX, GRID_MIN};
 use crate::shapes::*;
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use geom::raw::orient;
-use geom::{Polygon, clip_polyline, repair, ring_is_simple, round_div, subtract_convex};
+use geom::{
+    Polygon, clip_polyline, repair_with_report, ring_area2, ring_is_simple, round_div,
+    subtract_convex,
+};
 
 /// A cutter, relative to the cut position: a convex, counterclockwise ring of at most 64 points,
 /// or a circle of 8 to 64 sides. Either is at most `MAX_SHAPE_EXTENT` across.
@@ -72,7 +75,9 @@ impl ShapeLayer {
     /// matches `filter` and touches it, in ascending ID (fixed rule 8). An unchanged target keeps
     /// its ID and reports nothing; otherwise the piece holding the target's first vertex keeps the
     /// ID (`Replaced`), or the target is `Removed`, and every other piece is `Added` in the order
-    /// of its first vertex. Filled pieces are repaired and pieces under `min_area_raw` dropped;
+    /// of its first vertex. Filled pieces are repaired, a target whose repair would drop a ring
+    /// with area is refused (a cut never adds material), and pieces whose outer is under
+    /// `min_area_raw` are dropped with their holes;
     /// new polyline ends have no ghosts, and a closed polyline cut once becomes one open polyline
     /// starting where the cut ends. A target that cannot be repaired fails the whole cut with
     /// `CutDegenerate` and changes nothing.
@@ -162,14 +167,22 @@ fn cut_one(
                 .cloned()
                 .collect();
             let rings = subtract_convex(&target, &cutter).map_err(|_| degenerate)?;
-            if rings == original
-                || repair(rings.clone(), 0).map_err(|_| degenerate)? == [target.clone()]
-            {
+            if rings == original {
+                return Ok(None);
+            }
+            // Repair keeps every ring of any area; dropping one with area (a hole whose first
+            // vertex the cut put on the outer) would add material, so the cut is refused.
+            let (repaired, report) = repair_with_report(rings, 0).map_err(|_| degenerate)?;
+            if report.dropped_area2 != 0 {
+                return Err(degenerate);
+            }
+            if repaired == [target.clone()] {
                 return Ok(None);
             }
             let min_area2 = 2 * i128::from(min_area_raw);
+            let big = |polygon: &Polygon| ring_area2(&polygon.outer) >= min_area2;
             let mut pieces = Vec::new();
-            for polygon in repair(rings, min_area2).map_err(|_| degenerate)? {
+            for polygon in repaired.into_iter().filter(big) {
                 let holes = polygon.holes.iter().map(|hole| to_world(hole)).collect();
                 pieces.push(build(WorldGeometry::Filled {
                     outer: to_world(&polygon.outer),
