@@ -37,7 +37,7 @@ pub const BUDGETS: BenchCounts = BenchCounts {
     chunks_planned: 9_861,
     commands: 175,
     pairs_tested: 64_177,
-    index_nodes: 194_525,
+    index_nodes: 10_018,
     bytes_encoded: 194_989,
     shapes_imported: 10_000,
 };

@@ -6413,3 +6413,24 @@ That baseline is 648 index nodes and 678 µs per layer query. Each 256-unit inde
 Plan: this is coverage-only, a test file only, closing the note left open by SB-14 at the coordinator's request. A bowtie cannot reach clipping, because SB-14's validity check skips it as `invalid_geometry`, so the test uses a valid area instead. It is a 4096-unit-wide rectangle with a spike whose tip lies 153e-7 m past the 4096-unit seam. With one unit per meter that is one raw unit, since 153 times 65536 divided by 1e7 rounds to 1. The sliver beyond the seam then rounds to a line, and repair drops it while the right column is cut. `clipping_counts_the_rings_repair_drops` in `crates/world/tests/import_repair_dropped.rs` asserts that the report holds exactly `repair_dropped: 1`, that the rule matched once, and that one shape, the piece left of the seam, is built. It passes on the parent, so the step is `--coverage-only`.
 
 Results: the test passes as written.
+
+## [SB-17] Shape index fine enough for dense cities
+
+Plan: SB-15c's bench showed 648 index nodes and 678 µs per layer query over a 10,000-building grid. Each 256-unit cell held about 625 buildings, and the coordinator asked for an index fine enough for dense cities, with results and their order unchanged.
+
+`ShapeIndex` becomes a grid per level, with 32, 64, 128 and 256-unit cells. A shape lives in the finest level whose cell side exceeds its bounds' extent, so it touches at most 2 by 2 cells, or else in the 256-unit level. A building of a few units sits in about four small cells, and a 4096-unit piece still covers at most 17 by 17 large cells, instead of the 16,641 a single 32-unit grid would give it. A query reads every level, with the existing scan-the-occupied-cells shortcut per level. The finest level is 32 units, not 16, because SB-15b's frozen counter test fixes the visits of two 10-unit shapes 20 units apart as sharing one cell.
+
+Timing each query kind then showed rays costing almost all of the time (about 2 ms each against 5 µs for a region). `Seams::around` walked the whole layer to find abutting shapes for every candidate's boundary, so it now asks the index for the shapes whose closed bounds touch. That is exactly the set its own touch test kept, and the seams are sets, so boundaries, results and their order are byte-identical.
+
+The bench's `index_nodes` budget drops to the new count, 10,018, so the gain is locked in. The first failing test is `dense_grids_visit_few_index_nodes` in `crates/world/tests/shape_index_dense.rs`. On the parent, a query box visits 687 index nodes, over its bound of 96. The test also checks every region result against a scan of all shapes, and that a 4096-unit park and other large shapes are still found.
+
+Results: the dense test passes, with a worst query box of 71 index nodes. Test 22, SB-15a's frozen hashes and test 54's other counts are unchanged.
+
+| Bench (release, this Mac) | Before (SB-15c) | After |
+|---|---|---|
+| Index nodes | 194,525 | 10,018 |
+| Index nodes per query | 648 | 33 |
+| Layer queries section | 203 ms | 2.5 ms |
+| Per query | 678 µs | 8.4 µs |
+
+In debug, the query section went from 2.87 s to 29 ms. The other sections are unchanged within noise: residency 25 ms, chain contacts 146 ms, import 10 ms.

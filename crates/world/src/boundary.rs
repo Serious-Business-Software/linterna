@@ -125,14 +125,12 @@ impl Seams {
     fn around(layer: &ShapeLayer, shape: &Shape) -> Seams {
         let (mut edges, mut reversed) = (BTreeSet::new(), BTreeSet::new());
         let bounds = shape.bounds();
-        for (_, other) in layer.iter() {
+        // The index returns exactly the shapes whose closed bounds touch these bounds.
+        for (_, other) in layer.candidates(bounds.min, bounds.max) {
             let ShapeGeometry::Filled { outer, holes } = &other.geometry else {
                 continue;
             };
-            let near = other.bounds();
-            let touch =
-                (0..2).all(|i| near.min[i] <= bounds.max[i] && bounds.min[i] <= near.max[i]);
-            if (other.class, other.flags) != (shape.class, shape.flags) || !touch {
+            if (other.class, other.flags) != (shape.class, shape.flags) {
                 continue;
             }
             for ring in std::iter::once(outer).chain(holes) {
