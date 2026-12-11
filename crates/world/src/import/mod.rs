@@ -6,6 +6,7 @@
 
 mod geo;
 mod ldtk;
+mod projection;
 mod tiled;
 
 pub use geo::{
@@ -17,6 +18,7 @@ pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
     LdtkNeighbour, LdtkPoint, LdtkProject,
 };
+pub use projection::Projection;
 pub use tiled::{
     TiledLayer, TiledMap, TiledObjectLayer, TiledOrientation, TiledTileset, TiledUnits,
 };
