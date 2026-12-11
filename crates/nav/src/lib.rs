@@ -7,6 +7,7 @@ pub mod mesh;
 pub mod offset;
 pub mod path;
 pub mod query;
+pub mod shapes;
 pub mod steering;
 pub mod tilemap;
 /// Triangulation, now in `geom` (shapes and maps contract, SA-17b): the same functions with the
@@ -47,6 +48,7 @@ pub use path::{
     NavLimits, NavPath, PathError, PolygonPath, closest_on_polygon, closest_on_segment,
 };
 pub use query::NavRayHit;
+pub use shapes::{NavArea, NavShapeError};
 pub use steering::{SteeringAgent, arrive, avoid, flee, follow_path, seek, separation};
 pub use tilemap::{tile_mesh, tile_mesh_with_radius};
 pub use triangulate::{Triangulation, triangulate, triangulate_simple};

@@ -6337,3 +6337,29 @@ Results: the new test passes.
 - **Refusals:** a corner touch and a repeated ring are `NotSimple`, and a two-point ring is `TooFewPoints`.
 
 The `geom`, `nav`, `world` and `physics` suites, clippy and the legacy physics baseline pass.
+
+## [SA-20b] `NavSource::from_shapes`
+
+Plan: navigation sources read from the shape layer (rule 16), using SA-20a's merge.
+- **Areas:** every `NAV_AREA` filled shape touching `region`, ascending. `ShapeLayer::region` caps a query's side at `MAX_REGION_SIDE`, so the region is queried in closed tiles no wider than that and the IDs merged, which gives exactly the areas touching a region of any size.
+- **Placement:** points are placed relative to `origin` in exact `i64` and must fit Q16.16, else `Build(area, OutOfRange)`.
+- **Blockers:** each `NAV_BLOCK` or `SOLID` filled shape near the area is sorted by exact predicates, against the area's outer ring and its holes:
+  - **Apart:** outside the area, inside one of its holes, or holding the area in one of its own holes.
+  - **A hole:** strictly inside the area.
+  - **Refused:** touching the outer ring or a hole, enclosing a hole, or enclosing the area. These are `Overlap { first: blocker, second: None }`.
+- **Merging:** blockers whose rings touch form one group, merged by `geom::merge_shared_edges`. A group must give exactly one counterclockwise outline. Per the coordinator's ruling, clockwise courtyard rings inside it are filled as blocked and counted. A group that gives anything else (blockers meeting only at a point, or overlapping) is refused, naming the lowest touching pair that cannot merge on its own, else the group's first two.
+- **Nesting:** groups do not touch, but one may lie wholly inside another's outline, in its solid (a `building:part` inside its building) or in a courtyard. Per the coordinator's ruling it blocks nothing more, so it is dropped and its blockers counted in `NavArea::dropped`. An area hole in a courtyard is dropped too.
+- **Building:** the source is the area's outer ring with its own holes, then the group outlines, at the given radius. It is built once, so radius failures come back as `Build(area, error)`. The first offence in ascending `(first, second)` order is reported, `None` before any pair.
+- **Result:** `Vec<NavArea { area, source, filled, dropped }>` replaces `Vec<(ShapeId, NavSource)>` so the courtyard and contained-blocker counts can be reported. The contract's nav block and rule 16 are updated, along with test 35's row.
+
+The first failing test is test 35, `nav_sources_from_shapes` in `crates/nav/tests/nav_sources_from_shapes.rs`, which fails on the parent because `from_shapes`, `NavArea` and `NavShapeError` are missing.
+
+Results: test 35 passes.
+- **Sources:** two areas give two sources in order. One has exactly its own hole, a `NAV_BLOCK` and a `SOLID` blocker as holes; a polyline, a non-blocking shape, a blocker in the area's hole and one outside are left out.
+- **Paths:** a path across the area bends around the blocker.
+- **Placement:** another origin shifts every point exactly, a 10,000-unit region gives the same result through the tiles, and a region touching only the second area returns only it.
+- **Merging:** abutting blockers and a T-junction each become one outline hole. Eight blockers around a courtyard become their outline, with `filled` 1 and the shed in the courtyard dropped (`dropped` 1). A building with a part inside it, and a part inside that, gives only the building's outline, with `dropped` 2.
+- **Refusals:** straddling, on or around the area's hole, enclosing the area, a corner touch and crossing are `Overlap` with the exact pair.
+- **Build errors:** a radius too large returns the build's own error, and blockers that meet once grown are `Build`. An origin 40,960 units away is `Build(area, OutOfRange)`.
+
+The `geom`, `nav`, `world` and `physics` suites, clippy and the legacy physics baseline pass.
