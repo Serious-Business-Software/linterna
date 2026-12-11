@@ -10,13 +10,11 @@ pub mod solver_codec;
 const SOLVER_MAGIC: [u8; 4] = *b"LNFS";
 const SOLVER_VERSION: u32 = 3;
 
-#[derive(Clone, Debug)]
-struct FixedBody {
-    pose: Pose,
-    velocity: Velocity,
-    sleeping: bool,
-    still: u32,
-}
+/// A body's solver state: one `LNFX` row, so the extended payload needs no conversion.
+use solver_codec::BodyRow as FixedBody;
+/// Warm-start rows are keyed by `LNFX`'s features; `LNFS` holds points and tiles only.
+use solver_codec::Feature as ContactFeature;
+use solver_codec::JointWarm;
 
 impl FixedBody {
     fn new(def: &BodyDef) -> Self {
@@ -25,6 +23,7 @@ impl FixedBody {
             velocity: def.velocity,
             sleeping: false,
             still: 0,
+            parked: false,
         }
     }
 }
@@ -36,23 +35,10 @@ struct ContactImpulse {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum ContactFeature {
-    Point(u32),
-    Tile(TileCoord),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct ContactKey {
     first: ColliderId,
     second: ColliderId,
     feature: ContactFeature,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct JointWarm {
-    linear: [Fx; 2],
-    angular: Fx,
-    limit: Fx,
 }
 
 #[derive(Clone, Debug)]
@@ -167,6 +153,58 @@ impl FixedWorld {
             joint_warm: BTreeMap::new(),
             contact_warm: BTreeMap::new(),
             stats: SolverStats::default(),
+        }
+    }
+
+    /// Removing a keyed collider wakes every body whose island touched it in the previous tick, so
+    /// an unloaded chunk or a cut drops a sleeping stack. Other removals keep today's behavior.
+    fn wake_on_keyed_removal(&mut self, before: &CommandState, commands: &[PhysicsCommand]) {
+        let mut removed = BTreeSet::new();
+        for command in commands {
+            match command {
+                PhysicsCommand::RemoveCollider(id) => removed.extend([*id]),
+                PhysicsCommand::RemoveBody(body) => removed.extend(
+                    (before.colliders.iter())
+                        .filter(|(_, def)| def.body == *body)
+                        .map(|(&id, _)| id),
+                ),
+                _ => {}
+            }
+        }
+        removed.retain(|id| keyed::is_keyed(id.0));
+        let owner = |id: &ColliderId| before.collider(*id).map(|def| def.body);
+        let mut links: BTreeMap<BodyId, Vec<BodyId>> = BTreeMap::new();
+        let mut pending = Vec::new();
+        for key in self.contact_warm.keys() {
+            let (Some(a), Some(b)) = (owner(&key.first), owner(&key.second)) else {
+                continue;
+            };
+            pending.extend(removed.contains(&key.first).then_some(b));
+            pending.extend(removed.contains(&key.second).then_some(a));
+            links.entry(a).or_default().push(b);
+            links.entry(b).or_default().push(a);
+        }
+        for joint in before.joints.values() {
+            let [a, b] = joint.bodies;
+            links.entry(a).or_default().push(b);
+            links.entry(b).or_default().push(a);
+        }
+        let dynamic = |id: &BodyId| {
+            matches!(
+                before.body(*id).map(|def| def.kind),
+                Some(BodyKind::Dynamic { .. })
+            )
+        };
+        let mut seen = BTreeSet::new();
+        while let Some(id) = pending.pop() {
+            if !dynamic(&id) || !seen.insert(id) {
+                continue;
+            }
+            if let Some(body) = self.bodies.get_mut(&id) {
+                body.sleeping = false;
+                body.still = 0;
+            }
+            pending.extend(links.get(&id).into_iter().flatten().copied());
         }
     }
 
@@ -2216,6 +2254,9 @@ impl FixedWorld {
     }
 
     fn encode_state(&self) -> Result<Vec<u8>, PhysicsError> {
+        if self.topology.is_extended() {
+            return solver_codec::encode_lnfx(&self.payload());
+        }
         let topology = self.topology.encode()?;
         let mut bytes = Vec::new();
         bytes.extend(SOLVER_MAGIC);
@@ -2270,6 +2311,9 @@ impl FixedWorld {
                     put_u32(&mut bytes, tile.x as u32);
                     put_u32(&mut bytes, tile.y as u32);
                 }
+                ContactFeature::Segment(_) => {
+                    return Err(PhysicsError::InvalidValue("LNFS feature"));
+                }
             }
             put_fx(&mut bytes, impulse.normal);
             put_fx(&mut bytes, impulse.tangent);
@@ -2282,6 +2326,9 @@ impl FixedWorld {
         config: &PhysicsConfig,
         bytes: &[u8],
     ) -> Result<DecodedState, PhysicsError> {
+        if bytes.starts_with(b"LNFX") {
+            return Self::decode_lnfx(id, config, bytes);
+        }
         let mut reader = Reader::new(bytes);
         if reader.take(MAGIC_LEN)? != SOLVER_MAGIC || reader.word()? != SOLVER_VERSION {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -2310,6 +2357,7 @@ impl FixedWorld {
                 },
                 sleeping: reader.flag()?,
                 still: reader.word()?,
+                parked: false,
             };
             bodies.insert(body_id, body);
         }
@@ -2366,9 +2414,71 @@ impl FixedWorld {
                 },
             );
         }
-        if !reader.is_empty() {
+        if !reader.is_empty() || topology.is_extended() {
             return Err(PhysicsError::InvalidCheckpoint);
         }
+        Self::validate_state(id, config, (topology, bodies, joint_warm, contact_warm))
+    }
+
+    /// The extended payload: the same state with segment features and parked flags, of which
+    /// parked bodies restore from SB-4.
+    fn decode_lnfx(
+        id: &BackendId,
+        config: &PhysicsConfig,
+        bytes: &[u8],
+    ) -> Result<DecodedState, PhysicsError> {
+        let payload = solver_codec::decode_lnfx(bytes)?;
+        if payload.position_iterations != config.solver.position_iterations {
+            return Err(PhysicsError::IncompatibleCheckpoint);
+        }
+        if !payload.topology.is_extended() || payload.bodies.values().any(|row| row.parked) {
+            return Err(PhysicsError::InvalidCheckpoint);
+        }
+        let contacts = payload
+            .contacts
+            .into_iter()
+            .map(|((first, second, feature), [n, t])| {
+                let key = ContactKey {
+                    first,
+                    second,
+                    feature,
+                };
+                (
+                    key,
+                    ContactImpulse {
+                        normal: n,
+                        tangent: t,
+                    },
+                )
+            });
+        let state = (
+            payload.topology,
+            payload.bodies,
+            payload.joints,
+            contacts.collect(),
+        );
+        Self::validate_state(id, config, state)
+    }
+
+    fn payload(&self) -> solver_codec::SolverPayload {
+        let contacts = self.contact_warm.iter().map(|(key, impulse)| {
+            let row = (key.first, key.second, key.feature);
+            (row, [impulse.normal, impulse.tangent])
+        });
+        solver_codec::SolverPayload {
+            position_iterations: self.config.solver.position_iterations,
+            topology: self.topology.clone(),
+            bodies: self.bodies.clone(),
+            joints: self.joint_warm.clone(),
+            contacts: contacts.collect(),
+        }
+    }
+
+    fn validate_state(
+        id: &BackendId,
+        config: &PhysicsConfig,
+        (topology, bodies, joint_warm, contact_warm): DecodedState,
+    ) -> Result<DecodedState, PhysicsError> {
         for (&body_id, def) in &topology.bodies {
             config
                 .validate_body(*def)
@@ -2426,6 +2536,10 @@ impl PhysicsBackend for FixedWorld {
         let mut next = self.clone();
         next.topology = staged.state.clone();
         next.sync_bodies(&staged.state);
+        next.wake_on_keyed_removal(&self.topology, &staged.regular);
+        let again = keyed::reinserted(&staged.regular);
+        next.contact_warm
+            .retain(|key, _| !again.contains(&key.first) && !again.contains(&key.second));
         let moving = next.apply_commands(&staged.regular)?;
         next.check_envelope()?;
         next.integrate_velocities(&moving)?;
@@ -2484,18 +2598,21 @@ impl PhysicsBackend for FixedWorld {
         let state = self
             .encode_state()
             .expect("validated solver state fits its checkpoint budget");
-        encode_checkpoint(&self.id, &self.config, self.topology.tick(), &state)
+        let encode = match self.topology.is_extended() {
+            true => encode_extended_checkpoint,
+            false => encode_checkpoint,
+        };
+        encode(&self.id, &self.config, self.topology.tick(), &state)
             .expect("validated solver envelope fits its checkpoint budget")
     }
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
-        if is_extended_checkpoint(bytes) {
-            return Err(PhysicsError::InvalidCheckpoint);
-        }
         let (topology, bodies, joint_warm, contact_warm) =
             Self::decode_state(&self.id, &self.config, checkpoint.state)?;
-        if topology.tick() != checkpoint.tick {
+        if topology.tick() != checkpoint.tick
+            || topology.is_extended() != is_extended_checkpoint(bytes)
+        {
             return Err(PhysicsError::InvalidCheckpoint);
         }
         *self = Self {

@@ -17,6 +17,14 @@ pub struct BodyRow {
     pub parked: bool,
 }
 
+/// One joint's warm-start impulses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JointWarm {
+    pub linear: [Fx; 2],
+    pub angular: Fx,
+    pub limit: Fx,
+}
+
 /// What a contact warm-start row is keyed by: a manifold slot, a tile, or a segment index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Feature {
@@ -25,13 +33,13 @@ pub enum Feature {
     Segment(u32),
 }
 
-/// Joint rows hold linear x, linear y, angular and limit impulses; contacts normal and tangent.
+/// Contact rows hold normal and tangent impulses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SolverPayload {
     pub position_iterations: u32,
     pub topology: CommandState,
     pub bodies: BTreeMap<BodyId, BodyRow>,
-    pub joints: BTreeMap<JointId, [Fx; 4]>,
+    pub joints: BTreeMap<JointId, JointWarm>,
     pub contacts: BTreeMap<(ColliderId, ColliderId, Feature), [Fx; 2]>,
 }
 
@@ -61,7 +69,8 @@ pub fn encode_lnfx(payload: &SolverPayload) -> Result<Vec<u8>, PhysicsError> {
     put_len(&mut bytes, payload.joints.len())?;
     for (&id, warm) in &payload.joints {
         put_u64(&mut bytes, id.0);
-        warm.iter().for_each(|&value| put_fx(&mut bytes, value));
+        let values = [warm.linear[0], warm.linear[1], warm.angular, warm.limit];
+        values.iter().for_each(|&value| put_fx(&mut bytes, value));
     }
     put_len(&mut bytes, payload.contacts.len())?;
     for (&(first, second, feature), impulse) in &payload.contacts {
@@ -115,7 +124,12 @@ pub fn decode_lnfx(bytes: &[u8]) -> Result<SolverPayload, PhysicsError> {
     for _ in 0..joint_count {
         let id = JointId(reader.long()?);
         corrupt(!topology.joints.contains_key(&id) || joints.keys().last() >= Some(&id))?;
-        let warm = [reader.fx()?, reader.fx()?, reader.fx()?, reader.fx()?];
+        let (linear, angular, limit) = ([reader.fx()?, reader.fx()?], reader.fx()?, reader.fx()?);
+        let warm = JointWarm {
+            linear,
+            angular,
+            limit,
+        };
         joints.insert(id, warm);
     }
     let contact_count = reader.word()? as usize;
