@@ -32,6 +32,7 @@ pub mod scripted;
 mod sensors;
 pub mod shapes;
 mod solver;
+pub mod split;
 pub mod stream;
 mod tiles;
 pub mod topology;

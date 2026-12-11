@@ -7,12 +7,14 @@ mod cast;
 mod collide;
 mod ring;
 mod segment;
+mod split;
 
 pub use cast::{CAST_STEP_BUDGET, CastHit, cast};
 pub use collide::{Contact, Convex, contact};
 use fixed::{Fx, Vec2Fx};
 pub use ring::{RingSide, point_in_ring, ring_area2, ring_is_simple};
 pub use segment::{chain_segments, front_normal, segment_cast, segment_contact};
+pub use split::split_convex_polygon;
 
 /// Solver and predicate helpers: public for `physics` and `world`, not part of the supported API.
 #[doc(hidden)]
@@ -22,6 +24,7 @@ pub mod raw {
         length, radii, segment_manifold, unit,
     };
     pub use crate::ring::{on_segment, orient, segments_meet};
+    pub use crate::split::repair_convex;
 }
 
 /// Why a geometry kernel refused its input.

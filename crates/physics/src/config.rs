@@ -3,6 +3,9 @@ use crate::{
     SolverSettings, Vec2Fx, WorldPos,
 };
 use fixed::{CHUNK_MASK, CHUNK_SHIFT};
+
+/// The largest `max_polygon_vertices` any configuration accepts.
+pub(crate) const POLYGON_VERTEX_CEILING: u32 = 64;
 impl Default for PhysicsConfig {
     fn default() -> Self {
         Self {
@@ -50,7 +53,7 @@ impl PhysicsConfig {
             || !bounded(self.limits.max_bodies, 1_000_000)
             || !bounded(self.limits.max_colliders, 1_000_000)
             || !bounded(self.limits.max_joints, 1_000_000)
-            || !(3..=64).contains(&self.limits.max_polygon_vertices)
+            || !(3..=POLYGON_VERTEX_CEILING).contains(&self.limits.max_polygon_vertices)
             || !bounded(self.limits.max_tile_cells, 1_000_000)
             || !bounded(self.limits.max_commands, 1_000_000)
             || !bounded(self.limits.max_checkpoint_bytes, 64 * 1024 * 1024)
