@@ -6407,3 +6407,9 @@ Results: test 54 passes in 6.5 s in debug and 0.38 s in release. Counts: 9,861 c
 | Queries | 203 ms |
 
 That baseline is 648 index nodes and 678 µs per layer query. Each 256-unit index cell holds about 625 of the grid's buildings, so every query tests hundreds of candidates exactly; the index step after this one targets that. A first draft with 400 queries spent 32 s in debug in its query section.
+
+## [SB-16] Coverage for the rings clipping drops
+
+Plan: this is coverage-only, a test file only, closing the note left open by SB-14 at the coordinator's request. A bowtie cannot reach clipping, because SB-14's validity check skips it as `invalid_geometry`, so the test uses a valid area instead. It is a 4096-unit-wide rectangle with a spike whose tip lies 153e-7 m past the 4096-unit seam. With one unit per meter that is one raw unit, since 153 times 65536 divided by 1e7 rounds to 1. The sliver beyond the seam then rounds to a line, and repair drops it while the right column is cut. `clipping_counts_the_rings_repair_drops` in `crates/world/tests/import_repair_dropped.rs` asserts that the report holds exactly `repair_dropped: 1`, that the rule matched once, and that one shape, the piece left of the seam, is built. It passes on the parent, so the step is `--coverage-only`.
+
+Results: the test passes as written.
