@@ -6,6 +6,7 @@
 
 mod geo;
 mod geo_rules;
+mod geo_tiles;
 mod ldtk;
 mod overpass;
 mod projection;

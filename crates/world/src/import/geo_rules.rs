@@ -1,12 +1,13 @@
 //! Rule-driven building of imported geography (shapes and maps contract, fixed rule 9): each
 //! feature takes the first matching rule, and its projected geometry becomes canonical shapes in a
-//! `ShapeBase`, with long lines split into valid pieces.
+//! `ShapeBase`, with long lines split into valid pieces, and tiles in a `TileBase`.
 
 use std::collections::BTreeMap;
 
 use fixed::{Fx, WorldPos};
 use serde::{Deserialize, Serialize};
 
+use super::geo_tiles::Raster;
 use super::{GeoFeature, GeoGeometry, GeoSource, ImportError, ImportReport, Projection};
 use crate::coords::{raw_pos, world_pos};
 use crate::shapes::{
@@ -343,7 +344,7 @@ pub fn build(
         }
     }
     order.sort_unstable();
-    let (mut shapes, mut points) = (Vec::new(), Vec::new());
+    let (mut shapes, mut points, mut raster) = (Vec::new(), Vec::new(), Raster::default());
     for (rule_index, index) in order {
         let (rule, feature) = (&rules.rules[rule_index], &features[index]);
         let built = match (&feature.geometry, rule.shape) {
@@ -354,8 +355,24 @@ pub fn build(
             }),
             (geometry, Some(spec)) => shapes_for(spec, projection, geometry),
         };
-        match built {
-            Ok(built) => {
+        // Tiles from the projected geometry, as lines or as rings; points set no tiles.
+        let tiles = match (&feature.geometry, rule.tile) {
+            (GeoGeometry::Line(line), Some(_)) => project(projection, line).map(|p| vec![p]),
+            (GeoGeometry::Area { outer, holes }, Some(_)) => std::iter::once(outer)
+                .chain(holes)
+                .map(|ring| project(projection, ring))
+                .collect(),
+            _ => Ok(Vec::new()),
+        };
+        match built.and_then(|built| tiles.map(|tiles| (built, tiles))) {
+            Ok((built, tiles)) => {
+                match (&feature.geometry, rule.tile) {
+                    (GeoGeometry::Line(_), Some((tile, width))) => {
+                        raster.line(&tiles[0], width, tile)?
+                    }
+                    (GeoGeometry::Area { .. }, Some((tile, _))) => raster.area(&tiles, tile)?,
+                    _ => (),
+                }
                 *report.matched.entry(rule_index as u32).or_default() += 1;
                 shapes.extend(built);
             }
@@ -366,7 +383,7 @@ pub fn build(
     let shapes = (1..).map(ShapeId).zip(shapes).collect();
     Ok(GeoImport {
         shapes: ShapeBase::new(shapes).map_err(|e| error(&e))?,
-        tiles: TileBase::new(BTreeMap::new()).map_err(|e| error(&e))?,
+        tiles: TileBase::new(raster.chunks()).map_err(|e| error(&e))?,
         points,
         report,
     })
