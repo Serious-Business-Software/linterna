@@ -335,9 +335,10 @@ enum DrawItem {
     // existing variants unchanged
     /// Filled triangles in world space; `indices` index `points`, which are offsets from `origin`.
     Polygon { origin: WorldPos, points: Vec<Vec2Fx>, indices: Vec<u32>, color: Rgba, layer: i8 },
-    /// A stroke `width` units wide along `points` (offsets from `origin`), bevel joins, closed when `closed`.
-    Polyline { origin: WorldPos, points: Vec<Vec2Fx>, width: Fx, closed: bool, color: Rgba, layer: i8 },
+    /// A stroke `width` units wide along each ring (offsets from `origin`), bevel joins, each ring closed when its `closed` is set; one item strokes a filled shape's outer ring and every hole.
+    Polyline { origin: WorldPos, rings: Vec<StrokeRing>, width: Fx, color: Rgba, layer: i8 },
 }
+struct StrokeRing { points: Vec<Vec2Fx>, closed: bool }   // game::StrokeRing
 ```
 
 ## Fixed rules

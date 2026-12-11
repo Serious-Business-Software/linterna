@@ -7,7 +7,7 @@ use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
 use crate::plan::{pass_text, scale_name};
 use crate::readback::{Readback, RgbaImage};
-use fixed::{CHUNK_SHIFT, Fx, WorldPos};
+use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
 use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource};
 use game::text::Align;
 use game::{DrawItem, DrawList, Space, View};
@@ -295,6 +295,17 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
         }
         DrawItem::Text { pos, .. } | DrawItem::StyledText { pos, .. } => (*pos, [0.0; 2]),
+        DrawItem::Polygon { origin, points, .. } => {
+            let reach =
+                |f: fn(&Vec2Fx) -> Fx| points.iter().map(|p| fx(f(p)).abs()).fold(0.0, f64::max);
+            (*origin, [reach(|p| p.x), reach(|p| p.y)])
+        }
+        DrawItem::Polyline { origin, rings, .. } => {
+            let points = rings.iter().flat_map(|ring| &ring.points);
+            let reach =
+                |f: fn(&Vec2Fx) -> Fx| points.clone().map(|p| fx(f(p)).abs()).fold(0.0, f64::max);
+            (*origin, [reach(|p| p.x), reach(|p| p.y)])
+        }
     }
 }
 

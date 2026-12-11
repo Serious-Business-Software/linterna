@@ -300,7 +300,9 @@ pub(crate) fn layer(item: &DrawItem) -> i8 {
         | DrawItem::Text { layer, .. }
         | DrawItem::StyledText { layer, .. }
         | DrawItem::Fill { layer, .. }
-        | DrawItem::Target { layer, .. } => *layer,
+        | DrawItem::Target { layer, .. }
+        | DrawItem::Polygon { layer, .. }
+        | DrawItem::Polyline { layer, .. } => *layer,
         _ => 0,
     }
 }

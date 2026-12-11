@@ -33,7 +33,7 @@ pub use camera::Camera;
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, ClipRect, Color, DrawIds, DrawItem, DrawList, FillShape, Rgba,
-    SCREEN_SIZE, SourceRect, Space, SpriteId, TextEffect, View,
+    SCREEN_SIZE, SourceRect, Space, SpriteId, StrokeRing, TextEffect, View,
 };
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Angle, Fx, WorldPos};

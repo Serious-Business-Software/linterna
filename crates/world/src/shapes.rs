@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 pub use crate::boundary::*;
 pub use crate::shape_cut::Cutter;
+pub use crate::shape_draw::{ShapeStyle, draw_shapes};
 pub use crate::shape_layer::*;
 
 /// A shape's ID in its layer. 0 is never valid, and IDs are never reused.

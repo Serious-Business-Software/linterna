@@ -6263,3 +6263,27 @@ The first failing test is test 32, `geom_triangulation_matches_nav` in `crates/n
 - a nav `Triangulation` value is a `geom::Triangulation`.
 
 Results: test 32 passes, and nav's frozen tests (2, `holes`, `triangulate`, `mesh` and the rest) pass unchanged. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass. The diff counts 80 source lines with the rename counted only by its edits (23 added and 22 removed in the moved file, 30 in nav's `lib.rs`, 5 in geom).
+
+## [SA-18] `DrawItem::Polygon` and `Polyline`, and `draw_shapes`
+
+Plan: `game::DrawItem` gains the contract's two variants, `Polygon { origin, points, indices, color, layer }` (counterclockwise triangles, three indices each, offsets from `origin`) and `Polyline { origin, rings, width, color, layer }`, where each `game::StrokeRing` holds its points and its own `closed` flag, so one stroke item (one draw ID) covers a filled shape's outer ring and every hole (coordinator ruling; the contract's `DrawItem` text says so). The render crate gets the arms its exhaustive matches need:
+- **Position, name and layer:** an item's position is its `origin`, its plan name is `"Polygon"` or `"Polyline"`, and its layer is its `layer`.
+- **Capture extent:** the box around `origin` reaching its farthest point.
+- **Drawing:** none yet, until SA-19.
+
+New `crates/world/src/shape_draw.rs` holds `ShapeStyle` and `draw_shapes`, re-exported through `world::shapes`, following rule 16:
+- **Order:** every live shape touching `view` (index candidates, then `Shape::touches`) that the style maps to a style is drawn in ascending ID, fill then stroke.
+- **Fill:** filled shapes only, triangulated by `geom::triangulate`.
+- **Stroke:** a filled shape's single stroke item holds its outer ring and every hole, all closed; a polyline strokes itself as one ring.
+- **IDs:** `draw_base + 2 * id` and `+ 1` in checked `u32`. An ID that would reach `DrawIds::KEYED` is `OutOfRange`, and because the items are collected before any is pushed, nothing is drawn.
+
+The first failing test is test 33, `shape_drawing_is_pure_and_exact` in `crates/world/tests/shape_drawing.rs`, which fails on the parent because `draw_shapes`, `ShapeStyle` and the new variants are missing.
+
+Results: test 33 passes:
+- **Purity:** two draws give identical lists. The IDs are `base + 2 .. base + 7` in shape order, skipping the styled-out and out-of-view shapes, and a polyline has no fill.
+- **Exact fills:** the triangles of a square with two holes and of an L shape each sum exactly, in `i128` doubled area, to the outer's area minus the holes', with every triangle counterclockwise.
+- **Strokes:** the holed square's stroke holds three closed rings (outer and both holes), and a polyline's stroke one open ring, with the style's colour, width and layer.
+- **Partial views:** a view touching only part of a shape draws all of it and changes no shape.
+- **ID limit:** a base whose last ID would reach `KEYED` draws nothing and is `OutOfRange`, and one less ends exactly at `KEYED - 1`.
+
+The `world`, `physics`, `geom`, `nav`, `game` and `render` suites, clippy and the legacy physics baseline pass.

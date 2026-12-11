@@ -241,6 +241,32 @@ pub enum DrawItem {
         tint: Rgba,
         layer: i8,
     },
+    /// Filled triangles in world space: `indices` index `points`, which are offsets from `origin`,
+    /// three per counterclockwise triangle. Drawn with fills by `layer`.
+    Polygon {
+        origin: WorldPos,
+        points: Vec<Vec2Fx>,
+        indices: Vec<u32>,
+        color: Rgba,
+        layer: i8,
+    },
+    /// A stroke `width` units wide along each ring (offsets from `origin`), with bevel joins, each
+    /// ring closed back to its first point when its `closed` is set. One item strokes a filled
+    /// shape's outer ring and every hole. Drawn with fills by `layer`.
+    Polyline {
+        origin: WorldPos,
+        rings: Vec<StrokeRing>,
+        width: Fx,
+        color: Rgba,
+        layer: i8,
+    },
+}
+
+/// One run of a [`DrawItem::Polyline`] stroke.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StrokeRing {
+    pub points: Vec<Vec2Fx>,
+    pub closed: bool,
 }
 
 /// A rectangle inside one packed frame, in source pixels from the frame's top-left.
