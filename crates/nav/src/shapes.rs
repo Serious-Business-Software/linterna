@@ -38,6 +38,12 @@ pub enum NavShapeError {
     },
     /// The area's source failed to build, or a point does not fit Q16.16 relative to the origin.
     Build(ShapeId, NavError),
+    /// More than `MAX_REGION_RESULTS` navigation areas touch one `MAX_REGION_SIDE` tile of the
+    /// region; query a smaller region.
+    TooManyAreas,
+    /// More than `MAX_REGION_RESULTS` shapes touch this area's bounds, too many to sort into
+    /// blockers.
+    TooManyBlockers(ShapeId),
 }
 
 fn raw(pos: WorldPos) -> [i64; 2] {
@@ -132,12 +138,11 @@ impl NavSource {
             let mut y0 = min[1];
             loop {
                 let y1 = (y0 + side).min(max[1]);
-                let tile = WorldAabb::new(pos([x0, y0]), pos([x1, y1]))
-                    .map_err(|_| NavShapeError::Build(ShapeId(0), NavError::OutOfRange))?;
-                let found = layer.region(tile, &filter);
-                ids.extend(
-                    found.map_err(|_| NavShapeError::Build(ShapeId(0), NavError::OutOfRange))?,
-                );
+                // A tile is a part of the valid region with positive sides, so it is always valid.
+                if let Ok(tile) = WorldAabb::new(pos([x0, y0]), pos([x1, y1])) {
+                    let found = layer.region(tile, &filter);
+                    ids.extend(found.map_err(|_| NavShapeError::TooManyAreas)?);
+                }
                 if y1 == max[1] {
                     break;
                 }
@@ -181,7 +186,7 @@ fn area_source(
     let mut blockers: Vec<(ShapeId, Vec<Point>)> = Vec::new();
     let found = layer
         .region(area.bounds(), &ShapeFilter::ALL)
-        .map_err(|_| range)?;
+        .map_err(|_| NavShapeError::TooManyBlockers(id))?;
     for b in found.into_iter().filter(|&b| b != id) {
         let Some(shape) = layer.get(b) else { continue };
         let blocks =

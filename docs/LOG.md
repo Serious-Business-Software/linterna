@@ -6434,3 +6434,15 @@ Results: the dense test passes, with a worst query box of 71 index nodes. Test 2
 | Per query | 678 µs | 8.4 µs |
 
 In debug, the query section went from 2.87 s to 29 ms. The other sections are unchanged within noise: residency 25 ms, chain contacts 146 ms, import 10 ms.
+
+## [SA-20c] `NavShapeError::TooManyAreas` and `TooManyBlockers`
+
+Plan: `NavSource::from_shapes` reported its query limits as `Build(ShapeId(0), OutOfRange)` and `Build(area, OutOfRange)`, which name no real shape and the wrong cause.
+- **Areas:** more than `MAX_REGION_RESULTS` areas touching one `MAX_REGION_SIDE` tile of the region is now `TooManyAreas`.
+- **Blockers:** more than that many shapes touching one area's bounds is now `TooManyBlockers(area)`.
+- **Tiles:** a tile is a part of the valid region with positive sides, so building its box cannot fail, and no error is mapped for it.
+- **Contract text:** the enum and rule 16 gain both variants.
+
+The first failing test is `too_many_areas_or_blockers_are_named` in `crates/nav/tests/nav_sources_too_many_shapes.rs`, which fails on the parent because the variants are missing.
+
+Results: the new test passes. 65,537 unit `NAV_AREA` squares in one tile are `TooManyAreas`, and an area holding 65,537 unit blockers is `TooManyBlockers` naming it. fmt, clippy and `cargo test --workspace` pass.
