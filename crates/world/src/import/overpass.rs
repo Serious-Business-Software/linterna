@@ -1,7 +1,7 @@
 //! Overpass JSON input (shapes and maps contract, fixed rule 9): tagged nodes as points, tagged ways
 //! as lines or (closed) areas, and multipolygon relations assembled from their member ways.
 
-use super::geo::{number_parts, parse_decimal_e7};
+use super::geo::{OutputBudget, number_parts, parse_decimal_e7};
 use super::{GeoCoord, GeoFeature, GeoGeometry, GeoSource, ImportError, ImportReport};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -52,8 +52,13 @@ struct RawMember<'a> {
     geometry: Option<Vec<Option<RawPoint<'a>>>>,
 }
 
+/// A coordinate in degrees, refused outside 90 degrees of latitude or 180 of longitude, which
+/// also bounds every product the ring kernels form.
 fn coord(lat: &RawValue, lon: &RawValue) -> Result<GeoCoord, String> {
     let (lat_e7, lon_e7) = (parse_decimal_e7(lat.get())?, parse_decimal_e7(lon.get())?);
+    if lat_e7.abs() > 900_000_000 || lon_e7.abs() > 1_800_000_000 {
+        return Err("out of range".to_owned());
+    }
     Ok(GeoCoord { lat_e7, lon_e7 })
 }
 
@@ -98,33 +103,40 @@ fn area_way(tags: &BTreeMap<String, String>) -> bool {
 }
 
 /// Joins ways end to end into rings in ascending way ID, starting each ring from the lowest unused
-/// way and taking the lowest unused way that continues it, reversed when needed. Returns the closed
-/// rings and how many rings could not close.
+/// way and taking the lowest unused way that continues it, reversed when needed. Unused ways are
+/// indexed by their endpoints. Returns the closed rings and how many rings could not close.
 fn assemble(ways: &BTreeMap<i64, Vec<GeoCoord>>) -> (Vec<Vec<GeoCoord>>, u32) {
-    let mut unused: BTreeSet<i64> = ways.keys().copied().collect();
+    let mut ends: BTreeMap<GeoCoord, BTreeSet<i64>> = BTreeMap::new();
+    let ends_of = |id: i64| [ways[&id].first(), ways[&id].last()].into_iter().flatten();
+    for &id in ways.keys() {
+        ends_of(id).for_each(|end| _ = ends.entry(*end).or_default().insert(id));
+    }
+    let mut used = BTreeSet::new();
+    let take = |id: i64, ends: &mut BTreeMap<GeoCoord, BTreeSet<i64>>, used: &mut BTreeSet<i64>| {
+        used.insert(id);
+        ends_of(id).for_each(|end| _ = ends.get_mut(end).map(|ids| ids.remove(&id)));
+    };
     let (mut rings, mut unclosed) = (Vec::new(), 0);
-    while let Some(first) = unused.pop_first() {
+    for &first in ways.keys() {
+        if used.contains(&first) {
+            continue;
+        }
+        take(first, &mut ends, &mut used);
         let mut ring = ways[&first].clone();
         loop {
-            if let Some(done) = closed(ring.clone()) {
-                rings.push(done);
+            if ring.len() >= 4 && ring.first() == ring.last() {
+                ring.pop();
+                rings.push(ring);
                 break;
             }
-            let end = *ring.last().unwrap_or(&GeoCoord {
-                lat_e7: 0,
-                lon_e7: 0,
-            });
-            let next = unused.iter().copied().find(|id| {
-                let way = &ways[id];
-                way.first() == Some(&end) || way.last() == Some(&end)
-            });
-            let Some(next) = next.filter(|_| !ring.is_empty()) else {
+            let end = ring.last().copied();
+            let Some(next) = end.and_then(|end| ends.get(&end)?.first().copied()) else {
                 unclosed += 1;
                 break;
             };
-            unused.remove(&next);
+            take(next, &mut ends, &mut used);
             let mut way = ways[&next].clone();
-            if way.first() != Some(&end) {
+            if way.first().copied() != end {
                 way.reverse();
             }
             ring.extend(way.into_iter().skip(1));
@@ -221,23 +233,27 @@ pub fn parse_overpass(json: &str) -> Result<(Vec<GeoFeature>, ImportReport), Imp
         None => Ok(way.nodes.iter().map(|id| nodes.get(id).copied()).collect()),
     };
     let mut report = ImportReport::default();
-    let mut features = Vec::new();
+    let (mut features, mut budget) = (Vec::new(), OutputBudget::new(json));
     for (&(rank, id), element) in &elements {
         let mut emit = |source: GeoSource, parts: Vec<GeoGeometry>| {
             for (geometry, part) in parts.into_iter().zip(0..) {
-                features.push(GeoFeature {
-                    source: source.clone(),
+                let (source, properties) = (source.clone(), element.tags.clone());
+                let feature = GeoFeature {
+                    source,
                     part,
                     geometry,
-                    properties: element.tags.clone(),
-                });
+                    properties,
+                };
+                budget.charge("overpass", &feature)?;
+                features.push(feature);
             }
+            Ok::<(), ImportError>(())
         };
         if element.tags.is_empty() {
             continue;
         }
         match rank {
-            0 => emit(GeoSource::Node(id), vec![GeoGeometry::Point(nodes[&id])]),
+            0 => emit(GeoSource::Node(id), vec![GeoGeometry::Point(nodes[&id])])?,
             1 => {
                 let Some(points) = way_points(element).map_err(error("way", id))? else {
                     report.skip("missing_node");
@@ -250,7 +266,7 @@ pub fn parse_overpass(json: &str) -> Result<(Vec<GeoFeature>, ImportReport), Imp
                     },
                     None => GeoGeometry::Line(points),
                 };
-                emit(GeoSource::Way(id), vec![geometry]);
+                emit(GeoSource::Way(id), vec![geometry])?;
             }
             _ => {
                 if element.tags.get("type").map(String::as_str) != Some("multipolygon") {
@@ -281,7 +297,7 @@ pub fn parse_overpass(json: &str) -> Result<(Vec<GeoFeature>, ImportReport), Imp
                 emit(
                     GeoSource::Relation(id),
                     multipolygon(outer, inner, &mut report),
-                );
+                )?;
             }
         }
     }

@@ -126,6 +126,48 @@ pub fn parse_decimal_e7(text: &str) -> Result<i64, String> {
     i64::try_from(value).map_err(|_| overflow())
 }
 
+/// How much output one parse may emit per input byte: each coordinate costs 16 and each
+/// property its key and value bytes, so a feature copied into many parts or relations cannot
+/// grow the output past 16 times the input.
+pub const MAX_OUTPUT_PER_INPUT_BYTE: u64 = 16;
+
+/// The output a parse has left (see `MAX_OUTPUT_PER_INPUT_BYTE`).
+pub(crate) struct OutputBudget(u64);
+
+impl OutputBudget {
+    pub(crate) fn new(input: &str) -> Self {
+        Self((input.len() as u64).saturating_mul(MAX_OUTPUT_PER_INPUT_BYTE))
+    }
+
+    /// Charges one emitted feature, or fails once the output passes the cap.
+    pub(crate) fn charge(
+        &mut self,
+        context: &str,
+        feature: &GeoFeature,
+    ) -> Result<(), ImportError> {
+        let coords = match &feature.geometry {
+            GeoGeometry::Point(_) => 1,
+            GeoGeometry::Line(line) => line.len(),
+            GeoGeometry::Area { outer, holes } => {
+                outer.len() + holes.iter().map(Vec::len).sum::<usize>()
+            }
+        };
+        let tags: usize = feature
+            .properties
+            .iter()
+            .map(|(k, v)| k.len() + v.len())
+            .sum();
+        let cost = 16 * coords as u64 + tags as u64;
+        self.0 = self.0.checked_sub(cost).ok_or_else(|| {
+            ImportError::new(
+                context,
+                format!("output exceeds {MAX_OUTPUT_PER_INPUT_BYTE} times the input size"),
+            )
+        })?;
+        Ok(())
+    }
+}
+
 impl ImportReport {
     pub(crate) fn skip(&mut self, reason: &str) {
         *self.skipped.entry(reason.to_owned()).or_default() += 1;
@@ -382,18 +424,22 @@ pub fn parse_geojson(json: &str) -> Result<(Vec<GeoFeature>, ImportReport), Impo
             .then_with(|| a.1.cmp(&b.1))
             .then_with(|| a.2.cmp(&b.2))
     });
-    let features = sorted.into_iter().flat_map(|(key, _, properties, parts)| {
-        parts
-            .into_iter()
-            .zip(0..)
-            .map(move |(geometry, part)| GeoFeature {
-                source: GeoSource::Feature(key.clone()),
+    let (mut budget, mut features) = (OutputBudget::new(json), Vec::new());
+    for (key, _, properties, parts) in sorted {
+        for (geometry, part) in parts.into_iter().zip(0..) {
+            let source = GeoSource::Feature(key.clone());
+            let properties = properties.clone();
+            let feature = GeoFeature {
+                source,
                 part,
                 geometry,
-                properties: properties.clone(),
-            })
-    });
-    Ok((features.collect(), report))
+                properties,
+            };
+            budget.charge("geojson", &feature)?;
+            features.push(feature);
+        }
+    }
+    Ok((features, report))
 }
 
 /// Features with an ID first (integers, then text), then features without one.

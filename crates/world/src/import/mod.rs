@@ -12,8 +12,8 @@ mod projection;
 mod tiled;
 
 pub use geo::{
-    GeoCoord, GeoFeature, GeoGeometry, GeoKey, GeoSource, ImportReport, parse_decimal_e7,
-    parse_geojson,
+    GeoCoord, GeoFeature, GeoGeometry, GeoKey, GeoSource, ImportReport, MAX_OUTPUT_PER_INPUT_BYTE,
+    parse_decimal_e7, parse_geojson,
 };
 
 pub use geo_rules::{GeoImport, GeoKind, GeoRule, GeoRules, build};
