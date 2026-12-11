@@ -114,13 +114,25 @@ fn clockwise_before(r: [i128; 2], w1: [i128; 2], w2: [i128; 2]) -> bool {
     g1 < g2 || (g1 == g2 && cross(w1, w2) < 0)
 }
 
-fn validate(target: &Polygon, cutter: &[Vec2Fx]) -> Result<(), GeomError> {
-    if target.holes.iter().any(|hole| hole.len() < 3) || target.outer.len() < 3 || cutter.len() < 3
-    {
+/// A cutter is convex, counterclockwise and has 3 to 64 points (rule 8).
+pub(crate) fn check_cutter(cutter: &[Vec2Fx]) -> Result<(), GeomError> {
+    let n = cutter.len();
+    if n < 3 {
         return Err(GeomError::TooFewPoints);
     }
-    if cutter.len() > MAX_CUTTER_POINTS {
+    if n > MAX_CUTTER_POINTS {
         return Err(GeomError::TooManyPoints);
+    }
+    let turns = (0..n).all(|i| orient(cutter[(i + n - 1) % n], cutter[i], cutter[(i + 1) % n]) > 0);
+    if !turns || !ring_is_simple(cutter) {
+        return Err(GeomError::NotConvex);
+    }
+    Ok(())
+}
+
+fn validate(target: &Polygon, cutter: &[Vec2Fx]) -> Result<(), GeomError> {
+    if target.holes.iter().any(|hole| hole.len() < 3) || target.outer.len() < 3 {
+        return Err(GeomError::TooFewPoints);
     }
     let bad_hole = |hole: &Vec<Vec2Fx>| ring_area2(hole) >= 0 || !ring_is_simple(hole);
     if ring_area2(&target.outer) <= 0
@@ -129,12 +141,7 @@ fn validate(target: &Polygon, cutter: &[Vec2Fx]) -> Result<(), GeomError> {
     {
         return Err(GeomError::NotSimple);
     }
-    let n = cutter.len();
-    let turns = (0..n).all(|i| orient(cutter[(i + n - 1) % n], cutter[i], cutter[(i + 1) % n]) > 0);
-    if !turns || !ring_is_simple(cutter) {
-        return Err(GeomError::NotConvex);
-    }
-    Ok(())
+    check_cutter(cutter)
 }
 
 /// `target` minus the convex, counterclockwise `cutter` (at most 64 points), as rounded rings:

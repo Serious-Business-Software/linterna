@@ -90,7 +90,36 @@ fn rings_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
 /// outer's, and each must be valid (simple rings, holes strictly inside, nothing touching), else
 /// `Degenerate`.
 pub fn repair(rings: Vec<Vec<Vec2Fx>>, min_area2: i128) -> Result<Vec<Polygon>, GeomError> {
-    let mut pending: Vec<Vec<Vec2Fx>> = rings.into_iter().filter_map(clean).collect();
+    repair_with_report(rings, min_area2).map(|(polygons, _)| polygons)
+}
+
+/// What `repair` dropped: rings that cleaned away to fewer than three vertices, slivers under
+/// `min_area2`, and holes no outer contains, with the sum of their absolute doubled areas as
+/// they were when dropped (a ring that cleaned away counts none).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RepairReport {
+    pub dropped_rings: u32,
+    pub dropped_area2: i128,
+}
+
+/// `repair`, also reporting what it dropped, so an importer can count it.
+pub fn repair_with_report(
+    rings: Vec<Vec<Vec2Fx>>,
+    min_area2: i128,
+) -> Result<(Vec<Polygon>, RepairReport), GeomError> {
+    let mut report = RepairReport::default();
+    let mut lose = |ring: Option<&Vec<Vec2Fx>>| {
+        report.dropped_rings += 1;
+        report.dropped_area2 += ring.map_or(0, |ring| ring_area2(ring).abs());
+    };
+    let mut kept = |ring: Vec<Vec2Fx>| {
+        let cleaned = clean(ring);
+        if cleaned.is_none() {
+            lose(None);
+        }
+        cleaned
+    };
+    let mut pending: Vec<Vec<Vec2Fx>> = rings.into_iter().filter_map(&mut kept).collect();
     let mut done = Vec::new();
     let mut splits = 0;
     while let Some(ring) = pending.first().cloned() {
@@ -111,14 +140,14 @@ pub fn repair(rings: Vec<Vec<Vec2Fx>>, min_area2: i128) -> Result<Vec<Polygon>, 
         let second = std::iter::once(at)
             .chain(ring[j + 1..].iter().chain(&ring[..=i]).copied())
             .collect();
-        let parts = [first, second].into_iter().filter_map(clean);
+        let parts: Vec<_> = [first, second].into_iter().filter_map(&mut kept).collect();
         pending.splice(0..0, parts);
     }
-    let big = |ring: &Vec<Vec2Fx>| ring_area2(ring).abs() >= min_area2;
-    let (outers, holes): (Vec<_>, Vec<_>) = done
+    let (big, small): (Vec<_>, Vec<_>) = done
         .into_iter()
-        .filter(big)
-        .partition(|ring| ring_area2(ring) > 0);
+        .partition(|ring| ring_area2(ring).abs() >= min_area2);
+    small.iter().for_each(|ring| lose(Some(ring)));
+    let (outers, holes): (Vec<_>, Vec<_>) = big.into_iter().partition(|ring| ring_area2(ring) > 0);
     let mut polygons: Vec<Polygon> = outers
         .into_iter()
         .map(|outer| Polygon {
@@ -130,8 +159,9 @@ pub fn repair(rings: Vec<Vec<Vec2Fx>>, min_area2: i128) -> Result<Vec<Polygon>, 
         let owner = (0..polygons.len())
             .filter(|&k| point_in_ring(&polygons[k].outer, hole[0]) == RingSide::Inside)
             .min_by_key(|&k| ring_area2(&polygons[k].outer));
-        if let Some(k) = owner {
-            polygons[k].holes.push(hole);
+        match owner {
+            Some(k) => polygons[k].holes.push(hole),
+            None => lose(Some(&hole)),
         }
     }
     let key = |ring: &Vec<Vec2Fx>| (ring[0].x.raw(), ring[0].y.raw());
@@ -152,5 +182,5 @@ pub fn repair(rings: Vec<Vec<Vec2Fx>>, min_area2: i128) -> Result<Vec<Polygon>, 
             return Err(GeomError::Degenerate);
         }
     }
-    Ok(polygons)
+    Ok((polygons, report))
 }

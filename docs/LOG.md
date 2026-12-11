@@ -6182,3 +6182,16 @@ Results: test 29 passes:
 - **Failures:** a hole touching its outer, two touching holes, and a zigzag crossed by its own return segment (more than 64 splits) are `Degenerate`. A ring that cleans away entirely leaves nothing.
 
 The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-15] `clip_polyline`, and `repair_with_report`
+
+Plan: new `geom::clip_polyline(points, cutter)` in `crates/geom/src/clip.rs` keeps the parts of an open polyline outside a convex, counterclockwise cutter. For each segment it intersects the half-planes of the cutter's edges exactly, comparing the rational parameters with `cmp_products`. Only a nonempty open interval strictly inside the cutter removes anything, so parts along or touching the boundary stay. Each new end rounds once by rule 1, repeated points from rounding are dropped, and so are parts that shrink to one point. The cutter checks are shared with `subtract_convex` through a new crate-private `check_cutter`. The coordinator also asked, after SA-14, that repair report what it drops so SB-14's importer can count it. `repair_with_report` returns a `RepairReport { dropped_rings, dropped_area2 }` covering rings that clean away, slivers and uncontained holes, and `repair` calls it. The contract's geom API block gains both lines. The first failing test is test 30, `clip_polyline_keeps_outside_parts` in `crates/geom/tests/clip_polyline.rs`, which fails on the parent because `clip_polyline` is missing. The added `repair_reports_what_it_drops` in `crates/geom/tests/repair_report.rs` also fails on the parent, because `repair_with_report` is missing.
+
+Results: test 30 passes:
+- **Basic cases:** a line through the cutter gives two parts ending on its sides. A line inside gives nothing, and one starting inside keeps only the way out.
+- **Boundary cases:** a line along a side, one touching a corner and one beside the cutter are unchanged.
+- **Multi-segment paths:** a path entering and leaving across several segments loses its inside corner, and a zigzag gives four parts.
+- **Rounding:** off-grid crossings at 1.4 and 3.4 round to 1 and 3. A closed loop around the cutter, passed with its first point repeated, is unchanged, and a crossing that lands on the start drops the one-point part.
+- **Refusals:** one point and a clockwise cutter are refused.
+
+The repair report test counts a bowtie's dropped lobe (50), a sliver (20) and a ring that cleans to a line (0) as three rings and 70 doubled area. Its polygons equal `repair`'s, and it reports nothing for a clean square. Tests 27 to 29, the `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.

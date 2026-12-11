@@ -79,6 +79,8 @@ struct Polygon { outer: Vec<Vec2Fx>, holes: Vec<Vec<Vec2Fx>> }
 fn split_convex_polygon(core: &[Vec2Fx], point: Vec2Fx, direction: Vec2Fx) -> Result<[Option<Vec<Vec2Fx>>; 2], GeomError>;  // [left, right]
 fn subtract_convex(target: &Polygon, cutter: &[Vec2Fx]) -> Result<Vec<Vec<Vec2Fx>>, GeomError>;   // rounded rings, never repaired; callers run repair
 fn repair(rings: Vec<Vec<Vec2Fx>>, min_area2: i128) -> Result<Vec<Polygon>, GeomError>;   // Fixed rule 8
+struct RepairReport { dropped_rings: u32, dropped_area2: i128 }   // rings cleaned away, slivers and uncontained holes, with their absolute doubled areas
+fn repair_with_report(rings: Vec<Vec<Vec2Fx>>, min_area2: i128) -> Result<(Vec<Polygon>, RepairReport), GeomError>;   // repair, also reporting what it dropped (SB-14 counts it)
 fn clip_polyline(points: &[Vec2Fx], cutter: &[Vec2Fx]) -> Result<Vec<Vec<Vec2Fx>>, GeomError>;   // the parts outside
 struct Triangulation { vertices: Vec<Vec2Fx>, triangles: Vec<[u32; 3]> }
 fn triangulate(outer: &[Vec2Fx], holes: &[Vec<Vec2Fx>]) -> Result<Triangulation, GeomError>;
