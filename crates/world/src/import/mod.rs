@@ -10,6 +10,7 @@ mod tiled;
 
 pub use geo::{
     GeoCoord, GeoFeature, GeoGeometry, GeoKey, GeoSource, ImportReport, parse_decimal_e7,
+    parse_geojson,
 };
 
 pub use ldtk::{

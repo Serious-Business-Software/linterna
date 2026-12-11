@@ -1,6 +1,10 @@
 //! GeoJSON input (shapes and maps contract, fixed rule 9): exact decimal coordinates from raw JSON
 //! number text, property values as strings, and one canonical feature order.
 
+use super::ImportError;
+use serde::Deserialize;
+use serde_json::value::RawValue;
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 /// Two exact integers in 1e-7 of the input unit: degrees of latitude and longitude for Local,
@@ -120,4 +124,282 @@ pub fn parse_decimal_e7(text: &str) -> Result<i64, String> {
     value += i128::from(up);
     let value = if negative { -value } else { value };
     i64::try_from(value).map_err(|_| overflow())
+}
+
+impl ImportReport {
+    pub(crate) fn skip(&mut self, reason: &str) {
+        *self.skipped.entry(reason.to_owned()).or_default() += 1;
+    }
+}
+
+/// A property value as a string: strings as they are, other values as their raw JSON text with
+/// whitespace outside strings removed.
+fn property_text(raw: &RawValue) -> Result<String, String> {
+    let text = raw.get();
+    if text.starts_with('"') {
+        return serde_json::from_str(text).map_err(|e| e.to_string());
+    }
+    let mut out = String::with_capacity(text.len());
+    let (mut quoted, mut escaped) = (false, false);
+    for c in text.chars() {
+        match (quoted, escaped, c) {
+            (true, true, _) => escaped = false,
+            (true, false, '\\') => escaped = true,
+            (_, _, '"') => quoted = !quoted,
+            (false, _, c) if c.is_whitespace() => continue,
+            _ => (),
+        }
+        out.push(c);
+    }
+    Ok(out)
+}
+
+fn feature_key(raw: &RawValue) -> Result<GeoKey, String> {
+    let text = raw.get();
+    if text.starts_with('"') {
+        return serde_json::from_str(text)
+            .map(GeoKey::Text)
+            .map_err(|e| e.to_string());
+    }
+    if !text.starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
+        return Err(format!("id must be a string or number: {text}"));
+    }
+    Ok(text
+        .parse()
+        .map(GeoKey::Int)
+        .unwrap_or_else(|_| GeoKey::Text(text.to_owned())))
+}
+
+#[derive(Deserialize)]
+struct RawCollection<'a> {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(borrow)]
+    features: Vec<RawFeature<'a>>,
+}
+
+#[derive(Deserialize)]
+struct RawFeature<'a> {
+    #[serde(borrow, default)]
+    id: Option<&'a RawValue>,
+    #[serde(borrow, default)]
+    geometry: Option<RawGeometry<'a>>,
+    #[serde(borrow, default)]
+    properties: Option<BTreeMap<String, &'a RawValue>>,
+}
+
+#[derive(Deserialize)]
+struct RawGeometry<'a> {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(borrow)]
+    coordinates: Option<&'a RawValue>,
+}
+
+type Position<'a> = Vec<&'a RawValue>;
+
+fn coord(position: &Position) -> Result<GeoCoord, String> {
+    let [lon, lat, ..] = position.as_slice() else {
+        return Err("a position needs longitude and latitude".to_owned());
+    };
+    Ok(GeoCoord {
+        lat_e7: parse_decimal_e7(lat.get())?,
+        lon_e7: parse_decimal_e7(lon.get())?,
+    })
+}
+
+fn line(positions: &[Position]) -> Result<Vec<GeoCoord>, String> {
+    positions.iter().map(coord).collect()
+}
+
+/// A GeoJSON ring without its closing point.
+fn ring(positions: &[Position]) -> Result<Vec<GeoCoord>, String> {
+    let mut ring = line(positions)?;
+    if ring.len() > 1 && ring.first() == ring.last() {
+        ring.pop();
+    }
+    Ok(ring)
+}
+
+fn area(rings: &[Vec<Position>]) -> Result<GeoGeometry, String> {
+    let (outer, holes) = rings.split_first().ok_or("a polygon needs an outer ring")?;
+    let holes = holes.iter().map(|h| ring(h)).collect::<Result<_, _>>()?;
+    Ok(GeoGeometry::Area {
+        outer: ring(outer)?,
+        holes,
+    })
+}
+
+/// The canonical words of a ring: rotated to start at its smallest `(lon, lat)` vertex.
+fn ring_words(ring: &[GeoCoord], words: &mut Vec<i64>) {
+    let start = (0..ring.len())
+        .min_by_key(|&i| (ring[i].lon_e7, ring[i].lat_e7))
+        .unwrap_or(0);
+    words.push(ring.len() as i64);
+    for c in ring[start..].iter().chain(&ring[..start]) {
+        words.extend([c.lon_e7, c.lat_e7]);
+    }
+}
+
+/// Canonical words of a geometry in 1e-7 units, compared in place of its bytes for ordering.
+pub(crate) fn geometry_words(geometry: &GeoGeometry) -> Vec<i64> {
+    let mut words = Vec::new();
+    match geometry {
+        GeoGeometry::Point(c) => words.extend([0, c.lon_e7, c.lat_e7]),
+        GeoGeometry::Line(points) => {
+            words.extend([1, points.len() as i64]);
+            points
+                .iter()
+                .for_each(|c| words.extend([c.lon_e7, c.lat_e7]));
+        }
+        GeoGeometry::Area { outer, holes } => {
+            words.push(2);
+            ring_words(outer, &mut words);
+            let mut sorted: Vec<Vec<i64>> = holes
+                .iter()
+                .map(|h| {
+                    let mut w = Vec::new();
+                    ring_words(h, &mut w);
+                    w
+                })
+                .collect();
+            sorted.sort_unstable_by(|a, b| a[1..].cmp(&b[1..]).then(a.len().cmp(&b.len())));
+            words.push(sorted.len() as i64);
+            sorted.into_iter().for_each(|w| words.extend(w));
+        }
+    }
+    words
+}
+
+/// Numbers parts by their canonical first vertex (a line's first point, a ring's smallest vertex),
+/// then by their whole canonical words.
+fn number_parts(parts: Vec<GeoGeometry>) -> Vec<GeoGeometry> {
+    let first = |words: &[i64]| match words.first() {
+        Some(0) => words.get(1..3).map(<[i64]>::to_vec),
+        _ => words.get(2..4).map(<[i64]>::to_vec),
+    };
+    let mut keyed: Vec<(Vec<i64>, GeoGeometry)> =
+        parts.into_iter().map(|g| (geometry_words(&g), g)).collect();
+    keyed.sort_by(|a, b| first(&a.0).cmp(&first(&b.0)).then_with(|| a.0.cmp(&b.0)));
+    keyed.into_iter().map(|(_, g)| g).collect()
+}
+
+fn geometry(raw: &RawGeometry) -> Result<Option<Vec<GeoGeometry>>, String> {
+    const KINDS: [&str; 6] = [
+        "Point",
+        "LineString",
+        "Polygon",
+        "MultiPoint",
+        "MultiLineString",
+        "MultiPolygon",
+    ];
+    if !KINDS.contains(&raw.kind.as_str()) {
+        return Ok(None);
+    }
+    let coordinates = raw.coordinates.ok_or("missing coordinates")?.get();
+    let parse = |e: serde_json::Error| e.to_string();
+    Ok(Some(match raw.kind.as_str() {
+        "Point" => vec![GeoGeometry::Point(coord(
+            &serde_json::from_str(coordinates).map_err(parse)?,
+        )?)],
+        "LineString" => vec![GeoGeometry::Line(line(
+            &serde_json::from_str::<Vec<Position>>(coordinates).map_err(parse)?,
+        )?)],
+        "Polygon" => vec![area(
+            &serde_json::from_str::<Vec<Vec<Position>>>(coordinates).map_err(parse)?,
+        )?],
+        "MultiPoint" => {
+            let points: Vec<Position> = serde_json::from_str(coordinates).map_err(parse)?;
+            number_parts(
+                points
+                    .iter()
+                    .map(|p| coord(p).map(GeoGeometry::Point))
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        "MultiLineString" => {
+            let lines: Vec<Vec<Position>> = serde_json::from_str(coordinates).map_err(parse)?;
+            number_parts(
+                lines
+                    .iter()
+                    .map(|l| line(l).map(GeoGeometry::Line))
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        "MultiPolygon" => {
+            let polygons: Vec<Vec<Vec<Position>>> =
+                serde_json::from_str(coordinates).map_err(parse)?;
+            number_parts(polygons.iter().map(|p| area(p)).collect::<Result<_, _>>()?)
+        }
+        _ => return Ok(None),
+    }))
+}
+
+/// Parses a GeoJSON `FeatureCollection` into features in canonical order (fixed rule 9). A feature
+/// with no geometry is skipped as `no_geometry`, and a `GeometryCollection` as `unsupported_geometry`.
+pub fn parse_geojson(json: &str) -> Result<(Vec<GeoFeature>, ImportReport), ImportError> {
+    let collection: RawCollection =
+        serde_json::from_str(json).map_err(|e| ImportError::new("geojson", e.to_string()))?;
+    if collection.kind != "FeatureCollection" {
+        return Err(ImportError::new("geojson", "expected a FeatureCollection"));
+    }
+    let mut report = ImportReport::default();
+    let mut sorted = Vec::new();
+    for (index, raw) in collection.features.iter().enumerate() {
+        let error = |field: String| {
+            move |message: String| {
+                ImportError::new(
+                    format!("geojson feature {index}"),
+                    format!("{field}: {message}"),
+                )
+            }
+        };
+        let key = raw
+            .id
+            .map(feature_key)
+            .transpose()
+            .map_err(error("id".to_owned()))?;
+        let mut properties = BTreeMap::new();
+        for (name, value) in raw.properties.iter().flatten() {
+            properties.insert(
+                name.clone(),
+                property_text(value).map_err(error(format!("properties.{name}")))?,
+            );
+        }
+        let Some(raw_geometry) = &raw.geometry else {
+            report.skip("no_geometry");
+            continue;
+        };
+        let Some(parts) = geometry(raw_geometry).map_err(error("geometry".to_owned()))? else {
+            report.skip("unsupported_geometry");
+            continue;
+        };
+        let words: Vec<i64> = parts.iter().flat_map(geometry_words).collect();
+        sorted.push((key, words, properties, parts));
+    }
+    sorted.sort_by(|a, b| {
+        compare_keys(&a.0, &b.0)
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
+    let features = sorted.into_iter().flat_map(|(key, _, properties, parts)| {
+        parts
+            .into_iter()
+            .zip(0..)
+            .map(move |(geometry, part)| GeoFeature {
+                source: GeoSource::Feature(key.clone()),
+                part,
+                geometry,
+                properties: properties.clone(),
+            })
+    });
+    Ok((features.collect(), report))
+}
+
+/// Features with an ID first (integers, then text), then features without one.
+fn compare_keys(a: &Option<GeoKey>, b: &Option<GeoKey>) -> Ordering {
+    match (a, b) {
+        (Some(a), Some(b)) => a.cmp(b),
+        (a, b) => b.is_some().cmp(&a.is_some()),
+    }
 }
