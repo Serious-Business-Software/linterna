@@ -4,6 +4,7 @@
 //! capsules share one representation. All arithmetic widens to `i64` or `i128` before dividing or
 //! multiplying, so coordinates anywhere in the configured scene never wrap.
 
+use crate::GeomError;
 use fixed::{Fx, Vec2Fx, isqrt_u64};
 
 /// A contact between two placed convex shapes.
@@ -28,8 +29,62 @@ pub struct Convex {
 }
 
 impl Convex {
-    pub(crate) fn new(core: Vec<Vec2Fx>, radius: Fx) -> Self {
+    fn new(core: Vec<Vec2Fx>, radius: Fx) -> Self {
         Self { core, radius }
+    }
+
+    /// A validated shape: one point, two distinct points, or a strictly convex counterclockwise
+    /// polygon, inflated by a radius that is not negative.
+    pub fn from_parts(core: Vec<Vec2Fx>, radius: Fx) -> Result<Self, GeomError> {
+        if radius < Fx::ZERO {
+            return Err(GeomError::OutOfRange);
+        }
+        match core.len() {
+            0 => return Err(GeomError::TooFewPoints),
+            1 => {}
+            2 if core[0] == core[1] => return Err(GeomError::Degenerate),
+            2 => {}
+            n => {
+                let first = core[0];
+                for i in 0..n {
+                    let (a, b, c) = (core[i], core[(i + 1) % n], core[(i + 2) % n]);
+                    if turn(a, b, c) <= 0 {
+                        return Err(GeomError::NotConvex);
+                    }
+                    // Every vertex after the first turns further around it, so the outline winds once.
+                    if i + 2 < n && turn(first, b, c) <= 0 {
+                        return Err(GeomError::NotConvex);
+                    }
+                }
+            }
+        }
+        Ok(Self::new(core, radius))
+    }
+
+    /// A shape built without validation, for trusted placement code (physics `place_shape`) whose
+    /// cores are convex by construction.
+    pub fn from_parts_unchecked(core: Vec<Vec2Fx>, radius: Fx) -> Self {
+        Self::new(core, radius)
+    }
+
+    /// A circle of `radius` centred on the origin, as a query probe.
+    pub fn circle(radius: Fx) -> Self {
+        Self::new(vec![Vec2Fx::ZERO], radius)
+    }
+
+    /// An axis-aligned box of half extents `half` centred on the origin, corners counterclockwise
+    /// from the minimum corner.
+    pub fn aabb(half: Vec2Fx) -> Self {
+        let (x, y) = (half.x, half.y);
+        Self::new(
+            vec![
+                Vec2Fx::new(x.neg(), y.neg()),
+                Vec2Fx::new(x, y.neg()),
+                Vec2Fx::new(x, y),
+                Vec2Fx::new(x.neg(), y),
+            ],
+            Fx::ZERO,
+        )
     }
 
     /// The core polygon, in counterclockwise order.
@@ -97,20 +152,20 @@ pub fn contact(first: &Convex, second: &Convex) -> Option<Contact> {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct ContactPoint {
+pub struct ContactPoint {
     pub point: Vec2Fx,
     pub depth: Fx,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct ContactManifold {
+pub struct ContactManifold {
     pub normal: Vec2Fx,
     pub points: Vec<ContactPoint>,
 }
 
 /// Generates up to two contact points for two polygons, clipping the incident face against the
 /// reference face. Rounded shapes and non-overlapping cores keep the single closest-feature point.
-pub(crate) fn contact_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
+pub fn contact_manifold(first: &Convex, second: &Convex) -> Option<ContactManifold> {
     if first.core.len() < 3
         || second.core.len() < 3
         || first.radius != Fx::ZERO
@@ -385,11 +440,11 @@ fn orient(contact: Contact, flipped: bool) -> Contact {
     }
 }
 
-pub(crate) fn radii(first: &Convex, second: &Convex) -> i64 {
+pub fn radii(first: &Convex, second: &Convex) -> i64 {
     i64::from(first.radius.0) + i64::from(second.radius.0)
 }
 
-pub(crate) fn length(distance_sq: u128) -> u32 {
+pub fn length(distance_sq: u128) -> u32 {
     isqrt_u64(distance_sq.min(u128::from(u64::MAX)) as u64)
 }
 
@@ -420,7 +475,7 @@ fn nearest_face(point: Vec2Fx, polygon: &[Vec2Fx]) -> (Vec2Fx, Fx, Vec2Fx) {
 }
 
 /// The closest pair of points between two cores, as `(on_first, on_second, squared distance)`.
-pub(crate) fn closest_features(first: &[Vec2Fx], second: &[Vec2Fx]) -> (Vec2Fx, Vec2Fx, u128) {
+pub fn closest_features(first: &[Vec2Fx], second: &[Vec2Fx]) -> (Vec2Fx, Vec2Fx, u128) {
     let mut best = (first[0], second[0], u128::MAX);
     for &a in first {
         for &b in second {
@@ -474,12 +529,24 @@ fn midpoint(a: Vec2Fx, b: Vec2Fx) -> Vec2Fx {
     Vec2Fx::new(mean(a.x, b.x), mean(a.y, b.y))
 }
 
-pub(crate) fn unit(vector: Vec2Fx) -> Vec2Fx {
+pub fn unit(vector: Vec2Fx) -> Vec2Fx {
     vector.normalize_or_zero()
 }
 
-pub(crate) fn dot_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
+pub fn dot_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
     i128::from(a.x.0) * i128::from(b.x.0) + i128::from(a.y.0) * i128::from(b.y.0)
+}
+
+/// The cross product of `a - o` and `b - o`, exact in `i128` for any coordinates.
+fn turn(o: Vec2Fx, a: Vec2Fx, b: Vec2Fx) -> i128 {
+    let d = |p: Vec2Fx| {
+        (
+            i128::from(p.x.0) - i128::from(o.x.0),
+            i128::from(p.y.0) - i128::from(o.y.0),
+        )
+    };
+    let ((ax, ay), (bx, by)) = (d(a), d(b));
+    ax * by - ay * bx
 }
 
 fn cross_raw(a: Vec2Fx, b: Vec2Fx) -> i128 {
@@ -519,7 +586,7 @@ fn project(core: &[Vec2Fx], axis: Vec2Fx) -> (i128, i128) {
     (min, max)
 }
 
-pub(crate) fn cores_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
+pub fn cores_meet(first: &[Vec2Fx], second: &[Vec2Fx]) -> bool {
     if (first.len() >= 3 && second.iter().any(|&p| contains(first, p)))
         || (second.len() >= 3 && first.iter().any(|&p| contains(second, p)))
     {

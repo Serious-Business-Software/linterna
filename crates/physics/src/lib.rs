@@ -6,10 +6,17 @@ pub use world::{TileCoord, TileRect};
 
 mod backend;
 mod broad;
-mod cast;
+/// The convex cast kernel, moved to `geom`.
+mod cast {
+    pub use geom::{CAST_STEP_BUDGET, CastHit, cast};
+}
 mod character;
 mod checkpoint;
-mod collide;
+/// The convex contact kernels, moved to `geom`.
+mod collide {
+    pub(crate) use geom::raw::{ContactPoint, contact_manifold, dot_raw};
+    pub use geom::{Contact, Convex, contact};
+}
 mod commands;
 mod config;
 mod debug;

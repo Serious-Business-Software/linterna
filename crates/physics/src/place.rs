@@ -13,16 +13,16 @@ pub fn place_shape(shape: &ConvexShape, body: Vec2Fx, rotation: Angle, local: Lo
     let (sin_local, cos_local) = sin_cos(rotation.wrapping_add(local.rotation));
     let center = body.add(rotate(local.offset, sin, cos));
     match shape {
-        ConvexShape::Circle { radius } => Convex::new(vec![center], *radius),
-        ConvexShape::Aabb { half_extents } => Convex::new(
+        ConvexShape::Circle { radius } => Convex::from_parts_unchecked(vec![center], *radius),
+        ConvexShape::Aabb { half_extents } => Convex::from_parts_unchecked(
             rectangle(body.add(local.offset), *half_extents, Fx::ZERO, Fx::ONE),
             Fx::ZERO,
         ),
-        ConvexShape::Box { half_extents } => Convex::new(
+        ConvexShape::Box { half_extents } => Convex::from_parts_unchecked(
             rectangle(center, *half_extents, sin_local, cos_local),
             Fx::ZERO,
         ),
-        ConvexShape::Polygon { vertices } => Convex::new(
+        ConvexShape::Polygon { vertices } => Convex::from_parts_unchecked(
             vertices
                 .iter()
                 .map(|&vertex| center.add(rotate(vertex, sin_local, cos_local)))
@@ -34,7 +34,7 @@ pub fn place_shape(shape: &ConvexShape, body: Vec2Fx, rotation: Angle, local: Lo
             radius,
         } => {
             let axis = rotate(Vec2Fx::new(Fx::ZERO, *half_segment), sin_local, cos_local);
-            Convex::new(vec![center.sub(axis), center.add(axis)], *radius)
+            Convex::from_parts_unchecked(vec![center.sub(axis), center.add(axis)], *radius)
         }
     }
 }
