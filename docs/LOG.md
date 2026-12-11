@@ -6227,3 +6227,18 @@ The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline
 Plan: SA-16 followed rule 8 literally. When a cut's notch reached a hole at a single point, the outer and the hole linked into one self-touching ring, repair split the hole off, and since no outer strictly contains its first vertex (it lies on the outer) the hole was dropped and its area filled in. The cut succeeded while adding material. Per the coordinator, `cut` now repairs with `min_area2 = 0` through `repair_with_report` and refuses, with `CutDegenerate`, any target whose repair dropped a ring of nonzero area. `min_area_raw` then drops whole pieces by their outer's area, holes included, so a small hole is never dropped from a kept piece. Rule 8 in the contract gains a sentence saying so. The first failing test is `cut_refuses_to_fill_a_hole` in `crates/world/tests/cut_never_fills.rs`, the wedge-apex-at-hole-corner scene, which fails on the parent because SA-16 returns `Ok` with the hole filled.
 
 Results: the wedge cut is refused with `CutDegenerate(id)`, and the layer and its revision are unchanged. Test 31 still passes, including its sliver-piece case. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
+
+## [SA-16c] Exact checkpoint counts for edges, chains and `Segment` warm rows
+
+Plan: after the rebase onto the SB lane, the coordinator's encoded_len step. SB-6c's `topology::encoded_len` and `FixedWorld::state_len` count the checkpoint state bytes without encoding, but SB-6c's frozen test held no edge or chain collider and no `Segment` warm row. Reading the writers against the count:
+- **Edges and chains:** `put_shape` writes a shared layout for edges and chains: tag 1, point count 4, 8 per point, closed 1, each ghost 1 plus 8 when present, sided 1 and `first_segment` 4. That is the count's `11 + 8 * points + ghosts`.
+- **`Segment` warm rows:** a `Segment` warm row is 8 + 8 + 1 + 4 + 8 = 29 bytes, the count's default arm.
+
+So the count is already exact, and this step only adds the test that keeps it so. That makes it `--coverage-only`: the new test, `checkpoint_budget_counts_segment_bytes_exactly` in `crates/physics/tests/checkpoint_budget_segments.rs`, passes on its parent. Its scene:
+- a two-sided edge, a ghosted one-sided edge, a ghosted open one-sided chain and a closed one-sided loop with a nonzero `first_segment`, all as floors;
+- five non-sleeping boxes resting on them, so five `Segment` contact rows stay warm;
+- a final step that inserts one more ghosted chain, so the last step holds the largest state.
+
+It then checks that a budget of exactly the decoded state length admits the run with identical state bytes, and that one byte less refuses it with `LimitExceeded("checkpoint state bytes")`. One-sided fronts face right of travel, so the open floors run right to left and the box on the loop sits on its top edge.
+
+Results: the test passes with no source change. The `world`, `physics` and `geom` suites, clippy and the legacy physics baseline pass.
