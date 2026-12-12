@@ -11,12 +11,11 @@ workspace = true
 # One feature per browser game, so `cargo xtask web <game>` builds a wasm with only that game's code and assets
 # (the module links every game it can start). The default is every game, as the tests and the shared build use it.
 [features]
-default = ["pong", "lantern", "survival", "playground", "knockabout", "teatime"]
+default = ["pong", "lantern", "survival", "playground", "teatime"]
 pong = ["dep:pong"]
 lantern = ["dep:lantern"]
 survival = ["dep:survival"]
 playground = ["dep:playground"]
-knockabout = ["dep:samples"]
 teatime = ["dep:teatime"]
 
 [dependencies]
@@ -28,7 +27,6 @@ pong = { path = "../pong", features = ["audio"], optional = true }
 lantern = { path = "../lantern", optional = true }
 survival = { path = "../survival", optional = true }
 playground = { path = "../playground", optional = true }
-samples = { path = "../samples", default-features = false, optional = true }
 teatime = { path = "../teatime", default-features = false, optional = true }
 render = { path = "../render" }
 ui = { path = "../ui" }

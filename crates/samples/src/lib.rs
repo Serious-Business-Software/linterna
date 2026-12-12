@@ -4,10 +4,8 @@
 
 #![forbid(unsafe_code)]
 
-pub mod brawl;
 pub mod dodge;
 pub mod platformer;
-pub mod popfall;
 pub mod portrait;
 pub mod sprites;
 pub mod tactics;

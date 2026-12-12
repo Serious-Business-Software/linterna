@@ -3456,7 +3456,6 @@ dependencies = [
  "pong",
  "render",
  "runtime",
- "samples",
  "schemars",
  "serde",
  "serde_json",

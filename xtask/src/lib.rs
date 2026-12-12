@@ -4,9 +4,9 @@ pub mod fonts;
 
 pub use devtools::{app_store, aseprite, assets, audio, ios, ios_xcode, scan_private};
 
-/// `cargo xtask web`: builds the browser versions of the engine's games into `dist/web/<game>/`, Knockabout's and
-/// Teatime's included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and
-/// assets. The build itself is `devtools::web`.
+/// `cargo xtask web`: builds the browser versions of the engine's games into `dist/web/<game>/`, Teatime's
+/// included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and assets. The
+/// build itself is `devtools::web`.
 pub mod web {
     use anyhow::Context;
     pub use devtools::web::*;
@@ -16,8 +16,6 @@ pub mod web {
     const PAGE: &str = include_str!("../assets/pong.html");
     const LANTERN_PAGE: &str = include_str!("../assets/lantern.html");
     const PLAYGROUND_PAGE: &str = include_str!("../assets/playground.html");
-    /// Knockabout's page: the canvas, a Play button (whose click also starts the sound) and both players' keys.
-    const KNOCKABOUT_PAGE: &str = include_str!("../assets/knockabout.html");
     /// Teatime's page: the canvas, a Play button, the keys and a captions switch.
     const TEATIME_PAGE: &str = include_str!("../assets/teatime.html");
     /// Teatime's canvas and Play button alone, for the devlog to frame.
@@ -35,10 +33,6 @@ pub mod web {
 
     pub fn playground_page() -> &'static str {
         PLAYGROUND_PAGE
-    }
-
-    pub fn knockabout_page() -> &'static str {
-        KNOCKABOUT_PAGE
     }
 
     pub fn teatime_page() -> &'static str {
@@ -62,7 +56,7 @@ pub mod web {
     }
 
     /// Every browser game `cargo xtask web` builds.
-    pub static GAMES: [WebGame; 6] = [
+    pub static GAMES: [WebGame; 5] = [
         WebGame {
             name: "pong",
             files: &[("index.html", PAGE)],
@@ -78,10 +72,6 @@ pub mod web {
         WebGame {
             name: "playground",
             files: &[("index.html", PLAYGROUND_PAGE)],
-        },
-        WebGame {
-            name: "knockabout",
-            files: &[("index.html", KNOCKABOUT_PAGE)],
         },
         WebGame {
             name: "teatime",

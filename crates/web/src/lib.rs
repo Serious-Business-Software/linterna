@@ -78,8 +78,6 @@ pub const GAMES: &[&str] = &[
     "survival",
     #[cfg(feature = "playground")]
     "playground",
-    #[cfg(feature = "knockabout")]
-    "knockabout",
     #[cfg(feature = "teatime")]
     "teatime",
 ];
@@ -137,14 +135,11 @@ pub fn start(
     result
 }
 
-/// Knockabout's built-in default config: hit stop, shake, sparks and slow motion on the deciding knockout.
-#[cfg(feature = "knockabout")]
-pub(crate) const KNOCKABOUT_CONFIG: &str = include_str!("../../samples/knockabout.json");
 /// Teatime's built-in default config.
 #[cfg(feature = "teatime")]
 pub(crate) const TEATIME_CONFIG: &str = include_str!("../../teatime/teatime.json");
 
-/// The audio player for a game that has sounds (Pong, Knockabout and Teatime), built on `backend`; `None` for a
+/// The audio player for a game that has sounds (Pong and Teatime), built on `backend`; `None` for a
 /// silent game.
 pub fn game_audio_player<B: audio::AudioBackend>(
     game_name: &str,
@@ -153,8 +148,6 @@ pub fn game_audio_player<B: audio::AudioBackend>(
     match game_name {
         #[cfg(feature = "pong")]
         "pong" => Some(pong::sounds::audio_player(backend)),
-        #[cfg(feature = "knockabout")]
-        "knockabout" => Some(samples::brawl::sounds::sounds().player(backend)),
         #[cfg(feature = "teatime")]
         "teatime" => Some(teatime::sounds::sounds().player(backend)),
         _ => {
@@ -196,8 +189,6 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
             include_str!("../../playground/playground.json"),
             sets,
         ),
-        #[cfg(feature = "knockabout")]
-        "knockabout" => validate_restart::<samples::brawl::Knockabout>(KNOCKABOUT_CONFIG, sets),
         #[cfg(feature = "teatime")]
         "teatime" => validate_restart::<teatime::Teatime>(TEATIME_CONFIG, sets),
         other => match registry::registered(other) {

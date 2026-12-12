@@ -109,12 +109,6 @@ const GAMES: &[Registered] = &[
         "Platformer sample: run with the x axis, jump with Action, collect three coins.",
     )
     .preview(),
-    #[cfg(feature = "fixtures")]
-    game::<samples::popfall::Popfall>(
-        include_str!("../../samples/popfall.json"),
-        "Popfall sample: aim with the x axis, fire with Action, join three of a colour to pop them; Action restarts after the ceiling comes down.",
-    )
-    .preview(),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,
