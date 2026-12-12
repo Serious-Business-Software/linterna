@@ -226,9 +226,18 @@ struct Build {
 
 impl Build {
     /// Keeps the first `max` passes of `owner`'s chain over `area` and warns for the rest.
+    /// The first `max` passes run and the rest are dropped with a warning, except that a scene transition's cover
+    /// is always kept: each one past the limit takes the place of the last earlier pass that is not one.
     fn chain(&mut self, owner: Owner, passes: &[PostPass], max: usize, area: [u32; 4]) {
+        let mut kept: Vec<bool> = (0..passes.len()).map(|i| i < max).collect();
+        let is_cover = |i: usize| matches!(passes[i], PostPass::Transition { .. });
+        for late in (max..passes.len()).filter(|&i| is_cover(i)) {
+            if let Some(give) = (0..late).rev().find(|&i| kept[i] && !is_cover(i)) {
+                (kept[give], kept[late]) = (false, true);
+            }
+        }
         for (index, pass) in passes.iter().enumerate() {
-            if index < max {
+            if kept[index] {
                 let pass = pass.clone();
                 self.out.push(Pass::Post {
                     owner,

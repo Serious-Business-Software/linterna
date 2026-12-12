@@ -197,6 +197,7 @@ fn apply_linear(pass: &PostPass, src: &Linear, cx: &Context) -> Option<Linear> {
         "builtin-lut" => lut(src, &p, &cx.extra_image(0)),
         "builtin-crt" => crt(src, &p, cx),
         "builtin-color-matrix" => color_matrix(src, &p),
+        "builtin-transition" => transition(src, &p),
         _ => return None,
     })
 }
@@ -210,6 +211,39 @@ fn vignette(src: &Linear, p: &[[f32; 4]; 4]) -> Linear {
         let t = ((d - p[0][1]) * 2.0).clamp(0.0, 1.0);
         let w = p[0][0] / 255.0 * t * t * (3.0 - 2.0 * t);
         std::array::from_fn(|c| s[c] * (1.0 - w * color[3]) + color[c] * w)
+    })
+}
+
+fn transition(src: &Linear, p: &[[f32; 4]; 4]) -> Linear {
+    let color = p[1];
+    let res = [src.width as f32, src.height as f32];
+    let s = (res[0] / 1280.0).min(res[1] / 720.0);
+    let mid = [640.0, 360.0];
+    let lo: [f32; 2] = std::array::from_fn(|k| mid[k] - res[k] * 0.5 / s);
+    let hi: [f32; 2] = std::array::from_fn(|k| mid[k] + res[k] * 0.5 / s);
+    let (shape, c) = ((p[0][0] + 0.5) as u32, p[0][1].clamp(0.0, 1.0));
+    let centre = [p[0][2], p[0][3]];
+    let cover = |on: bool| if on { 1.0 } else { 0.0 };
+    Linear::map(src.width, src.height, |i| {
+        let s_px = src.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
+        let v: [f32; 2] = std::array::from_fn(|k| (i.px[k] - res[k] * 0.5) / s + mid[k]);
+        let w = match shape {
+            0 => c,
+            1 => cover(v[0] < lo[0] + c * (hi[0] - lo[0])),
+            2 => cover(v[0] > hi[0] - c * (hi[0] - lo[0])),
+            3 => cover(v[1] < lo[1] + c * (hi[1] - lo[1])),
+            4 => cover(v[1] > hi[1] - c * (hi[1] - lo[1])),
+            _ if c >= 1.0 => 1.0,
+            _ => {
+                let far: [f32; 2] = std::array::from_fn(|k| {
+                    (lo[k] - centre[k]).abs().max((hi[k] - centre[k]).abs())
+                });
+                let r = (1.0 - c) * far[0].hypot(far[1]);
+                let d = (v[0] - centre[0]).hypot(v[1] - centre[1]);
+                (d - r).clamp(0.0, 1.0)
+            }
+        };
+        std::array::from_fn(|k| s_px[k] * (1.0 - w * color[3]) + color[k] * w)
     })
 }
 

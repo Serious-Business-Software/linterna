@@ -359,6 +359,42 @@ pub enum PostPass {
         params: [[Fx; 4]; 4],
         textures: [Option<TextureRef>; 2],
     },
+    /// A scene transition's cover (QW-5): `coverage` (0 to 1) of the whole output, letterbox bars included, in
+    /// `color` (its alpha scales the cover). Push it last in the Final stage, so it covers the UI too and no later
+    /// pass bends it; when the Final chain is over its limit the plan keeps it and drops an earlier pass.
+    /// `center` is the iris's centre in virtual screen pixels. `game::transition::ScreenTransition` makes one.
+    Transition {
+        shape: TransitionShape,
+        coverage: Fx,
+        center: [i16; 2],
+        color: Rgba,
+    },
+}
+
+/// How a scene transition covers the screen.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum TransitionShape {
+    /// The whole screen blends to the colour.
+    Fade,
+    /// The colour sweeps in from one edge.
+    Wipe(WipeFrom),
+    /// A circle around the centre closes in.
+    Iris,
+}
+
+/// The edge a wipe starts from.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum WipeFrom {
+    Left,
+    Right,
+    Top,
+    Bottom,
 }
 
 /// A colour vision filter for the Final stage (Q-4): correction for players with a colour vision deficiency, the

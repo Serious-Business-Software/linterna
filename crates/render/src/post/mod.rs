@@ -24,6 +24,8 @@
 //! | Bloom | `intensity` | 0 to 4, the glow's weight when added to the input | 0 |
 //! | Bloom | `radius` | 0 to 255, how much each level takes from the coarser ones (0 keeps only the half or quarter size level) | any |
 //! | ColorFilter | `strength` | 0 to 255 (`n / 255` of the filter, blended from the identity); see [`color`] | 0 or `Off` |
+//! | Transition | `coverage` | 0 to 1 of the whole output, bars included; 0 leaves it unchanged, 1 covers it | 0 |
+//! | Transition | `center` | -1280 to 2560 by -720 to 1440 virtual pixels (the iris centre) | any |
 
 pub mod color;
 pub mod reference;
@@ -31,7 +33,7 @@ pub mod reference;
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use fixed::Fx;
 use game::Rgba;
-use game::render::{PostPass, Quality, ShaderSource, TextureRef};
+use game::render::{PostPass, Quality, ShaderSource, TextureRef, TransitionShape, WipeFrom};
 
 /// Blends towards a colour away from the centre.
 pub const VIGNETTE: ShaderSource =
@@ -64,7 +66,11 @@ pub const BLOOM_MIX: ShaderSource =
 pub const COLOR_MATRIX: ShaderSource =
     ShaderSource::post("builtin-color-matrix", include_str!("color_matrix.wgsl"));
 
-/// Every built-in post shader the chain can bind: [`SHADERS`] then [`COLOR_MATRIX`].
+/// A scene transition's cover (QW-5) over the whole output, letterbox bars included. Kept out of [`SHADERS`].
+pub const TRANSITION: ShaderSource =
+    ShaderSource::post("builtin-transition", include_str!("transition.wgsl"));
+
+/// Every built-in post shader the chain can bind: [`SHADERS`], [`TRANSITION`], then [`COLOR_MATRIX`].
 pub const ALL_SHADERS: &[ShaderSource] = &[
     VIGNETTE,
     PIXELATE,
@@ -75,6 +81,7 @@ pub const ALL_SHADERS: &[ShaderSource] = &[
     BLOOM_DOWN,
     BLOOM_UP,
     BLOOM_MIX,
+    TRANSITION,
     COLOR_MATRIX,
 ];
 
@@ -179,6 +186,26 @@ pub fn builtin(pass: &PostPass) -> Option<Builtin> {
         PostPass::ColorFilter { filter, strength } => {
             let rows = color::rows(filter, strength);
             Some(Builtin::new(&COLOR_MATRIX, &rows))
+        }
+        PostPass::Transition {
+            shape,
+            coverage,
+            center,
+            color,
+        } => {
+            let code = match shape {
+                TransitionShape::Fade => 0,
+                TransitionShape::Wipe(WipeFrom::Left) => 1,
+                TransitionShape::Wipe(WipeFrom::Right) => 2,
+                TransitionShape::Wipe(WipeFrom::Top) => 3,
+                TransitionShape::Wipe(WipeFrom::Bottom) => 4,
+                TransitionShape::Iris => 5,
+            };
+            let coverage = coverage.clamp(Fx::ZERO, Fx::ONE);
+            let [x, y] = [(center[0], 1280), (center[1], 720)]
+                .map(|(c, side)| Fx::from_int(i32::from(c).clamp(-side, 2 * side)));
+            let first = [Fx::from_int(code), coverage, x, y];
+            Some(Builtin::new(&TRANSITION, &[first, color_row(color)]))
         }
         _ => None,
     }

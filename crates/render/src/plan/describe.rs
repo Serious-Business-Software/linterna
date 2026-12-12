@@ -86,6 +86,16 @@ pub fn pass_text(p: &PostPass) -> String {
             format!("color filter {filter:?} strength {strength}")
         }
         PostPass::Custom { shader, .. } => format!("custom {shader:?}"),
+        PostPass::Transition {
+            shape,
+            coverage: c,
+            center: [x, y],
+            color,
+        } => format!(
+            "transition {shape:?} coverage {} center {x} {y} color {}",
+            fx(c),
+            rgba(color)
+        ),
     }
 }
 
