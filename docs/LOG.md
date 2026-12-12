@@ -6916,3 +6916,13 @@ Plan (games split plan, sections 3 and 7, the second half of GS-3d): `devtools::
 The first failing test is `xtask/tests/scan_private.rs`, on a throwaway repository: a literal in a blob deleted at the tip is found with the commit that added it, its path and line; literals in a message and in an author's email are found; a binary blob with a literal is found while one matching only shapes is not; a private key line in text is found while `pos.local`, `disk-cache-...`, `git@github.com`, `icon@2x.png` and a no-reply address are not. It fails to compile on the parent because `scan` is missing.
 
 Results: the new tests and `scan_private_shapes` pass; clippy on `devtools` and `xtask` with all targets is clean.
+
+## [GS-4] Fixture tests that hold through the games split
+
+Plan (games split plan, section 3, "Replacing game-based engine tests"): seven new test files that check only the engine's fixture games, by containment (each named fixture is present and behaves), never by an exact list or a count, so they pass before, during and after the showcase games leave. `fixture_games_build_unchanged.rs` (render contract test 33 over every catalog entry, with pong, lantern, particles, physics-fixture, dodge and platformer among them), `fixture_hashes_without_ui.rs` (UI contract test 8 with the same hash values, copied unchanged, for those six), `fixture_default_plan_pixels.rs` (render contract test 1 over pong, lantern, dodge and platformer), `fixture_ui_path_unchanged.rs` (UI contract test 23 with the fixtures contained instead of `len() >= 10`), `fixture_catalog.rs` (the default catalog has Pong and Lantern, the previews and the table have the fixtures, every default config parses, each sample's replay verifies) and `capture_equals_the_window_path_dark.rs` (the agent's capture includes ambient light, with a dark game defined in the test and served by an `app::Catalog` instead of Warren) in `crates/app/tests`, and `xtask/tests/web_build_fixtures.rs` (the browser build's lock, tool and page checks, and Pong, Lantern and the playground each in `GAMES` with a one-dependency feature that builds alone). GS-5 retires the originals they replace.
+
+Gate flags: `--coverage-only` (new tests only; they pass on the parent, which already has everything they use).
+
+Results: the seven new test files pass (13 tests).
+
+This commit is the PIN the game repositories depend on until the release that completes the split.
