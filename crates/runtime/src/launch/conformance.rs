@@ -183,6 +183,13 @@ pub fn all<H: ConformanceHost>(host: &mut H) {
     check_6_failed_loads_and_set_asides_never_write(host);
     check_7_failed_writes_are_retried(host);
     check_8_null_and_oversized_profiles(host);
+    check_2_an_end_saves_then_cycles(host);
+    check_3_a_date_change_waits_for_rest(host);
+    check_4_long_backgrounds_restart_at_rest(host);
+    check_9_playback_never_writes(host);
+    check_10_config_replacement_relaunches(host);
+    check_11_without_a_driver_nothing_changes(host);
+    check_12_begin_tick_and_background_calls(host);
 }
 
 /// Check 1: no save means no profile; a `PROFILE` tick is in the store when `step` returns.
@@ -334,5 +341,245 @@ pub fn check_8_null_and_oversized_profiles<H: ConformanceHost>(host: &mut H) {
     assert!(
         live.session().launch().is_some_and(|l| l.profile.is_none()),
         "check 8: a null save is a profile"
+    );
+}
+
+fn set_clock<S: ProfileStore>(
+    live: &mut LiveSession<Counter, S, ScriptedClock>,
+    day: u8,
+    wall: i64,
+) {
+    let clock = live.driver_mut().expect("a launch session").clock_mut();
+    (clock.today, clock.wall) = (LocalDate::new(2026, 12, day), wall);
+}
+
+fn idle<S: ProfileStore>(live: &mut LiveSession<Counter, S, ScriptedClock>, ticks: u32) {
+    for _ in 0..ticks {
+        press(live, 0);
+    }
+}
+
+fn day_of<S: ProfileStore>(live: &LiveSession<Counter, S, ScriptedClock>) -> u32 {
+    live.session().state().day
+}
+
+/// Check 2: an `END_SESSION` saves that tick's profile, keeps its events, and the next tick runs a new session.
+pub fn check_2_an_end_saves_then_cycles<H: ConformanceHost>(host: &mut H) {
+    for (seeds, same_seed) in [(SeedPolicy::Entropy, false), (SeedPolicy::Fixed(8), true)] {
+        host.reset();
+        let (mut live, _) = launch(host, seeds);
+        let seed = live.session().record().seed;
+        press(&mut live, buttons::ACTION | buttons::START);
+        assert_eq!(
+            raw(host),
+            Some(br#"{"saves":1}"#.to_vec()),
+            "check 2: the ending tick's save"
+        );
+        assert_eq!(
+            live.session().events().len(),
+            2,
+            "check 2: the ending tick's events"
+        );
+        assert_eq!(
+            live.session().tick_index(),
+            1,
+            "check 2: the session ended inside step"
+        );
+        assert!(!live.take_cycled(), "check 2: cycled before the next tick");
+        press(&mut live, 0);
+        assert!(live.take_cycled(), "check 2: no new session");
+        assert!(!live.take_cycled(), "check 2: cycled reported twice");
+        let state = live.session().state();
+        assert_eq!(
+            (state.entry, state.saves),
+            (5, 1),
+            "check 2: the new session's entry and profile"
+        );
+        assert_eq!(
+            live.session().tick_index(),
+            1,
+            "check 2: the new session did not start at tick 0"
+        );
+        let new_seed = live.session().record().seed;
+        assert_eq!(
+            new_seed == seed,
+            same_seed,
+            "check 2: the new session's seed under {seeds:?}"
+        );
+    }
+}
+
+/// Check 3: a date change starts a new session only once the run in progress has ended.
+pub fn check_3_a_date_change_waits_for_rest<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::SECONDARY);
+    set_clock(&mut live, 13, 10_000);
+    idle(&mut live, 30);
+    assert_eq!(
+        day_of(&live),
+        20_261_212,
+        "check 3: a run was cut short by a date change"
+    );
+    press(&mut live, buttons::SECONDARY);
+    idle(&mut live, 11);
+    assert!(live.take_cycled(), "check 3: no new session after the run");
+    assert_eq!(day_of(&live), 20_261_213, "check 3: the new session's date");
+    assert_eq!(
+        live.session().state().entry,
+        0,
+        "check 3: the new session's entry"
+    );
+}
+
+/// Check 4: a background at least the limit long, by either clock, starts a new session at rest; a shorter one,
+/// or one during a run, does not (until the run ends).
+pub fn check_4_long_backgrounds_restart_at_rest<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    live.backgrounded();
+    set_clock(&mut live, 12, 10_050);
+    live.foregrounded(2);
+    idle(&mut live, 25);
+    assert!(!live.take_cycled(), "check 4: a short background restarted");
+    live.backgrounded();
+    set_clock(&mut live, 12, 10_200);
+    live.foregrounded(0);
+    press(&mut live, 0);
+    assert!(
+        live.take_cycled(),
+        "check 4: a long background by the wall clock"
+    );
+    press(&mut live, buttons::SECONDARY);
+    live.backgrounded();
+    set_clock(&mut live, 12, 9_000);
+    live.foregrounded(150);
+    idle(&mut live, 25);
+    assert!(!live.take_cycled(), "check 4: a background cut a run short");
+    press(&mut live, buttons::SECONDARY);
+    idle(&mut live, 11);
+    assert!(
+        live.take_cycled(),
+        "check 4: a long background by monotonic time"
+    );
+}
+
+/// Check 9: playback never writes, ends or restarts, and matches every recorded hash.
+pub fn check_9_playback_never_writes<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let (mut recorder, _) = launch(host, SeedPolicy::Fixed(3));
+    for b in [buttons::ACTION, buttons::START] {
+        press(&mut recorder, b);
+    }
+    let replay = recorder.session().record();
+    host.put_raw(Counter::NAME, br#"{"saves":40}"#);
+    let session = game::session::Session::from_replay(&replay, 10).expect("the recording plays");
+    let mut live = LiveSession::<Counter, H::Store, ScriptedClock>::playback(session);
+    for (t, inputs) in replay.inputs.iter().enumerate() {
+        assert!(!live.begin_tick(), "check 9: playback started a session");
+        assert_eq!(
+            live.step(inputs).to_hex(),
+            replay.hashes[t],
+            "check 9: tick {t} differs"
+        );
+    }
+    live.backgrounded();
+    live.foregrounded(100_000);
+    for _ in 0..30 {
+        live.step(&Inputs::default());
+    }
+    assert!(!live.take_cycled(), "check 9: playback restarted");
+    assert_eq!(
+        raw(host),
+        Some(br#"{"saves":40}"#.to_vec()),
+        "check 9: playback wrote"
+    );
+}
+
+/// Check 10: replacing the config relaunches with the latest profile; playback refuses it.
+pub fn check_10_config_replacement_relaunches<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::ACTION);
+    press(&mut live, buttons::ACTION);
+    live.replace_config(json!(1))
+        .expect("check 10: the replacement");
+    assert!(
+        live.take_cycled(),
+        "check 10: the replacement is not a new session"
+    );
+    let state = live.session().state();
+    assert_eq!(
+        (state.saves, state.entry),
+        (2, 0),
+        "check 10: the replacement's context"
+    );
+    let replay = live.session().record();
+    let session = game::session::Session::from_replay(&replay, 10).expect("the recording plays");
+    let mut playback = LiveSession::<Counter, H::Store, ScriptedClock>::playback(session);
+    assert!(
+        playback.replace_config(json!(2)).is_err(),
+        "check 10: playback replaced its session"
+    );
+}
+
+/// Check 11: without a driver a session steps and records exactly as a bare session, and never opens the store.
+pub fn check_11_without_a_driver_nothing_changes<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let mut live = LiveSession::<Counter, H::Store, ScriptedClock>::live(json!(0), 6, None, 10)
+        .expect("the counter launches");
+    let mut bare = game::session::Session::<Counter>::from_json(json!(0), 6, 10).expect("bare");
+    for b in [buttons::ACTION, buttons::START, 0, buttons::SECONDARY] {
+        let mut inputs = Inputs::default();
+        inputs.players[0].buttons = b;
+        live.begin_tick();
+        assert_eq!(
+            live.step(&inputs),
+            bare.step(&inputs),
+            "check 11: hashes differ"
+        );
+    }
+    assert_eq!(
+        live.session().record(),
+        bare.record(),
+        "check 11: replays differ"
+    );
+    assert_eq!(raw(host), None, "check 11: the store was written");
+}
+
+/// Check 12: `begin_tick` starts a pending session once; repeated and unpaired background calls are harmless.
+pub fn check_12_begin_tick_and_background_calls<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::START);
+    assert!(
+        live.begin_tick(),
+        "check 12: begin_tick did not start the pending session"
+    );
+    assert!(
+        !live.begin_tick(),
+        "check 12: begin_tick started two sessions"
+    );
+    assert_eq!(
+        live.session().tick_index(),
+        0,
+        "check 12: the new session ran before its inputs"
+    );
+    live.take_cycled();
+    live.backgrounded();
+    set_clock(&mut live, 12, 10_060);
+    live.backgrounded();
+    set_clock(&mut live, 12, 10_120);
+    live.foregrounded(0);
+    press(&mut live, 0);
+    assert!(
+        live.take_cycled(),
+        "check 12: a second backgrounded moved the start"
+    );
+    live.foregrounded(100_000);
+    idle(&mut live, 25);
+    assert!(
+        !live.take_cycled(),
+        "check 12: an unpaired foregrounded restarted"
     );
 }
