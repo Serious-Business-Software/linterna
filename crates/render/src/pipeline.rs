@@ -5,7 +5,7 @@
 
 use crate::atlas;
 use crate::frame::{
-    AtlasInstance, Batch, Family, Frame, Pipe, TargetInstance, letterbox, screen_camera,
+    AtlasInstance, Batch, Family, Frame, Pipe, TargetInstance, screen_camera, screen_camera_in,
 };
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
@@ -17,7 +17,7 @@ use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
 use game::render::{Filter, TargetId};
 use game::text::FontId;
-use game::{Atlas, ClipRect, SCREEN_SIZE, Space};
+use game::{Atlas, ClipRect, SCREEN_SIZE, ScreenSetup, Space};
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
@@ -101,9 +101,24 @@ pub struct SpriteRenderer {
     /// Pixel size of the target being drawn to; `render_offscreen` sets it and a window sets it on resize. `[0, 0]`
     /// (the default) turns the minimum quad size and the screen letterbox off.
     pub target_size: [u32; 2],
+    /// The game's screen for `draw_frame` (E5); the landscape screen by default.
+    screen: ScreenSetup,
+    /// For the next `draw_in` only: the placed frame, the screen's size and, with bleed, the target's bounds, which
+    /// screen clips map through (`clip_scissor_in`) in place of `clip_scissor` through `areas[1]`.
+    pub(crate) clip_frame: Option<ClipFrame>,
 }
 
+/// A placed frame, the screen's size and, with bleed, the target's bounds, as `clip_scissor_in` takes them.
+pub(crate) type ClipFrame = ([u32; 4], [u16; 2], Option<[u32; 4]>);
+
 impl SpriteRenderer {
+    /// Places the game's screen in `draw_frame` from the next frame on (E5 rule 5): screen batches draw in the
+    /// setup's viewport and clips map through its frame. Frames must be built with the camera of
+    /// `frame::screen_camera_in` for the same setup.
+    pub fn set_screen(&mut self, setup: ScreenSetup) {
+        self.screen = setup;
+    }
+
     pub fn new(gpu: &Gpu, target_format: wgpu::TextureFormat) -> SpriteRenderer {
         let device = &gpu.device;
         let layers = generate_all_layers();
@@ -296,6 +311,8 @@ impl SpriteRenderer {
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
             lighting,
             target_size: [0, 0],
+            screen: ScreenSetup::default(),
+            clip_frame: None,
         }
     }
 
@@ -354,7 +371,14 @@ impl SpriteRenderer {
         clear: [f64; 4],
     ) {
         let [w, h] = self.target_size;
-        let areas = [[0, 0, w, h], letterbox([w, h])];
+        let (_, viewport) = screen_camera_in(&self.screen, [w, h]);
+        let bleed = self.screen.screen.bleed.then_some([0, 0, w, h]);
+        self.clip_frame = Some((
+            self.screen.place([w, h]).rect,
+            self.screen.screen.size,
+            bleed,
+        ));
+        let areas = [[0, 0, w, h], viewport];
         self.draw_in(gpu, encoder, target, camera, frame, Some(clear), areas);
     }
 
@@ -363,6 +387,21 @@ impl SpriteRenderer {
     /// is `None`. The world camera's minimum quad size follows `areas[0]`.
     #[allow(clippy::too_many_arguments)]
     pub fn draw_in(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        camera: &Camera,
+        frame: &Frame,
+        clear: Option<[f64; 4]>,
+        areas: [[u32; 4]; 2],
+    ) {
+        self.draw_once(gpu, encoder, target, camera, frame, clear, areas);
+        self.clip_frame = None;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_once(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
@@ -496,7 +535,10 @@ impl SpriteRenderer {
             }
             let clip = frame.clip(which.start + n).filter(|_| s == 1 && known);
             if let Some(clip) = clip {
-                let [x, y, w, h] = clip_scissor(clip, areas[1]);
+                let [x, y, w, h] = match self.clip_frame {
+                    Some((frame, size, bleed)) => clip_scissor_in(clip, frame, size, bleed),
+                    None => clip_scissor(clip, areas[1]),
+                };
                 if w == 0 || h == 0 {
                     continue;
                 }

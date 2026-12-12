@@ -6734,3 +6734,11 @@ Plan: the CPU half of the portrait contract's rule 5. `plan::resolve_for` takes 
 The first failing test is `crates/render/tests/screen_pass_follows_the_placement.rs`, which does not compile on the parent because `resolve_for`, `screen_camera_in` and `clip_scissor_in` are missing.
 
 Results: the portrait frame on a 1179 by 2556 phone is `[0, 358, 1179, 2096]` in the native HUD and `[0, 120, 393, 698]` in a 393 by 852 scene HUD; `resolve` equals `resolve_for` with the default setup for three plans and four sizes; without bleed the camera is the frame's and the viewport the frame, with bleed the viewport is the area and the camera's centre and extents put the top of the area 358 pixels above the frame; clips without bleed equal the old scissor for the landscape screen, and with bleed a clip 100 above the frame starts at pixel row 194. Clippy and fmt pass; the `render` suite passes.
+
+## [E5-2b] The renderer draws the game's screen
+
+Plan: the GPU half of the portrait contract's rule 5. `Composer::set_screen`, `Capturer::set_screen` and `SpriteRenderer::set_screen` take a `ScreenSetup`. The composer resolves plans with `resolve_for`, builds legacy frames with `build_frame_on` and the camera of `screen_camera_in`, and draws the `Pass::Screen` job with the setup's camera: in the frame without bleed (as today), over the whole HUD target with bleed so items past the frame show in the bars. Clips map through the frame with `clip_scissor_in` for that job and for the legacy `draw_frame` only (a per-call `clip_frame`, cleared after each `draw_in`), so target passes keep their clip mapping. Nobody calls `set_screen` yet, so every game draws as before.
+
+The first failing test is `crates/render/tests/portrait_screens_draw_in_their_frame.rs`, which does not compile on the parent because `Capturer::set_screen` is missing.
+
+Results: on a 393 by 852 capture with 59 and 34 pixel insets, the portrait frame is red from row 122 to row 815 and not below row 820, on the legacy path and on a plan path, with and without bleed; a green band above the frame shows in the bar only with bleed, and a blue band clipped to the 100 virtual pixels above the frame shows from row 65 down with bleed and nowhere without; a landscape setup gives byte-identical captures to no setup at three sizes on both paths. Clippy and fmt pass; the `render` suite passes.

@@ -4,7 +4,7 @@
 
 use crate::chain::Chain;
 use crate::draw_list::camera_for_view_in;
-use crate::frame::{Frame, build_frame, build_frame_items_on, screen_camera};
+use crate::frame::{Frame, build_frame_items_on, build_frame_on, screen_camera, screen_camera_in};
 use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::material::Materials;
@@ -12,14 +12,14 @@ use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeli
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
     BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
-    resolve, target_lists,
+    resolve_for, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
 use crate::scope::Made;
 use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
-use game::{Color, DrawItem, DrawList, Fx, View, WorldPos};
+use game::{Color, DrawItem, DrawList, Fx, ScreenSetup, View, WorldPos};
 use wgpu::util::DeviceExt;
 
 /// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
@@ -162,6 +162,8 @@ pub struct Composer {
     unread: Vec<String>,
     /// The covered fraction of the output at the left, top, right and bottom (`set_safe_area`).
     safe: [f32; 4],
+    /// The game's screen and the device's insets (`set_screen`).
+    screen: ScreenSetup,
 }
 
 impl Composer {
@@ -228,6 +230,7 @@ impl Composer {
             printed: Vec::new(),
             unread: Vec::new(),
             safe: [0.0; 4],
+            screen: ScreenSetup::default(),
         };
         composer.chain.sync(gpu, &composer.shaders);
         composer.materials.sync(gpu, &composer.shaders);
@@ -299,6 +302,16 @@ impl Composer {
         self.safe = safe;
     }
 
+    /// Places the game's screen from the next frame on (E5 rule 5), with the device's insets in output pixels. Both
+    /// renderers get it; the landscape screen with no insets, the default, draws as before.
+    pub fn set_screen(&mut self, setup: ScreenSetup) {
+        self.screen = setup;
+        self.renderer.set_screen(setup);
+        if let Some(r) = self.scene_renderer.as_mut() {
+            r.set_screen(setup);
+        }
+    }
+
     /// What plan resolution knows about this composer's device.
     pub fn caps(&self) -> DeviceCaps {
         self.caps
@@ -330,13 +343,9 @@ impl Composer {
         if frame.is_legacy() {
             let aspect = size[0] as f32 / size[1] as f32;
             let camera = camera_for_view_in(&frame.view, aspect, self.safe);
-            build_frame(
-                frame.prev,
-                frame.curr,
-                frame.alpha,
-                &camera,
-                &mut self.frame,
-            );
+            let (screen, _) = screen_camera_in(&self.screen, size);
+            let (prev, curr) = (frame.prev, frame.curr);
+            build_frame_on(prev, curr, frame.alpha, [&camera, &screen], &mut self.frame);
             self.frame.ambient = frame.ambient;
             self.renderer.target_size = size;
             let f = &self.frame;
@@ -348,7 +357,8 @@ impl Composer {
             };
         }
         let quality = frame.plan.quality_override().unwrap_or(self.quality);
-        let (resolved, mut warnings) = resolve(frame.plan, size, &self.caps, quality);
+        let (resolved, mut warnings) =
+            resolve_for(frame.plan, size, &self.caps, quality, &self.screen);
         self.chain.sync(gpu, &self.shaders);
         self.materials.sync(gpu, &self.shaders);
         self.chain.quality = quality;
@@ -405,7 +415,8 @@ impl Composer {
                             lists: [prev, curr],
                             idx,
                             cameras: [camera, pixels],
-                            rect: [0, 0, w, h],
+                            areas: [[0, 0, w, h]; 2],
+                            clip_frame: None,
                             ambient,
                         };
                         let game = (frame, scene_size[1]);
@@ -448,7 +459,8 @@ impl Composer {
                         lists,
                         idx,
                         cameras: [camera, screen_camera()],
-                        rect: *rect,
+                        areas: [*rect; 2],
+                        clip_frame: None,
                         ambient,
                     };
                     self.world(gpu, &scene, job, (frame, scene_size[1]), &drawn);
@@ -456,12 +468,20 @@ impl Composer {
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
                     if !idx.is_empty() && rect[2] > 0 && rect[3] > 0 {
-                        let (lists, cameras) = ([frame.prev, frame.curr], [screen_camera(); 2]);
+                        let hud = current.size;
+                        let setup = self.screen.scaled(size, hud);
+                        let (screen, viewport) = screen_camera_in(&setup, hud);
+                        let bleed = setup.screen.bleed.then_some([0, 0, hud[0], hud[1]]);
+                        let areas = match bleed {
+                            Some(all) => [all, viewport],
+                            None => [*rect; 2],
+                        };
                         let job = Job {
-                            lists,
+                            lists: [frame.prev, frame.curr],
                             idx,
-                            cameras,
-                            rect: *rect,
+                            cameras: [screen; 2],
+                            areas,
+                            clip_frame: Some((*rect, setup.screen.size, bleed)),
                             ambient: 255,
                         };
                         let game = (frame, current.size[1]);
@@ -543,8 +563,16 @@ impl Composer {
         r.shade = Some(shade);
         r.target_size = target.size;
         let mut enc = gpu.device.create_command_encoder(&Default::default());
-        let (camera, rect) = (&job.cameras[0], job.rect);
-        r.draw_in(gpu, &mut enc, &target.view, camera, &f, None, [rect, rect]);
+        r.clip_frame = job.clip_frame;
+        r.draw_in(
+            gpu,
+            &mut enc,
+            &target.view,
+            &job.cameras[0],
+            &f,
+            None,
+            job.areas,
+        );
         gpu.queue.submit([enc.finish()]);
         self.frame = f;
     }
@@ -639,7 +667,10 @@ struct Job<'a> {
     lists: [&'a DrawList; 2],
     idx: Vec<usize>,
     cameras: [Camera; 2],
-    rect: [u32; 4],
+    /// The world and screen areas `SpriteRenderer::draw_in` takes.
+    areas: [[u32; 4]; 2],
+    /// The screen pass's frame, screen size and bleed bounds, which its clips map through.
+    clip_frame: Option<crate::pipeline::ClipFrame>,
     ambient: u8,
 }
 

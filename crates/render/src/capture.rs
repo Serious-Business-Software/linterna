@@ -2,7 +2,7 @@
 
 use crate::compose::{Composer, FrameReport, GameFrame};
 use crate::draw_list::camera_for_view;
-use crate::frame::{Frame, build_frame};
+use crate::frame::{Frame, build_frame_on, screen_camera_in};
 use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
 use crate::plan::{pass_text, scale_name};
@@ -48,9 +48,16 @@ pub fn check_size(
 pub struct Capturer {
     gpu: Gpu,
     composer: Composer,
+    screen: game::ScreenSetup,
 }
 
 impl Capturer {
+    /// Places the game's screen in every capture from now on (E5 rule 5); the landscape screen by default.
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.screen = setup;
+        self.composer.set_screen(setup);
+    }
+
     /// Opens a headless GPU and builds the offscreen composer on it, for a game without shaders.
     pub fn new() -> anyhow::Result<Capturer> {
         Capturer::with_shaders(&[], None)
@@ -64,7 +71,11 @@ impl Capturer {
         let gpu = Gpu::new_headless()?;
         let quality = Some(quality.unwrap_or(Quality::Full));
         let composer = Composer::new(&gpu, OFFSCREEN_FORMAT, shaders, quality);
-        Ok(Capturer { gpu, composer })
+        Ok(Capturer {
+            gpu,
+            composer,
+            screen: game::ScreenSetup::default(),
+        })
     }
 
     /// Renders `draw` through the camera for `view` offscreen at `size`, on the default background.
@@ -156,7 +167,8 @@ impl Capturer {
         )?;
         let camera = camera_for_view(view, size[0] as f32 / size[1] as f32);
         let mut frame = Frame::default();
-        build_frame(lists[0], lists[1], alpha, &camera, &mut frame);
+        let (screen, _) = screen_camera_in(&self.screen, size);
+        build_frame_on(lists[0], lists[1], alpha, [&camera, &screen], &mut frame);
         frame.ambient = ambient;
         let (gpu, renderer) = (&self.gpu, self.composer.renderer());
         render_frame_offscreen(gpu, renderer, size, &camera, &frame, clear)
