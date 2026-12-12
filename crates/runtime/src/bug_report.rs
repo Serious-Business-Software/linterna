@@ -22,6 +22,9 @@ pub fn write<G: Game>(
     dir: &Path,
     screenshot: Option<&RgbaImage>,
 ) -> anyhow::Result<PathBuf> {
+    let replay = session
+        .try_record()
+        .context("a game continued from a save has no replay from its start to report")?;
     let tick = session.tick_index();
     let base = format!("{}-t{tick}", G::NAME);
     let mut folder = dir.join(&base);
@@ -31,7 +34,6 @@ pub fn write<G: Game>(
         n += 1;
     }
     std::fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
-    let replay = session.record();
     std::fs::write(folder.join("replay.json"), serde_json::to_string(&replay)?)?;
     let state = serde_json::to_string_pretty(&session.state_json()?)?;
     std::fs::write(folder.join("state.json"), state + "\n")?;

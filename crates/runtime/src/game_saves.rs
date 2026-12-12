@@ -2,8 +2,11 @@
 //! `TickCtx::load_from` emit, and the quick-save keys (F5 saves to [`QUICK_SLOT`], F8 loads it). Deciding is kept
 //! apart from doing, so it is tested without a window.
 
-use game::Event;
-use game::save::{LOAD, SAVE, SaveError, SaveInfo};
+use game::save::{
+    LOAD, SAVE, SaveError, SaveFile, SaveGame, SaveInfo, SaveStore, Saves, valid_slot,
+};
+use game::session::Session;
+use game::{Event, Game};
 use winit::keyboard::KeyCode;
 
 /// The slot the quick-save keys use.
@@ -111,5 +114,201 @@ fn short_reason(slot: &str, err: &SaveError) -> String {
         SaveError::Unsaveable(_) => "This game cannot be saved".into(),
         SaveError::Store(_) => "The device refused the save".into(),
         SaveError::BadSlotName => format!("{slot} is not a slot name"),
+    }
+}
+
+/// A store shared between the frame thread, which reads and loads, and the writer thread, which writes.
+pub struct SharedStore<S>(pub std::sync::Arc<std::sync::Mutex<S>>);
+
+impl<S> Clone for SharedStore<S> {
+    fn clone(&self) -> Self {
+        SharedStore(self.0.clone())
+    }
+}
+
+impl<S> SharedStore<S> {
+    pub fn new(store: S) -> Self {
+        SharedStore(std::sync::Arc::new(std::sync::Mutex::new(store)))
+    }
+
+    fn with<T>(&self, f: impl FnOnce(&mut S) -> Result<T, String>) -> Result<T, String> {
+        f(&mut *self
+            .0
+            .lock()
+            .map_err(|_| "the save store is poisoned".to_string())?)
+    }
+}
+
+impl<S: SaveStore> SaveStore for SharedStore<S> {
+    fn read(&self, slot: &str) -> Result<Option<String>, String> {
+        self.with(|s| s.read(slot))
+    }
+
+    fn write(&mut self, slot: &str, text: &str) -> Result<(), String> {
+        self.with(|s| s.write(slot, text))
+    }
+
+    fn remove(&mut self, slot: &str) -> Result<bool, String> {
+        self.with(|s| s.remove(slot))
+    }
+
+    fn slots(&self) -> Result<Vec<String>, String> {
+        self.with(|s| s.slots())
+    }
+}
+
+/// Writes a slot's text; runs on the writer thread.
+pub type SlotWriter = Box<dyn FnMut(&str, &str) -> Result<(), SaveError> + Send>;
+
+/// A game's saves as the window uses them, for any `Game`: made from [`Saves`] for a `SaveGame` by [`hook`].
+pub trait SaveHook<G: Game> {
+    /// The game's `SaveGame::SLOTS`.
+    fn slots(&self) -> &'static [&'static str];
+    /// The game's `SaveGame::QUICK_SAVE_KEYS`.
+    fn quick_keys(&self) -> bool;
+    /// The save of `session` as text and its details, made on the frame thread.
+    fn encode(
+        &self,
+        slot: &str,
+        session: &Session<G>,
+        saved_at_ms: u64,
+    ) -> Result<(String, SaveInfo), SaveError>;
+    /// Something that writes a slot's text, for the writer thread.
+    fn writer(&self) -> SlotWriter;
+    /// The session saved in `slot`, and the save's details.
+    fn load(&self, slot: &str, snapshot_every: u32) -> Result<(Session<G>, SaveInfo), SaveError>;
+}
+
+struct Hook<G, S> {
+    saves: Saves<G, SharedStore<S>>,
+}
+
+/// The window's hook for `G`'s slots in `store`.
+pub fn hook<G: SaveGame + 'static, S: SaveStore + Send + 'static>(
+    store: S,
+) -> Box<dyn SaveHook<G>> {
+    Box::new(Hook {
+        saves: Saves::new(SharedStore::new(store)),
+    })
+}
+
+impl<G: SaveGame, S: SaveStore + Send + 'static> SaveHook<G> for Hook<G, S> {
+    fn slots(&self) -> &'static [&'static str] {
+        G::SLOTS
+    }
+
+    fn quick_keys(&self) -> bool {
+        G::QUICK_SAVE_KEYS
+    }
+
+    fn encode(
+        &self,
+        slot: &str,
+        session: &Session<G>,
+        saved_at_ms: u64,
+    ) -> Result<(String, SaveInfo), SaveError> {
+        if !valid_slot(slot) {
+            return Err(SaveError::BadSlotName);
+        }
+        let file = SaveFile::of(session, saved_at_ms)?;
+        Ok((file.to_json(), file.info(slot)))
+    }
+
+    fn writer(&self) -> SlotWriter {
+        let mut store = self.saves.store().clone();
+        Box::new(move |slot, text| store.write(slot, text).map_err(SaveError::Store))
+    }
+
+    fn load(&self, slot: &str, snapshot_every: u32) -> Result<(Session<G>, SaveInfo), SaveError> {
+        let info = self.saves.info(slot)?;
+        Ok((self.saves.load(slot, snapshot_every)?, info))
+    }
+}
+
+/// Writes saves in order off the frame thread (a full flush can take tens of milliseconds) and hands back each
+/// outcome. On the web, which has no threads, it writes at once.
+pub struct SaveWriter {
+    #[cfg(not(target_arch = "wasm32"))]
+    jobs: std::sync::mpsc::Sender<(SaveAction, String, SaveInfo)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    done: std::sync::mpsc::Receiver<(SaveAction, Result<SaveInfo, SaveError>)>,
+    #[cfg(target_arch = "wasm32")]
+    write: SlotWriter,
+    #[cfg(target_arch = "wasm32")]
+    finished: Vec<(SaveAction, Result<SaveInfo, SaveError>)>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pending: usize,
+}
+
+impl SaveWriter {
+    pub fn new(mut write: SlotWriter) -> SaveWriter {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let (jobs, queue) = std::sync::mpsc::channel::<(SaveAction, String, SaveInfo)>();
+            let (report, done) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                for (action, text, info) in queue {
+                    let slot = info.slot.clone();
+                    let outcome = write(&slot, &text).map(|()| info);
+                    if report.send((action, outcome)).is_err() {
+                        break;
+                    }
+                }
+            });
+            SaveWriter {
+                jobs,
+                done,
+                pending: 0,
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = &mut write;
+            SaveWriter {
+                write,
+                finished: Vec::new(),
+            }
+        }
+    }
+
+    /// Queues `text` for `info.slot`.
+    pub fn send(&mut self, action: SaveAction, text: String, info: SaveInfo) {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let slot = info.slot.clone();
+            match self.jobs.send((action, text, info)) {
+                Ok(()) => self.pending += 1,
+                Err(_) => eprintln!("save to {slot} dropped: the writer stopped"),
+            }
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let outcome = (self.write)(&info.slot, &text).map(|()| info);
+            self.finished.push((action, outcome));
+        }
+    }
+
+    /// The outcomes of finished writes; with `wait`, after every queued write has finished.
+    pub fn finished(&mut self, wait: bool) -> Vec<(SaveAction, Result<SaveInfo, SaveError>)> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut out = Vec::new();
+            while self.pending > 0 {
+                let next = if wait {
+                    self.done.recv().ok()
+                } else {
+                    self.done.try_recv().ok()
+                };
+                let Some(done) = next else { break };
+                self.pending -= 1;
+                out.push(done);
+            }
+            out
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = wait;
+            std::mem::take(&mut self.finished)
+        }
     }
 }

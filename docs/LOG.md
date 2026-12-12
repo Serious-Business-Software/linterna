@@ -7032,3 +7032,11 @@ Plan: a game asks for a save or a load from `tick` with `TickCtx::save_to(i)` an
 The first failing test is `crates/runtime/tests/game_save_requests.rs`, which does not compile on the parent because `save_to`, `load_from`, `runtime::game_saves` and `push_message` are missing.
 
 Results: requests become actions in order with unknown indexes named; quick keys come after the tick's requests and only when allowed; the toast lines read as above for success, a missing save, a newer save, a refused write and an unknown slot; a message toast shows its lines for three seconds. `progress_toast.rs` passes unchanged. fmt and clippy pass.
+
+## [SV-5b] The window's save hook and writer thread
+
+Plan: the window runs any `Game`, so it cannot name `SaveGame`; `runtime::game_saves::hook::<G, S>(store)` erases it into a `SaveHook<G>` trait object: `slots()`, `quick_keys()`, `encode(slot, &session, saved_at_ms)` (the save text and its details, made on the frame thread; a bad name is `BadSlotName`), `writer()` (a `SlotWriter` closure for the writer thread) and `load(slot, snapshot_every)` (the session and the save's details). Both sides reach the store through `SharedStore`, a `SaveStore` over `Arc<Mutex<S>>`, and no lock is held while encoding. `SaveWriter` writes in order on its own thread, because a full flush (F_FULLFSYNC on macOS) can take tens of milliseconds, and hands back each outcome from `finished(wait)`; a load first waits for every pending write. On the web, which has no threads, it writes at once. `bug_report::write` now refuses a session continued from a save (its replay does not start at tick 0) before creating any folder, instead of panicking.
+
+The first failing test is `crates/runtime/tests/game_save_hook.rs`, which does not compile on the parent because `hook` and `SaveWriter` are missing.
+
+Results: three saves to one slot are written in order and the last loads and plays on like the uninterrupted run; a missing slot is `NotFound` and a bad name `BadSlotName`; a store that refuses a write hands back its error; a bug report of a resumed session names the reason and a fresh session's report still writes `replay.json`. fmt, clippy (also wasm32 for `web`) and the runtime tests pass.
