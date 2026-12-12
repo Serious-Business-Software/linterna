@@ -121,13 +121,6 @@ const GAMES: &[Registered] = &[
         "Warren: sneak through a cave with the axis, gather every gem, then reach the exit before a guard catches you; Action restarts after being caught.",
     )
     .preview(),
-    #[cfg(feature = "showcase")]
-    game::<wickwood::Wickwood>(
-        include_str!("../../wickwood/wickwood.json"),
-        "Wickwood: carry a lantern through six levels of dark wood and caves to relight their shrines. Run with the x axis, jump with Action (hold to jump higher), Start pauses. Set /skip_title=true and /start_level (0..5) to begin in a level.",
-    )
-    .preview()
-    .audio(wickwood_audio_player),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,
@@ -304,14 +297,6 @@ pub fn survival_audio_player<B: audio::AudioBackend>(
     backend: B,
 ) -> anyhow::Result<audio::AudioPlayer<B>> {
     survival::sounds::sounds().player(backend)
-}
-
-#[cfg(feature = "showcase")]
-/// Builds Wickwood's audio player from its embedded effects and music phrases (see `wickwood::sounds`).
-pub fn wickwood_audio_player<B: audio::AudioBackend>(
-    backend: B,
-) -> anyhow::Result<audio::AudioPlayer<B>> {
-    wickwood::sounds::sounds().player(backend)
 }
 
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).

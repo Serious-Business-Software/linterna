@@ -78,8 +78,6 @@ pub const GAMES: &[&str] = &[
     "survival",
     #[cfg(feature = "playground")]
     "playground",
-    #[cfg(feature = "wickwood")]
-    "wickwood",
     #[cfg(feature = "knockabout")]
     "knockabout",
     #[cfg(feature = "teatime")]
@@ -139,9 +137,6 @@ pub fn start(
     result
 }
 
-/// Wickwood's built-in default config.
-#[cfg(feature = "wickwood")]
-pub(crate) const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
 /// Knockabout's built-in default config: hit stop, shake, sparks and slow motion on the deciding knockout.
 #[cfg(feature = "knockabout")]
 pub(crate) const KNOCKABOUT_CONFIG: &str = include_str!("../../samples/knockabout.json");
@@ -149,7 +144,7 @@ pub(crate) const KNOCKABOUT_CONFIG: &str = include_str!("../../samples/knockabou
 #[cfg(feature = "teatime")]
 pub(crate) const TEATIME_CONFIG: &str = include_str!("../../teatime/teatime.json");
 
-/// The audio player for a game that has sounds (Pong, Wickwood, Knockabout and Teatime), built on `backend`; `None` for a
+/// The audio player for a game that has sounds (Pong, Knockabout and Teatime), built on `backend`; `None` for a
 /// silent game.
 pub fn game_audio_player<B: audio::AudioBackend>(
     game_name: &str,
@@ -158,8 +153,6 @@ pub fn game_audio_player<B: audio::AudioBackend>(
     match game_name {
         #[cfg(feature = "pong")]
         "pong" => Some(pong::sounds::audio_player(backend)),
-        #[cfg(feature = "wickwood")]
-        "wickwood" => Some(wickwood::sounds::sounds().player(backend)),
         #[cfg(feature = "knockabout")]
         "knockabout" => Some(samples::brawl::sounds::sounds().player(backend)),
         #[cfg(feature = "teatime")]
@@ -203,8 +196,6 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
             include_str!("../../playground/playground.json"),
             sets,
         ),
-        #[cfg(feature = "wickwood")]
-        "wickwood" => validate_restart::<wickwood::Wickwood>(WICKWOOD_CONFIG, sets),
         #[cfg(feature = "knockabout")]
         "knockabout" => validate_restart::<samples::brawl::Knockabout>(KNOCKABOUT_CONFIG, sets),
         #[cfg(feature = "teatime")]
@@ -381,8 +372,6 @@ pub fn verify_game_replay(game_name: &str, replay_json: &str) -> Result<String, 
         "lantern" => replay_hash::<lantern::Lantern>(replay_json),
         #[cfg(feature = "survival")]
         "survival" => replay_hash::<survival::SurvivalRun>(replay_json),
-        #[cfg(feature = "wickwood")]
-        "wickwood" => replay_hash::<wickwood::Wickwood>(replay_json),
         other => match registry::registered(other) {
             Some(g) => (g.replay_hash)(replay_json),
             None => Err(registry::unknown(other)),
@@ -399,8 +388,6 @@ pub fn verify_game_save(game_name: &str, save_json: &str) -> Result<String, Stri
         "lantern" => shell_save_hash::<lantern::Lantern>(save_json),
         #[cfg(feature = "survival")]
         "survival" => shell_save_hash::<survival::SurvivalRun>(save_json),
-        #[cfg(feature = "wickwood")]
-        "wickwood" => shell_save_hash::<wickwood::Wickwood>(save_json),
         other => match registry::registered(other) {
             Some(g) => (g.save_hash)(save_json),
             None => Err(registry::unknown(other)),

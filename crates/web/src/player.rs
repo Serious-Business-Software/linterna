@@ -919,22 +919,6 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
             let default = include_str!("../../playground/playground.json");
             run::<playground::Playground>(canvas, at, default, seed, sets, None, None, false, true)
         }
-        #[cfg(feature = "wickwood")]
-        "wickwood" => {
-            let (audio, unlock_guard) = web_audio(&canvas, game);
-            let default = crate::WICKWOOD_CONFIG;
-            run::<wickwood::Wickwood>(
-                canvas,
-                at,
-                default,
-                seed,
-                sets,
-                audio,
-                unlock_guard,
-                false,
-                false,
-            )
-        }
         #[cfg(feature = "knockabout")]
         "knockabout" => {
             // Two players share the keyboard and keys 1 to 7 switch the effects: the game's own bindings.

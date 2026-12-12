@@ -200,7 +200,6 @@ dependencies = [
  "warren",
  "web-time",
  "wgpu",
- "wickwood",
  "winit",
 ]
 
@@ -3481,7 +3480,6 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
- "wickwood",
  "winit",
 ]
 
@@ -3692,17 +3690,6 @@ dependencies = [
  "raw-window-handle",
  "static_assertions",
  "web-sys",
-]
-
-[[package]]
-name = "wickwood"
-version = "0.6.0"
-dependencies = [
- "anyhow",
- "linterna",
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]

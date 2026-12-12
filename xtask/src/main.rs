@@ -18,7 +18,7 @@ enum Command {
     /// Run the merge gate.
     Gate(Box<GateArgs>),
     /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
-    /// module carrying only that game's code and assets (pong, lantern, playground, wickwood, juice, knockabout, teatime).
+    /// module carrying only that game's code and assets (pong, lantern, survival, playground, knockabout, teatime).
     Web { game: Option<String> },
     /// Package one game for macOS or the web.
     Bundle {

@@ -6942,3 +6942,11 @@ Plan (games split plan, section 5, GS-6): Garland lives in `Serious-Business-Sof
 Gate flags: `--allow-protected-edits` for each deleted test and manifest: `crates/app/Cargo.toml`, `crates/app/tests/garland_registered.rs`, `crates/garland/Cargo.toml` and the 22 files in `crates/garland/tests/`. `--no-test-reason "removes a game that moved to its own repository; deletions only"`. Size: game deletions are free; about 15 removed engine lines.
 
 Results: `cargo check --workspace --all-targets`, `cargo clippy -p app --all-targets -D warnings` and `cargo test -p app` clean.
+
+## [GS-7] Remove Wickwood, now in its own repository
+
+Plan (games split plan, section 5, GS-7): Wickwood lives in `Serious-Business-Software/wickwood` (pushed and green at the PIN, with its own `wickwood_web` crate and pages). The engine drops `crates/wickwood`, `ios/Wickwood` (the engine has no iOS project left), the web crate's `wickwood` feature, config, audio, restart, replay, save and player dispatch, the three Wickwood pages and their `xtask::web` accessors and `GAMES` entry, the `showcase` dependency, registry entry and `wickwood_audio_player`, and the tests `wickwood_registered.rs`, `crates/web/tests/wickwood_web.rs` and `xtask/tests/web_wickwood_page.rs`. The `Web` command's list of games in `xtask/src/main.rs` now names the five browser games that remain (it still named the Juice lab).
+
+Gate flags: `--allow-protected-edits` for `crates/app/Cargo.toml`, `crates/web/Cargo.toml`, `crates/wickwood/Cargo.toml`, `xtask/Cargo.toml` (the owner of the deleted `web_wickwood_page.rs` target), `crates/app/tests/wickwood_registered.rs`, `crates/web/tests/wickwood_web.rs`, `xtask/tests/web_wickwood_page.rs` and the 22 files in `crates/wickwood/tests/`. `--no-test-reason "removes a game that moved to its own repository; deletions only"`. Size: about 120 removed engine lines (3 added).
+
+Results: `cargo check --workspace --all-targets`, `cargo clippy -p app -p web -p xtask --all-targets -D warnings` and `cargo test -p app -p web -p xtask` clean.
