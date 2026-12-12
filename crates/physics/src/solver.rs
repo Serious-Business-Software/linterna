@@ -92,9 +92,19 @@ struct TileNormalPoints {
     tiles: Vec<TileCoord>,
 }
 
-/// The canonical fixed-point profile. The solver lane starts with one registered identity.
+/// The newest `fixed` revision. Revision 2 holds CCD bodies past `ccd_budget` at their last safe
+/// pose and reports them (fixed rule 5).
+pub const FIXED_REVISION_LATEST: u32 = 2;
+
+/// The canonical fixed-point profile at revision 1, the behavior existing replays, checkpoints and
+/// frozen hashes were recorded with. New worlds should prefer [`fixed_backend_id_latest`].
 pub fn fixed_backend_id() -> BackendId {
     BackendId::new("fixed", 1, 1)
+}
+
+/// The canonical fixed-point profile at [`FIXED_REVISION_LATEST`].
+pub fn fixed_backend_id_latest() -> BackendId {
+    BackendId::new("fixed", FIXED_REVISION_LATEST, 1)
 }
 
 #[derive(Clone, Debug)]
@@ -137,7 +147,10 @@ impl PhysicsFactory for FixedFactory {
         id: &BackendId,
         config: &PhysicsConfig,
     ) -> Result<Box<dyn PhysicsBackend>, PhysicsError> {
-        if id != &self.id {
+        // One factory serves every revision of its name and numeric profile. The world branches on
+        // its revision, so an old replay keeps the behavior it was recorded with.
+        let same_profile = id.name == self.id.name && id.numeric_profile == self.id.numeric_profile;
+        if id != &self.id && !(same_profile && (1..=FIXED_REVISION_LATEST).contains(&id.revision)) {
             return Err(PhysicsError::UnsupportedBackend(id.clone()));
         }
         Ok(Box::new(FixedWorld::new(id.clone(), config.validate()?)))
@@ -166,6 +179,11 @@ impl FixedWorld {
             contact_warm: BTreeMap::new(),
             stats: SolverStats::default(),
         }
+    }
+
+    /// Whether this world runs at `revision` or later. Each revision's fixes apply from it on.
+    fn at_least(&self, revision: u32) -> bool {
+        self.id.revision >= revision
     }
 
     /// Removing a keyed, edge or chain collider wakes every body whose island touched it in the
@@ -430,8 +448,22 @@ impl FixedWorld {
             let turn = i64::from(velocity.angular.raw()) * i64::from(Fx::ONE.raw())
                 / i64::from(self.config.tick_hz);
             let mut rotation = pose.rotation.wrapping_add(Angle(turn as u32));
-            if ccd && ccd_bodies < self.config.solver.ccd_budget {
-                ccd_bodies += 1;
+            // From revision 2 a CCD body that neither moves nor turns spends no budget, and a moving
+            // one past the budget is held at its start pose, its last known safe pose, and reported
+            // (fixed rule 5). Revision 1 moved it unswept and unreported.
+            let free = self.at_least(2) && delta == Vec2Fx::ZERO && rotation == pose.rotation;
+            let mut sweep = ccd && free;
+            if ccd && !free {
+                if ccd_bodies < self.config.solver.ccd_budget {
+                    ccd_bodies += 1;
+                    sweep = true;
+                } else if self.at_least(2) {
+                    delta = Vec2Fx::ZERO;
+                    rotation = pose.rotation;
+                    clamped.insert(id);
+                }
+            }
+            if sweep {
                 let (limited, convex_walls) =
                     self.clamp_convex_motion(id, delta, &deltas, &disabled)?;
                 if limited != delta {
