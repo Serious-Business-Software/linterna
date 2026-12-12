@@ -6774,3 +6774,11 @@ Plan: the runner side of the portrait contract's rules 5, 7, 8, 9 and 11. On ope
 The first failing test is `crates/runtime/tests/runners_place_the_games_screen.rs`, which does not compile on the parent because `screen_setup` and `shell_screen_check` are missing.
 
 Results: a portrait fixture opens at 405 by 720 with a 320 by 568 minimum and a landscape one at 1280 by 720 with 568 by 320; an iPhone's (177, 102, 0, 0) insets become (0, 177, 0, 102) and place the frame at `[0, 358, 1179, 2096]`; insets past the drawable are clamped; a landscape game on the desktop gets the default setup, so it draws as before; the shell check passes the landscape fixture and refuses the portrait one, naming it, its size and `--shell`. Clippy and fmt pass for the desktop and the iOS simulator target; the `runtime` and `app` suites pass. No window was opened.
+
+## [E5-6] Runtime overlays follow the game's screen
+
+Plan: the portrait contract's rule 13. `Toasts::draw_on` and `captions::draw_on` take the screen's size in place of 1280 by 720 (`draw` is each one on the landscape screen); the touch pad places its stick rest, Action and Start, and measures its Start zone and stick half, from the screen it was given with `set_screen`. The runner draws toasts and captions on `G::SCREEN`.
+
+The first failing test is `crates/runtime/tests/overlays_follow_the_screen.rs`, which does not compile on the parent because `Toasts::draw_on` and `captions::draw_on` are missing.
+
+Results: on 720 by 1280 the toast centres on 720; captions sit 24 above the bottom safe inset of 1280 and centre in the safe width; the touch pad rests at (180, 1120) with Action at (600, 1160) and Start at (360, 40), a touch at the top middle presses Start, right of 360 Action, left of it the stick; on the landscape screen every overlay draws and presses exactly as before. Clippy and fmt pass; the `runtime` suite passes.

@@ -62,10 +62,16 @@ impl Toasts {
         Some(["Achievement unlocked".to_string(), a.title.to_string()])
     }
 
-    /// Appends the showing toast to `out` in screen space, centred at the top; nothing if none is showing.
+    /// Appends the showing toast to `out` in screen space, centred at the top of the landscape screen; nothing if
+    /// none is showing.
     pub fn draw(&self, out: &mut DrawList) {
+        self.draw_on(out, game::Screen::LANDSCAPE.size);
+    }
+
+    /// `draw` on a game screen of `size` (`Game::SCREEN.size`, E5 rule 13): centred at the top of that screen.
+    pub fn draw_on(&self, out: &mut DrawList, size: [u16; 2]) {
         if let Some(lines) = self.lines() {
-            let left = (game::draw::SCREEN_SIZE[0] - overlay::panel_width(&lines)) / 2;
+            let left = (i32::from(size[0]) - overlay::panel_width(&lines)) / 2;
             overlay::draw_panel(out, &lines, left, TOP, DRAW_ID);
         }
     }

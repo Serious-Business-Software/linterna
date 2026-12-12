@@ -6,7 +6,7 @@
 //! The controls press player one's default keys, so games, bindings and replays see ordinary key presses.
 
 use fixed::{Fx, WorldPos};
-use game::{Color, DrawItem, DrawList, SCREEN_SIZE, Space};
+use game::{Color, DrawItem, DrawList, Space};
 
 use super::{ContactId, DeviceEvent, KeyCode, TouchPhase};
 
@@ -31,10 +31,11 @@ const DEAD_X: f32 = 24.;
 const DEAD_Y: f32 = 48.;
 /// How far the drawn knob may move from the stick's centre.
 const KNOB_REACH: f32 = 70.;
-/// Where the stick is drawn while no finger holds it.
-const STICK_REST: [f32; 2] = [180., 560.];
-const ACTION_AT: [f32; 2] = [1160., 600.];
-const START_AT: [f32; 2] = [640., 40.];
+/// Where the stick is drawn while no finger holds it, and the buttons, from the screen's left and bottom edges, its
+/// right and bottom edges, and its top middle (E5 rule 13; 180, 560 and 1160, 600 and 640, 40 on 1280 by 720).
+const STICK_REST: [f32; 2] = [180., 160.];
+const ACTION_AT: [f32; 2] = [120., 120.];
+const START_Y: f32 = 40.;
 /// The Start zone at the top middle: within this many units of the centre line, and above this y.
 const START_ZONE: [f32; 2] = [90., 110.];
 /// Draw ids, far above any a game uses.
@@ -93,7 +94,7 @@ impl TouchPad {
             (TouchPhase::Start, None) => {
                 self.shown = true;
                 let has_stick = self.stick().is_some();
-                let middle = SCREEN_SIZE[0] as f32 / 2.;
+                let middle = self.size()[0] / 2.;
                 let role = if (at[0] - middle).abs() < START_ZONE[0] && at[1] < START_ZONE[1] {
                     Role::Button(START)
                 } else if at[0] < middle {
@@ -146,14 +147,19 @@ impl TouchPad {
                 let scale = KNOB_REACH / d[0].hypot(d[1]).max(KNOB_REACH);
                 (origin, [origin[0] + d[0] * scale, origin[1] + d[1] * scale])
             }
-            None => (STICK_REST, STICK_REST),
+            None => (self.stick_rest(), self.stick_rest()),
         };
+        let [w, h] = self.size();
         let button = |on: bool| if on { Color::Gray } else { Color::Dim };
         let items = [
             (origin, 80, Color::Dim),
             (knob, 34, Color::Gray),
-            (ACTION_AT, 60, button(held[ACTION])),
-            (START_AT, 24, button(held[START])),
+            (
+                [w - ACTION_AT[0], h - ACTION_AT[1]],
+                60,
+                button(held[ACTION]),
+            ),
+            ([w / 2., START_Y], 24, button(held[START])),
         ];
         for (n, (at, radius, color)) in (0..).zip(items) {
             let item = DrawItem::Circle {
@@ -187,6 +193,15 @@ impl TouchPad {
             }
         }
         held
+    }
+
+    /// The game screen's size in virtual pixels.
+    fn size(&self) -> [f32; 2] {
+        self.screen.screen.size.map(f32::from)
+    }
+
+    fn stick_rest(&self) -> [f32; 2] {
+        [STICK_REST[0], self.size()[1] - STICK_REST[1]]
     }
 
     /// Maps touches through `setup`'s frame onto its screen from now on (E5 rule 7).

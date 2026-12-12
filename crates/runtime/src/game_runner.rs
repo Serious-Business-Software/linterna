@@ -487,9 +487,10 @@ impl<G: Game> GameRunner<G> {
                 stats.draw(&mut self.overlay);
                 self.meter.times().draw(&mut self.overlay);
             }
-            self.toasts.draw(&mut self.overlay);
+            self.toasts.draw_on(&mut self.overlay, G::SCREEN.size);
             let env = &self.ui.host().env;
-            crate::captions::draw(&mut self.overlay, &captions, env.text_scale, env.safe_area);
+            let (scale, safe) = (env.text_scale, env.safe_area);
+            crate::captions::draw_on(&mut self.overlay, &captions, scale, safe, G::SCREEN.size);
             &self.overlay
         } else {
             &self.curr

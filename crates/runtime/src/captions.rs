@@ -33,11 +33,22 @@ pub fn text_px(scale: TextScale) -> u16 {
 /// Appends `lines` (oldest first, so the newest is lowest) to `out` in screen space, centred in the safe area
 /// `safe` above its bottom edge, at [`text_px`] of `scale`. A line wider than the safe area is cut with `...`.
 pub fn draw(out: &mut DrawList, lines: &[String], scale: TextScale, safe: Insets) {
+    draw_on(out, lines, scale, safe, game::Screen::LANDSCAPE.size);
+}
+
+/// `draw` on a game screen of `size` (`Game::SCREEN.size`, E5 rule 13), with `safe` insets of that screen.
+pub fn draw_on(
+    out: &mut DrawList,
+    lines: &[String],
+    scale: TextScale,
+    safe: Insets,
+    size: [u16; 2],
+) {
     let px = text_px(scale);
     let Some(font) = FontId::DEFAULT.font().size(px) else {
         return;
     };
-    let [screen_w, screen_h] = game::draw::SCREEN_SIZE;
+    let [screen_w, screen_h] = size.map(i32::from);
     let (left, right) = (i32::from(safe.left), screen_w - i32::from(safe.right));
     let centre = (left + right) / 2;
     let max_text = (right - left - 4 * PAD).max(0);
