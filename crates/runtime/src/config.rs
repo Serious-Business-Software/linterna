@@ -93,12 +93,24 @@ impl ConfigWatch {
 
     /// `None` while the file is unchanged; otherwise the reloaded session, or why the new file does not load.
     pub fn poll<G: Game>(&mut self) -> Option<anyhow::Result<Session<G>>> {
+        self.changed()?;
+        Some(session_at::<G>(&self.default_json, &self.common, 0))
+    }
+
+    /// `None` while the file is unchanged; otherwise the reloaded config, checked against `G`'s schema, for
+    /// `LiveSession::replace_config` (E4 rule 17).
+    pub fn poll_config<G: Game>(&mut self) -> Option<anyhow::Result<serde_json::Value>> {
+        self.changed()?;
+        Some(load_config::<G>(&self.default_json, &self.common))
+    }
+
+    fn changed(&mut self) -> Option<()> {
         let stamp = modified(&self.common);
         if stamp.is_none() || stamp == self.stamp {
             return None;
         }
         self.stamp = stamp;
-        Some(session_at::<G>(&self.default_json, &self.common, 0))
+        Some(())
     }
 }
 

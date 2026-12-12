@@ -210,6 +210,12 @@ pub fn execute_with_audio<G: Game>(
                     progress: Some(SaveSlots::next_to_config(common.config.as_deref())),
                     audio: player,
                     ui: None,
+                    // A development tool keeps its seed fixed, so a launch game's runs reproduce.
+                    launch: runtime::launch::window_driver::<G>(
+                        Some(SaveSlots::next_to_config(common.config.as_deref())),
+                        game::launch::Capabilities::none(),
+                        runtime::launch::SeedPolicy::Fixed(common.seed),
+                    ),
                 })
             };
             if shell {

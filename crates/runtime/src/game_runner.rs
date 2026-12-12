@@ -8,6 +8,7 @@ use crate::input::TextReport;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::desktop::{SharedDesktop, WindowInput, window_input};
 use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
+use crate::launch::{DeviceClock, LaunchDriver, LiveSession, SlotProfile};
 use crate::overlay::{DebugOverlay, OverlayMeter};
 use crate::plans::Plans;
 use crate::progress::ProgressKeeper;
@@ -71,6 +72,10 @@ pub struct PlayOptions {
     pub audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     /// The game's UI host (theme, strings and controls); `None` draws widgets with the default theme.
     pub ui: Option<ui::Host>,
+    /// For a game with `Game::LAUNCH_CONTEXT`: its profile, seeds and capabilities across sessions (E4). The window
+    /// then plays launched sessions on the given session's config, ending and restarting them as the game and the
+    /// device say. Ignored for other games and when playing a replay.
+    pub launch: Option<LaunchDriver<SlotProfile, DeviceClock>>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -160,7 +165,11 @@ pub fn title_text(name: &str, state: &serde_json::Value) -> String {
 }
 
 struct GameRunner<G: Game> {
-    session: Session<G>,
+    /// The session, stepped and replaced only through `LiveSession` (E4 rule 17).
+    live: LiveSession<G, SlotProfile, DeviceClock>,
+    /// When the app left the foreground (suspended, or the window lost focus), for E4's restart after a long
+    /// background.
+    background_since: Option<Instant>,
     clock: TickClock,
     /// Time between ticks, used to sleep until the next one while the window is minimized.
     tick_period: Duration,
@@ -282,10 +291,11 @@ impl<G: Game> GameRunner<G> {
             captions.advance(elapsed_ns);
         }
         let (ticks, frac) = self.clock.advance(elapsed_ns);
-        let scale = G::tick_scale(self.session.state()).max(1);
+        let scale = G::tick_scale(self.live.session().state()).max(1);
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
         for _ in 0..frame_tick_budget(due, scale) {
-            let state = self.session.state();
+            self.begin_tick();
+            let state = self.live.session().state();
             let (plan, view) = (&self.plans.curr, G::view(state));
             let (camera, listener) = (
                 pointer_camera_in(plan, &view, viewport, self.safe),
@@ -305,7 +315,7 @@ impl<G: Game> GameRunner<G> {
             }
             let _ = cues;
             let inputs = match &self.replay {
-                Some(replay) => match replay.at(self.session.tick_index()) {
+                Some(replay) => match replay.at(self.live.session().tick_index()) {
                     Some(recorded) => recorded,
                     None => break,
                 },
@@ -314,13 +324,14 @@ impl<G: Game> GameRunner<G> {
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
             let started = Instant::now();
-            self.session.step(&inputs);
+            self.live.step(&inputs);
             self.meter.tick(nanos_since(started));
+            self.print_launch_warnings();
             if self.replay.is_none() {
                 self.send_rumbles();
             }
             if let Some(keeper) = self.progress.as_mut() {
-                if let Err(e) = keeper.after_tick(self.session.events()) {
+                if let Err(e) = keeper.after_tick(self.live.session().events()) {
                     eprintln!("achievements and scores not saved: {e}");
                 }
                 self.toasts.push_all(keeper.take_unlocked());
@@ -328,21 +339,21 @@ impl<G: Game> GameRunner<G> {
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
-                if let Some(next) =
-                    G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
+                if let Some(next) = G::audio_settings(self.live.session().state())
+                    .filter(|next| Some(*next) != settings)
                 {
                     apply_shell_settings(audio, next);
                 }
                 audio.handle_events_at(
-                    self.session.events(),
-                    self.session.event_positions(),
+                    self.live.session().events(),
+                    self.live.session().event_positions(),
                     listener.center,
                     listener.half_extent_units[0],
                 );
                 if let Some(captions) = self.captions.as_mut() {
                     captions.hear(
-                        self.session.events(),
-                        self.session.event_positions(),
+                        self.live.session().events(),
+                        self.live.session().event_positions(),
                         listener.center,
                         listener.half_extent_units[0],
                     );
@@ -352,14 +363,14 @@ impl<G: Game> GameRunner<G> {
             let started = Instant::now();
             self.redraw();
             self.meter.draw(nanos_since(started));
-            if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
+            if scale > 1 && G::tick_scale(self.live.session().state()) <= 1 {
                 break;
             }
         }
         self.toasts.advance(elapsed_ns);
         self.ui.host_mut().env.last_input = self.platform.last_input;
         let ms = u32::try_from(elapsed_ns / 1_000_000).unwrap_or(u32::MAX);
-        if let Some(capture) = self.ui.frame::<G>(self.session.state(), ms) {
+        if let Some(capture) = self.ui.frame::<G>(self.live.session().state(), ms) {
             self.input.push(input::HostEvent::Capture(capture));
         }
         let started = Instant::now();
@@ -384,11 +395,18 @@ impl<G: Game> GameRunner<G> {
         self.frames += 1;
         if self.frames.is_multiple_of(TITLE_EVERY) {
             self.update_title();
-            match self.watch_config.as_mut().and_then(|w| w.poll::<G>()) {
-                Some(Ok(session)) => {
-                    self.session = session;
-                    println!("config reloaded; restarted at tick 0");
-                }
+            match self
+                .watch_config
+                .as_mut()
+                .and_then(|w| w.poll_config::<G>())
+            {
+                Some(Ok(config)) => match self.live.replace_config(config) {
+                    Ok(()) => {
+                        self.begin_tick();
+                        println!("config reloaded; restarted at tick 0");
+                    }
+                    Err(e) => eprintln!("config not reloaded: {e}"),
+                },
                 Some(Err(e)) => eprintln!("config not reloaded: {e:#}"),
                 None => {}
             }
@@ -439,7 +457,10 @@ impl<G: Game> GameRunner<G> {
         if g.is_hidden() {
             return Ok(false);
         }
-        let (state, tick) = (self.session.state(), self.session.tick_index());
+        let (state, tick) = (
+            self.live.session().state(),
+            self.live.session().tick_index(),
+        );
         let shown = self.touch.is_shown()
             || self.debug.is_shown()
             || self.toasts.is_shown()
@@ -458,7 +479,7 @@ impl<G: Game> GameRunner<G> {
             }
             if self.debug.is_shown() {
                 let items = self.curr.items().len();
-                let stats = self.meter.stats(tick, self.session.hash(), items);
+                let stats = self.meter.stats(tick, self.live.session().hash(), items);
                 stats.draw(&mut self.overlay);
                 self.meter.times().draw(&mut self.overlay);
             }
@@ -487,7 +508,8 @@ impl<G: Game> GameRunner<G> {
     /// take it becomes a tap of the phone's haptics (F-160).
     fn send_rumbles(&mut self) {
         let asked: Vec<_> = self
-            .session
+            .live
+            .session()
             .events()
             .iter()
             .filter_map(game::haptics::Rumble::from_event)
@@ -509,6 +531,38 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
+    /// Starts the pending new session, if any, before a tick's inputs are built, and resets what belongs to a
+    /// session: the render plans and both draw lists (E4 rule 16). The window, audio, bindings, progress and toasts
+    /// carry over.
+    fn begin_tick(&mut self) {
+        self.live.begin_tick();
+        if !self.live.take_cycled() {
+            return;
+        }
+        self.plans = Plans::new::<G>(self.live.session().state());
+        self.redraw();
+        self.redraw();
+    }
+
+    fn print_launch_warnings(&mut self) {
+        for warning in self.live.take_warnings() {
+            eprintln!("profile: {warning}");
+        }
+    }
+
+    /// The app left the foreground: the start of a background (E4 rule 12). A repeat keeps the first start.
+    fn left_foreground(&mut self) {
+        self.live.backgrounded();
+        self.background_since.get_or_insert_with(Instant::now);
+    }
+
+    /// The app is back: the background's length by this process's clock goes to the live session.
+    fn came_back(&mut self) {
+        if let Some(since) = self.background_since.take() {
+            self.live.foregrounded(since.elapsed().as_secs());
+        }
+    }
+
     /// Moves the current draw list to the previous one, draws the state again and advances the render plans.
     fn redraw(&mut self) {
         std::mem::swap(&mut self.prev, &mut self.curr);
@@ -518,8 +572,8 @@ impl<G: Game> GameRunner<G> {
             view: Some(self.safe_view()),
             record: record(&self.progress),
         };
-        G::draw_with(self.session.state(), &ctx, &mut self.curr);
-        self.plans.advance::<G>(self.session.state());
+        G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
+        self.plans.advance::<G>(self.live.session().state());
     }
 
     /// The safe part of the world view as the window shows the current state (M-30); empty before the window opens.
@@ -527,7 +581,7 @@ impl<G: Game> GameRunner<G> {
         let Some(g) = self.gfx.as_ref() else {
             return SafeView::default();
         };
-        let view = G::view(self.session.state());
+        let view = G::view(self.live.session().state());
         let camera = pointer_camera_in(&self.plans.curr, &view, g.size, self.safe);
         crate::platform::safe_view(&camera, view.center, self.safe)
     }
@@ -539,11 +593,13 @@ impl<G: Game> GameRunner<G> {
             return;
         }
         let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
-        let state = self.session.state();
+        self.begin_tick();
+        let state = self.live.session().state();
         let camera = pointer_camera_in(&self.plans.curr, &G::view(state), viewport, self.safe);
         let mut inputs = self.input.take_tick_inputs(&camera, G::mouse_space(state));
         inputs.players[0].buttons |= game::buttons::BACKGROUNDED;
-        self.session.step(&inputs);
+        self.live.step(&inputs);
+        self.print_launch_warnings();
         self.redraw();
     }
 
@@ -629,7 +685,7 @@ impl<G: Game> GameRunner<G> {
             && let Some(dir) = &self.bug_reports
         {
             let quality = self.gfx.as_ref().map(|g| g.composer.quality());
-            if let Err(e) = crate::bug_report::save_with(&self.session, dir, quality) {
+            if let Err(e) = crate::bug_report::save_with(self.live.session(), dir, quality) {
                 eprintln!("bug report not saved: {e:#}");
             }
             return;
@@ -645,7 +701,7 @@ impl<G: Game> GameRunner<G> {
 
     fn update_title(&self) {
         let Some(g) = &self.gfx else { return };
-        let state = self.session.state_json().unwrap_or_default();
+        let state = self.live.session().state_json().unwrap_or_default();
         let s = self.stats.summary();
         let ms = |ns: u64| ns as f64 / 1e6;
         g.window.set_title(&format!(
@@ -661,6 +717,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.gfx.is_some() {
             self.suspended = false;
+            self.came_back();
             self.resume_pending = self.replay.is_none();
             self.last_frame = Instant::now();
             #[cfg(all(target_os = "ios", feature = "audio"))]
@@ -738,6 +795,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
 
     fn suspended(&mut self, _el: &ActiveEventLoop) {
         self.background_tick();
+        self.left_foreground();
         self.suspended = true;
         self.touch.release_all();
         self.pointer.release_all();
@@ -775,7 +833,9 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             WindowEvent::Focused(false) => {
                 self.touch.release_all();
                 self.pointer.release_all();
+                self.left_foreground();
             }
+            WindowEvent::Focused(true) => self.came_back(),
             WindowEvent::CloseRequested => {
                 el.exit();
                 return;
@@ -856,6 +916,14 @@ pub fn play_shell<G: Game>(
 }
 
 fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
+    let live = match opts.replay {
+        Some(_) => LiveSession::playback(session),
+        None => {
+            let driver = opts.launch.filter(|_| G::LAUNCH_CONTEXT);
+            LiveSession::from_session(session, driver, G::TICK_RATE.max(1))?
+        }
+    };
+    let session = live.session();
     let mobile = cfg!(target_os = "ios");
     let platform = if mobile {
         Platform::touch_screen()
@@ -927,7 +995,8 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     #[cfg(target_arch = "wasm32")]
     let _ = &mut input;
     let mut runner = GameRunner {
-        session,
+        live,
+        background_since: None,
         clock: TickClock::new(G::TICK_RATE),
         tick_period: Duration::from_nanos(1_000_000_000 / u64::from(G::TICK_RATE.max(1))),
         gfx: None,
@@ -987,7 +1056,9 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
-    runner.error.map_or(Ok(runner.session), Err)
+    runner
+        .error
+        .map_or_else(|| Ok(runner.live.into_session()), Err)
 }
 
 /// The record a runner's draws read: the keeper's, or none.
@@ -1120,6 +1191,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             #[cfg(feature = "audio")]
             audio: None,
             ui: None,
+            launch: None,
         },
     )
 }

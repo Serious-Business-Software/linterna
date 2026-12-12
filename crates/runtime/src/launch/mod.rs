@@ -8,7 +8,7 @@ mod driver;
 mod live;
 mod store;
 
-pub use device::DeviceClock;
+pub use device::{DeviceClock, window_driver};
 pub use driver::{HostClock, LaunchDriver, MAX_PROFILE_BYTES, ScriptedClock, SeedPolicy};
 pub use live::LiveSession;
 pub use store::{MemoryProfile, ProfileStore, SlotProfile, profile_slot};

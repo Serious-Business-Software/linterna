@@ -72,3 +72,23 @@ impl HostClock for DeviceClock {
         now().0
     }
 }
+
+/// The driver a desktop or iOS window gives a game with `Game::LAUNCH_CONTEXT`: its profile in the slot
+/// `profile_slot(G::NAME)` of `slots` (none with `None`), the device clock, `capabilities` and `seeds`. `None` for
+/// any other game, which then plays exactly as before. The load warning, if any, is printed.
+pub fn window_driver<G: game::Game>(
+    slots: Option<crate::saves::SaveSlots>,
+    capabilities: game::launch::Capabilities,
+    seeds: super::SeedPolicy,
+) -> Option<super::LaunchDriver<super::SlotProfile, DeviceClock>> {
+    if !G::LAUNCH_CONTEXT {
+        return None;
+    }
+    let store = slots.map(|slots| super::SlotProfile::new(slots, G::NAME));
+    let (driver, warning) =
+        super::LaunchDriver::live::<G>(store, DeviceClock::new(), capabilities, seeds);
+    if let Some(warning) = warning {
+        eprintln!("profile: {warning}");
+    }
+    Some(driver)
+}

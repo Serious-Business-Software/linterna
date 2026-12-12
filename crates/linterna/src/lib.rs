@@ -155,6 +155,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
     Play {
         config,
         seed: 1,
+        seed_set: false,
+        capabilities: game::launch::Capabilities::none(),
         config_file: None,
         shader_dir: None,
         quality: None,
@@ -185,6 +187,8 @@ enum UiTheme {
 pub struct Play<G: game::Game> {
     config: G::Config,
     seed: u32,
+    seed_set: bool,
+    capabilities: game::launch::Capabilities,
     config_file: Option<std::path::PathBuf>,
     shader_dir: Option<std::path::PathBuf>,
     quality: Option<game::render::Quality>,
@@ -206,7 +210,32 @@ impl<G: game::Game> Play<G> {
     /// The seed every `TickCtx::rand` draw derives from (1 by default).
     pub fn seed(mut self, seed: u32) -> Self {
         self.seed = seed;
+        self.seed_set = true;
         self
+    }
+
+    /// The device features a game with `Game::LAUNCH_CONTEXT` is told it has (`LaunchContext::capabilities`), for
+    /// trying a game's motion, haptics or microphone paths on a development machine. By default none: real
+    /// sensors and permissions are read once the engine supports them.
+    pub fn capabilities(mut self, capabilities: game::launch::Capabilities) -> Self {
+        self.capabilities = capabilities;
+        self
+    }
+
+    /// The launch driver `run` gives a game with `Game::LAUNCH_CONTEXT` (`None` for any other game): its profile
+    /// in the [`Play::progress_saves`] folder, [`Play::capabilities`], and a fresh seed from the device for each
+    /// session unless [`Play::seed`] set one. Loading the profile happens here, and a warning is printed.
+    pub fn launch_driver(
+        &self,
+    ) -> Option<
+        runtime::launch::LaunchDriver<runtime::launch::SlotProfile, runtime::launch::DeviceClock>,
+    > {
+        let seeds = match self.seed_set {
+            true => runtime::launch::SeedPolicy::Fixed(self.seed),
+            false => runtime::launch::SeedPolicy::Entropy,
+        };
+        let slots = self.progress.clone().map(runtime::saves::SaveSlots::in_dir);
+        runtime::launch::window_driver::<G>(slots, self.capabilities, seeds)
     }
 
     /// Keeps the config in this JSON file so it can be tuned while the game runs (F-89). The file is written
@@ -463,6 +492,7 @@ impl<G: game::Game> Play<G> {
             captions: self.captions,
             progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
             ui: Some(self.ui_host()),
+            launch: self.launch_driver(),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

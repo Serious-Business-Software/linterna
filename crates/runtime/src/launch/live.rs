@@ -63,6 +63,30 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         Ok(live)
     }
 
+    /// A runner's start from a session it was handed: with a driver, a launched session on that session's config
+    /// (its seed is ignored); without one, that session itself, replaced later on its own config and seed.
+    pub fn from_session(
+        session: Session<G>,
+        driver: Option<LaunchDriver<S, C>>,
+        snapshot_every: u32,
+    ) -> Result<Self, SessionError> {
+        let record = session.record();
+        if driver.is_some() {
+            return LiveSession::live(record.config, record.seed, driver, snapshot_every);
+        }
+        Ok(LiveSession::with(
+            session,
+            record.config,
+            record.seed,
+            snapshot_every,
+        ))
+    }
+
+    /// The session, for a runner that hands it back when play ends.
+    pub fn into_session(self) -> Session<G> {
+        self.session
+    }
+
     /// Playback of a recording: this session, never written, replaced or restarted.
     pub fn playback(session: Session<G>) -> Self {
         let mut live = LiveSession::with(session, serde_json::Value::Null, 0, 1);
