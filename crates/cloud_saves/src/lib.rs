@@ -10,11 +10,13 @@
 
 pub mod conformance;
 mod content;
+mod folder;
 mod memory;
 mod record;
 mod sync;
 
 pub use content::{Content, TOMBSTONE_FORMAT, save_meta, tombstone, verify};
+pub use folder::{FolderBackend, STALE_LOCK};
 pub use memory::MemoryBackend;
 pub use record::{RECORD_SLOT, SyncRecord, Synced};
 pub use sync::{MAX_COPIES, SyncBusy, SyncReport, sync, try_sync};
