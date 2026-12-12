@@ -1,0 +1,24 @@
+[package]
+name = "teatime"
+description = "Teatime: a two-room cutscene that shows typewriter dialogue, sound captions, scene transitions and replay clips."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+default-run = "teatime"
+
+[lints]
+workspace = true
+
+[features]
+default = ["window"]
+# Opens a window with `cargo run -p teatime`. Without it the scene is simulation only, as tests and the web player use it.
+window = ["linterna/window"]
+
+[dependencies]
+# Sound is always built (it is presentation only), so the audio config and captions can be tested headlessly.
+linterna = { path = "../linterna", default-features = false, features = ["audio"] }
+serde = { version = "1", features = ["derive"] }
+schemars = "1"
+anyhow = "1"
+serde_json = "1"

@@ -1,0 +1,5 @@
+{
+  "chars_per_second": 30,
+  "walk_speed": 65536,
+  "transition_half": 24
+}

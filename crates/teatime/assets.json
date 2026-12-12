@@ -1,0 +1,10 @@
+{
+  "images": {
+    "bram": { "path": "art/bram.png", "frame": [16, 24] },
+    "ivy": { "path": "art/ivy.png", "frame": [16, 24] },
+    "kitchen": "art/kitchen.png",
+    "parlour": "art/parlour.png",
+    "steam": { "path": "art/steam.png", "frame": [10, 12] },
+    "tin": "art/tin.png"
+  }
+}
