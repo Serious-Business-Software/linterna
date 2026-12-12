@@ -7144,3 +7144,11 @@ Plan: the HTTP cloud backend (next steps) needs TLS. With rustls, `ureq` takes t
 No test: the change is configuration the gate's `cargo deny` step reads (as in A-0b). It edits a protected file, `deny.toml`.
 
 Results: `cargo deny check` passes on the workspace, and on a scratch crate depending on `ureq` 3 with `rustls` it passes with the exception and fails without it (`webpki-roots`: CDLA-Permissive-2.0 rejected).
+
+## [SV-13] Approve ureq for HTTP cloud saves
+
+Plan: the HTTP cloud saves backend (`cloud_http`, next step) talks to its server with `ureq` 3, a small blocking HTTP client (MIT OR Apache-2.0), with rustls for TLS and Mozilla's root certificates (allowed in SV-12). Added to the gate's approved list under the owner's standing crate approval, before any crate depends on it.
+
+The first failing test is `xtask/tests/gate_approves_ureq.rs`; on the parent it fails with "cloud_http depends on `ureq` (normal): not approved".
+
+Results: the test passes with the change.
