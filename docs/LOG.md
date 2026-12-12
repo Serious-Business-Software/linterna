@@ -6984,3 +6984,11 @@ Deviations from the plan's final grep: the guide's lighting example cites the `w
 Gate flags: `--no-test-reason "docs and comments only"`.
 
 Results: `cargo check` and `cargo clippy --all-targets -D warnings` on xtask, web, game, devtools and samples clean; `ios_fixture_project` and `web_build_fixtures` pass.
+
+## [GS-12] cargo xtask downstream
+
+Plan (games split plan, section 5, GS-12): `cargo xtask downstream [game]` reads `xtask/downstream.txt` (one `name url [branch]` per line, develop by default; the six game repositories), clones or updates each into `target/downstream/<name>/`, writes a cargo config whose `[patch."<engine git URL>"]` points every engine package the game's manifest takes from the engine git URL at this checkout's `crates/<package>`, and runs `cargo test --workspace` there with one shared `target/downstream/target/`. It reports each game and fails if any failed. It is not part of the gate; run it before each engine release and before moving a game's pin. The pure parts live in `xtask::downstream` (`parse_repos`, `clone_dir`, `engine_packages`, `patch_toml`) and were tested red first in `xtask/tests/downstream.rs`: the list parse with its errors, the shipped list, the clone folder, the packages a manifest names, and the generated patch.
+
+Gate flags: none expected (new test red on the parent: the module does not exist there). Size: 162 added lines in `xtask/src/downstream.rs` (under the 300 limit) and 8 in `xtask/src/main.rs` and `lib.rs`.
+
+Results: `downstream` 5 passed; `cargo clippy -p xtask --all-targets -D warnings` clean; `cargo xtask downstream popfall` cloned popfall, patched it to this checkout and passed every test (`downstream popfall: ok`).

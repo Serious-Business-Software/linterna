@@ -47,6 +47,8 @@ enum Command {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
+    /// Run every game repository's tests (xtask/downstream.txt) against this checkout, or only `game`'s.
+    Downstream { game: Option<String> },
     /// Write a game's screenshots headlessly, with no window or simulator.
     Screenshots {
         /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
@@ -197,6 +199,11 @@ fn main() -> anyhow::Result<ExitCode> {
             } else {
                 xtask::ios::build(root, &package, target, release, run.as_deref())?;
             }
+            true
+        }
+        Command::Downstream { game } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::downstream::downstream(root, game.as_deref())?;
             true
         }
         Command::Screenshots { package, out, .. } => {

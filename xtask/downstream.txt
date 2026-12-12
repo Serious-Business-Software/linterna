@@ -1,0 +1,8 @@
+# The game repositories `cargo xtask downstream` tests against this checkout: a folder name, the git URL and,
+# optionally, the branch (develop when left out).
+garland git@github.com:Serious-Business-Software/garland.git
+wickwood git@github.com:Serious-Business-Software/wickwood.git
+warren git@github.com:Serious-Business-Software/warren.git
+knockabout git@github.com:Serious-Business-Software/knockabout.git
+popfall git@github.com:Serious-Business-Software/popfall.git
+survival git@github.com:Serious-Business-Software/survival.git

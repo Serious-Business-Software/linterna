@@ -138,6 +138,7 @@ pub mod web {
 
 pub mod bundle;
 pub mod clip;
+pub mod downstream;
 pub mod gate;
 pub mod import_map;
 pub mod new_game;
