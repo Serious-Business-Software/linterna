@@ -524,3 +524,7 @@ The coordinator accepted these as U1-4 to U1-8 implement them. U-3 and U-4 build
 6. **The fixture's 200% tabs overflow stays.** At 200% the settings tabs report `Overflow` because three 48 px labels are wider than the fixture's 480-wide panel. Test 16 expects exactly this warning, as a check that warnings work.
 7. **Rich text breaks only at spaces.** An icon or prompt with no space beside it stays on the line with its neighbouring word; a group wider than the line takes a line of its own and overflows. `max_lines` with the ellipsis applies to every text widget's main text, not only labels.
 8. **Left for U-4.** `Layout::hit` (pointer and touch hit testing with rule 10's touch areas) and the input-kind part of test 9 land with U-4.
+
+## Amendment (E5, 2026-12-12): the game's screen
+
+The [portrait screen contract](2026-12-12-portrait-screen-contract.md) lets a game choose its virtual screen with `Game::SCREEN`. For this contract it changes four things, and none of them changes anything for a game on `Screen::LANDSCAPE` (the default): `UiEnv` gains `screen: Screen` (`headless()` gives `LANDSCAPE`); rule 9's virtual screen `[0, 0, 1280, 720]` and the world mapping's 640, 360 and 360 become the screen's size, half its size and half its height; rule 10's 48 by 48 touch area becomes `env.screen.touch_target` square; and rule 17's scrim covers the game's screen. Runners, captures and the agent fill `env.screen` from `G::SCREEN`.
