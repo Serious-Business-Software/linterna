@@ -107,9 +107,12 @@ pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
 /// a [`SaveStore`](saves::SaveStore); with the `window` feature [`on_device`](saves::on_device) keeps them in the
 /// game's data folder.
 pub mod saves {
+    /// Cloud saves for any provider: the backend trait, sync and its conflict rule, and backends.
+    #[cfg(feature = "cloud")]
+    pub use cloud_saves as cloud;
     pub use game::save::{
-        Listed, MemoryStore, Migrating, SAVE_FORMAT, SAVE_FORMAT_VERSION, SaveError, SaveFile,
-        SaveGame, SaveInfo, SaveStore, Saves, valid_slot,
+        ConflictCopy, Listed, MemoryStore, Migrating, SAVE_FORMAT, SAVE_FORMAT_VERSION, SaveError,
+        SaveFile, SaveGame, SaveInfo, SaveStore, Saves, SharedStore, valid_slot,
     };
     #[cfg(feature = "window")]
     pub use runtime::saves::SaveFolder;
@@ -192,10 +195,20 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         ui_strings: None,
         ui_controls: ui::UiControls::default(),
         saves: None,
+        #[cfg(feature = "cloud")]
+        cloud: None,
         #[cfg(feature = "audio")]
         sounds: None,
     }
 }
+
+/// Makes the game's save hook when `run` starts, with the cloud backend if there is one.
+#[cfg(feature = "window")]
+type MakeHook<G> = Box<dyn FnOnce(Option<CloudBox>) -> Box<dyn runtime::game_saves::SaveHook<G>>>;
+#[cfg(all(feature = "window", feature = "cloud"))]
+type CloudBox = Box<dyn cloud_saves::CloudBackend>;
+#[cfg(all(feature = "window", not(feature = "cloud")))]
+type CloudBox = std::convert::Infallible;
 
 /// Where a game's UI theme comes from.
 #[cfg(feature = "window")]
@@ -224,7 +237,9 @@ pub struct Play<G: game::Game> {
     ui_theme: UiTheme,
     ui_strings: Option<locale::Catalog>,
     ui_controls: ui::UiControls,
-    saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
+    saves: Option<MakeHook<G>>,
+    #[cfg(feature = "cloud")]
+    cloud: Option<CloudBox>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -523,7 +538,12 @@ impl<G: game::Game> Play<G> {
                 None => None,
             },
         };
-        runtime::game_runner::play_with_saves(session, options, self.saves)
+        #[cfg(feature = "cloud")]
+        let cloud = self.cloud;
+        #[cfg(not(feature = "cloud"))]
+        let cloud = None;
+        let saves = self.saves.map(|make| make(cloud));
+        runtime::game_runner::play_with_saves(session, options, saves)
     }
 }
 
@@ -547,9 +567,49 @@ impl<G: saves::SaveGame + 'static> Play<G> {
 
     /// Like [`Play::saves`], keeping the slots in `store`.
     pub fn saves_in<S: saves::SaveStore + Send + 'static>(mut self, store: S) -> Self {
-        self.saves = Some(runtime::game_saves::hook::<G, S>(store));
+        self.saves = Some(Box::new(move |cloud: Option<CloudBox>| {
+            let shared = saves::SharedStore::new(store);
+            #[cfg(feature = "cloud")]
+            let sync = cloud.map(|backend| cloud_task(G::NAME, shared.clone(), backend));
+            #[cfg(not(feature = "cloud"))]
+            let sync = cloud.map(|never| match never {});
+            runtime::game_saves::hook_shared::<G, S>(shared, sync)
+        }));
         self
     }
+}
+
+#[cfg(all(feature = "window", feature = "cloud"))]
+impl<G: saves::SaveGame + 'static> Play<G> {
+    /// Syncs the game's saves with `backend` (see [`saves::cloud`]) on a thread of its own: when the game starts,
+    /// then after saves at most every 30 seconds, waiting longer while the cloud is unavailable. A toast reports
+    /// conflicts (both saves are kept) and failures. Turns on [`Play::saves`] if no store was chosen.
+    pub fn cloud(mut self, backend: impl cloud_saves::CloudBackend + 'static) -> Self {
+        if self.saves.is_none() {
+            self = self.saves();
+        }
+        self.cloud = Some(Box::new(backend));
+        self
+    }
+
+    /// Cloud saves are on (see [`Play::cloud`]).
+    pub fn has_cloud(&self) -> bool {
+        self.saves.is_some() && self.cloud.is_some()
+    }
+}
+
+/// The window's sync task for `game`'s slots in `store`.
+#[cfg(all(feature = "window", feature = "cloud"))]
+fn cloud_task<S: saves::SaveStore + Send + 'static>(
+    game: &str,
+    store: saves::SharedStore<S>,
+    backend: CloudBox,
+) -> runtime::game_saves::SyncTask {
+    let mut paced = cloud_saves::PacedSync::new(game, store, backend);
+    Box::new(move |wrote| {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        paced.poll(wrote, now.map_or(0, |d| d.as_millis() as u64))
+    })
 }
 
 /// An audio config and the sound files it names, usually embedded with `include_str!` and `include_bytes!`.

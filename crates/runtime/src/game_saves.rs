@@ -121,6 +121,15 @@ fn short_reason(slot: &str, err: &SaveError) -> String {
 /// Writes a slot's text; runs on the writer thread.
 pub type SlotWriter = Box<dyn FnMut(&str, &str) -> Result<(), SaveError> + Send>;
 
+/// Work run on its own thread beside the writer, such as a cloud sync, so a load never waits for it: called when
+/// the thread starts, after writes (with `true`) and every few seconds while idle (with `false`); it decides itself
+/// whether to act, and returns toast lines for the player.
+pub type SyncTask = Box<dyn FnMut(bool) -> Vec<[String; 2]> + Send>;
+
+/// How often an idle [`SyncTask`] is called.
+#[cfg(not(target_arch = "wasm32"))]
+const SYNC_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A game's saves as the window uses them, for any `Game`: made from [`Saves`] for a `SaveGame` by [`hook`].
 pub trait SaveHook<G: Game> {
     /// The game's `SaveGame::SLOTS`.
@@ -138,18 +147,32 @@ pub trait SaveHook<G: Game> {
     fn writer(&self) -> SlotWriter;
     /// The session saved in `slot`, and the save's details.
     fn load(&self, slot: &str, snapshot_every: u32) -> Result<(Session<G>, SaveInfo), SaveError>;
+    /// Work for the writer thread beside the writes (taken once), such as a cloud sync.
+    fn sync_task(&mut self) -> Option<SyncTask> {
+        None
+    }
 }
 
 struct Hook<G, S> {
     saves: Saves<G, SharedStore<S>>,
+    sync: Option<SyncTask>,
 }
 
 /// The window's hook for `G`'s slots in `store`.
 pub fn hook<G: SaveGame + 'static, S: SaveStore + Send + 'static>(
     store: S,
 ) -> Box<dyn SaveHook<G>> {
+    hook_shared(SharedStore::new(store), None)
+}
+
+/// The window's hook for `G`'s slots in a store shared with other work, such as `sync` on the writer thread.
+pub fn hook_shared<G: SaveGame + 'static, S: SaveStore + Send + 'static>(
+    store: SharedStore<S>,
+    sync: Option<SyncTask>,
+) -> Box<dyn SaveHook<G>> {
     Box::new(Hook {
-        saves: Saves::new(SharedStore::new(store)),
+        saves: Saves::new(store),
+        sync,
     })
 }
 
@@ -184,6 +207,10 @@ impl<G: SaveGame, S: SaveStore + Send + 'static> SaveHook<G> for Hook<G, S> {
         let info = self.saves.info(slot)?;
         Ok((self.saves.load(slot, snapshot_every)?, info))
     }
+
+    fn sync_task(&mut self) -> Option<SyncTask> {
+        self.sync.take()
+    }
 }
 
 /// Writes saves in order off the frame thread (a full flush can take tens of milliseconds) and hands back each
@@ -199,18 +226,50 @@ pub struct SaveWriter {
     finished: Vec<(SaveAction, Result<SaveInfo, SaveError>)>,
     #[cfg(not(target_arch = "wasm32"))]
     pending: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    notes: std::sync::mpsc::Receiver<[String; 2]>,
 }
 
 impl SaveWriter {
-    pub fn new(mut write: SlotWriter) -> SaveWriter {
+    pub fn new(write: SlotWriter) -> SaveWriter {
+        SaveWriter::with_sync(write, None)
+    }
+
+    /// A writer that also runs `sync` on a thread of its own (see [`SyncTask`]). On the web there are no threads,
+    /// and `sync` is not run.
+    pub fn with_sync(mut write: SlotWriter, sync: Option<SyncTask>) -> SaveWriter {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let (jobs, queue) = std::sync::mpsc::channel::<(SaveAction, String, SaveInfo)>();
-            let (report, done) = std::sync::mpsc::channel();
+            use std::sync::mpsc::{RecvTimeoutError, channel};
+            let (jobs, queue) = channel::<(SaveAction, String, SaveInfo)>();
+            let (report, done) = channel();
+            let (note, notes) = channel();
+            let (poke, pokes) = channel::<()>();
+            if let Some(mut sync) = sync {
+                std::thread::spawn(move || {
+                    let mut wrote = false;
+                    loop {
+                        for line in sync(wrote) {
+                            let _ = note.send(line);
+                        }
+                        wrote = match pokes.recv_timeout(SYNC_POLL) {
+                            Ok(()) => {
+                                pokes.try_iter().for_each(drop);
+                                true
+                            }
+                            Err(RecvTimeoutError::Timeout) => false,
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        };
+                    }
+                });
+            }
             std::thread::spawn(move || {
                 for (action, text, info) in queue {
                     let slot = info.slot.clone();
                     let outcome = write(&slot, &text).map(|()| info);
+                    if outcome.is_ok() {
+                        let _ = poke.send(());
+                    }
                     if report.send((action, outcome)).is_err() {
                         break;
                     }
@@ -220,11 +279,12 @@ impl SaveWriter {
                 jobs,
                 done,
                 pending: 0,
+                notes,
             }
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = &mut write;
+            let _ = (&mut write, sync);
             SaveWriter {
                 write,
                 finished: Vec::new(),
@@ -246,6 +306,18 @@ impl SaveWriter {
         {
             let outcome = (self.write)(&info.slot, &text).map(|()| info);
             self.finished.push((action, outcome));
+        }
+    }
+
+    /// Toast lines from the writer thread's sync task since the last call.
+    pub fn notes(&mut self) -> Vec<[String; 2]> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.notes.try_iter().collect()
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            Vec::new()
         }
     }
 

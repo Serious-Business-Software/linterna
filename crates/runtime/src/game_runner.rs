@@ -424,6 +424,9 @@ impl<G: Game> GameRunner<G> {
                 let [title, line] = toast_lines(action, outcome.as_ref());
                 self.toasts.push_message(title, line);
             }
+            for [title, line] in saves.writer.notes() {
+                self.toasts.push_message(title, line);
+            }
         }
         self.toasts.advance(elapsed_ns);
         self.ui.host_mut().env.last_input = self.platform.last_input;
@@ -1193,11 +1196,11 @@ fn play_configured<G: Game>(
     #[cfg(target_arch = "wasm32")]
     let pads_used = None;
     let bindings = window_bindings::<G>(opts.bindings)?;
-    let saves = saves.map(|hook| RunnerSaves {
+    let saves = saves.map(|mut hook| RunnerSaves {
         quick_allowed: hook.quick_keys()
             && !binds_key(&bindings, crate::game_saves::QUICK_SAVE_KEY)
             && !binds_key(&bindings, crate::game_saves::QUICK_LOAD_KEY),
-        writer: SaveWriter::new(hook.writer()),
+        writer: SaveWriter::with_sync(hook.writer(), hook.sync_task()),
         hook,
         quick: None,
     });

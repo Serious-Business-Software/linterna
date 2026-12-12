@@ -548,6 +548,25 @@ fn a_loaded_save_plays_on_like_the_original() {
 
 The starter game made by `cargo xtask new` saves this way already, and its tests include that check.
 
+### Cloud saves
+
+The same slots can follow a player between devices, through any provider. The `cloud` feature of `linterna` (on by default) lets you hand `Play` a backend:
+
+```rust
+use linterna::saves::cloud::FolderBackend;
+
+linterna::play::<CoinRush>(config)
+    .saves()
+    .cloud(FolderBackend::new("/Volumes/Shared/coin-rush-saves"))
+    .run()
+```
+
+The engine owns the rules; a backend only stores bytes. `linterna::saves::cloud::CloudBackend` is a small trait (list, download, a conditional upload, and removing old tombstones), so a provider is an adapter: `MemoryBackend` for tests, `FolderBackend` for a folder on this machine or a network share (`FolderBackend::synced` for a folder that Dropbox or Syncthing copies), and adapters for HTTP servers, iCloud, Firebase or Steam as their own crates. `cloud::conformance::check` runs the checks every backend must pass.
+
+The window syncs on a thread of its own when the game starts, then after saves at most every 30 seconds, and waits longer while the cloud is unavailable; offline play is never held up. Sync decides slot by slot by each save's content: a save changed on one device goes to the other; a deleted save travels as a tombstone (a slot simply missing from the cloud is never taken as a delete); a change beats a delete; and when two devices both changed a slot, the later save wins on both and the other is kept as a conflict copy on the device where the two met. A toast says so. Every save that moves is checked first, so a damaged cloud copy never replaces a good save, and a damaged local save is never uploaded. On a backend without conditional writes (such as a synced folder), every save that sync replaces is kept as a copy, the newest three per slot.
+
+Conflict copies never sync and never show in `list`. `saves.conflicts()` lists them with their slot and details, `saves.restore_conflict(name)` puts one back in its slot (the next sync sends it out), and `saves.delete_conflict(name)` drops it. A game can also sync itself, from any thread, with `cloud::sync(G::NAME, &shared_store, &mut backend, now_ms)`, which returns what moved; `cloud::try_sync` returns `SyncBusy` instead of waiting while another sync runs. Switching to another account (a backend with another `id()`) starts afresh: saves that differ on the two sides are kept as conflict copies.
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
@@ -1002,6 +1021,6 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 
 - Game Center is not connected; achievements and high scores are kept on the device only.
 - The web player does not act on save requests or the quick-save keys yet. A game can keep slots in the browser itself with `Saves` over `web::saves::WebSaves` (one `localStorage` entry per slot); browsers allow about 5 MiB a site, and Safari clears it after seven days without a visit.
-- Saves have no screenshot thumbnails, and do not sync between devices yet.
+- Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the only backends so far are in memory and in a folder.
 - Images and sounds are embedded at build time and do not reload while the game runs; configs and shaders do.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

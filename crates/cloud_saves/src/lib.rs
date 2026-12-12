@@ -12,12 +12,14 @@ pub mod conformance;
 mod content;
 mod folder;
 mod memory;
+mod pace;
 mod record;
 mod sync;
 
 pub use content::{Content, TOMBSTONE_FORMAT, save_meta, tombstone, verify};
 pub use folder::{FolderBackend, STALE_LOCK};
 pub use memory::MemoryBackend;
+pub use pace::{MAX_BACKOFF_MS, PacedSync, Pacer, SYNC_GAP_MS, report_lines};
 pub use record::{RECORD_SLOT, SyncRecord, Synced};
 pub use sync::{MAX_COPIES, SyncBusy, SyncReport, sync, try_sync};
 
