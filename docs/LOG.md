@@ -6790,3 +6790,11 @@ Plan: the portrait contract's rule 14. `Screenshots` places `G::SCREEN` in every
 The first failing tests are `crates/agent/tests/agents_lay_out_portrait_games.rs` and `crates/app/tests/captures_use_the_games_screen.rs`, which do not compile on the parent because `DynSession::screen`, `screenshot::size_for` and `game_cmd::DEFAULT_SIZE` are missing.
 
 Results: the agent lists a bottom-right panel of a portrait game at 620,1230 (with and without an environment) and of a landscape game at 1180,670; sessions report their screens; `game-capture` writes a 720 by 1280 PNG for a portrait game by default and 300 by 200 when asked; a capture's draw context sees the whole portrait screen, and a 1280 by 720 capture shows the frame centred with background beside it; landscape sizes are unchanged. Clippy and fmt pass; the `runtime`, `app`, `agent` and `ui` suites pass.
+
+## [E5-8] The web player places the game's screen
+
+Plan: the web side of the portrait contract's rules 5, 7, 8, 9 and 13. A new public module `web::screen` (built natively) has `css_insets` and `is_phone`. The player reads the page's `env(safe-area-inset-*)` from a hidden fixed probe element and whether it is a phone (a coarse pointer and a short side under 600 CSS pixels) on start and after every resize, and when the canvas size or insets change hands `ScreenSetup { screen: G::SCREEN, .. }` to the composer, the live input and the UI; the platform's safe area, `Platform::mobile` and `DrawCtx::screen` come from the placement. Toasts and captions draw on `G::SCREEN`. Every shipped page's viewport meta gains `viewport-fit=cover`.
+
+The first failing test is `crates/web/tests/css_insets_become_drawable_pixels.rs`, which does not compile on the parent because `web::screen` is missing.
+
+Results: an iPhone's 59 and 34 CSS pixel insets at 3x become (0, 177, 0, 102) drawable pixels; fractions round up; negative, non-finite and bad ratios count as 0; `is_phone` needs both a coarse pointer and a short side under 600. Clippy passes natively and for `wasm32-unknown-unknown`; fmt passes; the native `web` and `xtask` suites pass. Not run in a browser.

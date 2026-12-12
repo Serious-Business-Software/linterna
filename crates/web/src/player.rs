@@ -10,6 +10,7 @@ use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
+use game::platform::Platform;
 use game::progress::{DrawCtx, Record};
 use game::{DrawList, Game};
 use render::plan::{listener_camera, pointer_camera};
@@ -198,6 +199,14 @@ struct Player<G: Game> {
     toasts: Toasts,
     /// The game's widgets, resolved and drawn as the desktop window does (UI contract, Fixed rules 10 and 17).
     ui: RunnerUi,
+    /// The page's safe-area insets in drawable pixels (left, top, right, bottom) and whether it is a phone, read
+    /// again after every resize (E5 rule 9).
+    insets: Option<([u32; 4], bool)>,
+    /// The drawable size and insets the game's screen was last placed for.
+    placed_for: Option<([u32; 2], [u32; 4])>,
+    /// The device as the game sees it, and the visible part of its screen.
+    platform: Platform,
+    screen_view: Option<game::ScreenView>,
 }
 
 impl<G: Game> Player<G> {
@@ -221,6 +230,33 @@ impl<G: Game> Player<G> {
         for event in text.drain(..) {
             self.host.push(event);
         }
+    }
+
+    /// Places the game's screen in a drawable of `size` with the page's insets, when either changed: the composer,
+    /// the input and the UI take the setup, and the platform's safe area and the screen's view come from it.
+    fn place_screen(&mut self, size: [u32; 2]) {
+        let (insets, phone) = *self.insets.get_or_insert_with(read_insets);
+        if self.placed_for == Some((size, insets)) {
+            return;
+        }
+        let Some(g) = self.gfx.borrow_mut().as_mut().map(|g| {
+            let setup = game::ScreenSetup {
+                screen: G::SCREEN,
+                insets,
+                phone,
+            };
+            g.composer.set_screen(setup);
+            setup
+        }) else {
+            return;
+        };
+        self.input.set_screen(g);
+        self.ui.set_screen(g);
+        let placed = g.place(size);
+        self.platform.mobile = phone;
+        self.platform.safe_area = placed.safe;
+        self.screen_view = Some(placed.view);
+        self.placed_for = Some((size, insets));
     }
 
     /// Replaces the session with a fresh one from the default config and overrides: a launch game relaunches
@@ -247,9 +283,9 @@ impl<G: Game> Player<G> {
     fn reset_session_state(&mut self) {
         self.prev.clear();
         self.curr.clear();
-        let record = self.progress.progress();
-        draw::<G>(self.live.session().state(), record, &mut self.prev);
-        draw::<G>(self.live.session().state(), record, &mut self.curr);
+        let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
+        draw::<G>(self.live.session().state(), record, on, &mut self.prev);
+        draw::<G>(self.live.session().state(), record, on, &mut self.curr);
         self.plans = Plans::new::<G>(self.live.session().state());
         self.ends = crate::EndWatch::default();
         self.clock = TickClock::new(G::TICK_RATE);
@@ -312,6 +348,7 @@ impl<G: Game> Player<G> {
         self.host.drain(&mut events);
         self.input.ingest(&events);
         let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
+        self.place_screen(size);
         self.ui.ingest(&events, size);
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
@@ -396,6 +433,7 @@ impl<G: Game> Player<G> {
             draw::<G>(
                 self.live.session().state(),
                 self.progress.progress(),
+                (self.platform, self.screen_view),
                 &mut self.curr,
             );
             self.plans.advance::<G>(self.live.session().state());
@@ -459,13 +497,14 @@ impl<G: Game> Player<G> {
                     stats.draw(&mut self.overlay);
                     self.meter.times().draw(&mut self.overlay);
                 }
-                self.toasts.draw(&mut self.overlay);
+                self.toasts.draw_on(&mut self.overlay, G::SCREEN.size);
                 let env = &self.ui.host().env;
-                runtime::captions::draw(
+                runtime::captions::draw_on(
                     &mut self.overlay,
                     &captions,
                     env.text_scale,
                     env.safe_area,
+                    G::SCREEN.size,
                 );
                 &self.overlay
             } else {
@@ -538,6 +577,7 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     g.resize([s.width, s.height]);
                 }
                 self.host.viewport([s.width, s.height]);
+                self.insets = None;
             }
             WindowEvent::RedrawRequested => self.frame(),
             WindowEvent::Occluded(hidden) => self.background(hidden),
@@ -621,8 +661,9 @@ fn run<G: Game + 'static>(
     let session = live.session();
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
-    draw::<G>(session.state(), progress.progress(), &mut prev);
-    draw::<G>(session.state(), progress.progress(), &mut curr);
+    let on = (Platform::default(), None);
+    draw::<G>(session.state(), progress.progress(), on, &mut prev);
+    draw::<G>(session.state(), progress.progress(), on, &mut curr);
     let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
@@ -689,6 +730,10 @@ fn run<G: Game + 'static>(
             ),
             [1280, 720],
         ),
+        insets: None,
+        placed_for: None,
+        platform: Platform::default(),
+        screen_view: None,
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);
@@ -712,13 +757,74 @@ fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, Browse
     Some(driver)
 }
 
-/// Draws `state` as the browser shows it: a desktop with no safe view, and the device's saved `record`.
-fn draw<G: Game>(state: &G::State, record: &dyn Record, out: &mut DrawList) {
+/// Draws `state` as the browser shows it: with no safe view, the device's saved `record`, and the platform and
+/// visible part of the game's screen once the canvas has a size.
+fn draw<G: Game>(
+    state: &G::State,
+    record: &dyn Record,
+    (platform, screen): (Platform, Option<game::ScreenView>),
+    out: &mut DrawList,
+) {
     let ctx = DrawCtx {
         record,
+        platform,
+        screen,
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);
+}
+
+/// The page's safe-area insets in drawable pixels (left, top, right, bottom), read from a hidden fixed probe padded
+/// by `env(safe-area-inset-*)` (made once), and whether the page is on a phone; zero and false when the browser
+/// cannot say.
+fn read_insets() -> ([u32; 4], bool) {
+    use wasm_bindgen::JsCast;
+    let Some(window) = web_sys::window() else {
+        return ([0; 4], false);
+    };
+    let phone = {
+        let coarse = window
+            .match_media("(pointer: coarse)")
+            .ok()
+            .flatten()
+            .is_some_and(|m| m.matches());
+        let side = window.screen().ok().map_or(f64::INFINITY, |s| {
+            let (w, h) = (s.width().unwrap_or(0), s.height().unwrap_or(0));
+            f64::from(w.min(h))
+        });
+        crate::screen::is_phone(coarse, side)
+    };
+    let Some(document) = window.document() else {
+        return ([0; 4], phone);
+    };
+    let probe = document.get_element_by_id("linterna-safe-area").or_else(|| {
+        let probe = document.create_element("div").ok()?;
+        probe.set_id("linterna-safe-area");
+        let style = "position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;\
+            padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) \
+            env(safe-area-inset-left)";
+        probe.set_attribute("style", style).ok()?;
+        document.body()?.append_child(&probe).ok()?;
+        Some(probe)
+    });
+    let Some(style) = probe.and_then(|p| {
+        window
+            .get_computed_style(&p.unchecked_into())
+            .ok()
+            .flatten()
+    }) else {
+        return ([0; 4], phone);
+    };
+    let css = |side: &str| {
+        let value = style
+            .get_property_value(&format!("padding-{side}"))
+            .unwrap_or_default();
+        value.trim_end_matches("px").parse::<f64>().unwrap_or(0.0)
+    };
+    let ratio = window.device_pixel_ratio();
+    let insets =
+        crate::screen::css_insets(css("left"), css("top"), css("right"), css("bottom"), ratio);
+    (insets, phone)
 }
 
 /// The game's achievements and high scores in the page's `localStorage`; an unreadable record is set aside and

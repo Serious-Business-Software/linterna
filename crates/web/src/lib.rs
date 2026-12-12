@@ -10,6 +10,7 @@ pub mod launch;
 mod player;
 pub mod progress;
 pub mod render_check;
+pub mod screen;
 pub mod settings;
 pub mod text;
 pub mod touch;
