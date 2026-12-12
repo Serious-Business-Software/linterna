@@ -137,6 +137,9 @@ impl<G: Game> Session<G> {
         {
             l.profile = None;
         }
+        // The context the game starts from is exactly what a replay of this session reads back: serde_json does not
+        // round-trip every decimal number exactly, so settle it as JSON text first.
+        let launch = launch.map(settled).transpose()?;
         let state = match &launch {
             Some(launch) => G::init_launched(config, seed, launch)?,
             None => G::init(config, seed)?,
@@ -366,4 +369,24 @@ impl<G: Game> Clone for Session<G> {
             rejection: self.rejection,
         }
     }
+}
+
+/// `launch` after writing it as JSON and reading it back until the text no longer changes, so a replay, which reads
+/// the written text, sees the same numbers the live session did.
+fn settled(launch: LaunchContext) -> Result<LaunchContext, ConfigError> {
+    let invalid = |problem: String| ConfigError::Invalid {
+        field: "launch".into(),
+        problem,
+    };
+    let mut text = serde_json::to_string(&launch).map_err(|e| invalid(e.to_string()))?;
+    for _ in 0..4 {
+        let back: LaunchContext =
+            serde_json::from_str(&text).map_err(|e| invalid(e.to_string()))?;
+        let again = serde_json::to_string(&back).map_err(|e| invalid(e.to_string()))?;
+        if again == text {
+            return Ok(back);
+        }
+        text = again;
+    }
+    Err(invalid("its numbers do not settle as JSON".into()))
 }
