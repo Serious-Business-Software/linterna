@@ -4,5 +4,6 @@
   "bounciness": 60,
   "friction": 40,
   "ball_speed": 40,
-  "step_height": 10
+  "step_height": 10,
+  "physics_revision": 2
 }

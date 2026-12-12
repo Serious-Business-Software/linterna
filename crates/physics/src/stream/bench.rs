@@ -66,7 +66,7 @@ fn err(e: impl std::fmt::Debug) -> String {
 
 fn fixed_world(config: PhysicsConfig) -> Result<PhysicsWorld, String> {
     let factory = Arc::new(FixedFactory::default());
-    PhysicsWorld::new(factory, fixed_backend_id(), config).map_err(err)
+    PhysicsWorld::new(factory, fixed_backend_id_latest(), config).map_err(err)
 }
 
 fn at(x: i32, y: i32) -> WorldPos {

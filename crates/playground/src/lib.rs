@@ -75,6 +75,15 @@ pub struct PlaygroundConfig {
     pub friction: i32,
     pub ball_speed: i32,
     pub step_height: i32,
+    /// The `fixed` physics revision the scenes run on. New configs use the latest; a config without
+    /// this field, as every replay recorded before PF-6 is, keeps revision 1, the behavior it was
+    /// recorded with.
+    #[serde(default = "recorded_physics_revision")]
+    pub physics_revision: u32,
+}
+
+fn recorded_physics_revision() -> u32 {
+    1
 }
 
 impl Default for PlaygroundConfig {
@@ -86,6 +95,7 @@ impl Default for PlaygroundConfig {
             friction: 40,
             ball_speed: 40,
             step_height: 10,
+            physics_revision: physics::FIXED_REVISION_LATEST,
         }
     }
 }
@@ -111,6 +121,13 @@ fn validate(config: &PlaygroundConfig) -> Result<(), ConfigError> {
     check_range("friction", config.friction, 0, 100)?;
     check_range("ball_speed", config.ball_speed, 0, 200)?;
     check_range("step_height", config.step_height, 0, 20)?;
+    let latest = physics::FIXED_REVISION_LATEST;
+    if !(1..=latest).contains(&config.physics_revision) {
+        return Err(invalid(
+            "physics_revision",
+            format!("must be from 1 to {latest}"),
+        ));
+    }
     Ok(())
 }
 

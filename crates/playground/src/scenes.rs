@@ -150,17 +150,18 @@ pub(crate) fn physics_config(gravity: i32) -> PhysicsConfig {
     }
 }
 
-fn world_from_config(config: PhysicsConfig) -> Result<PhysicsWorld, ConfigError> {
+/// A world on `fixed` at `revision`, the config's `physics_revision`.
+fn world_from_config(config: PhysicsConfig, revision: u32) -> Result<PhysicsWorld, ConfigError> {
     PhysicsWorld::new(
         Arc::new(FixedFactory::default()),
-        fixed_backend_id(),
+        BackendId::new("fixed", revision, 1),
         config,
     )
     .map_err(|e| invalid("physics", e))
 }
 
-fn world_from(gravity: i32) -> Result<PhysicsWorld, ConfigError> {
-    world_from_config(physics_config(gravity))
+fn world_from(gravity: i32, revision: u32) -> Result<PhysicsWorld, ConfigError> {
+    world_from_config(physics_config(gravity), revision)
 }
 
 fn apply(world: &mut PhysicsWorld, commands: &[PhysicsCommand]) -> Result<(), ConfigError> {
@@ -228,7 +229,7 @@ fn drop_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
 }
 
 fn build_drop(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = world_from(config.gravity)?;
+    let mut world = world_from(config.gravity, config.physics_revision)?;
     apply(&mut world, &drop_setup(config))?;
     Ok(empty_state(config, seed, world))
 }
@@ -352,13 +353,13 @@ fn slide_setup(config: &PlaygroundConfig) -> Vec<PhysicsCommand> {
 }
 
 fn build_bounce(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = world_from(10)?;
+    let mut world = world_from(10, config.physics_revision)?;
     apply(&mut world, &bounce_setup(config))?;
     Ok(empty_state(config, seed, world))
 }
 
 fn build_slide(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = world_from(10)?;
+    let mut world = world_from(10, config.physics_revision)?;
     apply(&mut world, &slide_setup(config))?;
     Ok(empty_state(config, seed, world))
 }
@@ -470,7 +471,7 @@ fn build_stack(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, 
     physics.sleep.linear_threshold = Fx(8_192);
     physics.sleep.angular_threshold = Fx(8_192);
     physics.sleep.consecutive_ticks = 15;
-    let mut world = world_from_config(physics)?;
+    let mut world = world_from_config(physics, config.physics_revision)?;
     apply(&mut world, &stack_setup())?;
     Ok(empty_state(config, seed, world))
 }
@@ -536,7 +537,7 @@ fn walker_setup() -> Vec<PhysicsCommand> {
 }
 
 fn build_walker(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = world_from(10)?;
+    let mut world = world_from(10, config.physics_revision)?;
     apply(&mut world, &walker_setup())?;
     let mut state = empty_state(config, seed, world);
     state.walker_max_x_raw = absolute_x(
@@ -650,7 +651,7 @@ pub fn bullet_solid() -> Vec<TileCoord> {
 }
 
 fn build_bullet(config: &PlaygroundConfig, seed: u32) -> Result<PlaygroundState, ConfigError> {
-    let mut world = world_from(config.gravity)?;
+    let mut world = world_from(config.gravity, config.physics_revision)?;
     apply(
         &mut world,
         &[
