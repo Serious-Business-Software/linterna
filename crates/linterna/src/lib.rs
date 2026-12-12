@@ -116,10 +116,11 @@ pub mod prelude {
     pub use game::platformer::{Jump, JumpConfig};
     pub use game::render::{
         CameraDesc, CameraId, ColorFilter, MaterialId, MaterialUse, PostPass, PostStage, Quality,
-        RenderPlan, ShaderSource, TargetDesc, TargetId, Viewport,
+        RenderPlan, ShaderSource, TargetDesc, TargetId, TransitionShape, Viewport, WipeFrom,
     };
     pub use game::session::Session;
     pub use game::text::FontId;
+    pub use game::transition::ScreenTransition;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
