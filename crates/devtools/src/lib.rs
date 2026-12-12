@@ -1,8 +1,11 @@
-//! Game-agnostic build tooling: sprite atlases (`assets`), Aseprite import (`aseprite`) and audio encoding
-//! (`audio`). Every function takes the repository root or the paths it works on, so the engine's `xtask` and a game
+//! Game-agnostic build tooling: sprite atlases (`assets`), Aseprite import (`aseprite`), audio encoding (`audio`),
+//! iOS apps and Xcode projects (`ios`, `ios_xcode`) and App Store screenshots (`app_store`). Every function takes the repository root or the paths it works on, so the engine's `xtask` and a game
 //! repository's `xtask` share it.
 #![forbid(unsafe_code)]
 
+pub mod app_store;
 pub mod aseprite;
 pub mod assets;
 pub mod audio;
+pub mod ios;
+pub mod ios_xcode;

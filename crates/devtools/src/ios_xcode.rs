@@ -1,10 +1,12 @@
 //! The Xcode project for running a game on an iPhone or iPad (F-162): `cargo xtask ios <package> --xcode` writes an
 //! XcodeGen spec and a build script into `ios/<Name>/` (or `--out <dir>`) and runs `xcodegen` there, which makes the
 //! `.xcodeproj` and `Info.plist`. There are no Swift sources; the Run Script phase builds the game with cargo. The
-//! project signs with the owner's team and the bundle id from [`ios_bundle_identifier`].
+//! bundle id comes from [`ios_bundle_identifier`]. No team is written anywhere: `Config/Base.xcconfig` leaves
+//! `DEVELOPMENT_TEAM` empty and includes `Config/Local.xcconfig` if it exists, which each checkout makes from
+//! `Config/Local.xcconfig.example` and git ignores.
 //!
-//! `ios/<Name>/` is committed (so the project opens from a known place and its signing settings are shared), and the
-//! generator is the only thing that writes it: regenerating must not lose anything.
+//! `ios/<Name>/` is committed (so the project opens from a known place), and the generator is the only thing that
+//! writes it: regenerating must not lose anything.
 
 use crate::ios::{IosVersion, Orientation, display_name, ios_bundle_identifier};
 use anyhow::{Context, Result, bail};
@@ -12,11 +14,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-/// The owner's Apple developer team.
-pub const TEAM: &str = "$(DEVELOPMENT_TEAM)";
-
 const PROJECT_YML: &str = "# Xcode project for running {DISPLAY} on an iPhone or iPad, written by `cargo xtask ios {PACKAGE} --xcode` (F-162),
-# which also runs `xcodegen` here. Change the generator in xtask/src/ios_xcode.rs rather than this file.
+# which also runs `xcodegen` here. Change the generator in devtools/src/ios_xcode.rs rather than this file.
 # There are no Swift or Objective-C sources: a Run Script phase builds the Rust binary with cargo and puts it in the
 # app as its executable, and Xcode does the rest (Info.plist, signing, install and launch).
 name: {NAME}
@@ -24,9 +23,12 @@ options:
   bundleIdPrefix: dev.seriousbusiness
   deploymentTarget:
     iOS: \"16.0\"
+# The signing team is in Config/Local.xcconfig, which Base.xcconfig includes and git ignores.
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
 settings:
   base:
-    DEVELOPMENT_TEAM: {TEAM}
     CODE_SIGN_STYLE: Automatic
 targets:
   {NAME}:
@@ -92,7 +94,8 @@ root=$(cd \"$SRCROOT/{ROOT}\" && pwd)
 # Xcode's environment is set up for the iOS SDK (SDKROOT, compiler flags and so on). Cargo also builds host code
 # (build scripts and proc macros) for the Mac, which those settings break, so cargo runs in a clean environment with
 # only what it needs: rustup and cargo from ~/.cargo/bin, the selected Xcode, and the deployment target, which rustc
-# reads for the iOS link. The toolchain is the one pinned in rust-toolchain.toml.
+# reads for the iOS link, and the SSH agent, for fetching git dependencies. The toolchain is the one pinned in
+# rust-toolchain.toml.
 env -i \\
     HOME=\"$HOME\" \\
     USER=\"${USER:-}\" \\
@@ -100,11 +103,23 @@ env -i \\
     DEVELOPER_DIR=\"$DEVELOPER_DIR\" \\
     IPHONEOS_DEPLOYMENT_TARGET=\"$IPHONEOS_DEPLOYMENT_TARGET\" \\
     TERM=dumb \\
+    SSH_AUTH_SOCK=\"${SSH_AUTH_SOCK:-}\" \\
     sh -c 'cd \"$1\" && cargo build --locked -p {PACKAGE} --bin {PACKAGE} --target \"$2\" $3' \\
     sh \"$root\" \"$triple\" \"$release_flag\"
 
 mkdir -p \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"
 cp \"$root/target/$triple/$profile/{PACKAGE}\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"
+";
+
+const BASE_XCCONFIG: &str = "// Build settings for {DISPLAY}, written by `cargo xtask ios {PACKAGE} --xcode`. No team is kept in the
+// repository: copy Local.xcconfig.example to Local.xcconfig (which git ignores) and put yours there.
+DEVELOPMENT_TEAM =
+#include? \"Local.xcconfig\"
+";
+
+const LOCAL_XCCONFIG_EXAMPLE: &str =
+    "// Copy to Local.xcconfig, which git ignores, and set your Apple developer team id.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
 ";
 
 /// The generated files for one game.
@@ -170,7 +185,6 @@ impl XcodeProject {
             .replace("{DISPLAY}", &self.display)
             .replace("{PACKAGE}", &self.package)
             .replace("{ID}", &self.identifier)
-            .replace("{TEAM}", TEAM)
             .replace("{VERSION}", &self.version.marketing)
             .replace("{BUILD}", &self.version.build.to_string())
             .replace("{ROOT}", &self.root)
@@ -184,6 +198,16 @@ impl XcodeProject {
     /// The Run Script, `build-rust.sh`.
     pub fn build_script(&self) -> String {
         self.fill(BUILD_SCRIPT)
+    }
+
+    /// `Config/Base.xcconfig`: an empty team, then the untracked `Local.xcconfig` if there is one.
+    pub fn base_xcconfig(&self) -> String {
+        self.fill(BASE_XCCONFIG)
+    }
+
+    /// `Config/Local.xcconfig.example`: the one line each checkout fills in.
+    pub fn local_xcconfig_example(&self) -> String {
+        LOCAL_XCCONFIG_EXAMPLE.to_string()
     }
 }
 
@@ -205,6 +229,23 @@ fn path_to_root(root: &Path, dir: &Path) -> Result<String> {
 /// Writes the project for `package` into `out` (default `ios/<Name>/`, relative to the repository root) and runs
 /// `xcodegen` there. Returns the `.xcodeproj` path.
 pub fn generate(root: &Path, package: &str, out: Option<&Path>) -> Result<PathBuf> {
+    let (dir, name) = write_spec(root, package, out)?;
+    let status = Command::new("xcodegen")
+        .args(["generate", "--quiet"])
+        .current_dir(&dir)
+        .status()
+        .context("could not start xcodegen (install it with `brew install xcodegen`)")?;
+    if !status.success() {
+        bail!("xcodegen failed ({status})");
+    }
+    let xcodeproj = dir.join(format!("{name}.xcodeproj"));
+    println!("wrote {}", xcodeproj.display());
+    Ok(xcodeproj)
+}
+
+/// Writes what [`generate`] hands to `xcodegen`: `project.yml`, `build-rust.sh`, `Config/Base.xcconfig` and
+/// `Config/Local.xcconfig.example`. Returns the folder and the project name.
+pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(PathBuf, String)> {
     let name = XcodeProject::new(package, "").name().to_string();
     let dir = match out {
         Some(out) if out.is_absolute() => out.to_path_buf(),
@@ -223,15 +264,11 @@ pub fn generate(root: &Path, package: &str, out: Option<&Path>) -> Result<PathBu
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     }
-    let status = Command::new("xcodegen")
-        .args(["generate", "--quiet"])
-        .current_dir(&dir)
-        .status()
-        .context("could not start xcodegen (install it with `brew install xcodegen`)")?;
-    if !status.success() {
-        bail!("xcodegen failed ({status})");
-    }
-    let xcodeproj = dir.join(format!("{name}.xcodeproj"));
-    println!("wrote {}", xcodeproj.display());
-    Ok(xcodeproj)
+    fs::create_dir_all(dir.join("Config"))?;
+    fs::write(dir.join("Config/Base.xcconfig"), project.base_xcconfig())?;
+    fs::write(
+        dir.join("Config/Local.xcconfig.example"),
+        project.local_xcconfig_example(),
+    )?;
+    Ok((dir, name))
 }

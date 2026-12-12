@@ -6882,3 +6882,13 @@ Plan (games split plan, section 3): a new engine library crate, `devtools`, take
 Gate flags: `--allow-new-member devtools` and `--no-test-reason "moves build tooling into devtools; behavior unchanged"`.
 
 Results: clippy on `devtools` and `xtask` with all targets is clean; the xtask `assets_*`, `aseprite_*` and `audio_encode` tests pass.
+
+## [GS-3b] iOS tooling to `devtools`, signing through an untracked xcconfig
+
+Plan (games split plan, section 3): `xtask/src/ios.rs`, `ios_xcode.rs` and `app_store.rs` move to `crates/devtools/src/` (git pairs them as renames), `devtools` adds `clap`, and `xtask/src/lib.rs` re-exports them with the GS-3a modules, so `cargo xtask ios <game> --xcode | --bump-build | --run <udid>` and `app-store` work as before. The Xcode generator no longer writes a team: the `TEAM` constant and the team id in the `ios.rs` comment are gone, `project.yml` takes its settings from `Config/Base.xcconfig` (an empty `DEVELOPMENT_TEAM`, then `#include? "Local.xcconfig"`), and `Config/Local.xcconfig.example` shows where a developer puts their own team; `ios/.gitignore` ignores `*/Config/Local.xcconfig`. `build-rust.sh` passes `SSH_AUTH_SOCK` through its `env -i` so a git dependency can be fetched from inside Xcode. The new `ios_xcode::write_spec(root, package, out)` writes the spec, script and xcconfig files without running xcodegen, and `generate` calls it. `ios/Garland` and `ios/Wickwood` are regenerated; their `project.pbxproj` files now carry an empty `DevelopmentTeam`.
+
+The first failing tests are `xtask/tests/ios_fixture_plist.rs` and `ios_fixture_project.rs`: they import `devtools::ios` and `devtools::ios_xcode`, write a fixture game into a temporary workspace and check the plist names, orientations, scene manifest, bundle ids, the package's orientation and version, the xcconfig layout with no team, and the build script. They fail to compile on the parent because `devtools::ios` and `write_spec` are missing. They replace the seven game-based tests `ios_bundle`, `ios_bundle_id`, `ios_garland`, `ios_orientation`, `ios_scene_manifest`, `ios_versions` and `ios_xcode`, which are retired.
+
+Gate flags: `--allow-protected-edits` for the seven retired tests, `xtask/Cargo.toml` (their manifest) and `crates/devtools/Cargo.toml` (adds `clap`).
+
+Results: the new tests and `ios_bump_build` pass; clippy on `devtools` and `xtask` with all targets is clean.

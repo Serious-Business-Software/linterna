@@ -1,7 +1,8 @@
 //! Package a game crate as an iOS app (F-142): `cargo xtask ios wickwood --run <simulator udid>`.
 //!
 //! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned;
-//! to run on a phone, use the Xcode project in `ios/<Name>/`, where Xcode signs with the owner's team.
+//! to run on a phone, use the Xcode project in `ios/<Name>/`, where Xcode signs with the team in its untracked
+//! `Config/Local.xcconfig`.
 
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -284,7 +285,7 @@ pub fn display_name(package: &str) -> String {
         .join(" ")
 }
 
-/// The bundle id registered under the owner's team ($(DEVELOPMENT_TEAM)): `wickwood` is `dev.seriousbusiness.Wickwood`.
+/// The bundle id under the company prefix: `coin_rush` is `dev.seriousbusiness.CoinRush`.
 pub fn ios_bundle_identifier(package: &str) -> String {
     let name: String = display_name(package)
         .chars()

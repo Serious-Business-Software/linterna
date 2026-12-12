@@ -2,14 +2,11 @@
 
 pub mod fonts;
 
-pub mod app_store;
-pub use devtools::{aseprite, assets, audio};
+pub use devtools::{app_store, aseprite, assets, audio, ios, ios_xcode};
 pub mod bundle;
 pub mod clip;
 pub mod gate;
 pub mod import_map;
-pub mod ios;
-pub mod ios_xcode;
 pub mod new_game;
 pub mod web;
 

@@ -712,6 +712,7 @@ name = "devtools"
 version = "0.6.0"
 dependencies = [
  "anyhow",
+ "clap",
  "hound",
  "miniz_oxide 0.8.9",
  "png",
