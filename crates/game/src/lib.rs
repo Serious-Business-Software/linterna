@@ -19,6 +19,7 @@ pub mod platformer;
 pub mod progress;
 pub mod render;
 pub mod replay;
+pub mod save;
 pub mod screen;
 pub mod serde_fx;
 pub mod serde_pos;

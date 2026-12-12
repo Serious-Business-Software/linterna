@@ -1,0 +1,247 @@
+//! Progress saves: a game's state at one tick, kept in a versioned JSON document that loads back into a session
+//! which plays on exactly as the original run would have. A game opts in with [`SaveGame`].
+
+use crate::Game;
+use crate::session::{Session, SessionError};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+/// The `format` every save document carries.
+pub const SAVE_FORMAT: &str = "linterna-save";
+/// The newest envelope version this engine writes and reads.
+pub const SAVE_FORMAT_VERSION: u32 = 1;
+
+/// A game whose state can be saved and loaded. Its state must deserialize back to an equal state. The saved config
+/// is part of the save too, so [`SaveGame::STATE_VERSION`] covers changes to the config's shape as well.
+pub trait SaveGame: Game<State: DeserializeOwned> {
+    /// The version of the saved state's shape. Raise it when a change to the state would stop older saves from
+    /// loading as they are, and teach [`SaveGame::migrate`] the step from the previous version.
+    const STATE_VERSION: u32 = 1;
+    /// The game's release, shown beside a save (such as `env!("CARGO_PKG_VERSION")`). Informational only.
+    const GAME_VERSION: &'static str = "";
+    /// The slots a game can name from `tick` by their index, with `TickCtx::save_to` and `TickCtx::load_from`.
+    const SLOTS: &'static [&'static str] = &[];
+
+    /// Upgrades a save's state and config from state version `from` to `from + 1`, in place. Called once per
+    /// version until the save reaches [`SaveGame::STATE_VERSION`]. The default knows no older versions.
+    fn migrate(from: u32, save: &mut Migrating) -> Result<(), String> {
+        let _ = save;
+        Err(format!(
+            "the game has no migration from state version {from}"
+        ))
+    }
+
+    /// A short description of the state for a list of saves, such as "Chapter 2". Empty by default.
+    fn label(state: &Self::State) -> String {
+        let _ = state;
+        String::new()
+    }
+}
+
+/// The parts of an older save that [`SaveGame::migrate`] may change.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Migrating {
+    pub state: Value,
+    pub config: Value,
+}
+
+/// Why a save could not be written, read or loaded.
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
+pub enum SaveError {
+    #[error(
+        "save slot names are 1 to 40 lowercase letters, digits, `_` or `-`, not starting with `linterna-`"
+    )]
+    BadSlotName,
+    #[error("there is no save in slot {0:?}")]
+    NotFound(String),
+    #[error("the save is damaged: {0}")]
+    Corrupt(String),
+    #[error("the file is not a Linterna save")]
+    NotASave,
+    #[error(
+        "the save was made by a newer Linterna (save format {found}, this one reads up to {supported})"
+    )]
+    NewerFormat { found: u32, supported: u32 },
+    #[error("the save is for game {found:?}, not {expected:?}")]
+    WrongGame { expected: String, found: String },
+    #[error(
+        "the save was made by a newer version of the game (state version {found}, this one knows up to {current})"
+    )]
+    NewerState { found: u32, current: u32 },
+    #[error("the save's state version {from} could not be upgraded: {message}")]
+    Migration { from: u32, message: String },
+    #[error("the game's state cannot be saved: {0}")]
+    Unsaveable(String),
+    #[error("the save's config is not valid: {0}")]
+    Config(String),
+    #[error("the save store failed: {0}")]
+    Store(String),
+}
+
+/// What a list of saves shows about one, without loading it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SaveInfo {
+    pub slot: String,
+    pub game_version: String,
+    pub state_version: u32,
+    pub tick: u32,
+    pub saved_at_ms: u64,
+    pub label: String,
+}
+
+/// One save document.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SaveFile {
+    pub format: String,
+    pub format_version: u32,
+    pub game: String,
+    #[serde(default)]
+    pub game_version: String,
+    pub state_version: u32,
+    pub saved_at_ms: u64,
+    #[serde(default)]
+    pub label: String,
+    pub tick: u32,
+    pub seed: u32,
+    pub config: Value,
+    pub hash: String,
+    pub state: Value,
+}
+
+/// What ends every save document: `,"checksum":"` and 16 hex digits of the checksum of the text before it (with
+/// the closing brace), then `"}`.
+const CHECKSUM_KEY: &str = ",\"checksum\":\"";
+
+impl SaveFile {
+    /// The save of `session` at its current tick. The state is read back and re-hashed first, so a state that
+    /// would not load (one that does not survive serde unchanged) is refused here rather than when loading.
+    pub fn of<G: SaveGame>(session: &Session<G>, saved_at_ms: u64) -> Result<SaveFile, SaveError> {
+        let state = serde_json::to_value(session.state())
+            .map_err(|e| SaveError::Unsaveable(e.to_string()))?;
+        let hash = session.hash();
+        let back = serde_json::from_value::<G::State>(state.clone())
+            .map_err(|e| SaveError::Unsaveable(format!("it does not read back: {e}")))?;
+        let mut h = crate::StateHasher::new();
+        G::hash(&back, &mut h);
+        if serde_json::to_value(&back).ok().as_ref() != Some(&state) || h.finish() != hash {
+            return Err(SaveError::Unsaveable(
+                "it reads back different (a skipped or lossy field?)".into(),
+            ));
+        }
+        Ok(SaveFile {
+            format: SAVE_FORMAT.into(),
+            format_version: SAVE_FORMAT_VERSION,
+            game: G::NAME.into(),
+            game_version: G::GAME_VERSION.into(),
+            state_version: G::STATE_VERSION,
+            saved_at_ms,
+            label: G::label(session.state()),
+            tick: session.tick_index(),
+            seed: session.seed(),
+            config: session.config_json().clone(),
+            hash: hash.to_hex(),
+            state,
+        })
+    }
+
+    /// Parses a save document, telling apart damaged text, other JSON and a newer envelope.
+    pub fn from_json(text: &str) -> Result<SaveFile, SaveError> {
+        let value: Value =
+            serde_json::from_str(text).map_err(|e| SaveError::Corrupt(e.to_string()))?;
+        if value.get("format").and_then(Value::as_str) != Some(SAVE_FORMAT) {
+            return Err(SaveError::NotASave);
+        }
+        if let Some(v) = value.get("format_version").and_then(Value::as_u64)
+            && v > u64::from(SAVE_FORMAT_VERSION)
+        {
+            return Err(SaveError::NewerFormat {
+                found: u32::try_from(v).unwrap_or(u32::MAX),
+                supported: SAVE_FORMAT_VERSION,
+            });
+        }
+        let text = text.trim_end();
+        let body = text
+            .rfind(CHECKSUM_KEY)
+            .filter(|&at| text.len() == at + CHECKSUM_KEY.len() + 18 && text.ends_with("\"}"))
+            .map(|at| (&text[..at], &text[at + CHECKSUM_KEY.len()..text.len() - 2]));
+        let Some((body, sum)) = body else {
+            return Err(SaveError::Corrupt("the checksum is missing".into()));
+        };
+        let body = format!("{body}}}");
+        if checksum(&body) != sum {
+            return Err(SaveError::Corrupt("the checksum does not match".into()));
+        }
+        serde_json::from_str(&body).map_err(|e| SaveError::Corrupt(e.to_string()))
+    }
+
+    /// The document as JSON text, ending with the checksum of the exact text before it.
+    pub fn to_json(&self) -> String {
+        let body = serde_json::to_string(self).expect("a save file is plain JSON");
+        let sum = checksum(&body);
+        format!("{}{CHECKSUM_KEY}{sum}\"}}", &body[..body.len() - 1])
+    }
+
+    /// The listing details of this save, as kept in `slot`.
+    pub fn info(&self, slot: &str) -> SaveInfo {
+        SaveInfo {
+            slot: slot.into(),
+            game_version: self.game_version.clone(),
+            state_version: self.state_version,
+            tick: self.tick,
+            saved_at_ms: self.saved_at_ms,
+            label: self.label.clone(),
+        }
+    }
+
+    /// A session at the saved tick that plays on like the original run. Older state versions are upgraded with
+    /// [`SaveGame::migrate`] first. The saved hash is not checked against the loaded state: the checksum already
+    /// catches damage and saving proved the state reads back, while a field added later with `#[serde(default)]`
+    /// changes the hash of a state that loads correctly.
+    pub fn into_session<G: SaveGame>(self, snapshot_every: u32) -> Result<Session<G>, SaveError> {
+        if self.game != G::NAME {
+            return Err(SaveError::WrongGame {
+                expected: G::NAME.into(),
+                found: self.game,
+            });
+        }
+        if self.state_version > G::STATE_VERSION {
+            return Err(SaveError::NewerState {
+                found: self.state_version,
+                current: G::STATE_VERSION,
+            });
+        }
+        let mut save = Migrating {
+            state: self.state,
+            config: self.config,
+        };
+        for from in self.state_version..G::STATE_VERSION {
+            G::migrate(from, &mut save)
+                .map_err(|message| SaveError::Migration { from, message })?;
+        }
+        let state = read_state::<G>(save.state)?;
+        Session::<G>::resume(save.config, self.seed, self.tick, state, snapshot_every).map_err(
+            |e| match e {
+                SessionError::Config(e) => SaveError::Config(e),
+                e => SaveError::Corrupt(e.to_string()),
+            },
+        )
+    }
+}
+
+fn read_state<G: SaveGame>(state: Value) -> Result<G::State, SaveError> {
+    serde_json::from_value(state)
+        .map_err(|e| SaveError::Corrupt(format!("the state does not load: {e}")))
+}
+
+/// The engine's 64-bit checksum of `text`, as 16 hex digits.
+fn checksum(text: &str) -> String {
+    let mut h = crate::StateHasher::new();
+    h.write_u32(text.len() as u32);
+    for chunk in text.as_bytes().chunks(4) {
+        let mut word = [0; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        h.write_u32(u32::from_le_bytes(word));
+    }
+    h.finish().to_hex()
+}
