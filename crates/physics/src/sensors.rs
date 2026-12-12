@@ -111,6 +111,27 @@ impl SensorSet {
         events
     }
 
+    /// [`Self::transitions`] for a batch that removed and inserted again the `reinserted` keyed
+    /// colliders: each pair one of them stays in leaves and enters again, `Exit` before `Enter`.
+    pub fn transitions_reinserted(
+        &self,
+        next: &Self,
+        reinserted: &BTreeSet<ColliderId>,
+    ) -> Vec<SensorEvent> {
+        let mut events = self.transitions(next);
+        for &(first, second) in self.pairs.intersection(&next.pairs) {
+            if reinserted.contains(&first) || reinserted.contains(&second) {
+                for edge in [SensorEdge::Exit, SensorEdge::Enter] {
+                    let pair = [first, second];
+                    events.push(SensorEvent { pair, edge });
+                }
+            }
+        }
+        // Stable, so a pair's Exit stays before its Enter.
+        events.sort_by_key(|event| event.pair);
+        events
+    }
+
     /// Membership in either order. Pair storage always lists the smaller ID first.
     pub fn contains(&self, first: ColliderId, second: ColliderId) -> bool {
         self.pairs.contains(&ordered(first, second))

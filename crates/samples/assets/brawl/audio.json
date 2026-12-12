@@ -232,7 +232,9 @@
     "crowd_loop": {
       "sound": "crowd_loop",
       "bus": "sfx",
-      "volume": 0.35
+      "volume": 0.35,
+      "looping": true,
+      "stop_on": ["victory", "music_title"]
     },
     "ember_effort_1": {
       "sound": "ember_effort_1",
@@ -401,9 +403,6 @@
     "victory": {
       "bus": "music",
       "fade": 0.4
-    },
-    "music_title": {
-      "sound": "crowd_loop"
     }
   }
 }

@@ -144,6 +144,32 @@ pub trait PhysicsBackend: Send + Sync {
     fn state_hash(&self) -> StateHash;
     fn snapshot(&self) -> Vec<u8>;
     fn restore(&mut self, snapshot: &[u8]) -> Result<(), PhysicsError>;
+    /// A ray that also reports the segment it hit on an edge or chain. Backends without segments
+    /// report no segment.
+    fn raycast_feature(
+        &self,
+        start: WorldPos,
+        delta: Vec2Fx,
+        filter: QueryFilter,
+    ) -> Result<Option<FeatureHit>, PhysicsError> {
+        let hit = self.raycast(start, delta, filter)?;
+        Ok(hit.map(|hit| FeatureHit { hit, segment: None }))
+    }
+    /// A shape cast that also reports the segment it hit on an edge or chain.
+    fn shape_cast_feature(
+        &self,
+        shape: &ConvexShape,
+        start: Pose,
+        delta: Vec2Fx,
+        filter: QueryFilter,
+    ) -> Result<Option<FeatureHit>, PhysicsError> {
+        let hit = self.shape_cast(shape, start, delta, filter)?;
+        Ok(hit.map(|hit| FeatureHit { hit, segment: None }))
+    }
+    /// Whether a body is parked: kept in the checkpoint but out of the simulation.
+    fn is_parked(&self, _id: BodyId) -> bool {
+        false
+    }
     /// Number of joint and contact warm rows currently held, for checkpoint parity checks.
     fn warm_row_counts(&self) -> (u32, u32) {
         (0, 0)
@@ -159,6 +185,10 @@ pub enum Capability {
     CcdMotion,
     CharacterTraversal,
     TileContacts,
+    /// Edge and chain contacts with ghost-vertex smoothing.
+    EdgeContacts,
+    /// Parking and unparking bodies.
+    Parking,
 }
 
 pub trait PhysicsFactory: Send + Sync {

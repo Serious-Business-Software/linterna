@@ -1,4 +1,5 @@
 use crate::config::{require, within_length};
+use crate::keyed::is_keyed;
 use crate::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -10,6 +11,7 @@ pub struct CommandState {
     pub(crate) bodies: BTreeMap<BodyId, BodyDef>,
     pub(crate) colliders: BTreeMap<ColliderId, ColliderDef>,
     pub(crate) joints: BTreeMap<JointId, JointDef>,
+    pub(crate) parked: BTreeSet<BodyId>,
 }
 
 pub struct PreparedBatch {
@@ -19,6 +21,11 @@ pub struct PreparedBatch {
 }
 
 impl CommandState {
+    /// Whether a body is parked (shapes and maps contract, fixed rule 12).
+    pub fn is_parked(&self, id: BodyId) -> bool {
+        self.parked.contains(&id)
+    }
+
     pub fn tick(&self) -> u64 {
         self.tick
     }
@@ -88,6 +95,7 @@ impl CommandState {
                 }
             }
         }
+        staged.check_park_joints(&self.parked)?;
         characters.sort_unstable_by_key(|request| request.collider);
         for request in &characters {
             let owner = staged.validate_character(config, request)?;
@@ -120,12 +128,14 @@ impl CommandState {
                 reserve(
                     &mut self.high_water[0],
                     id.0,
+                    self.bodies.contains_key(id),
                     self.bodies.len(),
                     config.limits.max_bodies,
                 )?;
                 self.bodies.insert(*id, *def);
             }
             InsertCollider(id, def) => {
+                self.require_unparked(def.body)?;
                 let owner = self
                     .body(def.body)
                     .ok_or(PhysicsError::MissingBody(def.body))?;
@@ -133,6 +143,7 @@ impl CommandState {
                 reserve(
                     &mut self.high_water[1],
                     id.0,
+                    self.colliders.contains_key(id),
                     self.colliders.len(),
                     config.limits.max_colliders,
                 )?;
@@ -141,11 +152,17 @@ impl CommandState {
             InsertJoint(id, def) => {
                 for body in def.bodies {
                     self.body(body).ok_or(PhysicsError::MissingBody(body))?;
+                    self.require_unparked(body)?;
                 }
                 config.validate_joint(def)?;
+                invalid_if(
+                    is_keyed(id.0) || def.bodies.iter().any(|body| is_keyed(body.0)),
+                    "keyed joint",
+                )?;
                 reserve(
                     &mut self.high_water[2],
                     id.0,
+                    false,
                     self.joints.len(),
                     config.limits.max_joints,
                 )?;
@@ -157,6 +174,7 @@ impl CommandState {
                     .ok_or(PhysicsError::MissingBody(*id))?;
                 self.colliders.retain(|_, def| def.body != *id);
                 self.joints.retain(|_, def| !def.bodies.contains(id));
+                self.parked.remove(id);
             }
             RemoveCollider(id) => {
                 self.colliders
@@ -169,12 +187,14 @@ impl CommandState {
                     .ok_or(PhysicsError::MissingJoint(*id))?;
             }
             SetFilter(id, filter) => {
+                self.require_unparked_collider(*id)?;
                 self.colliders
                     .get_mut(id)
                     .ok_or(PhysicsError::MissingCollider(*id))?
                     .filter = *filter;
             }
             EditTiles(id, edits) => {
+                self.require_unparked_collider(*id)?;
                 let collider = self
                     .colliders
                     .get_mut(id)
@@ -187,6 +207,7 @@ impl CommandState {
             }
             SetVelocity(id, velocity) => {
                 self.require_dynamic(*id)?;
+                self.require_unparked(*id)?;
                 config.validate_velocity(velocity.linear, velocity.angular)?;
             }
             ApplyImpulse {
@@ -198,6 +219,7 @@ impl CommandState {
                     .body(*body)
                     .ok_or(PhysicsError::MissingBody(*body))?
                     .kind;
+                self.require_unparked(*body)?;
                 config.validate_impulse(kind, *linear, *angular)?;
             }
 
@@ -207,6 +229,7 @@ impl CommandState {
                     body.kind != BodyKind::Kinematic,
                     "target on non-kinematic body",
                 )?;
+                self.require_unparked(*id)?;
                 *target = config.validate_pose(*target)?;
                 let start = config.relative_raw(body.pose.position)?;
                 let end = config.relative_raw(target.position)?;
@@ -216,10 +239,57 @@ impl CommandState {
                         <= square(i64::from(config.limits.max_motion.raw())),
                     "kinematic target motion",
                 )?;
+                for def in self.colliders.values().filter(|def| def.body == *id) {
+                    config.check_segment_points(def, *target)?;
+                }
             }
             MoveCharacter(_) => unreachable!("character commands are staged separately"),
+            Park(id) => {
+                let kind = self.body(*id).ok_or(PhysicsError::MissingBody(*id))?.kind;
+                invalid_if(
+                    kind == BodyKind::Static || is_keyed(id.0),
+                    "park a static or keyed body",
+                )?;
+                self.require_unparked(*id)?;
+                self.parked.insert(*id);
+            }
+            Unpark(id) => {
+                self.body(*id).ok_or(PhysicsError::MissingBody(*id))?;
+                invalid_if(!self.parked.remove(id), "unpark a body that is not parked")?;
+            }
         }
         Ok(())
+    }
+
+    fn require_unparked(&self, id: BodyId) -> Result<(), PhysicsError> {
+        invalid_if(self.parked.contains(&id), "command on a parked body")
+    }
+
+    fn require_unparked_collider(&self, id: ColliderId) -> Result<(), PhysicsError> {
+        match self.collider(id) {
+            Some(def) => self.require_unparked(def.body),
+            None => Ok(()),
+        }
+    }
+
+    /// Every joint on a body this batch parked or unparked must connect to a static body or to a
+    /// body in the same parked state at the end of the batch.
+    pub(crate) fn check_park_joints(&self, before: &BTreeSet<BodyId>) -> Result<(), PhysicsError> {
+        let changed: BTreeSet<BodyId> =
+            before.symmetric_difference(&self.parked).copied().collect();
+        let open = |body: &BodyId, other: &BodyId| {
+            changed.contains(body)
+                && self
+                    .bodies
+                    .get(other)
+                    .is_some_and(|def| def.kind != BodyKind::Static)
+                && self.parked.contains(body) != self.parked.contains(other)
+        };
+        let unjoined = self.joints.values().any(|joint| {
+            let [a, b] = joint.bodies;
+            open(&a, &b) || open(&b, &a)
+        });
+        invalid_if(unjoined, "park or unpark splits a joint")
     }
 
     fn require_dynamic(&self, id: BodyId) -> Result<(), PhysicsError> {
@@ -239,6 +309,7 @@ impl CommandState {
             .collider(request.collider)
             .ok_or(PhysicsError::MissingCollider(request.collider))?;
         let owner = mover.body;
+        self.require_unparked(owner)?;
         let solid_count = self
             .colliders
             .values()
@@ -279,7 +350,18 @@ impl CommandState {
     }
 }
 
-fn reserve(high: &mut u64, new: u64, len: usize, limit: u32) -> Result<(), PhysicsError> {
+/// Unkeyed IDs must pass the high-water mark and raise it; keyed IDs skip it and must not be live.
+fn reserve(
+    high: &mut u64,
+    new: u64,
+    live: bool,
+    len: usize,
+    limit: u32,
+) -> Result<(), PhysicsError> {
+    if is_keyed(new) {
+        invalid_if(live, "live keyed ID")?;
+        return require(len < limit as usize, "object count");
+    }
     invalid_if(new <= *high, "stale or zero ID")?;
     require(len < limit as usize, "object count")?;
     *high = new;

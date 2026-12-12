@@ -170,7 +170,11 @@ impl PhysicsBackend for ScriptedWorld {
             }
         }
         for &(id, body) in &frame.bodies {
-            *bodies.get_mut(&id).ok_or(PhysicsError::MissingBody(id))? = body;
+            let slot = bodies.get_mut(&id).ok_or(PhysicsError::MissingBody(id))?;
+            // A parked body keeps its state exactly, whatever the script says.
+            if !topology.is_parked(id) {
+                *slot = body;
+            }
         }
         for (&id, body) in &mut bodies {
             body.pose = self.config.validate_pose(body.pose)?;
@@ -195,6 +199,10 @@ impl PhysicsBackend for ScriptedWorld {
 
     fn topology(&self) -> Option<&CommandState> {
         Some(&self.topology)
+    }
+
+    fn is_parked(&self, id: BodyId) -> bool {
+        self.topology.is_parked(id)
     }
 
     fn raycast(
@@ -237,12 +245,17 @@ impl PhysicsBackend for ScriptedWorld {
             .iter()
             .flat_map(|node| node.to_le_bytes())
             .collect();
-        encode_checkpoint(&self.id, &self.config, self.topology.tick(), &payload)
+        let encode = match self.topology.is_extended() {
+            true => encode_extended_checkpoint,
+            false => encode_checkpoint,
+        };
+        encode(&self.id, &self.config, self.topology.tick(), &payload)
             .expect("validated scripted state fits its budget")
     }
 
     fn restore(&mut self, bytes: &[u8]) -> Result<(), PhysicsError> {
         let checkpoint = decode_checkpoint(&self.id, &self.config, bytes)?;
+        let extended = is_extended_checkpoint(bytes);
         let parts = checkpoint.state.chunks_exact(4);
         if !parts.remainder().is_empty() || parts.len() as u64 != checkpoint.tick {
             return Err(PhysicsError::InvalidCheckpoint);
@@ -274,7 +287,8 @@ impl PhysicsBackend for ScriptedWorld {
             .encode()
             .map_err(|_| PhysicsError::InvalidCheckpoint)?;
         let decoded = CommandState::decode(&bytes).map_err(|_| PhysicsError::InvalidCheckpoint)?;
-        if decoded != restored.topology {
+        // An extended state travels only in the extended envelope, and a legacy one only in the legacy one.
+        if decoded != restored.topology || decoded.is_extended() != extended {
             return Err(PhysicsError::InvalidCheckpoint);
         }
         restored.topology = decoded;

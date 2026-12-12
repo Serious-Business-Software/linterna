@@ -17,8 +17,9 @@ struct Cli {
 enum Command {
     /// Run the merge gate.
     Gate(Box<GateArgs>),
-    /// Build the browser games into dist/web/<game>/: Pong, Lantern, the playground, Wickwood and Juice lab.
-    Web,
+    /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
+    /// module carrying only that game's code and assets (pong, lantern, playground, wickwood, juice, knockabout).
+    Web { game: Option<String> },
     /// Package one game for macOS or the web.
     Bundle {
         game: Game,
@@ -80,6 +81,8 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Bake a GeoJSON or Overpass file into base layers: shapes.base.json, tiles.base.json, points.json, report.txt.
+    ImportMap(Box<xtask::import_map::ImportMapArgs>),
     /// Start a new game from the starter: `crates/<name>`, or a standalone crate at `--path`.
     New {
         name: String,
@@ -112,8 +115,12 @@ enum Command {
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
         Command::Gate(args) => gate::run(&args)?,
-        Command::Web => {
-            xtask::web::build(Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())?;
+        Command::Web { game } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            match game {
+                Some(game) => xtask::web::build_game(root, &game)?,
+                None => xtask::web::build(root)?,
+            }
             true
         }
         Command::Bundle { game, target } => {
@@ -174,6 +181,10 @@ fn main() -> anyhow::Result<ExitCode> {
             Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
             check,
         )?,
+        Command::ImportMap(args) => {
+            xtask::import_map::run(&args)?;
+            true
+        }
         Command::New { name, path } => {
             let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             let dest = xtask::new_game::create(repo, &name, path.as_deref())?;

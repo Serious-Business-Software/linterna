@@ -403,6 +403,40 @@ impl Mixer {
             self.music = None;
         }
     }
+    /// Fades every voice playing `sound` (the same decoded data), the music included, to silence over `seconds`, then
+    /// drops it; zero seconds stops it at once. Other sounds on the same bus, and the music when it is another track,
+    /// are untouched.
+    pub fn fade_sound(&mut self, sound: &Arc<SoundData>, seconds: f32) {
+        if seconds <= 0.0 {
+            return self.stop_sound(sound);
+        }
+        if let Some(mut m) = self.music.take_if(|m| Arc::ptr_eq(&m.sound, sound)) {
+            m.fade = Some(Fade::down_from(m.fade, seconds, self.sample_rate));
+            self.voices.push(m);
+        }
+        let rate = self.sample_rate;
+        for v in self
+            .voices
+            .iter_mut()
+            .filter(|v| Arc::ptr_eq(&v.sound, sound))
+        {
+            v.fade = Some(Fade::down_from(v.fade, seconds, rate));
+        }
+    }
+    /// Fades every streamed voice decoding `sound`, the streamed music included, like `fade_sound`.
+    pub fn fade_stream(&mut self, sound: &Arc<StreamedSound>, seconds: f32) {
+        if seconds <= 0.0 {
+            return self.stop_stream(sound);
+        }
+        let ours = |v: &StreamVoice| Arc::ptr_eq(v.dec.sound(), sound);
+        if let Some(m) = self.music_stream.take_if(|m| ours(m)) {
+            self.push_stream(m);
+        }
+        let rate = self.sample_rate;
+        for v in self.streams.iter_mut().filter(|v| ours(v)) {
+            v.fade = Some(Fade::down_from(v.fade, seconds, rate));
+        }
+    }
     /// Stops every streamed voice decoding `sound` (the same compressed data), the streamed music included.
     pub fn stop_stream(&mut self, sound: &Arc<StreamedSound>) {
         let other = |v: &StreamVoice| !Arc::ptr_eq(v.dec.sound(), sound);

@@ -241,7 +241,7 @@ fn run_both(
     };
     let harness = suite_path(&cw, &f.krate).is_file();
     match (&red, want) {
-        (RedResult::Passed, Parent::Green | Parent::Either) => {
+        (RedResult::Passed, Parent::Green | Parent::Either | Parent::Authorized) => {
             return green(
                 &cw,
                 &args,
@@ -252,7 +252,7 @@ fn run_both(
                 harness.then_some((suite_rel(&f.krate), f.stem.clone())),
             );
         }
-        (RedResult::Assertion | RedResult::MissingSymbols, Parent::Red)
+        (RedResult::Assertion | RedResult::MissingSymbols, Parent::Red | Parent::Authorized)
         | (RedResult::MissingSymbols, Parent::Either) => {}
         (other, Parent::Green) => bail!(
             "{}: a coverage-only test must pass on the parent, got {other:?}",
@@ -262,7 +262,7 @@ fn run_both(
             "{}: a refactor test must pass on the parent, or fail to compile there (a new API); an assertion failure means behavior changed, got {other:?}",
             f.path
         ),
-        (other, Parent::Red) => bail!(
+        (other, Parent::Red | Parent::Authorized) => bail!(
             "{}: expected an assertion failure or a compile failure on the parent, got {other:?}",
             f.path
         ),
@@ -379,6 +379,21 @@ pub fn check_with_target(
     no_test_reason: Option<&str>,
     suffix: Option<&str>,
 ) {
+    let c = (parent, candidate);
+    plain(report, repo, c, no_test_reason, &[], suffix)
+}
+
+/// Plain red/green: every changed test file fails on the parent and passes on the candidate, except that a file in
+/// `allowed` (an edit authorized with `--allow-protected-edits`) may pass on both. At least one file must still be
+/// red, so an authorized edit never stands in for a test of the new behavior.
+fn plain(
+    report: &mut Report,
+    repo: &Path,
+    (parent, candidate): (&str, &str),
+    no_test_reason: Option<&str>,
+    allowed: &[String],
+    suffix: Option<&str>,
+) {
     let listing = git_bytes(
         repo,
         &[
@@ -413,11 +428,28 @@ pub fn check_with_target(
         };
     }
     let mut done = Vec::new();
+    let mut red = 0;
     for f in &files {
-        match run_both(repo, parent, candidate, f, &support, Parent::Red, suffix) {
-            Ok(line) => done.push(line),
+        let authorized = f.status == "M" && allowed.contains(&f.path);
+        let want = if authorized {
+            Parent::Authorized
+        } else {
+            Parent::Red
+        };
+        match run_both(repo, parent, candidate, f, &support, want, suffix) {
+            Ok(line) => {
+                red += usize::from(!line.ends_with("(passes on both)"));
+                done.push(line);
+            }
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }
+    }
+    if red == 0 {
+        let msg = format!(
+            "no changed test fails on the parent; authorized edits that pass on both do not test the new behavior: {}",
+            done.join(", ")
+        );
+        return report.add("red_green", Status::Fail, &msg);
     }
     report.add(
         "red_green",
@@ -441,6 +473,19 @@ pub fn check_flags(
     parent: &str,
     candidate: &str,
     flags: &RedFlags,
+    suffix: Option<&str>,
+) {
+    check_flags_allowing(report, repo, (parent, candidate), flags, &[], suffix)
+}
+
+/// [`check_flags`], where a plain red/green also accepts an `allowed` (`--allow-protected-edits`) test file that
+/// passes on both sides, as long as another changed test is red.
+pub fn check_flags_allowing(
+    report: &mut Report,
+    repo: &Path,
+    (parent, candidate): (&str, &str),
+    flags: &RedFlags,
+    allowed: &[String],
     suffix: Option<&str>,
 ) {
     let no_test = flags.no_test_reason.as_deref();
@@ -468,7 +513,7 @@ pub fn check_flags(
             no_test,
             suffix,
         ),
-        (None, None) => check_with_target(report, repo, parent, candidate, no_test, suffix),
+        (None, None) => plain(report, repo, (parent, candidate), no_test, allowed, suffix),
     }
 }
 
@@ -496,6 +541,9 @@ enum Parent {
     /// Pass, or fail by missing symbols only (`--refactor`: kept behavior passes, a new API is red; an assertion
     /// failure would mean behavior changed).
     Either,
+    /// Anything a plain red/green accepts, or pass: an existing test a reviewer authorized editing with
+    /// `--allow-protected-edits`, whose edit may only adjust a fixture the new behavior would otherwise change.
+    Authorized,
 }
 
 #[derive(Clone, Copy, PartialEq)]

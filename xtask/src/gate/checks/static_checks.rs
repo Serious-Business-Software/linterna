@@ -424,12 +424,16 @@ pub fn minimal_feature_failures_with_target(root: &Path, target: Option<&Path>) 
     found
 }
 
+/// Crates scanned whole for floats: the numbers, the simulation, and every crate holding simulation
+/// geometry (fixed rule 1 of the shapes and maps contract).
+const FLOAT_FREE_CRATES: [&str; 6] = ["fixed", "sim", "geom", "physics", "nav", "world"];
+
 pub fn float_failures(root: &Path) -> Vec<String> {
     let mut files = source_files(root);
     files.retain(|f| {
         let rel = relative(root, f);
         is_rust(f)
-            && ["fixed", "sim"]
+            && FLOAT_FREE_CRATES
                 .iter()
                 .any(|k| rel.starts_with(Path::new("crates").join(k)))
     });

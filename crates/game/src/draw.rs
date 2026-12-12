@@ -241,6 +241,32 @@ pub enum DrawItem {
         tint: Rgba,
         layer: i8,
     },
+    /// Filled triangles in world space: `indices` index `points`, which are offsets from `origin`,
+    /// three per counterclockwise triangle. Drawn with fills by `layer`.
+    Polygon {
+        origin: WorldPos,
+        points: Vec<Vec2Fx>,
+        indices: Vec<u32>,
+        color: Rgba,
+        layer: i8,
+    },
+    /// A stroke `width` units wide along each ring (offsets from `origin`), with bevel joins, each
+    /// ring closed back to its first point when its `closed` is set. One item strokes a filled
+    /// shape's outer ring and every hole. Drawn with fills by `layer`.
+    Polyline {
+        origin: WorldPos,
+        rings: Vec<StrokeRing>,
+        width: Fx,
+        color: Rgba,
+        layer: i8,
+    },
+}
+
+/// One run of a [`DrawItem::Polyline`] stroke.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StrokeRing {
+    pub points: Vec<Vec2Fx>,
+    pub closed: bool,
 }
 
 /// A rectangle inside one packed frame, in source pixels from the frame's top-left.
@@ -357,6 +383,12 @@ impl SpriteId {
         self.entry().map_or(0, |s| s.frames)
     }
 
+    /// The pixel size `[w, h]` of `frame`, counted modulo the frame count, as packed (`[0, 0]` for a broken id): to
+    /// place or centre the image without hard-coding its size.
+    pub fn size(self, frame: u16) -> [u16; 2] {
+        self.rect(frame).map_or([0, 0], |r| [r.w, r.h])
+    }
+
     /// The rectangle of `frame`, counted modulo the frame count; `None` for a broken id.
     pub fn rect(self, frame: u16) -> Option<AtlasRect> {
         let s = self.entry().filter(|s| s.frames > 0)?;
@@ -415,6 +447,27 @@ impl DrawIds {
     pub const fn next_id(&self) -> u32 {
         self.next
     }
+
+    /// A stable id for the item named `key`: the same every tick whatever else is drawn, so an item that comes and
+    /// goes (blinking text, a banner, a puff) moves no other item's id, and the items around it keep blending from
+    /// themselves. Use a key per item, prefixed with the game or system (`"hud/press_enter"`). Keyed ids always have
+    /// the top bit ([`DrawIds::KEYED`]) set, so they never meet ids handed out in blocks below it; two keys can still
+    /// share an id (about one pair in two billion), which [`DrawList::duplicate_ids`] would report.
+    pub const fn keyed(key: &str) -> u32 {
+        // 32-bit FNV-1a: fixed constants, so the id is the same on every platform and build.
+        let bytes = key.as_bytes();
+        let mut hash: u32 = 0x811c_9dc5;
+        let mut i = 0;
+        while i < bytes.len() {
+            hash ^= bytes[i] as u32;
+            hash = hash.wrapping_mul(0x0100_0193);
+            i += 1;
+        }
+        hash | DrawIds::KEYED
+    }
+
+    /// The bit every [`DrawIds::keyed`] id has set.
+    pub const KEYED: u32 = 1 << 31;
 }
 
 /// Items with a stable id (so the renderer can pair them across ticks to interpolate) and a `snap`

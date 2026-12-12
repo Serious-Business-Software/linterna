@@ -4,13 +4,32 @@
 //! No simulation state is mutated and every collection is ordered, so the same file always gives
 //! the same result.
 
+mod geo;
+mod geo_clip;
+mod geo_files;
+mod geo_rules;
+mod geo_tiles;
+pub use geo_tiles::MAX_TILE_WORK;
 mod ldtk;
+mod overpass;
+mod projection;
 mod tiled;
 
+pub use geo::{
+    GeoCoord, GeoFeature, GeoGeometry, GeoKey, GeoSource, ImportReport, MAX_OUTPUT_PER_INPUT_BYTE,
+    parse_decimal_e7, parse_geojson,
+};
+
+pub use geo_files::{
+    GeoFormat, ImportFiles, import_map, load_shape_base, load_tile_base, projection_args,
+};
+pub use geo_rules::{GeoImport, GeoKind, GeoRule, GeoRules, build, build_with_tile_budget};
 pub use ldtk::{
     LdtkEntity, LdtkEntityRef, LdtkFieldValue, LdtkIntGrid, LdtkLayer, LdtkLayerKind, LdtkLevel,
     LdtkNeighbour, LdtkPoint, LdtkProject,
 };
+pub use overpass::parse_overpass;
+pub use projection::Projection;
 pub use tiled::{
     TiledLayer, TiledMap, TiledObjectLayer, TiledOrientation, TiledTileset, TiledUnits,
 };

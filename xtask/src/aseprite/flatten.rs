@@ -5,10 +5,27 @@ use super::{Ase, Cel, CelContent, Depth, LayerKind};
 use crate::assets::Rgba;
 use anyhow::{Result, bail};
 
-/// One canvas-sized RGBA image per frame. Fully transparent pixels are `[0, 0, 0, 0]`. A shown layer with a blend
-/// mode other than normal is an error naming it.
+/// Which of a file's layers to draw, by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Layers {
+    /// The layers visible in the file.
+    #[default]
+    Visible,
+    /// Only these layers, visible in the file or not; a named group draws its visible layers.
+    Only(Vec<String>),
+    /// The visible layers but these (a guide or a reference sketch); a named group leaves out all of its layers.
+    Hide(Vec<String>),
+}
+
+/// One canvas-sized RGBA image per frame of the visible layers, as [`flatten_layers`] with [`Layers::Visible`].
 pub fn flatten(ase: &Ase) -> Result<Vec<Rgba>> {
-    let shown = shown_layers(ase);
+    flatten_layers(ase, &Layers::Visible)
+}
+
+/// One canvas-sized RGBA image per frame of the `layers` picked. Fully transparent pixels are `[0, 0, 0, 0]`. A
+/// shown layer with a blend mode other than normal is an error naming it, and so is a name no layer has.
+pub fn flatten_layers(ase: &Ase, layers: &Layers) -> Result<Vec<Rgba>> {
+    let shown = shown_layers(ase, layers)?;
     for (layer, &on) in ase.layers.iter().zip(&shown) {
         if on && layer.kind == LayerKind::Image && layer.blend_mode != 0 {
             bail!(
@@ -41,14 +58,43 @@ pub fn flatten(ase: &Ase) -> Result<Vec<Rgba>> {
     Ok(out)
 }
 
-/// Whether each layer is drawn: it and every group it is inside are visible.
-fn shown_layers(ase: &Ase) -> Vec<bool> {
+/// Whether each layer is drawn. With [`Layers::Visible`] it and every group it is inside are visible; [`Layers::Hide`]
+/// also leaves out the named layers and groups; with [`Layers::Only`] a named layer is drawn, and so is a visible
+/// layer inside a named group.
+fn shown_layers(ase: &Ase, layers: &Layers) -> Result<Vec<bool>> {
+    let (Layers::Only(names) | Layers::Hide(names)) = layers else {
+        return Ok(shown(ase, |_, visible, parent| visible && parent, true));
+    };
+    for name in names {
+        if !ase.layers.iter().any(|l| &l.name == name) {
+            let all: Vec<&str> = ase.layers.iter().map(|l| l.name.as_str()).collect();
+            bail!("no layer {name:?}; the layers are {}", all.join(", "));
+        }
+    }
+    let named = |name: &str| names.iter().any(|n| n == name);
+    Ok(match layers {
+        Layers::Only(_) => shown(
+            ase,
+            |name, visible, parent| named(name) || (visible && parent),
+            false,
+        ),
+        _ => shown(
+            ase,
+            |name, visible, parent| visible && parent && !named(name),
+            true,
+        ),
+    })
+}
+
+/// Each layer's `on(name, visible, parent)`, where `parent` is its group's (`top` outside any group).
+fn shown(ase: &Ase, on: impl Fn(&str, bool, bool) -> bool, top: bool) -> Vec<bool> {
     let mut groups: Vec<bool> = Vec::new();
     ase.layers
         .iter()
         .map(|layer| {
             groups.truncate(usize::from(layer.child_level));
-            let on = layer.visible && groups.last().copied().unwrap_or(true);
+            let parent = groups.last().copied().unwrap_or(top);
+            let on = on(&layer.name, layer.visible, parent);
             if layer.kind == LayerKind::Group {
                 groups.push(on);
             }

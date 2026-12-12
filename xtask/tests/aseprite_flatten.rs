@@ -70,3 +70,36 @@ fn indexed_transparency_skips_only_non_background_layers() {
     assert_eq!(flat[0].px[8..12], [0, 0, 255, 255]);
     assert_eq!(flat[0].px[16..20], [0, 0, 255, 255]);
 }
+
+#[test]
+fn layers_are_picked_by_name() {
+    use xtask::aseprite::{Layers, flatten_layers};
+    let ase = parse(&fixture("rgba")).unwrap();
+    let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let grey = |f: &xtask::assets::Rgba| f.px.chunks(4).all(|p| p == [9, 9, 9, 255]);
+    // Only the hidden layer: frame 0 is all its grey, and frame 2, where it has no cel, is empty.
+    let hidden = flatten_layers(&ase, &Layers::Only(names(&["hidden"]))).unwrap();
+    assert!(grey(&hidden[0]));
+    assert!(hidden[2].px.iter().all(|&b| b == 0));
+    // A named group, hidden in the file, draws its visible layer: the spark's grey in frame 1.
+    let fx = flatten_layers(&ase, &Layers::Only(names(&["fx"]))).unwrap();
+    assert!(grey(&fx[1]) && !grey(&fx[0]));
+    // Hiding `mid` leaves the back's own pixel at (1, 0) in frame 0, where `mid` was drawn over it.
+    let plain = flatten(&ase).unwrap();
+    let no_mid = flatten_layers(&ase, &Layers::Hide(names(&["mid"]))).unwrap();
+    assert_eq!(plain[0].px[4..8], [147, 0, 100, 255]);
+    assert_eq!(no_mid[0].px[4..8], [40, 0, 200, 255]);
+    assert_eq!(
+        no_mid[0].px[0..4],
+        plain[0].px[0..4],
+        "the rest is untouched"
+    );
+    assert_eq!(
+        flatten_layers(&ase, &Layers::Visible).unwrap()[1].px,
+        plain[1].px
+    );
+    let e = flatten_layers(&ase, &Layers::Hide(names(&["guide"])))
+        .unwrap_err()
+        .to_string();
+    assert!(e.contains("guide") && e.contains("back, mid"), "{e}");
+}

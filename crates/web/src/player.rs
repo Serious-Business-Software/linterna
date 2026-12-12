@@ -110,6 +110,7 @@ struct GestureUnlockGuard {
 }
 
 impl GestureUnlockGuard {
+    #[cfg(any(feature = "pong", feature = "wickwood", feature = "knockabout"))]
     fn attach(canvas: &web_sys::HtmlCanvasElement, ctx: web_sys::AudioContext) -> Option<Self> {
         let target: web_sys::EventTarget = canvas.clone().into();
         let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_ev: web_sys::Event| {
@@ -599,6 +600,7 @@ fn web_progress<G: Game>() -> ProgressKeeper<WebProgress<LocalStorage>> {
 }
 
 /// The game's audio player on Web Audio (silent when the browser has none), with the gesture listeners that unlock it.
+#[cfg(any(feature = "pong", feature = "wickwood", feature = "knockabout"))]
 fn web_audio(
     canvas: &web_sys::HtmlCanvasElement,
     game: &str,
@@ -633,6 +635,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
     let at = crate::checkpoint_tick(game);
     RUNNING_GAME.with(|running| *running.borrow_mut() = Some(game.to_string()));
     match game {
+        #[cfg(feature = "pong")]
         "pong" => {
             let (audio, unlock_guard) = web_audio(&canvas, game);
             run::<pong::Pong>(
@@ -647,20 +650,24 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 false,
             )
         }
+        #[cfg(feature = "lantern")]
         "lantern" => {
             let default = include_str!("../../lantern/lantern.json");
             run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false, false)
         }
+        #[cfg(feature = "survival")]
         "survival" => {
             let default = include_str!("../../survival/survival.json");
             run::<game::Shell<survival::SurvivalRun>>(
                 canvas, at, default, seed, sets, None, None, true, false,
             )
         }
+        #[cfg(feature = "playground")]
         "playground" => {
             let default = include_str!("../../playground/playground.json");
             run::<playground::Playground>(canvas, at, default, seed, sets, None, None, false, true)
         }
+        #[cfg(feature = "wickwood")]
         "wickwood" => {
             let (audio, unlock_guard) = web_audio(&canvas, game);
             let default = crate::WICKWOOD_CONFIG;
@@ -676,6 +683,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 false,
             )
         }
+        #[cfg(feature = "juice")]
         "juice" => {
             // Keys 1 to 7 switch the effects: the game's own bindings, not the default ones.
             set_bindings(ActionMap::from_json(samples::juice::BINDINGS)?);
@@ -684,6 +692,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 canvas, at, default, seed, sets, None, None, false, false,
             )
         }
+        #[cfg(feature = "knockabout")]
         "knockabout" => {
             // Two players share the keyboard and keys 1 to 7 switch the effects: the game's own bindings.
             set_bindings(ActionMap::from_json(samples::brawl::BINDINGS)?);

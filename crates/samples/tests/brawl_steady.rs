@@ -1,5 +1,5 @@
-//! Nothing on Knockabout's screens jumps when text blinks or appears: hidden blinking text is still drawn, see-through,
-//! so every other item keeps its draw id and position on the blink-on and blink-off ticks; every screen item is
+//! Nothing on Knockabout's screens jumps when text blinks or appears: hidden blinking text is left out, and since its
+//! draw id is keyed every other item keeps its draw id and position on the blink-on and blink-off ticks; every screen item is
 //! snapped rather than blended between ticks, with no draw id used twice; and the fighters keep their own ids when
 //! they swap depth.
 
@@ -59,10 +59,11 @@ fn across_a_blink(s: &mut Session<Knockabout>, on: bool) -> (Vec<Item>, Vec<Item
     (before, items(s.state()))
 }
 
-/// Ids, snapping, spaces and positions alike; text colours may differ.
+/// Ids, snapping, spaces and positions alike, apart from the keyed blinking text.
 fn same_layout(a: &[Item], b: &[Item]) {
     let strip = |v: &[Item]| -> Vec<(u32, bool, bool, String)> {
         v.iter()
+            .filter(|(id, ..)| id & DrawIds::KEYED == 0)
             .map(|(id, snap, screen, at, _)| (*id, *snap, *screen, at.clone()))
             .collect()
     };
@@ -81,8 +82,8 @@ fn press_enter_blinks_without_moving_anything() {
         let shown = text_color(s.state(), "PRESS ENTER");
         assert_eq!(
             shown,
-            Some(if on { Color::White } else { Color::Clear }),
-            "PRESS ENTER is drawn either way"
+            on.then_some(Color::White),
+            "PRESS ENTER is left out when off"
         );
     }
 }
@@ -155,8 +156,7 @@ fn the_replay_banner_blinks_without_moving_anything() {
         // The fighters move while the round replays; the screen items must not.
         let screen = |v: Vec<Item>| v.into_iter().filter(|i| i.2).collect::<Vec<_>>();
         same_layout(&screen(before), &screen(after));
-        let color = if on { Color::Cyan } else { Color::Clear };
-        assert_eq!(text_color(s.state(), "REPLAY"), Some(color));
+        assert_eq!(text_color(s.state(), "REPLAY"), on.then_some(Color::Cyan));
     }
 }
 

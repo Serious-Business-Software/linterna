@@ -8,6 +8,7 @@ pub mod assets;
 pub mod audio;
 pub mod bundle;
 pub mod gate;
+pub mod import_map;
 pub mod ios;
 pub mod ios_xcode;
 pub mod new_game;

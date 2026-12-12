@@ -202,7 +202,7 @@ fn build_mac(root: &Path, game: Game) -> Result<()> {
 }
 
 fn build_web(root: &Path, game: Game) -> Result<()> {
-    web::build(root)?;
+    web::build_game(root, game.slug())?;
     let source = root.join("dist/web").join(game.slug());
     let destination = root.join(web_bundle(game));
     let [index, js, wasm, readme] = WEB_FILES;

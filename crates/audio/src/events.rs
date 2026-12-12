@@ -59,6 +59,13 @@ pub struct EventSound {
     /// Opts into distance and pan based on the event's world position.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub falloff: Option<Falloff>,
+    /// Loops the sound until it is stopped (by an event in `stop_on`, a stop event naming the sound, or the event
+    /// again, which starts the loop over rather than stacking a second one).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub looping: bool,
+    /// Events that stop every playing instance of this sound, as a stop event naming it would.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub stop_on: BTreeSet<String>,
 }
 
 impl EventSound {
@@ -106,8 +113,9 @@ pub struct MusicEvent {
     pub fade: f32,
 }
 
-/// An event that stops sound: every playing instance of `sound` at once, or everything on `bus` (the music with it
-/// on the music and master buses) faded out over `fade` seconds (at once for 0). Name one of `sound` and `bus`.
+/// An event that stops sound: every playing instance of `sound` (the music too when it is that track, and nothing
+/// else), or everything on `bus` (the music with it on the music and master buses), faded out over `fade` seconds
+/// (at once for 0). Name one of `sound` and `bus`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StopEvent {
@@ -307,14 +315,30 @@ impl<B: AudioBackend> AudioPlayer<B> {
             self.backend.stop_stream(name, sound);
         }
     }
+    /// Fades every playing instance of the loaded sound `name`, streamed or not and the music included when it is
+    /// that track, to silence over `seconds` (at once for 0), leaving every other sound alone.
+    pub fn fade_sound(&mut self, name: &str, seconds: f32) {
+        if let Some(data) = self.sounds.get(name) {
+            self.backend.fade_sound(name, data, seconds);
+        } else if let Some(sound) = self.streams.get(name) {
+            self.backend.fade_stream(name, sound, seconds);
+        }
+    }
     /// Fades everything on `bus` to silence over `seconds` (at once for 0).
     pub fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         self.backend.fade_bus(bus, seconds);
     }
     fn commands(&mut self, kind: &str) {
+        let stopped: Vec<String> = (self.config.events.values())
+            .filter(|ev| ev.stop_on.contains(kind))
+            .map(|ev| ev.sound.clone())
+            .collect();
+        for sound in stopped {
+            self.stop_sound(&sound);
+        }
         if let Some(stop) = self.config.stop_events.get(kind).cloned() {
             match (stop.sound, stop.bus) {
-                (Some(sound), _) => self.stop_sound(&sound),
+                (Some(sound), _) => self.fade_sound(&sound, stop.fade),
                 (None, Some(bus)) => self.fade_bus(bus, stop.fade),
                 (None, None) => {}
             }
@@ -325,20 +349,26 @@ impl<B: AudioBackend> AudioPlayer<B> {
     }
     fn trigger(&mut self, kind: &str, gain_pan: impl FnOnce(&EventSound) -> Option<(f32, f32)>) {
         self.commands(kind);
-        if let Some(ev) = self.config.events.get(kind)
-            && let Some((gain, pan)) = gain_pan(ev)
-        {
-            let params = PlayParams {
-                bus: ev.bus,
-                volume: ev.volume * gain,
-                pan,
-                looping: false,
-            };
-            if let Some(data) = self.sounds.get(&ev.sound) {
-                self.backend.play_one_shot(&ev.sound, data, params);
-            } else if let Some(sound) = self.streams.get(&ev.sound) {
-                self.backend.play_stream(&ev.sound, sound, params);
-            }
+        let Some(ev) = self.config.events.get(kind) else {
+            return;
+        };
+        let Some((gain, pan)) = gain_pan(ev) else {
+            return;
+        };
+        let params = PlayParams {
+            bus: ev.bus,
+            volume: ev.volume * gain,
+            pan,
+            looping: ev.looping,
+        };
+        let name = ev.sound.clone();
+        if params.looping {
+            self.stop_sound(&name);
+        }
+        if let Some(data) = self.sounds.get(&name) {
+            self.backend.play_one_shot(&name, data, params);
+        } else if let Some(sound) = self.streams.get(&name) {
+            self.backend.play_stream(&name, sound, params);
         }
     }
     pub fn handle_events(&mut self, events: &[Event], listener_x: f32, half_width: f32) {

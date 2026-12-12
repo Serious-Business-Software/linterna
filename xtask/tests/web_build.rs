@@ -1,4 +1,6 @@
-use xtask::web::{check_bindgen_version, locked_version, page};
+use xtask::web::{
+    GAMES, bindgen_install_args, cargo_args, check_bindgen_version, game, locked_version, page,
+};
 
 const LOCK: &str = "[[package]]\nname = \"wasm-bindgen\"\nversion = \"0.2.130\"\nsource = \"registry+x\"\n\n[[package]]\nname = \"wasm-bindgen-futures\"\nversion = \"0.4.80\"\n";
 
@@ -64,4 +66,84 @@ fn the_page_shows_the_same_desktop_hash_the_native_test_pins() {
     let hash = line.split('"').nth(1).unwrap();
     assert_eq!(hash.len(), 16);
     assert!(page().contains(&format!("<code id=\"expected\">{hash}</code>")));
+}
+
+/// The `[features]` table of the `web` crate's manifest, as each key and the names in its list.
+fn web_features() -> Vec<(String, Vec<String>)> {
+    let manifest = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../crates/web/Cargo.toml"
+    ))
+    .unwrap();
+    let table = manifest.split("[features]").nth(1).unwrap();
+    let table = table.split("\n[").next().unwrap();
+    table
+        .lines()
+        .filter_map(|line| {
+            let (key, list) = line.split_once(" = ")?;
+            let names = list
+                .trim_matches(['[', ']'])
+                .split(',')
+                .map(|n| n.trim().trim_matches('"').to_string())
+                .filter(|n| !n.is_empty())
+                .collect();
+            Some((key.trim().to_string(), names))
+        })
+        .collect()
+}
+
+#[test]
+fn each_browser_game_builds_a_module_with_only_its_own_code() {
+    let features = web_features();
+    let default = &features.iter().find(|(k, _)| k == "default").unwrap().1;
+    let names: Vec<&str> = GAMES.iter().map(|g| g.name).collect();
+    assert_eq!(default, &names, "the default build has every game");
+    for g in &GAMES {
+        let (_, deps) = features.iter().find(|(k, _)| k == g.name).unwrap();
+        assert!(
+            deps.len() == 1 && deps[0].starts_with("dep:"),
+            "{}: {deps:?}",
+            g.name
+        );
+        let args = cargo_args(Some(g.name)).join(" ");
+        assert!(
+            args.ends_with(&format!("--no-default-features --features {}", g.name)),
+            "{args}"
+        );
+        assert!(std::ptr::eq(game(g.name).unwrap(), g));
+    }
+    let all = cargo_args(None).join(" ");
+    assert!(!all.contains("--features") && all.contains("-p web") && all.contains("cdylib"));
+    let e = game("tetris").unwrap_err().to_string();
+    assert!(e.contains("tetris") && e.contains("knockabout"), "{e}");
+}
+
+#[test]
+fn a_missing_or_mismatched_wasm_bindgen_is_installed_at_the_locked_version() {
+    let install = Some(
+        [
+            "install",
+            "wasm-bindgen-cli",
+            "--locked",
+            "--version",
+            "0.2.130",
+        ]
+        .map(String::from)
+        .to_vec(),
+    );
+    assert_eq!(bindgen_install_args(None, "0.2.130"), install, "missing");
+    assert_eq!(
+        bindgen_install_args(Some("wasm-bindgen 0.2.99\n"), "0.2.130"),
+        install,
+        "another version"
+    );
+    assert_eq!(
+        bindgen_install_args(Some(""), "0.2.130"),
+        install,
+        "no version"
+    );
+    assert_eq!(
+        bindgen_install_args(Some("wasm-bindgen 0.2.130\n"), "0.2.130"),
+        None
+    );
 }

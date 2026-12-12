@@ -467,7 +467,9 @@ Music and stopping follow events too, so they stay in step with `tick` and with 
   "stop_events": { "game_over": { "bus": "music", "fade": 0.5 } } }
 ```
 
-One event kind may appear in `events`, `music_events` and `stop_events` at once: the stop runs first, then the music switch, then the event's own sound. A `stop_events` entry names exactly one of `{"sound": "<name>"}` (every playing copy stops at once) or `{"bus": "<bus>", "fade": <seconds>}`. A bus fade fades what is playing at that moment; it does not lower the bus's volume, so a sound or a `music_events` track started afterwards plays at the usual level. To check the wiring in a test, make the player on a recording backend, `sounds.player(linterna::audio::NullBackend::recording())?`, hand it a tick's events with `handle_events(session.events(), 0.0, 10.0)` and read `backend().recorded()` (`crates/linterna/tests/sounds.rs` does this).
+One event kind may appear in `events`, `music_events` and `stop_events` at once: the stop runs first, then the music switch, then the event's own sound. A `stop_events` entry names exactly one of `{"sound": "<name>", "fade": <seconds>}` (every playing copy of that one sound, the music too when it is that track, fades out, or stops at once without a `fade`, and nothing else on its bus is touched) or `{"bus": "<bus>", "fade": <seconds>}`. A bus fade fades what is playing at that moment; it does not lower the bus's volume, so a sound or a `music_events` track started afterwards plays at the usual level. To check the wiring in a test, make the player on a recording backend, `sounds.player(linterna::audio::NullBackend::recording())?`, hand it a tick's events with `handle_events(session.events(), 0.0, 10.0)` and read `backend().recorded()` (`crates/linterna/tests/sounds.rs` does this).
+
+A sound effect loops when its `events` entry says `"looping": true`, for ambience such as a crowd or a machine's hum. It plays until something stops it: an event in its own `stop_on` list (`"stop_on": ["victory", "music_title"]`), a `stop_events` entry naming its sound, or the event again, which starts the loop over instead of stacking a second copy.
 
 `AudioPlayer` also has `crossfade_music`, `stop_sound` and `fade_bus` for tools that drive it directly.
 
@@ -492,6 +494,8 @@ List your images in an `assets.json` and run `cargo xtask assets <game>` (the cr
 ```json
 { "images": { "hero": "art/hero.aseprite" } }
 ```
+
+To pick layers, give the image as an object: `{ "path": "art/stage.aseprite", "layers": ["mid"] }` draws only the named layers (even ones hidden in the file; a named group draws its visible layers), and `{ "path": "art/hero.aseprite", "hide_layers": ["guide", "sketch"] }` draws the visible layers but those. Name one of the two; a name no layer has is an error that lists the file's layers.
 
 With tags `walk` and `Hit Back` in `hero.aseprite`, `cargo xtask assets <game>` writes `sprites::clip_hero_walk` and `sprites::clip_hero_hit_back`. They take your game's tick rate, because Aseprite times frames in milliseconds and the clip turns them into ticks without drifting:
 

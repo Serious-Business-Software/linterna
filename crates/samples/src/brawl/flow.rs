@@ -354,7 +354,7 @@ impl BrawlState {
         let Some(m) = &mut self.game else {
             return;
         };
-        if self.t % 600 == 1 {
+        if self.t == 1 {
             ctx.emit("crowd_loop", 0, 0);
         }
         m.t += 1;

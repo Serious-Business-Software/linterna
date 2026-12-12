@@ -1,4 +1,5 @@
-use crate::{Fx, TileCoord, TileRect, Vec2Fx, WorldPos};
+use crate::{Fx, Sidedness, TileCoord, TileRect, Vec2Fx, WorldPos};
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BodyId(pub u64);
@@ -90,6 +91,63 @@ pub enum ColliderShape {
         bounds: TileRect,
         solid: Vec<TileCoord>,
     },
+    Edge(EdgeShape),
+    Chain(ChainShape),
+}
+
+/// The most points one chain may hold.
+pub const MAX_CHAIN_POINTS: usize = 4096;
+
+/// One segment from `a` to `b`, relative to the collider's local pose. Ghosts before `a` and after
+/// `b` smooth seams and need `Sidedness::One`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeShape {
+    pub a: Vec2Fx,
+    pub b: Vec2Fx,
+    pub ghost: [Option<Vec2Fx>; 2],
+    pub sided: Sidedness,
+}
+
+/// A sequence of segments through `points`, relative to the collider's local pose; a closed chain
+/// wraps. An open chain's end ghosts come from `ghost`. Segment `i` reports as `first_segment + i`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChainShape {
+    pub points: Arc<[Vec2Fx]>,
+    pub closed: bool,
+    pub ghost: [Option<Vec2Fx>; 2],
+    pub sided: Sidedness,
+    pub first_segment: u32,
+}
+
+/// The segment view of an edge or chain: points, closed, ghosts, sidedness and first segment.
+pub(crate) type SegmentParts<'a> = (
+    std::borrow::Cow<'a, [Vec2Fx]>,
+    bool,
+    [Option<Vec2Fx>; 2],
+    Sidedness,
+    u32,
+);
+
+impl ColliderShape {
+    pub(crate) fn segment_parts(&self) -> Option<SegmentParts<'_>> {
+        match self {
+            ColliderShape::Edge(edge) => Some((
+                vec![edge.a, edge.b].into(),
+                false,
+                edge.ghost,
+                edge.sided,
+                0,
+            )),
+            ColliderShape::Chain(chain) => Some((
+                chain.points[..].into(),
+                chain.closed,
+                chain.ghost,
+                chain.sided,
+                chain.first_segment,
+            )),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -189,6 +247,10 @@ pub enum PhysicsCommand {
     },
     SetKinematicTarget(BodyId, Pose),
     MoveCharacter(CharacterMove),
+    /// Takes a kinematic or dynamic body out of the simulation, keeping its state exactly.
+    Park(BodyId),
+    /// Puts a parked body back exactly as parked.
+    Unpark(BodyId),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,12 +291,14 @@ pub struct SensorEvent {
 }
 
 /// Work the fixed solver did on the committed tick. Rows are contact normal and tangent rows plus
-/// joint constraint rows; a sleeping island contributes no solved rows.
+/// joint constraint rows; a sleeping island contributes no solved rows. `pairs_tested` counts the
+/// broad-phase candidate pairs (convex, tile cell and segment) the narrow phase examined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SolverStats {
     pub awake_rows: u32,
     pub sleeping_rows: u32,
     pub solved_rows: u32,
+    pub pairs_tested: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -252,6 +316,14 @@ pub struct QueryFilter {
     pub exclude_body: Option<BodyId>,
     pub include_sensors: bool,
     pub include_one_way: bool,
+}
+
+/// A query hit with the segment index it struck: `first_segment` plus the index inside the edge
+/// (always 0) or chain, and `None` for other colliders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeatureHit {
+    pub hit: Hit,
+    pub segment: Option<u32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

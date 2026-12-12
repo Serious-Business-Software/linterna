@@ -117,6 +117,43 @@ pub fn staged_tile_maps(state: &CommandState) -> Result<Vec<StagedTileMap<'_>>, 
     Ok(maps)
 }
 
+/// One segment of a static or kinematic edge or chain, placed for character queries.
+#[derive(Clone, Debug)]
+struct StagedSegment {
+    id: ColliderId,
+    body: BodyId,
+    filter: CollisionFilter,
+    index: u32,
+    segment: geom::Segment,
+}
+
+/// Reads the staged edge and chain segments in ascending collider ID, then segment index.
+fn staged_segments(
+    config: &PhysicsConfig,
+    state: &CommandState,
+) -> Result<Vec<StagedSegment>, PhysicsError> {
+    let mut segments = Vec::new();
+    for (&id, def) in &state.colliders {
+        let owner = state
+            .bodies
+            .get(&def.body)
+            .ok_or(PhysicsError::MissingBody(def.body))?;
+        if !matches!(owner.kind, BodyKind::Static | BodyKind::Kinematic) {
+            continue;
+        }
+        let position = relative(config, owner.pose.position)?;
+        let placed = place_segments(&def.shape, position, owner.pose.rotation, def.local_pose);
+        segments.extend(placed.into_iter().map(|(index, segment)| StagedSegment {
+            id,
+            body: def.body,
+            filter: def.filter,
+            index,
+            segment,
+        }));
+    }
+    Ok(segments)
+}
+
 /// Resolves one character request against the staged topology.
 ///
 /// The caller commits the reported displacement to the mover's kinematic body. Simultaneous
@@ -144,7 +181,14 @@ pub fn move_character(
     };
     let solids = staged_solids(config, state)?;
     let tiles = staged_tile_maps(state)?;
-    Ok(resolve_with_tiles(request, &mover, &solids, &tiles))
+    let segments = staged_segments(config, state)?;
+    let view = StagedView {
+        solids: &solids,
+        tiles: &tiles,
+        segments: &segments,
+        seams: Some(state),
+    };
+    Ok(resolve_in(request, &mover, view))
 }
 
 fn relative(config: &PhysicsConfig, position: WorldPos) -> Result<Vec2Fx, PhysicsError> {
@@ -161,12 +205,18 @@ struct SweepHit {
     collider: ColliderId,
     normal: Option<Vec2Fx>,
     tile: Option<TileCoord>,
+    /// The segment struck on an edge or chain.
+    segment: Option<u32>,
 }
 
 #[derive(Clone, Copy)]
 struct StagedView<'a, 'b> {
     solids: &'a [StagedCollider],
     tiles: &'a [StagedTileMap<'b>],
+    /// Edge and chain segments; one-sided ones are passed from behind by `segment_cast`.
+    segments: &'a [StagedSegment],
+    /// The staged topology, when known, for keyed tile seams (fixed rule 7).
+    seams: Option<&'b CommandState>,
 }
 
 impl SweepHit {
@@ -191,7 +241,23 @@ pub fn resolve_with_tiles(
     solids: &[StagedCollider],
     tiles: &[StagedTileMap<'_>],
 ) -> CharacterResult {
-    let view = StagedView { solids, tiles };
+    resolve_in(
+        request,
+        mover,
+        StagedView {
+            solids,
+            tiles,
+            segments: &[],
+            seams: None,
+        },
+    )
+}
+
+fn resolve_in(
+    request: &CharacterMove,
+    mover: &CharacterMover,
+    view: StagedView,
+) -> CharacterResult {
     let inflated = mover.shape.inflate(request.skin);
     let start = mover.position;
     let mut position = start;
@@ -356,9 +422,20 @@ fn try_step(
     if !walkable(normal, request.min_ground_dot) {
         return None;
     }
-    let target = match hit.tile {
-        Some(tile) => tile_shape(tile),
-        None => view
+    // An edge or chain offers support across all of its segments.
+    let chain = view
+        .segments
+        .iter()
+        .filter(|staged| staged.id == hit.collider);
+    let target = match (hit.tile, hit.segment) {
+        (Some(tile), _) => tile_shape(tile),
+        (None, Some(_)) => Convex::from_parts_unchecked(
+            chain
+                .flat_map(|staged| [staged.segment.a, staged.segment.b])
+                .collect(),
+            Fx::ZERO,
+        ),
+        (None, None) => view
             .solids
             .iter()
             .find(|solid| solid.id == hit.collider)?
@@ -450,6 +527,7 @@ fn sweep(
             collider: solid.id,
             normal: hit.normal,
             tile: None,
+            segment: None,
         };
         if best.is_none_or(|known| candidate.precedes(known)) {
             best = Some(candidate);
@@ -460,7 +538,7 @@ fn sweep(
             continue;
         }
         let Some(hit) = cast_tile_map_where(placed, tile.bounds, tile.solid, delta, |hit| {
-            !tile_hit_is_internal(*tile, hit)
+            !tile_hit_is_internal(*tile, hit, view.seams)
                 && hit
                     .hit
                     .normal
@@ -473,12 +551,55 @@ fn sweep(
             collider: tile.id,
             normal: hit.hit.normal,
             tile: Some(hit.tile),
+            segment: None,
         };
         if best.is_none_or(|known| candidate.precedes(known)) {
             best = Some(candidate);
         }
     }
+    for (candidate, _) in segment_hits(mover, placed, view, delta, request) {
+        if let Some(normal) = candidate.normal
+            && dot(delta, normal) >= Fx::ZERO
+            && (ignore_along || candidate.toi == Fx::ZERO)
+        {
+            continue;
+        }
+        if best.is_none_or(|known| candidate.precedes(known)) {
+            best = Some(candidate);
+        }
+    }
     best
+}
+
+/// Casts against every eligible staged segment in order, with the contact normal standing in
+/// for a time-zero overlap. Lower segments win ties because `precedes` is strict.
+fn segment_hits<'v>(
+    mover: &'v CharacterMover,
+    placed: &'v Convex,
+    view: StagedView<'v, '_>,
+    delta: Vec2Fx,
+    request: &'v CharacterMove,
+) -> impl Iterator<Item = (SweepHit, Option<Vec2Fx>)> + 'v {
+    view.segments.iter().filter_map(move |staged| {
+        if Some(staged.id) == request.drop_through
+            || staged.body == mover.body
+            || !mover.filter.allows(staged.filter)
+        {
+            return None;
+        }
+        let hit = geom::segment_cast(placed, &staged.segment, delta)?;
+        let normal = hit
+            .normal
+            .or_else(|| geom::segment_contact(placed, &staged.segment).map(|c| c.normal));
+        let candidate = SweepHit {
+            toi: hit.toi,
+            collider: staged.id,
+            normal: hit.normal,
+            tile: None,
+            segment: Some(staged.index),
+        };
+        Some((candidate, normal))
+    })
 }
 
 fn tile_eligible(tile: StagedTileMap<'_>, mover: &CharacterMover) -> bool {
@@ -489,10 +610,15 @@ fn tile_eligible(tile: StagedTileMap<'_>, mover: &CharacterMover) -> bool {
 ///
 /// A continuous wall is stored as adjacent cells, so its internal seams are not union-boundary
 /// faces. Ignoring those hits keeps a near-wall slide from catching on a cell corner.
-fn tile_hit_is_internal(tile: StagedTileMap<'_>, hit: TileCastHit) -> bool {
-    hit.hit
-        .normal
-        .is_some_and(|normal| tile_face_is_internal(tile.solid, hit.tile, normal))
+fn tile_hit_is_internal(
+    tile: StagedTileMap<'_>,
+    hit: TileCastHit,
+    seams: Option<&CommandState>,
+) -> bool {
+    hit.hit.normal.is_some_and(|normal| match seams {
+        Some(state) => seam_is_internal(state, tile.id, hit.tile, normal),
+        None => tile_face_is_internal(tile.solid, hit.tile, normal),
+    })
 }
 
 fn probe(
@@ -542,6 +668,7 @@ fn probe_direction(
             collider: solid.id,
             normal: hit.normal,
             tile: None,
+            segment: None,
         };
         if best
             .as_ref()
@@ -572,10 +699,20 @@ fn probe_direction(
             collider: tile.id,
             normal: hit.hit.normal,
             tile: Some(hit.tile),
+            segment: None,
         };
         if best
             .as_ref()
             .is_none_or(|(known, _)| candidate.precedes(*known))
+        {
+            best = Some((candidate, normal));
+        }
+    }
+    for (candidate, normal) in segment_hits(mover, placed, view, delta, request) {
+        if let Some(normal) = normal
+            && best
+                .as_ref()
+                .is_none_or(|(known, _)| candidate.precedes(*known))
         {
             best = Some((candidate, normal));
         }
