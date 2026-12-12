@@ -289,6 +289,56 @@ pub fn screen_camera() -> Camera {
     }
 }
 
+/// The screen camera and the screen viewport `[x, y, w, h]` for `setup` drawn into an area of `area` pixels (E5
+/// rule 5). Without bleed the camera covers the screen's virtual pixels and the viewport is the placed frame; with
+/// bleed the viewport is the whole area and the camera maps area pixel `p` to virtual `(p - x) * w / bw` across and
+/// `(p - y) * h / bh` down, from the placed frame `[x, y, bw, bh]`. For `Screen::LANDSCAPE` this is `screen_camera()`
+/// and `letterbox(area)`.
+pub fn screen_camera_in(setup: &game::ScreenSetup, area: [u32; 2]) -> (Camera, [u32; 4]) {
+    let [fw, fh] = setup.screen.size.map(f64::from);
+    let rect = setup.place(area).rect;
+    let frame = Camera {
+        center: WorldPos::from_units(
+            Fx::ratio(i32::from(setup.screen.size[0]), 2),
+            Fx::ratio(i32::from(setup.screen.size[1]), 2),
+        ),
+        half_extent_units: [(fw / 2.0) as f32, (fh / 2.0) as f32],
+    };
+    if !setup.screen.bleed || rect[2] == 0 || rect[3] == 0 {
+        return (frame, rect);
+    }
+    let [x, y, bw, bh] = rect.map(f64::from);
+    let [w, h] = area.map(f64::from);
+    let (sx, sy) = (fw / bw, fh / bh);
+    let to_fx = |v: f64| Fx((v * 65536.0).round() as i32);
+    let camera = Camera {
+        center: WorldPos::from_units(to_fx((w / 2.0 - x) * sx), to_fx((h / 2.0 - y) * sy)),
+        half_extent_units: [(w / 2.0 * sx) as f32, (h / 2.0 * sy) as f32],
+    };
+    (camera, [0, 0, area[0], area[1]])
+}
+
+/// `build_frame` with screen items placed through `screen` instead of the virtual screen.
+pub fn build_frame_on(
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
+    [camera, screen]: [&Camera; 2],
+    out: &mut Frame,
+) {
+    out.clear();
+    if *screen != screen_camera() {
+        out.screen = Some(*screen);
+    }
+    let mut order = std::mem::take(&mut out.order);
+    order.clear();
+    let items = curr.items().iter().enumerate();
+    order.extend(items.map(|(i, e)| (curr.space(i), layer(&e.2), i)));
+    order.sort_unstable();
+    fill(prev, curr, t, camera, order.iter().map(|o| o.2), out);
+    out.order = order;
+}
+
 /// The largest 16:9 rectangle centred in a target of `size` pixels, as whole pixels `[x, y, w, h]`.
 pub fn letterbox(size: [u32; 2]) -> [u32; 4] {
     let [w, h] = size.map(u64::from);
@@ -318,14 +368,7 @@ pub(crate) fn layer(item: &DrawItem) -> i8 {
 /// Clears `out` and fills it with the visible items of `curr`, each moved from its match in `prev` by `t` (see
 /// `build_draw_list`). World items use `camera`; screen items use `screen_camera`, with y pointing down.
 pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, out: &mut Frame) {
-    out.clear();
-    let mut order = std::mem::take(&mut out.order);
-    order.clear();
-    let items = curr.items().iter().enumerate();
-    order.extend(items.map(|(i, e)| (curr.space(i), layer(&e.2), i)));
-    order.sort_unstable();
-    fill(prev, curr, t, camera, order.iter().map(|o| o.2), out);
-    out.order = order;
+    build_frame_on(prev, curr, t, [camera, &screen_camera()], out);
 }
 
 /// Clears `out` and fills it with items `indices` of `curr` (in draw order: space, layer, then list order, as

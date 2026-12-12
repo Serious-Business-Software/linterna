@@ -11,7 +11,6 @@ pub use pointer::{listener_camera, listener_camera_in, pointer_camera, pointer_c
 pub use select::{items, kind_name, lights, lights_in, takes_material, target_lists};
 
 use crate::draw_list::{camera_for_view, camera_for_view_in};
-use crate::frame::letterbox;
 use crate::present::Camera;
 use game::Rgba;
 use game::View;
@@ -274,6 +273,18 @@ pub fn resolve(
     caps: &DeviceCaps,
     quality: Quality,
 ) -> (Resolved, Vec<PlanWarning>) {
+    resolve_for(plan, out_size, caps, quality, &game::ScreenSetup::default())
+}
+
+/// `resolve` for the game's screen (E5 rule 5): `Pass::Screen { rect }` is the frame `setup` places in the HUD's
+/// target, with the insets scaled from the output to a scene-sized HUD.
+pub fn resolve_for(
+    plan: &RenderPlan,
+    out_size: [u32; 2],
+    caps: &DeviceCaps,
+    quality: Quality,
+    setup: &game::ScreenSetup,
+) -> (Resolved, Vec<PlanWarning>) {
     let mut b = Build::default();
     let fixed = match plan.resolution_mode() {
         Resolution::Native => None,
@@ -302,7 +313,7 @@ pub fn resolve(
         b.out.extend(up.clone());
     }
     b.out.push(Pass::Screen {
-        rect: letterbox(hud),
+        rect: setup.scaled(out_size, hud).place(hud).rect,
     });
     let last = plan.passes(PostStage::Final);
     b.chain(Owner::Final, last, MAX_STAGE_PASSES, [0, 0, hud[0], hud[1]]);
