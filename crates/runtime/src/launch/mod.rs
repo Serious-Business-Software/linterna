@@ -2,6 +2,7 @@
 //! and the one type every host steps its session through. See
 //! `docs/superpowers/specs/2026-12-12-launch-context-contract.md`.
 
+pub mod conformance;
 mod driver;
 mod live;
 mod store;

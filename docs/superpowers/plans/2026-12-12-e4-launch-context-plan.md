@@ -10,8 +10,9 @@ Contract: [2026-12-12-launch-context-contract.md](../specs/2026-12-12-launch-con
 | E4-3 | `crates/runtime/src/launch/{mod,store}.rs`, `saves.rs` | `crates/runtime/tests/launch_profile_store.rs` | per-game slot, atomic writes, never-replacing set-aside (committed) |
 | E4-4a | `crates/runtime/src/launch/driver.rs` | `crates/runtime/tests/launch_driver.rs` | load, set-aside, saving off on failures, load retry, latest profile, 1 MiB cap, seeds; over `MemoryProfile` with load failing and saves succeeding |
 | E4-4b | `crates/runtime/src/launch/live.rs` | `crates/runtime/tests/launch_live_session.rs` | `begin_tick`, pending end, restart at rest on date and background (wall and monotonic), playback, `replace_config`, non-launch passthrough |
-| E4-5a | `crates/runtime/src/launch/conformance.rs` | `crates/runtime/tests/launch_conformance_slots.rs` | `ConformanceHost`, `Fault`, `Counter`, store checks pass on `SlotProfile` |
-| E4-5b | same | `crates/runtime/tests/launch_conformance_sessions.rs` | session checks pass on `SlotProfile` |
+| E4-5a | `crates/runtime/src/launch/conformance.rs` | `crates/runtime/tests/launch_conformance_slots.rs` | `ConformanceHost`, `Fault`, `Counter`, checks 1 and 5 pass on `SlotProfile` |
+| E4-5b | same | `crates/runtime/tests/launch_conformance_failures.rs` | checks 6 to 8 (load, set-aside and write failures, null and oversized profiles) pass on `SlotProfile` |
+| E4-5c | same | `crates/runtime/tests/launch_conformance_sessions.rs` | session checks pass on `SlotProfile` |
 | E4-6 | `crates/runtime/src/launch/device.rs`, `crates/ios_native/src/clock.rs`, manifests | `crates/runtime/tests/launch_device_clock.rs` | desktop date matches jiff with `TZ` set; entropy differs between calls; iOS builds for `aarch64-apple-ios-sim` |
 | E4-7 | `crates/runtime/src/{game_runner,config}.rs`, `crates/linterna/src/lib.rs` | `crates/linterna/tests/launch_play_options.rs` | runner holds a `LiveSession`; config reload relaunches; `Play::capabilities`, entropy seeds for launch games; a simulator run of a launch sample on iOS |
 | E4-8 | `crates/agent/src/{registry,engine}.rs`, `crates/runtime/src/clip.rs`, `crates/app/src/game_cmd.rs` | `crates/agent/tests/launch_replays.rs` | agent `load` and `verify`, clips and playback accept version 2 replays and use their context |
