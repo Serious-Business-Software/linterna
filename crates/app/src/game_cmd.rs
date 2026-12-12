@@ -214,6 +214,7 @@ pub fn execute_with_audio<G: Game>(
                 })
             };
             if shell {
+                runtime::game_runner::shell_screen_check::<G>().map_err(anyhow::Error::msg)?;
                 let slots = SaveSlots::next_to_config(common.config.as_deref());
                 let saved = match save_slot.as_deref() {
                     Some(name) => slots.read(name)?,

@@ -26,6 +26,12 @@ impl RunnerUi {
         }
     }
 
+    /// Lays out on `setup`'s screen and maps pointers through its frame from now on (E5 rules 7 and 12).
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.feed.set_screen(setup);
+        self.host.env.screen = setup.screen;
+    }
+
     pub fn host(&self) -> &ui::Host {
         &self.host
     }

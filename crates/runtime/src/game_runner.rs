@@ -200,6 +200,10 @@ struct GameRunner<G: Game> {
     platform: Platform,
     /// The screen's covered edges as fractions (left, top, right, bottom), for the world camera.
     safe: [f32; 4],
+    /// The window's insets in drawable pixels (top, bottom, left, right); zero off iOS.
+    insets: [u32; 4],
+    /// The visible part of the game's screen, once the window is open (`DrawCtx::screen`).
+    screen_view: Option<game::ScreenView>,
     /// The next tick carries `buttons::RESUMED`: the app just came back from the background.
     resume_pending: bool,
     #[cfg(all(target_os = "ios", feature = "audio"))]
@@ -579,7 +583,7 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
-            screen: None,
+            screen: self.screen_view,
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.plans.advance::<G>(self.live.session().state());
@@ -612,8 +616,30 @@ impl<G: Game> GameRunner<G> {
         self.redraw();
     }
 
-    /// Reads the screen's safe area from the window (iOS); zero elsewhere.
+    /// Places the game's screen in the window (E5): the composer, every pointer mapper and the UI take the setup,
+    /// and the safe area and the screen's view come from the placement.
+    fn place_screen(&mut self) {
+        let Some(g) = self.gfx.as_mut() else {
+            return;
+        };
+        let setup = screen_setup::<G>(g.size, self.insets, cfg!(target_os = "ios"));
+        g.composer.set_screen(setup);
+        self.input.set_screen(setup);
+        self.touch.set_screen(setup);
+        self.ui.set_screen(setup);
+        let placed = setup.place(g.size);
+        self.platform.safe_area = placed.safe;
+        self.screen_view = Some(placed.view);
+    }
+
+    /// Reads the screen's insets from the window (iOS; zero elsewhere) and places the game's screen.
     fn update_safe_area(&mut self) {
+        self.read_insets();
+        self.place_screen();
+    }
+
+    /// Reads the window's insets (iOS); zero elsewhere.
+    fn read_insets(&mut self) {
         #[cfg(target_os = "ios")]
         if let Some(g) = self.gfx.as_ref() {
             let w = &g.window;
@@ -631,11 +657,10 @@ impl<G: Game> GameRunner<G> {
             let bottom =
                 (f64::from(outer_size.height) - f64::from(inner_size.height) - top).max(0.0);
             let insets = [top * sy, bottom * sy, left * sx, right * sx].map(|v| v.round() as u32);
-            let area = crate::platform::safe_area(g.size, insets);
-            if area != self.platform.safe_area {
-                eprintln!("safe area {area:?} from insets {insets:?} on {:?}", g.size);
+            if insets != self.insets {
+                eprintln!("insets {insets:?} on {:?}", g.size);
             }
-            self.platform.safe_area = area;
+            self.insets = insets;
             self.safe = crate::platform::safe_fractions(g.size, insets);
         }
     }
@@ -738,7 +763,13 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             .with_resizable(true);
         // On iOS the window is the whole screen; a requested size would shrink or overflow it (F-140).
         #[cfg(not(target_os = "ios"))]
-        let attrs = attrs.with_inner_size(LogicalSize::new(1280.0, 720.0));
+        let attrs = {
+            let [w, h] = crate::platform::window_size(G::SCREEN).map(f64::from);
+            let [mw, mh] = crate::platform::window_min_size(G::SCREEN).map(f64::from);
+            attrs
+                .with_inner_size(LogicalSize::new(w, h))
+                .with_min_inner_size(LogicalSize::new(mw, mh))
+        };
         // The game's orientation (M-31), with the status bar and home indicator hidden and the screen edges given to
         // the game first.
         #[cfg(target_os = "ios")]
@@ -921,7 +952,41 @@ pub fn play_shell<G: Game>(
     session: Session<Shell<G>>,
     opts: PlayOptions,
 ) -> anyhow::Result<Session<Shell<G>>> {
+    shell_screen_check::<G>().map_err(anyhow::Error::msg)?;
     play_configured(session, opts)
+}
+
+/// Whether `Shell<G>` can run `G`: only on the landscape screen, since the shell's menus are the immediate-mode
+/// `game::Ui`, which lays out on 1280 by 720 inside the hashed state (E5). `play_shell` and the app's shell path
+/// refuse other screens with this message.
+pub fn shell_screen_check<G: Game>() -> Result<(), String> {
+    match G::SCREEN == game::Screen::LANDSCAPE {
+        true => Ok(()),
+        false => Err(format!(
+            "{} has a {} by {} screen, but the shell's menus only lay out on the 1280 by 720 landscape screen; \
+             play it without --shell",
+            G::NAME,
+            G::SCREEN.size[0],
+            G::SCREEN.size[1]
+        )),
+    }
+}
+
+/// The placement setup for `G` in a drawable of `drawable` pixels with the window's insets in drawable pixels
+/// (top, bottom, left, right, as the runner reads them), each clamped to the drawable; `phone` aligns a portrait
+/// frame to the bottom (E5 rule 9).
+pub fn screen_setup<G: Game>(
+    drawable: [u32; 2],
+    insets_tblr: [u32; 4],
+    phone: bool,
+) -> game::ScreenSetup {
+    let [l, t, r, b] = crate::platform::screen_insets(insets_tblr);
+    let [w, h] = drawable;
+    game::ScreenSetup {
+        screen: G::SCREEN,
+        insets: [l.min(w), t.min(h), r.min(w), b.min(h)],
+        phone,
+    }
 }
 
 fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
@@ -1034,6 +1099,8 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         suspended: false,
         platform,
         safe: [0.0; 4],
+        insets: [0; 4],
+        screen_view: None,
         resume_pending: false,
         #[cfg(target_os = "ios")]
         keyboard: crate::input::HidKeys::default(),
