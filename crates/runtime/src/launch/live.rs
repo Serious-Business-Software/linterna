@@ -1,0 +1,210 @@
+//! The one session a host is playing (E4 rules 9 to 12 and 17): the only way a runner steps its session or replaces
+//! it, so saving before cycling, playback never writing and replacements always relaunching hold on every host.
+
+use super::{HostClock, LaunchDriver, ProfileStore};
+use fixed::StateHash;
+use game::launch::{END_SESSION, PROFILE};
+use game::session::{Session, SessionError};
+use game::{Game, Inputs};
+
+/// The session a host plays, with the launch driver that keeps its profile when the game uses launch contexts.
+pub struct LiveSession<G: Game, S, C> {
+    session: Session<G>,
+    config: serde_json::Value,
+    seed: u32,
+    snapshot_every: u32,
+    driver: Option<LaunchDriver<S, C>>,
+    playback: bool,
+    /// The entry of the session to start before the next tick.
+    pending: Option<u32>,
+    /// Ticks since the last restart check, and whether the next tick checks anyway (after a resume).
+    since_check: u32,
+    check_now: bool,
+    /// When the host left the foreground (wall seconds), and whether a long background ended this session.
+    background: Option<i64>,
+    long_background: bool,
+    cycled: bool,
+    warnings: Vec<String>,
+}
+
+impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
+    fn with(session: Session<G>, config: serde_json::Value, seed: u32, every: u32) -> Self {
+        LiveSession {
+            session,
+            config,
+            seed,
+            snapshot_every: every,
+            driver: None,
+            playback: false,
+            pending: None,
+            since_check: 0,
+            check_now: false,
+            background: None,
+            long_background: false,
+            cycled: false,
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Live play: with a driver, the first session comes from `driver.next_launch(0)` and `seed` is ignored;
+    /// without one the session is `config` and `seed` exactly as before.
+    pub fn live(
+        config: serde_json::Value,
+        seed: u32,
+        driver: Option<LaunchDriver<S, C>>,
+        snapshot_every: u32,
+    ) -> Result<Self, SessionError> {
+        let session = Session::from_json(config.clone(), seed, snapshot_every)?;
+        let mut live = LiveSession::with(session, config, seed, snapshot_every);
+        if let Some(driver) = driver {
+            live.driver = Some(driver);
+            live.session = live.launch(0)?;
+        }
+        Ok(live)
+    }
+
+    /// Playback of a recording: this session, never written, replaced or restarted.
+    pub fn playback(session: Session<G>) -> Self {
+        let mut live = LiveSession::with(session, serde_json::Value::Null, 0, 1);
+        live.playback = true;
+        live
+    }
+
+    fn launch(&mut self, entry: u32) -> Result<Session<G>, SessionError> {
+        let Some(driver) = self.driver.as_mut() else {
+            return Session::from_json(self.config.clone(), self.seed, self.snapshot_every);
+        };
+        let (seed, context) = driver.next_launch(entry);
+        Session::from_json_launched(
+            self.config.clone(),
+            seed,
+            Some(context),
+            self.snapshot_every,
+        )
+    }
+
+    pub fn session(&self) -> &Session<G> {
+        &self.session
+    }
+
+    pub fn driver(&self) -> Option<&LaunchDriver<S, C>> {
+        self.driver.as_ref()
+    }
+
+    pub fn driver_mut(&mut self) -> Option<&mut LaunchDriver<S, C>> {
+        self.driver.as_mut()
+    }
+
+    /// Whether a restart at rest is due now (rule 11): checked once per second of game time and after a resume.
+    fn restart_due(&mut self) -> bool {
+        if !(self.check_now || self.since_check >= G::TICK_RATE.max(1)) {
+            return false;
+        }
+        (self.check_now, self.since_check) = (false, 0);
+        let Some(driver) = self.driver.as_mut() else {
+            return false;
+        };
+        if !G::restartable(self.session.state()) {
+            return false;
+        }
+        let started = self.session.launch().and_then(|l| l.date);
+        let today = driver.clock_mut().today();
+        self.long_background || (today.is_some() && today != started)
+    }
+
+    /// Starts the pending new session, if any (an END_SESSION or a due restart), before the host builds the next
+    /// tick's inputs. Returns whether it started one; a second call does nothing.
+    pub fn begin_tick(&mut self) -> bool {
+        if self.playback || self.driver.is_none() {
+            return false;
+        }
+        if self.pending.is_none() && self.restart_due() {
+            self.pending = Some(0);
+        }
+        let Some(entry) = self.pending.take() else {
+            return false;
+        };
+        match self.launch(entry) {
+            Ok(session) => {
+                self.session = session;
+                (self.long_background, self.since_check, self.cycled) = (false, 0, true);
+                true
+            }
+            Err(e) => {
+                self.warnings.push(format!("new session not started: {e}"));
+                false
+            }
+        }
+    }
+
+    /// Steps one tick: starts a pending session, steps, saves the profile if the tick emitted `PROFILE`, and keeps
+    /// the last `END_SESSION` for the next tick. `session().events()` afterwards are this tick's.
+    pub fn step(&mut self, inputs: &Inputs) -> StateHash {
+        self.begin_tick();
+        let hash = self.session.step(inputs);
+        self.since_check = self.since_check.saturating_add(1);
+        if let Some(driver) = self.driver.as_mut().filter(|_| !self.playback) {
+            let events = self.session.events();
+            if events.iter().any(|e| e.kind == PROFILE) {
+                driver.save_profile(G::profile(self.session.state()));
+            }
+            if let Some(end) = events.iter().rev().find(|e| e.kind == END_SESSION) {
+                self.pending = Some(end.id);
+            }
+        }
+        hash
+    }
+
+    /// Replaces the session with a new one on `config` (a config reload or the web restart): relaunched with the
+    /// latest profile for a launch game, as before for any other. Refused in playback.
+    pub fn replace_config(&mut self, config: serde_json::Value) -> Result<(), SessionError> {
+        if self.playback {
+            return Err(SessionError::Config("a recording is playing".into()));
+        }
+        let old = std::mem::replace(&mut self.config, config);
+        match self.launch(0) {
+            Ok(session) => {
+                (self.session, self.pending, self.cycled) = (session, None, true);
+                Ok(())
+            }
+            Err(e) => {
+                self.config = old;
+                Err(e)
+            }
+        }
+    }
+
+    /// The host left the foreground; a repeat keeps the first start.
+    pub fn backgrounded(&mut self) {
+        if let (None, Some(driver)) = (self.background, self.driver.as_mut()) {
+            self.background = Some(driver.clock_mut().wall_secs());
+        }
+    }
+
+    /// The host is back after `monotonic_secs` by its own clock. The background's length is the larger of that and
+    /// the wall-clock difference (rule 12). Without a `backgrounded` first, nothing happens.
+    pub fn foregrounded(&mut self, monotonic_secs: u64) {
+        let (Some(start), Some(driver)) = (self.background.take(), self.driver.as_mut()) else {
+            return;
+        };
+        let wall = u64::try_from(driver.clock_mut().wall_secs().saturating_sub(start)).unwrap_or(0);
+        if wall.max(monotonic_secs) >= u64::from(G::BACKGROUND_RESTART_SECS) {
+            self.long_background = true;
+        }
+        self.check_now = true;
+    }
+
+    /// Whether a new session started since the last call, so the host resets per-session state.
+    pub fn take_cycled(&mut self) -> bool {
+        std::mem::take(&mut self.cycled)
+    }
+
+    /// Warnings since the last call, the driver's included.
+    pub fn take_warnings(&mut self) -> Vec<String> {
+        let mut warnings = std::mem::take(&mut self.warnings);
+        if let Some(driver) = self.driver.as_mut() {
+            warnings.extend(driver.take_warnings());
+        }
+        warnings
+    }
+}

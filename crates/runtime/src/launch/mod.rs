@@ -3,7 +3,9 @@
 //! `docs/superpowers/specs/2026-12-12-launch-context-contract.md`.
 
 mod driver;
+mod live;
 mod store;
 
 pub use driver::{HostClock, LaunchDriver, MAX_PROFILE_BYTES, ScriptedClock, SeedPolicy};
+pub use live::LiveSession;
 pub use store::{MemoryProfile, ProfileStore, SlotProfile, profile_slot};
