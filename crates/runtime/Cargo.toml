@@ -35,4 +35,5 @@ gilrs = { version = "0.11", optional = true }
 ios_native = { path = "../ios_native" }
 
 [dev-dependencies]
+gif = { version = "0.13", default-features = false, features = ["std"] }
 pong = { path = "../pong" }

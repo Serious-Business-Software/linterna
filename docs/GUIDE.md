@@ -277,6 +277,8 @@ let pixel = shots.image(&session, [320, 180])?.pixel(10, 10); // or read the pix
 
 The world is framed by the game's `view` at the image's aspect, and screen-space items by the 1280x720 virtual screen, as in a window of that size. It needs a GPU (any Metal, Vulkan or DirectX device, or a software one such as lavapipe) and fails with the reason when there is none. A `cargo run --example shots` in your crate is a good home for it.
 
+A replay becomes a clip the same way: `linterna::clip::save_gif::<MyGame>(&replay, &ClipSpec { from: 0, to: 600, every: 2, size: [640, 360] }, path)` draws the state after ticks 0, 2, 4, ... 600 into a looping animated GIF (`save_png_sequence` writes `tick-NNNNNN.png` files instead). It steps the replay from tick 0 and stops with the tick if a hash no longer matches, holds one frame at a time, and allows 600 frames of at most 1920 pixels a side. GIF delays are in hundredths of a second with a floor of 2, so every tick at 60 Hz plays at 50 frames a second; `every: 2` keeps real time. It comes with the facade's `window` feature, on by default.
+
 ## Watch a run
 
 A game listed in `crates/app/src/registry.rs` can be recorded and played back in a window, with sound:

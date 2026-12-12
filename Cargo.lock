@@ -2542,6 +2542,7 @@ dependencies = [
  "audio",
  "fixed",
  "game",
+ "gif",
  "gilrs",
  "ios_native",
  "pollster",

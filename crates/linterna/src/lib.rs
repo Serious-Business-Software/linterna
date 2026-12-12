@@ -46,6 +46,14 @@ pub mod screenshot {
     pub use runtime::screenshot::{RgbaImage, SIZE, Screenshots, save_png};
 }
 
+/// Clips from a replay (QW-2): a replay's tick range drawn headlessly as a looping animated GIF
+/// ([`save_gif`](clip::save_gif)) or a PNG sequence ([`save_png_sequence`](clip::save_png_sequence)), checked against
+/// the replay's hashes as it goes.
+#[cfg(feature = "window")]
+pub mod clip {
+    pub use runtime::clip::{ClipSpec, clip_each, clip_frames, save_gif, save_png_sequence};
+}
+
 /// App Store screenshots (Q3-3): the display sizes App Store Connect needs and the headless capture of a game's
 /// `Game::store_scenes` at them. `cargo xtask screenshots <game> --app-store` makes them with [`Play::run`].
 #[cfg(feature = "window")]
