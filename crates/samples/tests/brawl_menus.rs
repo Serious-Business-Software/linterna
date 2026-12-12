@@ -4,10 +4,10 @@
 
 use linterna::bindings::{Action, ActionMap, InputSource};
 use linterna::prelude::*;
+use samples::brawl::Effects;
 use samples::brawl::flow::{DEMO_AFTER, Mode, Phase, Screen};
 use samples::brawl::roster::{Brawler, Stage};
 use samples::brawl::{BINDINGS, DEFAULT, Knockabout};
-use samples::juice::Effects;
 
 fn session(seed: u32) -> Session<Knockabout> {
     Session::<Knockabout>::new(DEFAULT, seed, 60).unwrap()

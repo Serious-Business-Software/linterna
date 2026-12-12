@@ -1,8 +1,8 @@
 //! Knockabout is a web game: a person plays it with its sounds, its config overrides are checked before a restart,
 //! and the browser build starts from the same config as the desktop, with hit stop, shake, sparks and slow motion on.
 
+use samples::brawl::Effects;
 use samples::brawl::{DEFAULT, Knockabout};
-use samples::juice::Effects;
 
 #[test]
 fn knockabout_is_a_web_game_with_sound() {

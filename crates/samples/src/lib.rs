@@ -6,7 +6,6 @@
 
 pub mod brawl;
 pub mod dodge;
-pub mod juice;
 pub mod platformer;
 pub mod popfall;
 pub mod portrait;

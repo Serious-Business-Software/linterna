@@ -23,7 +23,6 @@ use runtime::bindings::ActionMap;
     feature = "survival",
     feature = "playground",
     feature = "wickwood",
-    feature = "juice",
     feature = "knockabout",
     feature = "teatime"
 ))]
@@ -87,8 +86,6 @@ pub const GAMES: &[&str] = &[
     "playground",
     #[cfg(feature = "wickwood")]
     "wickwood",
-    #[cfg(feature = "juice")]
-    "juice",
     #[cfg(feature = "knockabout")]
     "knockabout",
     #[cfg(feature = "teatime")]
@@ -151,9 +148,6 @@ pub fn start(
 /// Wickwood's built-in default config.
 #[cfg(feature = "wickwood")]
 pub(crate) const WICKWOOD_CONFIG: &str = include_str!("../../wickwood/wickwood.json");
-/// Juice lab's built-in default config: every effect off.
-#[cfg(feature = "juice")]
-pub(crate) const JUICE_CONFIG: &str = include_str!("../../samples/juice.json");
 /// Knockabout's built-in default config: hit stop, shake, sparks and slow motion on the deciding knockout.
 #[cfg(feature = "knockabout")]
 pub(crate) const KNOCKABOUT_CONFIG: &str = include_str!("../../samples/knockabout.json");
@@ -189,7 +183,6 @@ pub fn game_audio_player<B: audio::AudioBackend>(
     feature = "survival",
     feature = "playground",
     feature = "wickwood",
-    feature = "juice",
     feature = "knockabout",
     feature = "teatime"
 ))]
@@ -225,8 +218,6 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
         ),
         #[cfg(feature = "wickwood")]
         "wickwood" => validate_restart::<wickwood::Wickwood>(WICKWOOD_CONFIG, sets),
-        #[cfg(feature = "juice")]
-        "juice" => validate_restart::<samples::juice::JuiceLab>(JUICE_CONFIG, sets),
         #[cfg(feature = "knockabout")]
         "knockabout" => validate_restart::<samples::brawl::Knockabout>(KNOCKABOUT_CONFIG, sets),
         #[cfg(feature = "teatime")]

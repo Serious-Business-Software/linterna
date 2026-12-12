@@ -14,8 +14,6 @@ const WICKWOOD_PAGE: &str = include_str!("../assets/wickwood.html");
 const WICKWOOD_EMBED: &str = include_str!("../assets/wickwood-embed.html");
 /// The script both Wickwood pages share: it loads the module when Play is pressed.
 const WICKWOOD_SCRIPT: &str = include_str!("../assets/wickwood.js");
-/// Juice lab's page: the canvas, a Play button and the keys.
-const JUICE_PAGE: &str = include_str!("../assets/juice.html");
 /// Knockabout's page: the canvas, a Play button (whose click also starts the sound) and both players' keys.
 const KNOCKABOUT_PAGE: &str = include_str!("../assets/knockabout.html");
 /// Teatime's page: the canvas, a Play button, the keys and a captions switch.
@@ -52,10 +50,6 @@ pub fn wickwood_embed() -> &'static str {
 
 pub fn wickwood_script() -> &'static str {
     WICKWOOD_SCRIPT
-}
-
-pub fn juice_page() -> &'static str {
-    JUICE_PAGE
 }
 
 pub fn knockabout_page() -> &'static str {
@@ -172,7 +166,7 @@ pub struct WebGame {
 }
 
 /// Every browser game `cargo xtask web` builds.
-pub static GAMES: [WebGame; 8] = [
+pub static GAMES: [WebGame; 7] = [
     WebGame {
         name: "pong",
         files: &[("index.html", PAGE)],
@@ -196,10 +190,6 @@ pub static GAMES: [WebGame; 8] = [
             ("embed.html", WICKWOOD_EMBED),
             ("play.js", WICKWOOD_SCRIPT),
         ],
-    },
-    WebGame {
-        name: "juice",
-        files: &[("index.html", JUICE_PAGE)],
     },
     WebGame {
         name: "knockabout",

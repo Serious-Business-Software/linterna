@@ -5,10 +5,10 @@
 
 use linterna::game::replay::verify;
 use linterna::prelude::*;
+use samples::brawl::Effects;
 use samples::brawl::flow::{BrawlState, DEMO_AFTER, Mode, Phase, Screen};
 use samples::brawl::look::frame_index;
 use samples::brawl::{DEFAULT, Knockabout};
-use samples::juice::Effects;
 
 fn session(seed: u32) -> Session<Knockabout> {
     Session::<Knockabout>::new(DEFAULT, seed, 60).unwrap()
