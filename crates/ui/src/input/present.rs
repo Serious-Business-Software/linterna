@@ -2,7 +2,7 @@
 //! while no button is held; the wheel scrolling the scroll area under the pointer; and the scroll offsets moved
 //! the least that shows a newly focused widget whole. Nothing here reaches `Inputs`.
 
-use super::{Cx, UiCue, UiPointer, on_screen};
+use super::{Cx, UiCue, UiPointer};
 use crate::UiView;
 use crate::layout::PX;
 use crate::view::reveal;
@@ -15,7 +15,7 @@ const NOTCH: i64 = 40;
 pub(crate) fn hover(cx: &mut Cx, view: &mut UiView, p: UiPointer) {
     let now = p
         .pos
-        .filter(|&pos| on_screen(pos))
+        .filter(|&pos| cx.layout.on_screen(pos))
         .and_then(|pos| cx.layout.hit(pos, false))
         .map(|h| h.id);
     if now != view.hover {
@@ -28,7 +28,10 @@ pub(crate) fn hover(cx: &mut Cx, view: &mut UiView, p: UiPointer) {
 
 /// The wheel scrolls the topmost scroll area in scope whose visible part is under the pointer.
 pub(crate) fn wheel(cx: &mut Cx, view: &mut UiView, p: UiPointer) {
-    let Some(pos) = p.pos.filter(|&pos| p.wheel != 0 && on_screen(pos)) else {
+    let Some(pos) = p
+        .pos
+        .filter(|&pos| p.wheel != 0 && cx.layout.on_screen(pos))
+    else {
         return;
     };
     let (x, y) = (i64::from(pos.x.raw()), i64::from(pos.y.raw()));

@@ -1,17 +1,22 @@
 //! Placing root panels (Fixed rule 9): against the virtual screen, the safe area, or a world point projected
 //! through the camera's view (Clarifications) and then moved the least distance into the safe area.
 
-use super::SCREEN;
 use super::flow::{Ctx, along, floor_px, parts, px};
 use game::widget::{Frame, Place};
 
 impl Ctx<'_> {
+    /// The game's screen in raw units (`env.screen`).
+    fn screen(&self) -> [i64; 2] {
+        self.env.screen.size.map(|v| px(i32::from(v)))
+    }
+
     /// The safe area: the virtual screen inset by the environment's safe-area insets.
     pub fn safe_rect(&self) -> [i64; 4] {
         let s = self.env.safe_area;
         let (left, top) = (px(s.left), px(s.top));
-        let w = (px(SCREEN[0]) - left - px(s.right)).max(0);
-        let h = (px(SCREEN[1]) - top - px(s.bottom)).max(0);
+        let [sw, sh] = self.screen();
+        let w = (sw - left - px(s.right)).max(0);
+        let h = (sh - top - px(s.bottom)).max(0);
         [left, top, w, h]
     }
 
@@ -23,8 +28,10 @@ impl Ctx<'_> {
             return None;
         }
         let d = view.center.delta_to(at);
-        let half = [px(SCREEN[0]) / 2, px(SCREEN[1]) / 2];
-        let scale = |v: i32| (i64::from(v) * 360 * super::PX).div_euclid(hh);
+        let [sw, sh] = self.screen();
+        let half = [sw / 2, sh / 2];
+        let fh = i64::from(self.env.screen.size[1]);
+        let scale = |v: i32| (i64::from(v) * fh * super::PX).div_euclid(2 * hh);
         Some([
             floor_px(half[0] + scale(d.x.0)),
             floor_px(half[1] - scale(d.y.0)),
@@ -32,7 +39,8 @@ impl Ctx<'_> {
     }
 
     pub fn root(&mut self, i: usize) {
-        let screen = [0, 0, px(SCREEN[0]), px(SCREEN[1])];
+        let [sw, sh] = self.screen();
+        let screen = [0, 0, sw, sh];
         let place = self
             .widget(i)
             .place

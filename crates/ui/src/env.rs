@@ -77,11 +77,14 @@ pub struct UiEnv {
     pub last_input: InputKind,
     /// The label each prompt shows per kind of input, from the player's bindings.
     pub prompts: PromptTable,
+    /// The game's virtual screen (`Game::SCREEN`): its size is what layout places on, and its touch target the least
+    /// touch area. The landscape screen by default.
+    pub screen: game::Screen,
 }
 
 impl UiEnv {
     /// 100% text, normal contrast, English, motion on, default controls, no safe-area insets, keyboard and mouse,
-    /// and the default prompt labels.
+    /// the default prompt labels, and the landscape screen.
     pub fn headless() -> UiEnv {
         UiEnv {
             text_scale: TextScale::P100,
@@ -92,6 +95,7 @@ impl UiEnv {
             safe_area: Insets::default(),
             last_input: InputKind::KeyboardMouse,
             prompts: PromptTable::new(),
+            screen: game::Screen::LANDSCAPE,
         }
     }
 }

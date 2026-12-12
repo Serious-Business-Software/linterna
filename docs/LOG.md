@@ -6750,3 +6750,11 @@ Plan: the portrait contract's rule 6. `Builtin::on_screen` puts the placed frame
 The first failing test is `crates/render/tests/transition_covers_the_portrait_frame.rs`, which does not compile on the parent because `Builtin::on_screen`, `Context::screen` and `frame_uniforms_px` are missing.
 
 Results: every transition shape at two coverages on a bottom-aligned phone frame with insets, a pillarboxed desktop window and an exact portrait output matches the CPU reference (Near); full coverage covers the bars and the frame; a landscape setup gives byte-identical output to no setup; `on_screen` leaves other built-ins unchanged. Clippy and fmt pass; the `render` suite passes.
+
+## [E5-4] The UI toolkit lays out on the game's screen
+
+Plan: the portrait contract's rule 12. `UiEnv::screen` (the landscape screen in `headless()`) replaces `[1280, 720]` in layout: the screen and safe frames, world points (scaled by half the screen's height over the view's half height), the tooltip's clamp, the modal scrim, and whether a pointer is on the screen (now `Layout::on_screen`, from the screen it was laid out on). Touch areas grow to the screen's `touch_target` in place of 48.
+
+The first failing test is `crates/ui/tests/portrait_layout_places_on_the_game_screen.rs`, which does not compile on the parent because `UiEnv::screen` is missing.
+
+Results: nine anchors land on 720 by 1280 and on the safe frame with phone insets; a world point projects through the camera onto the portrait screen and a far one moves into the safe area; slots at the bottom right get touch areas 100 tall cut at their neighbour; a touch held 1260 rows down shows the tooltip, which stays inside the safe area; the scrim covers 720 by 1280; a landscape env lays out and draws exactly as the headless one, and an empty landscape layout still equals the default. Clippy and fmt pass; the `ui` suite passes; the workspace builds with all targets.

@@ -40,8 +40,9 @@ pub(crate) fn tooltip(p: &mut Painter, scene: &Scene) {
     let r = scene.rect(i);
     let safe = scene.env.safe_area;
     let (left, top) = (i32::from(safe.left), i32::from(safe.top));
-    let right = 1280 - i32::from(safe.right) - w;
-    let bottom = 720 - i32::from(safe.bottom) - h;
+    let [sw, sh] = scene.env.screen.size.map(i32::from);
+    let right = sw - i32::from(safe.right) - w;
+    let bottom = sh - i32::from(safe.bottom) - h;
     let x = r[0].min(right).max(left);
     let y = (r[1] + r[3] + 8).min(bottom).max(top);
     (p.layer, p.clip) = (TOOLTIP_LAYER, None);

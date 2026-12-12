@@ -3,7 +3,7 @@
 //! slot, starts a drag that gives one `Move` when lifted over another slot. Only the first contact counts.
 
 use super::pointer::release;
-use super::{Cx, TouchPhase, UiCue, UiTouch, on_screen};
+use super::{Cx, TouchPhase, UiCue, UiTouch};
 use crate::UiView;
 use crate::layout::slider_at;
 use fixed::Vec2Fx;
@@ -41,7 +41,8 @@ pub(crate) fn far(a: Vec2Fx, b: Vec2Fx, px: i64) -> bool {
 
 /// The widget under `p`, by touch areas for a touch, on the virtual screen only.
 fn under(cx: &Cx, p: Vec2Fx, touch: bool) -> Option<WidgetId> {
-    on_screen(p)
+    cx.layout
+        .on_screen(p)
         .then(|| cx.layout.hit(p, touch))
         .flatten()
         .map(|h| h.id)

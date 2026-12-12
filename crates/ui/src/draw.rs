@@ -162,7 +162,8 @@ fn paint(
                 let scrim = theme.color("scrim", env.contrast);
                 if shown {
                     p.shift = 0;
-                    p.fill([0, 0, 1280, 720], scrim.unwrap_or(Rgba::new(0, 0, 0, 179)));
+                    let [w, h] = env.screen.size.map(i32::from);
+                    p.fill([0, 0, w, h], scrim.unwrap_or(Rgba::new(0, 0, 0, 179)));
                 }
                 modals += 1;
                 MODAL_LAYER + (modals - 1).min(MODAL_LAYER_COUNT)

@@ -4,7 +4,7 @@
 //! shows its ghost and drops it on release.
 
 use super::touch::{drop_at, far};
-use super::{Cx, UiCue, on_screen};
+use super::{Cx, UiCue};
 use crate::UiView;
 use crate::layout::{slider_at, tab_at};
 use fixed::Vec2Fx;
@@ -39,7 +39,7 @@ impl Mouse {
     /// The widget a held press is on while the pointer is over it, unless it is being dragged.
     pub fn pressing(&self, cx: &Cx, p: super::UiPointer) -> Option<WidgetId> {
         let press = self.press.filter(|press| !press.dragging)?;
-        let over = p.pos.filter(|&pos| on_screen(pos))?;
+        let over = p.pos.filter(|&pos| cx.layout.on_screen(pos))?;
         (cx.layout.hit(over, false)?.id == press.target).then_some(press.target)
     }
 
@@ -54,7 +54,7 @@ impl Mouse {
         let up = self.buttons & !p.buttons;
         self.buttons = p.buttons;
         self.consumed &= !up;
-        let at = p.pos.filter(|&pos| on_screen(pos));
+        let at = p.pos.filter(|&pos| cx.layout.on_screen(pos));
         if let (Some(press), Some(pos)) = (self.press.as_mut(), p.pos) {
             held(cx, view, press, pos, out);
         }

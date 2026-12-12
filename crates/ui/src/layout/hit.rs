@@ -40,6 +40,7 @@ pub(crate) fn targets(
     tree: &UiTree,
     rects: &[[i64; 4]],
     clips: &[Option<[i64; 4]>],
+    least: u16,
 ) -> Vec<Target> {
     let widgets = tree.widgets();
     let root = |mut i: usize| {
@@ -70,7 +71,7 @@ pub(crate) fn targets(
         .collect();
     let reals: Vec<[i64; 4]> = list.iter().map(|(t, _)| t.rect).collect();
     for (k, (t, clip)) in list.iter_mut().enumerate() {
-        let mut e = grow(t.rect);
+        let mut e = grow(t.rect, px(i32::from(least)));
         for (j, &o) in reals.iter().enumerate() {
             if j != k {
                 e = cut(e, t.rect, o);
@@ -89,14 +90,14 @@ pub(crate) fn targets(
     list.into_iter().map(|(t, _)| t).collect()
 }
 
-/// `e` grown about its centre to at least 48 by 48 virtual pixels.
-fn grow(e: [i64; 4]) -> [i64; 4] {
+/// `e` grown about its centre to at least `least` by `least` (raw units; the screen's touch target).
+fn grow(e: [i64; 4], least: i64) -> [i64; 4] {
     let mut out = e;
     for a in 0..2 {
         let len = e[a + 2] - e[a];
-        if len < px(48) {
-            out[a] = e[a] - floor_px((px(48) - len).div_euclid(2));
-            out[a + 2] = out[a] + px(48);
+        if len < least {
+            out[a] = e[a] - floor_px((least - len).div_euclid(2));
+            out[a + 2] = out[a] + least;
         }
     }
     out

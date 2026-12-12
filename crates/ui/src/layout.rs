@@ -77,9 +77,20 @@ pub struct Layout {
     scrolls: BTreeMap<WidgetId, [i64; 3]>,
     ids: BTreeMap<WidgetId, usize>,
     targets: Vec<hit::Target>,
+    /// The screen laid out on, which pointers must be on to hit anything; `None` (the default) is the landscape one.
+    screen: Option<[u16; 2]>,
 }
 
 impl Layout {
+    /// Whether `p` is on the screen this was laid out on, outside the bars (E5 rule 12).
+    pub(crate) fn on_screen(&self, p: fixed::Vec2Fx) -> bool {
+        let [w, h] = self
+            .screen
+            .unwrap_or(game::Screen::LANDSCAPE.size)
+            .map(|v| i32::from(v) << 16);
+        (0..w).contains(&p.x.raw()) && (0..h).contains(&p.y.raw())
+    }
+
     pub fn rect(&self, id: WidgetId) -> Option<UiRect> {
         self.ids.get(&id).map(|&i| self.rects[i])
     }
@@ -161,7 +172,9 @@ pub fn layout(
         .enumerate()
         .filter_map(|(i, w)| Some((w.id?, i)))
         .collect();
-    let targets = hit::targets(tree, &ctx.rects, &ctx.clips);
+    let least = ctx.env.screen.touch_target;
+    let targets = hit::targets(tree, &ctx.rects, &ctx.clips, least);
+    let screen = ctx.env.screen.size;
     let rects = ctx.rects.iter().map(|&r| UiRect::raw(r)).collect();
     (
         Layout {
@@ -176,6 +189,7 @@ pub fn layout(
             scrolls: ctx.scrolls,
             ids,
             targets,
+            screen: (screen != game::Screen::LANDSCAPE.size).then_some(screen),
         },
         ctx.warnings,
     )

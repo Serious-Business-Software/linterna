@@ -240,9 +240,3 @@ fn target(action: UiAction) -> WidgetId {
         UiAction::Back => WidgetId::default(),
     }
 }
-
-/// Whether `p` is on the virtual screen, outside the letterbox bars.
-pub(crate) fn on_screen(p: Vec2Fx) -> bool {
-    let [w, h] = crate::SCREEN.map(|v| v << 16);
-    (0..w).contains(&p.x.raw()) && (0..h).contains(&p.y.raw())
-}
