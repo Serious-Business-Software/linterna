@@ -6892,3 +6892,11 @@ The first failing tests are `xtask/tests/ios_fixture_plist.rs` and `ios_fixture_
 Gate flags: `--allow-protected-edits` for the seven retired tests, `xtask/Cargo.toml` (their manifest) and `crates/devtools/Cargo.toml` (adds `clap`).
 
 Results: the new tests and `ios_bump_build` pass; clippy on `devtools` and `xtask` with all targets is clean.
+
+## [GS-3c] The browser build moves to `devtools::web`
+
+Plan (games split plan, section 3): `xtask/src/web.rs` moves to `crates/devtools/src/web.rs` (git pairs it as a rename) and keeps only the game-agnostic build: `locked_version`, `check_bindgen_version`, `bindgen_install_args`, installing the matching wasm-bindgen tool, the size-oriented `cargo rustc` and wasm-bindgen invocations, `write_pages` and the compressed-size `report`. `devtools::web::build(root, &WebBuild { package, features, pages, out })` builds any package's library (default features, or only the listed ones) into `out` with its pages, so a game repository's `xtask` builds its own browser crate; `cargo_args(package, features)` gives the cargo arguments, and `OUTPUT_FILES` and `TARGET` are `pub`. The engine's part (the page constants and functions, `WebGame`, `GAMES`, `game`, `cargo_args(game)`, `build_game` and `build`) is an inline `pub mod web` in `xtask/src/lib.rs` that re-exports `devtools::web::*`, so every `xtask::web` import, `bundle.rs`'s `web::OUTPUT_FILES` and the gate's `crate::web::locked_version` still resolve, and the cargo arguments for the `web` crate are unchanged.
+
+Gate flags: `--allow-large-step "move of xtask/src/web.rs into devtools"` and `--no-test-reason "moves the web build into devtools; behavior unchanged"`.
+
+Results: clippy on `devtools` and `xtask` with all targets is clean; the xtask `web_*` tests pass unchanged.
