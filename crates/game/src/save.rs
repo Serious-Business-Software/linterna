@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod slots;
-pub use slots::{Listed, MemoryStore, SaveStore, Saves, valid_slot};
+pub use slots::{Listed, MemoryStore, SaveStore, Saves, SharedStore, valid_slot};
 
 /// The `format` every save document carries.
 pub const SAVE_FORMAT: &str = "linterna-save";
@@ -185,15 +185,9 @@ impl SaveFile {
                 supported: SAVE_FORMAT_VERSION,
             });
         }
-        let text = text.trim_end();
-        let body = text
-            .rfind(CHECKSUM_KEY)
-            .filter(|&at| text.len() == at + CHECKSUM_KEY.len() + 18 && text.ends_with("\"}"))
-            .map(|at| (&text[..at], &text[at + CHECKSUM_KEY.len()..text.len() - 2]));
-        let Some((body, sum)) = body else {
+        let Some((body, sum)) = split_sealed(text) else {
             return Err(SaveError::Corrupt("the checksum is missing".into()));
         };
-        let body = format!("{body}}}");
         if checksum(&body) != sum {
             return Err(SaveError::Corrupt("the checksum does not match".into()));
         }
@@ -202,9 +196,7 @@ impl SaveFile {
 
     /// The document as JSON text, ending with the checksum of the exact text before it.
     pub fn to_json(&self) -> String {
-        let body = serde_json::to_string(self).expect("a save file is plain JSON");
-        let sum = checksum(&body);
-        format!("{}{CHECKSUM_KEY}{sum}\"}}", &body[..body.len() - 1])
+        seal(&serde_json::to_string(self).expect("a save file is plain JSON"))
     }
 
     /// The listing details of this save, as kept in `slot`.
@@ -257,6 +249,32 @@ impl SaveFile {
 fn read_state<G: SaveGame>(state: Value) -> Result<G::State, SaveError> {
     serde_json::from_value(state)
         .map_err(|e| SaveError::Corrupt(format!("the state does not load: {e}")))
+}
+
+/// `body`, a JSON object's text, ended with the checksum of the exact text before it, as every save ends.
+pub fn seal(body: &str) -> String {
+    let sum = checksum(body);
+    let open = body.trim_end().strip_suffix('}').unwrap_or(body);
+    format!("{open}{CHECKSUM_KEY}{sum}\"}}")
+}
+
+/// The checksum that ends a sealed document (see [`seal`]), if it is there and matches the text before it. It is
+/// the document's content hash: equal for equal documents, and checked without parsing.
+pub fn sealed_hash(text: &str) -> Option<&str> {
+    let (body, sum) = split_sealed(text)?;
+    (checksum(&body) == sum).then_some(sum)
+}
+
+/// The text before the checksum (with the closing brace put back) and the checksum, if the document ends with one.
+fn split_sealed(text: &str) -> Option<(String, &str)> {
+    let text = text.trim_end();
+    let at = text
+        .rfind(CHECKSUM_KEY)
+        .filter(|&at| text.len() == at + CHECKSUM_KEY.len() + 18 && text.ends_with("\"}"))?;
+    Some((
+        format!("{}}}", &text[..at]),
+        &text[at + CHECKSUM_KEY.len()..text.len() - 2],
+    ))
 }
 
 /// The engine's 64-bit checksum of `text`, as 16 hex digits.

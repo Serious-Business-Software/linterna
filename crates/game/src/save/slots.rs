@@ -160,3 +160,69 @@ fn check(slot: &str) -> Result<(), SaveError> {
         Err(SaveError::BadSlotName)
     }
 }
+
+/// A store shared between threads: the frame thread reads and loads, a writer thread writes, and a cloud sync
+/// compares and replaces, each holding the store's lock only for one call. A separate sync lock lets one sync run
+/// at a time.
+pub struct SharedStore<S> {
+    store: std::sync::Arc<std::sync::Mutex<S>>,
+    sync: std::sync::Arc<std::sync::Mutex<()>>,
+}
+
+impl<S> Clone for SharedStore<S> {
+    fn clone(&self) -> Self {
+        SharedStore {
+            store: self.store.clone(),
+            sync: self.sync.clone(),
+        }
+    }
+}
+
+impl<S> SharedStore<S> {
+    pub fn new(store: S) -> Self {
+        SharedStore {
+            store: std::sync::Arc::new(std::sync::Mutex::new(store)),
+            sync: std::sync::Arc::default(),
+        }
+    }
+
+    /// Runs `f` with the store locked, so a compare and a replace happen together.
+    pub fn with<T>(&self, f: impl FnOnce(&mut S) -> Result<T, String>) -> Result<T, String> {
+        f(&mut *self
+            .store
+            .lock()
+            .map_err(|_| "the save store is poisoned".to_string())?)
+    }
+
+    /// Holds the sync lock, waiting for a sync already running.
+    pub fn sync_lock(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.sync.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Holds the sync lock, or `None` while another sync runs.
+    pub fn try_sync_lock(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        match self.sync.try_lock() {
+            Ok(guard) => Some(guard),
+            Err(std::sync::TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => None,
+        }
+    }
+}
+
+impl<S: SaveStore> SaveStore for SharedStore<S> {
+    fn read(&self, slot: &str) -> Result<Option<String>, String> {
+        self.with(|s| s.read(slot))
+    }
+
+    fn write(&mut self, slot: &str, text: &str) -> Result<(), String> {
+        self.with(|s| s.write(slot, text))
+    }
+
+    fn remove(&mut self, slot: &str) -> Result<bool, String> {
+        self.with(|s| s.remove(slot))
+    }
+
+    fn slots(&self) -> Result<Vec<String>, String> {
+        self.with(|s| s.slots())
+    }
+}

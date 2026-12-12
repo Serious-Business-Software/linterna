@@ -9,9 +9,13 @@
 #![forbid(unsafe_code)]
 
 pub mod conformance;
+mod content;
 mod memory;
+mod record;
 
+pub use content::{Content, TOMBSTONE_FORMAT, save_meta, tombstone, verify};
 pub use memory::MemoryBackend;
+pub use record::{RECORD_SLOT, SyncRecord, Synced};
 
 use serde::{Deserialize, Serialize};
 

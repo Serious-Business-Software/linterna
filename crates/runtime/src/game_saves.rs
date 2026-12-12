@@ -2,6 +2,7 @@
 //! `TickCtx::load_from` emit, and the quick-save keys (F5 saves to [`QUICK_SLOT`], F8 loads it). Deciding is kept
 //! apart from doing, so it is tested without a window.
 
+pub use game::save::SharedStore;
 use game::save::{
     LOAD, SAVE, SaveError, SaveFile, SaveGame, SaveInfo, SaveStore, Saves, valid_slot,
 };
@@ -114,46 +115,6 @@ fn short_reason(slot: &str, err: &SaveError) -> String {
         SaveError::Unsaveable(_) => "This game cannot be saved".into(),
         SaveError::Store(_) => "The device refused the save".into(),
         SaveError::BadSlotName => format!("{slot} is not a slot name"),
-    }
-}
-
-/// A store shared between the frame thread, which reads and loads, and the writer thread, which writes.
-pub struct SharedStore<S>(pub std::sync::Arc<std::sync::Mutex<S>>);
-
-impl<S> Clone for SharedStore<S> {
-    fn clone(&self) -> Self {
-        SharedStore(self.0.clone())
-    }
-}
-
-impl<S> SharedStore<S> {
-    pub fn new(store: S) -> Self {
-        SharedStore(std::sync::Arc::new(std::sync::Mutex::new(store)))
-    }
-
-    fn with<T>(&self, f: impl FnOnce(&mut S) -> Result<T, String>) -> Result<T, String> {
-        f(&mut *self
-            .0
-            .lock()
-            .map_err(|_| "the save store is poisoned".to_string())?)
-    }
-}
-
-impl<S: SaveStore> SaveStore for SharedStore<S> {
-    fn read(&self, slot: &str) -> Result<Option<String>, String> {
-        self.with(|s| s.read(slot))
-    }
-
-    fn write(&mut self, slot: &str, text: &str) -> Result<(), String> {
-        self.with(|s| s.write(slot, text))
-    }
-
-    fn remove(&mut self, slot: &str) -> Result<bool, String> {
-        self.with(|s| s.remove(slot))
-    }
-
-    fn slots(&self) -> Result<Vec<String>, String> {
-        self.with(|s| s.slots())
     }
 }
 
