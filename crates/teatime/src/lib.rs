@@ -8,6 +8,7 @@
 
 pub mod script;
 pub mod sprites;
+pub mod tour;
 
 use linterna::game::dialogue::dialogue_box;
 use linterna::game::serde_fx;
