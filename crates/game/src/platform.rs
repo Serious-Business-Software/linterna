@@ -27,7 +27,12 @@ pub struct SafeArea {
 impl SafeArea {
     /// The safe part of the virtual screen as left, top, right and bottom edges.
     pub fn rect(&self) -> [i32; 4] {
-        let [w, h] = SCREEN_SIZE;
+        self.rect_in(SCREEN_SIZE.map(|v| v as u16))
+    }
+
+    /// The safe part of a virtual screen of `size` (`Game::SCREEN.size`) as left, top, right and bottom edges.
+    pub fn rect_in(&self, size: [u16; 2]) -> [i32; 4] {
+        let [w, h] = size.map(i32::from);
         [
             i32::from(self.left),
             i32::from(self.top),

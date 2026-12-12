@@ -7,7 +7,6 @@
 
 use fixed::{Fx, WorldPos};
 use game::{Color, DrawItem, DrawList, SCREEN_SIZE, Space};
-use render::frame::letterbox;
 
 use super::{ContactId, DeviceEvent, KeyCode, TouchPhase};
 
@@ -51,6 +50,7 @@ enum Role {
 #[derive(Clone, Debug)]
 pub struct TouchPad {
     viewport: [u32; 2],
+    screen: game::ScreenSetup,
     contacts: Vec<(ContactId, Role)>,
     sent: [bool; KEYS.len()],
     shown: bool,
@@ -61,6 +61,7 @@ impl TouchPad {
     pub fn new(viewport: [u32; 2]) -> Self {
         Self {
             viewport,
+            screen: game::ScreenSetup::default(),
             contacts: Vec::new(),
             sent: [false; KEYS.len()],
             shown: false,
@@ -188,16 +189,19 @@ impl TouchPad {
         held
     }
 
-    /// Drawable pixels to virtual screen units. Points in the letterbox bars land outside `0..SCREEN_SIZE`.
+    /// Maps touches through `setup`'s frame onto its screen from now on (E5 rule 7).
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.screen = setup;
+    }
+
+    /// Drawable pixels to virtual screen units. Points in the bars land outside the screen.
     fn to_screen(&self, px: [f32; 2]) -> [f32; 2] {
-        let [left, top, width, height] = letterbox(self.viewport).map(|n| n as f32);
+        let [left, top, width, height] = self.screen.place(self.viewport).rect.map(|n| n as f32);
+        let [fw, fh] = self.screen.screen.size.map(f32::from);
         if width <= 0. || height <= 0. {
             return [0., 0.];
         }
-        [
-            (px[0] - left) * SCREEN_SIZE[0] as f32 / width,
-            (px[1] - top) * SCREEN_SIZE[1] as f32 / height,
-        ]
+        [(px[0] - left) * fw / width, (px[1] - top) * fh / height]
     }
 }
 

@@ -237,6 +237,11 @@ impl RunnerInput {
         self.live.set_map(map);
     }
 
+    /// Maps pointers and contacts through `setup`'s frame onto its screen from now on (E5 rule 7).
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.live.set_screen(setup);
+    }
+
     pub fn take_text(&mut self, out: &mut Vec<TextEvent>) {
         self.live.take_text(out);
     }

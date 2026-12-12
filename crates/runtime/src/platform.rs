@@ -48,6 +48,27 @@ pub fn safe_area(size: [u32; 2], insets: [u32; 4]) -> SafeArea {
     }
 }
 
+/// The window's insets (top, bottom, left, right), as the runner reads them, in the order left, top, right, bottom
+/// that `ScreenSetup` takes (E5 rule 9).
+pub fn screen_insets(insets_tblr: [u32; 4]) -> [u32; 4] {
+    let [top, bottom, left, right] = insets_tblr;
+    [left, top, right, bottom]
+}
+
+/// The size a desktop window opens at for `screen`, in logical pixels: its size scaled down to fit 1280 by 720,
+/// never up, each side rounded half away from zero (E5 rule 11). 1280 by 720 for the landscape screen, 405 by 720
+/// for the portrait one.
+pub fn window_size(screen: game::Screen) -> [u32; 2] {
+    let [fw, fh] = screen.size.map(f64::from);
+    let scale = (1280.0 / fw).min(720.0 / fh).min(1.0);
+    [fw, fh].map(|v| (v * scale).round() as u32)
+}
+
+/// The least inner size of a desktop window for `screen`, in logical pixels: its `min_points` (E5 rule 3).
+pub fn window_min_size(screen: game::Screen) -> [u32; 2] {
+    screen.min_points.map(u32::from)
+}
+
 /// The insets (top, bottom, left, right, in pixels) as fractions of a drawable of `size` pixels, in the order
 /// left, top, right, bottom that `render::draw_list::camera_for_view_in` takes.
 pub fn safe_fractions(size: [u32; 2], insets: [u32; 4]) -> [f32; 4] {

@@ -1,6 +1,3 @@
-use game::SCREEN_SIZE;
-use render::frame::letterbox;
-
 use super::{ContactId, TouchPhase};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -15,6 +12,9 @@ pub trait GestureRecognizer {
     fn reset(&mut self, viewport: [u32; 2]);
     fn contact(&mut self, id: ContactId, phase: TouchPhase, px: [f32; 2]);
     fn sample(&mut self) -> GestureSample;
+    /// Projects contacts through `setup`'s frame onto its screen from now on (E5 rule 7); recognizers that do not
+    /// project ignore it.
+    fn set_screen(&mut self, _setup: game::ScreenSetup) {}
 }
 
 /// One Q16 virtual-screen pixel, the space drag and pinch distances are measured in.
@@ -36,6 +36,7 @@ struct Contact {
 /// The production recognizer: ordered contacts projected to Q16 virtual screen pixels.
 pub struct ContactGestures {
     viewport: [u32; 2],
+    screen: game::ScreenSetup,
     contacts: [Option<Contact>; 2],
     paired: bool,
     pinch_from: Option<Q16>,
@@ -46,6 +47,7 @@ impl ContactGestures {
     pub fn new() -> Self {
         Self {
             viewport: [0; 2],
+            screen: game::ScreenSetup::default(),
             contacts: [None, None],
             paired: false,
             pinch_from: None,
@@ -53,9 +55,10 @@ impl ContactGestures {
         }
     }
 
-    /// Projects a drawable pixel into the letterboxed virtual screen Q16 space.
+    /// Projects a drawable pixel through the placed frame into the virtual screen's Q16 space.
     fn project(&self, px: [f32; 2]) -> Option<([Q16; 2], bool)> {
-        let [left, top, width, height] = letterbox(self.viewport);
+        let [left, top, width, height] = self.screen.place(self.viewport).rect;
+        let screen = self.screen.screen.size;
         if width == 0 || height == 0 || !px.iter().all(|v| v.is_finite()) {
             return None;
         }
@@ -65,9 +68,8 @@ impl ContactGestures {
             (f64::from(px[i]) * PIXEL).floor() - f64::from(offsets[i]) * PIXEL
         });
         let inside = (0..2).all(|i| (0. ..f64::from(sizes[i]) * PIXEL).contains(&q16[i]));
-        let projected = std::array::from_fn(|i| {
-            (q16[i] * f64::from(SCREEN_SIZE[i]) / f64::from(sizes[i])).trunc()
-        });
+        let projected =
+            std::array::from_fn(|i| (q16[i] * f64::from(screen[i]) / f64::from(sizes[i])).trunc());
         Some((projected, inside))
     }
 
@@ -92,9 +94,14 @@ fn sign(displacement: Q16) -> i8 {
 }
 
 impl GestureRecognizer for ContactGestures {
+    fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.screen = setup;
+    }
+
     fn reset(&mut self, viewport: [u32; 2]) {
         *self = Self {
             viewport,
+            screen: self.screen,
             ..Self::new()
         };
     }
@@ -181,6 +188,11 @@ pub struct Gestures {
 }
 
 impl Gestures {
+    /// Projects contacts through `setup`'s frame from now on (E5 rule 7).
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.recognizer.set_screen(setup);
+    }
+
     pub fn new(viewport: [u32; 2]) -> Self {
         Self::with_recognizer(viewport, ContactGestures::new())
     }

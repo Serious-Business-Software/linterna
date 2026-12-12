@@ -6,8 +6,7 @@
 
 use crate::input::{DeviceEvent, HostEvent, KeyCode, MouseButton, TextEvent, TouchPhase};
 use fixed::{Fx, Vec2Fx};
-use game::{SCREEN_SIZE, mouse_buttons};
-use render::frame::letterbox;
+use game::mouse_buttons;
 
 /// A trackpad's pixels per wheel notch, as the game's own mouse input counts them.
 const WHEEL_PIXELS_PER_NOTCH: f32 = 16.0;
@@ -16,6 +15,7 @@ const WHEEL_PIXELS_PER_NOTCH: f32 = 16.0;
 #[derive(Clone, Debug, Default)]
 pub struct UiFeed {
     viewport: [u32; 2],
+    screen: game::ScreenSetup,
     cursor: Option<[f32; 2]>,
     buttons: u8,
     wheel: f32,
@@ -38,6 +38,11 @@ impl UiFeed {
             viewport,
             ..UiFeed::default()
         }
+    }
+
+    /// Maps pointers and touches through `setup`'s frame onto its screen from now on (E5 rule 7).
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.screen = setup;
     }
 
     /// The drawable's size in pixels, which the letterbox is cut from.
@@ -135,7 +140,8 @@ impl UiFeed {
     /// A drawable pixel in Q16 virtual screen pixels through the letterbox, floored to a raw unit; a pixel in the
     /// bars lands outside the virtual screen.
     fn project(&self, px: [f32; 2]) -> Option<Vec2Fx> {
-        let [left, top, width, height] = letterbox(self.viewport);
+        let [left, top, width, height] = self.screen.place(self.viewport).rect;
+        let [fw, fh] = self.screen.screen.size.map(i32::from);
         if width == 0 || height == 0 || !px.iter().all(|v| v.is_finite()) {
             return None;
         }
@@ -145,8 +151,8 @@ impl UiFeed {
             Fx(scaled.clamp(i128::from(i32::MIN), i128::from(i32::MAX)) as i32)
         };
         Some(Vec2Fx::new(
-            axis(px[0], left, width, SCREEN_SIZE[0]),
-            axis(px[1], top, height, SCREEN_SIZE[1]),
+            axis(px[0], left, width, fw),
+            axis(px[1], top, height, fh),
         ))
     }
 }

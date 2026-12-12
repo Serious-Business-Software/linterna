@@ -2,8 +2,7 @@
 
 use crate::bindings::{Action, ActionMap, InputSource, MouseButton, PadButton};
 use fixed::{Fx, WorldPos};
-use game::{Inputs, MouseInput, PlayerInput, SCREEN_SIZE, Space, buttons, mouse_buttons};
-use render::frame::letterbox;
+use game::{Inputs, MouseInput, PlayerInput, Space, buttons, mouse_buttons};
 use render::present::Camera;
 use std::collections::HashSet;
 use winit::keyboard::KeyCode;
@@ -73,6 +72,8 @@ pub struct InputState {
     mouse_seen: bool,
     cursor_inside: bool,
     pads: [PadState; 4],
+    /// The game's screen and the device's insets, which screen-space pointers map through (E5 rule 7).
+    screen: game::ScreenSetup,
 }
 
 impl InputState {
@@ -86,7 +87,14 @@ impl InputState {
             mouse_seen: false,
             cursor_inside: false,
             pads: [PadState::default(); 4],
+            screen: game::ScreenSetup::default(),
         }
+    }
+
+    /// Maps screen-space pointers through `setup`'s frame onto its screen from now on; the landscape screen with
+    /// no insets by default.
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.screen = setup;
     }
 
     pub fn set_map(&mut self, map: ActionMap) {
@@ -271,7 +279,9 @@ impl InputState {
                         .screen_to_world(self.cursor_px, viewport)
                         .unwrap_or(camera.center),
                 ),
-                Space::Screen if self.cursor_inside => screen_pointer(self.cursor_px, viewport),
+                Space::Screen if self.cursor_inside => {
+                    screen_pointer(self.cursor_px, viewport, &self.screen)
+                }
                 Space::Screen => None,
             };
             pos.map(|pos| {
@@ -294,9 +304,14 @@ impl InputState {
     }
 }
 
-/// Quantizes the physical cursor to Q16 pixels and scales it using the renderer's letterbox.
-fn screen_pointer(cursor: [f32; 2], viewport: [u32; 2]) -> Option<WorldPos> {
-    let [left, top, width, height] = letterbox(viewport);
+/// Quantizes the physical cursor to Q16 pixels and scales it through the placed frame of `setup`.
+fn screen_pointer(
+    cursor: [f32; 2],
+    viewport: [u32; 2],
+    setup: &game::ScreenSetup,
+) -> Option<WorldPos> {
+    let [left, top, width, height] = setup.place(viewport).rect;
+    let [fw, fh] = setup.screen.size.map(i32::from);
     if width == 0 || height == 0 {
         return None;
     }
@@ -311,8 +326,8 @@ fn screen_pointer(cursor: [f32; 2], viewport: [u32; 2]) -> Option<WorldPos> {
         let scaled = i128::from(raw) * i128::from(Fx::from_int(virtual_size).raw());
         Some(Fx((scaled / i128::from(extent)) as i32))
     };
-    let x = axis(cursor[0], left, width, SCREEN_SIZE[0]);
-    let y = axis(cursor[1], top, height, SCREEN_SIZE[1]);
+    let x = axis(cursor[0], left, width, fw);
+    let y = axis(cursor[1], top, height, fh);
     let (x, y) = x.zip(y).unwrap_or((Fx::from_int(-1), Fx::from_int(-1)));
     Some(WorldPos::from_units(x, y))
 }

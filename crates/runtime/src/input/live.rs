@@ -58,6 +58,8 @@ pub trait LiveInputState {
     fn ingest(&mut self, event: &HostEvent, viewport: [u32; 2]);
     fn take_text(&mut self, out: &mut Vec<TextEvent>);
     fn pad_for_player(&self, player: usize) -> Option<PadId>;
+    /// Maps pointers and contacts through `setup`'s frame from now on (E5 rule 7); scripted states ignore it.
+    fn set_screen(&mut self, _setup: game::ScreenSetup) {}
     fn sample(
         &mut self,
         viewport: [u32; 2],
@@ -103,6 +105,11 @@ impl LiveInput {
 
     pub fn set_map(&mut self, map: ActionMap) {
         self.map = map;
+    }
+
+    /// Maps pointers and contacts through `setup`'s frame onto its screen from now on (E5 rule 7).
+    pub fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.state.set_screen(setup);
     }
 
     pub fn take_text(&mut self, out: &mut Vec<TextEvent>) {

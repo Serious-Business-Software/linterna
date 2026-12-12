@@ -6758,3 +6758,11 @@ Plan: the portrait contract's rule 12. `UiEnv::screen` (the landscape screen in 
 The first failing test is `crates/ui/tests/portrait_layout_places_on_the_game_screen.rs`, which does not compile on the parent because `UiEnv::screen` is missing.
 
 Results: nine anchors land on 720 by 1280 and on the safe frame with phone insets; a world point projects through the camera onto the portrait screen and a far one moves into the safe area; slots at the bottom right get touch areas 100 tall cut at their neighbour; a touch held 1260 rows down shows the tooltip, which stays inside the safe area; the scrim covers 720 by 1280; a landscape env lays out and draws exactly as the headless one, and an empty landscape layout still equals the default. Clippy and fmt pass; the `ui` suite passes; the workspace builds with all targets.
+
+## [E5-5a] Runtime pointers map through the placed frame
+
+Plan: the portrait contract's rule 7 for the runtime's mappers, and its window and inset helpers. `InputState`, `Gestures` (through a defaulted `GestureRecognizer::set_screen`, which `ContactGestures` keeps across resets), `UiFeed`, `TouchPad`, `LiveInput` (through a defaulted `LiveInputState::set_screen`) and `RunnerInput` take `set_screen` and map drawable pixels through `place(..).rect` onto the screen's size in place of the letterbox and 1280 by 720. `platform::window_size`, `window_min_size` and `screen_insets` (top, bottom, left, right to left, top, right, bottom) and `SafeArea::rect_in` are new. Nothing calls `set_screen` yet.
+
+The first failing test is `crates/runtime/tests/pointer_maps_through_the_placement.rs`, which does not compile on the parent because the `set_screen` methods and the platform helpers are missing.
+
+Results: on a 393 by 852 phone with 59 and 34 pixel insets the mouse and the UI feed map the frame's centre to (360, 640) exactly and bar pixels outside the screen; gestures tap low in the frame and not in the top bar; the touch pad's dead zone is measured in portrait pixels; a 1280 by 720 window maps through a 405 wide frame; the landscape setup gives identical inputs at four sizes; `window_size` is 1280 by 720 and 405 by 720, never scaled up; rule 8's safe area matches today's for the landscape screen and is zero with Safe fit. Clippy and fmt pass; the `runtime` and `game` suites pass.

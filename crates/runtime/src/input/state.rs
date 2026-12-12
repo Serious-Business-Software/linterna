@@ -163,6 +163,11 @@ fn direction(value: f32, deadzone: f32) -> i8 {
 }
 
 impl LiveInputState for LiveState {
+    fn set_screen(&mut self, setup: game::ScreenSetup) {
+        self.mouse.set_screen(setup);
+        self.gestures.set_screen(setup);
+    }
+
     fn ingest(&mut self, event: &HostEvent, viewport: [u32; 2]) {
         use DeviceEvent as D;
         match event {
