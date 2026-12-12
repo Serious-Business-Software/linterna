@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod conformance;
 mod memory;
 
 pub use memory::MemoryBackend;

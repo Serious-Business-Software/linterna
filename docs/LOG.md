@@ -7074,3 +7074,11 @@ Plan: phase 2 of saves (plan in `docs/superpowers/plans/2026-12-12-cloud-saves.m
 The first failing test is `crates/cloud_saves/tests/memory_backend.rs`, which does not compile on the parent because the crate is missing. The step needs `--allow-new-member cloud_saves`.
 
 Results: two handles share slots and an id that another store does not have; `Absent` against a stored slot and a stale version are `Conflict` with the current slot; downloads return the exact bytes; versions change on every write, including after a tombstone is removed and the slot made again; a live save cannot be removed and a stale tombstone version is refused; size and slot limits are `TooLarge` and `SlotLimit`, tombstones do not count toward the limit, and games are kept apart; without conditional writes the last writer wins. fmt and clippy pass.
+
+## [SV-8b] The cloud backend conformance suite
+
+Plan: `cloud_saves::conformance::check(make, cleanup)` runs the checks every `CloudBackend` must pass, so sync can rely on them whatever the provider. For each case `make` gets a fresh game name and returns two handles on one store (two devices on one account), and `cleanup` is then called with that name, so the same suite runs on memory stores and, by hand, on live services. This step's cases: create when absent; `Absent` against a stored slot and a stale version are `Conflict` naming the current slot, and a refused upload changes nothing; exact bytes (all 256 values) and metadata; the listing; tombstones (remove refuses a live save and a stale version, a tombstone upload is conditional, removing it empties the slot). Without conditional writes the conditional case is skipped and says so. It returns notes on what was skipped or reported, or the first failing case and why. The remaining cases come in SV-8c, to keep each step under 300 lines.
+
+The first failing test is `crates/cloud_saves/tests/conformance_memory.rs`, which does not compile on the parent because `cloud_saves::conformance` is missing.
+
+Results: the memory backend passes, and without conditional writes the skipped case is noted; every game a case made is cleaned up; a backend that claims conditional writes but ignores them fails at "conditional uploads". fmt and clippy pass.
