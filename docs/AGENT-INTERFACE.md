@@ -163,7 +163,7 @@ Writes a session's replay (game, config, seed, and every tick's input, hash and 
 
 ### load
 
-Opens a new session from a replay file, stepped through its recorded inputs to `tick` (the end of the replay when omitted). It steps at most 1,000,000 ticks, so a replay longer than that loads only with a `tick` of at most 1,000,000; without one it is a `limit` error. `load` trusts the file's inputs and does not check its hashes; use `verify` for that.
+Opens a new session from a replay file, stepped through its recorded inputs to `tick` (the end of the replay when omitted). A replay of a launched session (version 2, with a `launch` field holding the date, capabilities, entry and profile it started with) opens with that context, so it runs as it was recorded; version 1 replays have no context. It steps at most 1,000,000 ticks, so a replay longer than that loads only with a `tick` of at most 1,000,000; without one it is a `limit` error. `load` trusts the file's inputs and does not check its hashes; use `verify` for that.
 
 ```json
 {"command": "load", "path": "left-up.json", "tick": 300}
@@ -175,7 +175,7 @@ Opens a new session from a replay file, stepped through its recorded inputs to `
 
 ### verify
 
-Re-runs a replay file from tick 0 and compares every tick's hash and events with the recorded ones. `ok` is `true` when all match; otherwise `tick` is the first tick that differs and `what` is `"hash"` or `"events"`. A replay of more than 10,000,000 ticks is a `limit` error. Every recorded hash is read before the re-run starts, so a malformed hash anywhere is a `replay` error, even after a tick that diverges. A replay that diverges is still a successful command: it is not an error, and in the REPL its answer's `ok` is `false` with no `error`.
+Re-runs a replay file from tick 0 and compares every tick's hash and events with the recorded ones. Like `load`, it starts from the replay's launch context when it has one. `ok` is `true` when all match; otherwise `tick` is the first tick that differs and `what` is `"hash"` or `"events"`. A replay of more than 10,000,000 ticks is a `limit` error. Every recorded hash is read before the re-run starts, so a malformed hash anywhere is a `replay` error, even after a tick that diverges. A replay that diverges is still a successful command: it is not an error, and in the REPL its answer's `ok` is `false` with no `error`.
 
 ```json
 {"command": "verify", "path": "left-up.json"}
@@ -248,7 +248,7 @@ A failed command returns an error with a `code`, a `message` that names the prob
 | `bad_config` | A config or override value the game refuses, named in the message |
 | `bad_inputs` | Every malformed command: JSON that does not parse, a missing or unknown command name (`valid` lists the names), a missing or mistyped field, inputs of neither shape, or a per-tick list whose length is not `ticks` |
 | `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, `verify` of more than 10,000,000 ticks, or `load` past 1,000,000 ticks |
-| `replay` | A replay file that does not parse (reported by path, line and column only), has another version, names a game that is not registered, or is shorter than the `load` tick; or a `seek` past the session's recording |
+| `replay` | A replay file that does not parse (reported by path, line and column only), has another version (or version 2 without a launch context, or 1 with one), names a game that is not registered, or is shorter than the `load` tick; or a `seek` past the session's recording |
 | `capture` | The headless GPU could not render the frame |
 | `io` | A file could not be read or written |
 | `path` | A path outside the root, one that cannot be resolved, a `save` path not ending in `.json`, or a `save` over a file that is not a replay |

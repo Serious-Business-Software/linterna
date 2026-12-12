@@ -389,6 +389,66 @@ impl Game for CoinRush {
 
 The toast shows "Achievement unlocked" and the title at the top centre for three seconds, one at a time, drawn over the game like the debug overlay. A host of its own can do the same with `linterna::runtime::progress::ProgressKeeper`: `after_tick(session.events())` after each step, then `take_unlocked()` for the toasts, and `progress()` for the record (`is_unlocked`, `progress`, `scores`).
 
+## Daily runs, saved profiles and fresh sessions
+
+A game can start each session from what the device knows at launch: today's local date (for a daily run), the features the device has, which entry point the player chose, and the game's own saved profile (records, unlocks, settings). Set `LAUNCH_CONTEXT` and the window, the iPhone and iPad app and the web player hand the game a `LaunchContext` when a session starts. The context is stored in the replay, so a replay, `verify`, a clip or a bug report runs exactly as the session did. `tick` never reads the clock or the device: anything that changes during a session arrives as input.
+
+```rust
+use linterna::game::launch::{LaunchContext, Microphone};
+
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Profile {
+    best: u32,
+    daily_done: u32, // yyyymmdd of the last daily run finished
+}
+
+const NORMAL: u32 = 0; // entry points; the host starts a new session with 0
+const DAILY: u32 = 1;
+
+impl Game for CoinRush {
+    // ...
+    const LAUNCH_CONTEXT: bool = true;
+
+    fn init(config: &Config, seed: u32) -> Result<State, ConfigError> {
+        Self::init_launched(config, seed, &LaunchContext::default())
+    }
+
+    fn init_launched(config: &Config, seed: u32, launch: &LaunchContext) -> Result<State, ConfigError> {
+        let profile: Profile = launch.profile_as().ok().flatten().unwrap_or_default();
+        let today = launch.date.map_or(0, |d| d.yyyymmdd());
+        // A daily run seeds from the date, so every player gets the same course that day.
+        let course_seed = if launch.entry == DAILY { today } else { seed };
+        Ok(State::new(config, course_seed, profile, launch.capabilities.microphone == Microphone::Granted))
+    }
+
+    fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+        if state.run_just_ended {
+            state.profile.best = state.profile.best.max(state.coins);
+            ctx.save_profile(); // the host saves `profile(state)` before the next tick
+        }
+        if state.picked_daily_on_title {
+            ctx.end_session(DAILY); // the next tick is tick 0 of a new session with entry DAILY
+        }
+    }
+
+    fn profile(state: &State) -> Option<serde_json::Value> {
+        serde_json::to_value(&state.profile).ok()
+    }
+
+    fn restartable(state: &State) -> bool {
+        state.on_title_screen // never true during a run
+    }
+}
+```
+
+The profile is a JSON document the engine keeps but never reads. `ctx.save_profile()` marks the tick; after it the host calls `profile(state)` and writes the whole document (atomically, at most 1 MiB) before the next tick. `read_profile(saved)` runs on the document as loaded and is where a game migrates older formats: every format the game ever shipped must read. A saved profile that is not JSON, or that `read_profile` rejects, is moved aside, never overwritten, and the session starts with none. A `null` profile means none.
+
+`ctx.end_session(entry)` ends the session after this tick: the host saves first, then starts a new session with that entry, today's date, the latest profile and a new seed. The game must make sense when a host keeps playing the same session instead (the agent tools and headless runs do). The host also starts a new session with entry 0 by itself when the date changes or after a background of at least `BACKGROUND_RESTART_SECS` (30 minutes by default, counting device sleep), but only while `restartable(state)` is true, so a run in progress is never cut short: it restarts at the first restartable moment after the run ends.
+
+Each new session gets a fresh seed from the device, unless `linterna::play(config).seed(n)` sets one (then every session gets `n`); `linterna play` keeps its `--seed`. Capabilities are `Capabilities::none()` (no motion, no haptic patterns, microphone `Absent`) until the engine reads real sensors and permissions; `linterna::play(config).capabilities(caps)` tells the game a set for trying its paths on a development machine. The web always reports none.
+
+The profile lives where the achievements do: the `linterna-profile-<name>` slot in the saves folder (`progress_saves` moves it, `None` keeps nothing), beside the config for `linterna play`, and `localStorage` under `linterna.profile.<name>` on the web. Replays, headless runs and the agent tools never write it. A game under `Shell` does not get a launch context. A replay of a launched session is version 2 and carries the context in its `launch` field; replays of other games stay version 1, byte for byte as before.
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
