@@ -4,21 +4,22 @@ use crate::gfx::init_gfx;
 use crate::input::{
     WebGamepads, WebInput, cursor_event, key_event, mouse_button_event, wheel_event,
 };
+use crate::launch::{BrowserClock, WebProfile};
 use crate::progress::WebProgress;
 use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
 use audio::{AudioBackend, AudioPlayer};
 use game::progress::{DrawCtx, Record};
-use game::session::Session;
 use game::{DrawList, Game};
 use render::plan::{listener_camera, pointer_camera};
 use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
-use runtime::config::{Common, session_at};
+use runtime::config::{Common, SNAPSHOT_EVERY, load_config, session_at};
 use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
+use runtime::launch::{LaunchDriver, LiveSession, SeedPolicy};
 use runtime::overlay::{DebugOverlay, OverlayMeter};
 use runtime::plans::Plans;
 use runtime::progress::ProgressKeeper;
@@ -152,9 +153,15 @@ impl Drop for GestureUnlockGuard {
     }
 }
 
+/// The session type the player steps: launch games keep their profile in `localStorage` (E4).
+type Live<G> = LiveSession<G, WebProfile<LocalStorage>, BrowserClock>;
+
 struct Player<G: Game> {
     canvas: web_sys::HtmlCanvasElement,
-    session: Session<G>,
+    /// The session, stepped and replaced only through `LiveSession` (E4 rule 17).
+    live: Live<G>,
+    /// When the page lost focus or was hidden, for E4's restart after a long background.
+    background_since: Option<Instant>,
     gfx: Rc<RefCell<Option<Gfx>>>,
     started: bool,
     /// See `crate::attended`.
@@ -174,9 +181,8 @@ struct Player<G: Game> {
     ends: crate::EndWatch,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
-    /// The built-in default config and seed a restart re-initialises from.
+    /// The built-in default config a restart re-initialises from (with the running session's seed).
     default_config: &'static str,
-    seed: u32,
     last_frame: Instant,
     prev: DrawList,
     curr: DrawList,
@@ -217,36 +223,62 @@ impl<G: Game> Player<G> {
         }
     }
 
-    /// Replaces the session with a fresh one from the default config and overrides.
+    /// Replaces the session with a fresh one from the default config and overrides: a launch game relaunches
+    /// with its latest profile (E4 rule 17).
     fn restart(&mut self, sets: Vec<String>) {
         let common = Common {
-            seed: self.seed,
             sets,
             ..Common::default()
         };
-        match session_at::<G>(self.default_config, &common, 0) {
-            Ok(session) => {
-                self.session = session;
-                self.prev.clear();
-                self.curr.clear();
-                let record = self.progress.progress();
-                draw::<G>(self.session.state(), record, &mut self.prev);
-                draw::<G>(self.session.state(), record, &mut self.curr);
-                self.plans = Plans::new::<G>(self.session.state());
-                self.ends = crate::EndWatch::default();
+        let replaced = load_config::<G>(self.default_config, &common)
+            .and_then(|config| Ok(self.live.replace_config(config)?));
+        match replaced {
+            Ok(()) => {
+                self.live.take_cycled();
+                self.session_started();
                 self.clock = TickClock::new(G::TICK_RATE);
                 self.last_frame = Instant::now();
                 STATUS.with(|s| {
                     *s.borrow_mut() = Status {
                         tick: 0,
-                        hash: self.session.hash().to_hex(),
+                        hash: self.live.session().hash().to_hex(),
                         checkpoint: None,
                         ended: None,
-                        sleeping: G::tick_scale(self.session.state()) > 1,
+                        sleeping: G::tick_scale(self.live.session().state()) > 1,
                     }
                 });
             }
             Err(e) => show_fallback(&format!("restart failed: {e:#}")),
+        }
+    }
+
+    /// Resets what belongs to a session after a new one started: both draw lists, the render plans and the end
+    /// watch (E4 rule 16).
+    fn session_started(&mut self) {
+        self.prev.clear();
+        self.curr.clear();
+        let record = self.progress.progress();
+        draw::<G>(self.live.session().state(), record, &mut self.prev);
+        draw::<G>(self.live.session().state(), record, &mut self.curr);
+        self.plans = Plans::new::<G>(self.live.session().state());
+        self.ends = crate::EndWatch::default();
+    }
+
+    /// Starts the pending new session, if any, before a tick's inputs are built.
+    fn begin_tick(&mut self) {
+        self.live.begin_tick();
+        if self.live.take_cycled() {
+            self.session_started();
+        }
+    }
+
+    /// The page lost focus or was hidden (`true`), or is back (`false`): E4 rule 12's background.
+    fn background(&mut self, away: bool) {
+        if away {
+            self.live.backgrounded();
+            self.background_since.get_or_insert_with(Instant::now);
+        } else if let Some(since) = self.background_since.take() {
+            self.live.foregrounded(since.elapsed().as_secs());
         }
     }
 
@@ -290,10 +322,11 @@ impl<G: Game> Player<G> {
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
-        let scale = G::tick_scale(self.session.state()).max(1);
+        let scale = G::tick_scale(self.live.session().state()).max(1);
         let mut ran = 0u32;
         for _ in 0..frame_tick_budget(ticks, scale) {
-            let state = self.session.state();
+            self.begin_tick();
+            let state = self.live.session().state();
             let (plan, view) = (&self.plans.curr, G::view(state));
             let (camera, listener) = (
                 pointer_camera(plan, &view, size),
@@ -311,12 +344,16 @@ impl<G: Game> Player<G> {
             }
             let settings = G::audio_settings(state);
             let started = Instant::now();
-            self.session.step(&inputs);
+            self.live.step(&inputs);
             self.meter.tick(nanos_since(started));
+            for warning in self.live.take_warnings() {
+                web_sys::console::warn_1(&format!("profile: {warning}").into());
+            }
             ran += 1;
-            let tick = self.session.tick_index();
-            self.ends.after_step(&inputs, self.session.events(), tick);
-            if let Err(e) = self.progress.after_tick(self.session.events()) {
+            let tick = self.live.session().tick_index();
+            self.ends
+                .after_step(&inputs, self.live.session().events(), tick);
+            if let Err(e) = self.progress.after_tick(self.live.session().events()) {
                 web_sys::console::error_1(
                     &format!("achievements and scores not saved: {e}").into(),
                 );
@@ -324,21 +361,21 @@ impl<G: Game> Player<G> {
             self.toasts.push_all(self.progress.take_unlocked());
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
-                if let Some(next) =
-                    G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
+                if let Some(next) = G::audio_settings(self.live.session().state())
+                    .filter(|next| Some(*next) != settings)
                 {
                     apply_shell_settings(audio, next);
                 }
                 audio.handle_events_at(
-                    self.session.events(),
-                    self.session.event_positions(),
+                    self.live.session().events(),
+                    self.live.session().event_positions(),
                     listener.center,
                     listener.half_extent_units[0],
                 );
                 if let Some(captions) = self.captions.as_mut().filter(|_| crate::captions_on()) {
                     captions.hear(
-                        self.session.events(),
-                        self.session.event_positions(),
+                        self.live.session().events(),
+                        self.live.session().event_positions(),
                         listener.center,
                         listener.half_extent_units[0],
                     );
@@ -349,23 +386,26 @@ impl<G: Game> Player<G> {
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             draw::<G>(
-                self.session.state(),
+                self.live.session().state(),
                 self.progress.progress(),
                 &mut self.curr,
             );
-            self.plans.advance::<G>(self.session.state());
+            self.plans.advance::<G>(self.live.session().state());
             self.meter.draw(nanos_since(started));
-            if self.session.tick_index() == self.checkpoint {
-                let hash = self.session.hash().to_hex();
+            if self.live.session().tick_index() == self.checkpoint {
+                let hash = self.live.session().hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
             }
-            if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
+            if scale > 1 && G::tick_scale(self.live.session().state()) <= 1 {
                 break;
             }
         }
         if ran > 0 {
-            let (tick, hash) = (self.session.tick_index(), self.session.hash().to_hex());
-            let sleeping = G::tick_scale(self.session.state()) > 1;
+            let (tick, hash) = (
+                self.live.session().tick_index(),
+                self.live.session().hash().to_hex(),
+            );
+            let sleeping = G::tick_scale(self.live.session().state()) > 1;
             STATUS.with(|s| {
                 let mut s = s.borrow_mut();
                 s.tick = tick;
@@ -380,7 +420,10 @@ impl<G: Game> Player<G> {
             return;
         };
         if !g.is_hidden() {
-            let (state, tick) = (self.session.state(), self.session.tick_index());
+            let (state, tick) = (
+                self.live.session().state(),
+                self.live.session().tick_index(),
+            );
             self.toasts.advance(ns);
             let ms = u32::try_from(ns / 1_000_000).unwrap_or(u32::MAX);
             if let Some(capture) = self.ui.frame::<G>(state, ms) {
@@ -404,7 +447,7 @@ impl<G: Game> Player<G> {
                 }
                 if self.debug.is_shown() {
                     let items = self.curr.items().len();
-                    let stats = self.meter.stats(tick, self.session.hash(), items);
+                    let stats = self.meter.stats(tick, self.live.session().hash(), items);
                     stats.draw(&mut self.overlay);
                     self.meter.times().draw(&mut self.overlay);
                 }
@@ -489,7 +532,9 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 self.host.viewport([s.width, s.height]);
             }
             WindowEvent::RedrawRequested => self.frame(),
+            WindowEvent::Occluded(hidden) => self.background(hidden),
             WindowEvent::Focused(focused) => {
+                self.background(!focused);
                 self.focused = focused;
                 self.host.focus(focused);
                 if !focused && let Some(touch) = self.touch.as_ref() {
@@ -560,7 +605,12 @@ fn run<G: Game + 'static>(
         sets,
         ..Common::default()
     };
-    let session = session_at::<G>(default_config, &common, 0)?;
+    let live = Live::<G>::from_session(
+        session_at::<G>(default_config, &common, 0)?,
+        web_driver::<G>(),
+        SNAPSHOT_EVERY,
+    )?;
+    let session = live.session();
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
     draw::<G>(session.state(), progress.progress(), &mut prev);
@@ -593,7 +643,8 @@ fn run<G: Game + 'static>(
     let player = Player {
         captions,
         canvas,
-        session,
+        live,
+        background_since: None,
         gfx: Rc::new(RefCell::new(None)),
         started: false,
         attended,
@@ -612,7 +663,6 @@ fn run<G: Game + 'static>(
         ends: crate::EndWatch::default(),
         checkpoint,
         default_config,
-        seed,
         last_frame: Instant::now(),
         prev,
         curr,
@@ -636,6 +686,22 @@ fn run<G: Game + 'static>(
     el.set_control_flow(ControlFlow::Wait);
     el.spawn_app(player);
     Ok(())
+}
+
+/// The launch driver for a game with `Game::LAUNCH_CONTEXT`: its profile in `localStorage`, the browser's clock,
+/// no capabilities (owner decision, E4 rule 15) and a fresh seed for every session (rule 13). `None` for others.
+fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, BrowserClock>> {
+    if !G::LAUNCH_CONTEXT {
+        return None;
+    }
+    let store = WebProfile::new(LocalStorage, G::NAME);
+    let caps = game::launch::Capabilities::none();
+    let (driver, warning) =
+        LaunchDriver::live::<G>(Some(store), BrowserClock, caps, SeedPolicy::Entropy);
+    if let Some(warning) = warning {
+        web_sys::console::warn_1(&format!("profile: {warning}").into());
+    }
+    Some(driver)
 }
 
 /// Draws `state` as the browser shows it: a desktop with no safe view, and the device's saved `record`.

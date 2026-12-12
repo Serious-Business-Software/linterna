@@ -5,6 +5,7 @@
 #[cfg(target_arch = "wasm32")]
 mod gfx;
 pub mod input;
+pub mod launch;
 #[cfg(target_arch = "wasm32")]
 mod player;
 pub mod progress;
