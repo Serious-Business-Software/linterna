@@ -1254,6 +1254,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]
@@ -2545,6 +2546,7 @@ dependencies = [
  "gif",
  "gilrs",
  "ios_native",
+ "jiff",
  "pollster",
  "pong",
  "render",

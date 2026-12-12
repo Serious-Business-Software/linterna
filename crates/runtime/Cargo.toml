@@ -30,6 +30,10 @@ pollster = "0.4"
 web-time = "1"
 gilrs = { version = "0.11", optional = true }
 
+# The desktop's time zone, for the local date a launch context carries; iOS reads it from Foundation instead.
+[target.'cfg(not(any(target_os = "ios", target_arch = "wasm32")))'.dependencies]
+jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+
 # Apple frameworks (game controllers, audio session, keyboard) for the iOS runner; the crate is empty elsewhere.
 [target.'cfg(target_os = "ios")'.dependencies]
 ios_native = { path = "../ios_native" }

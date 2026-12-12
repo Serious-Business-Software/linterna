@@ -3,10 +3,12 @@
 //! `docs/superpowers/specs/2026-12-12-launch-context-contract.md`.
 
 pub mod conformance;
+mod device;
 mod driver;
 mod live;
 mod store;
 
+pub use device::DeviceClock;
 pub use driver::{HostClock, LaunchDriver, MAX_PROFILE_BYTES, ScriptedClock, SeedPolicy};
 pub use live::LiveSession;
 pub use store::{MemoryProfile, ProfileStore, SlotProfile, profile_slot};
