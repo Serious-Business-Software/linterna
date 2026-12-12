@@ -138,6 +138,25 @@ impl Default for EmitterConfig {
 }
 
 impl EmitterConfig {
+    /// A hit's sparks: a quick radial burst of warm dots, for `Emitter::burst`. Place the emitter at the contact.
+    pub fn hit_sparks() -> Self {
+        let text = |s: &str| s.to_string();
+        EmitterConfig {
+            spawn_rate: text("0"),
+            lifetime: [10, 24],
+            speed: [text("0.06"), text("0.2")],
+            direction: [text("0"), text("1")],
+            spread: text("6"),
+            gravity: [text("0"), text("0")],
+            drag: text("0.86"),
+            size: [text("0.16"), text("0")],
+            colors: vec![Color::White, Color::Yellow, Color::Orange],
+            cap: 96,
+            layer: 4,
+            ..EmitterConfig::default()
+        }
+    }
+
     /// Parses and checks every fixed-point range. Drawing fields are checked too.
     pub fn validate(&self) -> Result<(), ConfigError> {
         self.params().map(|_| ())

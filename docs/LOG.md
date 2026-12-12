@@ -6826,3 +6826,11 @@ Plan (games split plan, section 3): the camera's trauma shake becomes its own ty
 The first failing test is `crates/game/tests/screen_shake.rs`, which fails to compile on the parent because `ScreenShake` and `Camera::shake` are missing. It pins a shaken camera's state hash and JSON as literals computed on the parent.
 
 Results: the new tests pass, as do the existing `camera.rs` and `camera_state.rs`; clippy on `game` and `linterna` is clean and `cargo test -p game -p lantern -p samples -p linterna` passes.
+
+## [GS-J2] `game::sparks::HitSparks` and `EmitterConfig::hit_sparks`
+
+Plan (games split plan, section 3): `pub trait Spark { fn born(&self) -> u64; }` and `HitSparks<T: Spark, const CAP: usize>`, a bounded list of a game's own short-lived hit effects. `push` drops the oldest at the cap, `expire(now, lifetime)` keeps an item while `now < born + lifetime(item)`, `iter`, `len`, `is_empty`, and `hash_into` (for `T: HashState`) hashes each item in order with no length first, the way Knockabout hashes its puffs. The cap is a const generic, so it is never state; the list serializes as a plain sequence and refuses to load more than `CAP` items. `EmitterConfig::hit_sparks()` is the radial warm burst the Juice lab built by hand. The facade prelude re-exports `HitSparks` and `Spark`.
+
+The first failing test is `crates/game/tests/hit_sparks.rs`, which fails to compile on the parent because `HitSparks`, `Spark` and `EmitterConfig::hit_sparks` are missing.
+
+Results: the new tests pass; clippy on `game` and `linterna` is clean and their tests pass.

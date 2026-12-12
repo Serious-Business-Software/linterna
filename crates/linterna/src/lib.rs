@@ -124,9 +124,9 @@ pub mod prelude {
     pub use game::transition::ScreenTransition;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
-        Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, Inputs,
-        PlayerInput, Rgba, ScreenShake, Space, StateHasher, StoreScene, TickCtx, TimeScale, View,
-        buttons,
+        Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, HitSparks, Inputs,
+        PlayerInput, Rgba, ScreenShake, Space, Spark, StateHasher, StoreScene, TickCtx, TimeScale,
+        View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
 
