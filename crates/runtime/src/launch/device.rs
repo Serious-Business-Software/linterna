@@ -35,10 +35,15 @@ fn now() -> (i64, u32) {
 /// The device's offset from UTC at `secs`, in seconds east.
 #[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
 fn offset_at(secs: i64) -> Option<i64> {
+    static WARNED: std::sync::Once = std::sync::Once::new();
     let at = jiff::Timestamp::from_second(secs).ok()?;
-    Some(i64::from(
-        jiff::tz::TimeZone::system().to_offset(at).seconds(),
-    ))
+    let zone = jiff::tz::TimeZone::try_system().unwrap_or_else(|e| {
+        WARNED.call_once(|| {
+            eprintln!("profile: the system time zone is unknown ({e}); dates are in UTC")
+        });
+        jiff::tz::TimeZone::UTC
+    });
+    Some(i64::from(zone.to_offset(at).seconds()))
 }
 
 #[cfg(target_os = "ios")]

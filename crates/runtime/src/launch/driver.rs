@@ -204,9 +204,10 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
             ));
             return;
         }
-        self.pending_write = store.save(&text).is_err();
-        if self.pending_write {
-            self.warn("profile not saved; trying again later".into());
+        let saved = store.save(&text);
+        self.pending_write = saved.is_err();
+        if let Err(why) = saved {
+            self.warn(format!("profile not saved ({why}); trying again later"));
         }
     }
 

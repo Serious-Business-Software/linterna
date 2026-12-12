@@ -4,6 +4,10 @@
 use crate::saves::SaveSlots;
 use std::io::ErrorKind;
 
+/// The most set-aside copies a save-slot store keeps for one game; past this a set-aside fails (and saving stops)
+/// instead of searching on.
+pub const MAX_ASIDES: u32 = 1000;
+
 /// Where a host keeps one game's profile: one JSON document.
 pub trait ProfileStore {
     /// The saved document: `Ok(None)` if nothing is saved (an empty value counts as nothing), `Ok(Some(Err(why)))`
@@ -79,16 +83,29 @@ impl ProfileStore for SlotProfile {
 
     fn set_aside(&mut self) -> Result<(), String> {
         let path = self.path();
-        let free = (1..)
-            .map(|n| {
-                self.slots
-                    .dir()
-                    .join(format!("{}.json", aside_name(&self.slot, n)))
-            })
-            .find(|p| {
-                matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == ErrorKind::NotFound)
-            })
-            .ok_or("no free name")?;
+        let mut free = None;
+        for n in 1..=MAX_ASIDES {
+            let candidate = (self.slots.dir()).join(format!("{}.json", aside_name(&self.slot, n)));
+            match std::fs::symlink_metadata(&candidate) {
+                Ok(_) => continue,
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    free = Some(candidate);
+                    break;
+                }
+                Err(e) => {
+                    return Err(format!(
+                        "looking for a free name beside {}: {e}",
+                        path.display()
+                    ));
+                }
+            }
+        }
+        let free = free.ok_or_else(|| {
+            format!(
+                "{MAX_ASIDES} set-aside copies of {} already",
+                path.display()
+            )
+        })?;
         match std::fs::rename(&path, &free) {
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 Err(format!("moving {} aside: {e}", path.display()))
