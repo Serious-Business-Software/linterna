@@ -19,7 +19,7 @@ A server that speaks this protocol stores players' save slots for `cloud_http::H
 | `POST /v1/devices` with `{"code"}` | none | `200 {"player", "device", "token"}`; `401 {"error":"bad_code"}` for a wrong, used or expired code |
 | `DELETE /v1/devices/:device` | yes | `204`: the device's token stops working (a device may revoke itself or another of the same player) |
 
-A code works once and briefly (the reference server: 10 minutes) and is short enough to type. Servers store tokens and codes hashed, and rate-limit the two unauthenticated requests by address.
+A code works once and briefly (the reference server: 10 minutes) and is short enough to type, and is checked without regard to case, spaces or dashes. A device has one live code at a time (a new one replaces it), and revoking a device cancels its codes. Servers store tokens and codes hashed, and rate-limit the two unauthenticated requests by address.
 
 ## Limits
 
@@ -48,7 +48,8 @@ A `PUT` carries the save as its body and `X-Content-Hash`, `X-Saved-At`, `X-Tick
 Other answers to a `PUT`:
 
 - `409 {"error":"conflict","current": <metadata or null>}` when the condition fails, with what the slot holds now.
-- `409 {"error":"slot_limit"}` when a live save would take a new slot past `max_slots` (replacing a live save, or storing a tombstone, never does).
+- `409 {"error":"slot_limit"}` when a live save would take a new slot past `max_slots` (replacing a live save never does), or when a new slot of any kind would pass a storage limit of the server's own, such as on stored slots per game counting tombstones or on games per player. Turning a live save into a tombstone never does.
+- `400 {"error":"bad_tombstone"}` when a tombstone is over 1 KiB (the engine's are a few hundred bytes).
 - `413 {"error":"too_large","max_bytes": <n>}` when the body is over `max_bytes`.
 - `428 {"error":"precondition_required"}` without a condition.
 
