@@ -1,4 +1,6 @@
-//! The only place game names appear: maps a name to the generic implementation for that game.
+//! The only place game names appear: maps a name to the generic implementation for that game. A [`Catalog`] is the
+//! same table as a value, so a game in its own repository can run the engine's CLI and MCP server
+//! ([`crate::tool::main`]) with its own games; [`Catalog::builtin`] is the engine's.
 
 use crate::game_cmd::{self, DefaultAudioBuilder, GameCommand};
 use anyhow::bail;
@@ -8,6 +10,7 @@ use std::path::Path;
 
 /// One registered game: its name, embedded default config and agent description, plus the generic functions the app
 /// calls for it. Build one with [`game`].
+#[derive(Clone, Copy)]
 struct Registered {
     name: &'static str,
     config: &'static str,
@@ -125,46 +128,164 @@ const GAMES: &[Registered] = &[
     .audio(garland_audio_player),
 ];
 
-fn find(name: &str) -> Option<&'static Registered> {
-    GAMES.iter().find(|g| g.name == name)
+/// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,
+/// whether it is a preview, and its default sounds for `play`.
+#[derive(Clone)]
+pub struct Catalog {
+    games: Vec<Registered>,
+    /// The games an app bundle's executable may be named after, and the names unknown-game errors list; every
+    /// game when `None`.
+    bundled: Option<&'static [&'static str]>,
 }
 
-fn catalog(previews: bool) -> agent::Registry {
-    agent::Registry {
-        entries: GAMES
-            .iter()
-            .filter(|g| previews || !g.preview)
-            .map(|g| (g.agent)(g.config, g.about))
-            .collect(),
+impl Default for Catalog {
+    fn default() -> Self {
+        Catalog::new()
+    }
+}
+
+impl Catalog {
+    /// An empty catalog.
+    pub fn new() -> Catalog {
+        Catalog {
+            games: Vec::new(),
+            bundled: None,
+        }
+    }
+
+    /// The engine's own games, [`registered_games`] in that order.
+    pub fn builtin() -> Catalog {
+        Catalog {
+            games: GAMES.to_vec(),
+            bundled: Some(games()),
+        }
+    }
+
+    /// Adds `G` with its embedded default config and agent description, in the default agent catalog. A game
+    /// already in the catalog under the same name is replaced.
+    pub fn game<G: Game + 'static>(mut self, config: &'static str, about: &'static str) -> Catalog
+    where
+        G::State: Send + 'static,
+    {
+        self.games.retain(|g| g.name != G::NAME);
+        self.games.push(game::<G>(config, about));
+        self
+    }
+
+    /// Lists the game added last only in the catalog with previews.
+    pub fn preview(mut self) -> Catalog {
+        if let Some(last) = self.games.pop() {
+            self.games.push(last.preview());
+        }
+        self
+    }
+
+    /// Gives the game added last a default audio player for `play`.
+    pub fn audio(mut self, audio: DefaultAudioBuilder) -> Catalog {
+        if let Some(last) = self.games.pop() {
+            self.games.push(last.audio(audio));
+        }
+        self
+    }
+
+    fn find(&self, name: &str) -> Option<&Registered> {
+        self.games.iter().find(|g| g.name == name)
+    }
+
+    fn unknown(&self, name: &str) -> anyhow::Error {
+        let names = self.bundle_names().join(", ");
+        anyhow::anyhow!("unknown game {name:?}; valid games: {names}")
+    }
+
+    /// The agent catalog: the default games, and the previews too when `previews`.
+    pub fn agent_registry(&self, previews: bool) -> agent::Registry {
+        agent::Registry {
+            entries: self
+                .games
+                .iter()
+                .filter(|g| previews || !g.preview)
+                .map(|g| (g.agent)(g.config, g.about))
+                .collect(),
+        }
+    }
+
+    /// Every game's name, in catalog order.
+    pub fn names(&self) -> Vec<&'static str> {
+        self.games.iter().map(|g| g.name).collect()
+    }
+
+    /// The games an app bundle's executable may be named after.
+    pub fn bundle_names(&self) -> Vec<&'static str> {
+        self.bundled.map_or_else(|| self.names(), <[_]>::to_vec)
+    }
+
+    /// The embedded default config of a game.
+    pub fn default_config(&self, name: &str) -> Option<&'static str> {
+        self.find(name).map(|g| g.config)
+    }
+
+    /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).
+    pub fn run_command(
+        &self,
+        name: &str,
+        cmd: GameCommand,
+    ) -> anyhow::Result<Option<serde_json::Value>> {
+        let g = self.find(name).ok_or_else(|| self.unknown(name))?;
+        (g.run)(g.config, cmd, g.audio)
+    }
+
+    /// Runs a command for the named game and prints its JSON.
+    pub fn dispatch(&self, name: &str, cmd: GameCommand) -> anyhow::Result<()> {
+        if let Some(json) = self.run_command(name, cmd)? {
+            println!("{json}");
+        }
+        Ok(())
+    }
+
+    /// Re-runs a replay for the game it names: `{"ok": true}` or `{"ok": false, "tick", "what"}`.
+    pub fn verify_replay(&self, r: &GameReplay) -> anyhow::Result<serde_json::Value> {
+        let g = self.find(&r.game).ok_or_else(|| self.unknown(&r.game))?;
+        let found = (g.verify)(r)?;
+        Ok(match found {
+            None => serde_json::json!({"ok": true}),
+            Some(d) => serde_json::json!({"ok": false, "tick": d.tick, "what": d.what}),
+        })
+    }
+
+    /// The `game-verify` command: prints the result and fails (non-zero exit) on a divergence.
+    pub fn verify_command(&self, path: &Path) -> anyhow::Result<()> {
+        let text = std::fs::read_to_string(path)?;
+        let result = self.verify_replay(&load_game_replay(&text)?)?;
+        println!("{result}");
+        if result["ok"] != true {
+            bail!("replay diverged");
+        }
+        Ok(())
     }
 }
 
 /// The default catalog for agent sessions.
 pub fn agent_registry() -> agent::Registry {
-    catalog(false)
+    Catalog::builtin().agent_registry(false)
 }
 
 /// The agent catalog with the in-development previews enabled.
 pub fn agent_registry_with_previews() -> agent::Registry {
-    catalog(true)
+    Catalog::builtin().agent_registry(true)
 }
 
 /// Every registered game's name, in catalog order.
 pub fn registered_games() -> Vec<&'static str> {
-    GAMES.iter().map(|g| g.name).collect()
+    Catalog::builtin().names()
 }
 
 /// The embedded default config of a registered game.
 pub fn default_config(name: &str) -> Option<&'static str> {
-    find(name).map(|g| g.config)
+    Catalog::builtin().default_config(name)
 }
 
 pub fn games() -> &'static [&'static str] {
     &["pong", "lantern", "survival", "particles"]
-}
-
-fn unknown(name: &str) -> anyhow::Error {
-    anyhow::anyhow!("unknown game {name:?}; valid games: {}", games().join(", "))
 }
 
 /// Builds Pong's audio player from its embedded config and WAV assets (Pong owns them; see `pong::sounds`).
@@ -197,35 +318,20 @@ pub fn garland_audio_player<B: audio::AudioBackend>(
 
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).
 pub fn run_command(name: &str, cmd: GameCommand) -> anyhow::Result<Option<serde_json::Value>> {
-    let g = find(name).ok_or_else(|| unknown(name))?;
-    (g.run)(g.config, cmd, g.audio)
+    Catalog::builtin().run_command(name, cmd)
 }
 
 pub fn dispatch(name: &str, cmd: GameCommand) -> anyhow::Result<()> {
-    if let Some(json) = run_command(name, cmd)? {
-        println!("{json}");
-    }
-    Ok(())
+    Catalog::builtin().dispatch(name, cmd)
 }
 
 /// Re-runs a replay for the game it names: `{"ok": true}` or `{"ok": false, "tick", "what"}`. Unknown games, wrong
 /// versions and bad configs are errors, never panics.
 pub fn verify_replay(r: &GameReplay) -> anyhow::Result<serde_json::Value> {
-    let g = find(&r.game).ok_or_else(|| unknown(&r.game))?;
-    let found = (g.verify)(r)?;
-    Ok(match found {
-        None => serde_json::json!({"ok": true}),
-        Some(d) => serde_json::json!({"ok": false, "tick": d.tick, "what": d.what}),
-    })
+    Catalog::builtin().verify_replay(r)
 }
 
 /// The `game-verify` command: prints the result and fails (non-zero exit) on a divergence.
 pub fn verify_command(path: &Path) -> anyhow::Result<()> {
-    let text = std::fs::read_to_string(path)?;
-    let result = verify_replay(&load_game_replay(&text)?)?;
-    println!("{result}");
-    if result["ok"] != true {
-        bail!("replay diverged");
-    }
-    Ok(())
+    Catalog::builtin().verify_command(path)
 }

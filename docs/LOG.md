@@ -6858,3 +6858,11 @@ Plan (games split plan, section 3): `crates/web` gains `GameEntry` and `register
 The first failing test is `crates/web/tests/registered_game_web.rs`, which registers Pong under other names and checks restart overrides, the checkpoint tick, replay and save verification and hashes, sounds and the game list against the built-in path. It fails to compile on the parent because `GameEntry` and `register` are missing.
 
 Results: the new tests and `cargo test -p web` pass; clippy is clean natively with all targets and for `wasm32` with default and with no features.
+
+## [GS-2a] `app::Catalog` and `app::tool`
+
+Plan (games split plan, section 3): the CLI and MCP game table becomes a value. `app::Catalog` is built with `Catalog::new().game::<G>(config, about).preview().audio(builder)`; `Catalog::builtin()` is the engine's table in its old order. A catalog serves the agent registry (with or without previews), its names, default configs, `run_command`, `dispatch`, `verify_replay` and `verify_command`. `app::tool::main(catalog) -> ExitCode` (and `tool::run`, `tool::run_tool`) runs the same clap command line against any catalog, so a game repository's `cargo xtask` gets `game-run`, `play`, `repl`, `mcp` and the rest with its own games; an app bundle's executable named after a catalog game plays it (`cli::bundled_game_in`). The `linterna` binary is `app::tool::main(Catalog::builtin())`, and `app` re-exports `agent`. Every `app::registry` function the frozen tests call keeps its name, signature and behavior as a wrapper over `Catalog::builtin()`; `registry::games()` is still the fixed list, which is also what the built-in catalog's unknown-game error and bundle check use.
+
+The first failing test is `crates/app/tests/catalog.rs` (a one-game catalog serves `game-run`, `game-verify`, its config and the agent's `games`; previews show only with previews; the command line runs against it; the built-in catalog is the engine's table). It fails to compile on the parent because `Catalog` and `app::tool` are missing.
+
+Results: the new tests and `cargo test -p app` pass; clippy on `app` with all targets is clean.

@@ -5,6 +5,11 @@ use std::path::{Path, PathBuf};
 
 /// Selects the game for an executable installed under an app bundle's `Contents/MacOS`.
 pub fn bundled_game(executable: &Path) -> Option<&str> {
+    bundled_game_in(executable, crate::registry::games())
+}
+
+/// [`bundled_game`] for an executable that may be named after any of `games`.
+pub fn bundled_game_in<'a>(executable: &'a Path, games: &[&str]) -> Option<&'a str> {
     let macos = executable.parent()?;
     let contents = macos.parent()?;
     let bundle = contents.parent()?;
@@ -12,7 +17,7 @@ pub fn bundled_game(executable: &Path) -> Option<&str> {
     (macos.ends_with("MacOS")
         && contents.ends_with("Contents")
         && bundle.extension().is_some_and(|ext| ext == "app")
-        && crate::registry::games().contains(&game))
+        && games.contains(&game))
     .then_some(game)
 }
 
@@ -119,12 +124,8 @@ pub struct RootArgs {
 }
 
 impl RootArgs {
-    pub(crate) fn agent_registry(&self) -> agent::Registry {
-        if self.previews {
-            crate::registry::agent_registry_with_previews()
-        } else {
-            crate::registry::agent_registry()
-        }
+    pub(crate) fn agent_registry(&self, catalog: &crate::Catalog) -> agent::Registry {
+        catalog.agent_registry(self.previews)
     }
 }
 
