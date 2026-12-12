@@ -235,26 +235,16 @@ impl<G: Game> Player<G> {
         match replaced {
             Ok(()) => {
                 self.live.take_cycled();
-                self.session_started();
-                self.clock = TickClock::new(G::TICK_RATE);
-                self.last_frame = Instant::now();
-                STATUS.with(|s| {
-                    *s.borrow_mut() = Status {
-                        tick: 0,
-                        hash: self.live.session().hash().to_hex(),
-                        checkpoint: None,
-                        ended: None,
-                        sleeping: G::tick_scale(self.live.session().state()) > 1,
-                    }
-                });
+                self.reset_session_state();
             }
             Err(e) => show_fallback(&format!("restart failed: {e:#}")),
         }
     }
 
-    /// Resets what belongs to a session after a new one started: both draw lists, the render plans and the end
-    /// watch (E4 rule 16).
-    fn session_started(&mut self) {
+    /// Resets what belongs to a session after a new one started (E4 rule 16): both draw lists, the render plans,
+    /// the end watch, the tick clock's leftover time, the UI's focus and text editing, and the status `status()`
+    /// reports (tick 0, the new hash, no checkpoint or end yet).
+    fn reset_session_state(&mut self) {
         self.prev.clear();
         self.curr.clear();
         let record = self.progress.progress();
@@ -262,13 +252,31 @@ impl<G: Game> Player<G> {
         draw::<G>(self.live.session().state(), record, &mut self.curr);
         self.plans = Plans::new::<G>(self.live.session().state());
         self.ends = crate::EndWatch::default();
+        self.clock = TickClock::new(G::TICK_RATE);
+        self.last_frame = Instant::now();
+        if let Some(capture) = self.ui.new_session() {
+            self.host.push(runtime::input::HostEvent::Capture(capture));
+        }
+        let (hash, sleeping) = (
+            self.live.session().hash().to_hex(),
+            G::tick_scale(self.live.session().state()) > 1,
+        );
+        STATUS.with(|s| {
+            *s.borrow_mut() = Status {
+                tick: 0,
+                hash,
+                checkpoint: None,
+                ended: None,
+                sleeping,
+            }
+        });
     }
 
     /// Starts the pending new session, if any, before a tick's inputs are built.
     fn begin_tick(&mut self) {
         self.live.begin_tick();
         if self.live.take_cycled() {
-            self.session_started();
+            self.reset_session_state();
         }
     }
 

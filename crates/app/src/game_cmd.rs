@@ -210,12 +210,7 @@ pub fn execute_with_audio<G: Game>(
                     progress: Some(SaveSlots::next_to_config(common.config.as_deref())),
                     audio: player,
                     ui: None,
-                    // A development tool keeps its seed fixed, so a launch game's runs reproduce.
-                    launch: runtime::launch::window_driver::<G>(
-                        Some(SaveSlots::next_to_config(common.config.as_deref())),
-                        game::launch::Capabilities::none(),
-                        runtime::launch::SeedPolicy::Fixed(common.seed),
-                    ),
+                    launch: None,
                 })
             };
             if shell {
@@ -243,6 +238,7 @@ pub fn execute_with_audio<G: Game>(
             } else {
                 let session = session_at::<G>(default_json, &common, 0)?;
                 let mut opts = play_options(None)?;
+                opts.launch = play_driver::<G>(&common, PlayMode::Live);
                 opts.watch_config = Some(runtime::config::ConfigWatch::new(
                     default_json,
                     common.clone(),
@@ -283,6 +279,34 @@ pub fn execute_with_audio<G: Game>(
             session_at::<G>(default_json, &common, tick)?.state_json()?
         }
     }))
+}
+
+/// How `play` runs a game, which decides whether it opens the game's profile (E4 rule 9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlayMode {
+    /// Live play from the config.
+    Live,
+    /// Playing a replay's inputs back: never opens, sets aside or writes the profile.
+    Replay,
+    /// Under the shell, which carries no launch context (contract decision 9).
+    Shell,
+}
+
+/// The launch driver `play` gives `G`: on live play only, for a game with `Game::LAUNCH_CONTEXT`, its profile in the
+/// saves folder beside the config and a fixed seed (`--seed`, so a development tool's runs reproduce).
+pub fn play_driver<G: Game>(
+    common: &Common,
+    mode: PlayMode,
+) -> Option<runtime::launch::LaunchDriver<runtime::launch::SlotProfile, runtime::launch::DeviceClock>>
+{
+    if mode != PlayMode::Live {
+        return None;
+    }
+    runtime::launch::window_driver::<G>(
+        Some(SaveSlots::next_to_config(common.config.as_deref())),
+        game::launch::Capabilities::none(),
+        runtime::launch::SeedPolicy::Fixed(common.seed),
+    )
 }
 
 /// The session a replay starts from (its game, config and seed) and its inputs to play back at `speed` (F-87).

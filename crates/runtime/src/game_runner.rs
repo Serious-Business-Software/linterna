@@ -531,17 +531,25 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
-    /// Starts the pending new session, if any, before a tick's inputs are built, and resets what belongs to a
-    /// session: the render plans and both draw lists (E4 rule 16). The window, audio, bindings, progress and toasts
-    /// carry over.
+    /// Starts the pending new session, if any, before a tick's inputs are built.
     fn begin_tick(&mut self) {
         self.live.begin_tick();
-        if !self.live.take_cycled() {
-            return;
+        if self.live.take_cycled() {
+            self.reset_session_state();
         }
+    }
+
+    /// Resets what belongs to a session after a new one started (E4 rule 16): the render plans, both draw lists,
+    /// the tick clock's leftover time, and the UI's focus, presses and text editing. The window, audio, bindings,
+    /// progress and toasts carry over. The frame's remaining due ticks go to the new session.
+    fn reset_session_state(&mut self) {
         self.plans = Plans::new::<G>(self.live.session().state());
         self.redraw();
         self.redraw();
+        self.clock = TickClock::new(G::TICK_RATE);
+        if let Some(capture) = self.ui.new_session() {
+            self.input.push(input::HostEvent::Capture(capture));
+        }
     }
 
     fn print_launch_warnings(&mut self) {
@@ -920,7 +928,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         Some(_) => LiveSession::playback(session),
         None => {
             let driver = opts.launch.filter(|_| G::LAUNCH_CONTEXT);
-            LiveSession::from_session(session, driver, G::TICK_RATE.max(1))?
+            LiveSession::from_session(session, driver, crate::config::SNAPSHOT_EVERY)?
         }
     };
     let session = live.session();

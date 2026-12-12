@@ -68,6 +68,14 @@ impl RunnerUi {
         })
     }
 
+    /// A new session started (E4 rule 16): presses, drags, the tooltip, focus state and text editing end, and the
+    /// last tree is dropped. Returns the capture to send to the input when a text field was being edited.
+    pub fn new_session(&mut self) -> Option<Capture> {
+        self.host.blur();
+        self.tree = UiTree::default();
+        std::mem::take(&mut self.capture).then_some(Capture::Play)
+    }
+
     /// Whether `draw` appends anything this frame.
     pub fn shows(&self) -> bool {
         !self.tree.is_empty() || !self.host.view().disappearing().is_empty()
