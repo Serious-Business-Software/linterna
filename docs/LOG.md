@@ -6900,3 +6900,11 @@ Plan (games split plan, section 3): `xtask/src/web.rs` moves to `crates/devtools
 Gate flags: `--allow-large-step "move of xtask/src/web.rs into devtools"` and `--no-test-reason "moves the web build into devtools; behavior unchanged"`.
 
 Results: clippy on `devtools` and `xtask` with all targets is clean; the xtask `web_*` tests pass unchanged.
+
+## [GS-3d] The shapes of private information
+
+Plan (games split plan, sections 3 and 7): GS-3d is split in two to stay within the 300-line step limit; this half is the matchers, GS-3e the history scan and the commands. `devtools::scan_private::shapes(line)` returns every built-in shape in a line of text with its rule and byte range: a `-----BEGIN ... PRIVATE KEY-----` line, AWS access keys (`AKIA` and 16 upper-case letters or digits), GitHub tokens (`ghp_` and 36 letters or digits, `github_pat_` and 60 or more word characters), `sk-` keys (20 or more characters, starting a word, so `disk-` and `task-` never match), Slack tokens, `/Users/<name>/` paths, a `DEVELOPMENT_TEAM` set to a ten-character team id, and email addresses (an `@` with a dotted domain whose last label is letters, not an asset suffix such as `icon@2x.png`). Each is a small hand-coded matcher, as the plan requires (no `regex`).
+
+The first failing test is `xtask/tests/scan_private_shapes.rs`: every shape is found, and near misses (`task-...`, `disk-cache-...`, `icon@2x.png`, `pos.local`, a bare `/Users/`, `DEVELOPMENT_TEAM = YOUR_TEAM_ID`) are not. It fails to compile on the parent because `devtools::scan_private` is missing.
+
+Results: the new test passes; clippy on `devtools` and `xtask` with all targets is clean.
