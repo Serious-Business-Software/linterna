@@ -11,6 +11,7 @@ mod player;
 pub mod progress;
 mod registry;
 pub mod render_check;
+pub mod saves;
 pub mod screen;
 pub mod settings;
 pub mod text;

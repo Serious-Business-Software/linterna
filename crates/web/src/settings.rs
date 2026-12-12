@@ -9,6 +9,14 @@ pub const CONTROLS_KEY: &str = "linterna.controls";
 pub trait Storage {
     fn get(&self, key: &str) -> Result<Option<String>, String>;
     fn set(&mut self, key: &str, value: &str) -> Result<(), String>;
+    /// Removes the entry; `false` if there was none. Storage that cannot remove entries says so.
+    fn remove(&mut self, key: &str) -> Result<bool, String> {
+        Err(format!("this storage cannot remove {key}"))
+    }
+    /// Every entry's key, in any order. Storage that cannot list its entries says so.
+    fn keys(&self) -> Result<Vec<String>, String> {
+        Err("this storage cannot list its entries".to_owned())
+    }
 }
 
 /// A controls store over browser storage. It replaces [`CONTROLS_KEY`] in one write and never
@@ -77,6 +85,30 @@ mod browser {
             storage()?
                 .set_item(key, value)
                 .map_err(|error| format!("{error:?}"))
+        }
+
+        fn remove(&mut self, key: &str) -> Result<bool, String> {
+            let storage = storage()?;
+            let had = storage
+                .get_item(key)
+                .map_err(|error| format!("{error:?}"))?
+                .is_some();
+            storage
+                .remove_item(key)
+                .map_err(|error| format!("{error:?}"))?;
+            Ok(had)
+        }
+
+        fn keys(&self) -> Result<Vec<String>, String> {
+            let storage = storage()?;
+            let count = storage.length().map_err(|error| format!("{error:?}"))?;
+            let mut keys = Vec::new();
+            for i in 0..count {
+                if let Some(key) = storage.key(i).map_err(|error| format!("{error:?}"))? {
+                    keys.push(key);
+                }
+            }
+            Ok(keys)
         }
     }
 }

@@ -7050,3 +7050,11 @@ The first failing test is `crates/linterna/tests/play_saves.rs`, which does not 
 Results: saves are off by default, on with any store, and on in the data folder when the device has one. The runtime and facade tests, fmt, clippy, the wasm32 `web` clippy and the no-default-features checks for `runtime` and `linterna` pass.
 
 Rebased onto develop after E4 (launch contexts): the runner now holds a `LiveSession`, the only way it replaces its session, so a load goes through the new `LiveSession::load`, which takes the loaded session's config and seed for later restarts and is refused in playback and in a game that uses launch contexts (a save keeps no launch context, so a launch game could not restart from it); the refusal shows as a load error toast.
+
+## [SV-6] Save slots in the browser
+
+Plan: `web::saves::WebSaves<S>` is the browser's `SaveStore`: one `localStorage` entry per slot, `linterna.save.<game>.<slot>` (`save_key`), so a save replaces only its own entry and leaves controls, progress and other games alone. `slots()` lists only keys under its own prefix that are valid slot names, so a game whose name starts with this one's (`walker-two` beside `walker`) is never listed. `web::settings::Storage` gains `remove` and `keys` with default methods that say the storage cannot do them, so the frozen tests' fakes still compile; `LocalStorage` implements both (`removeItem`, `length` and `key`), and `web::saves::on_page(game)` is the browser player's store. The web player does not run save requests yet (its runner has no `SaveGame` to name); a game can use `WebSaves` with `Saves` directly.
+
+The first failing test is `crates/web/tests/web_saves.rs`, which does not compile on the parent because `web::saves` and `Storage::remove`/`keys` are missing.
+
+Results: saves are written to their own entries, listed by name, loaded to play on like the uninterrupted run and deleted, and other entries (controls, another game's save, an invalid name) are untouched; a full storage hands back its error and keeps the previous save; storage that cannot list or remove says so as a `Store` error while saving and loading still work. fmt, clippy (native and wasm32) and the web tests pass.
