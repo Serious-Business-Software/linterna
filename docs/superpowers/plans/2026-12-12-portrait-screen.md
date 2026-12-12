@@ -57,6 +57,10 @@ Builds the [portrait screen contract](../specs/2026-12-12-portrait-screen-contra
 - Test 12: headless goldens at 720 by 1280, at 1179 by 2556 with phone insets and at 1280 by 720 (Near), plus CPU checks that every target is at least `points(44)` and outside `points(16)` of the frame's edges.
 - A guide section in `docs/GUIDE.md`.
 
+## As built
+
+The steps landed as these commits, with E5-2 and E5-5 each split in two to stay under 300 lines: E5-1 `3bd7742f`; E5-2a (pure placement functions, test 4) `a551185f`; E5-2b (the renderer draws the screen, test 5) `3f20fb51`; E5-3 `b430206a`; E5-4 `7902341e`; E5-5a (pointer and touch mappers, test 8) `06372285`; E5-5b (the runner places the screen, test 8b) `966246d7`; E5-6 `13295eef`; E5-7 (captures and the agent, tests 10 and 10b) `66ead229`; E5-8 `da8f5292`; E5-9 `9b382175`. Differences from the list above: the controls panel needed no change (the runner never opens it); the agent's capture still draws with `Game::draw`, so it has no draw context; the web path was not run in a browser; E5-9's sample is `samples::portrait` with a `portrait` bin, its backdrop is drawn past the frame for the bleed rather than over `DrawCtx::screen`, and `Screenshots::set_device` was added so the test can capture as a phone; `samples` gained `render` and `png` as dev-dependencies.
+
 ## Verification per step
 
 `cargo fmt --all`, `cargo clippy` on the touched crates with `--all-targets -D warnings`, the step's new test and the touched crates' test suites, one heavy build at a time. The coordinator gates and merges.
