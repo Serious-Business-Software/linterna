@@ -2,7 +2,7 @@
 
 pub mod fonts;
 
-pub use devtools::{app_store, aseprite, assets, audio, ios, ios_xcode};
+pub use devtools::{app_store, aseprite, assets, audio, ios, ios_xcode, scan_private};
 
 /// `cargo xtask web`: builds the browser versions of the engine's games into `dist/web/<game>/`, Knockabout's and
 /// Teatime's included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and

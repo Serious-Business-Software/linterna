@@ -115,6 +115,17 @@ enum Command {
         #[arg(long)]
         path: Option<PathBuf>,
     },
+    /// Check every blob, message, author and committer in the history for private information; fail on any hit.
+    ScanPrivate {
+        /// The repository to scan (default this one).
+        #[arg(long)]
+        repo: Option<PathBuf>,
+        /// The private patterns file, one literal string per line (default the file `$PRIVATE_PATTERNS` names).
+        #[arg(long)]
+        patterns: Option<PathBuf>,
+    },
+    /// Install a pre-push hook that runs `cargo xtask scan-private`.
+    Hooks,
     /// Run the determinism comparisons for one scenario file (used by the gate).
     #[command(hide = true)]
     Determinism {
@@ -146,6 +157,17 @@ fn main() -> anyhow::Result<ExitCode> {
                 Some(game) => xtask::web::build_game(root, &game)?,
                 None => xtask::web::build(root)?,
             }
+            true
+        }
+        Command::ScanPrivate { repo, patterns } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let repo = repo.unwrap_or_else(|| root.to_path_buf());
+            xtask::scan_private::run_scan(&repo, patterns.as_deref())?
+        }
+        Command::Hooks => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let hook = xtask::scan_private::install_hook(root)?;
+            println!("installed {}", hook.display());
             true
         }
         Command::Bundle { game, target } => {
