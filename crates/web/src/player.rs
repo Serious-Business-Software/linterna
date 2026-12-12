@@ -180,6 +180,8 @@ struct Player<G: Game> {
     debug: DebugOverlay,
     meter: OverlayMeter,
     overlay: DrawList,
+    /// Sound captions, kept while `crate::captions_on()` (QW-4); none without audio.
+    captions: Option<audio::captions::Captions>,
     /// The game's achievements and high scores in `localStorage`, and toasts for new unlocks.
     progress: ProgressKeeper<WebProgress<LocalStorage>>,
     toasts: Toasts,
@@ -274,6 +276,12 @@ impl<G: Game> Player<G> {
         } else {
             0
         };
+        if let Some(captions) = self.captions.as_mut() {
+            match crate::captions_on() {
+                true => captions.advance(ns),
+                false => captions.clear(),
+            }
+        }
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -322,6 +330,14 @@ impl<G: Game> Player<G> {
                     listener.center,
                     listener.half_extent_units[0],
                 );
+                if let Some(captions) = self.captions.as_mut().filter(|_| crate::captions_on()) {
+                    captions.hear(
+                        self.session.events(),
+                        self.session.event_positions(),
+                        listener.center,
+                        listener.half_extent_units[0],
+                    );
+                }
                 self.meter.audio(nanos_since(started));
             }
             let started = Instant::now();
@@ -366,7 +382,12 @@ impl<G: Game> Player<G> {
                 self.host.push(runtime::input::HostEvent::Capture(capture));
             }
             let started = Instant::now();
-            let shown = self.debug.is_shown() || self.toasts.is_shown();
+            let captions = self
+                .captions
+                .as_ref()
+                .map(|c| c.lines())
+                .unwrap_or_default();
+            let shown = self.debug.is_shown() || self.toasts.is_shown() || !captions.is_empty();
             let curr = if shown || self.ui.shows() {
                 self.overlay.clear();
                 for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
@@ -383,6 +404,13 @@ impl<G: Game> Player<G> {
                     self.meter.times().draw(&mut self.overlay);
                 }
                 self.toasts.draw(&mut self.overlay);
+                let env = &self.ui.host().env;
+                runtime::captions::draw(
+                    &mut self.overlay,
+                    &captions,
+                    env.text_scale,
+                    env.safe_area,
+                );
                 &self.overlay
             } else {
                 &self.curr
@@ -554,7 +582,11 @@ fn run<G: Game + 'static>(
         }
         audio
     });
+    let captions = audio
+        .as_ref()
+        .map(|a| audio::captions::Captions::new(a.config()));
     let player = Player {
+        captions,
         canvas,
         session,
         gfx: Rc::new(RefCell::new(None)),

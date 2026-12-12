@@ -56,6 +56,22 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
     Ok(())
 }
 
+thread_local! {
+    static CAPTIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Shows (`true`) or hides sound captions in the browser player; off until called. Turning them off clears any
+/// shown. The page calls it from its own accessibility setting.
+#[wasm_bindgen]
+pub fn set_captions(on: bool) {
+    CAPTIONS.with(|c| c.set(on));
+}
+
+/// Whether sound captions are on ([`set_captions`]).
+pub fn captions_on() -> bool {
+    CAPTIONS.with(|c| c.get())
+}
+
 /// Games that can be played in the browser: those this build has a feature for (every one by default).
 pub const GAMES: &[&str] = &[
     #[cfg(feature = "pong")]

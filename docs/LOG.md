@@ -6553,3 +6553,11 @@ Plan: `runtime::captions::draw(out, lines, scale, safe)` draws caption lines wit
 The first failing tests are `crates/runtime/tests/sound_captions_draw.rs` and `crates/linterna/tests/captions_play.rs`, which do not compile on the parent because `runtime::captions` and `Play::captions` are missing.
 
 Results: no lines draw nothing; two captions draw a backing and a line each in screen space with ids from `DRAW_ID`, layers 124 and 125, centred at x 640 with the newest lowest; 200% text is larger than 100% and no more than 40 px; in a safe area inset 100 left, 200 right and 60 below, a long caption is centred at 590, above the inset, ends in `...` and fits; `Play` starts with captions off and turns them on and off. clippy, fmt and `cargo check -p runtime --no-default-features` pass.
+
+## [QW-4c] Sound captions in the web player
+
+Plan: the web player has no `PlayOptions`, so captions follow a page setting, like `set_bindings`: `web::set_captions(bool)` (exported to JavaScript) sets a thread-local flag, off by default, read by `web::captions_on()`. The player keeps `audio::captions::Captions` from its audio player's config; each frame it advances them by the frame's time while on and clears them when off (so turning captions off hides any shown), hears each tick's events after `handle_events_at` while on, and draws them with `runtime::captions::draw` after the toasts, with the UI host's text scale and safe area; captions on screen are a reason to copy the frame, as on desktop.
+
+The first failing test is `crates/web/tests/captions_toggle.rs`, which does not compile on the parent because `set_captions` and `captions_on` are missing.
+
+Results: captions start off, turn on and turn off again. clippy passes natively and for `wasm32-unknown-unknown`, and fmt passes.
