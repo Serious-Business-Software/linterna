@@ -191,6 +191,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         ui_theme: UiTheme::Default,
         ui_strings: None,
         ui_controls: ui::UiControls::default(),
+        saves: None,
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -223,6 +224,7 @@ pub struct Play<G: game::Game> {
     ui_theme: UiTheme,
     ui_strings: Option<locale::Catalog>,
     ui_controls: ui::UiControls,
+    saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -521,7 +523,32 @@ impl<G: game::Game> Play<G> {
                 None => None,
             },
         };
-        runtime::game_runner::play_with(session, options)
+        runtime::game_runner::play_with_saves(session, options, self.saves)
+    }
+}
+
+#[cfg(feature = "window")]
+impl<G: saves::SaveGame + 'static> Play<G> {
+    /// Turns on progress saves in the window, kept in `saves/slots` in the game's data folder ([`data_dir`]): the
+    /// game's `ctx.save_to(i)` and `ctx.load_from(i)` save to and load from its `SaveGame::SLOTS`, and F5 and F8
+    /// quick-save and quick-load the slot `quick` (unless `SaveGame::QUICK_SAVE_KEYS` is false or the game binds
+    /// those keys). A toast reports each one. Nothing happens where there is no data folder.
+    pub fn saves(self) -> Self {
+        match saves::SaveFolder::on_device(G::NAME) {
+            Some(folder) => self.saves_in(folder),
+            None => self,
+        }
+    }
+
+    /// Progress saves are on (see [`Play::saves`]).
+    pub fn has_saves(&self) -> bool {
+        self.saves.is_some()
+    }
+
+    /// Like [`Play::saves`], keeping the slots in `store`.
+    pub fn saves_in<S: saves::SaveStore + Send + 'static>(mut self, store: S) -> Self {
+        self.saves = Some(runtime::game_saves::hook::<G, S>(store));
+        self
     }
 }
 

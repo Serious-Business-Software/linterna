@@ -7040,3 +7040,13 @@ Plan: the window runs any `Game`, so it cannot name `SaveGame`; `runtime::game_s
 The first failing test is `crates/runtime/tests/game_save_hook.rs`, which does not compile on the parent because `hook` and `SaveWriter` are missing.
 
 Results: three saves to one slot are written in order and the last loads and plays on like the uninterrupted run; a missing slot is `NotFound` and a bad name `BadSlotName`; a store that refuses a write hands back its error; a bug report of a resumed session names the reason and a fresh session's report still writes `replay.json`. fmt, clippy (also wasm32 for `web`) and the runtime tests pass.
+
+## [SV-5c] Saves in the window: `linterna::play(..).saves()`
+
+Plan: `Play::saves()` keeps a `SaveGame`'s slots in `saves/slots` in its data folder (`SaveFolder::on_device`), `Play::saves_in(store)` in any `SaveStore`, and `Play::has_saves()` says whether either is on; `run` hands the hook to the new `runtime::game_runner::play_with_saves`, and `play_with` passes none, so games without saves are unchanged. The runner keeps `RunnerSaves` (the hook, a `SaveWriter` and a waiting quick key). After each tick's redraw it acts on that tick's `SAVE` and `LOAD` events in order; between frames it acts on F5 and F8, which never reach the game and are on only when `SaveGame::QUICK_SAVE_KEYS` allows them and the game binds neither key, and are ignored while a replay plays or text is edited. A save is encoded on the frame thread with the wall clock's milliseconds and written on the writer thread; a load waits for pending writes, then replaces the session and redraws both frames, rebuilds the draw plans and reapplies audio settings. Every outcome, including finished writes collected each frame, shows as a toast (SV-5a's wording).
+
+The first failing test is `crates/linterna/tests/play_saves.rs`, which does not compile on the parent because `Play::saves`, `saves_in` and `has_saves` are missing.
+
+Results: saves are off by default, on with any store, and on in the data folder when the device has one. The runtime and facade tests, fmt, clippy, the wasm32 `web` clippy and the no-default-features checks for `runtime` and `linterna` pass.
+
+Rebased onto develop after E4 (launch contexts): the runner now holds a `LiveSession`, the only way it replaces its session, so a load goes through the new `LiveSession::load`, which takes the loaded session's config and seed for later restarts and is refused in playback and in a game that uses launch contexts (a save keeps no launch context, so a launch game could not restart from it); the refusal shows as a load error toast.

@@ -217,6 +217,19 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         }
     }
 
+    /// Replaces the session with one loaded from a save, which then restarts on its own config and seed. Refused in
+    /// playback, and for a game that uses launch contexts, since a save keeps no launch context to restart from.
+    pub fn load(&mut self, session: Session<G>) -> Result<(), SessionError> {
+        if self.playback || self.driver.is_some() {
+            return Err(SessionError::Config(
+                "this session cannot load a save (playback or launch contexts)".into(),
+            ));
+        }
+        (self.config, self.seed) = (session.config_json().clone(), session.seed());
+        (self.session, self.pending, self.cycled) = (session, None, true);
+        Ok(())
+    }
+
     /// The host left the foreground; a repeat keeps the first start.
     pub fn backgrounded(&mut self) {
         if let (None, Some(driver)) = (self.background, self.driver.as_mut()) {

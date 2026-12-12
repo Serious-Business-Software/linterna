@@ -2,6 +2,7 @@
 
 use crate::bindings::{Action, ActionMap, BindingsError, InputSource};
 use crate::clock::TickClock;
+use crate::game_saves::{QuickKey, SaveAction, SaveHook, SaveWriter, save_actions, toast_lines};
 use crate::gfx::Gfx;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::input::TextReport;
@@ -233,7 +234,48 @@ struct GameRunner<G: Game> {
     bug_reports: Option<std::path::PathBuf>,
     /// The game's widgets: resolved each due tick, drawn each frame (UI contract, Fixed rules 10 and 17).
     ui: crate::runner_ui::RunnerUi,
+    /// The game's progress saves (a `SaveGame` played with `linterna::play(..).saves()`), or `None`.
+    saves: Option<RunnerSaves<G>>,
     error: Option<anyhow::Error>,
+}
+
+/// The window's save slots: the game's hook, the writer thread, and a quick-save key waiting for the frame.
+struct RunnerSaves<G: Game> {
+    hook: Box<dyn SaveHook<G>>,
+    writer: SaveWriter,
+    quick: Option<QuickKey>,
+    /// The quick-save keys are on: the game allows them and binds neither key itself. The web player reads no
+    /// quick keys yet.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    quick_allowed: bool,
+}
+
+/// Snapshots a session loaded from a save keeps: one a second, as `linterna play` does.
+fn load_snapshot_every<G: Game>() -> u32 {
+    G::TICK_RATE.max(1)
+}
+
+/// Whether any player's binding uses `key`.
+fn binds_key(map: &ActionMap, key: KeyCode) -> bool {
+    use crate::bindings::{Action, InputSource};
+    const ACTIONS: [Action; 11] = [
+        Action::MoveLeft,
+        Action::MoveRight,
+        Action::MoveDown,
+        Action::MoveUp,
+        Action::Action,
+        Action::Start,
+        Action::Back,
+        Action::Secondary,
+        Action::Run,
+        Action::Interact,
+        Action::Sleep,
+    ];
+    (0..4).any(|p| {
+        ACTIONS
+            .iter()
+            .any(|&a| map.sources(p, a).contains(&InputSource::Key(key)))
+    })
 }
 
 impl<G: Game> GameRunner<G> {
@@ -367,8 +409,20 @@ impl<G: Game> GameRunner<G> {
             let started = Instant::now();
             self.redraw();
             self.meter.draw(nanos_since(started));
+            if self.replay.is_none() {
+                let events = self.live.session().events().to_vec();
+                self.run_saves(&events, None);
+            }
             if scale > 1 && G::tick_scale(self.live.session().state()) <= 1 {
                 break;
+            }
+        }
+        let quick = self.saves.as_mut().and_then(|s| s.quick.take());
+        self.run_saves(&[], quick);
+        if let Some(saves) = self.saves.as_mut() {
+            for (action, outcome) in saves.writer.finished(false) {
+                let [title, line] = toast_lines(action, outcome.as_ref());
+                self.toasts.push_message(title, line);
             }
         }
         self.toasts.advance(elapsed_ns);
@@ -430,6 +484,64 @@ impl<G: Game> GameRunner<G> {
             println!("frames {} {}", self.frames, self.stats.summary().describe());
             el.exit();
         }
+    }
+
+    /// Acts on the save and load requests among `events` and on a quick-save key: a save is made here and written
+    /// on the writer thread; a load waits for pending writes, then replaces the session.
+    fn run_saves(&mut self, events: &[game::Event], quick: Option<QuickKey>) {
+        let Some(mut saves) = self.saves.take() else {
+            return;
+        };
+        for action in save_actions(events, saves.hook.slots(), quick) {
+            let outcome = match action {
+                SaveAction::Save(slot) => {
+                    let now = web_time::SystemTime::now()
+                        .duration_since(web_time::UNIX_EPOCH)
+                        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+                    match saves.hook.encode(slot, self.live.session(), now) {
+                        Ok((text, info)) => {
+                            saves.writer.send(action, text, info);
+                            continue;
+                        }
+                        Err(e) => Err(e),
+                    }
+                }
+                SaveAction::Load(slot) => {
+                    for (done, outcome) in saves.writer.finished(true) {
+                        let [title, line] = toast_lines(done, outcome.as_ref());
+                        self.toasts.push_message(title, line);
+                    }
+                    saves
+                        .hook
+                        .load(slot, load_snapshot_every::<G>())
+                        .and_then(|(session, info)| {
+                            self.replace_session(session)
+                                .map(|()| info)
+                                .map_err(|e| game::save::SaveError::Config(e.to_string()))
+                        })
+                }
+                SaveAction::UnknownSlot(_) => Err(game::save::SaveError::BadSlotName),
+            };
+            let [title, line] = toast_lines(action, outcome.as_ref());
+            self.toasts.push_message(title, line);
+        }
+        self.saves = Some(saves);
+    }
+
+    /// Puts a loaded `session` in place of the running one through the live session, then resets what belongs to
+    /// a session as a new one does and applies its audio settings.
+    fn replace_session(&mut self, session: Session<G>) -> Result<(), game::session::SessionError> {
+        self.live.load(session)?;
+        self.live.take_cycled();
+        self.reset_session_state();
+        #[cfg(feature = "audio")]
+        if let (Some(audio), Some(settings)) = (
+            self.audio.as_mut(),
+            G::audio_settings(self.live.session().state()),
+        ) {
+            apply_shell_settings(audio, settings);
+        }
+        Ok(())
     }
 
     /// Applies the shader files that changed since the last poll, between frames, and says what each change did.
@@ -725,6 +837,20 @@ impl<G: Game> GameRunner<G> {
             }
             return;
         }
+        // F5 and F8 quick-save and quick-load when the game's saves are on and allow them; they never reach the game.
+        if let WindowInput::Key {
+            code,
+            down: true,
+            repeat: false,
+        } = report
+            && self.replay.is_none()
+            && !self.ui.host().editing()
+            && let Some(saves) = self.saves.as_mut()
+            && let Some(quick) = QuickKey::from_key(code, saves.quick_allowed)
+        {
+            saves.quick = Some(quick);
+            return;
+        }
         // F3 shows and hides the debug overlay; its press and release never reach the game.
         if let Some(input::HostEvent::Device(device)) = crate::input::desktop::translate(report)
             && self.debug.takes(&device)
@@ -909,7 +1035,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
 /// Opens a window and plays `session` with custom bindings, optional audio, and frame limit. Escape quits
 /// unless the game owns it ([`Game::ESCAPE`]).
 pub fn play_with<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<()> {
-    play_configured(session, opts).map(|_| ())
+    play_configured(session, opts, None).map(|_| ())
 }
 
 /// Whether Escape closes the window for `G`: true unless the game sets [`Game::ESCAPE`] to
@@ -954,7 +1080,17 @@ pub fn play_shell<G: Game>(
     opts: PlayOptions,
 ) -> anyhow::Result<Session<Shell<G>>> {
     shell_screen_check::<G>().map_err(anyhow::Error::msg)?;
-    play_configured(session, opts)
+    play_configured(session, opts, None)
+}
+
+/// Like [`play_with`], with the game's progress saves: save and load requests from `tick` and the quick-save keys
+/// act on `saves` (see `runtime::game_saves`).
+pub fn play_with_saves<G: Game>(
+    session: Session<G>,
+    opts: PlayOptions,
+    saves: Option<Box<dyn SaveHook<G>>>,
+) -> anyhow::Result<()> {
+    play_configured(session, opts, saves).map(|_| ())
 }
 
 /// Whether `Shell<G>` can run `G`: only on the landscape screen, since the shell's menus are the immediate-mode
@@ -990,7 +1126,11 @@ pub fn screen_setup<G: Game>(
     }
 }
 
-fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::Result<Session<G>> {
+fn play_configured<G: Game>(
+    session: Session<G>,
+    opts: PlayOptions,
+    saves: Option<Box<dyn SaveHook<G>>>,
+) -> anyhow::Result<Session<G>> {
     let live = match opts.replay {
         Some(_) => LiveSession::playback(session),
         None => {
@@ -1053,6 +1193,14 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
     #[cfg(target_arch = "wasm32")]
     let pads_used = None;
     let bindings = window_bindings::<G>(opts.bindings)?;
+    let saves = saves.map(|hook| RunnerSaves {
+        quick_allowed: hook.quick_keys()
+            && !binds_key(&bindings, crate::game_saves::QUICK_SAVE_KEY)
+            && !binds_key(&bindings, crate::game_saves::QUICK_LOAD_KEY),
+        writer: SaveWriter::new(hook.writer()),
+        hook,
+        quick: None,
+    });
     let map = runner_input_map(&bindings)?;
     let mut ui = opts.ui.unwrap_or_else(|| {
         ui::Host::new(
@@ -1127,6 +1275,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         #[cfg(not(target_arch = "wasm32"))]
         bug_reports: opts.bug_reports,
         ui: crate::runner_ui::RunnerUi::new(ui, [1280, 720]),
+        saves,
         error: None,
     };
     #[cfg(target_os = "ios")]
