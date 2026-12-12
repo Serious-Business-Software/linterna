@@ -68,16 +68,19 @@ fn verify_as<G: Game>(r: &GameReplay) -> anyhow::Result<Option<GameDivergence>> 
 
 /// Every game the app knows, in catalog order. Registering a game is one line here (and its Cargo dependency).
 const GAMES: &[Registered] = &[
+    #[cfg(feature = "fixtures")]
     game::<pong::Pong>(
         include_str!("../../pong/pong.json"),
         "Pong for two players; each paddle is a human or a bot",
     )
     .audio(pong_audio_player),
+    #[cfg(feature = "fixtures")]
     game::<lantern::Lantern>(
         include_str!("../../lantern/lantern.json"),
         "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers \
          follow noise (set /bot=true for a simple bot)",
     ),
+    #[cfg(feature = "showcase")]
     game::<survival::SurvivalRun>(
         include_str!("../../survival/survival.json"),
         "Survival slice (WASD move, Shift run, E interact/barricade, Click attack, Z sleep/wake). Set /layout_overlay=true before capture.",
@@ -94,32 +97,38 @@ const GAMES: &[Registered] = &[
         "Physics fixture preview: stack, joints, bullets or character scene. Set /scene, and pin the matching scripted backend fields.",
     )
     .preview(),
+    #[cfg(feature = "fixtures")]
     game::<samples::dodge::Dodge>(
         include_str!("../../samples/dodge.json"),
         "Dodge sample: move with the axis and survive the chasers; Action restarts after being caught.",
     )
     .preview(),
+    #[cfg(feature = "fixtures")]
     game::<samples::platformer::Platformer>(
         include_str!("../../samples/platformer.json"),
         "Platformer sample: run with the x axis, jump with Action, collect three coins.",
     )
     .preview(),
+    #[cfg(feature = "fixtures")]
     game::<samples::popfall::Popfall>(
         include_str!("../../samples/popfall.json"),
         "Popfall sample: aim with the x axis, fire with Action, join three of a colour to pop them; Action restarts after the ceiling comes down.",
     )
     .preview(),
+    #[cfg(feature = "showcase")]
     game::<warren::Warren>(
         include_str!("../../warren/warren.json"),
         "Warren: sneak through a cave with the axis, gather every gem, then reach the exit before a guard catches you; Action restarts after being caught.",
     )
     .preview(),
+    #[cfg(feature = "showcase")]
     game::<wickwood::Wickwood>(
         include_str!("../../wickwood/wickwood.json"),
         "Wickwood: carry a lantern through six levels of dark wood and caves to relight their shrines. Run with the x axis, jump with Action (hold to jump higher), Start pauses. Set /skip_title=true and /start_level (0..5) to begin in a level.",
     )
     .preview()
     .audio(wickwood_audio_player),
+    #[cfg(feature = "showcase")]
     game::<garland::Garland>(
         include_str!("../../garland/garland.json"),
         "Garland: an endless Christmas match-3 in a portrait frame. Tap a piece then a neighbour, or drag it, to swap; the arrows move a cursor and Action picks. Set /skip_title=true and /start_level to begin in a level, and /autoplay=true to let the bot play.",
@@ -288,6 +297,7 @@ pub fn games() -> &'static [&'static str] {
     &["pong", "lantern", "survival", "particles"]
 }
 
+#[cfg(feature = "fixtures")]
 /// Builds Pong's audio player from its embedded config and WAV assets (Pong owns them; see `pong::sounds`).
 pub fn pong_audio_player<B: audio::AudioBackend>(
     backend: B,
@@ -295,6 +305,7 @@ pub fn pong_audio_player<B: audio::AudioBackend>(
     pong::sounds::audio_player(backend)
 }
 
+#[cfg(feature = "showcase")]
 /// Builds the survival slice's audio player from its embedded sounds (see `survival::sounds`).
 pub fn survival_audio_player<B: audio::AudioBackend>(
     backend: B,
@@ -302,6 +313,7 @@ pub fn survival_audio_player<B: audio::AudioBackend>(
     survival::sounds::sounds().player(backend)
 }
 
+#[cfg(feature = "showcase")]
 /// Builds Wickwood's audio player from its embedded effects and music phrases (see `wickwood::sounds`).
 pub fn wickwood_audio_player<B: audio::AudioBackend>(
     backend: B,
@@ -309,6 +321,7 @@ pub fn wickwood_audio_player<B: audio::AudioBackend>(
     wickwood::sounds::sounds().player(backend)
 }
 
+#[cfg(feature = "showcase")]
 /// Builds Garland's audio player from its embedded music and effects (see `garland::sounds`).
 pub fn garland_audio_player<B: audio::AudioBackend>(
     backend: B,

@@ -65,8 +65,10 @@ pub enum Subcommands {
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
     Mcp(RootArgs),
+    #[cfg(feature = "showcase")]
     /// Run deterministic survival playtest bots through the agent interface and print a summary table.
     SurvivalBots(SurvivalBotsArgs),
+    #[cfg(feature = "showcase")]
     /// Benchmark headless survival simulation tick time with hunting zombies.
     SurvivalBench(SurvivalBenchArgs),
 }
@@ -79,6 +81,7 @@ pub enum BotChoice {
     All,
 }
 
+#[cfg(feature = "showcase")]
 #[derive(Args, Debug)]
 pub struct SurvivalBotsArgs {
     #[arg(long, value_enum, default_value = "all")]
@@ -93,6 +96,7 @@ pub struct SurvivalBotsArgs {
     pub json: bool,
 }
 
+#[cfg(feature = "showcase")]
 #[derive(Args, Debug)]
 pub struct SurvivalBenchArgs {
     #[arg(long, default_value_t = 2000)]

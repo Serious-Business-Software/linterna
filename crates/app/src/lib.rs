@@ -17,7 +17,9 @@ pub mod registry;
 pub mod repl;
 pub mod runner;
 pub mod sim_thread;
+#[cfg(feature = "showcase")]
 pub mod survival_bench;
+#[cfg(feature = "showcase")]
 pub mod survival_bots;
 pub mod tool;
 
@@ -67,7 +69,9 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::Mcp(a) => mcp::run_mcp_with_registry(&a.root, a.agent_registry(catalog)),
         #[cfg(target_arch = "wasm32")]
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
+        #[cfg(feature = "showcase")]
         cli::Subcommands::SurvivalBots(a) => survival_bots::run_cli(a),
+        #[cfg(feature = "showcase")]
         cli::Subcommands::SurvivalBench(a) => survival_bench::run_cli(a),
     }
 }

@@ -9,6 +9,14 @@ default-run = "linterna"
 [lints]
 workspace = true
 
+# The engine's own games. `fixtures` are the test and example games; `showcase` the games still in this repository
+# before they move to their own. A game repository depends on `app` with `default-features = false` and builds a
+# `Catalog` of its own games.
+[features]
+default = ["fixtures", "showcase"]
+fixtures = ["dep:pong", "dep:lantern", "dep:samples"]
+showcase = ["dep:survival", "dep:warren", "dep:wickwood", "dep:garland"]
+
 [lib]
 path = "src/lib.rs"
 
@@ -26,15 +34,15 @@ sim = { path = "../sim" }
 fixed = { path = "../fixed" }
 render = { path = "../render" }
 game = { path = "../game" }
-pong = { path = "../pong", features = ["audio"] }
+pong = { path = "../pong", features = ["audio"], optional = true }
 agent = { path = "../agent" }
-lantern = { path = "../lantern" }
+lantern = { path = "../lantern", optional = true }
 physics = { path = "../physics" }
-survival = { path = "../survival" }
-samples = { path = "../samples" }
-warren = { path = "../warren", default-features = false }
-wickwood = { path = "../wickwood" }
-garland = { path = "../garland", default-features = false }
+survival = { path = "../survival", optional = true }
+samples = { path = "../samples", optional = true }
+warren = { path = "../warren", default-features = false, optional = true }
+wickwood = { path = "../wickwood", optional = true }
+garland = { path = "../garland", default-features = false, optional = true }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }
 wgpu = "30.0"

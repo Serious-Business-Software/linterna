@@ -6866,3 +6866,11 @@ Plan (games split plan, section 3): the CLI and MCP game table becomes a value. 
 The first failing test is `crates/app/tests/catalog.rs` (a one-game catalog serves `game-run`, `game-verify`, its config and the agent's `games`; previews show only with previews; the command line runs against it; the built-in catalog is the engine's table). It fails to compile on the parent because `Catalog` and `app::tool` are missing.
 
 Results: the new tests and `cargo test -p app` pass; clippy on `app` with all targets is clean.
+
+## [GS-2b] `app` features `fixtures` and `showcase`
+
+Plan (games split plan, section 3): `crates/app/Cargo.toml` gets `default = ["fixtures", "showcase"]`, `fixtures = ["dep:pong", "dep:lantern", "dep:samples"]` and `showcase = ["dep:survival", "dep:warren", "dep:wickwood", "dep:garland"]`, with those dependencies optional. `Catalog::builtin()` adds each game under its feature, `pong_audio_player` sits under `fixtures` and the survival, Wickwood and Garland audio builders under `showcase`, and so do `mod survival_bots`, `mod survival_bench`, the `SurvivalBots` and `SurvivalBench` subcommands, their argument structs and dispatch arms. A game repository depends on `app` with `default-features = false`: it then resolves no package named like its own game and builds no fixture games. The default build is unchanged and no test changes.
+
+Gate flags: `--allow-protected-edits crates/app/Cargo.toml` and `--no-test-reason "feature-gates the built-in games; default build unchanged"`.
+
+Results: clippy `-D warnings` on `app` is clean with all targets and default features, and for the lib and bins with no default features, with `fixtures` alone and with `showcase` alone; the catalog, registry and survival bots CLI tests pass.
