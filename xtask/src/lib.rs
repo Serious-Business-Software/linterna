@@ -3,9 +3,7 @@
 pub mod fonts;
 
 pub mod app_store;
-pub mod aseprite;
-pub mod assets;
-pub mod audio;
+pub use devtools::{aseprite, assets, audio};
 pub mod bundle;
 pub mod clip;
 pub mod gate;

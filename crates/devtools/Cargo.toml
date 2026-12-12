@@ -1,0 +1,23 @@
+[package]
+name = "devtools"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# The game-agnostic build tooling behind `cargo xtask`: sprite atlases, Aseprite import and audio encoding. The
+# engine's `xtask` re-exports it, and a game in its own repository uses it from its own `xtask`.
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+png = "0.17"
+# Inflates the zlib-compressed cels of Aseprite files; the version png already uses.
+miniz_oxide = "0.8"
+# WAV in and Ogg Vorbis out for `cargo xtask audio`: hound reads, vorbis-enc (pure Rust, no unsafe outside its
+# tests, no dependencies) encodes.
+hound = "3.5"
+vorbis-enc = "0.1.2"

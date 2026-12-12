@@ -708,6 +708,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 
 [[package]]
+name = "devtools"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "hound",
+ "miniz_oxide 0.8.9",
+ "png",
+ "serde",
+ "serde_json",
+ "vorbis-enc",
+]
+
+[[package]]
 name = "digest"
 version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4053,6 +4066,7 @@ version = "0.6.0"
 dependencies = [
  "anyhow",
  "clap",
+ "devtools",
  "fixed",
  "fontdue",
  "hound",

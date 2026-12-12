@@ -6874,3 +6874,11 @@ Plan (games split plan, section 3): `crates/app/Cargo.toml` gets `default = ["fi
 Gate flags: `--allow-protected-edits crates/app/Cargo.toml` and `--no-test-reason "feature-gates the built-in games; default build unchanged"`.
 
 Results: clippy `-D warnings` on `app` is clean with all targets and default features, and for the lib and bins with no default features, with `fixtures` alone and with `showcase` alone; the catalog, registry and survival bots CLI tests pass.
+
+## [GS-3a] `crates/devtools` with `assets`, `aseprite` and `audio`
+
+Plan (games split plan, section 3): a new engine library crate, `devtools`, takes the game-agnostic build tooling out of `xtask` so a game repository's own `xtask` can use it. `xtask/src/assets.rs`, `aseprite.rs`, `aseprite/flatten.rs` and `audio.rs` move unchanged to `crates/devtools/src/` (git pairs all four as 100% renames), and `xtask/src/lib.rs` re-exports them with `pub use devtools::{aseprite, assets, audio};`, so every command and every frozen `xtask/tests` import keeps working. `devtools` uses only approved dependencies (anyhow, serde, serde_json, png, miniz_oxide, hound, vorbis-enc), `[lints] workspace = true` and no `[lib]` header.
+
+Gate flags: `--allow-new-member devtools` and `--no-test-reason "moves build tooling into devtools; behavior unchanged"`.
+
+Results: clippy on `devtools` and `xtask` with all targets is clean; the xtask `assets_*`, `aseprite_*` and `audio_encode` tests pass.
