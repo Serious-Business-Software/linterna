@@ -4,6 +4,7 @@
 pub mod app_store;
 pub mod bindings;
 pub mod bug_report;
+pub mod captions;
 pub mod clip;
 pub mod clock;
 pub mod config;

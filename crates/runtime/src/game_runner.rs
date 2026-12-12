@@ -62,6 +62,8 @@ pub struct PlayOptions {
     pub bug_reports: Option<std::path::PathBuf>,
     /// Starts the debug overlay shown; F3 shows and hides it unless the game sets `Game::DEBUG_OVERLAY_KEY` to false.
     pub debug_overlay: bool,
+    /// Shows captions for the sounds the audio config captions (QW-4). Needs `audio` and an audio player.
+    pub captions: bool,
     /// The save slots that keep the game's achievements and high scores (Q-8); `None` keeps nothing. A replay
     /// never writes them.
     pub progress: Option<crate::saves::SaveSlots>,
@@ -176,6 +178,9 @@ struct GameRunner<G: Game> {
     debug: DebugOverlay,
     /// Frame and tick times for the debug overlay.
     meter: OverlayMeter,
+    /// Sound captions, when they are on and there is an audio player.
+    #[cfg(feature = "audio")]
+    captions: Option<audio::captions::Captions>,
     /// The game's achievements and high scores, recorded after each live tick.
     progress: Option<ProgressKeeper<crate::saves::SaveSlots>>,
     /// Toasts for achievements unlocked while playing.
@@ -272,6 +277,10 @@ impl<G: Game> GameRunner<G> {
         if let Some(kind) = used {
             self.platform.last_input = kind;
         }
+        #[cfg(feature = "audio")]
+        if let Some(captions) = self.captions.as_mut() {
+            captions.advance(elapsed_ns);
+        }
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.session.state()).max(1);
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
@@ -330,6 +339,14 @@ impl<G: Game> GameRunner<G> {
                     listener.center,
                     listener.half_extent_units[0],
                 );
+                if let Some(captions) = self.captions.as_mut() {
+                    captions.hear(
+                        self.session.events(),
+                        self.session.event_positions(),
+                        listener.center,
+                        listener.half_extent_units[0],
+                    );
+                }
                 self.meter.audio(nanos_since(started));
             }
             let started = Instant::now();
@@ -415,6 +432,7 @@ impl<G: Game> GameRunner<G> {
     }
 
     fn draw(&mut self, t: f32) -> anyhow::Result<bool> {
+        let captions = self.caption_lines();
         let Some(g) = self.gfx.as_mut() else {
             return Ok(false);
         };
@@ -422,7 +440,10 @@ impl<G: Game> GameRunner<G> {
             return Ok(false);
         }
         let (state, tick) = (self.session.state(), self.session.tick_index());
-        let shown = self.touch.is_shown() || self.debug.is_shown() || self.toasts.is_shown();
+        let shown = self.touch.is_shown()
+            || self.debug.is_shown()
+            || self.toasts.is_shown()
+            || !captions.is_empty();
         let curr = if shown || self.ui.shows() {
             self.overlay.clear();
             for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
@@ -442,6 +463,8 @@ impl<G: Game> GameRunner<G> {
                 self.meter.times().draw(&mut self.overlay);
             }
             self.toasts.draw(&mut self.overlay);
+            let env = &self.ui.host().env;
+            crate::captions::draw(&mut self.overlay, &captions, env.text_scale, env.safe_area);
             &self.overlay
         } else {
             &self.curr
@@ -449,6 +472,15 @@ impl<G: Game> GameRunner<G> {
         let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
         g.composer.set_safe_area(self.safe);
         g.present_game(&frame)
+    }
+
+    /// The sound captions to draw this frame, oldest first.
+    fn caption_lines(&self) -> Vec<String> {
+        #[cfg(feature = "audio")]
+        if let Some(captions) = self.captions.as_ref() {
+            return captions.lines();
+        }
+        Vec::new()
     }
 
     /// Sends the rumbles the last tick asked for to the players' pads; on iOS a rumble for player one with no pad to
@@ -913,6 +945,11 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),
+        #[cfg(feature = "audio")]
+        captions: audio
+            .as_ref()
+            .filter(|_| opts.captions)
+            .map(|a| audio::captions::Captions::new(a.config())),
         progress,
         toasts: Toasts::default(),
         suspended: false,
@@ -1078,6 +1115,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             quality: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             debug_overlay: false,
+            captions: false,
             progress: None,
             #[cfg(feature = "audio")]
             audio: None,
