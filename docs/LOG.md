@@ -6707,3 +6707,14 @@ Results: with an unreadable profile beside the config, replay and shell modes bu
 Plan (review fixes): the save-slot store's set-aside looks for a free name at most `MAX_ASIDES` (1,000) times and treats any error other than "not found" as a failed set-aside, instead of searching forever; a failed profile write's warning includes the store's reason; the desktop clock warns once when the system time zone is unknown and it falls back to UTC (`TimeZone::try_system`); the iOS clock calls `+[NSTimeZone resetSystemTimeZone]` before reading, so a zone changed in Settings is seen. The guide says set-aside copies accumulate (in `localStorage` until the page's storage is cleared), and the contract says `app play` uses a fixed seed and opens the profile only on live play. The first failing test is `crates/runtime/tests/launch_store_limits.rs`, which does not compile on the parent because `MAX_ASIDES` is missing.
 
 Results: with 1,000 copies already aside a set-aside fails with the limit in its message and leaves the save where it is; a failed write's warning names the reason. The launch tests pass; clippy passes on desktop and for the iOS simulator (runtime and ios_native). A folder that cannot be searched is not covered by a test, because the permission change it needs is Unix-only and new test files may not use `cfg`.
+
+## [E4-15] Hand checks on an iOS simulator and in a headless browser
+
+Plan (review fix): run the plan's hand checks once each with a throwaway launch game (not committed): a binary that starts a `LiveSession` through `window_driver` with a save-slot store, the device clock and an entropy seed, and a wasm module that reads `web::launch::BrowserClock`. No visible windows: the simulator was booted headless and the browser was Chrome with `--headless=new`.
+
+Results, 2026-12-12 (host clock 18:29 to 18:31 EST):
+
+- iOS: a fresh iPhone 17 Pro simulator on iOS 27.0, created for the check, booted headless, run twice with `simctl spawn`, then shut down and deleted. Both runs read the device's local date as 2026-12-12 (matching the host), started the session with that date, saved the profile `{"day":20261212}` to the save slot, and got different entropy seeds (1075149263, then 2656141873).
+- Web: Chrome 158 headless loaded the module from a local server. `BrowserClock` read 2026-12-12 under the host zone (America/New_York, matching the page's own `Date`), and 2026-12-13 with the browser run under `TZ=Pacific/Kiritimati` (UTC+14, 13:31 local), so the date is the device's local day, not UTC. Two entropy reads differed.
+
+Not covered by hand: the full window runners on either platform (the throwaway game ran the launch pieces, not `play`), and a time zone change while the iOS app runs (the `resetSystemTimeZone` call from E4-14 is not exercised by a running app).
