@@ -7082,3 +7082,11 @@ Plan: `cloud_saves::conformance::check(make, cleanup)` runs the checks every `Cl
 The first failing test is `crates/cloud_saves/tests/conformance_memory.rs`, which does not compile on the parent because `cloud_saves::conformance` is missing.
 
 Results: the memory backend passes, and without conditional writes the skipped case is noted; every game a case made is cleaned up; a backend that claims conditional writes but ignores them fails at "conditional uploads". fmt and clippy pass.
+
+## [SV-8c] The rest of the conformance suite
+
+Plan: four more cases in `cloud_saves::conformance::check`, and `cleanup` is called with every game name a case used. Version reuse across a write, a tombstone and a re-create is reported in the notes, not failed, since sync compares content. Two threads racing uploads with the same `Expect` must give exactly one winner, whose bytes are what a download returns (skipped, and noted, without conditional writes). A declared size limit is `TooLarge` with that limit, and a declared slot limit is `SlotLimit` once full, while a tombstone frees its place (undeclared limits are noted). One game's slots never reach another's (`<game>-other`).
+
+The first failing test is `crates/cloud_saves/tests/conformance_more.rs`, which fails on the parent: the parent's suite has no notes on limits or races, reports no reused version, and passes a backend that counts tombstones toward its slot limit.
+
+Results: the memory backend passes with and without limits, noting undeclared limits and, without conditional writes, the skipped race; the other game is cleaned up; a backend that reuses versions is reported and still passes; a backend that counts tombstones toward its slot limit fails at "limits". The SV-8b tests pass unchanged. fmt and clippy pass.

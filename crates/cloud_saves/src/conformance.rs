@@ -6,18 +6,22 @@ use crate::{CloudBackend, CloudError, Expect, RemoteSlot, SlotMeta, Version};
 type Case<B> = fn(&mut B, &mut B, &str, &mut Vec<String>) -> Result<(), String>;
 
 /// Runs every case. For each, `make` gets a fresh game name and returns two handles on the same store (two
-/// devices on one account); `cleanup` is then called with that name. Returns notes on what was skipped or is
-/// merely reported, or the first case that failed and why.
+/// devices on one account); `cleanup` is then called with every game name the case used. Returns notes on what was
+/// skipped or is merely reported (such as a reused version), or the first case that failed and why.
 pub fn check<B: CloudBackend>(
     mut make: impl FnMut(&str) -> (B, B),
     mut cleanup: impl FnMut(&str),
 ) -> Result<Vec<String>, String> {
-    let cases: [(&str, Case<B>); 5] = [
+    let cases: [(&str, Case<B>); 9] = [
         ("create when absent", create_when_absent),
         ("conditional uploads", conditional_uploads),
         ("exact bytes and metadata", exact_bytes),
         ("list", list_matches),
         ("tombstones", tombstones),
+        ("versions are not reused", versions_not_reused),
+        ("racing uploads", racing_uploads),
+        ("limits", limits),
+        ("games are apart", games_apart),
     ];
     let run = std::process::id();
     let mut notes = Vec::new();
@@ -26,6 +30,7 @@ pub fn check<B: CloudBackend>(
         let (mut a, mut b) = make(&game);
         let result = case(&mut a, &mut b, &game, &mut notes);
         cleanup(&game);
+        cleanup(&format!("{game}-other"));
         result.map_err(|why| format!("{name}: {why}"))?;
     }
     Ok(notes)
@@ -213,5 +218,141 @@ fn tombstones<B: CloudBackend>(
     let left = b.download(game, "s").map_err(|e| e.to_string())?;
     ensure(left.is_none(), || {
         format!("the removed tombstone is still there: {left:?}")
+    })
+}
+
+fn versions_not_reused<B: CloudBackend>(
+    a: &mut B,
+    b: &mut B,
+    game: &str,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    let mut seen = Vec::new();
+    let first = put(a, game, "s", b"one", 1, &Expect::Absent)?;
+    seen.push(first.version.clone());
+    let (bytes, dead_meta) = tomb();
+    let dead = b
+        .upload(
+            game,
+            "s",
+            &bytes,
+            &dead_meta,
+            &Expect::Version(first.version),
+        )
+        .map_err(|e| e.to_string())?;
+    seen.push(dead.version.clone());
+    b.remove(game, "s", &dead.version)
+        .map_err(|e| e.to_string())?;
+    seen.push(put(a, game, "s", b"one", 1, &Expect::Absent)?.version);
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    if unique.len() != seen.len() {
+        notes.push(format!(
+            "versions are not reused: reported, this backend reused one in {seen:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn racing_uploads<B: CloudBackend>(
+    a: &mut B,
+    b: &mut B,
+    game: &str,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    if !a.capabilities().conditional_writes {
+        notes.push("racing uploads: skipped, no conditional writes".into());
+        return Ok(());
+    }
+    let base = Expect::Version(put(a, game, "s", b"base", 1, &Expect::Absent)?.version);
+    let start = std::sync::Barrier::new(2);
+    let race = |device: &mut B, bytes: &'static [u8]| {
+        start.wait();
+        device.upload(game, "s", bytes, &meta(bytes, 2), &base)
+    };
+    let (ra, rb) = std::thread::scope(|s| {
+        let left = s.spawn(|| race(a, b"from a"));
+        let right = race(b, b"from b");
+        (left.join(), right)
+    });
+    let ra = ra.map_err(|_| "a racing upload panicked".to_string())?;
+    let winner: &[u8] = match (&ra, &rb) {
+        (Ok(_), Err(CloudError::Conflict { .. })) => b"from a",
+        (Err(CloudError::Conflict { .. }), Ok(_)) => b"from b",
+        _ => {
+            return Err(format!(
+                "both racing uploads should not succeed or fail: {ra:?}, {rb:?}"
+            ));
+        }
+    };
+    let held = a
+        .download(game, "s")
+        .map_err(|e| e.to_string())?
+        .map(|(_, bytes)| bytes);
+    ensure(held.as_deref() == Some(winner), || {
+        format!("the slot holds {held:?}, not the winner's bytes")
+    })
+}
+
+fn limits<B: CloudBackend>(
+    a: &mut B,
+    b: &mut B,
+    game: &str,
+    notes: &mut Vec<String>,
+) -> Result<(), String> {
+    let caps = a.capabilities();
+    match caps.max_bytes {
+        Some(max) => {
+            let big = vec![b'x'; max as usize + 1];
+            match a.upload(game, "big", &big, &meta(&big, 1), &Expect::Absent) {
+                Err(CloudError::TooLarge { max: said }) if said == max => {}
+                other => return Err(format!("a save over {max} bytes gave {other:?}")),
+            }
+        }
+        None => notes.push("limits: no size limit declared".into()),
+    }
+    let Some(max) = caps.max_slots else {
+        notes.push("limits: no slot limit declared".into());
+        return Ok(());
+    };
+    let mut first = None;
+    for n in 0..max {
+        let made = put(a, game, &format!("s{n}"), b"live", 1, &Expect::Absent)?;
+        first.get_or_insert(made);
+    }
+    match b.upload(game, "over", b"live", &meta(b"live", 1), &Expect::Absent) {
+        Err(CloudError::SlotLimit) => {}
+        other => return Err(format!("a save past {max} slots gave {other:?}")),
+    }
+    let first = first.ok_or("a slot limit of 0")?;
+    let (bytes, dead_meta) = tomb();
+    b.upload(
+        game,
+        &first.slot,
+        &bytes,
+        &dead_meta,
+        &Expect::Version(first.version),
+    )
+    .map_err(|e| format!("a tombstone at the limit: {e}"))?;
+    put(b, game, "over", b"live", 1, &Expect::Absent).map(|_| ())
+}
+
+fn games_apart<B: CloudBackend>(
+    a: &mut B,
+    b: &mut B,
+    game: &str,
+    _: &mut Vec<String>,
+) -> Result<(), String> {
+    let other = format!("{game}-other");
+    put(a, game, "s", b"mine", 1, &Expect::Absent)?;
+    put(b, &other, "s", b"theirs", 1, &Expect::Absent)?;
+    let mine = b
+        .download(game, "s")
+        .map_err(|e| e.to_string())?
+        .map(|(_, bytes)| bytes);
+    let listed = a.list(&other).map_err(|e| e.to_string())?.len();
+    ensure(mine.as_deref() == Some(b"mine") && listed == 1, || {
+        "one game's slots reached another".into()
     })
 }
