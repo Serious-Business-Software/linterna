@@ -180,6 +180,9 @@ fn saves<S: ProfileStore>(live: &LiveSession<Counter, S, ScriptedClock>) -> u64 
 pub fn all<H: ConformanceHost>(host: &mut H) {
     check_1_saves_before_step_returns(host);
     check_5_unreadable_saves_are_set_aside(host);
+    check_6_failed_loads_and_set_asides_never_write(host);
+    check_7_failed_writes_are_retried(host);
+    check_8_null_and_oversized_profiles(host);
 }
 
 /// Check 1: no save means no profile; a `PROFILE` tick is in the store when `step` returns.
@@ -235,4 +238,101 @@ pub fn check_5_unreadable_saves_are_set_aside<H: ConformanceHost>(host: &mut H) 
             "check 5: saving after a set-aside"
         );
     }
+}
+
+/// Check 6: a store that cannot be read, or a save that cannot be moved aside, is never written.
+pub fn check_6_failed_loads_and_set_asides_never_write<H: ConformanceHost>(host: &mut H) {
+    let kept = br#"{"saves":9}"#.to_vec();
+    for saved_meanwhile in [false, true] {
+        host.reset();
+        host.put_raw(Counter::NAME, &kept);
+        host.fault(Fault::FailLoad);
+        let (mut live, warning) = launch(host, SeedPolicy::Fixed(1));
+        assert!(warning.is_some(), "check 6: a failed load is silent");
+        assert_eq!(saves(&live), 0, "check 6: a profile from a failed load");
+        if saved_meanwhile {
+            press(&mut live, buttons::ACTION);
+        }
+        host.fault(Fault::None);
+        press(&mut live, buttons::START);
+        live.begin_tick();
+        let expected = if saved_meanwhile { 1 } else { 9 };
+        assert_eq!(
+            saves(&live),
+            expected,
+            "check 6: the next session after the outage"
+        );
+        press(&mut live, buttons::ACTION);
+        let now = if saved_meanwhile {
+            kept.clone()
+        } else {
+            br#"{"saves":10}"#.to_vec()
+        };
+        assert_eq!(raw(host), Some(now), "check 6: the save after the outage");
+    }
+    host.reset();
+    host.put_raw(Counter::NAME, b"{bad");
+    host.fault(Fault::FailAside);
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::ACTION);
+    press(&mut live, buttons::ACTION);
+    host.fault(Fault::None);
+    press(&mut live, buttons::ACTION);
+    assert_eq!(
+        raw(host),
+        Some(b"{bad".to_vec()),
+        "check 6: a failed set-aside was overwritten"
+    );
+}
+
+/// Check 7: a failed write is reported and retried at the next session start with the newest profile.
+pub fn check_7_failed_writes_are_retried<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    host.fault(Fault::FailSave);
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::ACTION);
+    let warnings = live.take_warnings();
+    assert!(!warnings.is_empty(), "check 7: a failed write is silent");
+    assert_eq!(raw(host), None, "check 7: a failed write left bytes");
+    host.fault(Fault::None);
+    press(&mut live, buttons::START);
+    live.begin_tick();
+    assert_eq!(
+        saves(&live),
+        1,
+        "check 7: the next session lost the profile"
+    );
+    assert_eq!(
+        raw(host),
+        Some(br#"{"saves":1}"#.to_vec()),
+        "check 7: the write was not retried"
+    );
+}
+
+/// Check 8: a `null` profile is never written; one over the limit is not written but reaches the next session.
+pub fn check_8_null_and_oversized_profiles<H: ConformanceHost>(host: &mut H) {
+    host.reset();
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::INTERACT);
+    assert_eq!(raw(host), None, "check 8: a null profile was written");
+    press(&mut live, buttons::RUN);
+    assert_eq!(raw(host), None, "check 8: an oversized profile was written");
+    press(&mut live, buttons::START);
+    live.begin_tick();
+    let profile = live.session().launch().and_then(|l| l.profile.clone());
+    let pad = profile
+        .as_ref()
+        .and_then(|p| p["pad"].as_str())
+        .map_or(0, str::len);
+    assert_eq!(
+        pad, MAX_PROFILE_BYTES,
+        "check 8: the oversized profile did not reach the next session"
+    );
+    host.put_raw(Counter::NAME, b"null");
+    let (live, warning) = launch(host, SeedPolicy::Fixed(1));
+    assert_eq!(warning, None, "check 8: a null save warned");
+    assert!(
+        live.session().launch().is_some_and(|l| l.profile.is_none()),
+        "check 8: a null save is a profile"
+    );
 }
