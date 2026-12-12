@@ -128,13 +128,6 @@ const GAMES: &[Registered] = &[
     )
     .preview()
     .audio(wickwood_audio_player),
-    #[cfg(feature = "showcase")]
-    game::<garland::Garland>(
-        include_str!("../../garland/garland.json"),
-        "Garland: an endless Christmas match-3 in a portrait frame. Tap a piece then a neighbour, or drag it, to swap; the arrows move a cursor and Action picks. Set /skip_title=true and /start_level to begin in a level, and /autoplay=true to let the bot play.",
-    )
-    .preview()
-    .audio(garland_audio_player),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,
@@ -319,14 +312,6 @@ pub fn wickwood_audio_player<B: audio::AudioBackend>(
     backend: B,
 ) -> anyhow::Result<audio::AudioPlayer<B>> {
     wickwood::sounds::sounds().player(backend)
-}
-
-#[cfg(feature = "showcase")]
-/// Builds Garland's audio player from its embedded music and effects (see `garland::sounds`).
-pub fn garland_audio_player<B: audio::AudioBackend>(
-    backend: B,
-) -> anyhow::Result<audio::AudioPlayer<B>> {
-    garland::sounds::sounds().player(backend)
 }
 
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).

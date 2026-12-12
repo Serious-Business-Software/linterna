@@ -15,7 +15,7 @@ workspace = true
 [features]
 default = ["fixtures", "showcase"]
 fixtures = ["dep:pong", "dep:lantern", "dep:samples"]
-showcase = ["dep:survival", "dep:warren", "dep:wickwood", "dep:garland"]
+showcase = ["dep:survival", "dep:warren", "dep:wickwood"]
 
 [lib]
 path = "src/lib.rs"
@@ -42,7 +42,6 @@ survival = { path = "../survival", optional = true }
 samples = { path = "../samples", optional = true }
 warren = { path = "../warren", default-features = false, optional = true }
 wickwood = { path = "../wickwood", optional = true }
-garland = { path = "../garland", default-features = false, optional = true }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }
 wgpu = "30.0"

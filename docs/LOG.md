@@ -6934,3 +6934,11 @@ Plan (games split plan, section 3, "Replacing game-based engine tests"): the eig
 Gate flags: `--allow-protected-edits` for the eight deleted tests, `crates/app/Cargo.toml` and `xtask/Cargo.toml` (their manifests), and `--refactor "retires the game-based tests; the two game-independent checks move unchanged into one new test file, which passes on the parent"` (the new test file passes on the parent, and `--coverage-only` allows no deleted files).
 
 Results: `render_goldens_and_capture_plan` 2 passed (and on the parent, as the same code); `cargo clippy -p app -p xtask --all-targets -D warnings` and `cargo fmt --check` clean. The game repos named in the plan (warren, garland, wickwood, knockabout, popfall, survival) are pushed and green at the PIN, which covers what the retired tests asserted about each game.
+
+## [GS-6] Remove Garland, now in its own repository
+
+Plan (games split plan, section 5, GS-6): Garland lives in `Serious-Business-Software/garland` (pushed and green at the PIN, 19a64daa). The engine drops `crates/garland`, `ios/Garland`, Garland's `showcase` dependency and registry entry with its `garland_audio_player`, and `crates/app/tests/garland_registered.rs` (its registration is covered by the game repo's own catalog test). `Cargo.lock` loses the package.
+
+Gate flags: `--allow-protected-edits` for each deleted test and manifest: `crates/app/Cargo.toml`, `crates/app/tests/garland_registered.rs`, `crates/garland/Cargo.toml` and the 22 files in `crates/garland/tests/`. `--no-test-reason "removes a game that moved to its own repository; deletions only"`. Size: game deletions are free; about 15 removed engine lines.
+
+Results: `cargo check --workspace --all-targets`, `cargo clippy -p app --all-targets -D warnings` and `cargo test -p app` clean.
