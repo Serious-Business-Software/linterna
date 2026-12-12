@@ -11,6 +11,7 @@ pub mod config;
 pub mod devices;
 pub mod game_keys;
 pub mod game_runner;
+pub mod game_saves;
 #[cfg(feature = "gamepad")]
 pub mod gamepad;
 pub mod gfx;

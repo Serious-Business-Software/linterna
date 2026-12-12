@@ -1,5 +1,6 @@
 //! The toast the window and web runners show when an achievement unlocks (Q-8): "Achievement unlocked" and its
 //! title in a small panel at the top centre of the screen, for [`SHOW_NS`] each, one at a time in unlock order.
+//! Other host messages, such as "Saved", show the same way.
 //!
 //! Like the debug overlay it is presentation only: it is drawn on a copy of the frame's list, never into the
 //! session, so it cannot change a hash, a replay or a capture.
@@ -16,22 +17,36 @@ pub const SHOW_NS: u64 = 3_000_000_000;
 /// Pixels from the top of the screen to the toast.
 const TOP: i32 = 8;
 
-/// Achievements waiting to be shown, the first one showing.
+/// What one toast shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Toast {
+    Unlocked(&'static Achievement),
+    Message([String; 2]),
+}
+
+/// Toasts waiting to be shown, the first one showing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Toasts {
-    queue: VecDeque<&'static Achievement>,
+    queue: VecDeque<Toast>,
     shown_ns: u64,
 }
 
 impl Toasts {
     /// Queues a toast for `achievement`.
     pub fn push(&mut self, achievement: &'static Achievement) {
-        self.queue.push_back(achievement);
+        self.queue.push_back(Toast::Unlocked(achievement));
+    }
+
+    /// Queues a toast with a title and a line, such as "Saved" and the slot.
+    pub fn push_message(&mut self, title: impl Into<String>, line: impl Into<String>) {
+        self.queue
+            .push_back(Toast::Message([title.into(), line.into()]));
     }
 
     /// Queues a toast for each of `achievements`, in order.
     pub fn push_all(&mut self, achievements: impl IntoIterator<Item = &'static Achievement>) {
-        self.queue.extend(achievements);
+        self.queue
+            .extend(achievements.into_iter().map(Toast::Unlocked));
     }
 
     /// Passes `ns` of play: the showing toast ends once it has shown for [`SHOW_NS`], and the next one starts.
@@ -46,9 +61,12 @@ impl Toasts {
         }
     }
 
-    /// The achievement showing now, if any.
+    /// The achievement showing now, if an achievement's toast is showing.
     pub fn current(&self) -> Option<&'static Achievement> {
-        self.queue.front().copied()
+        match self.queue.front()? {
+            Toast::Unlocked(achievement) => Some(achievement),
+            Toast::Message(_) => None,
+        }
     }
 
     /// Whether a toast is showing.
@@ -56,10 +74,12 @@ impl Toasts {
         !self.queue.is_empty()
     }
 
-    /// The showing toast's lines: "Achievement unlocked", then the title.
+    /// The showing toast's lines: "Achievement unlocked" and the title, or a message's title and line.
     pub fn lines(&self) -> Option<[String; 2]> {
-        let a = self.current()?;
-        Some(["Achievement unlocked".to_string(), a.title.to_string()])
+        match self.queue.front()? {
+            Toast::Unlocked(a) => Some(["Achievement unlocked".to_string(), a.title.to_string()]),
+            Toast::Message(lines) => Some(lines.clone()),
+        }
     }
 
     /// Appends the showing toast to `out` in screen space, centred at the top of the landscape screen; nothing if

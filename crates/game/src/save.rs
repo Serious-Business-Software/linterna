@@ -25,6 +25,9 @@ pub trait SaveGame: Game<State: DeserializeOwned> {
     const GAME_VERSION: &'static str = "";
     /// The slots a game can name from `tick` by their index, with `TickCtx::save_to` and `TickCtx::load_from`.
     const SLOTS: &'static [&'static str] = &[];
+    /// Whether the window's quick-save keys work: F5 saves to the slot `quick` and F8 loads it, unless the game
+    /// binds those keys itself. Set it to `false` to keep saving to the game's own menus.
+    const QUICK_SAVE_KEYS: bool = true;
 
     /// Upgrades a save's state and config from state version `from` to `from + 1`, in place. Called once per
     /// version until the save reaches [`SaveGame::STATE_VERSION`]. The default knows no older versions.
@@ -39,6 +42,25 @@ pub trait SaveGame: Game<State: DeserializeOwned> {
     fn label(state: &Self::State) -> String {
         let _ = state;
         String::new()
+    }
+}
+
+/// The event kind [`TickCtx::save_to`] emits: `id` is the slot's index in [`SaveGame::SLOTS`].
+pub const SAVE: &str = "save";
+/// The event kind [`TickCtx::load_from`] emits: `id` is the slot's index in [`SaveGame::SLOTS`].
+pub const LOAD: &str = "load";
+
+impl crate::TickCtx {
+    /// Asks the host to save the game, as it is after this tick, to the slot at `slot` in [`SaveGame::SLOTS`]. Like
+    /// an achievement this is output, never state: headless runs, replays and the agent tools ignore it.
+    pub fn save_to(&mut self, slot: u32) {
+        self.emit(SAVE, slot, 0);
+    }
+
+    /// Asks the host to replace the game with the save in the slot at `slot` in [`SaveGame::SLOTS`] after this
+    /// tick. Ignored where saves are off, like [`TickCtx::save_to`](crate::TickCtx::save_to).
+    pub fn load_from(&mut self, slot: u32) {
+        self.emit(LOAD, slot, 0);
     }
 }
 
