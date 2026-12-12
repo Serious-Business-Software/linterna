@@ -13,6 +13,11 @@ ignore = [
 [licenses]
 version = 2
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0"]
+# webpki-roots is Mozilla's list of root certificates, which TLS (rustls) checks a server against. As data, Mozilla
+# publishes it under CDLA-Permissive-2.0, a permissive data license. Allowed for that crate only.
+exceptions = [
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
 
 [bans]
 multiple-versions = "allow"

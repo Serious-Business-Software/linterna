@@ -7136,3 +7136,11 @@ Plan: `linterna`'s `cloud` feature (on by default, from SV-11a) now re-exports `
 The first failing tests are `crates/cloud_saves/tests/pace.rs` and `crates/runtime/tests/game_save_sync.rs`, which do not compile on the parent because `Pacer`, `PacedSync`, `report_lines`, `SyncTask` and `SaveWriter::with_sync` are missing; `crates/linterna/tests/play_cloud.rs` (built with the `cloud` feature, which SV-11a added) does not compile on the parent because `Play::cloud` is missing.
 
 Results: the pacer syncs at the start, waits for a save and the gap, and backs off 60, 120, 240, 480 s and then 10 minutes while unavailable; the player hears only about conflicts, damage, failures and sign-in; two running games pass a save through a memory backend at the pace; the sync task runs at the start and after a write on its own thread and its lines come back, and a writer without one has no notes; `Play::cloud` is off by default, on with a chosen store, and turns saves on where there is a data folder. Clippy with all features, the wasm32 `web` clippy, the no-default-features checks and the `runtime`, `cloud_saves`, `game` and all-features `linterna` tests pass.
+
+## [SV-12] Allow Mozilla's root certificates for TLS
+
+Plan: the HTTP cloud backend (next steps) needs TLS. With rustls, `ureq` takes the root certificates it checks servers against from `webpki-roots`, which is Mozilla's CA list published as data under CDLA-Permissive-2.0, a permissive data license that `deny.toml` did not list. `deny.toml` gains a license exception for that one crate, not a global allowance. The other routes were worse: native TLS needs OpenSSL headers on Linux build machines (the gate has none), and vendored OpenSSL slows every build. This step comes alone so that the dependency approval and the crate that use it are gated with it already merged.
+
+No test: the change is configuration the gate's `cargo deny` step reads (as in A-0b). It edits a protected file, `deny.toml`.
+
+Results: `cargo deny check` passes on the workspace, and on a scratch crate depending on `ureq` 3 with `rustls` it passes with the exception and fails without it (`webpki-roots`: CDLA-Permissive-2.0 rejected).
