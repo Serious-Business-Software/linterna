@@ -6818,3 +6818,11 @@ Minor bump for the backward-compatible features since v0.5.0: launch contexts an
 Plan: `docs/superpowers/specs/2026-12-10-games-split-plan.md`. Knockabout, Wickwood, Garland, Warren, Popfall and the survival game move to their own private repositories under Serious-Business-Software and depend on Linterna by git; Pong, Lantern, the playground, the starter and the small samples stay as fixtures and examples. Screen shake and hit sparks become engine features (GS-J1, GS-J2), Knockabout switches to them (GS-J3) and the Juice lab is deleted (GS-J4). The web player, the CLI and MCP catalog and the build tooling become libraries a game repository can use (GS-1, GS-2a, GS-2b, GS-3a..GS-3d), fixture-only tests replace the game-based ones (GS-4, GS-5), then each game is removed once its repository is pushed (GS-6..GS-10), followed by docs (GS-11) and `cargo xtask downstream` (GS-12). The plan passed three adversarial reviews; it was rebased onto `develop` at 62f95c9d and its facts re-checked there.
 
 Docs only.
+
+## [GS-J1] `game::shake::ScreenShake`
+
+Plan (games split plan, section 3): the camera's trauma shake becomes its own type, `ScreenShake::new(seed, amplitude, decay)` with `configure`, `add_trauma`, `tick`, `offset`, `apply(view)`, `trauma` and `hash_into`, so a game that only wants shake no longer keeps a whole `Camera` and pulls the offset back out of its view. `Camera` holds a `ScreenShake`, reachable through `Camera::shake()`, and delegates `set_shake`, `add_trauma` and the per-tick sample to it. The camera's hash writes the same words in the same order, and the shake is `#[serde(flatten)]` under the camera's old field names, so saved cameras load and save byte for byte. The facade prelude re-exports `ScreenShake`.
+
+The first failing test is `crates/game/tests/screen_shake.rs`, which fails to compile on the parent because `ScreenShake` and `Camera::shake` are missing. It pins a shaken camera's state hash and JSON as literals computed on the parent.
+
+Results: the new tests pass, as do the existing `camera.rs` and `camera_state.rs`; clippy on `game` and `linterna` is clean and `cargo test -p game -p lantern -p samples -p linterna` passes.

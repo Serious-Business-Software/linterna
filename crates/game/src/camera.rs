@@ -1,9 +1,9 @@
 //! A fixed-step camera for games that draw through a [`View`].
 
-use fixed::{CHUNK_MASK, CHUNK_SHIFT, Ease, Fx, Tween, Vec2Fx, WorldPos, rand};
+use fixed::{CHUNK_MASK, CHUNK_SHIFT, Ease, Fx, Tween, Vec2Fx, WorldPos};
 use serde::{Deserialize, Serialize};
 
-use crate::{SCREEN_SIZE, StateHasher, View};
+use crate::{SCREEN_SIZE, ScreenShake, StateHasher, View};
 
 const DEFAULT_VIEWPORT: [u32; 2] = [SCREEN_SIZE[0] as u32, SCREEN_SIZE[1] as u32];
 
@@ -26,14 +26,9 @@ pub struct Camera {
     #[serde(with = "TweenDef")]
     zoom: Tween,
     last_tick: u64,
-    shake_seed: u32,
-    #[serde(with = "crate::serde_fx")]
-    shake_amplitude: Fx,
-    #[serde(with = "crate::serde_fx")]
-    trauma_decay: Fx,
-    #[serde(with = "crate::serde_fx")]
-    trauma: Fx,
-    shake_offset: [i64; 2],
+    // Flattened under the field names the camera always had, so saved cameras load and save unchanged.
+    #[serde(flatten)]
+    shake: ScreenShake,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,11 +77,7 @@ impl Camera {
                 ease: Ease::Linear,
             },
             last_tick: 0,
-            shake_seed: 0,
-            shake_amplitude: Fx::ONE,
-            trauma_decay: Fx(Fx::ONE.raw() / 16),
-            trauma: Fx::ZERO,
-            shake_offset: [0; 2],
+            shake: ScreenShake::default(),
         }
     }
 
@@ -146,7 +137,8 @@ impl Camera {
             .bounds
             .map_or([0; 5], |b| [1, b.min[0], b.min[1], b.max[0], b.max[1]]);
         i64s(&bounds);
-        i64s(&self.shake_offset);
+        i64s(&self.shake.raw_offset());
+        let (amplitude, decay, trauma, seed) = self.shake.parts();
         let zoom = self.zoom;
         i64s(&[zoom.start_tick as i64, self.last_tick as i64]);
         for fx in [
@@ -155,9 +147,9 @@ impl Camera {
             self.follow_rate,
             zoom.from,
             zoom.to,
-            self.shake_amplitude,
-            self.trauma_decay,
-            self.trauma,
+            amplitude,
+            decay,
+            trauma,
         ] {
             h.write_fx(fx);
         }
@@ -167,7 +159,7 @@ impl Camera {
             u32::from(self.keep_height),
             self.viewport[0],
             self.viewport[1],
-            self.shake_seed,
+            seed,
         ] {
             h.write_u32(v);
         }
@@ -191,17 +183,17 @@ impl Camera {
     /// Sets the shake seed, maximum offset in world units per axis, and
     /// positive trauma decay per tick. Decay is clamped to one raw unit through one.
     pub fn set_shake(&mut self, seed: u32, amplitude: Fx, decay: Fx) {
-        self.shake_seed = seed;
-        self.shake_amplitude = amplitude.max(Fx::ZERO);
-        self.trauma_decay = decay.clamp(Fx(1), Fx::ONE);
+        self.shake.configure(seed, amplitude, decay);
     }
 
     /// Adds shake trauma in `0..=1`, saturating accumulated trauma at one.
     pub fn add_trauma(&mut self, amount: Fx) {
-        self.trauma = self
-            .trauma
-            .add(amount.clamp(Fx::ZERO, Fx::ONE))
-            .min(Fx::ONE);
+        self.shake.add_trauma(amount);
+    }
+
+    /// The camera's screen shake, which [`view`](Self::view) applies before clamping to the bounds.
+    pub fn shake(&self) -> &ScreenShake {
+        &self.shake
     }
 
     /// Starts easing the requested half height from the most recent tick
@@ -232,26 +224,14 @@ impl Camera {
         if let Some((_, limits)) = self.framing() {
             self.center = limits.clamp(self.center);
         }
-
-        let amplitude = self.trauma.mul(self.trauma).mul(self.shake_amplitude);
-        self.shake_offset = std::array::from_fn(|axis| {
-            let bits = rand(
-                self.shake_seed,
-                tick as u32,
-                (tick >> 32) as u32,
-                axis as u32,
-            );
-            let unit = Fx::ONE.raw();
-            let noise = Fx((bits & (2 * unit as u32 - 1)) as i32 - unit);
-            i64::from(noise.mul(amplitude).raw())
-        });
-        self.trauma = self.trauma.sub(self.trauma_decay).max(Fx::ZERO);
+        self.shake.tick(tick);
     }
 
     /// Presents the last tick's camera, clamping again after shake so the
     /// visible area stays within the world bounds.
     pub fn view(&self) -> View {
-        let center = std::array::from_fn(|i| self.center[i] + self.shake_offset[i]);
+        let offset = self.shake.raw_offset();
+        let center = std::array::from_fn(|i| self.center[i] + offset[i]);
         let (half_height, center) = match self.framing() {
             Some((height, limits)) => (height, limits.clamp(center)),
             None => (self.requested_height(), center),
