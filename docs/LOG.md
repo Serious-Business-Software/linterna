@@ -7016,3 +7016,11 @@ Plan: `SaveStore` is where save documents live (read, write all at once, remove,
 The first failing test is `crates/game/tests/save_slots.rs`, which does not compile on the parent because the store and `Saves` are missing.
 
 Results: saves are saved, listed, loaded (playing on like the original), replaced and deleted by name; a store whose write fails keeps the previous save; a damaged slot is listed as `Corrupt`; bad names are `BadSlotName` for save, load and delete; engine slots are hidden; another game's save is `WrongGame`. fmt and clippy pass.
+
+## [SV-4] Saves on the device and in the facade
+
+Plan: `runtime::saves::SaveFolder` is the desktop and iOS `SaveStore`: one `<slot>.json` per slot in `saves/slots` inside the game's data folder (`SaveFolder::on_device`, Application Support in the app's sandbox on iOS). It shares `SaveSlots`' atomic write, now a function `write_atomic`: a uniquely named temporary file beside the slot, flushed, renamed over it, and on Unix the folder flushed too so the rename survives a power cut; a failure removes the temporary file. `slots()` ignores dot files (an interrupted write's leftovers) and anything that is not `.json`; a name with anything but ASCII letters, digits, `_` and `-` is refused before it can reach the file system. The facade gains `linterna::saves` (the `game::save` names) and, with `window`, `SaveFolder` and `on_device::<G>()`.
+
+The first failing tests are `crates/runtime/tests/save_folder.rs` and `crates/linterna/tests/saves_facade.rs`, which do not compile on the parent because `SaveFolder` and `linterna::saves` are missing.
+
+Results: slots write, overwrite, read, list and delete as files; a half-written temporary file and an unrelated file beside a save are ignored and the save still loads and plays on; a write blocked by a folder in the slot's place fails and leaves the other save and no temporary file; names that could leave the folder are refused and create nothing; on-device saves sit in the data folder. The existing `save_write_failure_cleans_up` test still passes. fmt and clippy pass.

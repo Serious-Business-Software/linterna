@@ -102,6 +102,26 @@ pub mod app_store {
 #[cfg(feature = "window")]
 pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
 
+/// Progress saves: a game that implements [`SaveGame`](saves::SaveGame) saves its state to named slots and loads it
+/// back into a session that plays on exactly like the original run. [`Saves`](saves::Saves) keeps one game's slots in
+/// a [`SaveStore`](saves::SaveStore); with the `window` feature [`on_device`](saves::on_device) keeps them in the
+/// game's data folder.
+pub mod saves {
+    pub use game::save::{
+        Listed, MemoryStore, Migrating, SAVE_FORMAT, SAVE_FORMAT_VERSION, SaveError, SaveFile,
+        SaveGame, SaveInfo, SaveStore, Saves, valid_slot,
+    };
+    #[cfg(feature = "window")]
+    pub use runtime::saves::SaveFolder;
+
+    /// `G`'s slots in `saves/slots` inside its data folder ([`crate::data_dir`]), or `None` where there is no such
+    /// folder (the web keeps saves in the browser).
+    #[cfg(feature = "window")]
+    pub fn on_device<G: SaveGame>() -> Option<Saves<G, SaveFolder>> {
+        SaveFolder::on_device(G::NAME).map(Saves::new)
+    }
+}
+
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::Rng;
