@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod script;
+pub mod sounds;
 pub mod sprites;
 pub mod tour;
 

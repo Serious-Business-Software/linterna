@@ -1,0 +1,66 @@
+{
+  "volumes": {
+    "master": 1.0,
+    "music": 0.7,
+    "sfx": 0.9
+  },
+  "sounds": {
+    "kettle": "assets/kettle.wav",
+    "door": "assets/door.wav",
+    "clock": "assets/clock.wav",
+    "tin": "assets/tin.wav",
+    "step": "assets/step.wav"
+  },
+  "events": {
+    "kettle": {
+      "sound": "kettle",
+      "bus": "sfx",
+      "volume": 0.6,
+      "falloff": {
+        "inner": 200,
+        "outer": 400
+      },
+      "caption": "kettle whistles"
+    },
+    "door": {
+      "sound": "door",
+      "bus": "sfx",
+      "volume": 0.8,
+      "falloff": {
+        "inner": 200,
+        "outer": 400
+      },
+      "caption": "door creaks"
+    },
+    "clock": {
+      "sound": "clock",
+      "bus": "sfx",
+      "volume": 0.6,
+      "falloff": {
+        "inner": 200,
+        "outer": 400
+      },
+      "caption": "clock chimes"
+    },
+    "tin": {
+      "sound": "tin",
+      "bus": "sfx",
+      "volume": 0.9,
+      "falloff": {
+        "inner": 200,
+        "outer": 400
+      },
+      "caption": "tin rattles"
+    },
+    "step": {
+      "sound": "step",
+      "bus": "sfx",
+      "volume": 0.5,
+      "falloff": {
+        "inner": 200,
+        "outer": 400
+      },
+      "caption": "footsteps"
+    }
+  }
+}
