@@ -1,10 +1,8 @@
-//! Conformance test 15 of the render contract, capture half: `game-capture`, F9 bug reports and the agent all build
-//! a `GameFrame` and draw it through `Capturer::capture_frame`, so they draw the game's plan, and the agent's
-//! captures now include the game's ambient light.
+//! The game-independent halves of two retired render contract tests: every existing render golden is unchanged
+//! (conformance test 1), and `game-capture` and F9 bug reports draw the game's plan through
+//! `Capturer::capture_frame` (conformance test 15, capture half), with a split-screen game defined here.
 
-use agent::{Engine, NoProgress, parse_command};
 use app::game_cmd::capture_image;
-use app::registry::agent_registry_with_previews;
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::render::{CameraDesc, CameraId, RenderPlan, Viewport};
 use game::session::Session;
@@ -14,6 +12,32 @@ use render::compose::GameFrame;
 use render::readback::RgbaImage;
 use runtime::bug_report::{SCREENSHOT_SIZE, save};
 use runtime::config::SNAPSHOT_EVERY;
+
+/// FNV-1a (64 bit) of every PNG under `crates/*/tests/data` when the render contract landed.
+const GOLDENS: [(&str, u64); 7] = [
+    ("render/tests/data/light-one.png", 0x32380d340e959ce1),
+    ("render/tests/data/light-two.png", 0xb44356a573c01bdd),
+    ("render/tests/data/nineslice-atlas.png", 0xcb67bb8e839a6c30),
+    ("render/tests/data/sprite-atlas.png", 0x1fbe1a6a0a30924d),
+    ("render/tests/data/sprite-scene.png", 0xc09e7a9d6101c31e),
+    ("render/tests/data/text-scene.png", 0x14c5992de2015e38),
+    ("render/tests/data/transform-atlas.png", 0x4136d4f5e8356dc0),
+];
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf29ce484222325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
+    })
+}
+
+#[test]
+fn existing_render_goldens_are_unchanged() {
+    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    for (path, hash) in GOLDENS {
+        let bytes = std::fs::read(crates.join(path)).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(fnv1a(&bytes), hash, "{path} changed");
+    }
+}
 
 fn decode(path: &std::path::Path) -> RgbaImage {
     let decoder = png::Decoder::new(std::fs::File::open(path).unwrap());
@@ -43,44 +67,6 @@ fn expected<G: Game>(session: &Session<G>, size: [u32; 2]) -> RgbaImage {
         .capture_frame(&frame, size)
         .unwrap()
         .0
-}
-
-#[test]
-fn the_agent_capture_includes_the_games_ambient_light() {
-    let root = std::env::temp_dir().join(format!("linterna-agent-ambient-{}", std::process::id()));
-    std::fs::create_dir_all(&root).unwrap();
-    let registry = agent_registry_with_previews();
-    let entry = registry.get("warren").unwrap();
-    let config = serde_json::from_str(entry.default_config).unwrap();
-    let mut session = Session::<warren::Warren>::from_json(config, 1, SNAPSHOT_EVERY).unwrap();
-    for _ in 0..20 {
-        session.step(&Inputs::default());
-    }
-    assert!(
-        warren::Warren::ambient(session.state()) < 255,
-        "warren is dark"
-    );
-    let mut engine = Engine::with_root(agent_registry_with_previews(), &root).unwrap();
-    let mut run = |line: &str| {
-        let cmd = parse_command(line).unwrap_or_else(|e| panic!("{line}: {e}"));
-        let response = engine.execute(cmd, &NoProgress).unwrap();
-        serde_json::to_value(response).unwrap()
-    };
-    let opened = run(r#"{"command": "open", "game": "warren", "seed": 1}"#);
-    let id = opened["session"].as_str().unwrap().to_string();
-    run(&format!(
-        r#"{{"command": "step", "session": "{id}", "ticks": 20}}"#
-    ));
-    let captured = run(&format!(
-        r#"{{"command": "capture", "session": "{id}", "size": [320, 180]}}"#
-    ));
-    let image = decode(std::path::Path::new(captured["path"].as_str().unwrap()));
-    let want = expected(&session, [320, 180]);
-    assert!(
-        image.pixels == want.pixels,
-        "the agent's capture leaves out ambient light"
-    );
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 /// A white floor seen by one camera in the right half of the screen, on black.

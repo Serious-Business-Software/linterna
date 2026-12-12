@@ -6926,3 +6926,11 @@ Gate flags: `--coverage-only` (new tests only; they pass on the parent, which al
 Results: the seven new test files pass (13 tests).
 
 This commit is the PIN the game repositories depend on until the release that completes the split.
+
+## [GS-5] Retire the game-based tests the fixture tests replace
+
+Plan (games split plan, section 3, "Replacing game-based engine tests"): the eight tests that list or open the showcase games are deleted, now that GS-4's fixture tests cover the same contracts by containment: `existing_games_build_and_pass_unchanged.rs`, `games_without_ui_are_unchanged.rs`, `default_plan_draws_the_legacy_pixels.rs`, `empty_tree_draws_the_parent_pixels.rs`, `registry_table.rs`, `samples_registered.rs` and `capture_equals_the_window_path.rs` in `crates/app/tests`, and `xtask/tests/web_build.rs`. Two of the retired tests did not depend on any showcase game and GS-4 did not carry them: the render goldens' hashes (render contract test 1) and `game-capture` and bug reports drawing the plan of a split-screen game defined in the test (test 15, capture half). They move unchanged into a new file, `crates/app/tests/render_goldens_and_capture_plan.rs`, so no coverage is lost.
+
+Gate flags: `--allow-protected-edits` for the eight deleted tests, `crates/app/Cargo.toml` and `xtask/Cargo.toml` (their manifests), and `--refactor "retires the game-based tests; the two game-independent checks move unchanged into one new test file, which passes on the parent"` (the new test file passes on the parent, and `--coverage-only` allows no deleted files).
+
+Results: `render_goldens_and_capture_plan` 2 passed (and on the parent, as the same code); `cargo clippy -p app -p xtask --all-targets -D warnings` and `cargo fmt --check` clean. The game repos named in the plan (warren, garland, wickwood, knockabout, popfall, survival) are pushed and green at the PIN, which covers what the retired tests asserted about each game.
