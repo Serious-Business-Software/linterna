@@ -107,6 +107,7 @@ pub mod prelude {
     pub use fixed::Rng;
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
     pub use game::HashState;
+    pub use game::Screen;
     pub use game::SpriteId;
     pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;

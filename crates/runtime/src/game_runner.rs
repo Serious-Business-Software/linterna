@@ -579,6 +579,7 @@ impl<G: Game> GameRunner<G> {
             platform: self.platform,
             view: Some(self.safe_view()),
             record: record(&self.progress),
+            screen: None,
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.plans.advance::<G>(self.live.session().state());
@@ -954,6 +955,7 @@ fn play_configured<G: Game>(session: Session<G>, opts: PlayOptions) -> anyhow::R
         platform,
         view: None,
         record: record(&progress),
+        screen: None,
     };
     let mut curr = DrawList::default();
     G::draw_with(session.state(), &ctx, &mut curr);

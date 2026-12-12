@@ -6718,3 +6718,11 @@ Results, 2026-12-12 (host clock 18:29 to 18:31 EST):
 - Web: Chrome 158 headless loaded the module from a local server. `BrowserClock` read 2026-12-12 under the host zone (America/New_York, matching the page's own `Date`), and 2026-12-13 with the browser run under `TZ=Pacific/Kiritimati` (UTC+14, 13:31 local), so the date is the device's local day, not UTC. Two entropy reads differed.
 
 Not covered by hand: the full window runners on either platform (the throwaway game ran the launch pieces, not `play`), and a time zone change while the iOS app runs (the `resetSystemTimeZone` call from E4-14 is not exercised by a running app).
+
+## [E5-1] A game's virtual screen
+
+Plan: the first step of the [portrait screen contract](superpowers/specs/2026-12-12-portrait-screen-contract.md). A new module `game::screen` holds `Screen` (size, fit, align, bleed, minimum supported safe area in points, UI touch target), its presets `LANDSCAPE` (today's 1280 by 720 letterbox) and `PORTRAIT` (720 by 1280 in the safe area, on its bottom edge on phones, with bleed, minimum 320 by 568 points, touch target `points(44)` = 100), `Screen::place` (contract rules 1 and 2: the frame's rectangle in drawable pixels, the view the output shows in virtual pixels, and the safe area inside the frame), `points` and `fits` (rule 3), and `ScreenSetup` for renderers. `Game::SCREEN` defaults to `LANDSCAPE`, `Shell` forwards it, and `DrawCtx` gains `screen: Option<ScreenView>` (`None` in `plain()`). Nothing reads it yet, so no game changes.
+
+The first failing tests are `crates/game/tests/screens_place_exactly.rs`, `crates/game/tests/points_convert_at_the_smallest_screen.rs` and `crates/game/tests/games_choose_their_screen.rs`, which do not compile on the parent because `game::Screen` is missing.
+
+Results: `PORTRAIT` on a 1179 by 2556 phone with 177 and 102 pixel insets sits at `[0, 358, 1179, 2096]` with a view of `-219..1343` tall, centred at y 267 when not a phone; 640 by 1136 is height-limited at 639 wide; a 1920 by 1080 desktop centres it at x 656; insets past the drawable leave an empty frame; `LANDSCAPE` equals the old letterbox and safe area over a sweep of sizes and insets. `points(44)` is 100 and `points(16)` is 37. Clippy and fmt pass; the `game` suite passes.

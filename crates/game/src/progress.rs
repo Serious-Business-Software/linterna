@@ -231,6 +231,9 @@ pub struct DrawCtx<'a> {
     pub view: Option<crate::platform::SafeView>,
     /// The device's achievements and high scores.
     pub record: &'a dyn Record,
+    /// What the output shows of the virtual screen, in virtual pixels, when the runner knows it (E5); `None` means
+    /// the frame exactly. With [`Screen::bleed`](crate::Screen::bleed) a game draws decoration over all of it.
+    pub screen: Option<crate::ScreenView>,
 }
 
 impl DrawCtx<'_> {
@@ -240,6 +243,7 @@ impl DrawCtx<'_> {
             platform: crate::platform::Platform::default(),
             view: None,
             record: &NoRecord,
+            screen: None,
         }
     }
 

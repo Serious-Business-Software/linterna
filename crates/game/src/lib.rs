@@ -19,6 +19,7 @@ pub mod platformer;
 pub mod progress;
 pub mod render;
 pub mod replay;
+pub mod screen;
 pub mod serde_fx;
 pub mod serde_pos;
 pub mod session;
@@ -49,6 +50,7 @@ pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use platformer::{Jump, JumpConfig, JumpStep};
 pub use render::{RenderPlan, ShaderSource};
+pub use screen::{Placement, Screen, ScreenAlign, ScreenFit, ScreenSetup, ScreenView};
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use state_hash::HashState;
 pub use store::StoreScene;
@@ -106,6 +108,9 @@ pub trait Game: Sized {
     const ORIENTATION: platform::Orientation = platform::Orientation::Landscape;
     /// What touches do: on-screen controls pressing keys by default, or the pointer. Sessions never read it.
     const TOUCH: platform::TouchMode = platform::TouchMode::Controls;
+    /// The virtual screen `Space::Screen` draws on and how hosts place it (E5): [`Screen::LANDSCAPE`] by default,
+    /// or [`Screen::PORTRAIT`] for a portrait frame. Sessions, hashing and replays never read it.
+    const SCREEN: Screen = Screen::LANDSCAPE;
     /// Whether F3 shows and hides the debug overlay in the desktop window and the web player: true by default. A
     /// game that uses F3 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
     const DEBUG_OVERLAY_KEY: bool = true;
