@@ -108,6 +108,7 @@ pub mod prelude {
     pub use fixed::{Angle, Fx, StateHash, Vec2Fx, WorldPos};
     pub use game::HashState;
     pub use game::SpriteId;
+    pub use game::dialogue::Typewriter;
     pub use game::draw::DrawIds;
     pub use game::haptics::Rumble;
     pub use game::input::ButtonEdges;

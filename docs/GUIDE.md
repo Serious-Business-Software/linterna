@@ -720,6 +720,10 @@ fn ui(state: &TacticsState, ui: &mut UiTree) {
 - **Sounds.** The theme's `cues` name the sounds for hover, drag, a refused drop and scrolling; the window plays them as events of the game's audio config (`events["ui.hover"]`). They are presentation: never in a replay.
 - **Tests and tools.** `UiTree::of::<G>(&state).describe()` lists the tree; `linterna::ui::layout` and `describe_ui` place it as a host does. Captures (`linterna::screenshot`, `game-capture`, F9 reports, the agent's `capture`) draw the widgets settled, with the default theme and no string tables. The agent's `ui` command lists them and its `step` accepts `{"ui": {"activate": "menu.play"}}` and `{"ui": {"navigate": "down"}}` (see `docs/AGENT-INTERFACE.md`).
 
+### Typewriter text and dialogue boxes
+
+Keep a `Typewriter::new(cps)` (in the prelude) in the state, call `writer.advance()` once per tick, `writer.skip()` on a confirm while `!writer.done(line, TICK_RATE)`, and `writer.restart()` with the next line once it is done. In `Game::ui`, `linterna::game::dialogue::dialogue_box(node, Some("Ferryman"), writer.visible(line, TICK_RATE), writer.done(line, TICK_RATE))` declares a `dialog` panel 90% wide with the speaker, the text so far (room for four lines, so the box keeps its size while typing) and a confirm prompt once done; put it in a `screen` at `Place::safe(Anchor::Bottom)`. It all counts in ticks, so replays type identically. The line must come from your config or state, not from `Strings`, because its length decides what a confirm does; a line that needs more than four lines is cut, so page long speeches yourself.
+
 ## The rest of the engine
 
 Everything is reachable through `linterna`:
