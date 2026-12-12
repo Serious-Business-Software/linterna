@@ -197,7 +197,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ui",
- "warren",
  "web-time",
  "wgpu",
  "winit",
@@ -3271,17 +3270,6 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
-]
-
-[[package]]
-name = "warren"
-version = "0.6.0"
-dependencies = [
- "anyhow",
- "linterna",
- "schemars",
- "serde",
- "serde_json",
 ]
 
 [[package]]

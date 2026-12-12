@@ -115,12 +115,6 @@ const GAMES: &[Registered] = &[
         "Popfall sample: aim with the x axis, fire with Action, join three of a colour to pop them; Action restarts after the ceiling comes down.",
     )
     .preview(),
-    #[cfg(feature = "showcase")]
-    game::<warren::Warren>(
-        include_str!("../../warren/warren.json"),
-        "Warren: sneak through a cave with the axis, gather every gem, then reach the exit before a guard catches you; Action restarts after being caught.",
-    )
-    .preview(),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,

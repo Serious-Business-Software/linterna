@@ -6950,3 +6950,11 @@ Plan (games split plan, section 5, GS-7): Wickwood lives in `Serious-Business-So
 Gate flags: `--allow-protected-edits` for `crates/app/Cargo.toml`, `crates/web/Cargo.toml`, `crates/wickwood/Cargo.toml`, `xtask/Cargo.toml` (the owner of the deleted `web_wickwood_page.rs` target), `crates/app/tests/wickwood_registered.rs`, `crates/web/tests/wickwood_web.rs`, `xtask/tests/web_wickwood_page.rs` and the 22 files in `crates/wickwood/tests/`. `--no-test-reason "removes a game that moved to its own repository; deletions only"`. Size: about 120 removed engine lines (3 added).
 
 Results: `cargo check --workspace --all-targets`, `cargo clippy -p app -p web -p xtask --all-targets -D warnings` and `cargo test -p app -p web -p xtask` clean.
+
+## [GS-8] Remove Warren, now in its own repository
+
+Plan (games split plan, section 5, GS-8): Warren lives in `Serious-Business-Software/warren` (pushed and green at the PIN). The engine drops `crates/warren`, its `showcase` dependency and registry entry, and `crates/app/tests/warren_registered.rs`.
+
+Gate flags: `--allow-protected-edits` for `crates/app/Cargo.toml`, `crates/app/tests/warren_registered.rs`, `crates/warren/Cargo.toml` and the 7 files in `crates/warren/tests/`. `--no-test-reason "removes a game that moved to its own repository; deletions only"`. Size: about 6 removed engine lines.
+
+Results: `cargo check --workspace --all-targets`, `cargo clippy -p app --all-targets -D warnings` and `cargo test -p app` clean.
