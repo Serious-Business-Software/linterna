@@ -109,7 +109,37 @@ pub trait Game: Sized {
     /// Whether F3 shows and hides the debug overlay in the desktop window and the web player: true by default. A
     /// game that uses F3 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
     const DEBUG_OVERLAY_KEY: bool = true;
+    /// Whether hosts build a launch context (E4) for each session, keep the game's profile and cycle its sessions.
+    /// Off by default, which keeps everything as it was. Sessions never read it.
+    const LAUNCH_CONTEXT: bool = false;
+    /// A background of at least this many seconds lets a host start a new session at the next restartable point
+    /// ([`Game::restartable`]). 30 minutes by default. Sessions never read it.
+    const BACKGROUND_RESTART_SECS: u32 = 1800;
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
+    /// Builds the first state with the host's launch context. By default it ignores the context and calls `init`; a
+    /// game with `LAUNCH_CONTEXT` writes `init` as this with `LaunchContext::default()`.
+    fn init_launched(
+        config: &Self::Config,
+        seed: u32,
+        launch: &launch::LaunchContext,
+    ) -> Result<Self::State, ConfigError> {
+        let _ = launch;
+        Self::init(config, seed)
+    }
+    /// Turns a saved profile into the current format: the game's migration and validation. An error means the save
+    /// is unreadable, so the host sets it aside and launches with no profile. By default the save is used as it is.
+    fn read_profile(saved: serde_json::Value) -> Result<serde_json::Value, String> {
+        Ok(saved)
+    }
+    /// The profile a host saves after a tick that called `TickCtx::save_profile`; `None` saves nothing.
+    fn profile(_state: &Self::State) -> Option<serde_json::Value> {
+        None
+    }
+    /// Whether a host may end the session now and start a fresh one after a date change or a long background. Never
+    /// true while a run, a permission flow or anything else that must not be cut short is in progress.
+    fn restartable(_state: &Self::State) -> bool {
+        false
+    }
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
     fn draw(state: &Self::State, out: &mut DrawList);

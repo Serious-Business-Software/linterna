@@ -1,5 +1,6 @@
 //! Game replays: a config, a seed and the inputs, with the hash and events of every tick.
 
+use crate::launch::LaunchContext;
 use crate::session::{Session, SessionError};
 use crate::{Event, EventPositions, Game, Inputs};
 use fixed::StateHash;
@@ -7,7 +8,10 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// The version of a replay without a launch context.
 pub const GAME_REPLAY_VERSION: u32 = 1;
+/// The version of a replay with a launch context (E4).
+pub const GAME_REPLAY_LAUNCH_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GameReplay {
@@ -21,6 +25,17 @@ pub struct GameReplay {
     /// Optional presentation positions keyed by the zero-based input tick.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub event_positions: BTreeMap<u32, EventPositions>,
+    /// The launch context the session started with (version 2 only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchContext>,
+}
+
+/// Version 1 without a launch context or version 2 with one; anything else is `SessionError::Version`.
+pub fn supported_version(r: &GameReplay) -> Result<(), SessionError> {
+    match (r.version, r.launch.is_some()) {
+        (GAME_REPLAY_VERSION, false) | (GAME_REPLAY_LAUNCH_VERSION, true) => Ok(()),
+        (version, _) => Err(SessionError::Version(version)),
+    }
 }
 
 /// An `Event` as stored in a replay file.
@@ -68,15 +83,13 @@ pub fn verify<G: Game>(r: &GameReplay) -> Result<Option<GameDivergence>, Session
             found: r.game.clone(),
         });
     }
-    if r.version != GAME_REPLAY_VERSION {
-        return Err(SessionError::Version(r.version));
-    }
+    supported_version(r)?;
     if r.hashes.len() != r.inputs.len() || r.events.len() != r.inputs.len() {
         return Err(SessionError::Parse(
             "inputs, hashes and events have different lengths".to_string(),
         ));
     }
-    let mut session = Session::<G>::from_json(r.config.clone(), r.seed, u32::MAX)?;
+    let mut session = Session::<G>::from_replay(r, u32::MAX)?;
     for (t, input) in r.inputs.iter().enumerate() {
         let expected = StateHash::from_hex(&r.hashes[t])
             .ok_or_else(|| SessionError::Parse(format!("hashes[{t}] is not 16 hex digits")))?;

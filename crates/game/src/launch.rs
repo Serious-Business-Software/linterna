@@ -2,6 +2,7 @@
 //! game starts and the game's saved profile), stored in the session and its replay. See
 //! `docs/superpowers/specs/2026-12-12-launch-context-contract.md`.
 
+use crate::TickCtx;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -174,5 +175,24 @@ impl LaunchContext {
             .map(serde_json::from_value)
             .transpose()
             .map_err(|e| e.to_string())
+    }
+}
+
+/// The event kind [`TickCtx::save_profile`] emits (id 0, value 0): the host saves `Game::profile` after this tick.
+pub const PROFILE: &str = "launch.profile";
+/// The event kind [`TickCtx::end_session`] emits: `id` is the next session's entry point.
+pub const END_SESSION: &str = "launch.end_session";
+
+impl TickCtx {
+    /// Asks the host to save `Game::profile(state)` after this tick. Replays and headless runs save nothing.
+    pub fn save_profile(&mut self) {
+        self.emit(PROFILE, 0, 0);
+    }
+
+    /// Marks a session boundary: a host that cycles sessions ends this one after this tick and starts a new one whose
+    /// context has `entry`. Hosts that do not (headless runs, agent tools, replays) keep stepping this one, so the
+    /// game must carry on the same way either way.
+    pub fn end_session(&mut self, entry: u32) {
+        self.emit(END_SESSION, entry, 0);
     }
 }

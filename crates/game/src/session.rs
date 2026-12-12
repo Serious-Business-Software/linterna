@@ -1,7 +1,10 @@
 //! A running game with its recorded inputs, periodic snapshots and seek.
 
 use crate::ctx::TickEvents;
-use crate::replay::{EventRecord, GAME_REPLAY_VERSION, GameReplay};
+use crate::launch::LaunchContext;
+use crate::replay::{
+    EventRecord, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay, supported_version,
+};
 use crate::widget::Rejection;
 use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiTree};
 use fixed::StateHash;
@@ -28,6 +31,7 @@ pub enum SessionError {
 pub struct Session<G: Game> {
     config: serde_json::Value,
     seed: u32,
+    launch: Option<LaunchContext>,
     every: u32,
     state: G::State,
     tick: u32,
@@ -53,7 +57,21 @@ impl<G: Game> Session<G> {
             field: "config".into(),
             problem: e.to_string(),
         })?;
-        Session::build(json, &config, seed, snapshot_every)
+        Session::build(json, &config, seed, None, snapshot_every)
+    }
+
+    /// Like `new`, with the host's launch context, which the session keeps and records.
+    pub fn launched(
+        config: G::Config,
+        seed: u32,
+        launch: LaunchContext,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, ConfigError> {
+        let json = serde_json::to_value(&config).map_err(|e| ConfigError::Invalid {
+            field: "config".into(),
+            problem: e.to_string(),
+        })?;
+        Session::build(json, &config, seed, Some(launch), snapshot_every)
     }
 
     /// Like `new`, from config JSON (what a replay or a config file holds). A config that does not
@@ -63,22 +81,70 @@ impl<G: Game> Session<G> {
         seed: u32,
         snapshot_every: u32,
     ) -> Result<Session<G>, SessionError> {
+        Session::from_json_launched(config, seed, None, snapshot_every)
+    }
+
+    /// Like `from_json`, starting from `init_launched` when there is a launch context.
+    pub fn from_json_launched(
+        config: serde_json::Value,
+        seed: u32,
+        launch: Option<LaunchContext>,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
         let parsed: G::Config = serde_json::from_value(config.clone())
             .map_err(|e| SessionError::Config(e.to_string()))?;
-        Session::build(config, &parsed, seed, snapshot_every)
+        Session::build(config, &parsed, seed, launch, snapshot_every)
             .map_err(|e| SessionError::Config(e.to_string()))
+    }
+
+    /// A new session at tick 0 from a replay's config, seed and launch context, after checking its game and version.
+    pub fn from_replay(
+        replay: &GameReplay,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
+        if replay.game != G::NAME {
+            return Err(SessionError::WrongGame {
+                expected: G::NAME.to_string(),
+                found: replay.game.clone(),
+            });
+        }
+        supported_version(replay)?;
+        let (config, launch) = (replay.config.clone(), replay.launch.clone());
+        Session::from_json_launched(config, replay.seed, launch, snapshot_every)
+    }
+
+    /// A new session at tick 0 with this session's config, seed and snapshot interval and the given context.
+    pub fn relaunched(&self, launch: Option<LaunchContext>) -> Result<Session<G>, SessionError> {
+        Session::from_json_launched(self.config.clone(), self.seed, launch, self.every)
+    }
+
+    /// The launch context the session started with, if any.
+    pub fn launch(&self) -> Option<&LaunchContext> {
+        self.launch.as_ref()
     }
 
     fn build(
         json: serde_json::Value,
         config: &G::Config,
         seed: u32,
+        mut launch: Option<LaunchContext>,
         every: u32,
     ) -> Result<Session<G>, ConfigError> {
-        let state = G::init(config, seed)?;
+        // A `null` profile is no profile (a replay would read it back as `None`).
+        if let Some(l) = launch
+            .as_mut()
+            .filter(|l| l.profile.as_ref().is_some_and(|p| p.is_null()))
+        {
+            l.profile = None;
+        }
+        let state = match &launch {
+            Some(launch) => G::init_launched(config, seed, launch)?,
+            None => G::init(config, seed)?,
+        };
         Ok(Session {
             config: json,
             seed,
+            launch,
             every: every.max(1),
             snapshots: vec![(0, state.clone())],
             state,
@@ -257,7 +323,10 @@ impl<G: Game> Session<G> {
 
     pub fn record(&self) -> GameReplay {
         GameReplay {
-            version: GAME_REPLAY_VERSION,
+            version: match self.launch {
+                Some(_) => GAME_REPLAY_LAUNCH_VERSION,
+                None => GAME_REPLAY_VERSION,
+            },
             game: G::NAME.to_string(),
             config: self.config.clone(),
             seed: self.seed,
@@ -275,6 +344,7 @@ impl<G: Game> Session<G> {
                 .filter(|(_, tick)| !tick.positions.is_empty())
                 .map(|(index, tick)| (index as u32, tick.positions.clone()))
                 .collect(),
+            launch: self.launch.clone(),
         }
     }
 }
@@ -284,6 +354,7 @@ impl<G: Game> Clone for Session<G> {
         Session {
             config: self.config.clone(),
             seed: self.seed,
+            launch: self.launch.clone(),
             every: self.every,
             state: self.state.clone(),
             tick: self.tick,
