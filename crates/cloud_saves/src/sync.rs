@@ -5,13 +5,16 @@
 //! one side changed since B, the change goes to the other side: an upload names the version it replaces, and a
 //! download replaces the local slot only if it still holds what sync read. A delete travels as a tombstone, and
 //! only a sound tombstone deletes a local save: a slot missing from the cloud is uploaded again, never taken as a
-//! delete. If both changed, a change beats a delete; two changes are a conflict. The store is locked only for each
-//! local read and each compare and replace, never across a backend call.
+//! delete. If both changed, a change beats a delete; two changes are a conflict, which the later save wins (by its
+//! save time, then its hash) on both sides while the other is kept here as a conflict copy (see
+//! `Saves::conflicts`). On a backend without conditional writes, every local save that sync replaces is first kept
+//! as a conflict copy, keeping the newest [`MAX_COPIES`] per slot. The store is locked only for each local read and
+//! each compare and replace, never across a backend call.
 
 use crate::content::{save_meta, tombstone, verify};
 use crate::record::{SyncRecord, Synced};
 use crate::{CloudBackend, CloudError, Content, Expect, RemoteSlot};
-use game::save::{SaveStore, SharedStore, valid_slot};
+use game::save::{SaveStore, SharedStore, conflict_name, parse_conflict_name, valid_slot};
 use std::collections::BTreeSet;
 
 /// What one sync did.
@@ -23,7 +26,7 @@ pub struct SyncReport {
     pub deleted_here: Vec<String>,
     /// Deleted in the cloud because they were deleted here.
     pub deleted_there: Vec<String>,
-    /// Changed on both sides; both are left as they are.
+    /// Changed on both sides: the later save won and the other was kept here as a conflict copy.
     pub conflicts: Vec<String>,
     /// The cloud's copy failed its checks, so the local slot stays; with why.
     pub damaged: Vec<(String, String)>,
@@ -61,8 +64,12 @@ pub fn try_sync<S: SaveStore>(
     Ok(run(game, store, backend, now_ms))
 }
 
+/// How many conflict copies of a slot are kept on a backend without conditional writes.
+pub const MAX_COPIES: usize = 3;
+
 struct Run<'a, S, B: ?Sized> {
     game: &'a str,
+    conditional: bool,
     id: String,
     store: &'a SharedStore<S>,
     backend: &'a mut B,
@@ -99,6 +106,7 @@ fn run<S: SaveStore>(
     slots.retain(|slot| valid_slot(slot));
     let mut run = Run {
         game,
+        conditional: backend.capabilities().conditional_writes,
         id,
         store,
         backend,
@@ -161,43 +169,104 @@ impl<S: SaveStore, B: CloudBackend + ?Sized> Run<'_, S, B> {
         }
         let (local_changed, remote_changed) = (b.as_ref() != Some(&l), b.as_ref() != Some(&r));
         match (theirs, local_changed, remote_changed) {
-            (Some(theirs), false, true) => self.pull(slot, &text, theirs),
+            (Some(theirs), false, true) => self.pull(slot, &text, theirs, false),
             (theirs, false, _) | (theirs, true, false) => self.push(slot, &text, l, theirs),
-            (Some(theirs), true, true) if l.is_none() => self.pull(slot, &text, theirs),
+            (Some(theirs), true, true) if l.is_none() => self.pull(slot, &text, theirs, false),
             (theirs, true, true) if r.is_none() => self.push(slot, &text, l, theirs),
-            _ => {
-                self.report.conflicts.push(slot.to_owned());
-                Ok(Step::Done)
+            (Some(theirs), _, _) => self.resolve(slot, &text, l, theirs),
+            (None, _, _) => Ok(Step::Done),
+        }
+    }
+
+    /// Two different saves: the later one wins on both sides, and the other is kept here as a conflict copy.
+    fn resolve(
+        &mut self,
+        slot: &str,
+        text: &Option<String>,
+        l: Option<String>,
+        theirs: RemoteSlot,
+    ) -> Result<Step, CloudError> {
+        let mine = text.as_deref().map(|t| save_meta(self.game, t));
+        let mine = mine.transpose().map_err(CloudError::Other)?;
+        let ours = mine.as_ref().map(|m| (m.saved_at_ms, &m.content_hash));
+        let theirs_key = (theirs.meta.saved_at_ms, &theirs.meta.content_hash);
+        if !self.report.conflicts.iter().any(|c| c == slot) {
+            self.report.conflicts.push(slot.to_owned());
+        }
+        if ours < Some(theirs_key) {
+            return self.pull(slot, text, theirs, true);
+        }
+        let (fresh, content, copy) = match self.fetch(slot, &theirs)? {
+            Ok(fetched) => fetched,
+            Err(step) => return Ok(step),
+        };
+        if let Content::Save(hash) = content {
+            let name = conflict_name(slot, fresh.meta.saved_at_ms, &hash);
+            let kept = self.store.with(|s| s.write(&name, &copy));
+            kept.map_err(CloudError::Other)?;
+        }
+        self.push(slot, text, l, Some(fresh))
+    }
+
+    /// Downloads and checks what `theirs` describes; a step instead if it changed since or is damaged (reported).
+    #[allow(clippy::type_complexity)]
+    fn fetch(
+        &mut self,
+        slot: &str,
+        theirs: &RemoteSlot,
+    ) -> Result<Result<(RemoteSlot, Content, String), Step>, CloudError> {
+        let Some((fresh, bytes)) = self.backend.download(self.game, slot)? else {
+            return Ok(Err(Step::Again(None)));
+        };
+        if fresh.meta.content_hash != theirs.meta.content_hash
+            || fresh.meta.tombstone != theirs.meta.tombstone
+        {
+            return Ok(Err(Step::Again(Some(fresh))));
+        }
+        let checked = verify(self.game, &fresh, &bytes).and_then(|c| {
+            String::from_utf8(bytes)
+                .map(|t| (c, t))
+                .map_err(|e| e.to_string())
+        });
+        match checked {
+            Ok((content, text)) => Ok(Ok((fresh, content, text))),
+            Err(why) => {
+                self.report.damaged.push((slot.to_owned(), why));
+                Ok(Err(Step::Done))
             }
         }
     }
 
-    /// Takes the cloud's slot, checked, if the local slot still holds `text`.
+    /// Takes the cloud's slot, checked, if the local slot still holds `text`; the local save is kept as a conflict
+    /// copy first when `keep` is set or the backend has no conditional writes.
     fn pull(
         &mut self,
         slot: &str,
         text: &Option<String>,
         theirs: RemoteSlot,
+        keep: bool,
     ) -> Result<Step, CloudError> {
-        let Some((fresh, bytes)) = self.backend.download(self.game, slot)? else {
-            return Ok(Step::Again(None));
+        let (fresh, content, new) = match self.fetch(slot, &theirs)? {
+            Ok(fetched) => fetched,
+            Err(step) => return Ok(step),
         };
-        if fresh.meta.content_hash != theirs.meta.content_hash
-            || fresh.meta.tombstone != theirs.meta.tombstone
-        {
-            return Ok(Step::Again(Some(fresh)));
-        }
-        let content = match verify(self.game, &fresh, &bytes) {
-            Ok(content) => content,
-            Err(why) => {
-                self.report.damaged.push((slot.to_owned(), why));
-                return Ok(Step::Done);
+        let copy = match text {
+            Some(text) if keep || !self.conditional => {
+                let meta = save_meta(self.game, text).map_err(CloudError::Other)?;
+                Some(conflict_name(slot, meta.saved_at_ms, &meta.content_hash))
             }
+            _ => None,
         };
-        let new = String::from_utf8(bytes).map_err(|e| CloudError::Other(e.to_string()))?;
+        let (conditional, new_hash) = (self.conditional, fresh.meta.content_hash.clone());
         let replaced = self.store.with(|s| {
             if s.read(slot)? != *text {
                 return Ok(false);
+            }
+            if let (Some(name), Some(text)) = (&copy, text) {
+                s.write(name, text)?;
+                if !conditional {
+                    prune(s, slot, &new_hash)?;
+                }
             }
             match content {
                 Content::Save(_) => s.write(slot, &new)?,
@@ -270,4 +339,21 @@ impl<S: SaveStore, B: CloudBackend + ?Sized> Run<'_, S, B> {
             .map_err(CloudError::Other)?;
         Ok(Step::Done)
     }
+}
+
+/// Keeps the newest [`MAX_COPIES`] conflict copies of `slot`, dropping first those that match `current`, the save
+/// the slot now holds.
+fn prune<S: SaveStore>(s: &mut S, slot: &str, current: &str) -> Result<(), String> {
+    let mut copies: Vec<(bool, u64, String)> = (s.slots()?.into_iter())
+        .filter_map(|name| {
+            let (of, ms, short) = parse_conflict_name(&name)?;
+            (of == slot).then(|| (current.starts_with(&short), ms, name))
+        })
+        .collect();
+    copies.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let extra = copies.len().saturating_sub(MAX_COPIES);
+    for (_, _, name) in copies.into_iter().take(extra) {
+        s.remove(&name)?;
+    }
+    Ok(())
 }

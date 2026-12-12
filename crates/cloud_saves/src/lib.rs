@@ -17,7 +17,7 @@ mod sync;
 pub use content::{Content, TOMBSTONE_FORMAT, save_meta, tombstone, verify};
 pub use memory::MemoryBackend;
 pub use record::{RECORD_SLOT, SyncRecord, Synced};
-pub use sync::{SyncBusy, SyncReport, sync, try_sync};
+pub use sync::{MAX_COPIES, SyncBusy, SyncReport, sync, try_sync};
 
 use serde::{Deserialize, Serialize};
 

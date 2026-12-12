@@ -8,7 +8,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 mod slots;
-pub use slots::{Listed, MemoryStore, SaveStore, Saves, SharedStore, valid_slot};
+pub use slots::{
+    CONFLICT_PREFIX, ConflictCopy, Listed, MemoryStore, SaveStore, Saves, SharedStore,
+    conflict_name, parse_conflict_name, valid_slot,
+};
 
 /// The `format` every save document carries.
 pub const SAVE_FORMAT: &str = "linterna-save";
