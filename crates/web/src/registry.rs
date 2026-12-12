@@ -1,0 +1,158 @@
+//! Games registered at run time, for a game that lives in its own repository: its `cdylib` calls [`register`] from
+//! its `#[wasm_bindgen(start)]` function, and the page then calls `start(canvas, "<game>", ...)` as for a built-in
+//! game. Every entry point that takes a game name (`start`, `restart_overrides`, `checkpoint_tick`,
+//! `verify_game_replay`, `verify_game_save` and their browser forms) looks here after its built-in games.
+
+use audio::{AudioBackend, AudioPlayer};
+use game::Game;
+use std::sync::Mutex;
+
+/// Builds a game's audio player on the browser's backend.
+pub type SoundsFn = fn(Box<dyn AudioBackend>) -> anyhow::Result<AudioPlayer<Box<dyn AudioBackend>>>;
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) type RunFn = crate::player::RunFn;
+
+/// One browser game: its name, default config, checkpoint tick, optional sounds and bindings, and the functions the
+/// player needs for it, made for its type by [`GameEntry::new`] or [`GameEntry::shell`].
+#[derive(Clone, Copy)]
+pub struct GameEntry {
+    pub(crate) name: &'static str,
+    pub(crate) config: &'static str,
+    pub(crate) checkpoint: u32,
+    pub(crate) sounds: Option<SoundsFn>,
+    pub(crate) bindings: Option<&'static str>,
+    pub(crate) shell_bindings: bool,
+    pub(crate) unattended: bool,
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) run: RunFn,
+    pub(crate) validate_restart: fn(&str, &[String]) -> Result<(), String>,
+    pub(crate) replay_hash: fn(&str) -> Result<String, String>,
+    pub(crate) save_hash: fn(&str) -> Result<String, String>,
+}
+
+impl GameEntry {
+    /// `G` played as is, under `name`, with `config` as its default config: no sounds, the default bindings, and the
+    /// checkpoint at [`CHECKPOINT_TICK`](crate::CHECKPOINT_TICK).
+    pub fn new<G: Game + 'static>(name: &'static str, config: &'static str) -> GameEntry {
+        GameEntry {
+            name,
+            config,
+            checkpoint: crate::CHECKPOINT_TICK,
+            sounds: None,
+            bindings: None,
+            shell_bindings: false,
+            unattended: false,
+            #[cfg(target_arch = "wasm32")]
+            run: crate::player::run::<G>,
+            validate_restart: crate::validate_restart::<G>,
+            replay_hash: crate::replay_hash::<G>,
+            save_hash: crate::shell_save_hash::<G>,
+        }
+    }
+
+    /// `G` played inside a [`Shell`](game::Shell) (title, pause and saves) with the shell's bindings, as the
+    /// survival game is: replays verify as `G` and saves load as `Shell<G>`.
+    pub fn shell<G: Game + 'static>(name: &'static str, config: &'static str) -> GameEntry {
+        GameEntry {
+            shell_bindings: true,
+            #[cfg(target_arch = "wasm32")]
+            run: crate::player::run::<game::Shell<G>>,
+            validate_restart: crate::validate_restart::<game::Shell<G>>,
+            ..GameEntry::new::<G>(name, config)
+        }
+    }
+
+    /// The tick whose state hash the page checks against the desktop value.
+    pub fn checkpoint(self, tick: u32) -> GameEntry {
+        GameEntry {
+            checkpoint: tick,
+            ..self
+        }
+    }
+
+    /// The game's sounds: `|b| my_game::sounds::sounds().player(b)`.
+    pub fn sounds(self, sounds: SoundsFn) -> GameEntry {
+        GameEntry {
+            sounds: Some(sounds),
+            ..self
+        }
+    }
+
+    /// The game's own bindings, as `ActionMap` JSON, set before it starts.
+    pub fn bindings(self, json: &'static str) -> GameEntry {
+        GameEntry {
+            bindings: Some(json),
+            ..self
+        }
+    }
+
+    /// Runs whether or not the canvas has focus, as a demo to watch does.
+    pub fn unattended(self) -> GameEntry {
+        GameEntry {
+            unattended: true,
+            ..self
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+
+    pub fn config(&self) -> &'static str {
+        self.config
+    }
+
+    /// The game's own bindings JSON, if it has any.
+    pub fn own_bindings(&self) -> Option<&'static str> {
+        self.bindings
+    }
+
+    /// Whether the game runs in a shell and takes the shell's bindings.
+    pub fn uses_shell_bindings(&self) -> bool {
+        self.shell_bindings
+    }
+
+    /// Whether the game runs without focus.
+    pub fn is_unattended(&self) -> bool {
+        self.unattended
+    }
+}
+
+static REGISTERED: Mutex<Vec<GameEntry>> = Mutex::new(Vec::new());
+
+/// Adds `entry`, replacing any registered game of the same name. A built-in game of that name still wins.
+pub fn register(entry: GameEntry) {
+    let mut games = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    games.retain(|g| g.name != entry.name);
+    games.push(entry);
+}
+
+/// The registered game called `name`.
+pub(crate) fn registered(name: &str) -> Option<GameEntry> {
+    let games = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    games.iter().find(|g| g.name == name).copied()
+}
+
+/// Every game `start` can play: the built-in ones, then the registered ones in registration order.
+pub fn game_names() -> Vec<&'static str> {
+    let games = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut names = crate::GAMES.to_vec();
+    names.extend(games.iter().map(|g| g.name));
+    names
+}
+
+/// The registered game's audio player on `backend`; `None` when no such game is registered or it has no sounds.
+pub fn registered_audio_player(
+    name: &str,
+    backend: Box<dyn AudioBackend>,
+) -> Option<anyhow::Result<AudioPlayer<Box<dyn AudioBackend>>>> {
+    registered(name)?.sounds.map(|sounds| sounds(backend))
+}
+
+pub(crate) fn unknown(name: &str) -> String {
+    format!(
+        "unknown game {name:?}; valid games: {}",
+        game_names().join(", ")
+    )
+}

@@ -9,6 +9,7 @@ pub mod launch;
 #[cfg(target_arch = "wasm32")]
 mod player;
 pub mod progress;
+mod registry;
 pub mod render_check;
 pub mod screen;
 pub mod settings;
@@ -17,17 +18,10 @@ pub mod touch;
 
 use game::{Event, Inputs, buttons};
 use runtime::bindings::ActionMap;
-#[cfg(any(
-    feature = "pong",
-    feature = "lantern",
-    feature = "survival",
-    feature = "playground",
-    feature = "wickwood",
-    feature = "knockabout",
-    feature = "teatime"
-))]
 use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
+
+pub use registry::{GameEntry, SoundsFn, game_names, register, registered_audio_player};
 
 /// Parses a JSON bindings config into an `ActionMap`.
 pub fn parse_bindings_json(json: &str) -> Result<ActionMap, String> {
@@ -102,7 +96,7 @@ pub const CHECKPOINT_TICK: u32 = 3600;
 pub fn checkpoint_tick(game: &str) -> u32 {
     match game {
         "lantern" => 600,
-        _ => CHECKPOINT_TICK,
+        other => registry::registered(other).map_or(CHECKPOINT_TICK, |g| g.checkpoint),
     }
 }
 
@@ -177,16 +171,10 @@ pub fn game_audio_player<B: audio::AudioBackend>(
     }
 }
 
-#[cfg(any(
-    feature = "pong",
-    feature = "lantern",
-    feature = "survival",
-    feature = "playground",
-    feature = "wickwood",
-    feature = "knockabout",
-    feature = "teatime"
-))]
-fn validate_restart<G: game::Game>(default_json: &str, sets: &[String]) -> Result<(), String> {
+pub(crate) fn validate_restart<G: game::Game>(
+    default_json: &str,
+    sets: &[String],
+) -> Result<(), String> {
     let common = Common {
         sets: sets.to_vec(),
         ..Common::default()
@@ -198,7 +186,6 @@ fn validate_restart<G: game::Game>(default_json: &str, sets: &[String]) -> Resul
 
 /// Checks that `sets` are valid overrides for the named game without starting it.
 pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String> {
-    let _ = sets;
     match game_name {
         #[cfg(feature = "pong")]
         "pong" => validate_restart::<pong::Pong>(include_str!("../../pong/pong.json"), sets),
@@ -222,10 +209,10 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
         "knockabout" => validate_restart::<samples::brawl::Knockabout>(KNOCKABOUT_CONFIG, sets),
         #[cfg(feature = "teatime")]
         "teatime" => validate_restart::<teatime::Teatime>(TEATIME_CONFIG, sets),
-        other => Err(format!(
-            "unknown game {other:?}; valid games: {}",
-            GAMES.join(", ")
-        )),
+        other => match registry::registered(other) {
+            Some(g) => (g.validate_restart)(g.config, sets),
+            None => Err(registry::unknown(other)),
+        },
     }
 }
 
@@ -368,13 +355,7 @@ pub fn lantern_bot_hash(ticks: u32) -> String {
     }
 }
 
-#[cfg(any(
-    feature = "pong",
-    feature = "lantern",
-    feature = "survival",
-    feature = "wickwood"
-))]
-fn replay_hash<G: game::Game>(replay_json: &str) -> Result<String, String> {
+pub(crate) fn replay_hash<G: game::Game>(replay_json: &str) -> Result<String, String> {
     let replay = game::replay::load_game_replay(replay_json).map_err(|e| e.to_string())?;
     match game::replay::verify::<G>(&replay) {
         Ok(None) => Ok(replay.hashes.last().cloned().unwrap_or_default()),
@@ -383,13 +364,7 @@ fn replay_hash<G: game::Game>(replay_json: &str) -> Result<String, String> {
     }
 }
 
-#[cfg(any(
-    feature = "pong",
-    feature = "lantern",
-    feature = "survival",
-    feature = "wickwood"
-))]
-fn shell_save_hash<G: game::Game>(save_json: &str) -> Result<String, String> {
+pub(crate) fn shell_save_hash<G: game::Game>(save_json: &str) -> Result<String, String> {
     let slot = game::SaveSlot::from_json(save_json).map_err(|e| e.to_string())?;
     let shell = game::Shell::<G>::load(slot).map_err(|e| e.to_string())?;
     let mut hasher = game::StateHasher::new();
@@ -399,7 +374,6 @@ fn shell_save_hash<G: game::Game>(save_json: &str) -> Result<String, String> {
 
 /// Verifies a version 1 game replay for the named game and returns its final recorded hash.
 pub fn verify_game_replay(game_name: &str, replay_json: &str) -> Result<String, String> {
-    let _ = replay_json;
     match game_name {
         #[cfg(feature = "pong")]
         "pong" => replay_hash::<pong::Pong>(replay_json),
@@ -409,16 +383,15 @@ pub fn verify_game_replay(game_name: &str, replay_json: &str) -> Result<String, 
         "survival" => replay_hash::<survival::SurvivalRun>(replay_json),
         #[cfg(feature = "wickwood")]
         "wickwood" => replay_hash::<wickwood::Wickwood>(replay_json),
-        other => Err(format!(
-            "unknown game {other:?}; valid games: {}",
-            GAMES.join(", ")
-        )),
+        other => match registry::registered(other) {
+            Some(g) => (g.replay_hash)(replay_json),
+            None => Err(registry::unknown(other)),
+        },
     }
 }
 
 /// Verifies a Shell save for the named game and returns its hash.
 pub fn verify_game_save(game_name: &str, save_json: &str) -> Result<String, String> {
-    let _ = save_json;
     match game_name {
         #[cfg(feature = "pong")]
         "pong" => shell_save_hash::<pong::Pong>(save_json),
@@ -428,10 +401,10 @@ pub fn verify_game_save(game_name: &str, save_json: &str) -> Result<String, Stri
         "survival" => shell_save_hash::<survival::SurvivalRun>(save_json),
         #[cfg(feature = "wickwood")]
         "wickwood" => shell_save_hash::<wickwood::Wickwood>(save_json),
-        other => Err(format!(
-            "unknown game {other:?}; valid games: {}",
-            GAMES.join(", ")
-        )),
+        other => match registry::registered(other) {
+            Some(g) => (g.save_hash)(save_json),
+            None => Err(registry::unknown(other)),
+        },
     }
 }
 

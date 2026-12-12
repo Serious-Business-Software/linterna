@@ -106,18 +106,12 @@ fn show_fallback(message: &str) {
 }
 
 /// Direct DOM `pointerdown`/`keydown` listeners on the canvas that synchronously call `AudioContext::resume()`.
-struct GestureUnlockGuard {
+pub(crate) struct GestureUnlockGuard {
     target: web_sys::EventTarget,
     closure: Closure<dyn FnMut(web_sys::Event)>,
 }
 
 impl GestureUnlockGuard {
-    #[cfg(any(
-        feature = "pong",
-        feature = "wickwood",
-        feature = "knockabout",
-        feature = "teatime"
-    ))]
     fn attach(canvas: &web_sys::HtmlCanvasElement, ctx: web_sys::AudioContext) -> Option<Self> {
         let target: web_sys::EventTarget = canvas.clone().into();
         let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_ev: web_sys::Event| {
@@ -635,8 +629,21 @@ fn text_field() -> Option<web_sys::HtmlInputElement> {
         .and_then(|element| element.dyn_into::<web_sys::HtmlInputElement>().ok())
 }
 
+/// [`run`] for one game type, as a registered game keeps it.
+pub(crate) type RunFn = fn(
+    web_sys::HtmlCanvasElement,
+    u32,
+    &'static str,
+    u32,
+    Vec<String>,
+    Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    Option<GestureUnlockGuard>,
+    bool,
+    bool,
+) -> anyhow::Result<()>;
+
 #[allow(clippy::too_many_arguments)]
-fn run<G: Game + 'static>(
+pub(crate) fn run<G: Game + 'static>(
     canvas: web_sys::HtmlCanvasElement,
     checkpoint: u32,
     default_config: &'static str,
@@ -840,12 +847,6 @@ fn web_progress<G: Game>() -> ProgressKeeper<WebProgress<LocalStorage>> {
 }
 
 /// The game's audio player on Web Audio (silent when the browser has none), with the gesture listeners that unlock it.
-#[cfg(any(
-    feature = "pong",
-    feature = "wickwood",
-    feature = "knockabout",
-    feature = "teatime"
-))]
 fn web_audio(
     canvas: &web_sys::HtmlCanvasElement,
     game: &str,
@@ -860,7 +861,13 @@ fn web_audio(
         }
         Err(err) => (audio::backend_or_silent(Err(err)), None),
     };
-    let audio = match crate::game_audio_player(game, backend) {
+    // A built-in game's sounds, or else a registered game's.
+    let player = if crate::GAMES.contains(&game) {
+        crate::game_audio_player(game, backend)
+    } else {
+        crate::registered_audio_player(game, backend)
+    };
+    let audio = match player {
         Some(Ok(player)) => Some(player),
         Some(Err(e)) => {
             web_sys::console::error_1(&format!("sound is off: {e:#}").into());
@@ -962,9 +969,28 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 false,
             )
         }
-        other => anyhow::bail!(
-            "unknown game {other:?}; valid games: {}",
-            crate::GAMES.join(", ")
-        ),
+        other => {
+            let Some(entry) = crate::registry::registered(other) else {
+                anyhow::bail!("{}", crate::registry::unknown(other));
+            };
+            if let Some(json) = entry.bindings {
+                set_bindings(ActionMap::from_json(json)?);
+            }
+            let (audio, unlock_guard) = match entry.sounds {
+                Some(_) => web_audio(&canvas, game),
+                None => (None, None),
+            };
+            (entry.run)(
+                canvas,
+                at,
+                entry.config,
+                seed,
+                sets,
+                audio,
+                unlock_guard,
+                entry.shell_bindings,
+                entry.unattended,
+            )
+        }
     }
 }
