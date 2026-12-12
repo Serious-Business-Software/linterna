@@ -47,6 +47,11 @@ pub fn scrub(cmd: &mut Command) {
     scrub_as(cmd, std::env::vars_os().map(|(k, _)| k), identity);
     // Tests never open real audio or gamepad devices: a verdict must not depend on the gate machine's hardware.
     cmd.env("LINTERNA_NO_DEVICES", "1");
+    // Every gate build starts from a fresh checkout, so incremental state is written and never read, and full debug
+    // info makes each test executable several hundred megabytes. Line tables keep file and line in panics and
+    // backtraces; neither setting changes what a test does.
+    cmd.env("CARGO_INCREMENTAL", "0");
+    cmd.env("CARGO_PROFILE_DEV_DEBUG", "line-tables-only");
     if let Some(home) = child_home(identity, std::env::var_os("ENGINE_GATE_CHILD_HOME")) {
         cmd.env("HOME", home);
     }
