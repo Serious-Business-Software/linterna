@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide";
+const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif";
 const DEV_ONLY: &str = "proptest";
 /// The one crate allowed `unsafe` code, for Apple framework calls on iOS, and where it must live.
 const NATIVE_CRATE: &str = "ios_native";
