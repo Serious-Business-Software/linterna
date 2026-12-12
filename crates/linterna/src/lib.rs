@@ -54,6 +54,42 @@ pub mod clip {
     pub use runtime::clip::{ClipSpec, clip_each, clip_frames, save_gif, save_png_sequence};
 }
 
+/// Set to a [`ClipRequest`] as JSON, this makes [`Play::run`] write that clip and return without opening a window.
+/// `cargo xtask clip <game> <replay> --to N` sets it.
+#[cfg(feature = "window")]
+pub const CLIP_ENV: &str = "LINTERNA_CLIP";
+
+/// A clip [`Play::run`] writes when [`CLIP_ENV`] is set: `spec` of the replay file `replay`, into the GIF `out`, or
+/// with `png` into the folder `out` as PNGs.
+#[cfg(feature = "window")]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ClipRequest {
+    pub replay: std::path::PathBuf,
+    pub spec: runtime::clip::ClipSpec,
+    pub out: std::path::PathBuf,
+    pub png: bool,
+}
+
+#[cfg(feature = "window")]
+impl ClipRequest {
+    /// Writes the clip for `G` and says what it wrote.
+    pub fn run<G: game::Game>(&self) -> anyhow::Result<String> {
+        let text = std::fs::read_to_string(&self.replay)?;
+        let replay = game::replay::load_game_replay(&text)?;
+        if self.png {
+            let files = runtime::clip::save_png_sequence::<G>(&replay, &self.spec, &self.out)?;
+            Ok(format!(
+                "wrote {} frames to {}",
+                files.len(),
+                self.out.display()
+            ))
+        } else {
+            let frames = runtime::clip::save_gif::<G>(&replay, &self.spec, &self.out)?;
+            Ok(format!("wrote {frames} frames to {}", self.out.display()))
+        }
+    }
+}
+
 /// App Store screenshots (Q3-3): the display sizes App Store Connect needs and the headless capture of a game's
 /// `Game::store_scenes` at them. `cargo xtask screenshots <game> --app-store` makes them with [`Play::run`].
 #[cfg(feature = "window")]
@@ -379,8 +415,13 @@ impl<G: game::Game> Play<G> {
     /// Opens the window and plays until the window closes, or Escape unless the game owns it (`Game::ESCAPE`
     /// set to `EscapeKey::Back` makes Escape press player one's Back instead). Sound uses the default output device,
     /// or plays silently when there is none. With [`APP_STORE_SCREENSHOTS_ENV`] set to a folder it opens no window
-    /// and writes [`Play::app_store_screenshots`] there instead.
+    /// and writes [`Play::app_store_screenshots`] there instead, and with [`CLIP_ENV`] set it writes that clip.
     pub fn run(self) -> anyhow::Result<()> {
+        if let Some(json) = std::env::var_os(CLIP_ENV) {
+            let request: ClipRequest = serde_json::from_str(&json.to_string_lossy())?;
+            println!("{}", request.run::<G>()?);
+            return Ok(());
+        }
         if let Some(out) = std::env::var_os(APP_STORE_SCREENSHOTS_ENV) {
             for path in self.app_store_screenshots(std::path::Path::new(&out))? {
                 println!("wrote {}", path.display());

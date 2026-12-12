@@ -58,6 +58,31 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Draw a replay's tick range headlessly into an animated GIF (or PNGs with --png), with no window.
+    Clip {
+        /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
+        package: String,
+        /// The replay file (JSON, as `Session::record` or a bug report writes it).
+        replay: PathBuf,
+        /// The first tick drawn.
+        #[arg(long, default_value_t = 0)]
+        from: u32,
+        /// The last tick drawn.
+        #[arg(long)]
+        to: u32,
+        /// Draw every Nth tick.
+        #[arg(long, default_value_t = 2)]
+        every: u32,
+        /// Frame size in pixels.
+        #[arg(long, default_value = "640x360")]
+        size: String,
+        /// Where to write (default dist/clips/<replay>.gif, or a folder of that name with --png).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Write tick-NNNNNN.png files into a folder instead of a GIF.
+        #[arg(long)]
+        png: bool,
+    },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
         /// Write nothing; fail if any committed output differs from a fresh pack.
@@ -155,6 +180,27 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Screenshots { package, out, .. } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             xtask::app_store::screenshots(root, &package, out.as_deref())?;
+            true
+        }
+        Command::Clip {
+            package,
+            replay,
+            from,
+            to,
+            every,
+            size,
+            out,
+            png,
+        } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let spec = xtask::clip::Spec {
+                from,
+                to,
+                every,
+                size: xtask::clip::parse_size(&size)?,
+            };
+            let request = xtask::clip::request(root, &replay, spec, out.as_deref(), png);
+            xtask::clip::clip(root, &package, &request)?;
             true
         }
         Command::Fonts { check } => {

@@ -7,6 +7,7 @@ pub mod aseprite;
 pub mod assets;
 pub mod audio;
 pub mod bundle;
+pub mod clip;
 pub mod gate;
 pub mod import_map;
 pub mod ios;

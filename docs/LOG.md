@@ -6521,3 +6521,11 @@ Plan: `runtime::clip`, always built (no new `[features]` lines: the gate protect
 The first failing test is `crates/runtime/tests/replay_clip.rs`, which does not compile on the parent because `runtime::clip` is missing.
 
 Results: a bar that moves 40 virtual pixels a tick sits at 20, 40 and 60 image pixels in the frames for ticks 2, 4 and 6 at 320x180; `every` 3 over 0..=8 gives ticks 0, 3, 6; a GIF of ticks 0..=6 every 2 decodes to four 320x180 frames with delays 3, 4, 3, 3; a PNG sequence names ticks 1 and 4; a changed hash at tick 2 is refused naming tick 2 while a clip ending at tick 2 still works; a wrong game, a range past the end, from after to, every 0, a zero side, 601 frames and 457 MB of held frames are refused. clippy, fmt and both crates' `--no-default-features` checks pass.
+
+## [QW-2c] `cargo xtask clip`
+
+Plan: `cargo xtask clip <game> <replay> --to B [--from A] [--every N] [--size WxH] [--out path] [--png]` works like `cargo xtask screenshots <game> --app-store`: xtask runs the game's own binary with `LINTERNA_CLIP` set to the request as JSON (`xtask::clip::Request`, the replay and output paths resolved against the repository, the output defaulting to `dist/clips/<replay stem>.gif` or a folder of that name with `--png`), and `linterna::Play::run` reads it before anything else, writes the clip through `linterna::ClipRequest::run::<G>` and returns without opening a window. `ClipRequest` exists whenever the facade's `window` feature does. The agent `clip` command stays a follow-up (frozen command and tool counts).
+
+The first failing tests are `crates/linterna/tests/clip_request.rs` and `xtask/tests/clip_command.rs`, which do not compile on the parent because `linterna::ClipRequest`, `CLIP_ENV` and `xtask::clip` are missing.
+
+Results: a request in xtask's JSON form writes a three-frame GIF and says so, a PNG request writes ticks 0, 3 and 6, and a missing replay is an error; xtask reads `640x360` and refuses `640` and `ax3`, defaults the output under `dist/clips`, keeps absolute paths, and runs `cargo run --locked -p <game> --bin <game>` with the request as JSON. clippy, fmt and `cargo check -p linterna --no-default-features --features window` pass.
