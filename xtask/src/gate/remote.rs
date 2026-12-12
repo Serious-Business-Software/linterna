@@ -613,9 +613,9 @@ pub fn ship(
 /// `.git/config`, and the tip is read with `git ls-remote` at gate time: no local ref (which any local process can
 /// move) is trusted, and the gate never fetches or moves a local ref.
 pub const TRUSTED_URL: &str = "https://github.com/Serious-Business-Software/linterna.git";
-pub const TRUSTED_REF: &str = "refs/heads/horde-foundation";
+pub const TRUSTED_REF: &str = "refs/heads/develop";
 
-/// The oldest allowed judge: the horde-foundation commit with the latest gate rules. Update it whenever the gate's
+/// The oldest allowed judge: the develop commit with the latest gate rules. Update it whenever the gate's
 /// rules harden (PROCESS.md 6.1h), so a candidate cannot pick an older, weaker judge.
 pub const GATE_EPOCH: &str = "651b0c2b4761ead2ca9f266010888ca0fc219320";
 
@@ -722,9 +722,8 @@ pub fn judge(
     let base = git(repo, &["merge-base", candidate, tip])
         .map_err(|e| format!("no merge-base with {tip}: {e:#}"))?;
     let base = base.trim().to_string();
-    git(repo, &["merge-base", "--is-ancestor", epoch, &base]).map_err(|_| {
-        format!("rebase onto horde-foundation: the judge predates gate epoch {epoch}")
-    })?;
+    git(repo, &["merge-base", "--is-ancestor", epoch, &base])
+        .map_err(|_| format!("rebase onto develop: the judge predates gate epoch {epoch}"))?;
     git(repo, &["merge-base", "--is-ancestor", &base, parent])
         .map_err(|_| format!("the parent {parent} does not descend from the judge {base}"))?;
     Ok(base)

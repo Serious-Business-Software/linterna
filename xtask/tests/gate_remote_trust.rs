@@ -9,20 +9,20 @@ fn the_trust_anchor_is_pinned_to_the_canonical_repository() {
         TRUSTED_URL,
         "https://github.com/Serious-Business-Software/linterna.git"
     );
-    assert_eq!(TRUSTED_REF, "refs/heads/horde-foundation");
+    assert_eq!(TRUSTED_REF, "refs/heads/develop");
     assert_eq!(GATE_EPOCH.len(), 40);
 }
 
 #[test]
 fn ls_remote_output_must_name_the_branch_exactly_once() {
     let sha = "fc3a54666947dce565325c2f48a4efdc3e2f3ffb";
-    let line = format!("{sha}\trefs/heads/horde-foundation\n");
+    let line = format!("{sha}\trefs/heads/develop\n");
     assert_eq!(parse_ls_remote(&line), Ok(sha.to_string()));
     for bad in [
         String::new(),
-        format!("{sha}\trefs/heads/develop\n"),
+        format!("{sha}\trefs/heads/horde-foundation\n"),
         format!("{line}{line}"),
-        "xyz\trefs/heads/horde-foundation\n".to_string(),
+        "xyz\trefs/heads/develop\n".to_string(),
     ] {
         assert!(parse_ls_remote(&bad).is_err(), "{bad:?} was accepted");
     }
@@ -75,7 +75,7 @@ fn a_judge_older_than_the_gate_epoch_fails_closed() {
     let e = judge(&repo.path, &parent, &candidate, &epoch, &epoch).unwrap_err();
     assert_eq!(
         e,
-        format!("rebase onto horde-foundation: the judge predates gate epoch {epoch}")
+        format!("rebase onto develop: the judge predates gate epoch {epoch}")
     );
 }
 

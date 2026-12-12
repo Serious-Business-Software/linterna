@@ -6446,3 +6446,9 @@ Plan: `NavSource::from_shapes` reported its query limits as `Build(ShapeId(0), O
 The first failing test is `too_many_areas_or_blockers_are_named` in `crates/nav/tests/nav_sources_too_many_shapes.rs`, which fails on the parent because the variants are missing.
 
 Results: the new test passes. 65,537 unit `NAV_AREA` squares in one tile are `TooManyAreas`, and an area holding 65,537 unit blockers is `TooManyBlockers` naming it. fmt, clippy and `cargo test --workspace` pass.
+
+## [GL-3] The gate trusts `develop`
+
+`horde-foundation` was merged into `develop` (PR #12) and retired as the integration branch. The remote gate's judge is now anchored to `refs/heads/develop`, steps branch from and fast-forward into `develop`, and `develop` goes into `main` by pull request.
+
+The first failing test is `gate_remote_trust.rs`, which now expects `refs/heads/develop` and fails on the parent.
