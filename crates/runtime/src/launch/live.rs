@@ -3,7 +3,7 @@
 
 use super::{HostClock, LaunchDriver, ProfileStore};
 use fixed::StateHash;
-use game::launch::{END_SESSION, PROFILE};
+use game::launch::{END_SESSION, LaunchContext, PROFILE};
 use game::session::{Session, SessionError};
 use game::{Game, Inputs};
 
@@ -99,12 +99,30 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             return Session::from_json(self.config.clone(), self.seed, self.snapshot_every);
         };
         let (seed, context) = driver.next_launch(entry);
-        Session::from_json_launched(
+        let every = self.snapshot_every;
+        let failed = match Session::from_json_launched(
             self.config.clone(),
             seed,
-            Some(context),
-            self.snapshot_every,
-        )
+            Some(context.clone()),
+            every,
+        ) {
+            Ok(session) => return Ok(session),
+            Err(e) if context.profile.is_some() => e,
+            Err(e) => return Err(e),
+        };
+        // The game refused to start from the profile (one `read_profile` let through): start without it and, only
+        // if that works, set the stored copy aside so the next save cannot overwrite the player's records.
+        let bare = LaunchContext {
+            profile: None,
+            ..context
+        };
+        match Session::from_json_launched(self.config.clone(), seed, Some(bare), every) {
+            Ok(session) => {
+                driver.reject_profile(&failed.to_string());
+                Ok(session)
+            }
+            Err(_) => Err(failed),
+        }
     }
 
     pub fn session(&self) -> &Session<G> {
@@ -189,6 +207,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         match self.launch(0) {
             Ok(session) => {
                 (self.session, self.pending, self.cycled) = (session, None, true);
+                (self.long_background, self.check_now, self.since_check) = (false, false, 0);
                 Ok(())
             }
             Err(e) => {

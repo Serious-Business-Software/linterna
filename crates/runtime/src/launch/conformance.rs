@@ -69,7 +69,15 @@ impl Game for Counter {
     }
 
     fn init_launched(_: &u32, _: u32, l: &LaunchContext) -> Result<CounterState, ConfigError> {
-        let saves = l.profile.as_ref().and_then(|p| p["saves"].as_u64());
+        let saves = l.profile.as_ref().map(|p| &p["saves"]);
+        // A profile `read_profile` let through but the game cannot use: `saves` that is there but not a count.
+        if saves.is_some_and(|s| !s.is_null() && !s.is_u64()) {
+            return Err(ConfigError::Invalid {
+                field: "profile".into(),
+                problem: "saves is not a count".into(),
+            });
+        }
+        let saves = saves.and_then(Value::as_u64);
         Ok(CounterState {
             entry: l.entry,
             day: l.date.map_or(0, LocalDate::yyyymmdd),
@@ -190,6 +198,7 @@ pub fn all<H: ConformanceHost>(host: &mut H) {
     check_10_config_replacement_relaunches(host);
     check_11_without_a_driver_nothing_changes(host);
     check_12_begin_tick_and_background_calls(host);
+    check_13_a_profile_the_game_refuses_is_set_aside(host);
 }
 
 /// Check 1: no save means no profile; a `PROFILE` tick is in the store when `step` returns.
@@ -581,5 +590,47 @@ pub fn check_12_begin_tick_and_background_calls<H: ConformanceHost>(host: &mut H
     assert!(
         !live.take_cycled(),
         "check 12: an unpaired foregrounded restarted"
+    );
+}
+
+/// Check 13: a profile `read_profile` accepts but `init_launched` refuses starts the session without it and is set
+/// aside, so the first save never replaces it; if it cannot be set aside, nothing is written.
+pub fn check_13_a_profile_the_game_refuses_is_set_aside<H: ConformanceHost>(host: &mut H) {
+    let refused = br#"{"saves":"many"}"#;
+    host.reset();
+    host.put_raw(Counter::NAME, refused);
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    let warnings = live.take_warnings().join("; ");
+    assert!(
+        warnings.contains("set aside"),
+        "check 13: the warning is {warnings:?}"
+    );
+    assert_eq!(
+        saves(&live),
+        0,
+        "check 13: the refused profile reached the game"
+    );
+    assert_eq!(
+        host.asides(Counter::NAME),
+        vec![refused.to_vec()],
+        "check 13: the set-aside copy"
+    );
+    press(&mut live, buttons::ACTION);
+    assert_eq!(
+        raw(host),
+        Some(br#"{"saves":1}"#.to_vec()),
+        "check 13: saving after the set-aside"
+    );
+    host.reset();
+    host.put_raw(Counter::NAME, refused);
+    host.fault(Fault::FailAside);
+    let (mut live, _) = launch(host, SeedPolicy::Fixed(1));
+    press(&mut live, buttons::ACTION);
+    host.fault(Fault::None);
+    press(&mut live, buttons::ACTION);
+    assert_eq!(
+        raw(host),
+        Some(refused.to_vec()),
+        "check 13: a profile that was not set aside was overwritten"
     );
 }

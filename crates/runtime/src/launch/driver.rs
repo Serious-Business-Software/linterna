@@ -225,6 +225,30 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
         self.store.as_ref()
     }
 
+    /// The game could not start from the latest profile (`why`): it is dropped, and the stored copy is set aside
+    /// so no later save replaces it. If the set-aside fails, saving turns off.
+    pub fn reject_profile(&mut self, why: &str) {
+        self.profile = None;
+        self.pending_write = false;
+        let Some(store) = self.store.as_mut().filter(|_| self.saving == Saving::On) else {
+            self.warn(format!(
+                "the game could not start from its profile ({why}); starting without it"
+            ));
+            return;
+        };
+        match store.set_aside() {
+            Ok(()) => self.warn(format!(
+                "the game could not start from its profile ({why}); set aside"
+            )),
+            Err(e) => {
+                self.saving = Saving::AsideFailed;
+                self.warn(format!(
+                    "the game could not start from its profile ({why}) and it was not set aside ({e}); not saving it"
+                ));
+            }
+        }
+    }
+
     /// The store, if any, to change (tests inject failures through it).
     pub fn store_mut(&mut self) -> Option<&mut S> {
         self.store.as_mut()

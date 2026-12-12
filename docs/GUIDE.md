@@ -413,8 +413,19 @@ impl Game for CoinRush {
         Self::init_launched(config, seed, &LaunchContext::default())
     }
 
+    // Every profile this game ever shipped must read here; anything else is refused, and the host sets it aside.
+    fn read_profile(saved: serde_json::Value) -> Result<serde_json::Value, String> {
+        let profile: Profile = serde_json::from_value(saved).map_err(|e| e.to_string())?;
+        serde_json::to_value(profile).map_err(|e| e.to_string())
+    }
+
     fn init_launched(config: &Config, seed: u32, launch: &LaunchContext) -> Result<State, ConfigError> {
-        let profile: Profile = launch.profile_as().ok().flatten().unwrap_or_default();
+        // `read_profile` already checked it, so a profile that does not read here is an error, never a default:
+        // a default would be saved over the player's records.
+        let profile: Profile = launch
+            .profile_as()
+            .map_err(|problem| ConfigError::Invalid { field: "profile".into(), problem })?
+            .unwrap_or_default();
         let today = launch.date.map_or(0, |d| d.yyyymmdd());
         // A daily run seeds from the date, so every player gets the same course that day.
         let course_seed = if launch.entry == DAILY { today } else { seed };
@@ -441,7 +452,7 @@ impl Game for CoinRush {
 }
 ```
 
-The profile is a JSON document the engine keeps but never reads. `ctx.save_profile()` marks the tick; after it the host calls `profile(state)` and writes the whole document (atomically, at most 1 MiB) before the next tick. `read_profile(saved)` runs on the document as loaded and is where a game migrates older formats: every format the game ever shipped must read. A saved profile that is not JSON, or that `read_profile` rejects, is moved aside, never overwritten, and the session starts with none. A `null` profile means none.
+The profile is a JSON document the engine keeps but never reads. `ctx.save_profile()` marks the tick; after it the host calls `profile(state)` and writes the whole document (atomically, at most 1 MiB) before the next tick. `read_profile(saved)` runs on the document as loaded and is where a game checks it and migrates older formats: every format the game ever shipped must read, and anything else should be refused there. A saved profile that is not JSON, or that `read_profile` rejects, is moved aside, never overwritten, and the session starts with none. If `init_launched` still fails on a profile, the host starts the session without it and moves the saved copy aside too (and saves nothing if it cannot), so a bad save never stops the game from starting or gets overwritten. Never fall back to a default profile inside `init_launched`: the first save would replace the player's records. A `null` profile means none.
 
 `ctx.end_session(entry)` ends the session after this tick: the host saves first, then starts a new session with that entry, today's date, the latest profile and a new seed. The game must make sense when a host keeps playing the same session instead (the agent tools and headless runs do). The host also starts a new session with entry 0 by itself when the date changes or after a background of at least `BACKGROUND_RESTART_SECS` (30 minutes by default, counting device sleep), but only while `restartable(state)` is true, so a run in progress is never cut short: it restarts at the first restartable moment after the run ends.
 
