@@ -16,6 +16,7 @@
 //! and the playback camera centre to hear positional sounds from a recording.
 
 pub mod backend;
+pub mod captions;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop;
 pub mod events;

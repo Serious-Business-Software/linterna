@@ -66,6 +66,10 @@ pub struct EventSound {
     /// Events that stop every playing instance of this sound, as a stop event naming it would.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub stop_on: BTreeSet<String>,
+    /// A short caption shown for the sound when captions are on, such as `"footsteps"` (see [`crate::captions`]).
+    /// Plain text, not localized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
 }
 
 impl EventSound {
@@ -74,6 +78,19 @@ impl EventSound {
             .get(&id)
             .copied()
             .map_or(0.0, |offset| pan_from_world_x(offset, 0.0, half_width))
+    }
+
+    /// Where the event `id` at `position` sounds, from -1 (left) to 1 (right), or `None` when it is out of its
+    /// falloff's reach and so plays nothing; the same pan the player uses.
+    pub fn pan_for(
+        &self,
+        id: u32,
+        position: Option<&EventPosition>,
+        listener: WorldPos,
+        half_width: f32,
+    ) -> Option<f32> {
+        self.spatial_gain_pan(id, position, listener, half_width)
+            .map(|(_, pan)| pan)
     }
 
     fn spatial_gain_pan(
@@ -203,6 +220,9 @@ impl AudioConfig {
             check_sound(&cfg.sounds, &ev.sound, kind)?;
             if ev.pan_by_id.values().any(|x| !x.is_finite()) {
                 return Err(AudioError::Config(format!("{kind}: non-finite pan_by_id")));
+            }
+            if ev.caption.as_ref().is_some_and(|c| c.trim().is_empty()) {
+                return Err(AudioError::Config(format!("{kind}: an empty caption")));
             }
             if ev
                 .falloff
@@ -459,6 +479,10 @@ impl<B: AudioBackend> AudioPlayer<B> {
     }
     pub fn unlock(&mut self) {
         self.backend.unlock();
+    }
+    /// The configuration the player was built with.
+    pub fn config(&self) -> &AudioConfig {
+        &self.config
     }
     pub fn backend(&self) -> &B {
         &self.backend
