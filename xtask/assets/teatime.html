@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teatime, running in Linterna</title>
+<meta name="description" content="Teatime is a short two-room scene built on the Linterna engine to show its typewriter dialogue, sound captions and scene transitions.">
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --panel: #161b24; --fg: #eee7d8; --dim: #c4bba9; --accent: #54c4e8; --line: #2c3442; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px max(16px, 4vw) 64px; }
+  h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); line-height: 1.1; margin: 8px 0; letter-spacing: -0.02em; }
+  h2 { font-size: 1.3rem; margin: 0 0 8px; }
+  .lede, .keys, .dim { color: var(--dim); }
+  .stage { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; margin: 20px 0 12px; }
+  canvas { width: 100%; height: 100%; display: block; background: #11131f; outline: none; }
+  .overlay { position: absolute; inset: 0; width: 100%; border: 0; font: inherit; font-size: 1.2rem; color: var(--fg); background: rgba(13, 17, 23, 0.78); }
+  button.overlay { cursor: pointer; }
+  button.overlay:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  #picker { display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #picker button { font: inherit; padding: 10px 22px; border-radius: 6px; cursor: pointer; color: var(--bg); background: var(--accent); border: 1px solid var(--accent); }
+  #picker button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  #fallback { color: #ffd0c4; border: 1px solid #ffd0c4; border-radius: 6px; padding: 8px 12px; }
+  kbd { font-family: ui-monospace, "SF Mono", Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 6px; background: var(--panel); }
+  ul { padding-left: 20px; }
+  .toggle { display: flex; align-items: center; gap: 8px; margin: 0 0 16px; }
+  .toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Teatime, running in Linterna</h1>
+  <p class="lede">A short scene in two rooms. Uncle Bram's lines type out in a dialogue box, the kettle whistles, and Ivy fetches the biscuit tin from the parlour. It shows the engine's dialogue box, sound captions and scene transitions. The Play button also starts the sound.</p>
+  <div class="stage">
+    <canvas id="game" tabindex="0" width="1280" height="720" aria-label="Teatime scene"></canvas>
+    <div id="picker" class="overlay">
+      <button id="play" type="button">Play</button>
+    </div>
+    <button id="focus" type="button" class="overlay" hidden>Click to play. The scene is paused until you do.</button>
+  </div>
+  <p id="fallback" hidden></p>
+  <label class="toggle"><input id="captions" type="checkbox" checked> Show sound captions</label>
+  <section class="keys">
+    <h2>Controls</h2>
+    <ul>
+      <li>Walk with <kbd>A</kbd> and <kbd>D</kbd> or the arrow keys.</li>
+      <li><kbd>Enter</kbd>, <kbd>Space</kbd> or <kbd>J</kbd> shows the rest of a line, moves to the next one, and picks up the tin.</li>
+      <li><kbd>F3</kbd> shows the frame times: how long each frame and tick took, ticks per second, and the state hash.</li>
+      <li>Gamepads: the left stick walks and South moves the scene on.</li>
+    </ul>
+    <p class="dim">Captions show each sound in words at the bottom of the screen, with an arrow for the side it comes from, for players who cannot hear it.</p>
+  </section>
+</main>
+<script type="module" src="play.js"></script>
+</body>
+</html>

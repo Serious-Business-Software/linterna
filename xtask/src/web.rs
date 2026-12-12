@@ -1,5 +1,5 @@
-//! `cargo xtask web`: builds the browser versions of the games into `dist/web/<game>/`, Juice lab's and Knockabout's
-//! included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and assets.
+//! `cargo xtask web`: builds the browser versions of the games into `dist/web/<game>/`, Juice lab's, Knockabout's
+//! and Teatime's included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and assets.
 
 use anyhow::{Context, bail};
 use std::path::Path;
@@ -18,6 +18,12 @@ const WICKWOOD_SCRIPT: &str = include_str!("../assets/wickwood.js");
 const JUICE_PAGE: &str = include_str!("../assets/juice.html");
 /// Knockabout's page: the canvas, a Play button (whose click also starts the sound) and both players' keys.
 const KNOCKABOUT_PAGE: &str = include_str!("../assets/knockabout.html");
+/// Teatime's page: the canvas, a Play button, the keys and a captions switch.
+const TEATIME_PAGE: &str = include_str!("../assets/teatime.html");
+/// Teatime's canvas and Play button alone, for the devlog to frame.
+const TEATIME_EMBED: &str = include_str!("../assets/teatime-embed.html");
+/// The script both Teatime pages share: it loads the module when Play is pressed and turns captions on.
+const TEATIME_SCRIPT: &str = include_str!("../assets/teatime.js");
 const TARGET: &str = "wasm32-unknown-unknown";
 /// The name of the generated module files: `linterna_web.js` and `linterna_web_bg.wasm`.
 const OUT_NAME: &str = "linterna_web";
@@ -54,6 +60,18 @@ pub fn juice_page() -> &'static str {
 
 pub fn knockabout_page() -> &'static str {
     KNOCKABOUT_PAGE
+}
+
+pub fn teatime_page() -> &'static str {
+    TEATIME_PAGE
+}
+
+pub fn teatime_embed() -> &'static str {
+    TEATIME_EMBED
+}
+
+pub fn teatime_script() -> &'static str {
+    TEATIME_SCRIPT
 }
 
 /// The version of `package` in the text of a `Cargo.lock`.
@@ -154,7 +172,7 @@ pub struct WebGame {
 }
 
 /// Every browser game `cargo xtask web` builds.
-pub static GAMES: [WebGame; 7] = [
+pub static GAMES: [WebGame; 8] = [
     WebGame {
         name: "pong",
         files: &[("index.html", PAGE)],
@@ -186,6 +204,14 @@ pub static GAMES: [WebGame; 7] = [
     WebGame {
         name: "knockabout",
         files: &[("index.html", KNOCKABOUT_PAGE)],
+    },
+    WebGame {
+        name: "teatime",
+        files: &[
+            ("index.html", TEATIME_PAGE),
+            ("embed.html", TEATIME_EMBED),
+            ("play.js", TEATIME_SCRIPT),
+        ],
     },
 ];
 

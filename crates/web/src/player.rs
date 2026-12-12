@@ -110,7 +110,12 @@ struct GestureUnlockGuard {
 }
 
 impl GestureUnlockGuard {
-    #[cfg(any(feature = "pong", feature = "wickwood", feature = "knockabout"))]
+    #[cfg(any(
+        feature = "pong",
+        feature = "wickwood",
+        feature = "knockabout",
+        feature = "teatime"
+    ))]
     fn attach(canvas: &web_sys::HtmlCanvasElement, ctx: web_sys::AudioContext) -> Option<Self> {
         let target: web_sys::EventTarget = canvas.clone().into();
         let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_ev: web_sys::Event| {
@@ -655,7 +660,12 @@ fn web_progress<G: Game>() -> ProgressKeeper<WebProgress<LocalStorage>> {
 }
 
 /// The game's audio player on Web Audio (silent when the browser has none), with the gesture listeners that unlock it.
-#[cfg(any(feature = "pong", feature = "wickwood", feature = "knockabout"))]
+#[cfg(any(
+    feature = "pong",
+    feature = "wickwood",
+    feature = "knockabout",
+    feature = "teatime"
+))]
 fn web_audio(
     canvas: &web_sys::HtmlCanvasElement,
     game: &str,
@@ -754,6 +764,22 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
             let (audio, unlock_guard) = web_audio(&canvas, game);
             let default = crate::KNOCKABOUT_CONFIG;
             run::<samples::brawl::Knockabout>(
+                canvas,
+                at,
+                default,
+                seed,
+                sets,
+                audio,
+                unlock_guard,
+                false,
+                false,
+            )
+        }
+        #[cfg(feature = "teatime")]
+        "teatime" => {
+            let (audio, unlock_guard) = web_audio(&canvas, game);
+            let default = crate::TEATIME_CONFIG;
+            run::<teatime::Teatime>(
                 canvas,
                 at,
                 default,

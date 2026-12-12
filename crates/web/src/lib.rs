@@ -22,7 +22,8 @@ use runtime::bindings::ActionMap;
     feature = "playground",
     feature = "wickwood",
     feature = "juice",
-    feature = "knockabout"
+    feature = "knockabout",
+    feature = "teatime"
 ))]
 use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
@@ -88,6 +89,8 @@ pub const GAMES: &[&str] = &[
     "juice",
     #[cfg(feature = "knockabout")]
     "knockabout",
+    #[cfg(feature = "teatime")]
+    "teatime",
 ];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
@@ -152,8 +155,11 @@ pub(crate) const JUICE_CONFIG: &str = include_str!("../../samples/juice.json");
 /// Knockabout's built-in default config: hit stop, shake, sparks and slow motion on the deciding knockout.
 #[cfg(feature = "knockabout")]
 pub(crate) const KNOCKABOUT_CONFIG: &str = include_str!("../../samples/knockabout.json");
+/// Teatime's built-in default config.
+#[cfg(feature = "teatime")]
+pub(crate) const TEATIME_CONFIG: &str = include_str!("../../teatime/teatime.json");
 
-/// The audio player for a game that has sounds (Pong, Wickwood and Knockabout), built on `backend`; `None` for a
+/// The audio player for a game that has sounds (Pong, Wickwood, Knockabout and Teatime), built on `backend`; `None` for a
 /// silent game.
 pub fn game_audio_player<B: audio::AudioBackend>(
     game_name: &str,
@@ -166,6 +172,8 @@ pub fn game_audio_player<B: audio::AudioBackend>(
         "wickwood" => Some(wickwood::sounds::sounds().player(backend)),
         #[cfg(feature = "knockabout")]
         "knockabout" => Some(samples::brawl::sounds::sounds().player(backend)),
+        #[cfg(feature = "teatime")]
+        "teatime" => Some(teatime::sounds::sounds().player(backend)),
         _ => {
             let _ = backend;
             None
@@ -180,7 +188,8 @@ pub fn game_audio_player<B: audio::AudioBackend>(
     feature = "playground",
     feature = "wickwood",
     feature = "juice",
-    feature = "knockabout"
+    feature = "knockabout",
+    feature = "teatime"
 ))]
 fn validate_restart<G: game::Game>(default_json: &str, sets: &[String]) -> Result<(), String> {
     let common = Common {
@@ -218,6 +227,8 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
         "juice" => validate_restart::<samples::juice::JuiceLab>(JUICE_CONFIG, sets),
         #[cfg(feature = "knockabout")]
         "knockabout" => validate_restart::<samples::brawl::Knockabout>(KNOCKABOUT_CONFIG, sets),
+        #[cfg(feature = "teatime")]
+        "teatime" => validate_restart::<teatime::Teatime>(TEATIME_CONFIG, sets),
         other => Err(format!(
             "unknown game {other:?}; valid games: {}",
             GAMES.join(", ")

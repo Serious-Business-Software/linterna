@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teatime, running in Linterna</title>
+<meta name="robots" content="noindex">
+<style>
+  :root { color-scheme: dark; --bg: #0d1117; --fg: #eee7d8; --accent: #f4b25c; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--fg); font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+  .stage { position: fixed; inset: 0; }
+  canvas { width: 100%; height: 100%; display: block; background: #000; outline: none; }
+  .overlay { position: absolute; inset: 0; width: 100%; border: 0; font: inherit; font-size: 1.1rem; color: var(--fg); background: rgba(13, 17, 23, 0.78); }
+  button.overlay { cursor: pointer; }
+  button.overlay:focus-visible { outline: 3px solid var(--accent); outline-offset: -3px; }
+  #picker { display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #picker button { font: inherit; padding: 10px 22px; border-radius: 6px; cursor: pointer; color: var(--bg); background: var(--accent); border: 1px solid var(--accent); }
+  #picker button:focus-visible { outline: 3px solid var(--fg); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+  #fallback { position: fixed; left: 12px; right: 12px; bottom: 12px; margin: 0; color: #ffd0c4; background: var(--bg); border: 1px solid #ffd0c4; border-radius: 6px; padding: 8px 12px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="game" tabindex="0" width="1280" height="720" aria-label="Teatime scene"></canvas>
+  <div id="picker" class="overlay">
+    <button id="play" type="button">Play Teatime</button>
+  </div>
+  <button id="focus" type="button" class="overlay" hidden>Click to play. The scene is paused until you do.</button>
+</div>
+<p id="fallback" hidden></p>
+<script type="module" src="play.js"></script>
+</body>
+</html>
