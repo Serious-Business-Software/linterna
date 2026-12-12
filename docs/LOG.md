@@ -6482,3 +6482,13 @@ Results: with the centre 1/4 or 1/16 unit above the line, or 1/4 unit below it, 
 Plan: docs only. Each of the four bullets under "Queued outside this contract" in the shapes and maps contract gains one sentence naming the step that fixed it, and the tilted-box bullet records that its cause was the `point_velocity` units bug rather than `centered_contact`.
 
 Results: no code or test changes.
+
+## [QW-1] Frame times in the debug overlay
+
+Plan: the debug overlay (`runtime::overlay`, F3, `Play::debug_overlay`, off by default, drawn on a copy of the frame's list) already showed frame and per-tick sim times, but not frames per second or where a frame's time goes. It is generalized rather than duplicated. `OverlayMeter` gains `draw(ns)` and `audio(ns)`, which add to per-frame totals with the frame's summed tick times; `frame(ns)` closes the three totals into rolling windows and counts frames over each full second the way ticks per second are counted; `skip_frame()` drops the totals of a frame that was not drawn so they never land on the next one. `times()` returns `FrameTimes { fps, sim_ns, draw_ns, audio_ns }` (medians per frame), and `FrameTimes::draw` adds a one-line panel under the stats panel with ids from `TIMES_DRAW_ID` (`DRAW_ID + 16`). Draw time is the game's draw after each tick plus building and presenting the frame; audio time is UI cue playback and `handle_events_at` (0.00 without the runtime's `audio` feature). The desktop runner and the web player time those calls with the `Instant` they already use. `OverlayStats` and its panel are unchanged, so the frozen `debug_overlay_panel.rs` still holds; nothing touches the session. The web player stays F3 only (it has no start options). An adversarial review asked for the per-frame draw total, `skip_frame` and exact test values; its second pass approved.
+
+The first failing test is `crates/runtime/tests/debug_overlay_frame_times.rs`, which does not compile on the parent because `FrameTimes`, `OverlayMeter::times`, `draw`, `audio`, `skip_frame`, `panel_height` and `TIMES_DRAW_ID` are missing.
+
+Results: 61 frames of 16,666,667 ns with two 250 us ticks, 1.2 ms of drawing and 2 x 25 us of audio give 60 fps and 0.50, 1.20 and 0.05 ms a frame; 59 frames give 0 fps until the second closes; draw time sums within a frame; a skipped frame adds nothing to the next; the second panel sits 4 px under the first with no duplicate ids and the first panel's items unchanged. The older overlay tests pass.
+
+Follow-up: the touch pad's `DRAW_ID` is also `0x7f00_0000`, so its ids already collide with the stats panel's when both show.

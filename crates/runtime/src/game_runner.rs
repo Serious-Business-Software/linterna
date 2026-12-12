@@ -289,8 +289,10 @@ impl<G: Game> GameRunner<G> {
             let cues = self.ui.tick::<G>(state, &mut live);
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
+                let started = Instant::now();
                 let mut sink = crate::ui_feed::AudioCues(audio);
                 ui::play_cues(self.ui.host().theme(), &cues, &mut sink);
+                self.meter.audio(nanos_since(started));
             }
             let _ = cues;
             let inputs = match &self.replay {
@@ -316,6 +318,7 @@ impl<G: Game> GameRunner<G> {
             }
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
+                let started = Instant::now();
                 if let Some(next) =
                     G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
                 {
@@ -327,8 +330,11 @@ impl<G: Game> GameRunner<G> {
                     listener.center,
                     listener.half_extent_units[0],
                 );
+                self.meter.audio(nanos_since(started));
             }
+            let started = Instant::now();
             self.redraw();
+            self.meter.draw(nanos_since(started));
             if scale > 1 && G::tick_scale(self.session.state()) <= 1 {
                 break;
             }
@@ -339,12 +345,14 @@ impl<G: Game> GameRunner<G> {
         if let Some(capture) = self.ui.frame::<G>(self.session.state(), ms) {
             self.input.push(input::HostEvent::Capture(capture));
         }
+        let started = Instant::now();
         match self.draw(frac) {
             Ok(true) => {
+                self.meter.draw(nanos_since(started));
                 self.stats.record(elapsed_ns);
                 self.meter.frame(elapsed_ns);
             }
-            Ok(false) => {}
+            Ok(false) => self.meter.skip_frame(),
             Err(e) => {
                 self.error = Some(e);
                 el.exit();
@@ -431,6 +439,7 @@ impl<G: Game> GameRunner<G> {
                 let items = self.curr.items().len();
                 let stats = self.meter.stats(tick, self.session.hash(), items);
                 stats.draw(&mut self.overlay);
+                self.meter.times().draw(&mut self.overlay);
             }
             self.toasts.draw(&mut self.overlay);
             &self.overlay

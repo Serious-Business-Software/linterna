@@ -95,10 +95,8 @@ pub fn panel_width(lines: &[String]) -> i32 {
 /// backing, then each line in the default font, with ids from `first_id`. The overlay and the achievement toast
 /// use it.
 pub fn draw_panel(out: &mut DrawList, lines: &[String], left: i32, top: i32, first_id: u32) {
-    let font = FontId::DEFAULT.font().size(TEXT_PX);
-    let line_height = font.map_or(LINE_STEP, |f| ceil(f.line_height));
     let width = panel_width(lines);
-    let height = LINE_STEP * (lines.len() as i32 - 1) + line_height + PAD * 2;
+    let height = panel_height(lines.len());
     let half = Vec2Fx::new(Fx::ratio(width, 2), Fx::ratio(height, 2));
     let backing = DrawItem::Fill {
         center: at(left, top).offset(half),
@@ -121,6 +119,13 @@ pub fn draw_panel(out: &mut DrawList, lines: &[String], left: i32, top: i32, fir
         };
         out.push_in(Space::Screen, first_id + 1 + n, true, text);
     }
+}
+
+/// The height in pixels of a panel of `lines` lines of the default font at [`TEXT_PX`], with padding.
+pub fn panel_height(lines: usize) -> i32 {
+    let font = FontId::DEFAULT.font().size(TEXT_PX);
+    let line_height = font.map_or(LINE_STEP, |f| ceil(f.line_height));
+    LINE_STEP * (lines as i32 - 1) + line_height + PAD * 2
 }
 
 /// A screen position in whole virtual pixels.
@@ -191,7 +196,8 @@ impl DebugOverlay {
     }
 }
 
-/// Times the runner keeps for the overlay: each drawn frame, each sim tick, and the ticks run over each full second.
+/// Times the runner keeps for the overlay: each drawn frame, each sim tick, the sim, draw and audio time of each
+/// frame, and the ticks and frames run over each full second.
 #[derive(Default)]
 pub struct OverlayMeter {
     frames: FrameStats,
@@ -199,6 +205,14 @@ pub struct OverlayMeter {
     second_ns: u64,
     second_ticks: u64,
     rate: u32,
+    sims: FrameStats,
+    draws: FrameStats,
+    audios: FrameStats,
+    frame_sim_ns: u64,
+    frame_draw_ns: u64,
+    frame_audio_ns: u64,
+    second_frames: u64,
+    fps: u32,
 }
 
 impl OverlayMeter {
@@ -206,19 +220,51 @@ impl OverlayMeter {
     pub fn tick(&mut self, tick_ns: u64) {
         self.ticks.record(tick_ns);
         self.second_ticks += 1;
+        self.frame_sim_ns = self.frame_sim_ns.saturating_add(tick_ns);
+    }
+
+    /// Adds `draw_ns` of wall time spent drawing to the current frame's total: the game's draw after each tick, and
+    /// building and presenting the frame.
+    pub fn draw(&mut self, draw_ns: u64) {
+        self.frame_draw_ns = self.frame_draw_ns.saturating_add(draw_ns);
+    }
+
+    /// Adds `audio_ns` of wall time spent in the audio player to the current frame's total. Without the runtime's
+    /// `audio` feature nothing is timed and audio shows 0.00 ms.
+    pub fn audio(&mut self, audio_ns: u64) {
+        self.frame_audio_ns = self.frame_audio_ns.saturating_add(audio_ns);
+    }
+
+    /// Ends a frame that was not drawn: its sim, draw and audio totals are dropped and nothing is recorded, so they
+    /// never add to the next drawn frame.
+    pub fn skip_frame(&mut self) {
+        (self.frame_sim_ns, self.frame_draw_ns, self.frame_audio_ns) = (0, 0, 0);
     }
 
     /// Records a frame `frame_ns` long. Once a second has passed, the ticks recorded over it (scaled to exactly one
     /// second, to the nearest tick) become the rate shown, and the count starts again.
+    /// The frame also closes its sim, draw and audio totals, and its frames count towards the frames per second the same way.
     pub fn frame(&mut self, frame_ns: u64) {
         self.frames.record(frame_ns);
+        self.sims.record(std::mem::take(&mut self.frame_sim_ns));
+        self.draws.record(std::mem::take(&mut self.frame_draw_ns));
+        self.audios.record(std::mem::take(&mut self.frame_audio_ns));
+        self.second_frames += 1;
         self.second_ns = self.second_ns.saturating_add(frame_ns);
         if self.second_ns >= NS_PER_SECOND {
-            let per_second = (u128::from(self.second_ticks) * u128::from(NS_PER_SECOND)
-                + u128::from(self.second_ns / 2))
-                / u128::from(self.second_ns);
-            self.rate = u32::try_from(per_second).unwrap_or(u32::MAX);
-            (self.second_ns, self.second_ticks) = (0, 0);
+            self.rate = per_second(self.second_ticks, self.second_ns);
+            self.fps = per_second(self.second_frames, self.second_ns);
+            (self.second_ns, self.second_ticks, self.second_frames) = (0, 0, 0);
+        }
+    }
+
+    /// Frames per second and the median sim, draw and audio time of a frame.
+    pub fn times(&self) -> FrameTimes {
+        FrameTimes {
+            fps: self.fps,
+            sim_ns: self.sims.summary().median_ns,
+            draw_ns: self.draws.summary().median_ns,
+            audio_ns: self.audios.summary().median_ns,
         }
     }
 
@@ -236,3 +282,48 @@ impl OverlayMeter {
 }
 
 const NS_PER_SECOND: u64 = 1_000_000_000;
+
+/// `count` over `ns` scaled to exactly one second, to the nearest whole number.
+fn per_second(count: u64, ns: u64) -> u32 {
+    let n = (u128::from(count) * u128::from(NS_PER_SECOND) + u128::from(ns / 2)) / u128::from(ns);
+    u32::try_from(n).unwrap_or(u32::MAX)
+}
+
+/// The first draw id of the frame times panel, clear of the stats panel's ids.
+pub const TIMES_DRAW_ID: u32 = DRAW_ID + 16;
+/// Pixels between the stats panel and the frame times panel under it.
+const PANEL_GAP: i32 = 4;
+
+/// Frames drawn per second and where a frame's time goes: the median sim, draw and audio wall time of a frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameTimes {
+    /// Frames drawn in the last full second.
+    pub fps: u32,
+    /// Wall time of all the sim ticks one frame ran, in nanoseconds.
+    pub sim_ns: u64,
+    /// Wall time one frame spent drawing (the game's draw after each tick, then building and presenting the frame),
+    /// in nanoseconds.
+    pub draw_ns: u64,
+    /// Wall time one frame spent in the audio player, in nanoseconds.
+    pub audio_ns: u64,
+}
+
+impl FrameTimes {
+    /// The panel's one line: `60 fps; sim 0.50 ms, draw 1.20 ms, audio 0.05 ms a frame`.
+    pub fn line(&self) -> String {
+        format!(
+            "{} fps; sim {} ms, draw {} ms, audio {} ms a frame",
+            self.fps,
+            ms(self.sim_ns),
+            ms(self.draw_ns),
+            ms(self.audio_ns)
+        )
+    }
+
+    /// Appends a one-line panel to `out` in screen space, directly under the stats panel
+    /// ([`OverlayStats::draw`]), with ids from [`TIMES_DRAW_ID`]. Nothing already in `out` changes.
+    pub fn draw(&self, out: &mut DrawList) {
+        let top = MARGIN + panel_height(4) + PANEL_GAP;
+        draw_panel(out, &[self.line()], MARGIN, top, TIMES_DRAW_ID);
+    }
+}

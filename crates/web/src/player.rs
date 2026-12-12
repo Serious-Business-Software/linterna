@@ -291,14 +291,15 @@ impl<G: Game> Player<G> {
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
             let cues = self.ui.tick::<G>(state, &mut inputs);
             if let Some(audio) = self.audio.as_mut() {
+                let started = Instant::now();
                 let theme = self.ui.host().theme();
                 ui::play_cues(theme, &cues, &mut runtime::ui_feed::AudioCues(audio));
+                self.meter.audio(nanos_since(started));
             }
             let settings = G::audio_settings(state);
             let started = Instant::now();
             self.session.step(&inputs);
-            let tick_ns = started.elapsed().as_nanos();
-            self.meter.tick(u64::try_from(tick_ns).unwrap_or(u64::MAX));
+            self.meter.tick(nanos_since(started));
             ran += 1;
             let tick = self.session.tick_index();
             self.ends.after_step(&inputs, self.session.events(), tick);
@@ -309,6 +310,7 @@ impl<G: Game> Player<G> {
             }
             self.toasts.push_all(self.progress.take_unlocked());
             if let Some(audio) = self.audio.as_mut() {
+                let started = Instant::now();
                 if let Some(next) =
                     G::audio_settings(self.session.state()).filter(|next| Some(*next) != settings)
                 {
@@ -320,7 +322,9 @@ impl<G: Game> Player<G> {
                     listener.center,
                     listener.half_extent_units[0],
                 );
+                self.meter.audio(nanos_since(started));
             }
+            let started = Instant::now();
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
             draw::<G>(
@@ -329,6 +333,7 @@ impl<G: Game> Player<G> {
                 &mut self.curr,
             );
             self.plans.advance::<G>(self.session.state());
+            self.meter.draw(nanos_since(started));
             if self.session.tick_index() == self.checkpoint {
                 let hash = self.session.hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
@@ -349,7 +354,10 @@ impl<G: Game> Player<G> {
             });
         }
         let mut slot = self.gfx.borrow_mut();
-        let Some(g) = slot.as_mut() else { return };
+        let Some(g) = slot.as_mut() else {
+            self.meter.skip_frame();
+            return;
+        };
         if !g.is_hidden() {
             let (state, tick) = (self.session.state(), self.session.tick_index());
             self.toasts.advance(ns);
@@ -357,6 +365,7 @@ impl<G: Game> Player<G> {
             if let Some(capture) = self.ui.frame::<G>(state, ms) {
                 self.host.push(runtime::input::HostEvent::Capture(capture));
             }
+            let started = Instant::now();
             let shown = self.debug.is_shown() || self.toasts.is_shown();
             let curr = if shown || self.ui.shows() {
                 self.overlay.clear();
@@ -371,6 +380,7 @@ impl<G: Game> Player<G> {
                     let items = self.curr.items().len();
                     let stats = self.meter.stats(tick, self.session.hash(), items);
                     stats.draw(&mut self.overlay);
+                    self.meter.times().draw(&mut self.overlay);
                 }
                 self.toasts.draw(&mut self.overlay);
                 &self.overlay
@@ -380,16 +390,29 @@ impl<G: Game> Player<G> {
             let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, frac);
             match g.present_game(&frame) {
                 // A frame of a page that is not running passes no time, so the meter does not count it.
-                Ok(_) if ns > 0 => self.meter.frame(ns),
-                Ok(_) => {}
-                Err(e) => show_fallback(&format!("drawing failed: {e:#}")),
+                Ok(_) if ns > 0 => {
+                    self.meter.draw(nanos_since(started));
+                    self.meter.frame(ns);
+                }
+                Ok(_) => self.meter.skip_frame(),
+                Err(e) => {
+                    self.meter.skip_frame();
+                    show_fallback(&format!("drawing failed: {e:#}"))
+                }
             }
             for line in g.composer.take_messages() {
                 web_sys::console::warn_1(&line.into());
             }
+        } else {
+            self.meter.skip_frame();
         }
         g.window.request_redraw();
     }
+}
+
+/// Wall time since `start` in nanoseconds.
+fn nanos_since(start: Instant) -> u64 {
+    u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
 }
 
 impl<G: Game> ApplicationHandler for Player<G> {

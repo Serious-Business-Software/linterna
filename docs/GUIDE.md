@@ -305,6 +305,8 @@ impl Game for CoinRush {
 
 The same numbers are there without a window: `linterna::runtime::overlay::OverlayStats` gives the panel's lines with `lines()` or one line with `describe()`.
 
+A second line under the panel shows frames per second and where a frame's time goes: the sim ticks it ran, its drawing (the game's draw after each tick, then building and presenting the frame) and the audio player, each the median over recent frames. Headless, `OverlayMeter::times()` gives them as `linterna::runtime::overlay::FrameTimes`. The web player always starts with the overlay hidden; F3 shows it there.
+
 ## Achievements and high scores
 
 A game declares its achievements and high-score tables as fixed lists and reports them from `tick`. The reports are events, like sounds and rumble, so they never change the state, a hash or a replay. The window, the iPhone and iPad app and the web player record them on the device, show a toast when an achievement unlocks, and keep them between runs. Headless runs, replays and the agent tools never write anything.
