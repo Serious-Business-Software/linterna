@@ -162,16 +162,16 @@ fn run_stage(
         parent.to_string(),
         candidate.to_string(),
     );
-    let flags = flags.clone();
+    let (flags, allowed_red) = (flags.clone(), allowed.to_vec());
     let red_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
         let mut local = Report::default();
         local.start_clock();
-        checks::red_green::check_flags(
+        checks::red_green::check_flags_allowing(
             &mut local,
             &repo_red,
-            &parent_red,
-            &candidate_red,
+            (&parent_red, &candidate_red),
             &flags,
+            &allowed_red,
             Some("red_green"),
         );
         report_rows(local)
@@ -414,12 +414,12 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 candidate,
                 args.allow_large_step.as_deref(),
             ),
-            ("red_green", ..) => checks::red_green::check_flags(
+            ("red_green", ..) => checks::red_green::check_flags_allowing(
                 &mut report,
                 &repo,
-                parent,
-                candidate,
+                (parent, candidate),
                 &red_flags,
+                &args.allow_protected_edits,
                 None,
             ),
             ("tests", ..) => checks::tests::check(
