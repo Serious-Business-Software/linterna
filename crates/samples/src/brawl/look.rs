@@ -2,10 +2,10 @@
 //! fighters drawn far to near and mirrored to face each other, and the hit sparks and dust. Drawing reads only the
 //! state; the presentation switches (shake, flash, sparks, CRT, bloom) are read here and nowhere in a tick.
 
+use super::effects::FLASH;
 use super::fight::{Act, FLASH_TICKS, Fight, Fighter};
 use super::flow::{BrawlState, Phase, Screen};
 use super::roster::{Anim, Brawler, Stage, dust, spark};
-use crate::juice::FLASH;
 use linterna::game::FillShape;
 use linterna::prelude::*;
 
@@ -242,12 +242,12 @@ pub fn view(state: &BrawlState) -> View {
     else {
         return super::stage_view(Fx::ZERO);
     };
-    let mut view = super::stage_view(fight.cam_x);
+    let view = super::stage_view(fight.cam_x);
     if state.effects.shake {
-        let shake = WorldPos::from_units(Fx::ZERO, Fx::ZERO).delta_to(fight.camera.view().center);
-        view.center = view.center.offset(shake);
+        fight.camera.shake().apply(view)
+    } else {
+        view
     }
-    view
 }
 
 /// Bloom on the world when it is on, and the CRT finish over everything when that is.

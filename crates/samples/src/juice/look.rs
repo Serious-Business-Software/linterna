@@ -5,16 +5,9 @@ use super::JuiceState;
 use super::arena::{
     ACTIVE, BOT_WINDUP, FIST, FLASH_TICKS, Fighter, HALF_H, HALF_W, PUNCH_TICKS, RADIUS, ring_view,
 };
+use crate::brawl::effects::FLASH;
 use linterna::game::FillShape;
 use linterna::prelude::*;
-
-/// The hit-flash material: `shaders/juice_flash.wgsl`, whitening a shape by its first custom value.
-pub const FLASH: MaterialId = MaterialId::new("juice_flash");
-/// Every shader the game registers, embedded so a released game needs no files.
-pub const SHADERS: &[ShaderSource] = &[ShaderSource::material(
-    "juice_flash",
-    include_str!("../../shaders/juice_flash.wgsl"),
-)];
 
 const NIGHT: Rgba = Rgba::rgb(17, 19, 31);
 const APRON: Rgba = Rgba::rgb(36, 40, 62);

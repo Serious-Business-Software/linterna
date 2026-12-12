@@ -6834,3 +6834,11 @@ Plan (games split plan, section 3): `pub trait Spark { fn born(&self) -> u64; }`
 The first failing test is `crates/game/tests/hit_sparks.rs`, which fails to compile on the parent because `HitSparks`, `Spark` and `EmitterConfig::hit_sparks` are missing.
 
 Results: the new tests pass; clippy on `game` and `linterna` is clean and their tests pass.
+
+## [GS-J3] Knockabout uses the engine's shake and sparks
+
+Plan (games split plan, section 3): Knockabout keeps `pub camera: Camera` and `pub puffs`, but `puffs` becomes `HitSparks<Puff, 12>` (`MAX_PUFFS`) with `Puff` unchanged, `impl Spark for Puff` and `impl HashState for Puff` writing `(dust, born, flip)` then `pos`, so the fight hashes and serializes exactly as before. Expiry is `HitSparks::expire`, the cap is the type's, and `look::view` shakes with `fight.camera.shake().apply(view)` instead of pulling the offset back out of `camera.view()`. What Knockabout imported from the Juice lab moves into it: `Effects`, `SWITCHES`, `EFFECT_NAMES`, `FLASH` and `SHADERS` to `brawl/effects.rs`, `Rules` to `brawl/rules.rs`, and `shaders/juice_flash.wgsl` becomes `shaders/hit_flash.wgsl` with the material id still `juice_flash`. The old paths stay: `samples::juice` re-exports the effects and the flash, `samples::juice::arena::Rules` and `samples::brawl::fight::Rules` are `pub use`s.
+
+Test: `crates/samples/tests/brawl_pinned_hash.rs` (with its data file `brawl_pinned_fight.json`) plays a scripted fight against the CPU through a `Session` until it has landed at least two hits and a dust puff is showing, then asserts the session hash and the `Fight`'s JSON (puffs and camera included) against values computed on the parent. It passes on the parent and on the candidate, so the step runs with `--refactor "Knockabout moves to the engine's ScreenShake and HitSparks with the same state hash and JSON"`. No protected edits.
+
+Results: `cargo clippy -p samples -p web --all-targets -D warnings` is clean; `cargo test -p samples` and `cargo test -p web` pass, the frozen brawl and juice tests included.

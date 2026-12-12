@@ -8,7 +8,7 @@
 //! and hit stop and slow motion are the round's [`Rules`].
 
 use super::roster::{Anim, Brawler, Stats, dust, spark};
-pub use crate::juice::arena::Rules;
+pub use super::rules::Rules;
 use linterna::fixed::rand;
 use linterna::game::serde_fx;
 use linterna::prelude::*;
@@ -129,6 +129,22 @@ pub struct Puff {
     pub born: u64,
     pub flip: bool,
 }
+
+impl Spark for Puff {
+    fn born(&self) -> u64 {
+        self.born
+    }
+}
+
+impl HashState for Puff {
+    fn hash(&self, h: &mut StateHasher) {
+        h.write(&(self.dust, self.born, self.flip));
+        h.write(&self.pos);
+    }
+}
+
+/// The most sparks and puffs showing at once; a new one past it replaces the oldest.
+pub const MAX_PUFFS: usize = 12;
 
 /// How a round ended. `winner` is `None` for a double knockout or a draw on the clock.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -266,7 +282,7 @@ pub struct Fight {
     #[serde(with = "serde_fx")]
     pub cam_x: Fx,
     pub held: [Pad; 2],
-    pub puffs: Vec<Puff>,
+    pub puffs: HitSparks<Puff, MAX_PUFFS>,
     /// This tick's sounds.
     pub cues: Vec<Cue>,
     pub outcome: Option<Outcome>,
@@ -293,7 +309,7 @@ impl Fight {
             camera,
             cam_x: Fx::ZERO,
             held: [Pad::default(); 2],
-            puffs: Vec::new(),
+            puffs: HitSparks::new(),
             cues: Vec::new(),
             outcome: None,
             outro: 0,
@@ -323,7 +339,7 @@ impl Fight {
             return;
         }
         let now = self.time.updates();
-        self.puffs.retain(|p| now < p.born + puff_ticks(p.dust));
+        self.puffs.expire(now, |p| puff_ticks(p.dust));
         let pads = if self.outcome.is_some() {
             [Pad::default(); 2]
         } else {
@@ -529,9 +545,6 @@ impl Fight {
     }
 
     fn puff(&mut self, dust: bool, pos: Vec2Fx, flip: bool) {
-        if self.puffs.len() >= 12 {
-            self.puffs.remove(0);
-        }
         let born = self.time.updates();
         self.puffs.push(Puff {
             dust,
@@ -654,10 +667,7 @@ impl HashState for Fight {
         self.camera.hash_into(h);
         h.write(&self.cam_x);
         h.write(&self.held.map(Pad::pack));
-        for p in &self.puffs {
-            h.write(&(p.dust, p.born, p.flip));
-            h.write(&p.pos);
-        }
+        self.puffs.hash_into(h);
         let outcome = self
             .outcome
             .map(|o| (o.winner.map(|w| w as u32), o.ko, o.perfect));

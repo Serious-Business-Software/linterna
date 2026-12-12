@@ -7,14 +7,16 @@
 //! the recorded hash.
 
 pub mod cpu;
+pub mod effects;
 pub mod fight;
 pub mod flow;
 pub mod hud;
 pub mod look;
 pub mod roster;
+pub mod rules;
 pub mod sounds;
 
-use crate::juice::Effects;
+pub use effects::{EFFECT_NAMES, Effects, FLASH, SHADERS, SWITCHES};
 use flow::BrawlState;
 use linterna::prelude::*;
 
@@ -90,7 +92,7 @@ impl Game for Knockabout {
     }
 
     fn shaders() -> &'static [ShaderSource] {
-        crate::juice::SHADERS
+        SHADERS
     }
 
     fn background(_state: &BrawlState) -> Option<Color> {

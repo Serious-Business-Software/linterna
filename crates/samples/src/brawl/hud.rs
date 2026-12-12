@@ -2,10 +2,10 @@
 //! bars, round pips, VS badge and clock, the announcer's banners, the victory screen, the replay's verdict and the
 //! effect switches.
 
+use super::effects::EFFECT_NAMES;
 use super::fight::{Fight, MAX_HP};
 use super::flow::{BrawlState, Mode, Phase, Screen};
 use super::roster::{Brawler, Slice, Stage, hud};
-use crate::juice::EFFECT_NAMES;
 use crate::sprites;
 use linterna::game::text::{Align, FontId};
 use linterna::game::{FillShape, SourceRect, SpriteId, TextEffect};

@@ -2,10 +2,10 @@
 //! the victory screen, an attract-mode demo of two CPUs, and the replay of the last round with its hash check.
 
 use super::cpu::{Cpu, Level};
+use super::effects::Effects;
 use super::fight::{Fight, Outcome, Pad};
 use super::roster::{Brawler, Stage};
 use super::sounds::{self, Line};
-use crate::juice::Effects;
 use linterna::fixed::rand;
 use linterna::prelude::*;
 use serde::Serialize;
@@ -164,7 +164,7 @@ impl BrawlState {
             self.moved[p] = [0, 1].map(|i| if axis[i] != was[i] { axis[i] } else { 0 });
             self.axes[p] = axis;
         }
-        for (n, button) in crate::juice::SWITCHES.into_iter().enumerate() {
+        for (n, button) in super::effects::SWITCHES.into_iter().enumerate() {
             if self.edges.pressed(2, button) {
                 self.effects.toggle(n);
                 self.toggled = Some(self.tick);
@@ -541,7 +541,7 @@ fn call_outcome(outcome: Outcome, ctx: &mut TickCtx) {
 
 impl HashState for BrawlState {
     fn hash(&self, h: &mut StateHasher) {
-        for n in 0..crate::juice::EFFECT_NAMES.len() {
+        for n in 0..super::effects::EFFECT_NAMES.len() {
             h.write(&self.effects.get(n));
         }
         h.write(&(self.screen as u8, self.mode as u8, self.choice, self.cursor));
