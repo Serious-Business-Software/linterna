@@ -6,7 +6,7 @@ Let a host hand per-session data to a game when a session starts, let the game h
 
 The contract covers: the launch context type and its validation; how a session stores it and how a replay carries it; the game's hooks for reading the context, for migrating a saved profile, for saving the profile and for ending a session; the host's profile store (atomic writes, unreadable saves set aside, never written by replays); the host's session cycle (when it ends a session and builds the next context); local date and entropy sources per host; and a conformance suite every host runs. It is implemented for the desktop window, iOS and the web player, and specified for the Android host (E2), which does not exist yet.
 
-Revised once on 2026-12-12 after an adversarial review (shell resets, every session-replacement path, set-aside failures, sleep-proof background time, per-game store names, a shared stepping type the conformance suite drives, smaller steps).
+Revised twice on 2026-12-12 after adversarial reviews (shell resets, every session-replacement path, set-aside and load failures, sleep-proof background time, per-game store names, a shared stepping type the conformance suite drives through an inspectable host backing, smaller steps).
 
 Outside this contract: reading sensors, microphone permission requests and capability-change inputs (E3, which fills in the capability set this contract defines), the at-title cover and orientation inputs (E1), and cloud sync of the profile (a later provider-agnostic adapter on the same store trait).
 
@@ -18,14 +18,14 @@ Outside this contract: reading sensors, microphone permission requests and capab
 - The desktop and iOS host is one runner, `GameRunner` ([game runner](../../../crates/runtime/src/game_runner.rs)), started by `linterna::Play::run` ([facade](../../../crates/linterna/src/lib.rs)) or `app` ([game_cmd](../../../crates/app/src/game_cmd.rs)). It holds one session for the whole process; it marks the next tick `RESUMED` after iOS resumes. The web player ([player](../../../crates/web/src/player.rs)) is a separate runner with its own session and a restart path that rebuilds the session from the default config. The seed is a fixed number (1 by default) on every host.
 - The agent tools open sessions through `GameEntry::open(config, seed)` ([registry](../../../crates/agent/src/registry.rs)); the frozen [registry test](../../../crates/agent/tests/registry.rs) builds `GameEntry` as a struct literal, so it cannot gain fields. `load` and `verify` in [engine](../../../crates/agent/src/engine.rs) rebuild from `config` and `seed`, and `verify` refuses any version but 1. `runtime::clip`, `runtime::bug_report` and `app::game_cmd::replay_playback` also rebuild from `config` and `seed`.
 - `Shell<G>` ([shell](../../../crates/game/src/shell.rs)) wraps a game and forwards its constants.
-- No crate reads the local date. `jiff` 1.0.3 and `getrandom` are in `Cargo.lock` (through `rmcp` and others) but are not approved direct dependencies ([static checks](../../../xtask/src/gate/checks/static_checks.rs) `APPROVED`). `ios_native` may use `objc2-foundation` and unsafe code. A `#[wasm_bindgen] extern "C"` block for JavaScript's `Date` compiles under `forbid(unsafe_code)` for `wasm32-unknown-unknown` (checked with wasm-bindgen 0.2.130 on 2026-12-12).
+- No crate reads the local date. `jiff` 1.0.3 is in `Cargo.lock` through `rmcp`; it was not an approved direct dependency until E4-0 ([static checks](../../../xtask/src/gate/checks/static_checks.rs) `APPROVED`). `ios_native` may use `objc2-foundation` and unsafe code. A `#[wasm_bindgen] extern "C"` block for JavaScript's `Date` compiles under `forbid(unsafe_code)` for `wasm32-unknown-unknown` (checked with wasm-bindgen 0.2.130 on 2026-12-12).
 
 ## Crate ownership
 
 | Crate | Owns | New dependencies |
 | --- | --- | --- |
 | `game` | `game::launch`: `LaunchContext`, `LocalDate`, `Capabilities`, `Microphone`, the `PROFILE` and `END_SESSION` event kinds and their `TickCtx` helpers; the new `Game` items; `Session` and `GameReplay` storage of the context | none |
-| `runtime` | `runtime::launch`: `ProfileStore` and its save-slot and memory stores, `HostClock`, `SeedPolicy`, `LaunchDriver`, `LiveSession`, the device clock, `runtime::launch::conformance`; `GameRunner` and `ConfigWatch` through `LiveSession`; launch-aware `clip` replay rebuilds | `jiff` under `[target.'cfg(not(any(target_os = "ios", target_arch = "wasm32")))'.dependencies]`, `default-features = false`, features `std`, `tz-system`, `tzdb-zoneinfo`; `Cargo.lock` gains only the `runtime -> jiff` edge (jiff 1.0.3 and its dependencies are already locked) |
+| `runtime` | `runtime::launch`: `ProfileStore` and its save-slot and memory stores, `HostClock`, `SeedPolicy`, `LaunchDriver`, `LiveSession`, the device clock, `runtime::launch::conformance`; `GameRunner` and `ConfigWatch` through `LiveSession`; launch-aware `clip` replay rebuilds | `jiff` under `[target.'cfg(not(any(target_os = "ios", target_arch = "wasm32")))'.dependencies]`, `default-features = false`, features `std`, `tz-system`, `tzdb-zoneinfo`; `Cargo.lock` gains the `runtime -> jiff` edge and, because `tz-system` enables it, `windows-link` in jiff's own dependency list (already locked elsewhere); no new package |
 | `ios_native` | `clock::utc_offset_secs` through `NSTimeZone` | `objc2-foundation` features `NSTimeZone`, `NSDate` |
 | `web` | `WebProfile` over `Storage`, the browser clock (JavaScript `Date` and `Math.random`), `Player` and its restart through `LiveSession` | none |
 | `agent` | launch-aware `load` and `verify` (through a new defaulted `DynSession` method, not a `GameEntry` field) | none |
@@ -194,12 +194,16 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
 /// The one session a host is playing, and the only way a host steps it or replaces it.
 struct LiveSession<G: Game, S: ProfileStore, C: HostClock> { /* session, config JSON, Option<LaunchDriver>, pending end, background, cycled flag */ }
 impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
-    /// Live play: the first session from `driver.next_launch(0)` when `G::LAUNCH_CONTEXT`, else
-    /// `Session::from_json(config, fixed seed)` exactly as today with no driver.
-    fn live(config: serde_json::Value, driver: LaunchDriver<S, C>, snapshot_every: u32) -> Result<Self, SessionError>;
+    /// Live play. A launch game passes a driver and starts from `driver.next_launch(0)`; every other game passes
+    /// `None` and `seed`, and steps exactly as today (no store is opened, no warning is printed).
+    fn live(config: serde_json::Value, seed: u32, driver: Option<LaunchDriver<S, C>>, snapshot_every: u32) -> Result<Self, SessionError>;
     /// Playback of a recording: this session, no driver; nothing is ever written or replaced.
     fn playback(session: Session<G>) -> Self;
     fn session(&self) -> &Session<G>;
+    /// Starts the pending new session, if there is one (an END_SESSION, or a restart that is due), so the host
+    /// builds the next tick's inputs (camera, mouse space, UI) against the session that will run it. Returns
+    /// whether it started one. `step` calls it too, so calling it is optional but recommended.
+    fn begin_tick(&mut self) -> bool;
     /// Steps one tick (rules 7, 10, 11): first starts the pending new session if there is one (from an
     /// END_SESSION or a due restart), then steps, then saves the profile if this tick emitted PROFILE, then
     /// records an END_SESSION. `session().events()` afterwards are this tick's, from the session that ran it.
@@ -207,7 +211,8 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
     /// Replaces the session with a new one on `config` (the config file reload and the web restart): through
     /// `next_launch(0)` for a launch game, else as today. In playback this is refused.
     fn replace_config(&mut self, config: serde_json::Value) -> Result<(), SessionError>;
-    /// The host left the foreground and when it came back (rule 12).
+    /// The host left the foreground and when it came back (rule 12). A repeated `backgrounded` keeps the first
+    /// start; a `foregrounded` without a `backgrounded` does nothing.
     fn backgrounded(&mut self);
     fn foregrounded(&mut self, monotonic_secs: u64);
     /// Whether a new session started since the last call, so the host resets per-session state (rule 16).
@@ -215,6 +220,8 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
     fn take_warnings(&mut self) -> Vec<String>;
 }
 ```
+
+A runner names its store and clock types once (`SlotProfile` and `DeviceClock` on desktop and iOS, `WebProfile<LocalStorage>` and `BrowserClock` on the web) and uses them for playback too.
 
 A host in playback uses `LiveSession::playback`: the replay's own context, no store, no restarts.
 
@@ -225,17 +232,17 @@ A host in playback uses `LiveSession::playback`: the replay's own context, no st
 3. **One construction path.** A session with a context starts from `init_launched`; without one, from `init`. A game with `LAUNCH_CONTEXT` writes `init` as `init_launched` with `LaunchContext::default()`, so headless runs and agent sessions opened without a context are well defined.
 4. **Hosts opt in per game.** Hosts build a context, keep the profile and cycle sessions only for a game with `LAUNCH_CONTEXT` true. For every other game nothing changes: no context, no profile slot, no new replay field, the same fixed seed, and `LiveSession` steps exactly as the runners do today.
 5. **The profile is the game's.** The engine stores a JSON document it does not interpret. Floats are allowed by JSON but a game should keep integers. `read_profile` is the game's migration: every profile format the game ever shipped must read. The context carries the migrated document. A saved or produced `null` is no profile: it is never written, and loading it gives `None`, so a context never holds `Some(null)` (which a replay would read back as `None`).
-6. **Unreadable saves are set aside, never overwritten.** A save that is not text, not JSON, or that `read_profile` rejects, is moved aside and the session launches with no profile; the warning names the save and the reason. The first aside is `<slot>-unreadable`, later ones `<slot>-unreadable-2`, `-3` and so on: a set-aside never replaces an older set-aside. If the set-aside itself fails, or the store cannot be read at all (an I/O error, storage blocked), the session launches with no profile and saving is off for the rest of the process, so the save on disk is never replaced by a fresh profile. A host with no store (`Play::progress_saves(None)`, or a platform without one) launches with no profile and saves nothing, with one warning.
+6. **Unreadable saves are set aside, never overwritten.** A save that is not text, not JSON, or that `read_profile` rejects, is moved aside and the session launches with no profile; the warning names the save and the reason. The first aside is `<slot>-unreadable`, later ones `<slot>-unreadable-2`, `-3` and so on: a set-aside never replaces an older set-aside. If the set-aside itself fails, or the store cannot be read at all (an I/O error, storage blocked), the session launches with no profile and saving is off, so the save on disk is never replaced by a fresh profile. While saving is off because of a failed load, each `next_launch` tries the load again until no game save has happened since: a success takes that profile and turns saving on; once the game has saved during the outage, the profile in memory was built without the stored one, so saving stays off for the process and a warning says so (the stored records are kept, this visit's are lost). A host with no store (`Play::progress_saves(None)`, or a platform without one) launches with no profile and saves nothing, with one warning.
 7. **Saving.** In `LiveSession::step`, after a tick whose events include `PROFILE`, the driver calls `G::profile(state)` and, unless it is `None` or `null`, keeps it as the latest profile and (while saving is on) writes it whole through `ProfileStore::save` before `step` returns. A document over 1 MiB of JSON still becomes the latest profile for the next context but is not written, and is reported. A failed write is reported and retried at the next save or the next session start. The write is synchronous on the host's thread; a profile is small and saved only at result cards and settings changes, so this is accepted.
 8. **The next context sees the latest profile.** The driver builds every context from the latest profile, not from a re-read of the store, so a session always starts from the newest profile even after a failed or skipped write. Its write was attempted before the next context is built, because both happen in `step` in that order.
 9. **Replays never write.** Playback hosts (`LiveSession::playback`), `verify`, clips, bug-report captures, agent tools and headless runs never construct a store, never set aside and never cycle sessions.
 10. **Ending a session.** A tick whose events include `END_SESSION` is the last tick of its session: rule 7 runs for it, then the next `step` starts a new session from `next_launch(entry)` and steps that session's tick 0. When a tick emits several, the last one's entry is used. The game must behave the same, from the player's view, whether or not a host acts on the event: a host that does not cycle keeps stepping the old session.
 11. **Restarting at rest.** Before each step where at least one second of game time (`G::TICK_RATE` ticks) has passed since the last check, and before the first step after a return to the foreground, `LiveSession` checks: when `G::restartable(state)` is true and either `today()` differs from the session's context date or a long background ended since the session started, it starts a new session with entry 0 before stepping. While the state is not restartable nothing happens, and the check repeats every second, so a run that crosses midnight or a long background keeps its session and the restart happens at the first restartable second afterwards. A session whose date is `None` restarts on a date change only once a date becomes known.
 12. **Background time counts sleep.** The background starts when the host loses the foreground (iOS `suspended`, Android `onPause`, the web document hidden or the window blurred, a desktop window losing focus) and ends when it returns (resumed, `onResume`, visible and focused again). Its length is the larger of the wall-clock difference (`HostClock::wall_secs`, which keeps counting while a device sleeps; a negative difference counts as zero) and the monotonic time the host measured, so neither a suspended monotonic clock (Apple's `Instant` stops during sleep) nor a wall clock set backwards hides a long background. It is long when it reaches `G::BACKGROUND_RESTART_SECS`.
-13. **Seeds.** Each new session gets a seed from `SeedPolicy`: `Fixed(n)` gives every session `n`; `Entropy` gives each session a fresh value from `HostClock::entropy`. A launch game uses `Entropy` on every host unless a seed is set explicitly (`Play::seed` on desktop and iOS, a `seed` argument other than 0 to the web `start`). Replays carry the seed.
+13. **Seeds.** Each new session gets a seed from `SeedPolicy`: `Fixed(n)` gives every session `n`; `Entropy` gives each session a fresh value from `HostClock::entropy`. A launch game uses `Entropy` unless a seed is set explicitly with `Play::seed` (desktop and iOS); the web player always uses `Entropy` for a launch game, and its `seed` argument keeps applying to every other game. Replays carry the seed.
 14. **Dates.** `today` is the device's local calendar date now. Desktop reads the system time zone through jiff (UTC if it cannot be found, with a warning once); iOS adds `NSTimeZone.localTimeZone.secondsFromGMTForDate(now)` to the system time; the web uses `Date.now()` and `getTimezoneOffset()`; Android uses `System.currentTimeMillis()` and `TimeZone.getDefault().getOffset(millis)`. All go through `LocalDate::from_unix`.
 15. **Capabilities by host, until E3.** Every host reports `Capabilities::none()` (microphone `Absent`) until E3 reads sensors and permissions; E3 fills these fields, folds states the OS has beyond these four (iOS "restricted", an inactive built-in microphone) into `Denied` or `Absent`, and adds new fields only with serde defaults. The web reports `none()` always (owner decision). Desktop development builds may force any set with `Play::capabilities` (the Kat design's "through the config" becomes this builder call).
-16. **Per-session runner state resets.** When `take_cycled` is true the runner resets what belongs to a session (draw lists, render plans, the tick clock's remainder, end watches, UI focus and captured fields) and keeps what belongs to the process (the window, audio, bindings, the progress record, toasts). The remaining ticks of the frame go to the new session.
+16. **Per-session runner state resets.** Runners call `begin_tick` before building each tick's inputs. When `take_cycled` is true the runner resets what belongs to a session (draw lists, render plans, the tick clock's remainder, end watches, UI focus and captured fields) and keeps what belongs to the process (the window, audio, bindings, the progress record, toasts). The remaining ticks of the frame go to the new session.
 17. **Every session replacement goes through `LiveSession`.** The paths that replace a session today are the desktop config-file reload (`ConfigWatch::poll` in `GameRunner::frame`) and the web `restart(sets)`; both call `LiveSession::replace_config`, so a launch game gets a fresh context with the latest profile, and never a context-less session that would save an empty profile. No other code in a runner assigns its session.
 18. **Where profiles live.** Desktop and iOS: the slot `profile_slot(G::NAME)` in the runner's save folder (`linterna::Play`: `saves` in `data_dir(G::NAME)` unless `progress_saves` changes it; `app`: the `saves` folder beside the config, shared by in-repo games, which the per-game slot name keeps apart). Web: the `localStorage` key `linterna.profile.<G::NAME>`, set aside under `linterna.profile.<G::NAME>.unreadable`, `.unreadable-2` and so on; an empty value is nothing saved, and a set-aside writes the copy first and empties the key only if the copy succeeded (a quota failure is a failed set-aside, rule 6). Android: as specified below.
 19. **One writer.** Two processes or browser tabs playing the same game each keep their own latest profile, and the last write wins. This is accepted: a phone runs one copy, and the web build is one tab in practice.
@@ -260,7 +267,28 @@ The Android host has no code yet; E2 implements this, and its tests call the sam
 
 ## Conformance gate
 
-`runtime::launch::conformance` is library code (no test attributes). Its entry point is `conformance::all<S: ProfileStore>(make_store: impl FnMut(Fault) -> S)`: the factory returns a fresh, empty store of the host's type, with the requested fault (`Fault::None`, `CorruptText`, `NotText`, `FailLoad`, `FailSave`, `FailAside`) injected through the host's own storage (for `SlotProfile`, by writing bytes into the slot file or making the folder read-only; for the web store, through its `Storage`). The suite supplies a `ScriptedClock`, plays a test game (`conformance::Counter`, whose profile counts saves and whose `restartable`, `PROFILE` and `END_SESSION` are driven by input buttons) through `LiveSession` exactly as runners do, and panics with the check's number and what differed. Every host's tests call it:
+`runtime::launch::conformance` is library code (no test attributes). Each host's test implements one trait over its real store type and a backing it can inspect and damage, and calls `conformance::all(&mut host)`:
+
+```rust
+trait ConformanceHost {
+    type Store: ProfileStore;
+    /// A store over the host's backing, as the runner would open it for `game`. Several stores opened in a row
+    /// share the same backing (a reopen after a session ends sees what the last one wrote).
+    fn open(&mut self, game: &str) -> Self::Store;
+    /// Empties the backing and clears any fault.
+    fn reset(&mut self);
+    /// The saved bytes for `game`, or `None`.
+    fn raw(&self, game: &str) -> Option<Vec<u8>>;
+    /// Writes these bytes as `game`'s save, bypassing the store (to damage it, including bytes that are not text).
+    fn put_raw(&mut self, game: &str, bytes: &[u8]);
+    /// The set-aside copies for `game`, in the order of their names (`-unreadable`, `-unreadable-2`, ...).
+    fn asides(&self, game: &str) -> Vec<Vec<u8>>;
+    /// Makes the backing fail from now on.
+    fn fault(&mut self, fault: Fault);   // None, FailLoad, FailSave, FailAside
+}
+```
+
+Fault injection per host: for `SlotProfile`, `FailLoad` replaces the slot file with a directory of the same name (reading it is an error other than not found), and `FailSave` and `FailAside` make the saves folder read-only (the gate runs tests as an unprivileged user, so permissions hold); for the web store, the test's in-memory `Storage` fails `get` or `set` on demand. The suite supplies a `ScriptedClock`, plays a test game (`conformance::Counter`, whose profile counts saves and whose `restartable`, `PROFILE` and `END_SESSION` are driven by input buttons) through `LiveSession` exactly as runners do (`begin_tick`, build inputs, `step`), and panics with the check's number and what differed. Every host's tests call it:
 
 - `crates/runtime/tests/launch_conformance_slots.rs` with `SlotProfile` in a temporary folder (desktop and iOS share the store, `LiveSession` and `GameRunner`);
 - `crates/web/tests/launch_conformance_web.rs` with `WebProfile` over an in-memory `Storage` (native build);
@@ -273,12 +301,13 @@ The checks, all through `LiveSession`:
 3. A date change starts a new session only while restartable: during a run nothing happens; at the first restartable second after the run ends, a new session starts with entry 0 and the new date.
 4. A background shorter than the limit does nothing; one at least the limit (by wall clock while the monotonic time is near zero, and by monotonic time while the wall clock went backwards) starts a new session at the first restartable check; a background during a run starts nothing until the run ends.
 5. Not text, not JSON, and JSON that `read_profile` rejects are set aside under `-unreadable`, then `-unreadable-2` on a second corruption, never replacing the first; the context has no profile; the warning names the reason; a later save writes normally.
-6. `FailLoad` and `FailAside` launch with no profile and never write, however many `PROFILE` ticks follow; the saved bytes are unchanged.
+6. `FailLoad` and `FailAside` launch with no profile and never write, however many `PROFILE` ticks follow; the saved bytes are unchanged. After `FailLoad` clears, the next session start loads the stored profile if the game has not saved meanwhile, and keeps saving off (with a warning) if it has.
 7. `FailSave`: the write is reported, the next context still has the newest profile, and the write is retried at the next session start.
 8. A `null` profile is never written and loads as no profile; a profile over 1 MiB is not written but reaches the next context.
-9. `LiveSession::playback` of a recorded session that emits `PROFILE` and `END_SESSION` over a store with a saved profile: the store's bytes and write count are unchanged, no new session starts, and every hash matches the recording.
+9. `LiveSession::playback` of a recorded session that emits `PROFILE` and `END_SESSION`, with a different profile saved in the backing: the saved bytes are unchanged, no new session starts, and every hash matches the recording.
 10. `replace_config` on a launch game gives a fresh context with the latest profile; in playback it is refused.
-11. A non-launch game through `LiveSession::live` steps to the same hashes and the same replay bytes as a bare `Session` with the same seed, and never touches the store.
+11. A non-launch game through `LiveSession::live` with no driver steps to the same hashes and the same replay bytes as a bare `Session` with the same seed, and the backing stays empty.
+12. `begin_tick` after an `END_SESSION` tick starts the new session before inputs are built; a second call does nothing; `backgrounded` twice keeps the first start and an unpaired `foregrounded` does nothing.
 
 Game-level tests, in `game`: a launched session records its context and `verify` and `from_replay` reproduce every hash; a context-less session records version 1 with no `launch` key; version 2 without `launch`, version 1 with it, an unknown field in `launch` and an invalid date are refused; `LocalDate::from_unix` agrees with known dates across leap days, the year boundary and offsets from -12 to +14 hours.
 
@@ -292,7 +321,8 @@ Each step is at most 300 changed lines of non-test source and gates on its own (
 - **E4-1** `game::launch` types and `LocalDate::from_unix`, with the date tests.
 - **E4-2** `Game` items, `TickCtx` helpers, `Session` and `GameReplay` storage and versions (rules 2, 3, 5).
 - **E4-3** `runtime::launch` store trait, `profile_slot`, `SlotProfile` and `MemoryProfile` with never-replacing set-aside (rules 6, 18).
-- **E4-4** `HostClock`, `ScriptedClock`, `SeedPolicy`, `LaunchDriver` and `LiveSession` (rules 7 to 13, 17), with their own tests over `MemoryProfile`.
+- **E4-4a** `HostClock`, `ScriptedClock`, `SeedPolicy` and `LaunchDriver` (rules 6 to 8, 13), with tests over `MemoryProfile`.
+- **E4-4b** `LiveSession` (rules 9 to 12, 17), with tests over `MemoryProfile`.
 - **E4-5** `runtime::launch::conformance` and its `SlotProfile` test.
 - **E4-6** `DeviceClock` (desktop jiff, iOS `ios_native` offset, entropy) and its desktop test.
 - **E4-7** `GameRunner` and `ConfigWatch` through `LiveSession` (rules 12, 16, 17); `linterna::Play::capabilities` and entropy seeds.
