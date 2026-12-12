@@ -76,7 +76,8 @@ pub fn session_error(e: SessionError) -> AgentError {
         | SessionError::Version(_)
         | SessionError::Parse(_)
         | SessionError::NoSnapshot { .. }
-        | SessionError::PastEnd { .. } => ErrorCode::Replay,
+        | SessionError::PastEnd { .. }
+        | SessionError::Resumed { .. } => ErrorCode::Replay,
     };
     AgentError {
         code,

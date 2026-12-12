@@ -24,14 +24,18 @@ pub enum SessionError {
     NoSnapshot { tick: u32 },
     #[error("tick {tick} is past the last recorded tick {last}")]
     PastEnd { tick: u32, last: u32 },
+    #[error("the session resumed at tick {start}, so it holds no replay from tick 0")]
+    Resumed { start: u32 },
 }
 
 /// One game, its seed, and everything needed to move to any recorded tick and to record a replay.
-/// `hashes[i]` and `events_log[i]` belong to the state after tick `i + 1`.
+/// `hashes[i]` and `events_log[i]` belong to the state after tick `start + i + 1`; `start` is 0 unless the session
+/// was resumed from a saved state.
 pub struct Session<G: Game> {
     config: serde_json::Value,
     seed: u32,
     launch: Option<LaunchContext>,
+    start: u32,
     every: u32,
     state: G::State,
     tick: u32,
@@ -123,6 +127,40 @@ impl<G: Game> Session<G> {
         self.launch.as_ref()
     }
 
+    /// Continues a game from a saved `state` at `tick`, as if it had been played there from `config` and `seed`:
+    /// stepping on gives the same hashes and events as the original run. The config is checked like `from_json`.
+    /// The session holds ticks from `tick` on only, so seeking before it is `NoSnapshot` and it records no replay
+    /// (see [`Session::try_record`]).
+    pub fn resume(
+        config: serde_json::Value,
+        seed: u32,
+        tick: u32,
+        state: G::State,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
+        let mut session = Session::from_json(config, seed, snapshot_every)?;
+        session.start = tick;
+        session.tick = tick;
+        session.snapshots = vec![(tick, state.clone())];
+        session.state = state;
+        Ok(session)
+    }
+
+    /// The seed every tick's random numbers come from.
+    pub fn seed(&self) -> u32 {
+        self.seed
+    }
+
+    /// The config the session started from, as JSON.
+    pub fn config_json(&self) -> &serde_json::Value {
+        &self.config
+    }
+
+    /// The first tick the session holds: 0, or the tick it was resumed at.
+    pub fn start_tick(&self) -> u32 {
+        self.start
+    }
+
     fn build(
         json: serde_json::Value,
         config: &G::Config,
@@ -148,6 +186,7 @@ impl<G: Game> Session<G> {
             config: json,
             seed,
             launch,
+            start: 0,
             every: every.max(1),
             snapshots: vec![(0, state.clone())],
             state,
@@ -173,7 +212,7 @@ impl<G: Game> Session<G> {
             self.rejection = checked.err();
         }
         let inputs = &inputs;
-        if (self.tick as usize) < self.inputs.len() {
+        if ((self.tick - self.start) as usize) < self.inputs.len() {
             self.truncate_future();
         }
         let mut ctx = TickCtx::new(self.seed, self.tick);
@@ -191,7 +230,7 @@ impl<G: Game> Session<G> {
     }
 
     fn truncate_future(&mut self) {
-        let keep = self.tick as usize;
+        let keep = (self.tick - self.start) as usize;
         self.inputs.truncate(keep);
         self.hashes.truncate(keep);
         self.events_log.truncate(keep);
@@ -269,7 +308,7 @@ impl<G: Game> Session<G> {
     }
 
     fn current_events(&self) -> Option<&TickEvents> {
-        self.tick
+        (self.tick - self.start)
             .checked_sub(1)
             .and_then(|index| self.events_log.get(index as usize))
     }
@@ -301,7 +340,7 @@ impl<G: Game> Session<G> {
         tick: u32,
         mut keep_going: impl FnMut(u32, u32) -> bool,
     ) -> Result<Option<StateHash>, SessionError> {
-        let last = self.inputs.len() as u32;
+        let last = self.start + self.inputs.len() as u32;
         if tick > last {
             return Err(SessionError::PastEnd { tick, last });
         }
@@ -317,13 +356,28 @@ impl<G: Game> Session<G> {
                 return Ok(None);
             }
             let mut ctx = TickCtx::new(self.seed, t);
-            G::tick(&mut state, &self.inputs[t as usize], &mut ctx);
+            G::tick(
+                &mut state,
+                &self.inputs[(t - self.start) as usize],
+                &mut ctx,
+            );
         }
         self.state = state;
         self.tick = tick;
         Ok(Some(self.hash()))
     }
 
+    /// The replay of this session, or `Resumed` for a session resumed from a saved state, whose replay could not
+    /// start from tick 0.
+    pub fn try_record(&self) -> Result<GameReplay, SessionError> {
+        match self.start {
+            0 => Ok(self.record()),
+            start => Err(SessionError::Resumed { start }),
+        }
+    }
+
+    /// The replay of this session. For a resumed session it holds only the ticks from [`Session::start_tick`] on and
+    /// will not verify from the config; use [`Session::try_record`] where that matters.
     pub fn record(&self) -> GameReplay {
         GameReplay {
             version: match self.launch {
@@ -358,6 +412,7 @@ impl<G: Game> Clone for Session<G> {
             config: self.config.clone(),
             seed: self.seed,
             launch: self.launch.clone(),
+            start: self.start,
             every: self.every,
             state: self.state.clone(),
             tick: self.tick,

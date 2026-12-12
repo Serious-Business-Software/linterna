@@ -6992,3 +6992,11 @@ Plan (games split plan, section 5, GS-12): `cargo xtask downstream [game]` reads
 Gate flags: none expected (new test red on the parent: the module does not exist there). Size: 162 added lines in `xtask/src/downstream.rs` (under the 300 limit) and 8 in `xtask/src/main.rs` and `lib.rs`.
 
 Results: `downstream` 5 passed; `cargo clippy -p xtask --all-targets -D warnings` clean; `cargo xtask downstream popfall` cloned popfall, patched it to this checkout and passed every test (`downstream popfall: ok`).
+
+## [SV-1] `Session::resume` continues a game from a saved state
+
+Plan: progress saves (plan `docs/superpowers/plans/2026-12-12-saves.md`, approved by adversarial review) keep one state, not a history, so loading one needs a session that starts at the saved tick. `Session::resume(config, seed, tick, state, snapshot_every)` checks the config like `from_json` (through `G::init`, whose result it drops) and starts with the given state at `tick`, so `TickCtx::new(seed, tick)` gives every following tick the same random numbers as the original run. A new `start` field offsets every index into the recorded inputs, hashes and events (`step`, `truncate_future`, `current_events`, `seek_with`); snapshots already use absolute ticks, so seeking before the start finds none and is `NoSnapshot`. `start_tick()` says where a session begins, and `seed()` and `config_json()` expose what a save must record. `try_record()` is new: a resumed session cannot record a replay from tick 0, so it returns the new `SessionError::Resumed { start }` (mapped to the agent's replay error code); `record()` is unchanged for the agent and `linterna play`, which never resume.
+
+The first failing test is `crates/game/tests/session_resume.rs`, which does not compile on the parent because `resume`, `start_tick`, `try_record` and `Resumed` are missing.
+
+Results: a session resumed at ticks 50, 63 and 300 gives the uninterrupted run's hashes and events on every following tick; seeking works from the start tick to the end and refuses tick 49 and past the end; stepping after a seek back replaces the future; snapshots stay at most 64 when thinned; a config the game rejects or cannot parse is `Config`. The game crate's tests, fmt and clippy pass.
