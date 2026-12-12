@@ -17,6 +17,7 @@ pub mod gfx;
 pub mod input;
 pub mod input_state;
 pub mod keys;
+pub mod launch;
 pub mod overlay;
 pub mod plans;
 pub mod platform;

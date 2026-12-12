@@ -71,8 +71,12 @@ impl SaveSlots {
 
     /// Writes any JSON document to a slot the way [`SaveSlots::write`] does.
     pub fn write_json<T: Serialize>(&self, name: &str, value: &T) -> anyhow::Result<()> {
+        self.write_bytes(name, &serde_json::to_vec(value)?)
+    }
+
+    /// Replaces a slot with `bytes` the way [`SaveSlots::write`] does: a temporary file, a sync and a rename.
+    pub fn write_bytes(&self, name: &str, bytes: &[u8]) -> anyhow::Result<()> {
         let path = self.path(name)?;
-        let bytes = serde_json::to_vec(value)?;
         fs::create_dir_all(&self.dir)
             .with_context(|| format!("creating {}", self.dir.display()))?;
         let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
@@ -86,7 +90,7 @@ impl SaveSlots {
                 .create_new(true)
                 .open(&temp)
                 .with_context(|| format!("creating {}", temp.display()))?;
-            file.write_all(&bytes).and_then(|()| file.sync_all())
+            file.write_all(bytes).and_then(|()| file.sync_all())
         };
         let result = result.and_then(|()| fs::rename(&temp, &path));
         if result.is_err() {
