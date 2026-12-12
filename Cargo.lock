@@ -520,6 +520,7 @@ version = "0.6.0"
 dependencies = [
  "cloud_saves",
  "game",
+ "linterna",
  "serde",
  "serde_json",
  "ureq",
@@ -1543,6 +1544,7 @@ dependencies = [
  "ai",
  "anyhow",
  "audio",
+ "cloud_http",
  "cloud_saves",
  "fixed",
  "game",

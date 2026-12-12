@@ -31,6 +31,10 @@ pub struct State {
     /// Answer every request with this status instead, such as 503.
     pub fail_with: Option<u16>,
     pub requests: Vec<String>,
+    /// The link code last shown, and the devices made and revoked.
+    pub code: Option<String>,
+    pub devices: u32,
+    pub revoked: Vec<String>,
 }
 
 pub struct FakeServer {
@@ -136,11 +140,38 @@ fn handle(req: &Request, st: &mut State) -> (u16, Vec<(String, String)>, Vec<u8>
     if let Some(status) = st.fail_with {
         return reply(status, json!({"error": "down"}));
     }
+    let device = |st: &mut State| {
+        st.devices += 1;
+        reply(
+            200,
+            json!({"player": "p1", "device": format!("d{}", st.devices), "token": TOKEN}),
+        )
+    };
+    match (req.method.as_str(), req.path.as_str()) {
+        ("POST", "/v1/players") => return device(st),
+        ("POST", "/v1/devices") => {
+            let body: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+            if st.code.is_some() && body["code"].as_str() == st.code.as_deref() {
+                st.code = None;
+                return device(st);
+            }
+            return reply(401, json!({"error": "bad_code"}));
+        }
+        _ => {}
+    }
     if req.headers.get("authorization").map(String::as_str) != Some(&format!("Bearer {TOKEN}")) {
         return reply(401, json!({"error": "unauthorized"}));
     }
     let parts: Vec<&str> = req.path.trim_start_matches('/').split('/').collect();
     match (req.method.as_str(), parts.as_slice()) {
+        ("POST", ["v1", "link-codes"]) => {
+            st.code = Some("KQ7-29F".into());
+            reply(200, json!({"code": "KQ7-29F", "expires_at_ms": 600_000}))
+        }
+        ("DELETE", ["v1", "devices", id]) => {
+            st.revoked.push(id.to_string());
+            (204, vec![], vec![])
+        }
         ("GET", ["v1", "limits"]) => reply(
             200,
             json!({"max_bytes": st.max_bytes, "max_slots": st.max_slots}),

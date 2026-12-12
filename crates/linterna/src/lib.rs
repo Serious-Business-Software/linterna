@@ -107,6 +107,9 @@ pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
 /// a [`SaveStore`](saves::SaveStore); with the `window` feature [`on_device`](saves::on_device) keeps them in the
 /// game's data folder.
 pub mod saves {
+    /// Cloud saves on a server that speaks the HTTP protocol in `docs/cloud-protocol.md`.
+    #[cfg(feature = "cloud-http")]
+    pub use cloud_http;
     /// Cloud saves for any provider: the backend trait, sync and its conflict rule, and backends.
     #[cfg(feature = "cloud")]
     pub use cloud_saves as cloud;

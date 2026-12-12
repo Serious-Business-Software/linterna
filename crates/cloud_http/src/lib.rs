@@ -4,6 +4,9 @@
 
 #![forbid(unsafe_code)]
 
+mod account;
+
+pub use account::{AUTH_SLOT, LinkCode};
 use cloud_saves::{Capabilities, CloudBackend, CloudError, Expect, RemoteSlot, SlotMeta, Version};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -37,6 +40,7 @@ pub struct HttpBackend {
     creds: Credentials,
     agent: ureq::Agent,
     caps: Capabilities,
+    limits_read: bool,
 }
 
 /// A slot as the protocol sends it: its metadata's fields beside its name and version.
@@ -78,14 +82,29 @@ impl HttpBackend {
     /// Signs in to the server at `url` (such as `https://saves.example.com`) as a device that is already linked,
     /// reading the server's limits.
     pub fn connect(url: &str, creds: Credentials) -> Result<HttpBackend, CloudError> {
+        let mut backend = HttpBackend::offline(url, creds)?;
+        backend.read_limits()?;
+        Ok(backend)
+    }
+
+    /// Like [`HttpBackend::connect`] without a request: the limits are read with the first listing. The token
+    /// only travels over HTTPS; plain `http://` is refused except to this machine (for tests and local servers).
+    fn offline(url: &str, creds: Credentials) -> Result<HttpBackend, CloudError> {
+        let base = url.trim_end_matches('/');
+        let local = base.strip_prefix("http://").is_some_and(loopback);
+        if !base.starts_with("https://") && !local {
+            return Err(CloudError::Other(format!(
+                "not an https:// address: {base}"
+            )));
+        }
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0)
             .timeout_global(Some(TIMEOUT))
             .build()
             .into();
-        let mut backend = HttpBackend {
-            base: url.trim_end_matches('/').to_owned(),
+        Ok(HttpBackend {
+            base: base.to_owned(),
             creds,
             agent,
             caps: Capabilities {
@@ -93,11 +112,16 @@ impl HttpBackend {
                 max_bytes: None,
                 max_slots: None,
             },
-        };
-        let limits: Limits = json(backend.send("GET", "/v1/limits", &[], None)?)?;
-        backend.caps.max_bytes = limits.max_bytes;
-        backend.caps.max_slots = limits.max_slots;
-        Ok(backend)
+            limits_read: false,
+        })
+    }
+
+    fn read_limits(&mut self) -> Result<(), CloudError> {
+        let limits: Limits = json(self.send("GET", "/v1/limits", &[], None)?)?;
+        self.caps.max_bytes = limits.max_bytes;
+        self.caps.max_slots = limits.max_slots;
+        self.limits_read = true;
+        Ok(())
     }
 
     /// This device's credentials.
@@ -164,6 +188,16 @@ fn saves_path(game: &str, slot: Option<&str>) -> Result<String, CloudError> {
     ))
 }
 
+/// Whether an address (after `http://`) names this machine, with no user part.
+fn loopback(rest: &str) -> bool {
+    let authority = rest.split('/').next().unwrap_or_default();
+    let host = match authority.find(']') {
+        Some(end) if authority.starts_with('[') => &authority[..=end],
+        _ => authority.split(':').next().unwrap_or_default(),
+    };
+    !authority.contains('@') && matches!(host, "127.0.0.1" | "localhost" | "[::1]")
+}
+
 /// `name` if it needs no escaping in a path.
 fn plain(name: &str) -> Result<&str, CloudError> {
     let ok = !name.is_empty()
@@ -216,6 +250,9 @@ impl CloudBackend for HttpBackend {
         #[derive(Deserialize)]
         struct Listing {
             saves: Vec<WireSlot>,
+        }
+        if !self.limits_read {
+            self.read_limits()?;
         }
         let listing: Listing = json(self.send("GET", &saves_path(game, None)?, &[], None)?)?;
         Ok(listing.saves.into_iter().map(RemoteSlot::from).collect())

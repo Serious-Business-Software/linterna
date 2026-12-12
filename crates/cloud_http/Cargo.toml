@@ -11,9 +11,10 @@ workspace = true
 
 [dependencies]
 cloud_saves = { path = "../cloud_saves" }
+game = { path = "../game" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
-game = { path = "../game" }
+linterna = { path = "../linterna", features = ["cloud-http"] }
