@@ -9,6 +9,7 @@ pub mod dodge;
 pub mod juice;
 pub mod platformer;
 pub mod popfall;
+pub mod portrait;
 pub mod sprites;
 pub mod tactics;
 pub mod tag;

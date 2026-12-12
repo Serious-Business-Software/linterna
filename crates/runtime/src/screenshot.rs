@@ -25,12 +25,12 @@ pub fn size_for(screen: game::Screen) -> [u32; 2] {
     }
 }
 
-/// The draw context a capture of `G` at `size` draws with on `platform`: the screen's view at that size.
-fn capture_ctx<G: Game>(size: [u32; 2], platform: Platform) -> game::progress::DrawCtx<'static> {
-    let setup = game::ScreenSetup {
-        screen: G::SCREEN,
-        ..game::ScreenSetup::default()
-    };
+/// The draw context a capture with `setup` at `size` draws with on `platform`: the screen's view at that size.
+fn capture_ctx(
+    setup: game::ScreenSetup,
+    size: [u32; 2],
+    platform: Platform,
+) -> game::progress::DrawCtx<'static> {
     game::progress::DrawCtx {
         platform,
         screen: Some(setup.place(size).view),
@@ -45,6 +45,8 @@ pub struct Screenshots {
     quality: Option<Quality>,
     /// The game whose shaders the composer holds, or `None` for none.
     shaders_of: Option<&'static str>,
+    /// The device's insets in drawable pixels (left, top, right, bottom) and whether it is a phone.
+    device: ([u32; 4], bool),
 }
 
 impl Screenshots {
@@ -55,6 +57,7 @@ impl Screenshots {
             capturer: Capturer::with_shaders(&[], None)?,
             quality: None,
             shaders_of: None,
+            device: ([0; 4], false),
         })
     }
 
@@ -65,7 +68,34 @@ impl Screenshots {
             capturer: Capturer::with_shaders(G::shaders(), quality)?,
             quality,
             shaders_of: (!G::shaders().is_empty()).then(std::any::type_name::<G>),
+            device: ([0; 4], false),
         })
+    }
+
+    /// Captures from now on as on a device with `insets` (drawable pixels: left, top, right, bottom) that is a
+    /// `phone` or not, as its runner places the game's screen (E5 rules 2 and 8): a portrait frame sits above a
+    /// phone's home indicator, and the draw context's view and safe area follow. Zero and `false` by default.
+    pub fn set_device(&mut self, insets: [u32; 4], phone: bool) {
+        self.device = (insets, phone);
+    }
+
+    /// The placement setup for `G` on this capturer's device.
+    fn setup<G: Game>(&self) -> game::ScreenSetup {
+        let (insets, phone) = self.device;
+        game::ScreenSetup {
+            screen: G::SCREEN,
+            insets,
+            phone,
+        }
+    }
+
+    /// The platform a capture at `size` reports when none is given: the placed safe area, mobile on a phone.
+    fn device_platform<G: Game>(&self, size: [u32; 2]) -> Platform {
+        Platform {
+            mobile: self.device.1,
+            safe_area: self.setup::<G>().place(size).safe,
+            ..Platform::default()
+        }
     }
 
     /// Draws `session`'s current state at `size` (width and height in pixels) and returns the pixels. The world
@@ -87,7 +117,7 @@ impl Screenshots {
         size: [u32; 2],
         platform: &Platform,
     ) -> anyhow::Result<RgbaImage> {
-        let ctx = capture_ctx::<G>(size, *platform);
+        let ctx = capture_ctx(self.setup::<G>(), size, *platform);
         let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
         Ok(self.drawn_with(session, size, draw)?.0)
     }
@@ -99,7 +129,7 @@ impl Screenshots {
         session: &Session<G>,
         size: [u32; 2],
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
-        let ctx = capture_ctx::<G>(size, Platform::default());
+        let ctx = capture_ctx(self.setup::<G>(), size, self.device_platform::<G>(size));
         self.drawn_with(
             session,
             size,
@@ -135,10 +165,7 @@ impl Screenshots {
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
         let tick = session.tick_index();
         let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
-        self.capturer.set_screen(game::ScreenSetup {
-            screen: G::SCREEN,
-            ..game::ScreenSetup::default()
-        });
+        self.capturer.set_screen(self.setup::<G>());
         let (image, report) = self.capturer.capture_frame(&frame, size)?;
         let described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
         Ok((image, described))

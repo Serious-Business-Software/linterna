@@ -180,7 +180,7 @@ fn render(state: &State, plan: &mut RenderPlan) {
 
 ## Screen space
 
-`out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel, the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them. There is no per-item "unlit" flag: something that must stay fully lit on a dark field (a pickup, a HUD) goes in screen space, converting its world position to the screen yourself if it moves with the world.
+`out.push(...)` places an item in the world, under the game's `View`. `out.push_in(Space::Screen, ...)` places it on a fixed virtual screen instead, for scores and menus that stay put while the camera moves. The screen is `linterna::game::SCREEN_SIZE`, 1280 by 720 units with one unit per virtual pixel (a portrait game uses 720 by 1280; see below), the origin at the top left and y pointing down (the world's y points up). It is scaled to the window with letterboxing, and screen items draw above every world item. Lights and the ambient level do not affect them. There is no per-item "unlit" flag: something that must stay fully lit on a dark field (a pickup, a HUD) goes in screen space, converting its world position to the screen yourself if it moves with the world.
 
 ```rust
 // A score 64 pixels from the left and 40 down from the top.
@@ -196,6 +196,23 @@ out.push_in(
     },
 );
 ```
+
+## Portrait games and phones
+
+A game picks its virtual screen with `const SCREEN: Screen`. The default is `Screen::LANDSCAPE` (1280 by 720, as above); `Screen::PORTRAIT` is 720 by 1280 for phone games held upright. Everything in screen space (draw items, widgets, toasts, captions, touch controls and pointer positions) then uses the portrait screen's pixels, with the origin still at the top left.
+
+```rust
+impl Game for MyGame {
+    const SCREEN: Screen = Screen::PORTRAIT;
+    // ...
+}
+```
+
+The runner places the screen in the window or display as a frame of the right shape. On a phone it fills the width inside the safe area and sits at the bottom, above the home indicator, so thumbs reach it; elsewhere it is centred. A portrait screen bleeds: screen items drawn past the frame show in the bars around it, so a backdrop drawn larger than the screen fills a tall phone edge to edge. Widgets and taps stay inside the frame. `DrawCtx::screen` tells `draw_with` how much of the screen is visible on this device, if the game wants to fill it.
+
+Make every tap target at least 44 points (`Screen::PORTRAIT.points(44)`, 100 virtual pixels) and keep it 16 points (`points(16)`, 37 pixels) in from the frame's edges, clear of rounded corners. Touch areas already grow to the screen's `touch_target` (100 on the portrait screen) where there is room. A desktop window for a portrait game opens tall, and screenshots, `game-capture` and the agent capture a portrait game at 720 by 1280 unless given another size. In tests, `Screenshots::set_device(insets, phone)` captures as a phone with insets.
+
+`samples::portrait` is a complete example: a title menu, a round with a pause button in the top corner, and a settings dialog, with goldens on three devices in `crates/samples/tests/portrait_ui_matches_goldens.rs`. Play it with `cargo run -p samples --bin portrait`.
 
 ## Test it
 

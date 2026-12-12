@@ -6798,3 +6798,13 @@ Plan: the web side of the portrait contract's rules 5, 7, 8, 9 and 13. A new pub
 The first failing test is `crates/web/tests/css_insets_become_drawable_pixels.rs`, which does not compile on the parent because `web::screen` is missing.
 
 Results: an iPhone's 59 and 34 CSS pixel insets at 3x become (0, 177, 0, 102) drawable pixels; fractions round up; negative, non-finite and bad ratios count as 0; `is_phone` needs both a coarse pointer and a short side under 600. Clippy passes natively and for `wasm32-unknown-unknown`; fmt passes; the native `web` and `xtask` suites pass. Not run in a browser.
+
+## [E5-9] A portrait sample with goldens
+
+Plan: the portrait contract's test 12 and its guide section. `samples::portrait` (and `--bin portrait`) is a small game on `Screen::PORTRAIT`: a title menu (Play, Settings), a round where a big Tap button scores with a Pause button in the top-right corner, and a settings dialog (Sound, Vibration, Resume or Close, Quit to title) over either. Its backdrop is drawn in screen space well past the frame so the bleed fills a phone's bars. Every tap target is at least `points(44)` (100) and `points(16)` (37, rounded up) in from the frame's edges. `Screenshots::set_device(insets, phone)` captures as a device with insets, as its runner places the screen (the draw context's view, safe area and `mobile` follow). The guide gains "Portrait games and phones". `samples` gains `render` and `png` as dev-dependencies for the Near comparison and PNG reading (both already in the tree; no new crate in the lockfile).
+
+The first failing test is `crates/samples/tests/portrait_ui_matches_goldens.rs`, which does not compile on the parent because `samples::portrait` and `Screenshots::set_device` are missing.
+
+Results: the three scenes match their nine goldens (720 by 1280; 1179 by 2556 with 177 and 102 pixel insets as a phone, the frame bottom-aligned at row 358 with the sky bleeding into the bar above; 1280 by 720 centred with the sky in the side bars), blessed on this Mac's software adapter and looked at; every target in every scene passes the size and margin check. Not run: the goldens on the Hetzner gate's lavapipe (Near should hold as for the UI goldens, but it is unchecked), and the sample in a real window or on a phone. Seen in the images: a toggle made 100 tall keeps its label and box at the top rather than centred, a toolkit detail left as is.
+
+Clippy and fmt pass; `cargo check --workspace --all-targets` passes; the `samples`, `runtime` and `app` suites pass.
