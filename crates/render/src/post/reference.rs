@@ -12,6 +12,7 @@ use game::render::{PostPass, Quality};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Context<'a> {
     virtual_px: f32,
+    screen: Option<([u32; 4], [u16; 2])>,
     extras: [Option<&'a RgbaImage>; 2],
     quality: Quality,
 }
@@ -22,9 +23,17 @@ impl<'a> Context<'a> {
     pub fn new(virtual_px: f32) -> Context<'a> {
         Context {
             virtual_px,
+            screen: None,
             extras: [None, None],
             quality: Quality::Full,
         }
+    }
+
+    /// The game's screen of `size` with its frame at `frame` in the input's pixels, as the composer gives a
+    /// transition (`Builtin::on_screen`, E5 rule 6).
+    pub fn screen(mut self, frame: [u32; 4], size: [u16; 2]) -> Context<'a> {
+        self.screen = Some((frame, size));
+        self
     }
 
     /// The quality tier, which sets bloom's levels.
@@ -187,7 +196,10 @@ fn apply_linear(pass: &PostPass, src: &Linear, cx: &Context) -> Option<Linear> {
     if let Some(steps) = bloom(pass, [src.width, src.height], cx.quality) {
         return run_bloom(&steps, src.clone());
     }
-    let b = builtin(pass)?;
+    let mut b = builtin(pass)?;
+    if let Some((frame, size)) = cx.screen {
+        b = b.on_screen(frame, size);
+    }
     let p = b.params.map(|row| row.map(fx_to_f32));
     Some(match b.shader {
         "builtin-vignette" => vignette(src, &p),
@@ -219,14 +231,39 @@ fn transition(src: &Linear, p: &[[f32; 4]; 4]) -> Linear {
     let res = [src.width as f32, src.height as f32];
     let s = (res[0] / 1280.0).min(res[1] / 720.0);
     let mid = [640.0, 360.0];
-    let lo: [f32; 2] = std::array::from_fn(|k| mid[k] - res[k] * 0.5 / s);
-    let hi: [f32; 2] = std::array::from_fn(|k| mid[k] + res[k] * 0.5 / s);
+    let (frame, size) = (p[2], [p[3][0], p[3][1]]);
+    let placed = size[0] > 0.0;
+    // Virtual pixels per pass pixel on each axis, and the virtual position of pass pixel 0.
+    let k: [f32; 2] = std::array::from_fn(|a| {
+        if placed {
+            size[a] / frame[a + 2]
+        } else {
+            1.0 / s
+        }
+    });
+    let (lo, hi): ([f32; 2], [f32; 2]) = if placed {
+        (
+            std::array::from_fn(|a| -frame[a] * k[a]),
+            std::array::from_fn(|a| (res[a] - frame[a]) * k[a]),
+        )
+    } else {
+        (
+            std::array::from_fn(|a| mid[a] - res[a] * 0.5 / s),
+            std::array::from_fn(|a| mid[a] + res[a] * 0.5 / s),
+        )
+    };
     let (shape, c) = ((p[0][0] + 0.5) as u32, p[0][1].clamp(0.0, 1.0));
     let centre = [p[0][2], p[0][3]];
     let cover = |on: bool| if on { 1.0 } else { 0.0 };
     Linear::map(src.width, src.height, |i| {
         let s_px = src.fetch(i.px[0].floor() as i32, i.px[1].floor() as i32);
-        let v: [f32; 2] = std::array::from_fn(|k| (i.px[k] - res[k] * 0.5) / s + mid[k]);
+        let v: [f32; 2] = std::array::from_fn(|a| {
+            if placed {
+                (i.px[a] - frame[a]) * k[a]
+            } else {
+                (i.px[a] - res[a] * 0.5) / s + mid[a]
+            }
+        });
         let w = match shape {
             0 => c,
             1 => cover(v[0] < lo[0] + c * (hi[0] - lo[0])),

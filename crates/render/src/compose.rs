@@ -19,7 +19,7 @@ use crate::present::Camera;
 use crate::scope::Made;
 use crate::shader::{ShaderError, ShaderSet, ShaderState};
 use game::render::{Filter, Quality, RenderPlan, ShaderSource, TargetContent, TargetId};
-use game::{Color, DrawItem, DrawList, Fx, ScreenSetup, View, WorldPos};
+use game::{Color, DrawItem, DrawList, Fx, Screen, ScreenSetup, View, WorldPos};
 use wgpu::util::DeviceExt;
 
 /// Everything one frame draws: the interpolated lists and plans, the game's view, background and ambient light,
@@ -302,6 +302,18 @@ impl Composer {
         self.safe = safe;
     }
 
+    /// Output pixels per virtual pixel in a texture of `out` belonging to an output of `size` (`LnFrame::virtual_px`):
+    /// its height over 720 for the landscape screen, the placed frame's height over the screen's otherwise (E5
+    /// rule 6).
+    fn virtual_px(&self, size: [u32; 2], out: [u32; 2]) -> f32 {
+        let screen = self.screen.screen;
+        if screen == Screen::LANDSCAPE {
+            return (f64::from(out[1]) / 720.0) as f32;
+        }
+        let frame = self.screen.scaled(size, out).place(out).rect;
+        (f64::from(frame[3]) / f64::from(screen.size[1])) as f32
+    }
+
     /// Places the game's screen from the next frame on (E5 rule 5), with the device's insets in output pixels. Both
     /// renderers get it; the landscape screen with no insets, the default, draws as before.
     pub fn set_screen(&mut self, setup: ScreenSetup) {
@@ -363,6 +375,7 @@ impl Composer {
         self.materials.sync(gpu, &self.shaders);
         self.chain.quality = quality;
         let scene_size = resolved.scene();
+        let out_px = size;
         if self.scene.as_ref().is_none_or(|s| s.size != scene_size) {
             self.scene = Some(slot(gpu, scene_size));
         }
@@ -419,7 +432,7 @@ impl Composer {
                             clip_frame: None,
                             ambient,
                         };
-                        let game = (frame, scene_size[1]);
+                        let game = (frame, self.virtual_px(out_px, scene_size));
                         self.world(gpu, &target, job, game, &drawn);
                     }
                     drawn.push((*id, target, *filter));
@@ -463,7 +476,8 @@ impl Composer {
                         clip_frame: None,
                         ambient,
                     };
-                    self.world(gpu, &scene, job, (frame, scene_size[1]), &drawn);
+                    let game = (frame, self.virtual_px(out_px, scene_size));
+                    self.world(gpu, &scene, job, game, &drawn);
                 }
                 Pass::Screen { rect } => {
                     let idx = items(&resolved, pass, frame.curr, &mut warnings);
@@ -484,7 +498,7 @@ impl Composer {
                             clip_frame: Some((*rect, setup.screen.size, bleed)),
                             ambient: 255,
                         };
-                        let game = (frame, current.size[1]);
+                        let game = (frame, self.virtual_px(out_px, current.size));
                         self.world(gpu, &current, job, game, &drawn);
                     }
                 }
@@ -501,16 +515,19 @@ impl Composer {
                 Pass::Post { owner, area, .. } => {
                     // Camera, World and Final chains run on the texture being drawn (the scene, or the output
                     // sized texture after an upscale), a target's on that target.
-                    let (on, out_height) = match owner {
+                    let (on, out) = match owner {
                         Owner::Target(id) => match drawn.iter().rfind(|d| d.0 == *id) {
-                            Some(d) => (d.1.clone(), scene_size[1]),
+                            Some(d) => (d.1.clone(), scene_size),
                             None => continue,
                         },
-                        _ => (current.clone(), current.size[1]),
+                        _ => (current.clone(), current.size),
                     };
+                    let px = self.virtual_px(out_px, out);
+                    let setup = self.screen.scaled(out_px, out);
+                    let placed = setup.screen != Screen::LANDSCAPE;
+                    self.chain.screen = placed.then_some((setup, out));
                     let (pool, at) = (&mut self.pool, (&on, *area));
-                    self.chain
-                        .run(gpu, pool, at, chain, (frame, out_height), &drawn);
+                    self.chain.run(gpu, pool, at, chain, (frame, px), &drawn);
                 }
                 Pass::Output { .. } => {
                     let whole = [[0, 0, out_size[0], out_size[1]], out_size];
@@ -540,7 +557,7 @@ impl Composer {
         gpu: &Gpu,
         target: &Slot,
         job: Job,
-        (game, out_height): (&GameFrame, u32),
+        (game, out_height): (&GameFrame, f32),
         drawn: &[(TargetId, Slot, Filter)],
     ) {
         let mut f = std::mem::take(&mut self.frame);

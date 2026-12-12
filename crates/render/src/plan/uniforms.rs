@@ -60,6 +60,19 @@ pub fn frame_uniforms(
     area: [u32; 2],
     out_height: u32,
 ) -> LnFrame {
+    let virtual_px = (f64::from(out_height) / 720.0) as f32;
+    frame_uniforms_px(tick, tick_rate, alpha, area, virtual_px)
+}
+
+/// `frame_uniforms` with the output pixels per virtual pixel given (E5 rule 6: the placed frame's height over the
+/// screen's for a screen other than the landscape one).
+pub fn frame_uniforms_px(
+    tick: u32,
+    tick_rate: u32,
+    alpha: f32,
+    area: [u32; 2],
+    virtual_px: f32,
+) -> LnFrame {
     let drawn = (f64::from(tick) - 1.0 + f64::from(alpha)).max(0.0);
     let period = f64::from(tick_rate) * 3600.0;
     let time = if tick_rate == 0 {
@@ -81,7 +94,7 @@ pub fn frame_uniforms(
         tick_rate,
         resolution: area.map(|n| n as f32),
         texel,
-        virtual_px: (f64::from(out_height) / 720.0) as f32,
+        virtual_px,
         _pad: [0.0; 3],
     }
 }

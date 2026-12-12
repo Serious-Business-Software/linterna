@@ -108,6 +108,23 @@ impl Builtin {
             textures: [None, None],
         }
     }
+
+    /// The transition placed on a game's screen of `size` whose frame is `frame` (`[x, y, w, h]` in the pass's
+    /// pixels), E5 rule 6: row 2 is the frame, row 3 `[w, h, 0, 0]`, and the iris centre is clamped to `-w..=2w` by
+    /// `-h..=2h`. Any other built-in is returned unchanged; rows 2 and 3 zero mean the landscape screen.
+    pub fn on_screen(mut self, frame: [u32; 4], size: [u16; 2]) -> Builtin {
+        if self.shader != TRANSITION.name {
+            return self;
+        }
+        let int = |v: u32| Fx::from_int(i32::try_from(v.min(32767)).unwrap_or(32767));
+        self.params[2] = frame.map(int);
+        let [w, h] = size.map(i32::from);
+        self.params[3] = [Fx::from_int(w), Fx::from_int(h), Fx::ZERO, Fx::ZERO];
+        let clamp = |c: Fx, side: i32| c.clamp(Fx::from_int(-side), Fx::from_int(2 * side));
+        self.params[0][2] = clamp(self.params[0][2], w);
+        self.params[0][3] = clamp(self.params[0][3], h);
+        self
+    }
 }
 
 /// The built-in that runs `pass`, with every parameter clamped to its range. `None` for a custom pass.

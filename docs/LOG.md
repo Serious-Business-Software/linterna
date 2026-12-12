@@ -6742,3 +6742,11 @@ Plan: the GPU half of the portrait contract's rule 5. `Composer::set_screen`, `C
 The first failing test is `crates/render/tests/portrait_screens_draw_in_their_frame.rs`, which does not compile on the parent because `Capturer::set_screen` is missing.
 
 Results: on a 393 by 852 capture with 59 and 34 pixel insets, the portrait frame is red from row 122 to row 815 and not below row 820, on the legacy path and on a plan path, with and without bleed; a green band above the frame shows in the bar only with bleed, and a blue band clipped to the 100 virtual pixels above the frame shows from row 65 down with bleed and nowhere without; a landscape setup gives byte-identical captures to no setup at three sizes on both paths. Clippy and fmt pass; the `render` suite passes.
+
+## [E5-3] Post passes on the game's screen
+
+Plan: the portrait contract's rule 6. `Builtin::on_screen` puts the placed frame in the transition's row 2 and the screen size in row 3 and re-clamps the iris centre to the screen; the shader and the CPU reference (through `Context::screen`) place pass pixels through that frame when row 3 is set and keep today's formula when it is zero. `frame_uniforms_px` takes the virtual pixel size, which the composer computes as the placed frame's height over the screen's for a screen other than the landscape one (the chain and materials now take that size in place of an output height); the landscape screen keeps the output height over 720.
+
+The first failing test is `crates/render/tests/transition_covers_the_portrait_frame.rs`, which does not compile on the parent because `Builtin::on_screen`, `Context::screen` and `frame_uniforms_px` are missing.
+
+Results: every transition shape at two coverages on a bottom-aligned phone frame with insets, a pillarboxed desktop window and an exact portrait output matches the CPU reference (Near); full coverage covers the bars and the frame; a landscape setup gives byte-identical output to no setup; `on_screen` leaves other built-ins unchanged. Clippy and fmt pass; the `render` suite passes.

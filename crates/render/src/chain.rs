@@ -8,7 +8,7 @@ use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::pipeline::OFFSCREEN_FORMAT;
 use crate::plan::Pass;
-use crate::plan::uniforms::{frame_uniforms, param_block};
+use crate::plan::uniforms::{frame_uniforms_px, param_block};
 use crate::pool::{Pool, Slot, copy_rect};
 use crate::post::{BloomStep, BloomTexture, Builtin, bloom, builtin};
 use crate::scope::{Made, made};
@@ -47,6 +47,9 @@ pub struct Chain {
     sprites: Vec<((SpriteId, AtlasRect), wgpu::TextureView)>,
     /// The frame's quality tier, which sets bloom's levels.
     pub quality: Quality,
+    /// The game's screen and the output's size, for a screen other than the landscape one: a transition is placed
+    /// through its frame (`Builtin::on_screen`, E5 rule 6).
+    pub screen: Option<(game::ScreenSetup, [u32; 2])>,
     /// What the passes draw into: linear colour in half floats (render contract, integration notes), so 8-bit
     /// rounding happens once, when the chain's result is drawn back into its target; `Rgba8Unorm` on a device that
     /// cannot render to half floats (`effect_format`).
@@ -123,6 +126,7 @@ impl Chain {
             blank,
             sprites,
             quality: Quality::Full,
+            screen: None,
             format: crate::compose::effect_format(&crate::compose::device_caps(gpu)),
             pipelines,
             custom: BTreeMap::new(),
@@ -133,14 +137,14 @@ impl Chain {
     }
 
     /// Runs the post passes of `chain` in order over `area` (`[x, y, w, h]`) of `target` and submits. `frame` is the
-    /// game frame and the height of the output the target belongs to, which sets the virtual pixel size.
+    /// game frame and the output pixels per virtual pixel of the output the target belongs to.
     pub fn run(
         &mut self,
         gpu: &Gpu,
         pool: &mut Pool,
         (target, area): (&Slot, [u32; 4]),
         chain: &[Pass],
-        frame: (&GameFrame, u32),
+        frame: (&GameFrame, f32),
         drawn: &[(TargetId, Slot, Filter)],
     ) {
         let size = [area[2], area[3]];
@@ -164,6 +168,13 @@ impl Chain {
             let (single, pipeline) = match (builtin(pass), pass) {
                 (Some(b), _) => {
                     let pipeline = self.builtin_pipeline(gpu, b.shader).cloned();
+                    let b = match self.screen {
+                        Some((setup, out)) => {
+                            let frame = setup.scaled(out, size).place(size).rect;
+                            b.on_screen(frame, setup.screen.size)
+                        }
+                        None => b,
+                    };
                     (b, pipeline)
                 }
                 (
@@ -216,7 +227,7 @@ impl Chain {
         (enc, pool): (&mut wgpu::CommandEncoder, &mut Pool),
         steps: &[BloomStep],
         [input, output]: [&Slot; 2],
-        frame: (&GameFrame, u32),
+        frame: (&GameFrame, f32),
     ) -> bool {
         let mut levels = vec![(BloomTexture::Input, input.clone())];
         for s in steps {
@@ -241,10 +252,10 @@ impl Chain {
     }
 
     /// Records one step.
-    fn step(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, step: Step, f: (&GameFrame, u32)) {
+    fn step(&self, gpu: &Gpu, enc: &mut wgpu::CommandEncoder, step: Step, f: (&GameFrame, f32)) {
         let Step(pipeline, params, input, extras, output) = step;
-        let (g, out_height) = f;
-        let block = frame_uniforms(g.tick, g.tick_rate, g.alpha, output.size, out_height);
+        let (g, virtual_px) = f;
+        let block = frame_uniforms_px(g.tick, g.tick_rate, g.alpha, output.size, virtual_px);
         let [e0, e1] = extras.map(|e| e.unwrap_or(&self.blank));
         let frame_group = self.group(gpu, 0, bytemuck::bytes_of(&block), &[]);
         let pass_group = self.group(gpu, 1, &param_block(&params), &[e0, e1, input]);

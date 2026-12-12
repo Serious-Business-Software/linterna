@@ -6,7 +6,7 @@ use crate::compose::GameFrame;
 use crate::frame::{Family, Frame, Pipe};
 use crate::gpu::Gpu;
 use crate::pipeline::OFFSCREEN_FORMAT;
-use crate::plan::uniforms::{frame_uniforms, param_block};
+use crate::plan::uniforms::{frame_uniforms_px, param_block};
 use crate::scope::{Made, Scoped, made};
 use crate::shader::{ShaderError, ShaderErrorKind, ShaderSet, ShaderState, check, own_lines};
 use fixed::Fx;
@@ -325,13 +325,13 @@ impl Materials {
     }
 
     /// What a renderer draws the material batches of `frame` with: of the first `MAX_MATERIALS` materials it uses,
-    /// those that have pipelines, each with its parameter group, and the frame block's inputs (`out_height` sets the
-    /// virtual pixel size). Any further material is noted in `dropped`, and its items draw plainly.
+    /// those that have pipelines, each with its parameter group, and the frame block's inputs (`virtual_px`, output
+    /// pixels per virtual pixel). Any further material is noted in `dropped`, and its items draw plainly.
     pub fn shade(
         &mut self,
         gpu: &Gpu,
         frame: &Frame,
-        (game, out_height): (&GameFrame, u32),
+        (game, virtual_px): (&GameFrame, f32),
         extra: &mut dyn FnMut(TextureRef) -> Option<wgpu::TextureView>,
     ) -> Shade {
         let mut used: Vec<MaterialId> = Vec::new();
@@ -391,7 +391,7 @@ impl Materials {
             materials,
             groups: [self.groups[0].clone(), self.groups[2].clone()],
             white: self.white.clone(),
-            frame: (game.tick, game.tick_rate, game.alpha, out_height),
+            frame: (game.tick, game.tick_rate, game.alpha, virtual_px),
         }
     }
 }
@@ -405,7 +405,7 @@ pub struct Shade {
     /// The source of a fill.
     pub white: wgpu::TextureView,
     /// Tick, tick rate, interpolation fraction and output height.
-    frame: (u32, u32, f32, u32),
+    frame: (u32, u32, f32, f32),
 }
 
 impl Shade {
@@ -428,8 +428,8 @@ impl Shade {
         (view, sampler): (&wgpu::TextureView, &wgpu::Sampler),
         premultiplied: bool,
     ) -> wgpu::BindGroup {
-        let (tick, rate, alpha, out_height) = self.frame;
-        let block = frame_uniforms(tick, rate, alpha, [area[2], area[3]], out_height);
+        let (tick, rate, alpha, virtual_px) = self.frame;
+        let block = frame_uniforms_px(tick, rate, alpha, [area[2], area[3]], virtual_px);
         let frame = uniform(gpu, bytemuck::bytes_of(&block));
         let place = [
             area[0] as f32,
