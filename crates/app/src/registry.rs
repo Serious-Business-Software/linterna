@@ -80,13 +80,6 @@ const GAMES: &[Registered] = &[
         "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers \
          follow noise (set /bot=true for a simple bot)",
     ),
-    #[cfg(feature = "showcase")]
-    game::<survival::SurvivalRun>(
-        include_str!("../../survival/survival.json"),
-        "Survival slice (WASD move, Shift run, E interact/barricade, Click attack, Z sleep/wake). Set /layout_overlay=true before capture.",
-    )
-    .preview()
-    .audio(survival_audio_player),
     game::<crate::particles_preview::Particles>(
         include_str!("../particles.json"),
         "Particle fountains preview. Set /count to 1..6 before capture.",
@@ -268,7 +261,7 @@ pub fn default_config(name: &str) -> Option<&'static str> {
 }
 
 pub fn games() -> &'static [&'static str] {
-    &["pong", "lantern", "survival", "particles"]
+    &["pong", "lantern", "particles"]
 }
 
 #[cfg(feature = "fixtures")]
@@ -277,14 +270,6 @@ pub fn pong_audio_player<B: audio::AudioBackend>(
     backend: B,
 ) -> anyhow::Result<audio::AudioPlayer<B>> {
     pong::sounds::audio_player(backend)
-}
-
-#[cfg(feature = "showcase")]
-/// Builds the survival slice's audio player from its embedded sounds (see `survival::sounds`).
-pub fn survival_audio_player<B: audio::AudioBackend>(
-    backend: B,
-) -> anyhow::Result<audio::AudioPlayer<B>> {
-    survival::sounds::sounds().player(backend)
 }
 
 /// Runs a command for the named game and returns what it printed as JSON (`None` for windowed play).

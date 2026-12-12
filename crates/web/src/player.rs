@@ -907,13 +907,6 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
             let default = include_str!("../../lantern/lantern.json");
             run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false, false)
         }
-        #[cfg(feature = "survival")]
-        "survival" => {
-            let default = include_str!("../../survival/survival.json");
-            run::<game::Shell<survival::SurvivalRun>>(
-                canvas, at, default, seed, sets, None, None, true, false,
-            )
-        }
         #[cfg(feature = "playground")]
         "playground" => {
             let default = include_str!("../../playground/playground.json");

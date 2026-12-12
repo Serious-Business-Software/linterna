@@ -74,8 +74,6 @@ pub const GAMES: &[&str] = &[
     "pong",
     #[cfg(feature = "lantern")]
     "lantern",
-    #[cfg(feature = "survival")]
-    "survival",
     #[cfg(feature = "playground")]
     "playground",
     #[cfg(feature = "teatime")]
@@ -179,11 +177,6 @@ pub fn restart_overrides(game_name: &str, sets: &[String]) -> Result<(), String>
         "lantern" => {
             validate_restart::<lantern::Lantern>(include_str!("../../lantern/lantern.json"), sets)
         }
-        #[cfg(feature = "survival")]
-        "survival" => validate_restart::<game::Shell<survival::SurvivalRun>>(
-            include_str!("../../survival/survival.json"),
-            sets,
-        ),
         #[cfg(feature = "playground")]
         "playground" => validate_restart::<playground::Playground>(
             include_str!("../../playground/playground.json"),
@@ -361,8 +354,6 @@ pub fn verify_game_replay(game_name: &str, replay_json: &str) -> Result<String, 
         "pong" => replay_hash::<pong::Pong>(replay_json),
         #[cfg(feature = "lantern")]
         "lantern" => replay_hash::<lantern::Lantern>(replay_json),
-        #[cfg(feature = "survival")]
-        "survival" => replay_hash::<survival::SurvivalRun>(replay_json),
         other => match registry::registered(other) {
             Some(g) => (g.replay_hash)(replay_json),
             None => Err(registry::unknown(other)),
@@ -377,8 +368,6 @@ pub fn verify_game_save(game_name: &str, save_json: &str) -> Result<String, Stri
         "pong" => shell_save_hash::<pong::Pong>(save_json),
         #[cfg(feature = "lantern")]
         "lantern" => shell_save_hash::<lantern::Lantern>(save_json),
-        #[cfg(feature = "survival")]
-        "survival" => shell_save_hash::<survival::SurvivalRun>(save_json),
         other => match registry::registered(other) {
             Some(g) => (g.save_hash)(save_json),
             None => Err(registry::unknown(other)),
@@ -396,46 +385,4 @@ pub fn game_replay_hash(game_name: &str, replay_json: &str) -> String {
 #[wasm_bindgen]
 pub fn game_save_hash(game_name: &str, save_json: &str) -> String {
     verify_game_save(game_name, save_json).unwrap_or_else(|error| format!("error: {error}"))
-}
-
-/// Verifies a bare `SurvivalRun` replay and returns its final state hash as 16 hex digits.
-#[cfg(feature = "survival")]
-pub fn verify_survival_replay(replay: &game::replay::GameReplay) -> Result<String, String> {
-    match game::replay::verify::<survival::SurvivalRun>(replay) {
-        Ok(None) => Ok(replay.hashes.last().cloned().unwrap_or_default()),
-        Ok(Some(d)) => Err(format!("diverged at tick {}: {}", d.tick, d.what)),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-/// Verifies a `SurvivalRun` replay JSON string in the browser build and returns its final hash.
-#[cfg(feature = "survival")]
-#[wasm_bindgen]
-pub fn survival_replay_hash(replay_json: &str) -> String {
-    let replay = match game::replay::load_game_replay(replay_json) {
-        Ok(replay) => replay,
-        Err(e) => return format!("error: {e}"),
-    };
-    match verify_survival_replay(&replay) {
-        Ok(hash) => hash,
-        Err(e) => format!("error: {e}"),
-    }
-}
-
-/// Replays a `Shell<SurvivalRun>` `SaveSlot` JSON string in the browser build and returns its verified hash.
-#[cfg(feature = "survival")]
-#[wasm_bindgen]
-pub fn survival_save_hash(save_json: &str) -> String {
-    let slot = match game::SaveSlot::from_json(save_json) {
-        Ok(slot) => slot,
-        Err(e) => return format!("error: {e}"),
-    };
-    match game::Shell::<survival::SurvivalRun>::load(slot) {
-        Ok(shell) => {
-            let mut hasher = game::StateHasher::new();
-            <game::Shell<survival::SurvivalRun> as game::Game>::hash(&shell, &mut hasher);
-            hasher.finish().to_hex()
-        }
-        Err(e) => format!("error: {e}"),
-    }
 }

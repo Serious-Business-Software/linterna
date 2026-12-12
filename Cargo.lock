@@ -191,7 +191,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sim",
- "survival",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
@@ -2906,18 +2905,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
-name = "survival"
-version = "0.6.0"
-dependencies = [
- "fixed",
- "game",
- "linterna",
- "schemars",
- "serde",
- "world",
-]
-
-[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3459,7 +3446,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "survival",
  "teatime",
  "ui",
  "wasm-bindgen",

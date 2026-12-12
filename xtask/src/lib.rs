@@ -56,7 +56,7 @@ pub mod web {
     }
 
     /// Every browser game `cargo xtask web` builds.
-    pub static GAMES: [WebGame; 5] = [
+    pub static GAMES: [WebGame; 4] = [
         WebGame {
             name: "pong",
             files: &[("index.html", PAGE)],
@@ -64,10 +64,6 @@ pub mod web {
         WebGame {
             name: "lantern",
             files: &[("index.html", LANTERN_PAGE)],
-        },
-        WebGame {
-            name: "survival",
-            files: &[],
         },
         WebGame {
             name: "playground",

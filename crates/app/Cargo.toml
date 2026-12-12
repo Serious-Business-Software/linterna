@@ -9,13 +9,11 @@ default-run = "linterna"
 [lints]
 workspace = true
 
-# The engine's own games. `fixtures` are the test and example games; `showcase` the games still in this repository
-# before they move to their own. A game repository depends on `app` with `default-features = false` and builds a
+# The engine's own games: `fixtures` are the test and example games. A game repository depends on `app` with `default-features = false` and builds a
 # `Catalog` of its own games.
 [features]
-default = ["fixtures", "showcase"]
+default = ["fixtures"]
 fixtures = ["dep:pong", "dep:lantern", "dep:samples"]
-showcase = ["dep:survival"]
 
 [lib]
 path = "src/lib.rs"
@@ -38,7 +36,6 @@ pong = { path = "../pong", features = ["audio"], optional = true }
 agent = { path = "../agent" }
 lantern = { path = "../lantern", optional = true }
 physics = { path = "../physics" }
-survival = { path = "../survival", optional = true }
 samples = { path = "../samples", optional = true }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }

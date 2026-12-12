@@ -65,54 +65,6 @@ pub enum Subcommands {
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
     Mcp(RootArgs),
-    #[cfg(feature = "showcase")]
-    /// Run deterministic survival playtest bots through the agent interface and print a summary table.
-    SurvivalBots(SurvivalBotsArgs),
-    #[cfg(feature = "showcase")]
-    /// Benchmark headless survival simulation tick time with hunting zombies.
-    SurvivalBench(SurvivalBenchArgs),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum BotChoice {
-    Sneaky,
-    Careless,
-    Greedy,
-    All,
-}
-
-#[cfg(feature = "showcase")]
-#[derive(Args, Debug)]
-pub struct SurvivalBotsArgs {
-    #[arg(long, value_enum, default_value = "all")]
-    pub bot: BotChoice,
-    #[arg(long, default_value_t = 20)]
-    pub seeds: u32,
-    #[arg(long, default_value_t = 3)]
-    pub days: u32,
-    #[arg(long = "set")]
-    pub set: Vec<String>,
-    #[arg(long)]
-    pub json: bool,
-}
-
-#[cfg(feature = "showcase")]
-#[derive(Args, Debug)]
-pub struct SurvivalBenchArgs {
-    #[arg(long, default_value_t = 2000)]
-    pub zombies: u32,
-    #[arg(long, default_value_t = 300)]
-    pub ticks: u32,
-    #[arg(long, default_value_t = 42)]
-    pub seed: u32,
-    /// Print this many of the slowest ticks, with their tick numbers.
-    #[arg(long, default_value_t = 0)]
-    pub slowest: usize,
-    /// Stand the horde in the generated town instead of the slice's neighbourhood.
-    #[arg(long)]
-    pub town: bool,
-    #[arg(long)]
-    pub json: bool,
 }
 
 /// Where the agent front ends may read and write files.
