@@ -297,8 +297,8 @@ pub fn replay_playback<G: Game>(
         replay.game,
         G::NAME
     );
-    let config: G::Config = serde_json::from_value(replay.config).context("the replay's config")?;
-    let session = Session::new(config, replay.seed, SNAPSHOT_EVERY)?;
+    // The replay's config, seed and launch context (E4), its version checked.
+    let session = Session::<G>::from_replay(&replay, SNAPSHOT_EVERY)?;
     let inputs = runtime::game_runner::ReplayInputs {
         inputs: replay.inputs,
         speed,

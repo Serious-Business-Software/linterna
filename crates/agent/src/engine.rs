@@ -10,7 +10,7 @@
 
 use fixed::StateHash;
 use game::DrawList;
-use game::replay::{GAME_REPLAY_VERSION, GameReplay};
+use game::replay::{GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe, describe_plan};
 use render::compose::GameFrame;
 use std::path::{Path, PathBuf};
@@ -310,13 +310,7 @@ impl Engine {
         progress: &dyn Progress,
     ) -> Result<Response, AgentError> {
         let replay = read_replay(&self.resolve(path)?)?;
-        if replay.version != GAME_REPLAY_VERSION {
-            let message = format!(
-                "replay version {} is not supported (this build reads version {GAME_REPLAY_VERSION})",
-                replay.version
-            );
-            return Err(error(ErrorCode::Replay, message));
-        }
+        supported(&replay)?;
         let entry = self.replay_entry(&replay)?;
         let total = replay.inputs.len();
         let target = tick.map_or(total, |t| t as usize);
@@ -328,7 +322,7 @@ impl Engine {
             let message = format!("tick {target} is past the end of the replay at tick {total}");
             return Err(error(ErrorCode::Replay, message));
         }
-        let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
+        let mut session = open_replay(entry, &replay)?;
         let inputs = &replay.inputs[..target];
         let ran = run_ticks(session.as_mut(), target as u32, progress, |s, done| {
             s.step(&inputs[done as usize]);
@@ -353,10 +347,7 @@ impl Engine {
     fn verify(&self, path: &Path, progress: &dyn Progress) -> Result<Response, AgentError> {
         let replay = read_replay(&self.resolve(path)?)?;
         let entry = self.replay_entry(&replay)?;
-        if replay.version != GAME_REPLAY_VERSION {
-            let message = format!("unsupported replay version {}", replay.version);
-            return Err(error(ErrorCode::Replay, message));
-        }
+        supported(&replay)?;
         let total = replay.inputs.len();
         if replay.hashes.len() != total || replay.events.len() != total {
             let message = "inputs, hashes and events have different lengths".to_string();
@@ -376,7 +367,7 @@ impl Engine {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut session = (entry.open)(replay.config.clone(), replay.seed)?;
+        let mut session = open_replay(entry, &replay)?;
         let mut found = None;
         run_ticks(session.as_mut(), total as u32, progress, |s, t| {
             let i = t as usize;
@@ -533,6 +524,27 @@ fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {
 }
 
 /// Reads a replay file. A parse failure names the file, line and column but quotes nothing from it.
+/// Refuses a replay this build cannot read: version 1 without a launch context, or version 2 with one (E4).
+fn supported(replay: &GameReplay) -> Result<(), AgentError> {
+    game::replay::supported_version(replay).map_err(|_| {
+        let message = format!(
+            "replay version {} is not supported (this build reads version {GAME_REPLAY_VERSION}, and version \
+             {GAME_REPLAY_LAUNCH_VERSION} with a launch context)",
+            replay.version
+        );
+        error(ErrorCode::Replay, message)
+    })
+}
+
+/// A replay's session at tick 0: its game, config and seed, with its launch context when it has one.
+fn open_replay(entry: &GameEntry, replay: &GameReplay) -> Result<Box<dyn DynSession>, AgentError> {
+    let session = (entry.open)(replay.config.clone(), replay.seed)?;
+    match &replay.launch {
+        Some(launch) => session.relaunch(launch),
+        None => Ok(session),
+    }
+}
+
 fn read_replay(path: &Path) -> Result<GameReplay, AgentError> {
     let text = std::fs::read_to_string(path).map_err(|e| io_error("read", path, &e))?;
     serde_json::from_str(&text).map_err(|e| {

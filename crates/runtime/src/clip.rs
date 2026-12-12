@@ -9,7 +9,7 @@
 use crate::screenshot::Screenshots;
 use fixed::StateHash;
 use game::Game;
-use game::replay::{GAME_REPLAY_VERSION, GameReplay};
+use game::replay::GameReplay;
 use game::session::Session;
 use render::clip::{GifWriter, frame_delay_cs};
 use render::readback::RgbaImage;
@@ -75,17 +75,13 @@ pub fn clip_each<G: Game>(
         G::NAME
     );
     anyhow::ensure!(
-        replay.version == GAME_REPLAY_VERSION,
-        "replay version {} is not {GAME_REPLAY_VERSION}",
-        replay.version
-    );
-    anyhow::ensure!(
         replay.hashes.len() == replay.inputs.len(),
         "the replay's inputs and hashes have different lengths"
     );
     let ticks = u32::try_from(replay.inputs.len())?;
     let mut wanted = spec.ticks(ticks)?.peekable();
-    let mut session = Session::<G>::from_json(replay.config.clone(), replay.seed, u32::MAX)?;
+    // Checks the version (1, or 2 with a launch context) and starts with the replay's context (E4).
+    let mut session = Session::<G>::from_replay(replay, u32::MAX)?;
     let mut shots = Screenshots::for_game::<G>(None)?;
     for tick in 0..=spec.to {
         if tick > 0 {

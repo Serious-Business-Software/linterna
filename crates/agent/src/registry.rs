@@ -3,6 +3,7 @@
 use crate::engine::{Progress, REPORT_EVERY};
 use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
+use game::launch::LaunchContext;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
 use game::session::{Session, SessionError};
 use game::widget::Rejection;
@@ -52,6 +53,15 @@ pub trait DynSession: Send {
     fn ui_rejection(&self) -> Option<Rejection> {
         None
     }
+    /// The same game, config and seed at tick 0 with a replay's launch context (E4), so a recorded launched
+    /// session replays as it ran. The default refuses: a session type must say how it carries a context.
+    fn relaunch(&self, _launch: &LaunchContext) -> Result<Box<dyn DynSession>, AgentError> {
+        Err(AgentError {
+            code: ErrorCode::Replay,
+            message: format!("{} sessions cannot carry a launch context", self.game()),
+            valid: Vec::new(),
+        })
+    }
 }
 
 /// Maps a session failure to an agent error, keeping its message.
@@ -77,6 +87,12 @@ where
 {
     fn game(&self) -> &'static str {
         G::NAME
+    }
+    fn relaunch(&self, launch: &LaunchContext) -> Result<Box<dyn DynSession>, AgentError> {
+        let session = self
+            .relaunched(Some(launch.clone()))
+            .map_err(session_error)?;
+        Ok(Box::new(session))
     }
     fn tick(&self) -> u32 {
         self.tick_index()
