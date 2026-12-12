@@ -5,6 +5,7 @@ pub mod atlas;
 pub mod bench;
 pub mod capture;
 pub mod chain;
+pub mod clip;
 pub mod compare;
 pub mod compose;
 pub mod draw_list;

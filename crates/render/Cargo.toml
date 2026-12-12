@@ -19,6 +19,7 @@ pollster = "0.4"
 anyhow = "1"
 rayon = "1"
 png = "0.17"
+gif = { version = "0.13", default-features = false, features = ["std", "color_quant"] }
 
 [dev-dependencies]
 naga = { version = "30.0.2", features = ["msl-out", "spv-out"] }
