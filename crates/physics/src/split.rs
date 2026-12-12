@@ -78,7 +78,7 @@ pub fn split_convex(
 
 /// `2 pi` in Q16.16: the lever term of a turning body's point velocity, since
 /// `Velocity::angular` is in turns per second.
-const TAU: i128 = 411_775;
+pub(crate) const TAU: i128 = 411_775;
 const ONE: i128 = 1 << 16;
 
 /// A convex collider's area, mass, centroid and inertia.

@@ -93,7 +93,8 @@ struct TileNormalPoints {
 }
 
 /// The newest `fixed` revision. Revision 2 holds CCD bodies past `ccd_budget` at their last safe
-/// pose and reports them (fixed rule 5).
+/// pose and reports them (fixed rule 5), and treats `Velocity::angular` as turns per second in the
+/// contact and joint solve, as the integrator does.
 pub const FIXED_REVISION_LATEST: u32 = 2;
 
 /// The canonical fixed-point profile at revision 1, the behavior existing replays, checkpoints and
@@ -2512,6 +2513,23 @@ impl FixedWorld {
         let center = relative_vec(&self.config, body.pose.position)?;
         let lever = point.sub(center);
         let angular = body.velocity.angular;
+        if self.at_least(2) {
+            // `angular` is in turns per second, so the lever term is `tau w x r`, rounded once.
+            let push = |r: Fx| {
+                let raw = geom::round_div(
+                    crate::split::TAU * i128::from(angular.raw()) * i128::from(r.raw()),
+                    1 << 32,
+                )
+                .ok()
+                .and_then(|raw| i32::try_from(raw).ok())
+                .ok_or(PhysicsError::LimitExceeded("point velocity"))?;
+                Ok::<Fx, PhysicsError>(Fx(raw))
+            };
+            return Ok(body
+                .velocity
+                .linear
+                .add(Vec2Fx::new(push(lever.y.neg())?, push(lever.x)?)));
+        }
         Ok(body.velocity.linear.add(Vec2Fx::new(
             angular.mul(lever.y).neg(),
             angular.mul(lever.x),
@@ -2558,13 +2576,30 @@ impl FixedWorld {
         }
         let lever = self.lever_arm(id, point)?;
         let angular_inverse = self.inverse_inertia(id);
+        let turns = self.at_least(2);
         let body = self
             .bodies
             .get_mut(&id)
             .ok_or(PhysicsError::MissingBody(id))?;
         body.velocity.linear = body.velocity.linear.add(impulse.scale(inverse));
-        let torque = lever.x.mul(impulse.y).sub(lever.y.mul(impulse.x));
-        body.velocity.angular = body.velocity.angular.add(torque.mul(angular_inverse));
+        let change = if turns {
+            // The angular impulse `r x J / I` is in radians per second; the body stores turns per
+            // second, so divide by tau, rounding once.
+            let torque = i128::from(lever.x.raw()) * i128::from(impulse.y.raw())
+                - i128::from(lever.y.raw()) * i128::from(impulse.x.raw());
+            geom::round_div(
+                torque * i128::from(angular_inverse.raw()),
+                crate::split::TAU << 16,
+            )
+            .ok()
+            .and_then(|raw| i32::try_from(raw).ok())
+            .map(Fx)
+            .ok_or(PhysicsError::LimitExceeded("angular impulse"))?
+        } else {
+            let torque = lever.x.mul(impulse.y).sub(lever.y.mul(impulse.x));
+            torque.mul(angular_inverse)
+        };
+        body.velocity.angular = body.velocity.angular.add(change);
         Ok(())
     }
 
