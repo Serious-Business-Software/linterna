@@ -7152,3 +7152,11 @@ Plan: the HTTP cloud saves backend (`cloud_http`, next step) talks to its server
 The first failing test is `xtask/tests/gate_approves_ureq.rs`; on the parent it fails with "cloud_http depends on `ureq` (normal): not approved".
 
 Results: the test passes with the change.
+
+## [SV-14a] Cloud saves over HTTP
+
+Plan: a new crate, `cloud_http`, with `HttpBackend`: a `CloudBackend` for any server that speaks the cloud saves protocol (documented in the next step), over `ureq` 3 with rustls (SV-12, SV-13). `HttpBackend::connect(url, Credentials { player, device, token })` reads `GET /v1/limits` for its capabilities (conditional writes always). `list` is `GET /v1/games/:game/saves`; `download` is `GET` on a slot, its version in `ETag` and its metadata in `X-Content-Hash`, `X-Saved-At`, `X-Tick` and `X-Tombstone`; `upload` is `PUT` with `If-None-Match: *` or `If-Match: "<version>"` and the same headers, answered with the stored slot as JSON; `remove` is `DELETE` with `If-Match`. Answers become the errors sync acts on: 401 and 403 `Unauthorized`; 409 `conflict` (with the current slot) and `slot_limit`; 413 `TooLarge`; 408, 429, 5xx and any network failure `Unavailable` (sync tries again later). Every request has a 30 s timeout, follows no redirects (the token is never sent elsewhere) and reads at most 64 MiB. Game and slot names must be plain (`[A-Za-z0-9_-]`), so paths need no escaping. `id()` is the server and the player, never the token, and `Credentials` prints no token.
+
+The first failing test is `crates/cloud_http/tests/http_backend.rs`, which does not compile on the parent because the crate is missing. Its support module is a small server speaking the protocol, in memory on a local port.
+
+Results: the backend passes the conformance suite against that server (with size and slot limits, so no case is skipped); its id holds no token; a wrong token is `Unauthorized`, 503 and 429 and a closed port are `Unavailable`, and an unsafe name is refused before any request; two devices sync a save through the server. Clippy, the no-default-features check and `cargo deny` pass.
