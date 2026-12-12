@@ -7,6 +7,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod slots;
+pub use slots::{Listed, MemoryStore, SaveStore, Saves, valid_slot};
+
 /// The `format` every save document carries.
 pub const SAVE_FORMAT: &str = "linterna-save";
 /// The newest envelope version this engine writes and reads.

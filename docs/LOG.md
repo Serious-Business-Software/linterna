@@ -7008,3 +7008,11 @@ Plan: `game::save` holds the save format. A game opts in with `SaveGame: Game<St
 The first failing test is `crates/game/tests/save_files.rs`, which does not compile on the parent because `game::save` is missing; its test games are in `crates/game/tests/keeper/mod.rs`.
 
 Results: saves at ticks 0, 1, 37 and 250 load and give the uninterrupted run's hashes for every tick to 400; the details round-trip; truncated text and changed tick, seed and label bytes are `Corrupt`; a missing checksum is named; other JSON is `NotASave`; a newer envelope is `NewerFormat`; a version 1 save is migrated and plays on like the version 1 game; a newer state is `NewerState`; a failed or missing migration names the version; another game's save is `WrongGame`; a saved config the game rejects is `Config`; a state with a skipped hashed field is refused when saving; a field added in a later release loads with its default. fmt and clippy pass.
+
+## [SV-3] Named save slots in a store
+
+Plan: `SaveStore` is where save documents live (read, write all at once, remove, list), with `MemoryStore` for tests and hosts with no storage. `Saves<G, S>` is one game's slots in a store: `save(slot, &session, saved_at_ms)`, `load(slot, snapshot_every)`, `info`, `list` and `delete`. `valid_slot` allows 1 to 40 lowercase letters, digits, `_` and `-` (some file systems ignore case), refuses Windows device names and keeps `linterna-` for the engine; `list` sorts by name, hides other names and lists a damaged save with its error instead of hiding it.
+
+The first failing test is `crates/game/tests/save_slots.rs`, which does not compile on the parent because the store and `Saves` are missing.
+
+Results: saves are saved, listed, loaded (playing on like the original), replaced and deleted by name; a store whose write fails keeps the previous save; a damaged slot is listed as `Corrupt`; bad names are `BadSlotName` for save, load and delete; engine slots are hidden; another game's save is `WrongGame`. fmt and clippy pass.
