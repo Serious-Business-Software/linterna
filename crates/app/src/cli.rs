@@ -190,8 +190,9 @@ pub struct GameCaptureArgs {
     pub tick: u32,
     #[arg(long)]
     pub out: PathBuf,
-    #[arg(long, value_parser = parse_size, default_value = "1280x720")]
-    pub size: [u32; 2],
+    /// The image size; the game's screen size by default (1280x720 for a landscape game).
+    #[arg(long, value_parser = parse_size)]
+    pub size: Option<[u32; 2]>,
     #[command(flatten)]
     pub opts: GameOpts,
 }

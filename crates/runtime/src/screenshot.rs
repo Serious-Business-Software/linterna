@@ -16,6 +16,28 @@ pub use render::readback::RgbaImage;
 /// The window's starting size and the virtual screen's size, in pixels.
 pub const SIZE: [u32; 2] = [1280, 720];
 
+/// The size a capture of a game with `screen` takes when none is given (F9 reports, `game-capture`): [`SIZE`] for
+/// the landscape screen, the screen's own size for any other (E5 rule 14).
+pub fn size_for(screen: game::Screen) -> [u32; 2] {
+    match screen == game::Screen::LANDSCAPE {
+        true => SIZE,
+        false => screen.size.map(u32::from),
+    }
+}
+
+/// The draw context a capture of `G` at `size` draws with on `platform`: the screen's view at that size.
+fn capture_ctx<G: Game>(size: [u32; 2], platform: Platform) -> game::progress::DrawCtx<'static> {
+    let setup = game::ScreenSetup {
+        screen: G::SCREEN,
+        ..game::ScreenSetup::default()
+    };
+    game::progress::DrawCtx {
+        platform,
+        screen: Some(setup.place(size).view),
+        ..game::progress::DrawCtx::plain()
+    }
+}
+
 /// A headless GPU kept open for any number of screenshots. Opening one takes a moment, so a test or example that
 /// takes several shots should keep one. It is rebuilt only when a game with its own shaders follows another game.
 pub struct Screenshots {
@@ -48,7 +70,7 @@ impl Screenshots {
 
     /// Draws `session`'s current state at `size` (width and height in pixels) and returns the pixels. The world
     /// is framed by the game's `view` (or its plan's cameras) at the image's aspect, and screen-space items by the
-    /// 1280x720 virtual screen, as in a window of that size.
+    /// game's virtual screen (`Game::SCREEN`) placed in the image, as in a window of that size.
     pub fn image<G: Game>(
         &mut self,
         session: &Session<G>,
@@ -65,10 +87,7 @@ impl Screenshots {
         size: [u32; 2],
         platform: &Platform,
     ) -> anyhow::Result<RgbaImage> {
-        let ctx = game::progress::DrawCtx {
-            platform: *platform,
-            ..game::progress::DrawCtx::plain()
-        };
+        let ctx = capture_ctx::<G>(size, *platform);
         let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
         Ok(self.drawn_with(session, size, draw)?.0)
     }
@@ -80,7 +99,7 @@ impl Screenshots {
         session: &Session<G>,
         size: [u32; 2],
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
-        let ctx = game::progress::DrawCtx::plain();
+        let ctx = capture_ctx::<G>(size, Platform::default());
         self.drawn_with(
             session,
             size,
@@ -105,12 +124,21 @@ impl Screenshots {
         let mut list = game::DrawList::default();
         draw(state, &mut list);
         // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
-        ui::draw_capture(&game::UiTree::of::<G>(state), &G::view(state), &mut list);
+        ui::draw_capture_on(
+            &game::UiTree::of::<G>(state),
+            &G::view(state),
+            G::SCREEN,
+            &mut list,
+        );
         let mut plan = game::RenderPlan::default();
         G::render(state, &mut plan);
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
         let tick = session.tick_index();
         let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
+        self.capturer.set_screen(game::ScreenSetup {
+            screen: G::SCREEN,
+            ..game::ScreenSetup::default()
+        });
         let (image, report) = self.capturer.capture_frame(&frame, size)?;
         let described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
         Ok((image, described))

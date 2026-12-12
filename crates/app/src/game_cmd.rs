@@ -84,7 +84,7 @@ impl From<GameCaptureArgs> for GameCommand {
             common: a.opts.into(),
             tick: a.tick,
             out: a.out,
-            size: a.size,
+            size: a.size.unwrap_or(DEFAULT_SIZE),
         }
     }
 }
@@ -97,6 +97,10 @@ impl From<GameStateArgs> for GameCommand {
         }
     }
 }
+
+/// `GameCommand::Capture`'s size meaning the game's own (`screenshot::size_for`): `game-capture` without `--size`.
+/// No image is zero pixels, so it never names a real size.
+pub const DEFAULT_SIZE: [u32; 2] = [0, 0];
 
 /// Renders the session's current state offscreen at `size`.
 pub fn capture_image<G: Game>(session: &Session<G>, size: [u32; 2]) -> anyhow::Result<RgbaImage> {
@@ -266,6 +270,10 @@ pub fn execute_with_audio<G: Game>(
             out,
             size,
         } => {
+            let size = match size {
+                DEFAULT_SIZE => runtime::screenshot::size_for(G::SCREEN),
+                size => size,
+            };
             let session = session_at::<G>(default_json, &common, tick)?;
             let (image, plan) = capture_described(&session, size)?;
             image.write_png(&out)?;

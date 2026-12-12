@@ -172,7 +172,20 @@ pub fn draw_settled(
 /// default theme, the headless environment and no string tables (a key shows as `[missing: key]`), framed by the
 /// game's `view`. The window's theme and strings are its own; a capture does not know them.
 pub fn draw_capture(tree: &UiTree, view: &View, out: &mut DrawList) -> Vec<UiWarning> {
-    let env = UiEnv::headless();
+    draw_capture_on(tree, view, game::Screen::LANDSCAPE, out)
+}
+
+/// `draw_capture` laid out on the game's `screen` (`Game::SCREEN`, E5 rule 14).
+pub fn draw_capture_on(
+    tree: &UiTree,
+    view: &View,
+    screen: game::Screen,
+    out: &mut DrawList,
+) -> Vec<UiWarning> {
+    let env = UiEnv {
+        screen,
+        ..UiEnv::headless()
+    };
     let strings = Strings::new(None, &env.locale);
     draw_settled(tree, Some(view), &Theme::default(), &env, &strings, out)
 }

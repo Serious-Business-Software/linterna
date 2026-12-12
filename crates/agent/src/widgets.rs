@@ -90,7 +90,10 @@ pub(crate) fn describe(
     s: &dyn DynSession,
     args: Option<&UiEnvArgs>,
 ) -> Result<Response, AgentError> {
-    let env = env(args)?;
+    let env = UiEnv {
+        screen: s.screen(),
+        ..env(args)?
+    };
     let (tree, layout, warnings) = laid_out(s, &env);
     let strings = Strings::new(None, &env.locale);
     Ok(Response::Ui {
@@ -102,7 +105,11 @@ pub(crate) fn describe(
 
 /// The action a press of `dir` records from the session's current focus, as the headless layout places it.
 pub(crate) fn navigate(s: &dyn DynSession, dir: UiDir) -> Option<UiAction> {
-    let (tree, layout, _) = laid_out(s, &UiEnv::headless());
+    let env = UiEnv {
+        screen: s.screen(),
+        ..UiEnv::headless()
+    };
+    let (tree, layout, _) = laid_out(s, &env);
     Resolver::navigate(&tree, &layout, dir)
 }
 

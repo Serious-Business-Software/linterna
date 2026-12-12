@@ -45,6 +45,10 @@ pub trait DynSession: Send {
     fn shaders(&self) -> &'static [ShaderSource] {
         &[]
     }
+    /// The game's virtual screen (`Game::SCREEN`); the default is the landscape screen.
+    fn screen(&self) -> game::Screen {
+        game::Screen::LANDSCAPE
+    }
     /// The game's widget tree for the current state (`Game::ui`); the default declares nothing.
     fn ui_tree(&self) -> UiTree {
         UiTree::default()
@@ -166,6 +170,9 @@ where
     }
     fn ui_tree(&self) -> UiTree {
         UiTree::of::<G>(self.state())
+    }
+    fn screen(&self) -> game::Screen {
+        G::SCREEN
     }
     fn ui_rejection(&self) -> Option<Rejection> {
         Session::ui_rejection(self)

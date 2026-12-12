@@ -240,7 +240,7 @@ impl Engine {
         let mut draw = DrawList::default();
         s.draw(&mut draw);
         // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
-        ui::draw_capture(&s.ui_tree(), &s.view(), &mut draw);
+        ui::draw_capture_on(&s.ui_tree(), &s.view(), s.screen(), &mut draw);
         let capturer = match &mut self.capturer {
             Some(c) => c,
             None => self
@@ -259,6 +259,10 @@ impl Engine {
             s.tick(),
             s.tick_rate(),
         );
+        capturer.set_screen(game::ScreenSetup {
+            screen: s.screen(),
+            ..game::ScreenSetup::default()
+        });
         let (image, report) = capturer
             .capture_frame(&frame, size)
             .map_err(capture_error)?;

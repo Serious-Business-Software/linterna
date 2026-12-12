@@ -6782,3 +6782,11 @@ Plan: the portrait contract's rule 13. `Toasts::draw_on` and `captions::draw_on`
 The first failing test is `crates/runtime/tests/overlays_follow_the_screen.rs`, which does not compile on the parent because `Toasts::draw_on` and `captions::draw_on` are missing.
 
 Results: on 720 by 1280 the toast centres on 720; captions sit 24 above the bottom safe inset of 1280 and centre in the safe width; the touch pad rests at (180, 1120) with Action at (600, 1160) and Start at (360, 40), a touch at the top middle presses Start, right of 360 Action, left of it the stick; on the landscape screen every overlay draws and presses exactly as before. Clippy and fmt pass; the `runtime` suite passes.
+
+## [E5-7] Captures use the game's screen
+
+Plan: the portrait contract's rule 14. `Screenshots` places `G::SCREEN` in every capture (`Capturer::set_screen`), draws with a context whose `screen` is the placement's view at the capture size, and lays the widgets out on that screen (`ui::draw_capture_on`). `screenshot::size_for` is 1280 by 720 for the landscape screen and the screen's size otherwise; F9 reports capture at it. `game-capture` without `--size` captures at it (the command carries `DEFAULT_SIZE`, zero by zero, for "the game's own size"); an explicit size keeps working. The agent gains `DynSession::screen`; its `ui` command lays out with `env.screen` set to it and its `capture` places it. The agent's capture still draws with `Game::draw`, so it has no draw context to carry the view.
+
+The first failing tests are `crates/agent/tests/agents_lay_out_portrait_games.rs` and `crates/app/tests/captures_use_the_games_screen.rs`, which do not compile on the parent because `DynSession::screen`, `screenshot::size_for` and `game_cmd::DEFAULT_SIZE` are missing.
+
+Results: the agent lists a bottom-right panel of a portrait game at 620,1230 (with and without an environment) and of a landscape game at 1180,670; sessions report their screens; `game-capture` writes a 720 by 1280 PNG for a portrait game by default and 300 by 200 when asked; a capture's draw context sees the whole portrait screen, and a 1280 by 720 capture shows the frame centred with background beside it; landscape sizes are unchanged. Clippy and fmt pass; the `runtime`, `app`, `agent` and `ui` suites pass.

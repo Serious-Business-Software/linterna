@@ -71,7 +71,7 @@ pub fn save_with<G: Game>(
     quality: Option<game::render::Quality>,
 ) -> anyhow::Result<PathBuf> {
     let shot = crate::screenshot::Screenshots::for_game::<G>(quality)
-        .and_then(|mut shots| shots.image(session, SCREENSHOT_SIZE));
+        .and_then(|mut shots| shots.image(session, crate::screenshot::size_for(G::SCREEN)));
     let shot = match shot {
         Ok(image) => Some(image),
         Err(e) => {
