@@ -475,6 +475,79 @@ Each new session gets a fresh seed from the device, unless `linterna::play(confi
 
 The profile lives where the achievements do: the `linterna-profile-<name>` slot in the saves folder (`progress_saves` moves it, `None` keeps nothing), beside the config for `linterna play`, and `localStorage` under `linterna.profile.<name>` on the web. Set-aside copies are kept, never replaced: in `localStorage` they accumulate under `linterna.profile.<name>.unreadable`, `.unreadable-2` and so on until the page's storage is cleared, and on desktop and iOS beside the save, up to 1,000. Replays, headless runs and the agent tools never write it. A game under `Shell` does not get a launch context. A replay of a launched session is version 2 and carries the context in its `launch` field; replays of other games stay version 1, byte for byte as before.
 
+## Saves
+
+A game saves its progress by keeping its state in a slot and loads it back into a session that plays on exactly as the original run would have: the same hash after every following tick, given the same inputs. Saves are separate from replays and from `Shell`'s replay-based `SaveSlot`. A save holds one state, not a history, so it stays small however long the game has been played.
+
+A game opts in with `SaveGame`. Its state must also be `Deserialize`, and must read back exactly as it was written (a `#[serde(skip)]` field the hash covers is refused when saving):
+
+```rust
+use linterna::saves::{Migrating, SaveGame};
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct State { /* ... */ }
+
+impl SaveGame for CoinRush {
+    const GAME_VERSION: &'static str = env!("CARGO_PKG_VERSION"); // shown beside a save
+    const SLOTS: &'static [&'static str] = &["auto", "slot-1", "slot-2"];
+
+    fn label(state: &State) -> String {
+        format!("Round {}", state.round) // shown in a list of saves
+    }
+}
+```
+
+`linterna::play(config).saves().run()` turns saving on in the window, on the desktop and on iOS. F5 saves to the slot `quick` and F8 loads it (set `QUICK_SAVE_KEYS` to `false` to keep saving to the game's own menus; a game that binds F5 or F8 itself keeps them). From `tick`, `ctx.save_to(0)` saves to the first of `SLOTS` as the state is after that tick, and `ctx.load_from(0)` replaces the game with that save after the tick. Like achievements these are output, never state: headless runs, replays and the agent tools ignore them. A toast says "Saved", "Loaded" or why not ("No save in quick", "Made by a newer version of the game"). Saves are written off the frame thread, so a save never stalls a frame.
+
+The saves sit in `saves/slots` inside the game's data folder (`linterna::data_dir`), one `<slot>.json` each. A save replaces its file all at once (a temporary file, flushed, renamed over the old one, then the folder flushed), so a crash or a full disk mid-save leaves the previous save. Slot names are 1 to 40 lowercase letters, digits, `_` and `-`; names starting with `linterna-` are the engine's.
+
+Outside the window, `linterna::saves::Saves` keeps one game's slots in any `SaveStore`: `saves.save("slot-1", &session, now_ms)`, `saves.load("slot-1", snapshot_every)` (a `Session` at the saved tick), `saves.info`, `saves.list()` (every slot with its details, or why it cannot be read; a damaged save is listed, never hidden) and `saves.delete`. `linterna::saves::on_device::<G>()` is the window's folder; `MemoryStore` keeps them in memory for tests. A loaded session holds the ticks from its save on, so it cannot seek earlier or record a replay from tick 0 (`try_record` says so, and F9 refuses a bug report for it).
+
+When the state changes shape, old saves keep loading:
+
+- A new field with `#[serde(default)]` loads from older saves with its default. Nothing else is needed.
+- For anything else (a renamed or removed field, a new meaning), raise `STATE_VERSION` and teach `migrate` the step from the previous version. It runs once per version until the save is current, on the saved state and config as JSON:
+
+```rust
+impl SaveGame for CoinRush {
+    const STATE_VERSION: u32 = 2; // version 1 called `coins` `count`
+
+    fn migrate(from: u32, save: &mut Migrating) -> Result<(), String> {
+        match from {
+            1 => {
+                let state = save.state.as_object_mut().ok_or("not an object")?;
+                let count = state.remove("count").ok_or("no count")?;
+                state.insert("coins".into(), count);
+                Ok(())
+            }
+            _ => Err(format!("unknown state version {from}")),
+        }
+    }
+}
+```
+
+A save the game cannot read is refused with a clear `SaveError`, never guessed at: `NewerState` (made by a newer version of the game), `NewerFormat` (a newer Linterna), `Migration` (no step from that version), `WrongGame`, `Corrupt` (the checksum at the end of every save does not match, or the state does not parse) and `NotASave`. `STATE_VERSION` covers the saved config's shape too.
+
+A test that every game with saves should have: save at some tick, load, and check the hashes match the uninterrupted run.
+
+```rust
+#[test]
+fn a_loaded_save_plays_on_like_the_original() {
+    let mut saves = Saves::<CoinRush, _>::new(MemoryStore::default());
+    let mut full = Session::<CoinRush>::new(Config::default(), 7, 60).unwrap();
+    for t in 0..300 {
+        full.step(&input_at(t));
+    }
+    saves.save("test", &full, 0).unwrap();
+    let mut loaded = saves.load("test", 60).unwrap();
+    for t in 300..600 {
+        assert_eq!(loaded.step(&input_at(t)), full.step(&input_at(t)));
+    }
+}
+```
+
+The starter game made by `cargo xtask new` saves this way already, and its tests include that check.
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
@@ -928,5 +1001,7 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 ## Known gaps
 
 - Game Center is not connected; achievements and high scores are kept on the device only.
+- The web player does not act on save requests or the quick-save keys yet. A game can keep slots in the browser itself with `Saves` over `web::saves::WebSaves` (one `localStorage` entry per slot); browsers allow about 5 MiB a site, and Safari clears it after seven days without a visit.
+- Saves have no screenshot thumbnails, and do not sync between devices yet.
 - Images and sounds are embedded at build time and do not reload while the game runs; configs and shaders do.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

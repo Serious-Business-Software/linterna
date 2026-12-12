@@ -29,7 +29,7 @@ impl Default for Config {
 pub const HALF_W: i32 = 15;
 pub const HALF_H: i32 = 8;
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct State {
     #[serde(with = "linterna::game::serde_pos")]
     pub player: WorldPos,
@@ -191,5 +191,14 @@ impl Game for Starter {
             center: WorldPos::from_units(Fx::ZERO, Fx::ONE),
             half_height: Fx::from_int(HALF_H + 2),
         }
+    }
+}
+
+/// Saves: F5 saves and F8 loads in the window (see "Saves" in docs/GUIDE.md).
+impl linterna::saves::SaveGame for Starter {
+    const GAME_VERSION: &'static str = env!("CARGO_PKG_VERSION");
+
+    fn label(state: &State) -> String {
+        format!("{} coins", state.coins)
     }
 }

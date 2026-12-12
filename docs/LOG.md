@@ -7058,3 +7058,11 @@ Plan: `web::saves::WebSaves<S>` is the browser's `SaveStore`: one `localStorage`
 The first failing test is `crates/web/tests/web_saves.rs`, which does not compile on the parent because `web::saves` and `Storage::remove`/`keys` are missing.
 
 Results: saves are written to their own entries, listed by name, loaded to play on like the uninterrupted run and deleted, and other entries (controls, another game's save, an invalid name) are untouched; a full storage hands back its error and keeps the previous save; storage that cannot list or remove says so as a `Store` error while saving and loading still work. fmt, clippy (native and wasm32) and the web tests pass.
+
+## [SV-7] The starter saves, and the guide says how
+
+Plan: the starter's `State` is also `Deserialize`, and `impl SaveGame for Starter` gives its crate version as `GAME_VERSION` and labels a save by its coins; `main.rs` plays with `.saves()`, so F5 and F8 work in every new game from `cargo xtask new`. The template of game-agnostic tests that a new game gets gains `a_loaded_save_plays_on_like_the_original` (save at tick 300 in memory, load, and the next 300 ticks step alike), with no gameplay names in it. docs/GUIDE.md gains a "Saves" section (opting in, `.saves()`, the quick keys and `save_to`/`load_from`, where saves live and how they are written, the `Saves` API, migrations and the errors, and the test to copy) and its known gaps: the web player does not act on save requests yet (`WebSaves` and the browser's storage limits), and saves have no thumbnails or sync.
+
+The first failing test is `crates/starter/tests/starter_saves.rs`, which does not compile on the parent because `Starter` is not a `SaveGame`.
+
+Results: the starter saves at tick 400 with its label and version, and the loaded save steps like the original for 500 ticks; the template's four tests pass against the starter; the `xtask` new game tests pass. fmt and clippy pass.

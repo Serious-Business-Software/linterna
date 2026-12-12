@@ -7,6 +7,7 @@ fn main() -> anyhow::Result<()> {
     let config = starter::Config::default();
     linterna::play::<starter::Starter>(config)
         .config_file(concat!(env!("CARGO_MANIFEST_DIR"), "/starter.json"))
+        .saves()
         .run()
 }
 

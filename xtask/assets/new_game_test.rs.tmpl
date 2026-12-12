@@ -1,8 +1,10 @@
 //! Checks every game should pass, whatever it plays like: the same inputs give the same game, the config survives a
-//! trip through JSON, and the default config matches the JSON file. `cargo xtask new` copies only these tests into a
-//! new game, so none of them turn false when its gameplay changes. Add your own as the game takes shape.
+//! trip through JSON, the default config matches the JSON file, and a loaded save plays on like the original.
+//! `cargo xtask new` copies only these tests into a new game, so none of them turn false when its gameplay changes.
+//! Add your own as the game takes shape.
 
 use linterna::prelude::*;
+use linterna::saves::{MemoryStore, Saves};
 use starter::{Config, Starter};
 
 /// A varied but fixed input for each tick: every direction, and the action button now and then.
@@ -49,4 +51,15 @@ fn the_default_config_survives_a_trip_through_json() {
 fn the_default_matches_the_json_file() {
     let file: serde_json::Value = serde_json::from_str(include_str!("../starter.json")).unwrap();
     assert_eq!(file, serde_json::to_value(Config::default()).unwrap());
+}
+
+#[test]
+fn a_loaded_save_plays_on_like_the_original() {
+    let mut saves = Saves::<Starter, _>::new(MemoryStore::default());
+    let mut full = run(7, 300);
+    saves.save("test", &full, 0).unwrap();
+    let mut loaded = saves.load("test", 60).unwrap();
+    for tick in 300..600 {
+        assert_eq!(loaded.step(&inputs(tick)), full.step(&inputs(tick)));
+    }
 }
