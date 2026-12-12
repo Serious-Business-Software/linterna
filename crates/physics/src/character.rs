@@ -483,8 +483,29 @@ fn support(shape: &Convex, normal: Vec2Fx) -> Fx {
 }
 
 /// Whether a one-way platform is far enough behind its front plane to be ignored.
+///
+/// `mover` is inflated by `skin`. A mover wholly behind the plane passes when its inflated front is
+/// more than the skin behind it. A mover partway through, with its core reaching past the plane,
+/// passes when its core's feet are more than the skin behind it; feet within the skin land.
 fn one_way_passed(solid: &StagedCollider, normal: Vec2Fx, mover: &Convex, skin: Fx) -> bool {
-    support(mover, normal).sub(support(&solid.shape, normal)) < skin.neg()
+    let plane = support(&solid.shape, normal);
+    let front = support(mover, normal).sub(plane);
+    front < skin.neg() || (front > skin && feet_behind(mover, normal, plane, skin))
+}
+
+/// A one-way platform's front normal when the core of the inflated `mover` reaches past its front
+/// plane, the side it lands from.
+fn landing_normal(solid: &StagedCollider, mover: &Convex, skin: Fx) -> Option<Vec2Fx> {
+    let normal = solid.one_way?;
+    (support(mover, normal).sub(support(&solid.shape, normal)) > skin).then_some(normal)
+}
+
+/// Whether the core feet of an inflated mover, its lowest core point along `normal`, lie more
+/// than the skin behind the plane at `plane` along `normal`.
+fn feet_behind(mover: &Convex, normal: Vec2Fx, plane: Fx, skin: Fx) -> bool {
+    let back = Vec2Fx::new(normal.x.neg(), normal.y.neg());
+    let feet = support(mover, back).neg().add(skin);
+    feet.sub(plane) < skin.neg()
 }
 
 fn eligible(solid: &StagedCollider, mover: &CharacterMover, request: &CharacterMove) -> bool {
@@ -513,9 +534,12 @@ fn sweep(
         {
             continue;
         }
-        let Some(hit) = cast(placed, &solid.shape, delta) else {
+        let Some(mut hit) = cast(placed, &solid.shape, delta) else {
             continue;
         };
+        // A one-way platform that was not passed holds a mover reaching past its front plane at
+        // that plane, even from a start that overlaps it: only motion into the plane is stopped.
+        hit.normal = hit.normal.or(landing_normal(solid, placed, request.skin));
         if let Some(normal) = hit.normal
             && dot(delta, normal) >= Fx::ZERO
             && (ignore_along || hit.toi == Fx::ZERO)
@@ -587,10 +611,20 @@ fn segment_hits<'v>(
         {
             return None;
         }
-        let hit = geom::segment_cast(placed, &staged.segment, delta)?;
+        let segment = &staged.segment;
+        let mut hit = geom::segment_cast(placed, segment, delta)?;
+        if segment.sided == Sidedness::One && hit.normal.is_none() {
+            // Partway through a one-sided segment: feet more than the skin behind its line pass,
+            // and feet within the skin land on its front, as for a convex one-way platform.
+            let front = geom::front_normal(segment.a, segment.b);
+            if feet_behind(placed, front, dot(segment.a, front), request.skin) {
+                return None;
+            }
+            hit.normal = Some(front);
+        }
         let normal = hit
             .normal
-            .or_else(|| geom::segment_contact(placed, &staged.segment).map(|c| c.normal));
+            .or_else(|| geom::segment_contact(placed, segment).map(|c| c.normal));
         let candidate = SweepHit {
             toi: hit.toi,
             collider: staged.id,
@@ -656,7 +690,7 @@ fn probe_direction(
         let Some(hit) = cast(placed, &solid.shape, delta) else {
             continue;
         };
-        let normal = match hit.normal {
+        let normal = match hit.normal.or(landing_normal(solid, placed, request.skin)) {
             Some(normal) => normal,
             None => match contact(placed, &solid.shape) {
                 Some(contact) => contact.normal,
