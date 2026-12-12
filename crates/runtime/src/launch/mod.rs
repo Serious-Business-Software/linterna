@@ -2,6 +2,8 @@
 //! and the one type every host steps its session through. See
 //! `docs/superpowers/specs/2026-12-12-launch-context-contract.md`.
 
+mod driver;
 mod store;
 
+pub use driver::{HostClock, LaunchDriver, MAX_PROFILE_BYTES, ScriptedClock, SeedPolicy};
 pub use store::{MemoryProfile, ProfileStore, SlotProfile, profile_slot};
