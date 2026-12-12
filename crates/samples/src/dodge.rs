@@ -1,4 +1,4 @@
-//! Dodge: a top-down survival game. Chasers spawn at the arena's edge and home in on the player; the score
+//! Dodge: a top-down game of staying alive. Chasers spawn at the arena's edge and home in on the player; the score
 //! is the number of ticks survived.
 
 use crate::sprites::{DODGE_CHASER, DODGE_FLOOR, DODGE_PLAYER};

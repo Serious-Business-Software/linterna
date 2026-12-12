@@ -52,7 +52,7 @@ impl GameEntry {
     }
 
     /// `G` played inside a [`Shell`](game::Shell) (title, pause and saves) with the shell's bindings, as the
-    /// survival game is: replays verify as `G` and saves load as `Shell<G>`.
+    /// game with a title and saves is: replays verify as `G` and saves load as `Shell<G>`.
     pub fn shell<G: Game + 'static>(name: &'static str, config: &'static str) -> GameEntry {
         GameEntry {
             shell_bindings: true,

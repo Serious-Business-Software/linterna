@@ -62,7 +62,20 @@ Opening the app starts the selected game. The build leaves distribution signing 
 The web command requires the wasm target and the version of `wasm-bindgen-cli` pinned in `Cargo.lock`; `cargo xtask web` and the web bundle install that version with `cargo install` when it is missing or another version is installed.
 It writes a static site under `dist/web-bundle/<game>/` with HTTP serving instructions.
 
-`cargo xtask web <game>` builds one browser game into `dist/web/<game>/` with a wasm module carrying only that game's code and assets (`pong`, `lantern`, `survival`, `playground`, `wickwood`, `juice` or `knockabout`); `cargo xtask web` alone builds every game's folder quicker, all sharing one module with every game in it.
+`cargo xtask web <game>` builds one browser game into `dist/web/<game>/` with a wasm module carrying only that game's code and assets (`pong`, `lantern`, `playground` or `teatime`); `cargo xtask web` alone builds every game's folder quicker, all sharing one module with every game in it.
+
+## Games built with Linterna
+
+Each of these lives in its own private repository under `Serious-Business-Software`, depends on the engine as a git dependency pinned to an engine commit, and runs the engine's command line over its own game with `cargo xtask` (see "A game in its own repository" in [docs/GUIDE.md](docs/GUIDE.md)):
+
+- `garland`: an endless Christmas match-3 in a portrait frame, with an iOS project.
+- `wickwood`: a lantern platformer through six levels of dark wood and caves, for the desktop, the browser and iOS.
+- `warren`: sneak through a lit cave past guards and gather every gem.
+- `knockabout`: a small 2.5D arena brawler for two players or one against the CPU, in the desktop and the browser.
+- `popfall`: aim, bank off the walls and pop three of a colour.
+- `survival`: a zombie stealth-survival slice, with its playtest bots and horde benchmark, in the desktop and the browser.
+
+`cargo xtask downstream` runs every game's tests against this checkout before an engine release.
 
 ## Documentation
 

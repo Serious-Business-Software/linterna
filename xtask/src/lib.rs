@@ -4,9 +4,9 @@ pub mod fonts;
 
 pub use devtools::{app_store, aseprite, assets, audio, ios, ios_xcode, scan_private};
 
-/// `cargo xtask web`: builds the browser versions of the engine's games into `dist/web/<game>/`, Teatime's
-/// included. `cargo xtask web <game>` builds one game with a module carrying only that game's code and assets. The
-/// build itself is `devtools::web`.
+/// `cargo xtask web`: builds the browser versions of the engine's games into `dist/web/<game>/`. `cargo xtask web
+/// <game>` builds one game with a module carrying only that game's code and assets. The build itself is
+/// `devtools::web`.
 pub mod web {
     use anyhow::Context;
     pub use devtools::web::*;

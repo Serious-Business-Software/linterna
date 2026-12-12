@@ -98,13 +98,11 @@ The session's tick and hash, without changing anything.
 
 ### capture
 
-Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. Only games registered in `crates/app` can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see the guide's "Screenshots without a window").
+Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file.
 
-For the survival map preview, start the agent front end with `linterna repl --previews`
-or `linterna mcp --previews`. Then open `survival` at the desired seed with
-`"/layout_overlay=true"` in `sets`, then capture at tick zero. Doors are orange,
-windows are cyan, containers are yellow, and the spawn perimeter is red. The
-standalone command is `cargo run -p app -- game-capture survival --tick 0 --out map.png --set /layout_overlay=true`.
+Only games registered in `crates/app` can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see the guide's "Screenshots without a window").
+
+A game in its own repository serves these same commands over its own catalog: its `cargo xtask` builds an `app::Catalog` of its games and hands the engine's command line to `app::tool::main`, so `cargo xtask repl`, `cargo xtask mcp` (with `--previews` for games it marks as previews) and `cargo xtask game-capture <game>` open its games, and its `.mcp.json` points an agent there. The survival repository's map preview, for example, is `cargo xtask game-capture survival --tick 0 --out map.png --set /layout_overlay=true`.
 
 ```json
 {"command": "capture", "session": "s1", "size": [640, 360]}

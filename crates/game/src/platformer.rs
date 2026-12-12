@@ -76,7 +76,7 @@ pub struct JumpConfig {
 }
 
 impl Default for JumpConfig {
-    /// Wickwood's jump in tiles per tick at 60 ticks a second: about three tiles high, 6 ticks of coyote time,
+    /// A jump in tiles per tick at 60 ticks a second: about three tiles high, 6 ticks of coyote time,
     /// 7 of buffering, and no apex hang.
     fn default() -> Self {
         Self {

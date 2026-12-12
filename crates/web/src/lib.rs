@@ -218,7 +218,8 @@ pub fn status() -> String {
     json
 }
 
-/// The kinds of event that end a game: Lantern's `caught` and `escaped`, Pong's `win`, Survival's `died`.
+/// The kinds of event that end a game: Lantern's `caught` and `escaped`, Pong's `win`, and `died` for a game that
+/// ends when its player dies.
 pub const END_EVENTS: &[&str] = &["caught", "escaped", "win", "died"];
 
 /// How a game ended: the end event's kind and id, and the ticks the round took.

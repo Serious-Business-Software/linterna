@@ -1,4 +1,4 @@
-//! Package a game crate as an iOS app (F-142): `cargo xtask ios wickwood --run <simulator udid>`.
+//! Package a game crate as an iOS app (F-142): `cargo xtask ios --run <simulator udid>` in a game's repository.
 //!
 //! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned;
 //! to run on a phone, use the Xcode project in `ios/<Name>/`, where Xcode signs with the team in its untracked

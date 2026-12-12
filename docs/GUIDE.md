@@ -9,9 +9,7 @@ From the repository root:
 ```sh
 cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
-cargo run -p samples --bin popfall      # aim, bank off the walls and pop three of a colour
 cargo run -p samples --bin tag          # two players on a split screen, with a minimap, a hit flash and a CRT
-cargo run -p samples --bin juice        # a tiny brawler: switch hit stop, shake, flash, slow motion, sparks, CRT and bloom
 cargo test -p samples                   # every sample, played headlessly
 ```
 
@@ -156,7 +154,7 @@ out.push(
 );
 ```
 
-`crates/warren` lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
+The `warren` game repository (see the README's list of games) lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
 
 ## Colour vision filters
 
@@ -298,11 +296,11 @@ A replay becomes a clip the same way: `linterna::clip::save_gif::<MyGame>(&repla
 
 ## Watch a run
 
-A game listed in `crates/app/src/registry.rs` can be recorded and played back in a window, with sound:
+A game listed in `crates/app/src/registry.rs` (or, in a game's own repository, in its `cargo xtask` catalog, with `cargo xtask` in place of `cargo run -p app --bin linterna --`) can be recorded and played back in a window, with sound:
 
 ```sh
-cargo run -p app --bin linterna -- game-run survival --ticks 3600 --record run.json
-cargo run -p app --bin linterna -- play survival --replay run.json --speed 2
+cargo run -p app --bin linterna -- game-run pong --ticks 3600 --record run.json
+cargo run -p app --bin linterna -- play pong --replay run.json --speed 2
 ```
 
 `linterna play <game> --config file.json` also reloads the config file when it changes.
@@ -642,7 +640,7 @@ out.push_in(Space::Screen, 9000, true, DrawItem::Fill {
 - A heavier fall: `fall_gravity` applies when still or falling, `rise_gravity` going up, capped at `max_fall`.
 - An optional hang at the top: while jump is held and the vertical speed is within `apex_speed` of zero, gravity is `apex_gravity`. It is off (`apex_speed` 0) by default.
 
-Speeds are world units per tick, positive up. The defaults are Wickwood's jump in tiles at 60 ticks a second, about three tiles high. `JumpConfig` is `serde(default)`, so a config file sets only what it changes, with fixed-point fields as raw integers (`65536` is one). Keep one `Jump` per player in your state; it saves with serde and hashes with `h.write(&self.jump)`.
+Speeds are world units per tick, positive up. The defaults are a jump in tiles at 60 ticks a second, about three tiles high, with 6 ticks of coyote time and 7 of buffering. `JumpConfig` is `serde(default)`, so a config file sets only what it changes, with fixed-point fields as raw integers (`65536` is one). Keep one `Jump` per player in your state; it saves with serde and hashes with `h.write(&self.jump)`.
 
 Each tick, tell it whether the player stood on the ground after last tick's move, whether jump is held and the vertical speed, and move by the speed it gives back:
 
@@ -697,6 +695,15 @@ fn tick(state: &mut MyState, inputs: &Inputs, ctx: &mut TickCtx) {
 ```
 
 `slow_motion(updates, per, ticks)` takes any ratio below one, such as `(2, 3)` for two thirds speed, spread evenly and starting with an update. The rules when calls overlap: a new hit stop extends rather than stacks (the freeze lasts the longer of what is left and the new length), a new slow motion replaces the current one, and a hit stop pauses slow motion, whose ticks do not count down while frozen. `resume()` ends both. `updates()` counts the ticks the update has run, a clock that stops and slows with the game, so animation clips and tweens timed by it freeze and slow too, while ones timed by `ctx.tick()` keep going. The window and the web player keep drawing during a hit stop: a frozen state draws the same frame again.
+
+## Game feel
+
+A few small pieces make hits land. Each is game state: it saves with serde, hashes with the rest, and plays back exactly in a replay.
+
+- **Screen shake.** `ScreenShake` (in the prelude, and built into `Camera`) holds trauma from 0 to 1 that decays every tick and shakes the view by up to trauma squared times its amplitude on each axis. Add trauma on a hit (`camera.add_trauma(Fx::ONE)` for the biggest hit, less for smaller ones, or `shake.add_trauma` on a shake of your own), call `tick(tick)` once per tick, and draw through `camera.view()` (or `shake.apply(view)`). `Camera::set_shake(seed, amplitude, decay)` tunes it. The offset depends only on the seed, the tick and the trauma, so two runs shake the same way.
+- **Sparks at the contact.** `EmitterConfig::hit_sparks()` is a quick radial burst of warm dots: place an `Emitter` with it at the contact and `burst` it on the hit (see [Particles](#particles)).
+- **Hit effects of your own.** `HitSparks<T, CAP>` keeps at most `CAP` short-lived effects of your own type, oldest first, in your state. `T` implements `Spark` (the tick it was born on); `push` adds one and drops the oldest when full, `expire(now, lifetime)` removes the finished ones, and `iter` draws them. Call `hash_into` from your hash.
+- **Hit stop and slow motion.** `TimeScale` freezes or slows your update for a few ticks; see [Hit stop and slow motion](#hit-stop-and-slow-motion), and keep the shake ticking outside its gate so it keeps going during a freeze.
 
 ## Text that reads over anything
 
@@ -889,7 +896,7 @@ impl HashState for Guard {
 }
 ```
 
-`self.mind.state()` is the current mode and `ticks_in_state()` how long it has lasted. `transition_if` adds a rule with a guard that reads the blackboard. `crates/warren/src/guard.rs` is a full example.
+`self.mind.state()` is the current mode and `ticks_in_state()` how long it has lasted. `transition_if` adds a rule with a guard that reads the blackboard. `crates/ai/tests/guard_example.rs` is a full example: a guard that patrols, chases what it sees and searches where it lost it.
 
 ## Small helpers
 
@@ -899,6 +906,24 @@ impl HashState for Guard {
 - `Camera` saves with serde; `set_keep_half_height(true)` keeps the zoom when the bounds are narrower than the screen.
 - `Session::with_state` edits a session's state in a test; a replay saved afterwards only verifies up to that tick.
 - In `linterna::world`: `TileMap::from_grid` builds a map from a whole generated grid, `reachable` and `regions` flood fill it, `move_box` slides a box through it, `PathFollower` walks a `find_path` result, `in_view_cone` checks a vision cone, and `draw_tiles_in_view` draws only what a view overlaps.
+
+## A game in its own repository
+
+A game outside this workspace depends on the engine as a git dependency pinned to an engine commit, so its hashes and tests hold until it moves the pin on purpose:
+
+```toml
+[workspace.dependencies]
+linterna = { git = "ssh://git@github.com/Serious-Business-Software/linterna.git", rev = "<engine commit>", default-features = false }
+app = { git = "ssh://git@github.com/Serious-Business-Software/linterna.git", rev = "<engine commit>", default-features = false }
+```
+
+With `default-features = false`, `app` brings none of the engine's own games. The game's repository has:
+
+- `crates/<game>`: the game, depending on `linterna = { workspace = true }`.
+- `crates/<game>_web` (for a browser build): a small crate whose `#[wasm_bindgen(start)]` function calls `web::register` with the game's `web::GameEntry` (`GameEntry::new` or `GameEntry::shell` for a game played inside a `Shell`, plus `.bindings` and audio as it needs), and `web/` with its page. It is built as a wasm module with `cargo rustc --crate-type cdylib`, so it has no `[lib]` section.
+- `xtask`: its `main` builds an `app::Catalog` of the game (`app::Catalog::new().game::<MyGame>(include_str!(config), about)`, with `.preview()` and `.audio(..)` as needed) and hands every command it does not handle itself to `app::tool::main(catalog())`. So `cargo xtask game-run <game>`, `cargo xtask play <game>`, `cargo xtask repl` and `cargo xtask mcp` are the engine's command line over that game, and `.mcp.json` points an agent at `cargo xtask mcp`. Its own commands come from `devtools`: `web`, `ios` (with signing from the untracked `ios/<Name>/Config/Local.xcconfig`, see [docs/ios.md](ios.md)), `assets`, `audio`, `scan-private` and `hooks`.
+
+To work on the engine and a game together, copy the game's `.cargo/local-engine.toml.example` to `.cargo/local-engine.toml` (ignored by git), point its `[patch]` section at an engine checkout, and run `cargo --config .cargo/local-engine.toml test`: cargo builds the game against that checkout instead of the pin. The patch changes the resolve, so run without `--locked` and restore `Cargo.lock` afterward. Before an engine release, `cargo xtask downstream` in the engine runs every game's tests against the engine checkout the same way. To move a game to a new engine, change the `rev` in its `Cargo.toml`, run `cargo update`, and run its tests.
 
 ## Known gaps
 
