@@ -6,7 +6,7 @@ Revises phase 2 of `2026-12-12-saves.md` after an owner change: the engine must 
 
 - **Core crate `cloud_saves`** (new member, depends only on `game`, `serde`, `serde_json`, `thiserror`): the `CloudBackend` trait, the sync engine and conflict rule, an in-memory backend, a local-folder backend, and a conformance suite any backend runs. No network code, no provider code.
 - **Adapters are their own crates**, each optional: `cloud_http` (a generic HTTP backend speaking a small documented REST protocol, over `ureq`) first; iCloud, Firebase or Google Cloud Storage, and Steam Cloud deferred with mapping notes below. A game that uses one never compiles another.
-- **Facade features**: `cloud` re-exports `cloud_saves` as `linterna::saves::cloud`; `cloud-http` adds the HTTP adapter. Both off by default.
+- **Facade features**: `cloud` re-exports `cloud_saves` as `linterna::saves::cloud`; `cloud-http` adds the HTTP adapter. `cloud` is on by default (no network code; the gate tests default features), `cloud-http` is off by default.
 - **Reference server**: the private repo `Serious-Business-Software/linterna-cloud` (Hono, D1, R2, vitest in workerd with local D1 and R2) implements the REST protocol. It is one server among any that speak the protocol. Not deployed; no Cloudflare resources are created.
 
 ## The backend trait

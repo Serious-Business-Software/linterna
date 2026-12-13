@@ -7122,3 +7122,9 @@ Plan: `cloud_saves::FolderBackend` keeps slots in a folder on this machine or a 
 The first failing test is `crates/cloud_saves/tests/folder_backend.rs`, which does not compile on the parent because `FolderBackend` and `STALE_LOCK` are missing.
 
 Results: a locked folder passes the conformance suite (racing writers included, and every case cleans up after itself); a synced folder passes with the conditional cases skipped and shares the locked folder's id; an old lock is cleared, another slot's lock does not block, and a fresh lock makes a write give up as `Unavailable`; two devices sync a save through a folder. fmt and clippy pass.
+
+## [SV-11a] The facade's `cloud` feature
+
+Plan: `crates/linterna/Cargo.toml` gains a `cloud` feature, on by default, and the optional `cloud_saves` dependency it turns on, with nothing using them yet, so that SV-11's `crates/linterna/tests/play_cloud.rs` (which only builds with the feature) fails to compile on its parent instead of compiling to nothing. The feature is a default one because the gate tests each crate with its default features, so a test behind a feature that is off by default would never run there; `cloud_saves` brings no network code (only `game`, `serde`, `serde_json` and `thiserror`), and a game still syncs only when it calls `Play::cloud`. The minimal-features check still builds `linterna` with `cloud` off. The cloud saves plan now says so. This step has no test of its own; it edits `crates/linterna/Cargo.toml`, `Cargo.lock` and docs only.
+
+Results: `cargo check --locked` passes for the workspace and for `linterna` with no default features, and fmt passes.

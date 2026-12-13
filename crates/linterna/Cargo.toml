@@ -10,11 +10,14 @@ publish = false
 workspace = true
 
 [features]
-default = ["window", "audio", "gamepad"]
+default = ["window", "audio", "gamepad", "cloud"]
 # Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
 window = ["dep:runtime", "dep:serde_json"]
 audio = ["dep:audio", "runtime?/audio"]
 gamepad = ["runtime?/gamepad"]
+# Cloud saves for any provider (`linterna::saves::cloud`), and `Play::cloud` in the window. On by default: it adds no
+# network code, and a game syncs only when it calls `Play::cloud`.
+cloud = ["dep:cloud_saves"]
 
 [dependencies]
 fixed = { path = "../fixed" }
@@ -30,6 +33,7 @@ serde = { version = "1", features = ["derive"] }
 schemars = "1"
 runtime = { path = "../runtime", default-features = false, optional = true }
 audio = { path = "../audio", optional = true }
+cloud_saves = { path = "../cloud_saves", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 

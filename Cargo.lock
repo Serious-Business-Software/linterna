@@ -1462,6 +1462,7 @@ dependencies = [
  "ai",
  "anyhow",
  "audio",
+ "cloud_saves",
  "fixed",
  "game",
  "hound",
