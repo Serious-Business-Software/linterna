@@ -7313,3 +7313,13 @@ Plan: fix both Medium bugs found in the fourth adversarial review. Store `gain` 
 The first failing test is `crates/audio/tests/mixer_effects_fade_safety.rs`, which compiles on MX-5 and fails both assertions (10 s ramp from 0.99 stalls at 0.99; `web.rs` lacks `finite_fade_seconds`).
 
 Results: a 10 s fade-in from 0.99 at 48 kHz completes smoothly to 1.0, `f32::MAX` and non-finite durations play at target volume without stalling, existing `mixer_fades` and `stream_fades` suites remain green, and `web.rs` sanitizes fade durations before every Web Audio ramp or stop schedule. `cargo fmt --all --check`, `cargo clippy --offline --workspace --all-targets -- -D warnings`, `cargo clippy --offline -p audio --target wasm32-unknown-unknown -- -D warnings` and `cargo test --offline -p audio` all pass.
+
+
+
+## [RN-1] Inputs carry the online slots in net
+
+Plan: add `game::net::NetInputs` (re-exported at `game::NetInputs`) and the optional `Inputs::net` field with its `connected`, `pointer` and `ui_player` helpers and `Inputs::clamped` canonicalization, implementing rollback netcode contract rules 1, 9 and 14 while leaving local sessions and replays unchanged. A workspace scan for exhaustive `Inputs { ... }` struct literals with no top-level `..` (`python3` over all `*.rs` files outside `target/` matching `\bInputs\s*\{` excluding type/signature headers and checking top-level `..`) returned exactly three sites: `crates/game/src/input.rs:198`, `crates/runtime/src/input/live.rs:132` and `crates/runtime/tests/input_coordinator_contract.rs:119`. The frozen test `crates/runtime/tests/input_coordinator_contract.rs` receives only the single-line `net: None,` addition for `--allow-protected-edits crates/runtime/tests/input_coordinator_contract.rs`.
+
+The first failing test is `crates/game/tests/net_inputs.rs`, which fails to compile on `origin/develop` (`E0432` unresolved `game::NetInputs`, `E0560`/`E0609` missing `Inputs::net`, `E0599` missing `connected`, `pointer` and `ui_player`).
+
+Results: all three tests in `crates/game/tests/net_inputs.rs` pass (`net_inputs_are_absent_locally` across all 17 listed fixture files, `net_inputs_round_trip_and_clamp` and `connected_pointer_and_ui_player_read_local_and_online`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass) and `cargo test --offline -p game -p runtime -p ui -p agent -p app -p web` (all passing).

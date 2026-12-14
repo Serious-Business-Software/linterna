@@ -134,6 +134,7 @@ impl LiveInput {
             mouse,
             aim: resolver.resolve_aim(&self.map, &controls),
             ui: None,
+            net: None,
         }
         .clamped()
     }

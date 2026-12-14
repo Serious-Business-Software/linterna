@@ -5,7 +5,7 @@ mod action;
 pub use action::{UiAction, UiDir, UiText, WidgetId};
 use fixed::WorldPos;
 
-use crate::StateHasher;
+use crate::{NetInputs, StateHasher};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -131,9 +131,9 @@ impl ButtonEdges {
     }
 }
 
-/// The input of up to four players for one tick, plus optional mouse input and UI action. Players are always
-/// written with all four slots; when read, one to four may be given and the rest are idle. `mouse` and `ui` are
-/// omitted when `None`.
+/// The input of up to four players for one tick, plus optional mouse input, aim, UI action and online fields.
+/// Players are always written with all four slots; when read, one to four may be given and the rest are idle.
+/// `mouse`, `ui` and `net` are omitted when `None`, and `aim` is omitted when empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
@@ -148,11 +148,14 @@ pub struct Inputs {
     /// The UI action for this tick; omitted from JSON when None.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ui: Option<UiAction>,
+    /// Online play fields for this tick; `None` in every local session, and omitted from JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<NetInputs>,
 }
 
 /// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
 /// stick (`[0, 0]`) is recorded as no aim.
-fn canonical_aim(aim: Option<[i16; 2]>) -> Option<[i16; 2]> {
+pub fn canonical_aim(aim: Option<[i16; 2]>) -> Option<[i16; 2]> {
     aim.map(|a| a.map(|v| v.max(-i16::MAX)))
         .filter(|a| *a != [0, 0])
 }
@@ -192,14 +195,49 @@ impl Inputs {
         self.aim.get(player).copied().flatten()
     }
 
-    /// The same inputs with every player's axes clamped to `-1..=1` and any mouse position rebased. `ui` is left
-    /// alone; `Session::step` checks it against the tree.
+    /// Whether slot `slot` has a connected player. Always true for every slot in a local session (`net` is `None`).
+    pub fn connected(&self, slot: usize) -> bool {
+        match self.net {
+            None => true,
+            Some(net) => slot < 4 && (net.present & (1 << slot)) != 0,
+        }
+    }
+
+    /// Slot `slot`'s pointer: `net.pointers[slot]` online; `mouse` for slot 0 and `None` for the others locally.
+    pub fn pointer(&self, slot: usize) -> Option<MouseInput> {
+        match self.net {
+            Some(net) => net.pointers.get(slot).copied().flatten(),
+            None if slot == 0 => self.mouse,
+            None => None,
+        }
+    }
+
+    /// The slot that issued `ui`: `net.ui_player` online, 0 locally.
+    pub fn ui_player(&self) -> usize {
+        match self.net {
+            Some(net) => usize::from(net.ui_player),
+            None => 0,
+        }
+    }
+
+    /// The same inputs with every player's axes clamped to `-1..=1`, any mouse position rebased, and any online
+    /// `net` canonicalized (presence masked to four slots, `ui_player` zeroed when out of range or when `ui` is
+    /// `None`, and each pointer rebased). `ui` is left alone; `Session::step` checks it against the tree.
     pub fn clamped(self) -> Inputs {
         Inputs {
             players: self.players.map(PlayerInput::clamped),
             mouse: self.mouse.map(MouseInput::clamped),
             aim: self.aim.map(canonical_aim),
             ui: self.ui,
+            net: self.net.map(|net| NetInputs {
+                present: net.present & 0b1111,
+                ui_player: if self.ui.is_some() && net.ui_player < 4 {
+                    net.ui_player
+                } else {
+                    0
+                },
+                pointers: net.pointers.map(|p| p.map(MouseInput::clamped)),
+            }),
         }
     }
 }

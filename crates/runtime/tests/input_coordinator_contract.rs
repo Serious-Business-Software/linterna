@@ -127,6 +127,7 @@ fn coordinator_delivers_viewport_and_map_and_packs_canonical_input() {
             ..MouseInput::default()
         }),
         ui: None,
+        net: None,
     };
     assert_eq!(live.sample(&Resolver, &camera, Space::World), expected);
 }
