@@ -3,7 +3,7 @@
 
 use crate::{Style, Theme};
 use fixed::{Fx, Vec2Fx, WorldPos};
-use game::text::{Align, FontId};
+use game::text::Align;
 use game::{
     ClipRect, Color, DrawIds, DrawItem, DrawList, FillShape, NineSlice, Rgba, Space, SpriteId,
 };
@@ -175,7 +175,7 @@ impl Painter<'_> {
         });
     }
 
-    /// One line of text in the default font at `px`, its top-left at `(x, y)`.
+    /// One line of text in the theme's font chain at `px`, its top-left at `(x, y)`.
     pub fn text(&mut self, x: i32, y: i32, text: &str, px: u16, color: Rgba) {
         if text.is_empty() || self.alpha < 0.5 {
             return;
@@ -183,7 +183,7 @@ impl Painter<'_> {
         self.push(DrawItem::Text {
             pos: WorldPos::from_units(fx(x), fx(y + self.shift)),
             text: text.to_string(),
-            font: FontId::DEFAULT,
+            font: self.theme.font(),
             px,
             color: text_color(color),
             align: Align::Left,

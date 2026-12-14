@@ -153,7 +153,7 @@ pub mod prelude {
         RenderPlan, ShaderSource, TargetDesc, TargetId, TransitionShape, Viewport, WipeFrom,
     };
     pub use game::session::Session;
-    pub use game::text::FontId;
+    pub use game::text::{DEFAULT_FONT, FontAsset, FontId};
     pub use game::transition::ScreenTransition;
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{

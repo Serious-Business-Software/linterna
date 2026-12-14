@@ -6,12 +6,12 @@ use super::{Scene, values};
 use crate::layout::{RunKind, width_of};
 use crate::{Style, WidgetState};
 use game::Rgba;
-use game::text::{FontId, FontSize};
+use game::text::FontChain;
 use game::widget::Role;
 
-/// The packed font at `px`.
-pub(crate) fn font(px: u16) -> Option<&'static FontSize> {
-    FontId::DEFAULT.font().size(px)
+/// The theme's font chain at `px`.
+pub(crate) fn font(p: &Painter, px: u16) -> Option<FontChain<'static>> {
+    p.theme.font().chain(px)
 }
 
 /// Whole pixels from raw `Fx` units, rounded down.
@@ -111,7 +111,7 @@ pub(crate) fn lines(p: &mut Painter, scene: &Scene, i: usize, c: Px, color: Rgba
     let Some(text) = scene.layout.text(i) else {
         return;
     };
-    let Some(font) = font(text.px) else {
+    let Some(font) = font(p, text.px) else {
         return;
     };
     let line = i64::from(font.line_height.raw());
@@ -138,7 +138,7 @@ fn rich(p: &mut Painter, scene: &Scene, i: usize, c: Px, color: Rgba) {
     let Some(text) = scene.layout.text(i) else {
         return;
     };
-    let Some(body) = font(text.px) else {
+    let Some(body) = font(p, text.px) else {
         return;
     };
     let small_px = p.theme.text_px("small", scene.env.text_scale);
@@ -161,7 +161,7 @@ fn rich(p: &mut Painter, scene: &Scene, i: usize, c: Px, color: Rgba) {
             RunKind::Icon { sprite, frame } => p.sprite([x, y, wide, tall], *sprite, *frame),
             RunKind::Prompt { label } => {
                 p.border([x, y, wide, tall], 1, color);
-                let small = font(small_px).map_or(0, |f| f.line_height.raw());
+                let small = font(p, small_px).map_or(0, |f| f.line_height.raw());
                 let down = whole((line - i64::from(small)).max(0) / 2);
                 p.text(x + 8, y + down, label, small_px, color);
             }

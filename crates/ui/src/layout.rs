@@ -19,6 +19,7 @@ pub use text::{ELLIPSIS, TextBox};
 
 use crate::{Strings, Theme, UiEnv, UiView, UiWarning};
 use fixed::Fx;
+use game::text::FontId;
 use game::widget::UiTree;
 use game::{View, WidgetId};
 use std::collections::BTreeMap;
@@ -79,6 +80,8 @@ pub struct Layout {
     targets: Vec<hit::Target>,
     /// The screen laid out on, which pointers must be on to hit anything; `None` (the default) is the landscape one.
     screen: Option<[u16; 2]>,
+    /// The theme's font chain the text was measured with.
+    font: FontId,
 }
 
 impl Layout {
@@ -89,6 +92,11 @@ impl Layout {
             .unwrap_or(game::Screen::LANDSCAPE.size)
             .map(|v| i32::from(v) << 16);
         (0..w).contains(&p.x.raw()) && (0..h).contains(&p.y.raw())
+    }
+
+    /// The font chain the text was measured with.
+    pub(crate) fn font(&self) -> FontId {
+        self.font
     }
 
     pub fn rect(&self, id: WidgetId) -> Option<UiRect> {
@@ -190,6 +198,7 @@ pub fn layout(
             ids,
             targets,
             screen: (screen != game::Screen::LANDSCAPE.size).then_some(screen),
+            font: ctx.theme.font(),
         },
         ctx.warnings,
     )

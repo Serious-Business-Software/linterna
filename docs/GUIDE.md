@@ -820,7 +820,22 @@ A few small pieces make hits land. Each is game state: it saves with serde, hash
 
 ## Text that reads over anything
 
-`DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The default font (Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px) is the only one so far; a frame draws text in one font.
+`DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The engine's default font is Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px; a font a game packs with `cargo xtask fonts` is embedded as a `FontAsset` (its metrics JSON and its atlas PNG).
+
+### Font fallback
+
+A `FontId` is a chain: a first font and up to seven fallbacks. Each character is drawn with the first font in the chain that has a glyph for it, and only a character no font has draws the first font's replacement glyph. Line height and baseline always come from the first font, and a fallback not packed at the text's size is skipped. Name the chain once, as a constant:
+
+```rust
+use linterna::prelude::*; // or game::text::{DEFAULT_FONT, FontAsset, FontId}
+
+static TITLE: FontAsset = FontAsset::new(include_str!("fonts/title.json"), include_bytes!("fonts/title.png"));
+static CJK: FontAsset = FontAsset::new(include_str!("fonts/cjk.json"), include_bytes!("fonts/cjk.png"));
+const TITLE_FALLBACKS: &[&FontAsset] = &[&CJK, &DEFAULT_FONT];
+pub const TITLE_FONT: FontId = FontId::new(&TITLE).with_fallbacks(TITLE_FALLBACKS);
+```
+
+Then use `TITLE_FONT` wherever a font goes: `DrawItem::Text { font: TITLE_FONT, .. }`, `TITLE_FONT.measure(px, text)` and `TITLE_FONT.layout(..)` measure and wrap with the same per-character choice the renderer draws, so a box sized by `measure` always fits. For the UI toolkit, `Theme::default().with_font(TITLE_FONT)` makes labels, buttons, tabs, fields and rich text use the chain (their sizes snap to the sizes the first font is packed at). The fallbacks list is a `const` because a chain must live for the whole program. Fonts are only those the game embeds: nothing looks up system fonts, so text lays out the same on every machine. A frame draws text in one chain: text items in another font or chain than the first text item's are skipped.
 
 ## Split screen, render targets, shaders and post effects
 

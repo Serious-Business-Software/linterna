@@ -45,7 +45,7 @@ pub(crate) fn tabs(p: &mut Painter, scene: &Scene, i: usize, state: WidgetState)
     let Some(text) = scene.layout.text(i) else {
         return;
     };
-    let Some(font) = font(text.px) else { return };
+    let Some(font) = font(p, text.px) else { return };
     let tall = (r[3] - 4).max(0);
     let line = whole(i64::from(font.line_height.raw()) + (1 << 16) - 1);
     let mut x = r[0];
@@ -88,7 +88,7 @@ pub(crate) fn slot(p: &mut Painter, scene: &Scene, i: usize, c: Px, style: &Styl
     }
     if item.count > 1 {
         let px = p.theme.text_px("small", scene.env.text_scale);
-        let Some(small) = font(px) else { return };
+        let Some(small) = font(p, px) else { return };
         let count = item.count.to_string();
         let wide = whole(width_of(small, &count));
         let tall = whole(i64::from(small.line_height.raw()) + (1 << 16) - 1);
@@ -110,7 +110,7 @@ pub(crate) fn field(p: &mut Painter, scene: &Scene, i: usize, c: Px, style: &Sty
     let Some(text) = scene.layout.text(i) else {
         return;
     };
-    let Some(font) = font(text.px) else { return };
+    let Some(font) = font(p, text.px) else { return };
     let editing = scene.view.edit().filter(|e| Some(e.0) == w.id);
     let mut shown: String = match editing {
         Some((_, typed, composing)) => format!("{typed}{composing}"),

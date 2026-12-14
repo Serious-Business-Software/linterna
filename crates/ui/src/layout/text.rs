@@ -7,7 +7,7 @@ use super::flow::{Ctx, px};
 use super::rich::{Run, RunKind, wrap_rich};
 use crate::UiWarning;
 use fixed::Fx;
-use game::text::{Align, FontId, FontSize, layout, measure};
+use game::text::{Align, FontChain, layout, measure};
 use game::widget::{Role, Span};
 
 /// What a text widget shows once laid out: the packed size and each line's text (tabs have one line per tab).
@@ -31,12 +31,12 @@ fn fx(v: i64) -> Fx {
     Fx(v.clamp(0, i64::from(i32::MAX)) as i32)
 }
 
-pub(crate) fn width_of(font: &FontSize, text: &str) -> i64 {
+pub(crate) fn width_of(font: FontChain, text: &str) -> i64 {
     ceil_px(i64::from(measure(font, text).0))
 }
 
 /// `text`'s lines wrapped at `width`, cut to `max_lines` (0 for no limit) with the last ending in the ellipsis.
-fn wrap(font: &FontSize, text: &str, width: i64, max_lines: u8) -> Vec<String> {
+fn wrap(font: FontChain, text: &str, width: i64, max_lines: u8) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let laid = layout(font, text, Some(fx(width)), Align::Left);
     let mut lines: Vec<String> = laid
@@ -62,16 +62,17 @@ fn wrap(font: &FontSize, text: &str, width: i64, max_lines: u8) -> Vec<String> {
 }
 
 impl Ctx<'_> {
-    /// The packed font for `style`, with one `FontSize` warning per wanted size it differs from.
-    fn font(&mut self, style: &str) -> &'static FontSize {
+    /// The theme's font chain at the packed size for `style`, with one `FontSize` warning per wanted size it
+    /// differs from.
+    fn font(&mut self, style: &str) -> FontChain<'static> {
         let wanted = self.theme.scaled_px(style, self.env.text_scale);
-        let used = crate::packed_px(wanted);
+        let used = crate::theme::packed_in(self.theme.font(), wanted);
         let warning = UiWarning::FontSize { wanted, used };
         if used != wanted && !self.warnings.contains(&warning) {
             self.warnings.push(warning);
         }
-        let font = FontId::DEFAULT.font();
-        font.size(used).expect("packed_px names a packed size")
+        let font = self.theme.font();
+        font.chain(used).expect("packed_in names a packed size")
     }
 
     /// The strings widget `i` shows: each tab's label, a field's value, or its label.
@@ -138,7 +139,7 @@ impl Ctx<'_> {
     }
 
     /// Widget `i`'s spans wrapped together at `width` (Clarifications' rich text).
-    fn rich(&mut self, i: usize, width: i64, body: &'static FontSize) -> [i64; 2] {
+    fn rich(&mut self, i: usize, width: i64, body: FontChain<'static>) -> [i64; 2] {
         let small = self.font("small");
         let spans: Vec<_> = self.widget(i).spans.clone();
         let spans: Vec<_> = spans

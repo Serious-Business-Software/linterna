@@ -87,6 +87,7 @@ pub struct Theme {
     sections: [Section; 2],
     atlas: Option<&'static Atlas>,
     cues: BTreeMap<String, String>,
+    font: FontId,
 }
 
 impl Default for Theme {
@@ -130,6 +131,7 @@ impl Theme {
             sections: [normal, high],
             atlas,
             cues: parsed.cues.clone(),
+            font: FontId::DEFAULT,
         };
         check::validate(&theme, &parsed, file, json)?;
         Ok(theme)
@@ -145,6 +147,19 @@ impl Theme {
             Ok(theme) => (theme, None),
             Err(e) => (Theme::default(), Some(e)),
         }
+    }
+
+    /// This theme drawing its text with `font`, a font and its fallbacks: every label, field, tab and rich text
+    /// span measures, wraps and draws with the first font in the chain that has each character. Text sizes snap to
+    /// the sizes the chain's first font is packed at.
+    pub fn with_font(mut self, font: FontId) -> Theme {
+        self.font = font;
+        self
+    }
+
+    /// The font chain UI text draws with: [`FontId::DEFAULT`] unless [`Theme::with_font`] chose another.
+    pub fn font(&self) -> FontId {
+        self.font
     }
 
     /// The theme file's JSON schema.
@@ -238,10 +253,10 @@ impl Theme {
         u16::try_from(px).unwrap_or(u16::MAX)
     }
 
-    /// The packed size drawn for `style` at `scale` (Fixed rule 13): the largest packed size at or below
-    /// [`Theme::scaled_px`], else the smallest packed size.
+    /// The packed size drawn for `style` at `scale` (Fixed rule 13): the largest size the theme's first font is
+    /// packed at at or below [`Theme::scaled_px`], else its smallest packed size.
     pub fn text_px(&self, style: &str, scale: TextScale) -> u16 {
-        packed_px(self.scaled_px(style, scale))
+        packed_in(self.font, self.scaled_px(style, scale))
     }
 
     pub fn atlas(&self) -> Option<&'static Atlas> {
@@ -251,7 +266,12 @@ impl Theme {
 
 /// The largest size the default font is packed at that is at most `px`, else its smallest.
 pub fn packed_px(px: u16) -> u16 {
-    let sizes: Vec<u16> = FontId::DEFAULT.font().sizes().collect();
+    packed_in(FontId::DEFAULT, px)
+}
+
+/// The largest size the first font of `font` is packed at that is at most `px`, else its smallest.
+pub(crate) fn packed_in(font: FontId, px: u16) -> u16 {
+    let sizes: Vec<u16> = font.font().sizes().collect();
     let below = sizes.iter().copied().filter(|&s| s <= px).max();
     below.unwrap_or_else(|| sizes.iter().copied().min().unwrap_or(px))
 }

@@ -21,7 +21,7 @@ pub(crate) fn tooltip(p: &mut Painter, scene: &Scene) {
     };
     let text = scene.strings.text(tip);
     let px = p.theme.text_px("small", scene.env.text_scale);
-    let Some(small) = font(px) else { return };
+    let Some(small) = font(p, px) else { return };
     let chars: Vec<char> = text.chars().collect();
     let laid = layout(small, &text, Some(Fx((360 - 24) << 16)), Align::Left);
     let lines: Vec<String> = laid

@@ -5,7 +5,7 @@
 use super::flow::px;
 use game::SpriteId;
 use game::buttons;
-use game::text::FontSize;
+use game::text::FontChain;
 use game::widget::{PromptControl, Span};
 
 /// What one run of a rich text line draws.
@@ -68,7 +68,7 @@ struct Atom {
 }
 
 /// The spans cut into words, spaces, line breaks and boxes, each with its width.
-fn atoms(spans: &[(Span, String)], body: &FontSize, small: &FontSize) -> Vec<Atom> {
+fn atoms(spans: &[(Span, String)], body: FontChain, small: FontChain) -> Vec<Atom> {
     let line = i64::from(body.line_height.0);
     let mut out = Vec::new();
     for (n, (span, text)) in spans.iter().enumerate() {
@@ -115,12 +115,12 @@ fn atoms(spans: &[(Span, String)], body: &FontSize, small: &FontSize) -> Vec<Ato
 }
 
 /// The sum of the advances of `s`, spaces included (a measured line drops its trailing spaces).
-fn advances(font: &FontSize, s: &str) -> i64 {
+fn advances(font: FontChain, s: &str) -> i64 {
     let each = s.chars().filter(|&c| c != '\r');
     each.map(|c| i64::from(font.glyph(c).advance.0)).sum()
 }
 
-fn text_atom(span: usize, s: String, font: &FontSize) -> Atom {
+fn text_atom(span: usize, s: String, font: FontChain) -> Atom {
     let w = advances(font, &s);
     let piece = match s.chars().next() {
         Some('\n') => Piece::Break,
@@ -135,8 +135,8 @@ fn text_atom(span: usize, s: String, font: &FontSize) -> Atom {
 pub fn wrap_rich(
     spans: &[(Span, String)],
     width: i64,
-    body: &FontSize,
-    small: &FontSize,
+    body: FontChain,
+    small: FontChain,
 ) -> (Vec<Run>, u16, i64) {
     let all = atoms(spans, body, small);
     let mut lines: Vec<Vec<&Atom>> = vec![Vec::new()];

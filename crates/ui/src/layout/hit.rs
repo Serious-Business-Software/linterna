@@ -7,7 +7,6 @@ use super::scroll::intersect;
 use super::text::width_of;
 use super::{Layout, UiRect};
 use fixed::Vec2Fx;
-use game::text::FontId;
 use game::widget::{Role, UiTree};
 use game::{UiAction, WidgetId};
 
@@ -152,7 +151,7 @@ impl Layout {
 pub(crate) fn tab_at(tree: &UiTree, layout: &Layout, id: WidgetId, p: Vec2Fx) -> Option<i32> {
     let r = layout.rect(id)?;
     let text = layout.text(tree.index(id)?)?;
-    let font = FontId::DEFAULT.font().size(text.px)?;
+    let font = layout.font().chain(text.px)?;
     let mut x = i64::from(p.x.raw()) - i64::from(r.x.raw());
     for (k, line) in text.lines.iter().enumerate() {
         let w = width_of(font, line) + px(40);
