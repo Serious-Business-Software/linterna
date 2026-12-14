@@ -137,6 +137,7 @@ impl Lighting {
         rect: [u32; 4],
         frame: &Frame,
         world: &wgpu::BindGroup,
+        soft: bool,
     ) {
         if self.buffer.as_ref().is_none_or(|b| b.0 != size) {
             self.buffer = Some(self.make_buffer(&gpu.device, size, self.format, "light buffer"));
@@ -157,7 +158,13 @@ impl Lighting {
             for &light in &frame.lights {
                 if light.packed & SHADOW_LIGHT_BIT != 0 && budget < MAX_SHADOW_LIGHTS {
                     let start = verts.len() as u32;
-                    build_shadow_volume(light.pos, light.radius, &frame.occluders, &mut verts);
+                    build_shadow_volume(
+                        light.pos,
+                        light.radius,
+                        &frame.occluders,
+                        soft,
+                        &mut verts,
+                    );
                     if verts.len() as u32 > start {
                         // Only a light with an edge in reach uses a shadow slot.
                         budget += 1;

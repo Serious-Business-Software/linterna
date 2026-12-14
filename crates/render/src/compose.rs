@@ -232,6 +232,7 @@ impl Composer {
             safe: [0.0; 4],
             screen: ScreenSetup::default(),
         };
+        composer.renderer.set_quality(quality);
         composer.chain.sync(gpu, &composer.shaders);
         composer.materials.sync(gpu, &composer.shaders);
         for (_, state) in composer.status() {
@@ -359,6 +360,8 @@ impl Composer {
             let (prev, curr) = (frame.prev, frame.curr);
             build_frame_on(prev, curr, frame.alpha, [&camera, &screen], &mut self.frame);
             self.frame.ambient = frame.ambient;
+            let quality = frame.plan.quality_override().unwrap_or(self.quality);
+            self.renderer.set_quality(quality);
             self.renderer.target_size = size;
             let f = &self.frame;
             self.renderer
@@ -578,6 +581,7 @@ impl Composer {
                 .get_or_insert_with(|| SpriteRenderer::new(gpu, OFFSCREEN_FORMAT)),
         };
         let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
+        r.set_quality(self.chain.quality);
         r.set_targets(gpu, &views);
         r.shade = Some(shade);
         r.target_size = target.size;

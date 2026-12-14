@@ -15,7 +15,7 @@ use crate::mesh::MESH_VERTEX_BYTES;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
-use game::render::{Filter, TargetId};
+use game::render::{Filter, Quality, TargetId};
 use game::text::FontId;
 use game::{Atlas, ClipRect, SCREEN_SIZE, ScreenSetup, Space};
 use wgpu::util::DeviceExt;
@@ -98,6 +98,8 @@ pub struct SpriteRenderer {
     shape_instances: Instances,
     atlas_instances: Instances,
     lighting: Lighting,
+    /// Quality tier for lighting effects: `Full` draws soft shadow edges, `Reduced` draws hard shadows only.
+    quality: Quality,
     /// Pixel size of the target being drawn to; `render_offscreen` sets it and a window sets it on resize. `[0, 0]`
     /// (the default) turns the minimum quad size and the screen letterbox off.
     pub target_size: [u32; 2],
@@ -117,6 +119,11 @@ impl SpriteRenderer {
     /// `frame::screen_camera_in` for the same setup.
     pub fn set_screen(&mut self, setup: ScreenSetup) {
         self.screen = setup;
+    }
+
+    /// Sets the quality tier used by lighting (`Full` draws soft shadow edges, `Reduced` draws hard shadows only).
+    pub fn set_quality(&mut self, quality: Quality) {
+        self.quality = quality;
     }
 
     pub fn new(gpu: &Gpu, target_format: wgpu::TextureFormat) -> SpriteRenderer {
@@ -315,6 +322,7 @@ impl SpriteRenderer {
             shape_instances: Instances::new(device, INSTANCE_BYTES),
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
             lighting,
+            quality: Quality::Full,
             target_size: [0, 0],
             screen: ScreenSetup::default(),
             clip_frame: None,
@@ -498,8 +506,9 @@ impl SpriteRenderer {
             areas,
         );
         let group = &self.shape_groups[0];
+        let soft = self.quality == Quality::Full;
         self.lighting
-            .record(gpu, encoder, target, size, areas[0], frame, group);
+            .record(gpu, encoder, target, size, areas[0], frame, group, soft);
         let load = wgpu::LoadOp::Load;
         self.record_batches(
             gpu,

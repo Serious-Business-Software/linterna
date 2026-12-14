@@ -156,6 +156,53 @@ out.push(
 
 The `warren` game repository (see the README's list of games) lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
 
+### Occluders and cast shadows
+
+Lights pass through everything by default, so existing games keep their exact look at zero extra cost. To make walls block light, emit world-space `DrawItem::Occluder` items and opt individual lights in with `DrawItem::LightEx { shadows: true, .. }`.
+
+An occluder is either a closed convex polygon (`OccluderShape::Polygon`, with `OccluderShape::rect(half)` for axis-aligned boxes) or a list of line segments (`OccluderShape::Segments`), with vertices given as fixed-point offsets from `origin`. For a tile room, `world::draw_tile_occluders` turns solid tiles in a rectangle into merged exterior wall edges (omitting interior seams between adjacent solid tiles, so a 20-tile wall becomes 4 edges instead of 80):
+
+```rust
+use linterna::prelude::*;
+use linterna::world::{TileCoord, TileMap, draw_tile_occluders};
+
+fn draw_room_lighting(map: &TileMap, torch: WorldPos, out: &mut DrawList) {
+    // Merge solid tile walls inside the room bounds into one DrawItem::Occluder.
+    let _ = draw_tile_occluders(
+        map,
+        TileCoord { x: -8, y: -6 },
+        TileCoord { x: 8, y: 6 },
+        100,
+        out,
+    );
+    // Opt a pillar in with a rectangular polygon occluder.
+    out.push(
+        101,
+        true,
+        DrawItem::Occluder {
+            origin: WorldPos::from_units(Fx::from_int(2), Fx::ZERO),
+            shape: OccluderShape::rect(Vec2Fx::new(Fx::ratio(1, 2), Fx::ratio(1, 2))),
+        },
+    );
+    // Opt the torch into 2D cast shadows; plain DrawItem::Light keeps the unshadowed path.
+    out.push(
+        102,
+        false,
+        DrawItem::LightEx {
+            center: torch,
+            radius: Fx::from_int(7),
+            color: Color::Orange,
+            intensity: 240,
+            shadows: true,
+        },
+    );
+}
+```
+
+Use `world::draw_tile_occluders_where` when light blocking differs from solidity (for example `|t| t.opaque` for glass walls). Occluders are draw output only and never feed back into simulation state or state hashes.
+
+Per-frame limits keep rendering bounded: the renderer keeps at most 2048 occluder edges (`render::frame::MAX_OCCLUDER_EDGES`) and casts shadows for the first 16 shadow-casting lights (`render::frame::MAX_SHADOW_LIGHTS`); extra shadow-casting lights past the cap render without shadows rather than failing. On `Quality::Full`, shadow edges get a soft penumbra; on `Quality::Reduced` (WebGL2, iOS and Android by default), shadows are hard only.
+
 ## Colour vision filters
 
 Any game can offer colour-blind players a filter with one call. `ColorFilter` (in `linterna::game::render`) is `Off`, correction for `Protanopia`, `Deuteranopia` or `Tritanopia`, the same three simulated (`SimulateProtanopia` and so on, for checking your own game's colours), or `HighContrast`. Keep the player's choice in your config, where it is saved with the rest (in JSON it reads `"off"`, `"protanopia"`, `"simulate_tritanopia"` and so on), and pass it to the render plan in `Game::render`:

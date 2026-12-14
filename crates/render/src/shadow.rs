@@ -31,18 +31,52 @@ fn norm(v: [f32; 2]) -> Option<([f32; 2], f32)> {
     (len > 1e-5).then(|| ([v[0] / len, v[1] / len], len))
 }
 
+/// Half-angle of each outward penumbra wedge in radians on `Quality::Full` (~4.6 degrees).
+const PENUMBRA_RAD: f32 = 0.08;
+
+fn rotate(d: [f32; 2], cos_a: f32, sin_a: f32) -> [f32; 2] {
+    [d[0] * cos_a - d[1] * sin_a, d[0] * sin_a + d[1] * cos_a]
+}
+
+fn push_wedge(
+    out: &mut Vec<ShadowVertex>,
+    origin: [f32; 2],
+    dir: [f32; 2],
+    out_dir: [f32; 2],
+    far: f32,
+) {
+    let inner = [origin[0] + dir[0] * far, origin[1] + dir[1] * far];
+    let outer = [origin[0] + out_dir[0] * far, origin[1] + out_dir[1] * far];
+    out.push(ShadowVertex {
+        pos: origin,
+        uv: [0.0, 0.0],
+    });
+    out.push(ShadowVertex {
+        pos: inner,
+        uv: [1.0, 0.0],
+    });
+    out.push(ShadowVertex {
+        pos: outer,
+        uv: [0.0, 1.0],
+    });
+}
+
 /// Appends extruded shadow triangles for every edge intersecting `(light, radius)`. Each edge
 /// extrudes into a convex 5-vertex fan `(a, b, b_far, m_far, a_far)` using the angle bisector
-/// so near-180-degree walls cover the full shadow sector without chord leakage.
+/// so near-180-degree walls cover the full shadow sector without chord leakage. When `soft` is
+/// true, two outward penumbra wedges soften each silhouette edge while `Max` blending keeps
+/// joined wall corners leak-free.
 pub(crate) fn build_shadow_volume(
     light: [f32; 2],
     radius: f32,
     edges: &[OccluderEdge],
+    soft: bool,
     out: &mut Vec<ShadowVertex>,
 ) {
     let r2 = radius * radius;
+    let (cos_a, sin_a) = (PENUMBRA_RAD.cos(), PENUMBRA_RAD.sin());
     let umbra = [1.0, 0.0];
-    let mut tri = |p0, p1, p2| {
+    let tri = |out: &mut Vec<ShadowVertex>, p0, p1, p2| {
         for pos in [p0, p1, p2] {
             out.push(ShadowVertex { pos, uv: umbra });
         }
@@ -77,8 +111,12 @@ pub(crate) fn build_shadow_volume(
         let far = ra.max(rb) + radius * 3.0;
         let extrude = |d: [f32; 2]| [light[0] + d[0] * far, light[1] + d[1] * far];
         let (a_far, b_far, m_far) = (extrude(da), extrude(db), extrude(bis));
-        tri(a, b, b_far);
-        tri(a, b_far, m_far);
-        tri(a, m_far, a_far);
+        tri(out, a, b, b_far);
+        tri(out, a, b_far, m_far);
+        tri(out, a, m_far, a_far);
+        if soft {
+            push_wedge(out, a, da, rotate(da, cos_a, -sin_a), far);
+            push_wedge(out, b, db, rotate(db, cos_a, sin_a), far);
+        }
     }
 }
