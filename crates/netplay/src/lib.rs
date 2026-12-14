@@ -5,8 +5,12 @@
 //! deterministic merging and prediction, and match rosters, with integer arithmetic only.
 
 pub mod conformance;
+pub mod error;
 pub mod input;
 pub mod merge;
+pub mod roster;
 
+pub use error::NetError;
 pub use input::{SlotInput, local_slots};
 pub use merge::{merge, predict};
+pub use roster::{PeerId, Roster};

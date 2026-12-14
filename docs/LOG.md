@@ -7375,3 +7375,18 @@ Results: all three tests in `crates/netplay/tests/merge.rs` pass (`merge_follows
     Checking netplay v0.7.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.58s
 ```
+
+## [RN-3b] Add PeerId, Roster and validated roster deserialization to netplay
+
+Plan: finish RN-3 by adding `NetError`, `PeerId` (with `is_reserved` for relay group ids `0xFFFD..=0xFFFF`, rule 31) and `Roster` (`start`, `validate`, `present_at`, `set_present`, `owned_mask`, rules 13 to 15) to `crates/netplay`. Deserialize `Roster` through a `deny_unknown_fields` intermediate `RawRoster` calling `Roster::validate`, so untrusted wire JSON rejects unknown fields, reserved `PeerId`s, empty rosters, hosts without a slot and non-increasing presence logs.
+
+The first failing test is `crates/netplay/tests/roster.rs`, which fails to compile on RN-3a (`E0432` unresolved imports `netplay::NetError`, `netplay::PeerId`, `netplay::Roster`).
+
+Results: both tests in `crates/netplay/tests/roster.rs` pass (`roster_tracks_presence_across_drop_and_rejoin` and `roster_deserialization_validates_invariants`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), `cargo test --offline -p netplay -p game` (all passing) and `cargo check --offline -p netplay --target wasm32-unknown-unknown` (pass):
+
+```text
+    Checking netplay v0.7.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.61s
+```
+
+Review fix: `validate` and `set_present` refuse a present slot with no owner (`NetError::UnownedPresent`), since nobody would send its inputs and the timeline would stall; the roster test now assigns slot 3 an owner before its late join and checks both refusals.
