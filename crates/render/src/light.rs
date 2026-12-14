@@ -1,22 +1,30 @@
 //! The light pass: below full daylight, a frame's world lights are added over its ambient level into an offscreen
 //! light buffer the size of the target, which then multiplies the world drawn so far, before any screen item.
 
-use crate::frame::{Frame, LightInstance};
+use crate::frame::{Frame, LightInstance, MAX_SHADOW_LIGHTS, SHADOW_LIGHT_BIT};
 use crate::gpu::Gpu;
-use crate::pipeline::{Instances, make_pipeline};
+use crate::pipeline::{Instances, make_pipeline, make_pipeline_stepped};
+use crate::shadow::{SHADOW_VERTEX_BYTES, build_shadow_volume};
+use std::ops::Range;
 
 const LIGHT_BYTES: u64 = std::mem::size_of::<LightInstance>() as u64;
+const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
 
 pub(crate) struct Lighting {
     lights: wgpu::RenderPipeline,
+    shadow_mask: wgpu::RenderPipeline,
+    shadowed_lights: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     instances: Instances,
+    shadow_verts: Instances,
     /// The light buffer's format: half floats keep the smooth falloff free of banding and let lights add past 1
     /// before the composite caps them; `Rgba8Unorm` on a device that cannot render to them (`effect_format`).
     format: wgpu::TextureFormat,
     /// The light buffer, its size and the composite's bind group on it, kept until the target size changes.
     buffer: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
+    /// The per-light shadow mask texture (`R8Unorm`), allocated lazily only when shadow-casting lights draw.
+    mask: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
 }
 
 impl Lighting {
@@ -25,6 +33,7 @@ impl Lighting {
     pub(crate) fn new(
         device: &wgpu::Device,
         world: &wgpu::PipelineLayout,
+        world_layout: &wgpu::BindGroupLayout,
         [target_format, format]: [wgpu::TextureFormat; 2],
     ) -> Lighting {
         use wgpu::BlendFactor::{Dst, One, Zero};
@@ -34,18 +43,31 @@ impl Lighting {
             operation: wgpu::BlendOperation::Add,
         };
         let add = factors(One, One);
+        let max = wgpu::BlendComponent {
+            operation: wgpu::BlendOperation::Max,
+            ..add
+        };
         let target = |format, color, alpha| wgpu::ColorTargetState {
             format,
             blend: Some(wgpu::BlendState { color, alpha }),
             write_mask: wgpu::ColorWrites::ALL,
         };
+        let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Uint32];
         let lights = make_pipeline(
             device,
             world,
             &device.create_shader_module(wgpu::include_wgsl!("shaders/light.wgsl")),
             LIGHT_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Uint32],
+            &attrs,
             target(format, add, add),
+        );
+        let shadow_mask = make_pipeline_stepped(
+            device,
+            world,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/shadow_mask.wgsl")),
+            (SHADOW_VERTEX_BYTES, wgpu::VertexStepMode::Vertex),
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
+            target(MASK_FORMAT, max, max),
         );
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("light buffer"),
@@ -60,6 +82,19 @@ impl Lighting {
                 count: None,
             }],
         });
+        let shadowed_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[Some(world_layout), Some(&layout)],
+            immediate_size: 0,
+        });
+        let shadowed_lights = make_pipeline(
+            device,
+            &shadowed_layout,
+            &device.create_shader_module(wgpu::include_wgsl!("shaders/light_shadowed.wgsl")),
+            LIGHT_BYTES,
+            &attrs,
+            target(format, add, add),
+        );
         let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
@@ -77,11 +112,15 @@ impl Lighting {
         );
         Lighting {
             lights,
+            shadow_mask,
+            shadowed_lights,
             composite,
             layout,
             instances: Instances::new(device, LIGHT_BYTES),
+            shadow_verts: Instances::new(device, SHADOW_VERTEX_BYTES),
             format,
             buffer: None,
+            mask: None,
         }
     }
 
@@ -100,13 +139,47 @@ impl Lighting {
         world: &wgpu::BindGroup,
     ) {
         if self.buffer.as_ref().is_none_or(|b| b.0 != size) {
-            self.buffer = Some(self.make_buffer(&gpu.device, size));
+            self.buffer = Some(self.make_buffer(&gpu.device, size, self.format, "light buffer"));
+        }
+        let has_shadows = !frame.occluders.is_empty()
+            && frame
+                .lights
+                .iter()
+                .any(|l| l.packed & SHADOW_LIGHT_BIT != 0);
+        let mut ranges: Vec<Range<u32>> = Vec::new();
+        let plain_count = if !has_shadows {
+            self.instances
+                .upload(gpu, bytemuck::cast_slice(&frame.lights));
+            frame.lights.len() as u32
+        } else {
+            let (mut plain, mut shadowed, mut verts) = (Vec::new(), Vec::new(), Vec::new());
+            let mut budget = 0usize;
+            for &light in &frame.lights {
+                if light.packed & SHADOW_LIGHT_BIT != 0 && budget < MAX_SHADOW_LIGHTS {
+                    let start = verts.len() as u32;
+                    build_shadow_volume(light.pos, light.radius, &frame.occluders, &mut verts);
+                    if verts.len() as u32 > start {
+                        // Only a light with an edge in reach uses a shadow slot.
+                        budget += 1;
+                        shadowed.push(light);
+                        ranges.push(start..verts.len() as u32);
+                        continue;
+                    }
+                }
+                plain.push(light);
+            }
+            let count = plain.len() as u32;
+            plain.extend_from_slice(&shadowed);
+            self.instances.upload(gpu, bytemuck::cast_slice(&plain));
+            self.shadow_verts.upload(gpu, bytemuck::cast_slice(&verts));
+            count
+        };
+        if !ranges.is_empty() && self.mask.as_ref().is_none_or(|m| m.0 != size) {
+            self.mask = Some(self.make_buffer(&gpu.device, size, MASK_FORMAT, "shadow mask"));
         }
         let Some((_, view, group)) = &self.buffer else {
             return;
         };
-        self.instances
-            .upload(gpu, bytemuck::cast_slice(&frame.lights));
         let a = f64::from(frame.ambient) / 255.0;
         let clear = wgpu::Color {
             r: a,
@@ -116,14 +189,31 @@ impl Lighting {
         };
         let [x, y, w, h] = rect;
         {
-            let mut pass = begin(encoder, view, wgpu::LoadOp::Clear(clear), "lights");
-            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
-            pass.set_scissor_rect(x, y, w, h);
-            if !frame.lights.is_empty() {
+            let mut pass = begin_in(encoder, view, wgpu::LoadOp::Clear(clear), rect, "lights");
+            if plain_count > 0 {
                 pass.set_pipeline(&self.lights);
                 pass.set_bind_group(0, world, &[]);
                 pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
-                pass.draw(0..6, 0..frame.lights.len() as u32);
+                pass.draw(0..6, 0..plain_count);
+            }
+        }
+        if let Some((_, mask_view, mask_group)) = &self.mask {
+            for (i, range) in ranges.into_iter().enumerate() {
+                let inst = plain_count + i as u32;
+                let clear_mask = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
+                {
+                    let mut pass = begin_in(encoder, mask_view, clear_mask, rect, "shadow mask");
+                    pass.set_pipeline(&self.shadow_mask);
+                    pass.set_bind_group(0, world, &[]);
+                    pass.set_vertex_buffer(0, self.shadow_verts.buffer.slice(..));
+                    pass.draw(range, 0..1);
+                }
+                let mut pass = begin_in(encoder, view, wgpu::LoadOp::Load, rect, "light shadowed");
+                pass.set_pipeline(&self.shadowed_lights);
+                pass.set_bind_group(0, world, &[]);
+                pass.set_bind_group(1, mask_group, &[]);
+                pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
+                pass.draw(0..6, inst..inst + 1);
             }
         }
         let mut pass = begin(encoder, target, wgpu::LoadOp::Load, "light composite");
@@ -137,9 +227,11 @@ impl Lighting {
         &self,
         device: &wgpu::Device,
         size: [u32; 2],
+        format: wgpu::TextureFormat,
+        label: &str,
     ) -> ([u32; 2], wgpu::TextureView, wgpu::BindGroup) {
         let texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("light buffer"),
+            label: Some(label),
             size: wgpu::Extent3d {
                 width: size[0],
                 height: size[1],
@@ -148,7 +240,7 @@ impl Lighting {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: self.format,
+            format,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
@@ -163,6 +255,20 @@ impl Lighting {
         });
         (size, view, group)
     }
+}
+
+/// Begins a render pass on `view` with viewport and scissor set to `rect`.
+fn begin_in<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    view: &wgpu::TextureView,
+    load: wgpu::LoadOp<wgpu::Color>,
+    [x, y, w, h]: [u32; 4],
+    label: &str,
+) -> wgpu::RenderPass<'a> {
+    let mut pass = begin(encoder, view, load, label);
+    pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+    pass.set_scissor_rect(x, y, w, h);
+    pass
 }
 
 /// Begins a render pass on `view` with `load`, storing the result.

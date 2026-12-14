@@ -279,7 +279,12 @@ impl SpriteRenderer {
             atlas_target,
         );
         let light_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
-        let lighting = Lighting::new(device, &pipeline_layout, [target_format, light_format]);
+        let lighting = Lighting::new(
+            device,
+            &pipeline_layout,
+            &layout,
+            [target_format, light_format],
+        );
         let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
         let atlas_view = atlas::upload(gpu, None);
         let atlas_groups = bind_groups(device, &layout, &uniforms, &atlas_view, &sampler);
@@ -759,7 +764,7 @@ pub(crate) fn make_pipeline(
 }
 
 /// `make_pipeline` with the vertex buffer stepped per vertex or per instance: `(stride, step)`.
-fn make_pipeline_stepped(
+pub(crate) fn make_pipeline_stepped(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     shader: &wgpu::ShaderModule,
