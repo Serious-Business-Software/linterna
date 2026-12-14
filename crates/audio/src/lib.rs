@@ -29,7 +29,10 @@ pub mod stream;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
-pub use backend::{AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_allows_one_shot};
+pub use backend::{
+    AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_allows_one_shot,
+    web_migration_frame,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;
 pub use effects::{Effect, MAX_BUS_EFFECTS};

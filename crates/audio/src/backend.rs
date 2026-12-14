@@ -21,6 +21,35 @@ pub fn web_allows_one_shot(is_running: bool) -> bool {
     is_running
 }
 
+/// Computes the source frame offset when migrating a native Web Audio voice into the software `Mixer` after `elapsed_seconds` of playback, or `None` when a non-looping sound has ended.
+pub fn web_migration_frame(
+    elapsed_seconds: f64,
+    sample_rate: u32,
+    frames: usize,
+    looping: bool,
+) -> Option<f64> {
+    if frames == 0 {
+        return None;
+    }
+    let elapsed = if elapsed_seconds.is_finite() && elapsed_seconds > 0.0 {
+        elapsed_seconds
+    } else {
+        0.0
+    };
+    let pos = elapsed * f64::from(sample_rate);
+    if !pos.is_finite() {
+        return looping.then_some(0.0);
+    }
+    let len = frames as f64;
+    if looping {
+        Some(pos % len)
+    } else if pos < len {
+        Some(pos)
+    } else {
+        None
+    }
+}
+
 /// A stop or fade a backend was asked for, kept by a recording `NullBackend`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AudioCommand {

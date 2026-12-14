@@ -332,38 +332,52 @@ impl Mixer {
         self.effects[bus_index(bus)].specs()
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
-        if sound.frames() > 0 {
-            if self.voices.len() >= MAX_VOICES
-                && let Some((oldest_idx, _)) = self
-                    .voices
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, v)| v.started_at)
-            {
-                self.voices.swap_remove(oldest_idx);
-            }
-            let started_at = self.next_voice_seq;
-            self.next_voice_seq = self.next_voice_seq.wrapping_add(1);
-            self.voices.push(Voice {
-                sound,
-                params,
-                pos: 0.0,
-                started_at,
-                fade: None,
-            });
+        self.play_one_shot_at(sound, params, 0.0);
+    }
+    /// Starts a one-shot at `start_frame` in the source sound (wrapping modulo length when looping, or skipping if a non-looping sound has already ended).
+    pub fn play_one_shot_at(
+        &mut self,
+        sound: Arc<SoundData>,
+        params: PlayParams,
+        start_frame: f64,
+    ) {
+        let Some(pos) = resolve_start_frame(start_frame, sound.frames(), params.looping) else {
+            return;
+        };
+        if self.voices.len() >= MAX_VOICES
+            && let Some((oldest_idx, _)) = self
+                .voices
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, v)| v.started_at)
+        {
+            self.voices.swap_remove(oldest_idx);
         }
+        let started_at = self.next_voice_seq;
+        self.next_voice_seq = self.next_voice_seq.wrapping_add(1);
+        self.voices.push(Voice {
+            sound,
+            params,
+            pos,
+            started_at,
+            fade: None,
+        });
     }
     pub fn play_music(&mut self, sound: Arc<SoundData>, volume: f32) {
+        self.play_music_at(sound, volume, 0.0);
+    }
+    /// Starts looping music at `start_frame` (wrapping modulo the sound's frame count).
+    pub fn play_music_at(&mut self, sound: Arc<SoundData>, volume: f32, start_frame: f64) {
         let params = PlayParams {
             bus: Bus::Music,
             volume: clamp_unit(volume),
             pan: 0.0,
             looping: true,
         };
-        self.music = (sound.frames() > 0).then_some(Voice {
+        self.music = resolve_start_frame(start_frame, sound.frames(), true).map(|pos| Voice {
             sound,
             params,
-            pos: 0.0,
+            pos,
             started_at: 0,
             fade: None,
         });
@@ -547,6 +561,25 @@ impl Mixer {
                 *s = clamp_finite(*s * master_gain, -1.0, 1.0);
             }
         }
+    }
+}
+
+fn resolve_start_frame(start_frame: f64, frames: usize, looping: bool) -> Option<f64> {
+    if frames == 0 {
+        return None;
+    }
+    let pos = if start_frame.is_finite() && start_frame > 0.0 {
+        start_frame
+    } else {
+        0.0
+    };
+    let len = frames as f64;
+    if looping {
+        Some(pos % len)
+    } else if pos < len {
+        Some(pos)
+    } else {
+        None
     }
 }
 

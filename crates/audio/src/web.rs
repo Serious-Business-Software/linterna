@@ -18,8 +18,7 @@ use web_sys::{
 /// Frames per script processor callback: about 85 ms at 48 kHz, long enough that a busy frame does not starve it.
 const STREAM_BLOCK: u32 = 4096;
 
-/// Streamed sounds play through a `Mixer` that a script processor node pulls from, decoding a packet at a time on
-/// the page's thread. The node feeds the master gain, so the mixer applies only the music and effects volumes.
+/// Streamed sounds and sounds under bus effects play through a `Mixer` that a script processor node pulls from, decoding a packet at a time on the page's thread. The node feeds the destination directly, so the mixer applies master, music and effects volumes and chains identically to desktop.
 struct Streams {
     mixer: Rc<RefCell<Mixer>>,
     _node: ScriptProcessorNode,
@@ -29,14 +28,12 @@ struct Streams {
 impl Streams {
     fn new(
         ctx: &AudioContext,
-        master: &GainNode,
         volumes: BusVolumes,
         effects: &BusEffectSpecs,
     ) -> Result<Streams, JsValue> {
         let mut mixer = Mixer::new(ctx.sample_rate() as u32);
-        mixer.set_volume(Bus::Music, volumes.music);
-        mixer.set_volume(Bus::Sfx, volumes.sfx);
         for bus in [Bus::Master, Bus::Music, Bus::Sfx] {
+            mixer.set_volume(bus, volumes.get(bus));
             mixer.set_effects(bus, effects.get(bus));
         }
         let mixer = Rc::new(RefCell::new(mixer));
@@ -62,7 +59,7 @@ impl Streams {
                 let _ = out.copy_to_channel(&right, 1);
             });
         node.set_onaudioprocess(Some(on_process.as_ref().unchecked_ref()));
-        node.connect_with_audio_node(master)?;
+        node.connect_with_audio_node(&ctx.destination())?;
         Ok(Streams {
             mixer,
             _node: node,
@@ -75,12 +72,14 @@ fn js_err(err: JsValue) -> AudioError {
     AudioError::Device(format!("Web Audio error: {err:?}"))
 }
 
-/// A playing source and its own gain, so it can be stopped or faded.
+/// A playing source and its own gain, so it can be stopped, faded, or migrated into `Streams` when effects turn on.
 struct Playing {
     name: String,
-    bus: Bus,
+    sound: Arc<SoundData>,
+    params: PlayParams,
     src: AudioBufferSourceNode,
     gain: GainNode,
+    started_at: f64,
     /// The context time it ends at (infinite while looping).
     ends: f64,
 }
@@ -171,9 +170,61 @@ impl WebBackend {
     /// The streaming mixer, made on first use so a game without streamed sounds runs no script processor.
     fn stream_mixer(&mut self) -> Option<Rc<RefCell<Mixer>>> {
         if self.streams.is_none() {
-            self.streams = Streams::new(&self.ctx, &self.master, self.volumes, &self.effects).ok();
+            self.streams = Streams::new(&self.ctx, self.volumes, &self.effects).ok();
         }
         self.streams.as_ref().map(|s| Rc::clone(&s.mixer))
+    }
+
+    fn migrate_to_mixer(&mut self, bus: Bus) {
+        let now = self.ctx.current_time();
+        let mut moving_music = None;
+        if bus != Bus::Sfx
+            && let Some(m) = self.music_src.take()
+        {
+            m.fade_out(now, 0.0);
+            moving_music = Some(m);
+        }
+        let mut moving = Vec::new();
+        let mut keep = Vec::with_capacity(self.playing.len());
+        for p in self.playing.drain(..) {
+            if p.ends <= now {
+                continue;
+            }
+            if bus == Bus::Master || p.params.bus == bus {
+                p.fade_out(now, 0.0);
+                moving.push(p);
+            } else {
+                keep.push(p);
+            }
+        }
+        self.playing = keep;
+        if moving_music.is_none() && moving.is_empty() {
+            return;
+        }
+        let Some(mixer) = self.stream_mixer() else {
+            return;
+        };
+        let mut m = mixer.borrow_mut();
+        if let Some(music) = moving_music
+            && let Some(frame) = crate::backend::web_migration_frame(
+                now - music.started_at,
+                music.sound.sample_rate,
+                music.sound.frames(),
+                true,
+            )
+        {
+            m.play_music_at(music.sound, music.params.volume, frame);
+        }
+        for p in moving {
+            if let Some(frame) = crate::backend::web_migration_frame(
+                now - p.started_at,
+                p.sound.sample_rate,
+                p.sound.frames(),
+                p.params.looping,
+            ) {
+                m.play_one_shot_at(p.sound, p.params, frame);
+            }
+        }
     }
 
     fn bus_node(&self, bus: Bus) -> &GainNode {
@@ -224,12 +275,13 @@ impl AudioBackend for WebBackend {
             } else {
                 now + buf.duration()
             };
-            let (name, bus) = (name.to_string(), params.bus);
             self.playing.push(Playing {
-                name,
-                bus,
+                name: name.to_string(),
+                sound: Arc::clone(sound),
+                params,
                 src,
                 gain,
+                started_at: now,
                 ends,
             });
         }
@@ -284,13 +336,19 @@ impl AudioBackend for WebBackend {
             && gain.connect_with_audio_node(&self.music).is_ok()
             && src.start().is_ok()
         {
-            let (name, bus, ends) = (name.to_string(), Bus::Music, f64::INFINITY);
             self.music_src = Some(Playing {
-                name,
-                bus,
+                name: name.to_string(),
+                sound: Arc::clone(sound),
+                params: PlayParams {
+                    bus: Bus::Music,
+                    volume,
+                    pan: 0.0,
+                    looping: true,
+                },
                 src,
                 gain,
-                ends,
+                started_at: now,
+                ends: f64::INFINITY,
             });
         }
     }
@@ -319,7 +377,7 @@ impl AudioBackend for WebBackend {
     fn fade_bus(&mut self, bus: Bus, seconds: f32) {
         let now = self.ctx.current_time();
         self.playing.retain(|p| {
-            let fade = (bus == Bus::Master || p.bus == bus) && p.ends > now;
+            let fade = (bus == Bus::Master || p.params.bus == bus) && p.ends > now;
             if fade {
                 p.fade_out(now, seconds);
             }
@@ -338,9 +396,7 @@ impl AudioBackend for WebBackend {
     fn set_volume(&mut self, bus: Bus, volume: f32) {
         self.volumes.set(bus, volume);
         self.bus_node(bus).gain().set_value(self.volumes.get(bus));
-        if let Some(s) = &self.streams
-            && bus != Bus::Master
-        {
+        if let Some(s) = &self.streams {
             s.mixer.borrow_mut().set_volume(bus, self.volumes.get(bus));
         }
     }
@@ -396,6 +452,9 @@ impl AudioBackend for WebBackend {
         self.effects.set(bus, effects);
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().set_effects(bus, self.effects.get(bus));
+        }
+        if !self.effects.get(bus).is_empty() {
+            self.migrate_to_mixer(bus);
         }
     }
 
