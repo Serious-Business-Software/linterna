@@ -33,7 +33,7 @@ fn now() -> (i64, u32) {
 }
 
 /// The device's offset from UTC at `secs`, in seconds east.
-#[cfg(not(any(target_os = "ios", target_arch = "wasm32")))]
+#[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
 fn offset_at(secs: i64) -> Option<i64> {
     static WARNED: std::sync::Once = std::sync::Once::new();
     let at = jiff::Timestamp::from_second(secs).ok()?;
@@ -49,6 +49,11 @@ fn offset_at(secs: i64) -> Option<i64> {
 #[cfg(target_os = "ios")]
 fn offset_at(_: i64) -> Option<i64> {
     ios_native::clock::utc_offset_secs()
+}
+
+#[cfg(target_os = "android")]
+fn offset_at(_: i64) -> Option<i64> {
+    android_native::clock::utc_offset_secs()
 }
 
 #[cfg(target_arch = "wasm32")]

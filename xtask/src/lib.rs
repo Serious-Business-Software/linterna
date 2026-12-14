@@ -2,7 +2,9 @@
 
 pub mod fonts;
 
-pub use devtools::{app_store, aseprite, assets, audio, ios, ios_xcode, scan_private};
+pub use devtools::{
+    android, android_gradle, app_store, aseprite, assets, audio, ios, ios_xcode, scan_private,
+};
 
 /// `cargo xtask web`: builds the browser versions of the engine's games into `dist/web/<game>/`. `cargo xtask web
 /// <game>` builds one game with a module carrying only that game's code and assets. The build itself is

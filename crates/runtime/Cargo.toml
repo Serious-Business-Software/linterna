@@ -30,13 +30,18 @@ pollster = "0.4"
 web-time = "1"
 gilrs = { version = "0.11", optional = true }
 
-# The desktop's time zone, for the local date a launch context carries; iOS reads it from Foundation instead.
-[target.'cfg(not(any(target_os = "ios", target_arch = "wasm32")))'.dependencies]
+# The desktop's time zone, for the local date a launch context carries; iOS reads Foundation and Android reads JVM TimeZone.
+[target.'cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))'.dependencies]
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
 # Apple frameworks (game controllers, audio session, keyboard) for the iOS runner; the crate is empty elsewhere.
 [target.'cfg(target_os = "ios")'.dependencies]
 ios_native = { path = "../ios_native" }
+
+# Android NDK/JNI bridge (GameActivity, logcat, insets, audio focus, haptics, pads, time zone); empty elsewhere.
+[target.'cfg(target_os = "android")'.dependencies]
+android_native = { path = "../android_native" }
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "android-game-activity"] }
 
 [dev-dependencies]
 gif = { version = "0.13", default-features = false, features = ["std"] }

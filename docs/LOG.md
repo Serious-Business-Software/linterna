@@ -7218,3 +7218,13 @@ Results: a loaded save takes the host's newer profile (10 visits over the save's
 The first failing test is `xtask/tests/gate_android_native_crate.rs` (a new file, since existing test files are immutable): on the parent `android_native` is not native, so its `unsafe` and its `jni` dependency are refused.
 
 Results: `android_native` with the deny attribute may use `unsafe` and `jni`; without it, or with `objc2`, or in another folder, it is refused; `ios_native` behaves as before.
+
+## [AN-2] Games run on Android
+
+Linterna games now build and run on Android phones and tablets. A new crate, `android_native` (allowed `unsafe` by AN-1), holds the JNI side: the GameActivity entry point, gamepads, audio routing (a headset unplugged pauses audio), display insets, haptics and a monotonic clock. The runtime uses winit's GameActivity backend: on `suspended` the window drops its graphics and on resume it recreates them and resumes the session the way iOS does, Back maps to Escape, and insets are polled each frame. Graphics fall back to WebGL2-level limits when the device reports less, and the render plan gets an Android `Reduced` tier with a 32 MiB pool. `cargo xtask android <game> [--run]` generates a Gradle project (Kotlin activity, ProGuard rules, signing example), builds the library with the NDK and installs it on a device or emulator; `cargo xtask screenshots --play-store` renders the Play Store phone and tablet sizes. `docs/android.md` covers setup and signing.
+
+Review fixes over the first draft: the Rust entry point is `#[unsafe(no_mangle)] pub fn android_main` (android-activity declares it `extern "Rust"`; the draft's `extern "C"` was a mismatched ABI); the activity calls no native method until Rust has registered them and calls back `onNativeReady` (a headset or gamepad event before that crashed with `UnsatisfiedLinkError`), and it replays the latest insets and audio route then; the stored Activity is replaced each time one starts, so a recreated activity is not served a stale reference; and the upload keystore lives outside the repository, with `*.keystore` and `*.jks` ignored.
+
+The first failing test is `xtask/tests/android_fixture_project.rs`, which does not compile on the parent (no `devtools::android_gradle`).
+
+Results: the generated project declares `onNativeReady`, guards every native call on it, uses the `extern "Rust"` entry point, and ignores keystores; the Play Store sizes render; `cargo clippy --target aarch64-linux-android` is clean for `runtime`, `android_native`, `linterna` and `starter`. On an emulator (API 35, software Vulkan) `cargo xtask android starter --run` built, installed and drew the starter with its touch controls, and after Home and relaunch the surface was recreated and the game went on.

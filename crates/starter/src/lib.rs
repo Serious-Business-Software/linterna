@@ -202,3 +202,12 @@ impl linterna::saves::SaveGame for Starter {
         format!("{} coins", state.coins)
     }
 }
+
+/// Starts the game window (shared by desktop `main`, iOS and Android).
+#[cfg(feature = "window")]
+pub fn play() -> anyhow::Result<()> {
+    let builder = linterna::play::<Starter>(Config::default());
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    let builder = builder.config_file(concat!(env!("CARGO_MANIFEST_DIR"), "/starter.json"));
+    builder.saves().run()
+}

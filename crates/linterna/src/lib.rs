@@ -29,6 +29,8 @@ pub use world;
 pub use audio;
 #[cfg(feature = "window")]
 pub use runtime;
+#[cfg(all(feature = "window", target_os = "android"))]
+pub use runtime::android_native;
 
 /// Which keys, mouse buttons and gamepad buttons drive each player's actions, for [`Play::bindings`] and
 /// [`Play::bind`].
@@ -90,17 +92,22 @@ impl ClipRequest {
     }
 }
 
-/// App Store screenshots (Q3-3): the display sizes App Store Connect needs and the headless capture of a game's
-/// `Game::store_scenes` at them. `cargo xtask screenshots <game> --app-store` makes them with [`Play::run`].
+/// App Store & Play Store screenshots (Q3-3): the display sizes App Store Connect and Google Play Console need
+/// and the headless capture of a game's `Game::store_scenes` at them.
 #[cfg(feature = "window")]
 pub mod app_store {
-    pub use runtime::app_store::{STORE_DISPLAYS, StoreDisplay, capture};
+    pub use runtime::app_store::{PLAY_STORE_DISPLAYS, STORE_DISPLAYS, StoreDisplay, capture};
 }
 
 /// Set to a folder, this makes [`Play::run`] write the game's App Store screenshots there and return without
 /// opening a window. `cargo xtask screenshots <game> --app-store` sets it.
 #[cfg(feature = "window")]
 pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
+
+/// Set to a folder, this makes [`Play::run`] write the game's Google Play Store screenshots there and return without
+/// opening a window. `cargo xtask screenshots <game> --play-store` sets it.
+#[cfg(feature = "window")]
+pub const PLAY_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_PLAY_STORE_SCREENSHOTS";
 
 /// Progress saves: a game that implements [`SaveGame`](saves::SaveGame) saves its state to named slots and loads it
 /// back into a session that plays on exactly like the original run. [`Saves`](saves::Saves) keeps one game's slots in
@@ -313,7 +320,7 @@ impl<G: game::Game> Play<G> {
 
     /// The shader watch `run` starts: on whenever [`Play::shader_dir`] is set and is a folder, like the config
     /// file's.
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub fn shader_watch(&self) -> Option<runtime::shader_watch::ShaderWatch> {
         let dir = self.shader_dir.as_ref().filter(|dir| dir.is_dir())?;
         Some(runtime::shader_watch::ShaderWatch::new(
@@ -436,6 +443,15 @@ impl<G: game::Game> Play<G> {
         runtime::app_store::capture::<G>(|| self.session(), &app_store::STORE_DISPLAYS, out)
     }
 
+    /// Draws every scene of `Game::store_scenes`, each from the session `run` would start, at every Google Play
+    /// display size the right way up for `Game::ORIENTATION`, into `out` with no window. Returns the files written.
+    pub fn play_store_screenshots(
+        &self,
+        out: &std::path::Path,
+    ) -> anyhow::Result<Vec<std::path::PathBuf>> {
+        runtime::app_store::capture::<G>(|| self.session(), &app_store::PLAY_STORE_DISPLAYS, out)
+    }
+
     /// Draws the game's widgets (`Game::ui`) with the theme in this JSON file, reloading it whenever it is saved
     /// while the game runs: a file that passes replaces the theme from the next frame, one that fails is reported
     /// with its line and column and the previous theme stays. Until the file exists, and when it is invalid at
@@ -516,6 +532,12 @@ impl<G: game::Game> Play<G> {
             }
             return Ok(());
         }
+        if let Some(out) = std::env::var_os(PLAY_STORE_SCREENSHOTS_ENV) {
+            for path in self.play_store_screenshots(std::path::Path::new(&out))? {
+                println!("wrote {}", path.display());
+            }
+            return Ok(());
+        }
         let session = self.session()?;
         let watch_config = self
             .config_file
@@ -526,7 +548,7 @@ impl<G: game::Game> Play<G> {
             bindings: self.action_map()?,
             replay: None,
             watch_config,
-            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             shader_watch: self.shader_watch(),
             quality: self.quality,
             bug_reports: self.bug_reports.clone(),

@@ -58,7 +58,13 @@ pub fn device_limits(offered: &wgpu::Limits) -> wgpu::Limits {
     if defaults.check_limits(offered) {
         return defaults;
     }
-    wgpu::Limits::downlevel_defaults()
+    let downlevel = wgpu::Limits::downlevel_defaults()
+        .using_resolution(offered.clone())
+        .using_alignment(offered.clone());
+    if downlevel.check_limits(offered) {
+        return downlevel;
+    }
+    wgpu::Limits::downlevel_webgl2_defaults()
         .using_resolution(offered.clone())
         .using_alignment(offered.clone())
 }
@@ -103,7 +109,15 @@ impl Gfx {
         shaders: &[ShaderSource],
         quality: Option<Quality>,
     ) -> anyhow::Result<Gfx> {
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let desc = wgpu::InstanceDescriptor::new_with_display_handle(Box::new(window.clone()));
+        // `VK_EXT_debug_utils` (`vkSetDebugUtilsObjectNameEXT`) crashes inside Android's `vulkan.ranchu.so`
+        // and some vendor Vulkan drivers when labeling objects.
+        #[cfg(target_os = "android")]
+        let desc = wgpu::InstanceDescriptor {
+            flags: wgpu::InstanceFlags::empty(),
+            ..desc
+        };
+        let instance = wgpu::Instance::new(desc);
         let surface = instance.create_surface(window.clone())?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::HighPerformance,
@@ -126,10 +140,13 @@ impl Gfx {
             config.format = f;
         }
         config.present_mode = pick_present_mode(&caps.present_modes, uncapped);
-        eprintln!(
+        let mode_msg = format!(
             "present mode {:?}, surface format {:?}",
             config.present_mode, config.format
         );
+        eprintln!("{mode_msg}");
+        #[cfg(target_os = "android")]
+        android_native::app::log_info(&mode_msg);
         surface.configure(&device, &config);
         let gpu = Gpu {
             instance,
@@ -137,7 +154,10 @@ impl Gfx {
             device,
             queue,
         };
-        eprintln!("adapter {}", gpu.adapter_summary());
+        let adapter_msg = format!("adapter {}", gpu.adapter_summary());
+        eprintln!("{adapter_msg}");
+        #[cfg(target_os = "android")]
+        android_native::app::log_info(&adapter_msg);
         let mut composer = Composer::new(&gpu, config.format, shaders, quality);
         composer.renderer().target_size = [config.width, config.height];
         Ok(Gfx {

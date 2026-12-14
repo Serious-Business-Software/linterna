@@ -27,8 +27,12 @@ pub const MAX_OWN_PASSES: usize = 4;
 pub const MAX_TARGETS: usize = 8;
 pub const MAX_TARGET_SIDE: u32 = 4096;
 pub const REDUCED_TARGET_SIDE: u32 = 2048;
-/// Target texture memory, counted at 4 bytes per pixel: 64 MiB, or 32 MiB on the web and iOS.
-pub const TARGET_POOL_BYTES: u64 = if cfg!(any(target_arch = "wasm32", target_os = "ios")) {
+/// Target texture memory, counted at 4 bytes per pixel: 64 MiB, or 32 MiB on the web, iOS and Android.
+pub const TARGET_POOL_BYTES: u64 = if cfg!(any(
+    target_arch = "wasm32",
+    target_os = "ios",
+    target_os = "android"
+)) {
     32 << 20
 } else {
     64 << 20
@@ -190,9 +194,9 @@ impl Resolved {
     }
 }
 
-/// `Full` on desktop and in browsers with WebGPU; `Reduced` on WebGL2 (the GL backend) and on iOS.
+/// `Full` on desktop and in browsers with WebGPU; `Reduced` on WebGL2 (the GL backend), iOS and Android.
 pub fn default_quality(caps: &DeviceCaps, os: &str) -> Quality {
-    if caps.backend == BackendKind::Gl || os == "ios" {
+    if caps.backend == BackendKind::Gl || os == "ios" || os == "android" {
         Quality::Reduced
     } else {
         Quality::Full

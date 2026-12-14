@@ -107,6 +107,10 @@ pub fn safe_view(camera: &Camera, view_center: WorldPos, safe: [f32; 4]) -> Safe
 
 /// Where `app` keeps its saves on the running platform; `None` on the web, whose saves go through the browser.
 pub fn data_dir(app: &str) -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    if let Some(dir) = android_native::app::internal_data_dir() {
+        return Some(dir.join(app));
+    }
     data_dir_for(std::env::consts::OS, app, |key| std::env::var(key).ok())
 }
 

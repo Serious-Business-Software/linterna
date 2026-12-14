@@ -47,6 +47,32 @@ enum Command {
         #[arg(long)]
         out: Option<std::path::PathBuf>,
     },
+    /// Package a game crate as an Android APK or Google Play AAB in dist/android/, optionally running via adb.
+    Android {
+        /// The game's package, which must export `pub fn play() -> anyhow::Result<()>`.
+        package: String,
+        /// Build in release mode (R8 minified; signs when signing.properties is present).
+        #[arg(long)]
+        release: bool,
+        /// Build a Google Play App Bundle (.aab) instead of an APK.
+        #[arg(long)]
+        aab: bool,
+        /// Target Android ABI (defaults to arm64-v8a for release or connected device ABI for --run).
+        #[arg(long, value_enum)]
+        abi: Option<xtask::android::AndroidAbi>,
+        /// Install and launch the built APK on a connected Android device or emulator (optionally specify adb serial).
+        #[arg(long, num_args = 0..=1, default_missing_value = "")]
+        run: Option<String>,
+        /// Instead, generate/update the Gradle project under android/<Name>/ (or --out).
+        #[arg(long, conflicts_with_all = ["release", "aab", "abi", "run"])]
+        gradle: bool,
+        /// Instead, add one to `android_version_code` in the game's manifest and regenerate its Gradle project (or --out).
+        #[arg(long, conflicts_with_all = ["release", "aab", "abi", "run", "gradle"])]
+        bump_build: bool,
+        /// With --gradle or --bump-build (or a custom project path), the Gradle project folder.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// Run every game repository's tests (xtask/downstream.txt) against this checkout, or only `game`'s.
     Downstream { game: Option<String> },
     /// Write a game's screenshots headlessly, with no window or simulator.
@@ -54,9 +80,20 @@ enum Command {
         /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
         package: String,
         /// At every display size App Store Connect needs, for each of the game's `Game::store_scenes`.
-        #[arg(long, required = true)]
+        #[arg(
+            long,
+            conflicts_with = "play_store",
+            required_unless_present = "play_store"
+        )]
         app_store: bool,
-        /// The folder for them (default dist/app-store/<Name>/).
+        /// At every display size Google Play Console needs, for each of the game's `Game::store_scenes`.
+        #[arg(
+            long,
+            conflicts_with = "app_store",
+            required_unless_present = "app_store"
+        )]
+        play_store: bool,
+        /// The folder for them (default dist/app-store/<Name>/ or dist/play-store/<Name>/).
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -201,14 +238,55 @@ fn main() -> anyhow::Result<ExitCode> {
             }
             true
         }
+        Command::Android {
+            package,
+            release,
+            aab,
+            abi,
+            run,
+            gradle,
+            bump_build,
+            out,
+        } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            if bump_build {
+                let code = xtask::android::bump_version_code(root, &package)?;
+                println!("{package} is now Android versionCode {code}");
+                xtask::android_gradle::generate(root, &package, out.as_deref())?;
+            } else if gradle {
+                xtask::android_gradle::generate(root, &package, out.as_deref())?;
+            } else {
+                let run_opt = run
+                    .as_deref()
+                    .map(|serial| (!serial.is_empty()).then_some(serial));
+                let opts = xtask::android::BuildOptions {
+                    release,
+                    aab,
+                    abi,
+                    run: run_opt,
+                    out: out.as_deref(),
+                };
+                xtask::android::build(root, &package, &opts)?;
+            }
+            true
+        }
         Command::Downstream { game } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             xtask::downstream::downstream(root, game.as_deref())?;
             true
         }
-        Command::Screenshots { package, out, .. } => {
+        Command::Screenshots {
+            package,
+            play_store,
+            out,
+            ..
+        } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-            xtask::app_store::screenshots(root, &package, out.as_deref())?;
+            if play_store {
+                xtask::app_store::play_store_screenshots(root, &package, out.as_deref())?;
+            } else {
+                xtask::app_store::screenshots(root, &package, out.as_deref())?;
+            }
             true
         }
         Command::Clip {

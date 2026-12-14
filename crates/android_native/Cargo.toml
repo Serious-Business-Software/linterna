@@ -1,0 +1,14 @@
+[package]
+name = "android_native"
+description = "One of two crates allowed unsafe code: JNI, logcat, haptics, insets, audio focus, pads and clock for the Android runner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Not `[lints] workspace = true`: the workspace forbids unsafe code, and Android JNI / logcat calls need it.
+# The crate root denies unsafe operations outside `unsafe` blocks and every unsafe block carries a SAFETY comment.
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "android-game-activity"] }
+jni = "0.22"

@@ -1,6 +1,8 @@
 //! The lean game runtime: the windowed loop and its helpers, without the `linterna` tool.
 #![forbid(unsafe_code)]
 
+#[cfg(target_os = "android")]
+pub use android_native;
 pub mod app_store;
 pub mod bindings;
 pub mod bug_report;
@@ -26,7 +28,7 @@ pub mod progress;
 pub mod runner_ui;
 pub mod saves;
 pub mod screenshot;
-#[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub mod shader_watch;
 pub mod stats;
 pub mod toast;

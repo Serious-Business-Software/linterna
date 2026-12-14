@@ -25,13 +25,15 @@ use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
-use render::plan::{listener_camera_in, pointer_camera_in};
+#[cfg(feature = "audio")]
+use render::plan::listener_camera_in;
+use render::plan::pointer_camera_in;
 use render::present::Camera;
 use std::sync::Arc;
 use std::time::Duration;
 use web_time::Instant;
 use winit::application::ApplicationHandler;
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 use winit::dpi::LogicalSize;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
@@ -62,9 +64,9 @@ pub struct PlayOptions {
     pub replay: Option<ReplayInputs>,
     /// Reload the config file when it changes, restarting the session on the new config.
     pub watch_config: Option<crate::config::ConfigWatch>,
-    /// Reload the game's shaders from a folder when their files change (not on the web or iOS). While a watch is
-    /// set, a material that fails draws as the engine's magenta error material instead of plainly.
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    /// Reload the game's shaders from a folder when their files change (not on the web, iOS or Android). While a
+    /// watch is set, a material that fails draws as the engine's magenta error material instead of plainly.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub shader_watch: Option<crate::shader_watch::ShaderWatch>,
     /// The quality tier the window draws at, or `None` for the device's default (render contract, Fixed rule 16).
     pub quality: Option<game::render::Quality>,
@@ -215,12 +217,12 @@ struct GameRunner<G: Game> {
     screen_view: Option<game::ScreenView>,
     /// The next tick carries `buttons::RESUMED`: the app just came back from the background.
     resume_pending: bool,
-    #[cfg(all(target_os = "ios", feature = "audio"))]
+    #[cfg(all(any(target_os = "ios", target_os = "android"), feature = "audio"))]
     audio_policy: audio::SessionPolicy,
     /// A hardware keyboard's held keys, polled each frame (iOS).
     #[cfg(target_os = "ios")]
     keyboard: crate::input::HidKeys,
-    /// Set when a polled pad's button goes down, to hide the touch controls (iOS).
+    /// Set when a polled pad's button goes down, to hide the touch controls (iOS and Android).
     pads_used: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     #[cfg(feature = "audio")]
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
@@ -234,7 +236,7 @@ struct GameRunner<G: Game> {
     escape_quits: bool,
     replay: Option<ReplayInputs>,
     watch_config: Option<crate::config::ConfigWatch>,
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     shader_watch: Option<crate::shader_watch::ShaderWatch>,
     quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report; the web player has no file system to save one to.
@@ -292,6 +294,10 @@ impl<G: Game> GameRunner<G> {
         let elapsed_ns =
             u64::try_from(now.duration_since(self.last_frame).as_nanos()).unwrap_or(u64::MAX);
         self.last_frame = now;
+        #[cfg(target_os = "android")]
+        if self.gfx.is_some() && android_native::insets::current() != self.insets {
+            self.update_safe_area();
+        }
         let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
         self.input.set_viewport(viewport);
         self.touch.set_viewport(viewport);
@@ -324,6 +330,8 @@ impl<G: Game> GameRunner<G> {
         }
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(None);
+        #[cfg(all(target_os = "android", feature = "audio"))]
+        self.android_audio_session(None);
         self.input.begin_frame();
         self.ui.ingest(self.input.frame_events(), viewport);
         // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
@@ -351,10 +359,9 @@ impl<G: Game> GameRunner<G> {
             self.begin_tick();
             let state = self.live.session().state();
             let (plan, view) = (&self.plans.curr, G::view(state));
-            let (camera, listener) = (
-                pointer_camera_in(plan, &view, viewport, self.safe),
-                listener_camera_in(plan, &view, viewport, self.safe),
-            );
+            let camera = pointer_camera_in(plan, &view, viewport, self.safe);
+            #[cfg(feature = "audio")]
+            let listener = listener_camera_in(plan, &view, viewport, self.safe);
             let mut live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
             if std::mem::take(&mut self.resume_pending) {
                 live.players[0].buttons |= game::buttons::RESUMED;
@@ -479,7 +486,7 @@ impl<G: Game> GameRunner<G> {
                 Some(Err(e)) => eprintln!("config not reloaded: {e:#}"),
                 None => {}
             }
-            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             self.poll_shaders();
             match self.ui.host_mut().poll_theme() {
                 Some(Ok(())) => println!("ui theme reloaded"),
@@ -557,7 +564,7 @@ impl<G: Game> GameRunner<G> {
 
     /// Applies the shader files that changed since the last poll, between frames, and says what each change did.
     /// While a watch is active, failed materials draw as the error material.
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     fn poll_shaders(&mut self) {
         use crate::shader_watch::ShaderEvent;
         let (Some(watch), Some(g)) = (self.shader_watch.as_mut(), self.gfx.as_mut()) else {
@@ -655,6 +662,10 @@ impl<G: Game> GameRunner<G> {
             if sent.is_err() && player == 0 {
                 ios_native::haptics::impact(f64::from(rumble.strength()) / 100.0);
             }
+            #[cfg(target_os = "android")]
+            if sent.is_err() && player == 0 {
+                android_native::haptics::vibrate(rumble.strength(), rumble.duration_ms());
+            }
             let _ = sent;
         }
     }
@@ -746,7 +757,8 @@ impl<G: Game> GameRunner<G> {
         let Some(g) = self.gfx.as_mut() else {
             return;
         };
-        let setup = screen_setup::<G>(g.size, self.insets, cfg!(target_os = "ios"));
+        let phone = cfg!(any(target_os = "ios", target_os = "android"));
+        let setup = screen_setup::<G>(g.size, self.insets, phone);
         g.composer.set_screen(setup);
         self.input.set_screen(setup);
         self.touch.set_screen(setup);
@@ -787,6 +799,15 @@ impl<G: Game> GameRunner<G> {
             self.insets = insets;
             self.safe = crate::platform::safe_fractions(g.size, insets);
         }
+        #[cfg(target_os = "android")]
+        if let Some(g) = self.gfx.as_ref() {
+            let insets = android_native::insets::current();
+            if insets != self.insets {
+                android_native::app::log_info(&format!("insets {insets:?} on {:?}", g.size));
+            }
+            self.insets = insets;
+            self.safe = crate::platform::safe_fractions(g.size, insets);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -797,6 +818,19 @@ impl<G: Game> GameRunner<G> {
         }
         let Some(report) = window_input(event) else {
             return;
+        };
+        #[cfg(target_os = "android")]
+        let report = match report {
+            WindowInput::Key {
+                code: KeyCode::BrowserBack,
+                down,
+                repeat,
+            } => WindowInput::Key {
+                code: KeyCode::Escape,
+                down,
+                repeat,
+            },
+            other => other,
         };
         if let WindowInput::Key {
             down: true,
@@ -872,6 +906,9 @@ impl<G: Game> GameRunner<G> {
     }
 
     fn update_title(&self) {
+        if cfg!(any(target_os = "ios", target_os = "android")) {
+            return;
+        }
         let Some(g) = &self.gfx else { return };
         let state = self.live.session().state_json().unwrap_or_default();
         let s = self.stats.summary();
@@ -894,13 +931,16 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             self.last_frame = Instant::now();
             #[cfg(all(target_os = "ios", feature = "audio"))]
             self.audio_session(Some(audio::SessionEvent::Foreground));
+            #[cfg(all(target_os = "android", feature = "audio"))]
+            self.android_audio_session(Some(audio::SessionEvent::Foreground));
             return;
         }
+        let returning = std::mem::replace(&mut self.suspended, false);
         let attrs = Window::default_attributes()
             .with_title(G::NAME)
             .with_resizable(true);
-        // On iOS the window is the whole screen; a requested size would shrink or overflow it (F-140).
-        #[cfg(not(target_os = "ios"))]
+        // On iOS and Android the window is the whole screen; a requested size would shrink or overflow it.
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let attrs = {
             let [w, h] = crate::platform::window_size(G::SCREEN).map(f64::from);
             let [mw, mh] = crate::platform::window_min_size(G::SCREEN).map(f64::from);
@@ -935,10 +975,20 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         match made {
             Ok(g) => {
                 self.gfx = Some(g);
-                #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+                #[cfg(not(any(
+                    target_arch = "wasm32",
+                    target_os = "ios",
+                    target_os = "android"
+                )))]
                 self.poll_shaders();
                 self.last_frame = Instant::now();
                 self.update_safe_area();
+                if returning {
+                    self.came_back();
+                    self.resume_pending = self.replay.is_none();
+                    #[cfg(all(target_os = "android", feature = "audio"))]
+                    self.android_audio_session(Some(audio::SessionEvent::Foreground));
+                }
                 // Put the window in the UIKit window scene, which apps built with the iOS 27 SDK need (F-155).
                 #[cfg(target_os = "ios")]
                 {
@@ -965,6 +1015,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             Err(e) => {
                 // iOS ignores `exit`, so say why the screen stays empty.
                 eprintln!("could not open the game window: {e:#}");
+                #[cfg(target_os = "android")]
+                android_native::app::log_error(&format!("could not open the game window: {e:#}"));
                 self.error = Some(e);
                 el.exit();
             }
@@ -985,6 +1037,13 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         }
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(Some(audio::SessionEvent::Background));
+        #[cfg(all(target_os = "android", feature = "audio"))]
+        self.android_audio_session(Some(audio::SessionEvent::Background));
+        // Android destroys the ANativeWindow on TerminateWindow; drop the surface before returning.
+        #[cfg(target_os = "android")]
+        {
+            self.gfx = None;
+        }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
@@ -1150,7 +1209,7 @@ fn play_configured<G: Game>(
         }
     };
     let session = live.session();
-    let mobile = cfg!(target_os = "ios");
+    let mobile = cfg!(any(target_os = "ios", target_os = "android"));
     let platform = if mobile {
         Platform::touch_screen()
     } else {
@@ -1193,7 +1252,14 @@ fn play_configured<G: Game>(
         let backend = crate::input::desktop::DesktopBackend::with_pads(pads);
         (SharedDesktop::new(backend), Some(used))
     };
-    #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+    #[cfg(target_os = "android")]
+    let (desktop, pads_used) = {
+        let pads = android_pads();
+        let used = pads.used();
+        let backend = crate::input::desktop::DesktopBackend::with_pads(pads);
+        (SharedDesktop::new(backend), Some(used))
+    };
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     let (desktop, pads_used) = {
         #[cfg(feature = "gamepad")]
         let backend = crate::input::desktop::DesktopBackend::with_gilrs();
@@ -1241,7 +1307,7 @@ fn play_configured<G: Game>(
         pointer: TouchPointer::default(),
         touch: {
             let mut touch = TouchPad::new([1280, 720]);
-            if cfg!(target_os = "ios") && G::TOUCH == TouchMode::Controls {
+            if mobile && G::TOUCH == TouchMode::Controls {
                 touch.show();
             }
             touch
@@ -1266,6 +1332,8 @@ fn play_configured<G: Game>(
         keyboard: crate::input::HidKeys::default(),
         #[cfg(all(target_os = "ios", feature = "audio"))]
         audio_policy: ios_audio_session(),
+        #[cfg(all(target_os = "android", feature = "audio"))]
+        audio_policy: audio::SessionPolicy::default(),
         pads_used,
         #[cfg(feature = "audio")]
         audio,
@@ -1280,7 +1348,7 @@ fn play_configured<G: Game>(
         escape_quits: !mobile && escape_quits::<G>(),
         replay: opts.replay,
         watch_config: opts.watch_config,
-        #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         shader_watch: opts.shader_watch,
         quality: opts.quality,
         #[cfg(not(target_arch = "wasm32"))]
@@ -1291,6 +1359,14 @@ fn play_configured<G: Game>(
     };
     #[cfg(target_os = "ios")]
     ios_scene_setup();
+    #[cfg(target_os = "android")]
+    let el = {
+        use winit::platform::android::EventLoopBuilderExtAndroid;
+        let app = android_native::app::take_android_app()
+            .ok_or_else(|| anyhow::anyhow!("android_main did not provide an AndroidApp"))?;
+        EventLoop::builder().with_android_app(app).build()?
+    };
+    #[cfg(not(target_os = "android"))]
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
@@ -1410,6 +1486,79 @@ fn ios_pads() -> crate::input::desktop::SnapshotPads {
     })
 }
 
+/// Polled game controllers on Android, fed from `MainActivity` through `android_native::pads`.
+#[cfg(target_os = "android")]
+fn android_pads() -> crate::input::desktop::SnapshotPads {
+    use crate::input::desktop::{AppleGamepad, SnapshotPads};
+    let mut read = Vec::new();
+    SnapshotPads::new(move |out| {
+        read.clear();
+        android_native::pads::poll(&mut read);
+        out.extend(read.iter().map(|p| {
+            let bit = |n: u32| (p.buttons & (1 << n)) != 0;
+            let pad = AppleGamepad {
+                a: bit(0),
+                b: bit(1),
+                x: bit(2),
+                y: bit(3),
+                left_shoulder: bit(4),
+                right_shoulder: bit(5),
+                options: bit(6),
+                menu: bit(7),
+                dpad: [bit(8), bit(9), bit(10), bit(11)],
+                left_thumb: bit(12),
+                right_thumb: bit(13),
+                left_stick: [p.axes[0], p.axes[1]],
+                right_stick: [p.axes[2], p.axes[3]],
+                left_trigger: p.axes[4],
+                right_trigger: p.axes[5],
+            };
+            (p.id, pad.snapshot())
+        }));
+    })
+}
+
+#[cfg(all(target_os = "android", feature = "audio"))]
+impl<G: Game> GameRunner<G> {
+    /// Feeds lifecycle and Android audio focus / noisy-route events through `audio::SessionPolicy`.
+    fn android_audio_session(&mut self, event: Option<audio::SessionEvent>) {
+        use android_native::audio_session::{self as native, Note};
+        use audio::{RouteChange, SessionAction, SessionEvent};
+        let mut notes = Vec::new();
+        native::drain(&mut notes);
+        let mut events: Vec<SessionEvent> = notes
+            .into_iter()
+            .map(|note| match note {
+                Note::InterruptionBegan => SessionEvent::InterruptionBegan,
+                Note::InterruptionEnded => SessionEvent::InterruptionEnded,
+                Note::RouteChanged => SessionEvent::RouteChanged(RouteChange::OldDeviceUnavailable),
+                Note::SecondaryAudioStarted => SessionEvent::OtherAudio(true),
+                Note::SecondaryAudioEnded => SessionEvent::OtherAudio(false),
+            })
+            .collect();
+        events.extend(event);
+        for event in events {
+            let Some(action) = self.audio_policy.handle(event) else {
+                continue;
+            };
+            let Some(audio) = self.audio.as_mut() else {
+                continue;
+            };
+            android_native::app::log_info(&format!("audio session: {event:?} -> {action:?}"));
+            let result = match action {
+                SessionAction::SilenceMusic(on) => {
+                    audio.silence_music(on);
+                    Ok(())
+                }
+                SessionAction::Restart | SessionAction::Reconfigure => audio.restart(),
+            };
+            if let Err(err) = result {
+                android_native::app::log_error(&format!("audio did not restart: {err}"));
+            }
+        }
+    }
+}
+
 /// Opens a window and plays `session` until Escape (unless the game owns it) or the window closes (or `exit_after_frames` frames, for checks).
 pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> anyhow::Result<()> {
     play_with(
@@ -1419,7 +1568,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             bindings: ActionMap::default(),
             replay: None,
             watch_config: None,
-            #[cfg(not(any(target_arch = "wasm32", target_os = "ios")))]
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             shader_watch: None,
             quality: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),

@@ -64,6 +64,26 @@ pub const STORE_DISPLAYS: [StoreDisplay; 5] = [
     },
 ];
 
+/// The display sizes Google Play Console expects for phone, 7-inch tablet, and 10-inch tablet screenshots
+/// (16:9 / 16:10 high-res PNGs, turned sideways for landscape games via [`StoreDisplay::size`]).
+pub const PLAY_STORE_DISPLAYS: [StoreDisplay; 3] = [
+    StoreDisplay {
+        folder: "phone",
+        label: "Phone (16:9)",
+        portrait: [1080, 1920],
+    },
+    StoreDisplay {
+        folder: "tablet-7",
+        label: "7-inch tablet",
+        portrait: [1200, 1920],
+    },
+    StoreDisplay {
+        folder: "tablet-10",
+        label: "10-inch tablet",
+        portrait: [1600, 2560],
+    },
+];
+
 /// Draws every scene of `G::store_scenes()` at every display in `displays`, the right way up for
 /// `G::ORIENTATION`, as opaque PNGs at `<out>/<folder>/<NN>-<scene>.png` (numbered from 01 in the game's order).
 /// `start` makes a fresh session at tick 0 for each scene. Every display is a phone or tablet, so each scene is drawn

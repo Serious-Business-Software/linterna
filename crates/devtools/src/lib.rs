@@ -1,8 +1,11 @@
 //! Game-agnostic build tooling: sprite atlases (`assets`), Aseprite import (`aseprite`), audio encoding (`audio`),
-//! iOS apps and Xcode projects (`ios`, `ios_xcode`), App Store screenshots (`app_store`), browser builds (`web`) and the private-information scan (`scan_private`). Every function takes the repository root or the paths it works on, so the engine's `xtask` and a game
+//! Android & Google Play builds (`android`, `android_gradle`), iOS apps and Xcode projects (`ios`, `ios_xcode`),
+//! App Store & Play Store screenshots (`app_store`), browser builds (`web`) and the private-information scan (`scan_private`). Every function takes the repository root or the paths it works on, so the engine's `xtask` and a game
 //! repository's `xtask` share it.
 #![forbid(unsafe_code)]
 
+pub mod android;
+pub mod android_gradle;
 pub mod app_store;
 pub mod aseprite;
 pub mod assets;
