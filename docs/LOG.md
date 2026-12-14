@@ -7362,3 +7362,16 @@ note: erroneous constant encountered
 
 Review fix: `Netplay`'s fields are private with const getters (`min_players`, `max_players`, `allows_drop_in`, `allows_spectators`), so a game can only build one through `players`, whose bounds checks then always hold.
 
+## [RN-3a] Add the netplay crate with slot inputs, merge and prediction
+
+Plan: split RN-3 into RN-3a and RN-3b so validated roster deserialization fits cleanly under the 300-line engine source budget without compressing code. Create the pure, I/O-free, float-free `crates/netplay` workspace member (`#![forbid(unsafe_code)]`, `[lints] workspace = true`, no protected harness/build/links keys; reviewer flag `--allow-new-member netplay`) with an empty `conformance` module for later steps, `SlotInput` and `local_slots` reusing `game::input::canonical_aim` (rollback netcode rules 9 and 11), and `merge` and `predict` (rules 9 and 10).
+
+The first failing test is `crates/netplay/tests/merge.rs`, which fails on RN-2 because the `netplay` crate does not exist (and fails to compile against the empty crate skeleton with `E0432` unresolved imports for `SlotInput`, `local_slots`, `merge` and `predict`).
+
+Results: all three tests in `crates/netplay/tests/merge.rs` pass (`merge_follows_rule_9` including running candidates through `game::session::prepare_inputs` on a test tree, `prediction_repeats_and_never_repeats_ui` including non-canonical axis and aim clamping, and `local_slots_maps_peer_owning_slots_1_and_2`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), `cargo test --offline -p netplay -p game` (all passing) and `cargo check --offline -p netplay --target wasm32-unknown-unknown` (pass):
+
+```text
+    Checking game v0.1.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/game)
+    Checking netplay v0.7.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.58s
+```

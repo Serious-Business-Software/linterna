@@ -1,0 +1,12 @@
+#![forbid(unsafe_code)]
+//! Pure, I/O-free rollback netcode core for deterministic Linterna games.
+//!
+//! Implements the contract in `docs/superpowers/specs/2026-12-14-rollback-netcode-contract.md`: slot inputs,
+//! deterministic merging and prediction, and match rosters, with integer arithmetic only.
+
+pub mod conformance;
+pub mod input;
+pub mod merge;
+
+pub use input::{SlotInput, local_slots};
+pub use merge::{merge, predict};

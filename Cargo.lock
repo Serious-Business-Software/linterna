@@ -1744,6 +1744,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "netplay"
+version = "0.7.0"
+dependencies = [
+ "fixed",
+ "game",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "nix"
 version = "0.31.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
