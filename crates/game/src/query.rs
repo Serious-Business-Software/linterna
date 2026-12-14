@@ -6,7 +6,7 @@ use crate::session::{Session, SessionError};
 use fixed::StateHash;
 use serde_json::Value;
 use std::fmt;
-use std::ops::ControlFlow;
+use std::ops::{ControlFlow, RangeInclusive};
 
 /// Comparison operator used by a [`Condition`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -292,4 +292,41 @@ pub fn first_tick<G: Game>(
         }
     })?;
     Ok(found)
+}
+
+/// Returns every inclusive run of consecutive ticks from 0 through the replay's last tick where `cond` holds.
+pub fn spans<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+) -> Result<Vec<RangeInclusive<u32>>, QueryError> {
+    let mut runs = Vec::new();
+    let mut start: Option<u32> = None;
+    let mut last: u32 = 0;
+    eval_replay::<G>(replay, cond, |tick, matched| {
+        if matched {
+            if start.is_none() {
+                start = Some(tick);
+            }
+            last = tick;
+        } else if let Some(run_start) = start.take() {
+            runs.push(run_start..=last);
+        }
+        ControlFlow::Continue(())
+    })?;
+    if let Some(run_start) = start {
+        runs.push(run_start..=last);
+    }
+    Ok(runs)
+}
+
+/// Returns how many ticks from 0 through the replay's last tick satisfy `cond`.
+pub fn count<G: Game>(replay: &GameReplay, cond: &Condition) -> Result<u32, QueryError> {
+    let mut total: u64 = 0;
+    eval_replay::<G>(replay, cond, |_, matched| {
+        if matched {
+            total += 1;
+        }
+        ControlFlow::Continue(())
+    })?;
+    u32::try_from(total).map_err(|_| step_failed(u32::MAX, "matched tick count exceeds u32::MAX"))
 }
