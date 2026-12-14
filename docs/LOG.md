@@ -7174,3 +7174,7 @@ Results: a device registers, shows a code that another device joins with (a wron
 Plan: `docs/cloud-protocol.md` follows a security review of the reference server: a device has one live link code and revoking it cancels its codes; codes are checked without regard to case, spaces or dashes; `slot_limit` may also answer a new slot (tombstones included) past a server's own storage limits, though turning a save into a tombstone never does; tombstones over 1 KiB are `400 bad_tombstone`. Documentation only: no test, as the client needs no change (it already reports `slot_limit` and other refusals per slot).
 
 Results: the reference server (`linterna-cloud` 708e4cf) implements and tests these rules.
+
+## [F-201] Version 0.7.0
+
+Minor bump for the work since v0.6.0. The showcase games split (GS: Garland, Wickwood, Warren, survival, Knockabout and Popfall move to their own repositories; `ScreenShake`, `HitSparks`, `web::register`, `app::Catalog`, `app::tool`, `devtools`, `cargo xtask scan-private` and `cargo xtask downstream` are added; the moved games leave the CLI and MCP catalog, which before 1.0 a minor bump may break). Progress saves (SV: resumable sessions, versioned save files, named slots, saves on the device, in the window and in the browser) and cloud saves for any provider (the backend trait and its conformance suite, slot-by-slot sync that keeps the other save on a conflict, memory and folder backends, `Play::cloud` with the `cloud` feature on by default, and the optional `cloud-http` backend with its protocol document).
