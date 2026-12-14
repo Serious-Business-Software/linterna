@@ -317,6 +317,8 @@ impl<G: Game> Game for Shell<G> {
     const TOUCH: crate::platform::TouchMode = G::TOUCH;
     const SCREEN: crate::Screen = G::SCREEN;
     const DEBUG_OVERLAY_KEY: bool = G::DEBUG_OVERLAY_KEY;
+    // Shell<G> keeps online play off whatever G declares (rollback netcode decision 9).
+    const NETPLAY: crate::Netplay = crate::Netplay::OFF;
 
     fn init(config: &Self::Config, seed: u32) -> Result<Self, ConfigError> {
         let inner = G::init(config, seed)?;

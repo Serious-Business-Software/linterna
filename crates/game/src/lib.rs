@@ -50,7 +50,7 @@ pub use input::{
     ButtonEdges, Inputs, MouseInput, PlayerInput, UiAction, UiDir, UiText, WidgetId, buttons,
     mouse_buttons,
 };
-pub use net::NetInputs;
+pub use net::{NetInputs, Netplay};
 pub use nineslice::NineSlice;
 pub use parallax::Parallax;
 pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
@@ -128,6 +128,13 @@ pub trait Game: Sized {
     /// A background of at least this many seconds lets a host start a new session at the next restartable point
     /// ([`Game::restartable`]). 30 minutes by default. Sessions never read it.
     const BACKGROUND_RESTART_SECS: u32 = 1800;
+    /// Online play. Off by default; sessions, hashing and replays never read it.
+    const NETPLAY: Netplay = Netplay::OFF;
+    /// The config an online match uses, given the room host's config (rule 2). Identity by default; a game whose
+    /// default config gives a slot to a bot or a local menu changes that here (Pong makes both sides human).
+    fn online_config(config: Self::Config) -> Self::Config {
+        config
+    }
     fn init(config: &Self::Config, seed: u32) -> Result<Self::State, ConfigError>;
     /// Builds the first state with the host's launch context. By default it ignores the context and calls `init`; a
     /// game with `LAUNCH_CONTEXT` writes `init` as this with `LaunchContext::default()`.

@@ -6,7 +6,9 @@ use crate::replay::{
     EventRecord, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay, supported_version,
 };
 use crate::widget::Rejection;
-use crate::{ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiTree};
+use crate::{
+    ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiAction, UiTree,
+};
 use fixed::StateHash;
 
 /// Why a session or replay operation failed.
@@ -223,14 +225,12 @@ impl<G: Game> Session<G> {
     /// canonical, or dropped with the reason kept for [`Session::ui_rejection`]. The clamped and checked inputs are
     /// what is recorded. After a `seek` this replaces the recorded future from the current tick on.
     pub fn step(&mut self, inputs: &Inputs) -> StateHash {
-        let mut inputs = inputs.clamped();
-        self.rejection = None;
-        if let Some(action) = inputs.ui {
-            let checked = UiTree::of::<G>(&self.state).check(action);
-            inputs.ui = checked.ok();
-            self.rejection = checked.err();
-        }
-        let inputs = &inputs;
+        let clamped = inputs.clamped();
+        let candidate = clamped.ui.map(|action| (clamped.ui_player(), action));
+        let (prepared, rejection) =
+            prepare_inputs::<G>(&self.state, &clamped, candidate.as_slice());
+        self.rejection = rejection;
+        let inputs = &prepared;
         if ((self.tick - self.start) as usize) < self.inputs.len() {
             self.truncate_future();
         }
@@ -443,6 +443,44 @@ impl<G: Game> Clone for Session<G> {
             rejection: self.rejection,
         }
     }
+}
+
+/// Clamps `inputs` (whose own `ui` is ignored), then checks `candidates` (slot, action) in the order given against
+/// `UiTree::of::<G>(state)` (UI contract rule 3) and keeps the first that passes as `ui`, with its slot as
+/// `net.ui_player` when `net` is present (rule 9). With none passing, `ui` is `None` and `ui_player` is 0.
+/// Returns the inputs to run and record, and the rejection of the first candidate if it was rejected.
+pub fn prepare_inputs<G: Game>(
+    state: &G::State,
+    inputs: &Inputs,
+    candidates: &[(usize, UiAction)],
+) -> (Inputs, Option<Rejection>) {
+    let mut prepared = Inputs {
+        ui: None,
+        ..*inputs
+    }
+    .clamped();
+    if candidates.is_empty() {
+        return (prepared, None);
+    }
+    let tree = UiTree::of::<G>(state);
+    let mut first_rejection = None;
+    for (index, &(slot, action)) in candidates.iter().enumerate() {
+        match tree.check(action) {
+            Ok(canonical) => {
+                prepared.ui = Some(canonical);
+                if let Some(net) = prepared.net.as_mut() {
+                    net.ui_player = if slot < 4 { slot as u8 } else { 0 };
+                }
+                break;
+            }
+            Err(rejection) => {
+                if index == 0 {
+                    first_rejection = Some(rejection);
+                }
+            }
+        }
+    }
+    (prepared, first_rejection)
 }
 
 /// `launch` after writing it as JSON and reading it back until the text no longer changes, so a replay, which reads

@@ -7323,3 +7323,42 @@ Plan: add `game::net::NetInputs` (re-exported at `game::NetInputs`) and the opti
 The first failing test is `crates/game/tests/net_inputs.rs`, which fails to compile on `origin/develop` (`E0432` unresolved `game::NetInputs`, `E0560`/`E0609` missing `Inputs::net`, `E0599` missing `connected`, `pointer` and `ui_player`).
 
 Results: all three tests in `crates/game/tests/net_inputs.rs` pass (`net_inputs_are_absent_locally` across all 17 listed fixture files, `net_inputs_round_trip_and_clamp` and `connected_pointer_and_ui_player_read_local_and_online`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass) and `cargo test --offline -p game -p runtime -p ui -p agent -p app -p web` (all passing).
+
+## [RN-2] Games declare netplay and prepare_inputs checks UI candidates
+
+Plan: add `game::net::Netplay` (re-exported at `game::Netplay`), `Game::NETPLAY` defaulting to `Netplay::OFF`, `Game::online_config` defaulting to identity, explicit `const NETPLAY: Netplay = Netplay::OFF` on `Shell<G>` (rollback netcode decision 9), and `game::session::prepare_inputs` implementing rollback netcode rules 1 and 9. Rewrite `Session::step` to clamp first and delegate to `prepare_inputs` with the clamped inputs' `ui.map(|a| (c.ui_player(), a))` as its zero-or-one candidate slice so local behavior is unchanged while online ticks check candidates in slot order and keep canonical `ui_player`.
+
+The first failing test is `crates/game/tests/netplay_declaration.rs`, which fails to compile on RN-1 (`E0432` unresolved `game::Netplay` and `game::session::prepare_inputs`, `E0438` missing `Game::NETPLAY`, `E0407` missing `Game::online_config`, `E0599` missing associated items).
+
+Results: all five tests in `crates/game/tests/netplay_declaration.rs` pass (`netplay_declaration_defaults_off`, `prepare_inputs_checks_candidates_in_slot_order`, and the three `Netplay::players` bounds panic checks). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass) and `cargo test --offline -p game -p ui -p runtime -p agent -p app` (all passing, leaving every existing `game` and `ui` test unchanged). A scratch crate outside the repository declaring `const NETPLAY: Netplay = Netplay::players(0, 2);` fails to compile under `cargo build --offline` once code reads `BadNetplay::NETPLAY`:
+
+```text
+error[E0080]: evaluation panicked: Netplay::players requires min >= 1 (bounds 1..=4)
+  --> src/lib.rs:16:30
+   |
+16 |     const NETPLAY: Netplay = Netplay::players(0, 2);
+   |                              ^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<BadNetplay as game::Game>::NETPLAY` failed inside this call
+   |
+note: inside `Netplay::players`
+  --> $HOME/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/src/rust/library/core/src/panic.rs:62:9
+   |
+62 |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
+   |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
+   |
+  ::: $HOME/code/game-engine/.worktrees/rn-lane-1/crates/game/src/net.rs:34:9
+   |
+34 | /         assert!(
+35 | |             min >= 1,
+36 | |             "Netplay::players requires min >= 1 (bounds 1..=4)"
+37 | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> src/lib.rs:27:5
+   |
+27 |     BadNetplay::NETPLAY.is_on()
+   |     ^^^^^^^^^^^^^^^^^^^
+```
+
+Review fix: `Netplay`'s fields are private with const getters (`min_players`, `max_players`, `allows_drop_in`, `allows_spectators`), so a game can only build one through `players`, whose bounds checks then always hold.
+
