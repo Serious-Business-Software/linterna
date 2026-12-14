@@ -1,5 +1,6 @@
 //! Pure-Rust stereo bus mixer with linear resampling, mono equal-power panning, and stereo balance.
 
+use crate::effects::{BusEffects, Effect, bus_index};
 use crate::sound::{SoundData, clamp_finite};
 use crate::stream::{StreamDecoder, StreamedSound};
 use serde::{Deserialize, Serialize};
@@ -9,6 +10,7 @@ use std::{f32::consts::FRAC_PI_4, sync::Arc};
 pub const MAX_VOICES: usize = 64;
 /// Maximum number of concurrent streamed one-shots; the oldest is dropped to start another.
 pub const MAX_STREAMS: usize = 8;
+const MIX_CHUNK_SAMPLES: usize = 512;
 pub(crate) fn clamp_unit(v: f32) -> f32 {
     clamp_finite(v, 0.0, 1.0)
 }
@@ -248,6 +250,7 @@ pub struct Mixer {
     next_voice_seq: u64,
     streams: Vec<StreamVoice>,
     music_stream: Option<StreamVoice>,
+    effects: [BusEffects; 3],
 }
 
 impl Default for Mixer {
@@ -266,6 +269,7 @@ impl Mixer {
             next_voice_seq: 0,
             streams: Vec::with_capacity(MAX_STREAMS),
             music_stream: None,
+            effects: std::array::from_fn(|_| BusEffects::default()),
         }
     }
     /// Plays a streamed sound once (or looping, if `params.looping` and the decoder loops), decoding as it goes.
@@ -303,7 +307,21 @@ impl Mixer {
     }
     /// Changes the output rate, as when a restarted stream runs at a new device's rate. Voices carry on.
     pub fn set_sample_rate(&mut self, sample_rate: u32) {
-        self.sample_rate = sample_rate.max(1);
+        let next = sample_rate.max(1);
+        if self.sample_rate != next {
+            self.sample_rate = next;
+            for chain in &mut self.effects {
+                chain.rebuild(next);
+            }
+        }
+    }
+    /// Replaces `bus`'s effect chain (clamped to `MAX_BUS_EFFECTS`; extra effects are ignored) and resets its state. Effects on Music and Sfx run before Master; Master runs on the final mix.
+    pub fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.effects[bus_index(bus)].set(effects, self.sample_rate);
+    }
+    /// The configured effect chain for `bus` (at most `MAX_BUS_EFFECTS`).
+    pub fn effects(&self, bus: Bus) -> &[Effect] {
+        self.effects[bus_index(bus)].specs()
     }
     pub fn play_one_shot(&mut self, sound: Arc<SoundData>, params: PlayParams) {
         if sound.frames() > 0 {
@@ -459,6 +477,9 @@ impl Mixer {
     }
     pub fn render_stereo(&mut self, out: &mut [f32]) {
         out.fill(0.0);
+        if self.effects.iter().any(BusEffects::is_active) {
+            return self.render_stereo_with_effects(out);
+        }
         let (r, v) = (self.sample_rate, self.volumes);
         if let Some(m) = &mut self.music {
             mix_voice(m, out, r, v);
@@ -478,6 +499,61 @@ impl Mixer {
             }
         }
         out.iter_mut().for_each(|s| *s = s.clamp(-1.0, 1.0));
+    }
+
+    fn render_stereo_with_effects(&mut self, out: &mut [f32]) {
+        let (r, master_gain) = (self.sample_rate, clamp_unit(self.volumes.master));
+        let bus_vols = BusVolumes {
+            master: 1.0,
+            ..self.volumes
+        };
+        let stereo_len = out.len() & !1;
+        for chunk in out[..stereo_len].chunks_mut(MIX_CHUNK_SAMPLES) {
+            let n = chunk.len();
+            let (mut music, mut sfx) = ([0.0f32; MIX_CHUNK_SAMPLES], [0.0f32; MIX_CHUNK_SAMPLES]);
+            let (mb, sb) = (&mut music[..n], &mut sfx[..n]);
+            if let Some(m) = &mut self.music {
+                mix_voice(m, mb, r, bus_vols);
+            }
+            if let Some(m) = &mut self.music_stream
+                && !m.mix(mb, r, bus_vols)
+            {
+                self.music_stream = None;
+            }
+            self.streams
+                .retain_mut(|s| s.mix(bus_buf(s.params.bus, chunk, mb, sb), r, bus_vols));
+            let mut i = 0;
+            while i < self.voices.len() {
+                let dst = bus_buf(self.voices[i].params.bus, chunk, mb, sb);
+                if mix_voice(&mut self.voices[i], dst, r, bus_vols) {
+                    i += 1;
+                } else {
+                    self.voices.swap_remove(i);
+                }
+            }
+            self.effects[bus_index(Bus::Music)].process_stereo(mb);
+            self.effects[bus_index(Bus::Sfx)].process_stereo(sb);
+            for i in 0..n {
+                chunk[i] += mb[i] + sb[i];
+            }
+            self.effects[bus_index(Bus::Master)].process_stereo(chunk);
+            for s in chunk.iter_mut() {
+                *s = clamp_finite(*s * master_gain, -1.0, 1.0);
+            }
+        }
+    }
+}
+
+fn bus_buf<'a>(
+    bus: Bus,
+    master: &'a mut [f32],
+    music: &'a mut [f32],
+    sfx: &'a mut [f32],
+) -> &'a mut [f32] {
+    match bus {
+        Bus::Master => master,
+        Bus::Music => music,
+        Bus::Sfx => sfx,
     }
 }
 

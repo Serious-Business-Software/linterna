@@ -1,6 +1,7 @@
 //! Desktop audio output backend powered by `cpal` and the pure-Rust `Mixer`.
 
 use crate::backend::AudioBackend;
+use crate::effects::{BusEffectSpecs, Effect};
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams};
 use crate::sound::{AudioError, SoundData};
 use crate::stream::StreamedSound;
@@ -109,6 +110,7 @@ fn open_stream(mixer: &Arc<Mutex<Mixer>>) -> Result<cpal::Stream, AudioError> {
 pub struct DesktopBackend {
     mixer: Arc<Mutex<Mixer>>,
     volumes: BusVolumes,
+    effects: BusEffectSpecs,
     stream: Option<cpal::Stream>,
 }
 
@@ -124,6 +126,7 @@ impl DesktopBackend {
         Ok(DesktopBackend {
             mixer,
             volumes: BusVolumes::default(),
+            effects: BusEffectSpecs::default(),
             stream,
         })
     }
@@ -152,6 +155,14 @@ impl AudioBackend for DesktopBackend {
     }
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+    fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.effects.set(bus, effects);
+        let kept = self.effects.get(bus);
+        self.with_mixer(|m| m.set_effects(bus, kept));
+    }
+    fn effects(&self, bus: Bus) -> &[Effect] {
+        self.effects.get(bus)
     }
     fn stop_sound(&mut self, _name: &str, sound: &Arc<SoundData>) {
         self.with_mixer(|m| m.stop_sound(sound));

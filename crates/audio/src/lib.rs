@@ -19,6 +19,7 @@ pub mod backend;
 pub mod captions;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod desktop;
+pub mod effects;
 pub mod events;
 pub mod mixer;
 pub mod session;
@@ -31,6 +32,7 @@ pub mod web;
 pub use backend::{AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_allows_one_shot};
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::DesktopBackend;
+pub use effects::{Effect, MAX_BUS_EFFECTS};
 pub use events::{
     AudioConfig, AudioPlayer, EventSound, MusicConfig, MusicEvent, StopEvent, StreamConfig,
     VolumeConfig,

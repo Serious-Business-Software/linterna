@@ -1,6 +1,7 @@
 //! Browser Web Audio playback backend built on `web-sys`.
 
 use crate::backend::AudioBackend;
+use crate::effects::{BusEffectSpecs, Effect};
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams, render_planar};
 use crate::sound::{AudioError, SoundData, clamp_finite};
 use crate::stream::StreamedSound;
@@ -26,10 +27,18 @@ struct Streams {
 }
 
 impl Streams {
-    fn new(ctx: &AudioContext, master: &GainNode, volumes: BusVolumes) -> Result<Streams, JsValue> {
+    fn new(
+        ctx: &AudioContext,
+        master: &GainNode,
+        volumes: BusVolumes,
+        effects: &BusEffectSpecs,
+    ) -> Result<Streams, JsValue> {
         let mut mixer = Mixer::new(ctx.sample_rate() as u32);
         mixer.set_volume(Bus::Music, volumes.music);
         mixer.set_volume(Bus::Sfx, volumes.sfx);
+        for bus in [Bus::Master, Bus::Music, Bus::Sfx] {
+            mixer.set_effects(bus, effects.get(bus));
+        }
         let mixer = Rc::new(RefCell::new(mixer));
         let node = ctx
             .create_script_processor_with_buffer_size_and_number_of_input_channels_and_number_of_output_channels(
@@ -96,6 +105,7 @@ pub struct WebBackend {
     music: GainNode,
     sfx: GainNode,
     volumes: BusVolumes,
+    effects: BusEffectSpecs,
     buffers: HashMap<String, AudioBuffer>,
     music_src: Option<Playing>,
     /// One-shots that may still be playing, pruned as they end.
@@ -120,6 +130,7 @@ impl WebBackend {
             music,
             sfx,
             volumes: BusVolumes::default(),
+            effects: BusEffectSpecs::default(),
             buffers: HashMap::new(),
             music_src: None,
             playing: Vec::new(),
@@ -160,7 +171,7 @@ impl WebBackend {
     /// The streaming mixer, made on first use so a game without streamed sounds runs no script processor.
     fn stream_mixer(&mut self) -> Option<Rc<RefCell<Mixer>>> {
         if self.streams.is_none() {
-            self.streams = Streams::new(&self.ctx, &self.master, self.volumes).ok();
+            self.streams = Streams::new(&self.ctx, &self.master, self.volumes, &self.effects).ok();
         }
         self.streams.as_ref().map(|s| Rc::clone(&s.mixer))
     }
@@ -363,6 +374,17 @@ impl AudioBackend for WebBackend {
 
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+
+    fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.effects.set(bus, effects);
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().set_effects(bus, self.effects.get(bus));
+        }
+    }
+
+    fn effects(&self, bus: Bus) -> &[Effect] {
+        self.effects.get(bus)
     }
 
     fn unlock(&mut self) {

@@ -1,6 +1,7 @@
 //! JSON event-to-sound configuration and replay-compatible `AudioPlayer`.
 
 use crate::backend::AudioBackend;
+use crate::effects::Effect;
 use crate::mixer::{Bus, PlayParams, pan_from_world_x};
 use crate::sound::{AudioError, SoundData, decode_bytes};
 use crate::spatial::Falloff;
@@ -458,6 +459,14 @@ impl<B: AudioBackend> AudioPlayer<B> {
             (Some(wanted), Bus::Music) => wanted,
             _ => self.backend.volume(bus),
         }
+    }
+    /// Replaces `bus`'s effect chain on the backend (clamped to `MAX_BUS_EFFECTS`).
+    pub fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.backend.set_effects(bus, effects);
+    }
+    /// The effect chain currently set for `bus`.
+    pub fn effects(&self, bus: Bus) -> &[Effect] {
+        self.backend.effects(bus)
     }
     /// Silences the music bus while another app's audio plays (true), keeping its volume to give back (false).
     pub fn silence_music(&mut self, silent: bool) {

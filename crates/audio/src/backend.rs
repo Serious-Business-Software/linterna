@@ -1,5 +1,6 @@
 //! Audio playback backend trait and headless `NullBackend`.
 
+use crate::effects::{BusEffectSpecs, Effect};
 use crate::mixer::{Bus, BusVolumes, PlayParams};
 use crate::sound::{AudioError, SoundData};
 use crate::stream::StreamedSound;
@@ -35,6 +36,12 @@ pub trait AudioBackend {
     fn stop_music(&mut self);
     fn set_volume(&mut self, bus: Bus, volume: f32);
     fn volume(&self, bus: Bus) -> f32;
+    /// Replaces `bus`'s effect chain (at most `MAX_BUS_EFFECTS`; extra effects are ignored). A backend without mixer effects ignores it.
+    fn set_effects(&mut self, _bus: Bus, _effects: &[Effect]) {}
+    /// The effect chain set for `bus`, or empty when the backend does not store effects.
+    fn effects(&self, _bus: Bus) -> &[Effect] {
+        &[]
+    }
     fn unlock(&mut self) {}
     /// Stops every playing instance of the sound called `name`. A backend that cannot does nothing.
     fn stop_sound(&mut self, _name: &str, _sound: &Arc<SoundData>) {}
@@ -107,6 +114,12 @@ impl AudioBackend for Box<dyn AudioBackend> {
     fn volume(&self, bus: Bus) -> f32 {
         (**self).volume(bus)
     }
+    fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        (**self).set_effects(bus, effects);
+    }
+    fn effects(&self, bus: Bus) -> &[Effect] {
+        (**self).effects(bus)
+    }
     fn unlock(&mut self) {
         (**self).unlock();
     }
@@ -154,6 +167,7 @@ pub struct NullBackend {
     recorded: Vec<PlayedCommand>,
     commands: Vec<AudioCommand>,
     volumes: BusVolumes,
+    effects: BusEffectSpecs,
     music: Option<String>,
     restarts: usize,
 }
@@ -250,6 +264,12 @@ impl AudioBackend for NullBackend {
     }
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+    fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.effects.set(bus, effects);
+    }
+    fn effects(&self, bus: Bus) -> &[Effect] {
+        self.effects.get(bus)
     }
     fn stop_sound(&mut self, name: &str, _sound: &Arc<SoundData>) {
         self.stop_named(name);
