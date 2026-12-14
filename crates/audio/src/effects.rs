@@ -52,6 +52,23 @@ pub enum Effect {
     Reverb { room: f32, damping: f32, mix: f32 },
 }
 
+impl Effect {
+    /// Returns true when every parameter of the effect is finite (non-finite effects act as a bypass).
+    pub fn is_finite(self) -> bool {
+        match self {
+            Self::LowPass { cutoff_hz } | Self::HighPass { cutoff_hz } => cutoff_hz.is_finite(),
+            Self::Echo {
+                delay_ms,
+                feedback,
+                mix,
+            } => delay_ms.is_finite() && feedback.is_finite() && mix.is_finite(),
+            Self::Reverb { room, damping, mix } => {
+                room.is_finite() && damping.is_finite() && mix.is_finite()
+            }
+        }
+    }
+}
+
 pub(crate) fn bus_index(bus: Bus) -> usize {
     match bus {
         Bus::Master => 0,
@@ -74,8 +91,12 @@ impl BusEffectSpecs {
         &self.0[bus_index(bus)]
     }
     #[cfg(target_arch = "wasm32")]
-    pub(crate) fn any_for(&self, bus: Bus) -> bool {
-        !self.get(bus).is_empty() || !self.get(Bus::Master).is_empty()
+    pub(crate) fn has_active(&self, bus: Bus) -> bool {
+        self.get(bus).iter().copied().any(Effect::is_finite)
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn any_active_for(&self, bus: Bus) -> bool {
+        self.has_active(bus) || self.has_active(Bus::Master)
     }
 }
 

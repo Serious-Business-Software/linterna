@@ -31,6 +31,9 @@ pub fn web_migration_frame(
     if frames == 0 {
         return None;
     }
+    if elapsed_seconds.is_infinite() && elapsed_seconds.is_sign_positive() {
+        return looping.then_some(0.0);
+    }
     let elapsed = if elapsed_seconds.is_finite() && elapsed_seconds > 0.0 {
         elapsed_seconds
     } else {

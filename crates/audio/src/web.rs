@@ -80,6 +80,7 @@ struct Playing {
     src: AudioBufferSourceNode,
     gain: GainNode,
     started_at: f64,
+    fade_in_ends: f64,
     /// The context time it ends at (infinite while looping).
     ends: f64,
 }
@@ -177,14 +178,48 @@ impl WebBackend {
 
     fn migrate_to_mixer(&mut self, bus: Bus) {
         let now = self.ctx.current_time();
-        let mut moving_music = None;
-        if bus != Bus::Sfx
-            && let Some(m) = self.music_src.take()
-        {
-            m.fade_out(now, 0.0);
-            moving_music = Some(m);
+        let needs_music = bus != Bus::Sfx && self.music_src.is_some();
+        let needs_playing = self
+            .playing
+            .iter()
+            .any(|p| p.ends > now && (bus == Bus::Master || p.params.bus == bus));
+        if !needs_music && !needs_playing {
+            return;
         }
-        let mut moving = Vec::new();
+        let Some(mixer) = self.stream_mixer() else {
+            return;
+        };
+        let mut m = mixer.borrow_mut();
+        if bus != Bus::Sfx
+            && let Some(music) = self.music_src.take()
+        {
+            music.fade_out(now, 0.0);
+            if let Some(frame) = crate::backend::web_migration_frame(
+                now - music.started_at,
+                music.sound.sample_rate,
+                music.sound.frames(),
+                true,
+            ) {
+                let remaining = (music.fade_in_ends - now).max(0.0) as f32;
+                let progress = if music.fade_in_ends > music.started_at {
+                    ((now - music.started_at) / (music.fade_in_ends - music.started_at))
+                        .clamp(0.0, 1.0) as f32
+                } else {
+                    1.0
+                };
+                if remaining > 0.0 && progress < 1.0 {
+                    m.play_music_fading_at(
+                        music.sound,
+                        music.params.volume,
+                        frame,
+                        progress,
+                        remaining,
+                    );
+                } else {
+                    m.play_music_at(music.sound, music.params.volume, frame);
+                }
+            }
+        }
         let mut keep = Vec::with_capacity(self.playing.len());
         for p in self.playing.drain(..) {
             if p.ends <= now {
@@ -192,39 +227,19 @@ impl WebBackend {
             }
             if bus == Bus::Master || p.params.bus == bus {
                 p.fade_out(now, 0.0);
-                moving.push(p);
+                if let Some(frame) = crate::backend::web_migration_frame(
+                    now - p.started_at,
+                    p.sound.sample_rate,
+                    p.sound.frames(),
+                    p.params.looping,
+                ) {
+                    m.play_one_shot_at(p.sound, p.params, frame);
+                }
             } else {
                 keep.push(p);
             }
         }
         self.playing = keep;
-        if moving_music.is_none() && moving.is_empty() {
-            return;
-        }
-        let Some(mixer) = self.stream_mixer() else {
-            return;
-        };
-        let mut m = mixer.borrow_mut();
-        if let Some(music) = moving_music
-            && let Some(frame) = crate::backend::web_migration_frame(
-                now - music.started_at,
-                music.sound.sample_rate,
-                music.sound.frames(),
-                true,
-            )
-        {
-            m.play_music_at(music.sound, music.params.volume, frame);
-        }
-        for p in moving {
-            if let Some(frame) = crate::backend::web_migration_frame(
-                now - p.started_at,
-                p.sound.sample_rate,
-                p.sound.frames(),
-                p.params.looping,
-            ) {
-                m.play_one_shot_at(p.sound, p.params, frame);
-            }
-        }
     }
 
     fn bus_node(&self, bus: Bus) -> &GainNode {
@@ -241,7 +256,7 @@ impl AudioBackend for WebBackend {
         if !crate::backend::web_allows_one_shot(self.ctx.state() == AudioContextState::Running) {
             return;
         }
-        if self.effects.any_for(params.bus) {
+        if self.effects.any_active_for(params.bus) {
             if let Some(m) = self.stream_mixer() {
                 m.borrow_mut().play_one_shot(Arc::clone(sound), params);
             }
@@ -282,6 +297,7 @@ impl AudioBackend for WebBackend {
                 src,
                 gain,
                 started_at: now,
+                fade_in_ends: now,
                 ends,
             });
         }
@@ -305,7 +321,7 @@ impl AudioBackend for WebBackend {
         if let Some(old) = self.music_src.take() {
             old.fade_out(now, seconds);
         }
-        if self.effects.any_for(Bus::Music) {
+        if self.effects.any_active_for(Bus::Music) {
             if let Some(m) = self.stream_mixer() {
                 m.borrow_mut()
                     .crossfade_music(Arc::clone(sound), volume, seconds);
@@ -336,6 +352,11 @@ impl AudioBackend for WebBackend {
             && gain.connect_with_audio_node(&self.music).is_ok()
             && src.start().is_ok()
         {
+            let fade_in_ends = if seconds.is_finite() && seconds > 0.0 {
+                now + f64::from(seconds)
+            } else {
+                now
+            };
             self.music_src = Some(Playing {
                 name: name.to_string(),
                 sound: Arc::clone(sound),
@@ -348,6 +369,7 @@ impl AudioBackend for WebBackend {
                 src,
                 gain,
                 started_at: now,
+                fade_in_ends,
                 ends: f64::INFINITY,
             });
         }
@@ -453,7 +475,7 @@ impl AudioBackend for WebBackend {
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().set_effects(bus, self.effects.get(bus));
         }
-        if !self.effects.get(bus).is_empty() {
+        if self.effects.has_active(bus) {
             self.migrate_to_mixer(bus);
         }
     }

@@ -149,6 +149,12 @@ impl Fade {
             step: Fade::over(seconds, rate, false).step,
         }
     }
+    /// A ramp from `gain` up to full volume (`1.0`) over `seconds`.
+    fn up_from(gain: f32, seconds: f32, rate: u32) -> Fade {
+        let gain = clamp_unit(gain);
+        let step = (1.0 - gain) / (seconds * rate.max(1) as f32).max(1.0);
+        Fade { gain, step }
+    }
 }
 
 fn mix_voice(v: &mut Voice, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
@@ -383,6 +389,29 @@ impl Mixer {
         });
         self.music_stream = None;
     }
+    /// Starts looping music at `start_frame` and resumes an in-progress fade-in from `fade_gain` to full volume over `fade_remaining_seconds`.
+    pub fn play_music_fading_at(
+        &mut self,
+        sound: Arc<SoundData>,
+        volume: f32,
+        start_frame: f64,
+        fade_gain: f32,
+        fade_remaining_seconds: f32,
+    ) {
+        self.play_music_at(sound, volume, start_frame);
+        let gain = clamp_unit(fade_gain);
+        if fade_remaining_seconds.is_finite()
+            && fade_remaining_seconds > 0.0
+            && gain < 1.0
+            && let Some(m) = self.music.as_mut()
+        {
+            m.fade = Some(Fade::up_from(
+                gain,
+                fade_remaining_seconds,
+                self.sample_rate,
+            ));
+        }
+    }
     pub fn stop_music(&mut self) {
         self.music = None;
         self.music_stream = None;
@@ -567,6 +596,9 @@ impl Mixer {
 fn resolve_start_frame(start_frame: f64, frames: usize, looping: bool) -> Option<f64> {
     if frames == 0 {
         return None;
+    }
+    if start_frame.is_infinite() && start_frame.is_sign_positive() {
+        return looping.then_some(0.0);
     }
     let pos = if start_frame.is_finite() && start_frame > 0.0 {
         start_frame
