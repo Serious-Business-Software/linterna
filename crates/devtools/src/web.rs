@@ -3,8 +3,8 @@
 //! game repository's `xtask` both build through [`build`].
 
 use anyhow::{Context, bail};
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 /// The wasm target every browser build compiles for.
 pub const TARGET: &str = "wasm32-unknown-unknown";
@@ -152,13 +152,23 @@ fn module(root: &Path, build: &WebBuild, out_dir: &Path) -> anyhow::Result<()> {
         .env("CARGO_PROFILE_RELEASE_LTO", "true")
         .env("CARGO_PROFILE_RELEASE_CODEGEN_UNITS", "1")
         .env("CARGO_PROFILE_RELEASE_STRIP", "debuginfo");
-    run(
-        &mut cargo,
-        &format!(
-            "`cargo {}` (is the target installed? `rustup target add {TARGET}`)",
-            args.join(" ")
-        ),
-    )?;
+    // Cargo reports where it wrote the module, so the build follows `CARGO_TARGET_DIR` and `build.target-dir` instead of
+    // assuming `<root>/target`. Diagnostics still go to the terminal; only the JSON messages are read.
+    cargo
+        .arg("--message-format=json-render-diagnostics")
+        .stdout(Stdio::piped());
+    let what = format!(
+        "`cargo {}` (is the target installed? `rustup target add {TARGET}`)",
+        args.join(" ")
+    );
+    let output = cargo
+        .output()
+        .with_context(|| format!("could not start {what}"))?;
+    if !output.status.success() {
+        bail!("{what} failed");
+    }
+    let wasm = wasm_artifact(&String::from_utf8_lossy(&output.stdout))
+        .with_context(|| format!("{what} reported no wasm module"))?;
     std::fs::create_dir_all(out_dir)?;
     let mut bindgen = Command::new("wasm-bindgen");
     bindgen
@@ -172,11 +182,33 @@ fn module(root: &Path, build: &WebBuild, out_dir: &Path) -> anyhow::Result<()> {
             "--out-dir",
         ])
         .arg(out_dir)
-        .arg(root.join(format!(
-            "target/{TARGET}/release/{}.wasm",
-            build.package.replace('-', "_")
-        )));
+        .arg(wasm);
     run(&mut bindgen, "wasm-bindgen")
+}
+
+/// The wasm module in the JSON messages of a `cargo rustc --crate-type cdylib --message-format=json...` build: the one
+/// `.wasm` file a cdylib artifact lists, wherever the target directory is. `None` when there is not exactly one.
+pub fn wasm_artifact(messages: &str) -> Option<PathBuf> {
+    let mut found = messages
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter(|m| m["reason"] == "compiler-artifact")
+        .filter(|m| {
+            m["target"]["kind"]
+                .as_array()
+                .is_some_and(|kinds| kinds.iter().any(|k| k == "cdylib"))
+        })
+        .flat_map(|m| {
+            m["filenames"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default()
+                .into_iter()
+        })
+        .filter_map(|f| f.as_str().map(PathBuf::from))
+        .filter(|f| f.extension().is_some_and(|e| e == "wasm"));
+    let wasm = found.next()?;
+    found.next().is_none().then_some(wasm)
 }
 
 /// Writes the pages into `dir`.
