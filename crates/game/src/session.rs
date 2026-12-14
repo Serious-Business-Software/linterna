@@ -138,7 +138,26 @@ impl<G: Game> Session<G> {
         state: G::State,
         snapshot_every: u32,
     ) -> Result<Session<G>, SessionError> {
+        Session::resume_launched(config, seed, tick, state, None, snapshot_every)
+    }
+
+    /// [`Session::resume`] keeping the launch context the saved session started with, without its profile (the
+    /// state holds the game's own copy). The config is checked as `resume` checks it; `init_launched` never runs
+    /// with this context, since the state is the saved one.
+    pub fn resume_launched(
+        config: serde_json::Value,
+        seed: u32,
+        tick: u32,
+        state: G::State,
+        launch: Option<LaunchContext>,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
+        let launch = launch
+            .map(|l| settled(LaunchContext { profile: None, ..l }))
+            .transpose()
+            .map_err(|e| SessionError::Config(e.to_string()))?;
         let mut session = Session::from_json(config, seed, snapshot_every)?;
+        session.launch = launch;
         session.start = tick;
         session.tick = tick;
         session.snapshots = vec![(tick, state.clone())];

@@ -2,6 +2,7 @@
 //! which plays on exactly as the original run would have. A game opts in with [`SaveGame`].
 
 use crate::Game;
+use crate::launch::LaunchContext;
 use crate::session::{Session, SessionError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -15,8 +16,8 @@ pub use slots::{
 
 /// The `format` every save document carries.
 pub const SAVE_FORMAT: &str = "linterna-save";
-/// The newest envelope version this engine writes and reads.
-pub const SAVE_FORMAT_VERSION: u32 = 1;
+/// The newest envelope version this engine writes and reads. Version 2 added `launch`; version 1 saves still load.
+pub const SAVE_FORMAT_VERSION: u32 = 2;
 
 /// A game whose state can be saved and loaded. Its state must deserialize back to an equal state. The saved config
 /// is part of the save too, so [`SaveGame::STATE_VERSION`] covers changes to the config's shape as well.
@@ -105,6 +106,8 @@ pub enum SaveError {
     Config(String),
     #[error("the save store failed: {0}")]
     Store(String),
+    #[error("the save cannot be loaded here: {0}")]
+    Refused(String),
 }
 
 /// What a list of saves shows about one, without loading it.
@@ -135,6 +138,10 @@ pub struct SaveFile {
     pub config: Value,
     pub hash: String,
     pub state: Value,
+    /// The launch context the saved session started with, without its profile (version 2; `None` for a session
+    /// without one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchContext>,
 }
 
 /// What ends every save document: `,"checksum":"` and 16 hex digits of the checksum of the text before it (with
@@ -170,6 +177,10 @@ impl SaveFile {
             config: session.config_json().clone(),
             hash: hash.to_hex(),
             state,
+            launch: session.launch().map(|l| LaunchContext {
+                profile: None,
+                ..l.clone()
+            }),
         })
     }
 
@@ -194,7 +205,15 @@ impl SaveFile {
         if checksum(&body) != sum {
             return Err(SaveError::Corrupt("the checksum does not match".into()));
         }
-        serde_json::from_str(&body).map_err(|e| SaveError::Corrupt(e.to_string()))
+        let file: SaveFile =
+            serde_json::from_str(&body).map_err(|e| SaveError::Corrupt(e.to_string()))?;
+        if file.format_version < 2 && file.launch.is_some() {
+            return Err(SaveError::Corrupt(format!(
+                "format version {} has no launch context, but this save has one",
+                file.format_version
+            )));
+        }
+        Ok(file)
     }
 
     /// The document as JSON text, ending with the checksum of the exact text before it.
@@ -240,12 +259,19 @@ impl SaveFile {
                 .map_err(|message| SaveError::Migration { from, message })?;
         }
         let state = read_state::<G>(save.state)?;
-        Session::<G>::resume(save.config, self.seed, self.tick, state, snapshot_every).map_err(
-            |e| match e {
-                SessionError::Config(e) => SaveError::Config(e),
-                e => SaveError::Corrupt(e.to_string()),
-            },
+        let launch = self.launch;
+        Session::<G>::resume_launched(
+            save.config,
+            self.seed,
+            self.tick,
+            state,
+            launch,
+            snapshot_every,
         )
+        .map_err(|e| match e {
+            SessionError::Config(e) => SaveError::Config(e),
+            e => SaveError::Corrupt(e.to_string()),
+        })
     }
 }
 

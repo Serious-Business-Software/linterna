@@ -150,6 +150,18 @@ pub trait Game: Sized {
     fn restartable(_state: &Self::State) -> bool {
         false
     }
+    /// A save is being loaded into a live host that keeps this game's profile. A game that keeps a copy of its
+    /// profile in its state replaces that copy here with the host's ([`launch::HostProfile::Latest`]), clears it
+    /// (`Empty`) or keeps the save's (`Unknown`), so a later `PROFILE` tick never writes the save's older records
+    /// over the player's. An error refuses the load. By default every load is refused: only games with
+    /// `LAUNCH_CONTEXT` get here, and the engine cannot tell whether a state holds a profile copy. A launch game
+    /// that keeps none returns `Ok(())`.
+    fn adopt_profile(
+        _state: &mut Self::State,
+        _host: launch::HostProfile<'_>,
+    ) -> Result<(), String> {
+        Err("this game does not say how a loaded save takes the player's profile (Game::adopt_profile)".into())
+    }
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
     fn draw(state: &Self::State, out: &mut DrawList);

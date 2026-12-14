@@ -345,3 +345,77 @@ Each step is at most 300 changed lines of non-test source and gates on its own (
 9. **No launch contexts under `Shell<G>`.** The shell re-creates and restores its inner game within one session, which would roll a profile back; teaching it to carry the profile across would add a second profile path for a feature no planned launch game uses.
 10. **One stepping type for every host.** The orderings that can lose data (save before cycle, which session runs the next tick, playback never writing, replacements always relaunching) live in `LiveSession`, which the conformance suite drives directly, instead of in each runner's event loop.
 11. **Queued, not in E4:** an optional `launch` argument for the agent tools' `open` (today an agent reaches a context only by loading a replay), and a generation check for two writers.
+
+## Revision 3 (2026-12-14): progress saves in launch games (LS)
+
+Progress saves (SV, `game::save`) came after this contract. Today a save keeps no launch context, so `LiveSession::load` refuses any save in a game with a launch driver (the window shows the refusal as a toast), and even if it took one, rule 11 would restart the context-less session at the first restartable second (its date is `None`, the device's is not). This revision makes saves of launch games load. Revised once after an adversarial review (format version, a safe default for the profile hook, what the host's profile is, no restart change, no profile in the saved context, capabilities, newer contexts, the toast text), then approved.
+
+### What exists (checked 2026-12-14 on `develop` cfb3b0df)
+
+- `SaveFile` (`crates/game/src/save.rs`, `SAVE_FORMAT_VERSION` 1) holds config, seed, tick, state, hash and label; `into_session` calls `Session::resume(config, seed, tick, state, every)`, which validates the config through `Session::from_json` (so `G::init`, which a launch game writes as `init_launched` with the default context) and then puts the saved state in. The session has no context. A resumed session records no replay (`try_record` is `SessionError::Resumed`).
+- The frozen `crates/game/tests/save_files.rs` asserts that a save carries `SAVE_FORMAT_VERSION` and that version `SAVE_FORMAT_VERSION + 1` is `NewerFormat`.
+- `LiveSession::load` (`crates/runtime/src/launch/live.rs`) refuses in playback or when a driver is present; otherwise it takes the session and its config and seed for later restarts. It is the only caller of `load`; `GameRunner::replace_session` calls it, and `run_saves` maps a refusal to `SaveError::Config`, which the toast (`short_reason` in `crates/runtime/src/game_saves.rs`, an exhaustive match) shows as "The save in <slot> is too old for this version".
+- A tick reads only the state, the inputs and `TickCtx::new(seed, tick)`; the context is read only by `init_launched`. So a resumed session's hashes never depend on its context; only the host's decisions (rule 11) and `Session::launch` do.
+- The game keeps its own copy of the profile in its state (decision 2), and the driver writes `G::profile(state)` after each `PROFILE` tick (rule 7). The driver knows its latest profile and whether the stored one could be read (`Saving::LoadFailed`, `AsideFailed`).
+
+### Changes
+
+1. **Save format version 2.** `SaveFile` gains `launch: Option<LaunchContext>` (`#[serde(default, skip_serializing_if = "Option::is_none")]`), and `SAVE_FORMAT_VERSION` becomes 2: every new save is written as version 2, and version 1 and 2 both read. An older engine refuses every new save with `NewerFormat` (it would otherwise drop the context it does not know). A save without `launch` stays the same document apart from the version number. Version 1 with a `launch` key is `SaveError::Corrupt` naming the mismatch.
+2. **The saved context has no profile.** `launch` is the session's context with `profile: None`: the profile is in the state already (the game's copy), a later session's context comes from the driver, and no tick reads the context. Keeping it would double a save's size, go around the 1 MiB profile limit (and a cloud server's size limit), and keep a document in a profile format that `read_profile` never migrates. So a loaded session's `launch()` has the saved date, capabilities and entry, and no profile.
+3. **A newer context is a newer format.** `LaunchContext` and `Capabilities` are `deny_unknown_fields`, so an older engine reading a context with a field it does not know fails. New fixed rule 2a: a change to `LaunchContext` or `Capabilities` that adds a field (E3's capability fields, for example) also raises `SAVE_FORMAT_VERSION` and the replay version, so older engines report `NewerFormat` and `SessionError::Version` instead of damage.
+4. **Resuming with a context.** `Session::resume_launched(config, seed, tick, state, launch: Option<LaunchContext>, every)` is `resume` with the context kept (its profile dropped, so a context always has none here, and settled through JSON as `build` settles one); `resume` is `resume_launched(.., None, ..)`. The config is validated as today, through `from_json` (`G::init`); `init_launched` never runs with the saved context. `into_session` passes the save's context.
+5. **The host's profile wins.** A save holds the game's profile copy as it was when saved, possibly on another device (profiles do not sync); the player's records since are in the host's latest profile. Writing `G::profile(state)` from the loaded state at the next `PROFILE` tick would put the save's records over the host's (the hazard of decision 9). New in `game::launch`:
+
+   ```rust
+   /// What a live host knows of the game's profile when a save is loaded into it.
+   enum HostProfile<'a> {
+       /// The host's latest profile: it wins over the copy in the save, whatever device made the save.
+       Latest(&'a serde_json::Value),
+       /// The host has no profile: nothing was ever saved, it was set aside as unreadable, or the host has no store.
+       Empty,
+       /// The host could not read its stored profile (rule 6), so the player's records are unknown; saving is off
+       /// until a later load succeeds, so nothing the game keeps is written meanwhile.
+       Unknown,
+   }
+   ```
+
+   and a defaulted `Game` item:
+
+   ```rust
+   /// A save is being loaded into a live host. A game that keeps a copy of its profile in its state replaces that
+   /// copy here with the host's (`Latest`), clears it (`Empty`), or keeps the save's (`Unknown`), so a later
+   /// `PROFILE` tick never writes the save's older records over the player's. An error refuses the load. By
+   /// default every load is refused, since only launch games reach this and the engine cannot tell whether a
+   /// state holds a profile copy; a launch game without one writes `Ok(())`.
+   fn adopt_profile(state: &mut Self::State, host: HostProfile<'_>) -> Result<(), String>;
+   ```
+
+   `LaunchDriver::host_profile()` gives `Latest` when it holds a latest profile, `Unknown` when it holds none because the stored one could not be read or set aside (`LoadFailed`, `AsideFailed`), and `Empty` otherwise (`On` with nothing stored or after a set-aside or `reject_profile`, and `NoStore`). `Shell<G>` keeps the default (it never has a driver).
+6. **Loading in a live host.** `LiveSession::load(session)`:
+   - in playback: refused, as today;
+   - without a driver: as today, whether or not the session has a context (a game that dropped `LAUNCH_CONTEXT` still loads its saves; the context is inert);
+   - with a driver and a session without a context (a version 1 save, or one made by a headless tool): refused with `SessionError::Config("this save has no launch context, and this game needs one: it was made before saves kept the context, or outside a live host")`, keeping the running session;
+   - with a driver and a context: `G::adopt_profile` runs on the session's state through `Session::with_state` (which records `edited_at` and makes the state the session's one snapshot) with `driver.host_profile()`; an error refuses the load with that reason, keeping the running session; otherwise the session replaces the running one, its config becomes the config of later sessions (as without a driver), seeds stay with the driver's `SeedPolicy`, the pending end, the restart counter, the resume check and the long-background flag are cleared, and `take_cycled` is true once. The load reads and writes nothing in the store.
+   Rule 11 is unchanged: it compares `today()` with the loaded context's date. A save from today plays on; a save from an earlier day plays on while it is not restartable (a run in progress) and restarts into today at the first restartable second, as a session left open overnight does. Everything a player keeps across sessions is in the profile, which the restart keeps.
+7. **Capabilities after a load.** The loaded session keeps the saved context's capabilities, which may differ from this device's (a save from another device through the cloud). Until E3 every host reports `Capabilities::none()`, so they never differ. E3 obligation: after a load whose saved capabilities differ from the host's, the host sends E3's capability-change inputs at the loaded session's first tick, as it does when a capability changes during a session.
+8. **The refusal reaches the toast.** `SaveError` gains `Refused(String)` ("the save cannot be loaded here: {0}"); `GameRunner` maps a `LiveSession::load` error to it, and `short_reason` gains the arm `Refused(why) => why` (the reason, which names the problem in plain words). `SaveError` is a public exhaustive enum re-exported by `linterna`, so the variant breaks exhaustive matches downstream; it ships in a minor release (0.x).
+
+### Determinism
+
+The loaded session steps from the saved state, tick and seed exactly as before, so when `adopt_profile` leaves the state alone (no profile, or a profile equal to the copy in the save) every hash after the load equals the original run's at the same tick and inputs, and the original launched session's replay still verifies (`verify`, with its version 2 context). A resumed session still records no replay (`try_record` stays `Resumed`). When `adopt_profile` changes the state, the loaded session is a new branch from that state (`edited_at` is set whenever the hook ran, changed or not); it is deterministic from it, and nothing claims it equals the original run.
+
+### Guide
+
+`docs/GUIDE.md` gains: a launch game that keeps a profile and implements `SaveGame` writes `adopt_profile`; and `SaveGame::QUICK_SAVE_KEYS` defaults to true, so a daily-run game that must not be replayed from a save sets it to false and keeps its `SLOTS` away from the daily; a save made at rest on an earlier day shows "Loaded" and then restarts into today at the first restartable second (rule 11), which is intended. The release notes say that every new save is version 2, so a device still on 0.7 reports new saves as made by a newer Linterna (and cloud sync of that slot waits until it updates; nothing is lost).
+
+### Tests
+
+- `game` (`crates/game/tests/save_launch.rs`): a launched session saved and loaded is version 2 with its context and no profile in it, `launch()` equals the original's without the profile, and every hash after the load equals the original run's; the original's replay verifies; a context-less session's save is version 2 with no `launch` key; a version 1 document with `launch` is `Corrupt`; a version 1 save (without `launch`) still loads; `resume_launched` never calls `init_launched` with the saved context (a game whose `init_launched` panics on a saved date loads); the default `adopt_profile` refuses. The frozen `save_files.rs` keeps passing unchanged (it reads the constant).
+- `runtime` (`crates/runtime/tests/launch_load_saves.rs`): with a driver, a version 2 session loads; a game whose `adopt_profile` takes `Latest` writes the driver's newer profile at the next `PROFILE` tick, not the saved one; a game with the default hook is refused with its reason and nothing is written; a context-less session is refused with the message above and the old session keeps stepping; with the store failing to load (`Unknown`), a load and a `PROFILE` tick write nothing and leave a warning; a save from today plays on past the first restart check, and a mid-run save from an earlier day restarts at the first restartable second after the run ends; `SaveError::Refused` shows its reason through `short_reason`. Without a driver nothing changes (the existing E4-4b and SV tests keep passing).
+
+### Steps
+
+- **LS-1** (`game`): `SaveFile.launch`, version 2, `Session::resume_launched`, `HostProfile`, `Game::adopt_profile`, `SaveError::Refused` (and its `short_reason` arm, since the match is exhaustive). Test `crates/game/tests/save_launch.rs`.
+- **LS-2** (`runtime`): `LaunchDriver::host_profile`, `LiveSession::load` for launch games, the runner's mapping to `Refused`; `docs/GUIDE.md`. Test `crates/runtime/tests/launch_load_saves.rs`.
+
+Neither test file is gated on a feature, so neither relies on GF.

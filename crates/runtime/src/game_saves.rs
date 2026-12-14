@@ -115,6 +115,7 @@ fn short_reason(slot: &str, err: &SaveError) -> String {
         SaveError::Unsaveable(_) => "This game cannot be saved".into(),
         SaveError::Store(_) => "The device refused the save".into(),
         SaveError::BadSlotName => format!("{slot} is not a slot name"),
+        SaveError::Refused(why) => why.clone(),
     }
 }
 

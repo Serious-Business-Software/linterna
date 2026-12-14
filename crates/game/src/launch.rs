@@ -178,6 +178,18 @@ impl LaunchContext {
     }
 }
 
+/// What a live host knows of the game's profile when a save is loaded into it ([`crate::Game::adopt_profile`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum HostProfile<'a> {
+    /// The host's latest profile: it wins over the copy in the save, whatever device made the save.
+    Latest(&'a serde_json::Value),
+    /// The host has no profile: nothing was ever saved, it was set aside as unreadable, or the host has no store.
+    Empty,
+    /// The host could not read its stored profile, so the player's records are unknown. Saving is off until a
+    /// later read succeeds, so nothing the game keeps is written meanwhile.
+    Unknown,
+}
+
 /// The event kind [`TickCtx::save_profile`] emits (id 0, value 0): the host saves `Game::profile` after this tick.
 pub const PROFILE: &str = "launch.profile";
 /// The event kind [`TickCtx::end_session`] emits: `id` is the next session's entry point.
