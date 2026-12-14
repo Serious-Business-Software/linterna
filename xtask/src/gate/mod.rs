@@ -3,6 +3,7 @@ pub mod checks;
 pub mod dep_cache;
 pub mod disk;
 pub mod env;
+pub mod features;
 pub mod git;
 pub mod parallel;
 pub mod remote;

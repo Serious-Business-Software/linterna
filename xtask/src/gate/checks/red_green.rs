@@ -201,16 +201,20 @@ fn run_both(
         None => (None, None),
     };
     let name = package_name(&cw, &f.krate)?;
+    // Every test runs with the crate's extra features on, read from each tree's own manifest (GF-1).
+    let features = crate::gate::features::package_extras(&cw, &name)?;
     let args = run_args(
         &name,
         f,
         suite_path(&cw, &f.krate).is_file().then_some(true),
+        &features,
     );
     let manifest = if f.krate == "xtask" {
         "xtask".to_string()
     } else {
         format!("crates/{}", f.krate)
     };
+    let mut needs_tests = false;
     let red = if pw.join(&manifest).join("Cargo.toml").exists() {
         let dir = format!("{manifest}/tests/");
         let mut copied = vec![(f.status.clone(), f.path.clone())];
@@ -230,12 +234,24 @@ fn run_both(
         if harness {
             write_temp_harness(&pw, &rel, &f.stem)?;
         }
-        let parent_args = run_args(&name, f, harness.then_some(true));
+        let parent_name = package_name(&pw, &f.krate)?;
+        let parent_features = crate::gate::features::package_extras(&pw, &parent_name)?;
+        let parent_args = run_args(&parent_name, f, harness.then_some(true), &parent_features);
         let refs: Vec<&str> = parent_args.iter().map(String::as_str).collect();
         let (ok, out) = cargo(&pw, &refs, parent_target);
         drop(restore);
         verify_checkout(repo, &pw, parent)?;
-        classify_parent_run(&out, ok)
+        let new_feature = features.iter().any(|f| !parent_features.contains(f));
+        let ran_none = out.contains("test result: ok.") && super::tests::passed(&out) == 0;
+        match classify_parent_run(&out, ok) {
+            // The file compiled to nothing on the parent because it needs a feature only the candidate declares.
+            // Only for a test that must be red: an authorized edit never stands in for one.
+            RedResult::Passed if want == Parent::Red && new_feature && ran_none => {
+                needs_tests = true;
+                RedResult::MissingSymbols
+            }
+            red => red,
+        }
     } else {
         RedResult::MissingSymbols
     };
@@ -271,8 +287,11 @@ fn run_both(
         &cw,
         &args,
         f,
-        &format!("{red:?}"),
-        false,
+        &match features.as_slice() {
+            [] => format!("{red:?}"),
+            on => format!("{red:?}; features {}", on.join(",")),
+        },
+        needs_tests,
         candidate_target,
         harness.then_some((suite_rel(&f.krate), f.stem.clone())),
     )
@@ -290,11 +309,13 @@ fn suite_path(root: &Path, krate: &str) -> std::path::PathBuf {
     root.join(suite_rel(krate))
 }
 
-fn run_args(name: &str, f: &TestFile, harness: Option<bool>) -> Vec<String> {
-    let mut args: Vec<String> = ["test", "-p", name, "--test"]
-        .into_iter()
-        .map(String::from)
-        .collect();
+fn run_args(name: &str, f: &TestFile, harness: Option<bool>, features: &[String]) -> Vec<String> {
+    let mut args: Vec<String> = ["test", "-p", name].into_iter().map(String::from).collect();
+    if !features.is_empty() {
+        args.push("--features".into());
+        args.push(features.join(","));
+    }
+    args.push("--test".into());
     match harness {
         Some(_) => {
             args.push(format!("{}_tests", name.replace('-', "_")));
