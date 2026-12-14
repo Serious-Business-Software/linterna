@@ -8,7 +8,7 @@ pub mod uniforms;
 
 pub use describe::{pass_text, scale_name};
 pub use pointer::{listener_camera, listener_camera_in, pointer_camera, pointer_camera_in};
-pub use select::{items, kind_name, lights, lights_in, takes_material, target_lists};
+pub use select::{items, kind_name, lights, lights_in, occluders, takes_material, target_lists};
 
 use crate::draw_list::{camera_for_view, camera_for_view_in};
 use crate::present::Camera;

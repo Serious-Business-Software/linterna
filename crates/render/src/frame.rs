@@ -11,7 +11,9 @@ use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::render::{MaterialId, MaterialUse, TargetId};
 use game::text::{Align, FontId};
-use game::{Atlas, ClipRect, Color, DrawItem, DrawList, SCREEN_SIZE, Space, TextEffect};
+use game::{
+    Atlas, ClipRect, Color, DrawItem, DrawList, OccluderShape, SCREEN_SIZE, Space, TextEffect,
+};
 use std::ops::Range;
 
 /// One atlas sprite for the GPU.
@@ -37,8 +39,24 @@ pub struct LightInstance {
     pub pos: [f32; 2],
     /// Reach in units.
     pub radius: f32,
-    /// `color | intensity << 8`.
+    /// `color | intensity << 8`, plus `SHADOW_LIGHT_BIT` when the light casts shadows.
     pub packed: u32,
+}
+
+/// Set in `LightInstance::packed` when a light opts into 2D cast shadows (`DrawItem::LightEx { shadows: true }`).
+pub const SHADOW_LIGHT_BIT: u32 = 1 << 16;
+
+/// Maximum occluder edges kept per frame; extra edges past this cap are ignored.
+pub const MAX_OCCLUDER_EDGES: usize = 2048;
+
+/// Maximum shadow-casting lights per frame; extra shadow lights render without shadows instead of failing.
+pub const MAX_SHADOW_LIGHTS: usize = 16;
+
+/// One world-space occluder edge relative to the camera, in units.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OccluderEdge {
+    pub a: [f32; 2],
+    pub b: [f32; 2],
 }
 
 impl AtlasInstance {
@@ -194,6 +212,8 @@ pub struct Frame {
     pub font: Option<FontId>,
     /// The world lights, drawn into the light buffer that multiplies the world batches when `ambient` is below 255.
     pub lights: Vec<LightInstance>,
+    /// The world occluder edges, relative to the camera in units, capped at `MAX_OCCLUDER_EDGES`.
+    pub occluders: Vec<OccluderEdge>,
     /// The game's ambient level (see `game::Game::ambient`), reset to 255 by `clear`.
     pub ambient: u8,
     /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
@@ -217,6 +237,7 @@ impl Default for Frame {
             atlas: None,
             font: None,
             lights: Vec::new(),
+            occluders: Vec::new(),
             ambient: 255,
             screen: None,
             clips: Vec::new(),
@@ -237,6 +258,7 @@ impl Frame {
         self.atlas = None;
         self.font = None;
         self.lights.clear();
+        self.occluders.clear();
         self.ambient = 255;
         self.screen = None;
         self.clips.clear();
@@ -420,9 +442,15 @@ fn fill(
             rel[1] = -rel[1];
         }
         let item = &curr.items()[i].2;
-        if let DrawItem::Light { .. } = item {
+        if matches!(item, DrawItem::Light { .. } | DrawItem::LightEx { .. }) {
             if space == Space::World {
                 push_light(cam, out, rel, item);
+            }
+            continue;
+        }
+        if let DrawItem::Occluder { shape, .. } = item {
+            if space == Space::World {
+                push_occluder(out, rel, shape);
             }
             continue;
         }
@@ -522,24 +550,60 @@ fn material_pipe(out: &mut Frame, pipe: Pipe, m: MaterialUse, range: Range<usize
 }
 
 fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
-    let DrawItem::Light {
-        radius,
-        color,
-        intensity,
-        ..
-    } = item
-    else {
-        return;
+    let (radius, color, intensity, shadows) = match item {
+        DrawItem::Light {
+            radius,
+            color,
+            intensity,
+            ..
+        } => (radius, color, intensity, false),
+        DrawItem::LightEx {
+            radius,
+            color,
+            intensity,
+            shadows,
+            ..
+        } => (radius, color, intensity, *shadows),
+        _ => return,
     };
     let r = fx_units(*radius);
     if *color == Color::Clear || *intensity == 0 || r <= 0.0 || !visible(camera, rel, [r, r]) {
         return;
     }
+    let shadow_bit = if shadows { SHADOW_LIGHT_BIT } else { 0 };
     out.lights.push(LightInstance {
         pos: rel,
         radius: r,
-        packed: *color as u32 | u32::from(*intensity) << 8,
+        packed: *color as u32 | u32::from(*intensity) << 8 | shadow_bit,
     });
+}
+
+fn push_occluder(out: &mut Frame, rel: [f32; 2], shape: &OccluderShape) {
+    let at = |p: &Vec2Fx| [rel[0] + fx_units(p.x), rel[1] + fx_units(p.y)];
+    let mut push_edge = |a: [f32; 2], b: [f32; 2]| {
+        if out.occluders.len() >= MAX_OCCLUDER_EDGES || a == b {
+            return;
+        }
+        out.occluders.push(OccluderEdge { a, b });
+    };
+    match shape {
+        OccluderShape::Polygon(points) => {
+            if points.len() == 2 {
+                push_edge(at(&points[0]), at(&points[1]));
+            } else if points.len() >= 3 {
+                for i in 0..points.len() {
+                    let a = at(&points[i]);
+                    let b = at(&points[(i + 1) % points.len()]);
+                    push_edge(a, b);
+                }
+            }
+        }
+        OccluderShape::Segments(segments) => {
+            for [a, b] in segments {
+                push_edge(at(a), at(b));
+            }
+        }
+    }
 }
 
 fn push_target(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem, angle: Angle) {

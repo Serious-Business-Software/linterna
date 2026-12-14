@@ -158,8 +158,8 @@ pub mod prelude {
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, HitSparks, Inputs,
-        PlayerInput, Rgba, ScreenShake, Space, Spark, StateHasher, StoreScene, TickCtx, TimeScale,
-        View, buttons,
+        OccluderShape, PlayerInput, Rgba, ScreenShake, Space, Spark, StateHasher, StoreScene,
+        TickCtx, TimeScale, View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
 

@@ -10,7 +10,7 @@ use crate::readback::{Readback, RgbaImage};
 use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
 use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource};
 use game::text::Align;
-use game::{DrawItem, DrawList, Space, View};
+use game::{DrawItem, DrawList, OccluderShape, Space, View};
 
 /// Bytes per pixel row of the readback buffer, padded to the copy alignment.
 const ROW_ALIGN: u64 = 256;
@@ -293,9 +293,9 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
         | DrawItem::SpriteEx { center, half, .. }
         | DrawItem::Fill { center, half, .. }
         | DrawItem::Target { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
-        DrawItem::Circle { center, radius, .. } | DrawItem::Light { center, radius, .. } => {
-            (*center, [fx(*radius), fx(*radius)])
-        }
+        DrawItem::Circle { center, radius, .. }
+        | DrawItem::Light { center, radius, .. }
+        | DrawItem::LightEx { center, radius, .. } => (*center, [fx(*radius), fx(*radius)]),
         DrawItem::Number {
             pos,
             value,
@@ -317,6 +317,19 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             let reach =
                 |f: fn(&Vec2Fx) -> Fx| points.clone().map(|p| fx(f(p)).abs()).fold(0.0, f64::max);
             (*origin, [reach(|p| p.x), reach(|p| p.y)])
+        }
+        DrawItem::Occluder { origin, shape } => {
+            let mut rx = 0.0f64;
+            let mut ry = 0.0f64;
+            let visit = |p: &Vec2Fx| {
+                rx = rx.max(fx(p.x).abs());
+                ry = ry.max(fx(p.y).abs());
+            };
+            match shape {
+                OccluderShape::Polygon(points) => points.iter().for_each(visit),
+                OccluderShape::Segments(segs) => segs.iter().flatten().for_each(visit),
+            }
+            (*origin, [rx, ry])
         }
     }
 }

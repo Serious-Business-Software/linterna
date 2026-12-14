@@ -21,6 +21,8 @@ pub fn kind_name(item: &DrawItem) -> &'static str {
         DrawItem::StyledText { .. } => "StyledText",
         DrawItem::Fill { .. } => "Fill",
         DrawItem::Light { .. } => "Light",
+        DrawItem::LightEx { .. } => "LightEx",
+        DrawItem::Occluder { .. } => "Occluder",
         DrawItem::Target { .. } => "Target",
         DrawItem::Polygon { .. } => "Polygon",
         DrawItem::Polyline { .. } => "Polyline",
@@ -64,7 +66,11 @@ pub fn items(
     let mut order: Vec<(Space, i8, usize)> = Vec::new();
     for (i, (_, _, item)) in list.items().iter().enumerate() {
         let space = list.space(i);
-        if matches!(item, DrawItem::Light { .. }) || !keep(space, layer(item)) {
+        if matches!(
+            item,
+            DrawItem::Light { .. } | DrawItem::LightEx { .. } | DrawItem::Occluder { .. }
+        ) || !keep(space, layer(item))
+        {
             continue;
         }
         if let DrawItem::Target { target, .. } = item {
@@ -103,14 +109,21 @@ pub fn lights_in(pass: &Pass, list: &DrawList, game_view: &View, safe: [f32; 4])
         return Vec::new();
     };
     let lit = |i: usize, item: &DrawItem| {
-        let DrawItem::Light {
-            center,
-            radius,
-            color,
-            intensity,
-        } = item
-        else {
-            return false;
+        let (center, radius, color, intensity) = match item {
+            DrawItem::Light {
+                center,
+                radius,
+                color,
+                intensity,
+            }
+            | DrawItem::LightEx {
+                center,
+                radius,
+                color,
+                intensity,
+                ..
+            } => (center, radius, color, intensity),
+            _ => return false,
         };
         let r = fx_units(*radius);
         let rel = relative_units(*center, camera.center);
@@ -123,6 +136,16 @@ pub fn lights_in(pass: &Pass, list: &DrawList, game_view: &View, safe: [f32; 4])
     let items = list.items().iter().enumerate();
     items
         .filter(|(i, e)| lit(*i, &e.2))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The world-space occluders of `list`, in list order.
+pub fn occluders(list: &DrawList) -> Vec<usize> {
+    list.items()
+        .iter()
+        .enumerate()
+        .filter(|(i, e)| list.space(*i) == Space::World && matches!(e.2, DrawItem::Occluder { .. }))
         .map(|(i, _)| i)
         .collect()
 }

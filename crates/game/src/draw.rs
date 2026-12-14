@@ -227,6 +227,21 @@ pub enum DrawItem {
         color: Color,
         intensity: u8,
     },
+    /// Like [`DrawItem::Light`], with `shadows` to opt into 2D cast shadows from [`DrawItem::Occluder`]
+    /// items. When `shadows` is false, draws through the same unshadowed path as `Light`.
+    LightEx {
+        center: WorldPos,
+        radius: Fx,
+        color: Color,
+        intensity: u8,
+        shadows: bool,
+    },
+    /// A shadow-casting obstacle in world space: a closed convex polygon or a segment list whose vertices are
+    /// offsets from `origin` in world units. Ignored in screen space.
+    Occluder {
+        origin: WorldPos,
+        shape: OccluderShape,
+    },
     /// A render target drawn like a sprite: `source` is in target pixels (`None` draws all of it), flipped,
     /// turned by `angle` and multiplied by `tint`, in `layer` with sprites. A target the plan does not declare
     /// draws nothing.
@@ -267,6 +282,27 @@ pub enum DrawItem {
 pub struct StrokeRing {
     pub points: Vec<Vec2Fx>,
     pub closed: bool,
+}
+
+/// Geometry for a [`DrawItem::Occluder`]: vertices are offsets from the occluder's `origin` in world units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OccluderShape {
+    /// A closed convex polygon's vertices in order; each edge blocks shadow-casting lights.
+    Polygon(Vec<Vec2Fx>),
+    /// Independent line segments `[a, b]` blocking shadow-casting lights.
+    Segments(Vec<[Vec2Fx; 2]>),
+}
+
+impl OccluderShape {
+    /// A closed rectangle of half extents `half`, centred on the occluder's `origin`.
+    pub fn rect(half: Vec2Fx) -> OccluderShape {
+        OccluderShape::Polygon(vec![
+            Vec2Fx::new(-half.x, -half.y),
+            Vec2Fx::new(half.x, -half.y),
+            Vec2Fx::new(half.x, half.y),
+            Vec2Fx::new(-half.x, half.y),
+        ])
+    }
 }
 
 /// A rectangle inside one packed frame, in source pixels from the frame's top-left.

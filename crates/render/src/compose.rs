@@ -12,7 +12,7 @@ use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeli
 use crate::plan::uniforms::rgba_linear_premultiplied;
 use crate::plan::{
     BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
-    resolve_for, target_lists,
+    occluders, resolve_for, target_lists,
 };
 use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
@@ -414,6 +414,7 @@ impl Composer {
                     {
                         let mut idx = items(&resolved, pass, curr, &mut warnings);
                         idx.extend(lights_in(pass, curr, &frame.view, self.safe));
+                        idx.extend(occluders(curr));
                         let [w, h] = *size;
                         let pixels = Camera {
                             // The target's centre: `w * 32768` is `w / 2` units in 16.16 fixed point.
@@ -466,6 +467,7 @@ impl Composer {
                     }
                     let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
                     idx.extend(lights_in(pass, frame.curr, &frame.view, self.safe));
+                    idx.extend(occluders(frame.curr));
                     let lists = [frame.prev, frame.curr];
                     let ambient = ambient.unwrap_or(frame.ambient);
                     let job = Job {
