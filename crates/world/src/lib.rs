@@ -18,6 +18,7 @@ mod iso;
 mod iso_draw;
 mod iso_sort;
 mod noise;
+mod occluders;
 mod path;
 mod ray;
 mod regions;
@@ -56,6 +57,10 @@ pub use iso::IsoGrid;
 pub use iso_draw::{IsoArt, IsoDraw, draw_iso_tiles, iso_tile_sprite, push_iso_sorted};
 pub use iso_sort::{IsoBox, iso_depth_order};
 pub use noise::{NoiseEvent, NoiseField, noise_field};
+pub use occluders::{
+    draw_tile_occluders, draw_tile_occluders_where, tile_occluder_segments,
+    tile_occluder_segments_where,
+};
 pub use path::{
     PathError, PathFollower, PathLimits, PathMoves, PathStep, find_path, find_path_with,
 };

@@ -7477,3 +7477,11 @@ Plan: add `OccluderShape` (closed convex `Polygon(Vec<Vec2Fx>)` with `OccluderSh
 The first failing test is `crates/game/tests/light_occluders.rs`, which fails to compile on `origin/develop` (`E0432: unresolved import game::OccluderShape`; `E0599: no variant named Occluder / LightEx found for enum DrawItem`).
 
 Results: `OccluderShape::rect` builds four counterclockwise corners; `DrawList` tracks ids for `Occluder` and `LightEx`; `Frame::occluders` expands polygons and segments in camera-relative coordinates with tick interpolation, skips screen-space occluders and zero-length edges, and caps at `MAX_OCCLUDER_EDGES`; `LightEx` sets `SHADOW_LIGHT_BIT` only when `shadows` is true and matches `Light` when false; `plan::lights`, `plan::occluders`, and `capture::describe` handle both variants cleanly. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test -p render -p game` pass.
+
+## [SH-2] Merge solid tile walls into occluder edges
+
+Plan: add `crates/world/src/occluders.rs` (re-exported from `world`) with `tile_occluder_segments`, `tile_occluder_segments_where`, `draw_tile_occluders`, and `draw_tile_occluders_where`. Scan the requested tile rectangle plus a one-tile halo to drop shared faces between adjacent blocking tiles, merge collinear exterior horizontal and vertical runs into maximal segments relative to the rectangle's bottom-left `origin`, and reject inverted or oversized spans with `DrawError::InvalidBounds`.
+
+The first failing test is `crates/world/tests/tile_occluders.rs`, which fails to compile on `SH-1` (`E0432: unresolved imports world::draw_tile_occluders, world::draw_tile_occluders_where, world::tile_occluder_segments`).
+
+Results: a 20-tile straight wall merges into 4 outer edges instead of 80; a solid 4x3 block omits all interior seams (4 edges) and a hollow 5x5 room produces 8 edges (4 outer, 4 inner); `draw_tile_occluders` emits nothing on an empty region and one `DrawItem::Occluder` with `snap: true` otherwise; `draw_tile_occluders_where` respects custom predicates such as `|t| t.opaque`; inverted and oversized bounds return `DrawError::InvalidBounds`. `cargo fmt`, `cargo check -p world --no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test -p world -p render -p game` pass.
