@@ -63,6 +63,7 @@ fn harness_module_failures(
     tree: &Path,
     target: &Path,
     failed: &std::collections::BTreeSet<String>,
+    features: &[String],
 ) -> Result<Vec<String>, String> {
     let meta = metadata(tree).map_err(|e| format!("{e:#}"))?;
     let packages = meta["packages"]
@@ -104,7 +105,11 @@ fn harness_module_failures(
                 found.push(format!("{binary}::{stem}: cannot write its harness: {e:#}"));
                 continue;
             }
-            let args = ["test", "-p", name, "--test", &binary];
+            let joined = features.join(",");
+            let mut args = vec!["test", "-p", name, "--test", &binary];
+            if !features.is_empty() {
+                args.extend(["--features", &joined]);
+            }
             let (ok, out) = cargo(tree, &args, Some(target));
             if !ok {
                 let kind = if out.contains("could not compile") || out.contains("error[") {
@@ -138,10 +143,39 @@ fn suite(repo: &Path, candidate: &str) -> Result<Result<String, String>> {
         }
         counts.push(passed(&out));
     }
-    Ok(Ok(format!(
+    let (runs, covered) = match crate::gate::features::all_on_runs(&cw) {
+        Ok(found) => found,
+        Err(e) => return Ok(Err(format!("cannot read the crates' features: {e:#}"))),
+    };
+    let mut done = format!(
         "{} passed (debug), {} passed (release)",
         counts[0], counts[1]
-    )))
+    );
+    for (name, features) in &runs {
+        let joined = features.join(",");
+        let args = ["test", "-p", name, "--features", &joined];
+        let (ok, out) = cargo(&cw, &args, None);
+        if !ok {
+            return Ok(Err(format!(
+                "`cargo {}` failed:\n{}",
+                args.join(" "),
+                failure_detail(&out)
+            )));
+        }
+        done.push_str(&format!(", {} passed ({name}, all features)", passed(&out)));
+    }
+    Ok(Ok(done + &covered_note(&covered)))
+}
+
+/// The report's note on members whose extra features the workspace run already turned on.
+fn covered_note(covered: &[String]) -> String {
+    match covered {
+        [] => String::new(),
+        names => format!(
+            "; all features already on in the workspace run: {}",
+            names.join(", ")
+        ),
+    }
 }
 
 fn is_test_path(p: &str) -> bool {
@@ -394,7 +428,18 @@ pub fn answer_key_keeping(
                 failure_detail(&out)
             )));
         }
+        let (runs, covered) = match crate::gate::features::all_on_runs(&path) {
+            Ok(found) => found,
+            Err(e) => return Ok(Err(format!("cannot read the crates' features: {e:#}"))),
+        };
         if !allowed.is_empty() {
+            if !runs.is_empty() {
+                let names: Vec<&str> = runs.iter().map(|(n, _)| n.as_str()).collect();
+                return Ok(Err(format!(
+                    "{} need(s) a run with all features, which the override path does not make; --allow-answer-key-failure is refused",
+                    names.join(", ")
+                )));
+            }
             // The override path runs test executables directly, which never includes doc-tests.
             match doc_tests(&path, &target) {
                 Ok(0) => {}
@@ -420,24 +465,38 @@ pub fn answer_key_keeping(
             &["test", "--workspace", "--no-fail-fast"],
             Some(&target),
         );
-        Ok(if ok {
-            Ok(format!(
-                "{} passed against the parent's tests{note}",
-                passed(&out)
-            ))
-        } else {
-            let mut detail = failure_detail(&out);
-            match harness_module_failures(&path, &target, &failed_packages(&out)) {
-                Ok(found) if !found.is_empty() => {
-                    detail.push_str(&format!("\nharness module failures: {}", found.join("; ")));
+        if ok {
+            let mut done = format!("{} passed against the parent's tests", passed(&out));
+            for (name, features) in &runs {
+                let joined = features.join(",");
+                let args = ["test", "-p", name, "--features", &joined, "--no-fail-fast"];
+                let (ok, out) = cargo(&path, &args, Some(&target));
+                if !ok {
+                    let mut detail = failure_detail(&out);
+                    let failed = std::collections::BTreeSet::from([name.clone()]);
+                    if let Ok(found) = harness_module_failures(&path, &target, &failed, features)
+                        && !found.is_empty()
+                    {
+                        detail
+                            .push_str(&format!("\nharness module failures: {}", found.join("; ")));
+                    }
+                    return Ok(Err(format!("`cargo {}` failed:\n{detail}", args.join(" "))));
                 }
-                Ok(_) => {}
-                Err(e) => {
-                    detail.push_str(&format!("\nharness module attribution failed: {e}"));
-                }
+                done.push_str(&format!(", {} passed ({name}, all features)", passed(&out)));
             }
-            Err(detail)
-        })
+            return Ok(Ok(done + &covered_note(&covered) + &note));
+        }
+        let mut detail = failure_detail(&out);
+        match harness_module_failures(&path, &target, &failed_packages(&out), &[]) {
+            Ok(found) if !found.is_empty() => {
+                detail.push_str(&format!("\nharness module failures: {}", found.join("; ")));
+            }
+            Ok(_) => {}
+            Err(e) => {
+                detail.push_str(&format!("\nharness module attribution failed: {e}"));
+            }
+        }
+        Ok(Err(detail))
     })();
     // Workspace artifacts built here look fresh to cargo in the candidate's checkout (same relative paths, newer than
     // its sources), but carry this checkout's `CARGO_MANIFEST_DIR`, which is about to be removed. Clean them so the
