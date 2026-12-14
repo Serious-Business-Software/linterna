@@ -548,6 +548,25 @@ fn a_loaded_save_plays_on_like_the_original() {
 
 The starter game made by `cargo xtask new` saves this way already, and its tests include that check.
 
+### Saves in a game with launch contexts
+
+A save of a game with `LAUNCH_CONTEXT` keeps the session's launch context (its date, capabilities and entry point; not the profile), and the window loads it like any other save. The save's state holds the game's own copy of its profile as it was when saved, while the player's records since then are in the host's profile, so the game says what a load does with it in `Game::adopt_profile`:
+
+```rust
+fn adopt_profile(state: &mut State, host: HostProfile<'_>) -> Result<(), String> {
+    match host {
+        HostProfile::Latest(profile) => state.records = Records::from_profile(profile),
+        HostProfile::Empty => state.records = Records::default(),
+        HostProfile::Unknown => {} // the host could not read its profile; keep the save's, nothing is written
+    }
+    Ok(())
+}
+```
+
+By default every load is refused (the toast says why), since the engine cannot tell whether a state holds a profile; a launch game with no profile copy returns `Ok(())`. Saves made before saves kept the context (format version 1) are refused in a launch game with a reason, and still load in any other. A loaded save from an earlier day plays on while its run lasts and restarts into today at the first restartable moment, like a session left open overnight; one saved at rest shows "Loaded" and restarts about a second later, which is intended. Quick-save keys are on by default (`SaveGame::QUICK_SAVE_KEYS`), so a daily-run game that must not be replayed from a save sets it to `false` and keeps its `SLOTS` away from the daily.
+
+Every new save is format version 2. A device still on Linterna 0.7 reports these saves as made by a newer Linterna, and cloud sync of those slots waits until it updates; nothing is lost.
+
 ### Cloud saves
 
 The same slots can follow a player between devices, through any provider. The `cloud` feature of `linterna` (on by default) lets you hand `Play` a backend:

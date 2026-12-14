@@ -2,7 +2,7 @@
 
 use super::ProfileStore;
 use game::Game;
-use game::launch::{Capabilities, LaunchContext, LocalDate};
+use game::launch::{Capabilities, HostProfile, LaunchContext, LocalDate};
 
 /// The largest profile written, in bytes of JSON (1 MiB). A larger one still reaches the next context.
 pub const MAX_PROFILE_BYTES: usize = 1 << 20;
@@ -214,6 +214,16 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
     /// The latest profile.
     pub fn profile(&self) -> Option<&serde_json::Value> {
         self.profile.as_ref()
+    }
+
+    /// What this host knows of the profile, for a save being loaded (`Game::adopt_profile`): the latest profile,
+    /// `Unknown` when there is none because the stored one could not be read or set aside, and `Empty` otherwise.
+    pub fn host_profile(&self) -> HostProfile<'_> {
+        match (&self.profile, &self.saving) {
+            (Some(profile), _) => HostProfile::Latest(profile),
+            (None, Saving::LoadFailed { .. } | Saving::AsideFailed) => HostProfile::Unknown,
+            (None, Saving::On | Saving::NoStore) => HostProfile::Empty,
+        }
     }
 
     /// The clock, for the session's date and background checks.

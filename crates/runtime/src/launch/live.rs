@@ -217,16 +217,30 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         }
     }
 
-    /// Replaces the session with one loaded from a save, which then restarts on its own config and seed. Refused in
-    /// playback, and for a game that uses launch contexts, since a save keeps no launch context to restart from.
-    pub fn load(&mut self, session: Session<G>) -> Result<(), SessionError> {
-        if self.playback || self.driver.is_some() {
-            return Err(SessionError::Config(
-                "this session cannot load a save (playback or launch contexts)".into(),
-            ));
+    /// Replaces the session with one loaded from a save; later sessions start on its config (and, without a
+    /// driver, its seed). Refused in playback. With a driver (a launch game) the save must carry its launch context,
+    /// and `Game::adopt_profile` gives the loaded state the host's profile first; its error refuses the load. A
+    /// refused load keeps the running session. The store is neither read nor written.
+    pub fn load(&mut self, mut session: Session<G>) -> Result<(), SessionError> {
+        if self.playback {
+            return Err(SessionError::Config("a recording is playing".into()));
         }
-        (self.config, self.seed) = (session.config_json().clone(), session.seed());
+        if let Some(driver) = self.driver.as_ref() {
+            if session.launch().is_none() {
+                return Err(SessionError::Config(
+                    "this save has no launch context, and this game needs one: it was made before saves kept the context, or outside a live host".into(),
+                ));
+            }
+            let host = driver.host_profile();
+            session
+                .with_state(|state| G::adopt_profile(state, host))
+                .map_err(SessionError::Config)?;
+        } else {
+            self.seed = session.seed();
+        }
+        self.config = session.config_json().clone();
         (self.session, self.pending, self.cycled) = (session, None, true);
+        (self.long_background, self.check_now, self.since_check) = (false, false, 0);
         Ok(())
     }
 

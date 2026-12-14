@@ -38,6 +38,14 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::KeyCode;
 use winit::window::{Window, WindowId};
 
+/// Why the live session refused a loaded save, in the player's words: the reason alone, without an error kind.
+fn refusal(e: game::session::SessionError) -> String {
+    match e {
+        game::session::SessionError::Config(why) => why,
+        e => e.to_string(),
+    }
+}
+
 /// Nanoseconds since `start`.
 fn nanos_since(start: Instant) -> u64 {
     u64::try_from(start.elapsed().as_nanos()).unwrap_or(u64::MAX)
@@ -520,7 +528,7 @@ impl<G: Game> GameRunner<G> {
                         .and_then(|(session, info)| {
                             self.replace_session(session)
                                 .map(|()| info)
-                                .map_err(|e| game::save::SaveError::Config(e.to_string()))
+                                .map_err(|e| game::save::SaveError::Refused(refusal(e)))
                         })
                 }
                 SaveAction::UnknownSlot(_) => Err(game::save::SaveError::BadSlotName),
