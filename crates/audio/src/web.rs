@@ -190,6 +190,12 @@ impl AudioBackend for WebBackend {
         if !crate::backend::web_allows_one_shot(self.ctx.state() == AudioContextState::Running) {
             return;
         }
+        if self.effects.any_for(params.bus) {
+            if let Some(m) = self.stream_mixer() {
+                m.borrow_mut().play_one_shot(Arc::clone(sound), params);
+            }
+            return;
+        }
         let Some(buf) = self.buffer_for(name, sound) else {
             return;
         };
@@ -247,6 +253,13 @@ impl AudioBackend for WebBackend {
         if let Some(old) = self.music_src.take() {
             old.fade_out(now, seconds);
         }
+        if self.effects.any_for(Bus::Music) {
+            if let Some(m) = self.stream_mixer() {
+                m.borrow_mut()
+                    .crossfade_music(Arc::clone(sound), volume, seconds);
+            }
+            return;
+        }
         if let Some(s) = &self.streams {
             s.mixer.borrow_mut().fade_music(seconds);
         }
@@ -286,7 +299,7 @@ impl AudioBackend for WebBackend {
         self.fade_sound(name, sound, 0.0);
     }
 
-    fn fade_sound(&mut self, name: &str, _sound: &Arc<SoundData>, seconds: f32) {
+    fn fade_sound(&mut self, name: &str, sound: &Arc<SoundData>, seconds: f32) {
         let now = self.ctx.current_time();
         self.playing.retain(|p| {
             let stop = p.name == name && p.ends > now;
@@ -297,6 +310,9 @@ impl AudioBackend for WebBackend {
         });
         if let Some(m) = self.music_src.take_if(|m| m.name == name) {
             m.fade_out(now, seconds);
+        }
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().fade_sound(sound, seconds);
         }
     }
 

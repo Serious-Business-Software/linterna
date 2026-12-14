@@ -305,6 +305,10 @@ impl Mixer {
     pub fn active_streams(&self) -> usize {
         self.streams.len() + usize::from(self.music_stream.is_some())
     }
+    /// Current output sample rate in Hz.
+    pub fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
     /// Changes the output rate, as when a restarted stream runs at a new device's rate. Voices carry on.
     pub fn set_sample_rate(&mut self, sample_rate: u32) {
         let next = sample_rate.max(1);
@@ -318,6 +322,10 @@ impl Mixer {
     /// Replaces `bus`'s effect chain (clamped to `MAX_BUS_EFFECTS`; extra effects are ignored) and resets its state. Effects on Music and Sfx run before Master; Master runs on the final mix.
     pub fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
         self.effects[bus_index(bus)].set(effects, self.sample_rate);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn swap_effects(&mut self, bus: Bus, chain: &mut BusEffects) {
+        std::mem::swap(&mut self.effects[bus_index(bus)], chain);
     }
     /// The configured effect chain for `bus` (at most `MAX_BUS_EFFECTS`).
     pub fn effects(&self, bus: Bus) -> &[Effect] {
@@ -503,29 +511,27 @@ impl Mixer {
 
     fn render_stereo_with_effects(&mut self, out: &mut [f32]) {
         let (r, master_gain) = (self.sample_rate, clamp_unit(self.volumes.master));
-        let bus_vols = BusVolumes {
-            master: 1.0,
-            ..self.volumes
-        };
+        let (music_gain, sfx_gain) = (clamp_unit(self.volumes.music), clamp_unit(self.volumes.sfx));
+        let unit_vols = BusVolumes::default();
         let stereo_len = out.len() & !1;
         for chunk in out[..stereo_len].chunks_mut(MIX_CHUNK_SAMPLES) {
             let n = chunk.len();
             let (mut music, mut sfx) = ([0.0f32; MIX_CHUNK_SAMPLES], [0.0f32; MIX_CHUNK_SAMPLES]);
             let (mb, sb) = (&mut music[..n], &mut sfx[..n]);
             if let Some(m) = &mut self.music {
-                mix_voice(m, mb, r, bus_vols);
+                mix_voice(m, mb, r, unit_vols);
             }
             if let Some(m) = &mut self.music_stream
-                && !m.mix(mb, r, bus_vols)
+                && !m.mix(mb, r, unit_vols)
             {
                 self.music_stream = None;
             }
             self.streams
-                .retain_mut(|s| s.mix(bus_buf(s.params.bus, chunk, mb, sb), r, bus_vols));
+                .retain_mut(|s| s.mix(bus_buf(s.params.bus, chunk, mb, sb), r, unit_vols));
             let mut i = 0;
             while i < self.voices.len() {
                 let dst = bus_buf(self.voices[i].params.bus, chunk, mb, sb);
-                if mix_voice(&mut self.voices[i], dst, r, bus_vols) {
+                if mix_voice(&mut self.voices[i], dst, r, unit_vols) {
                     i += 1;
                 } else {
                     self.voices.swap_remove(i);
@@ -534,7 +540,7 @@ impl Mixer {
             self.effects[bus_index(Bus::Music)].process_stereo(mb);
             self.effects[bus_index(Bus::Sfx)].process_stereo(sb);
             for i in 0..n {
-                chunk[i] += mb[i] + sb[i];
+                chunk[i] += mb[i] * music_gain + sb[i] * sfx_gain;
             }
             self.effects[bus_index(Bus::Master)].process_stereo(chunk);
             for s in chunk.iter_mut() {

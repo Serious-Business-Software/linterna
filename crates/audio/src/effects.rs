@@ -7,18 +7,32 @@ use serde::{Deserialize, Serialize};
 pub const MAX_BUS_EFFECTS: usize = 4;
 
 const BIQUAD_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
+const MAX_EFFECT_SAMPLE_RATE: u32 = 384_000;
 const COMB_TUNINGS: [usize; 4] = [1116, 1188, 1277, 1356];
 const ALLPASS_TUNINGS: [usize; 2] = [556, 441];
 const STEREO_SPREAD: usize = 23;
 const REVERB_REF_RATE: f64 = 44_100.0;
-const REVERB_INPUT_GAIN: f32 = 0.15;
+const REVERB_INPUT_GAIN: f32 = 0.05;
 
 fn flush_subnormal(v: f32) -> f32 {
-    if v.abs() < 1e-20 { 0.0 } else { v }
+    if !v.is_finite() || v.abs() < 1e-20 {
+        0.0
+    } else {
+        v
+    }
+}
+
+fn flush_subnormal_f64(v: f64) -> f64 {
+    if !v.is_finite() || v.abs() < 1e-30 {
+        0.0
+    } else {
+        v
+    }
 }
 
 fn scaled_delay(base: usize, sample_rate: u32) -> usize {
-    ((base as f64 * f64::from(sample_rate.max(1)) / REVERB_REF_RATE).round() as usize).max(1)
+    let rate = sample_rate.clamp(1, MAX_EFFECT_SAMPLE_RATE);
+    ((base as f64 * f64::from(rate) / REVERB_REF_RATE).round() as usize).max(1)
 }
 
 /// One audio effect in a bus chain. Parameters are clamped to their valid ranges, and non-finite parameters are treated as a bypass so rendering never produces NaN or infinity.
@@ -51,14 +65,17 @@ pub(crate) fn bus_index(bus: Bus) -> usize {
 pub(crate) struct BusEffectSpecs([Vec<Effect>; 3]);
 
 impl BusEffectSpecs {
-    pub(crate) fn set(&mut self, bus: Bus, effects: &[Effect]) -> &[Effect] {
+    pub(crate) fn set(&mut self, bus: Bus, effects: &[Effect]) {
         let slot = &mut self.0[bus_index(bus)];
         slot.clear();
         slot.extend(effects.iter().copied().take(MAX_BUS_EFFECTS));
-        slot.as_slice()
     }
     pub(crate) fn get(&self, bus: Bus) -> &[Effect] {
         &self.0[bus_index(bus)]
+    }
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn any_for(&self, bus: Bus) -> bool {
+        !self.get(bus).is_empty() || !self.get(Bus::Master).is_empty()
     }
 }
 
@@ -75,7 +92,7 @@ impl Biquad {
             return None;
         }
         let fs = f64::from(sample_rate.max(1));
-        let max_hz = (0.45 * fs).max(1.0);
+        let max_hz = 0.45 * fs;
         let fc = f64::from(cutoff_hz).clamp(10.0_f64.min(max_hz), max_hz);
         let w0 = std::f64::consts::TAU * fc / fs;
         let (cos_w0, alpha) = (w0.cos(), w0.sin() / (2.0 * BIQUAD_Q));
@@ -95,10 +112,11 @@ impl Biquad {
     fn process_stereo(&mut self, interleaved: &mut [f32]) {
         for frame in interleaved.chunks_exact_mut(2) {
             for (c, sample) in frame.iter_mut().enumerate() {
-                let x = f64::from(*sample);
+                let raw = f64::from(*sample);
+                let x = if raw.is_finite() { raw } else { 0.0 };
                 let y = self.b[0] * x + self.z[0][c];
-                self.z[0][c] = self.b[1] * x - self.a[0] * y + self.z[1][c];
-                self.z[1][c] = self.b[2] * x - self.a[1] * y;
+                self.z[0][c] = flush_subnormal_f64(self.b[1] * x - self.a[0] * y + self.z[1][c]);
+                self.z[1][c] = flush_subnormal_f64(self.b[2] * x - self.a[1] * y);
                 *sample = y as f32;
             }
         }
@@ -118,8 +136,8 @@ impl Echo {
             return None;
         }
         let delay_ms = delay_ms.clamp(1.0, 2_000.0);
-        let len =
-            ((f64::from(delay_ms) * 0.001 * f64::from(sample_rate.max(1))).round() as usize).max(1);
+        let rate = sample_rate.clamp(1, MAX_EFFECT_SAMPLE_RATE);
+        let len = ((f64::from(delay_ms) * 0.001 * f64::from(rate)).round() as usize).max(1);
         Some(Self {
             buf: vec![[0.0; 2]; len],
             pos: 0,
@@ -188,12 +206,13 @@ impl AllPass {
 
     fn process(&mut self, input: f32) -> f32 {
         let buffered = self.buf[self.pos];
-        self.buf[self.pos] = flush_subnormal(input + buffered * 0.5);
+        let next = flush_subnormal(input + buffered * 0.5);
+        self.buf[self.pos] = next;
         self.pos += 1;
         if self.pos >= self.buf.len() {
             self.pos = 0;
         }
-        buffered - input
+        buffered - next * 0.5
     }
 }
 
@@ -305,6 +324,12 @@ pub(crate) struct BusEffects {
 }
 
 impl BusEffects {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn from_slice(effects: &[Effect], sample_rate: u32) -> Self {
+        let mut chain = Self::default();
+        chain.set(effects, sample_rate);
+        chain
+    }
     pub(crate) fn set(&mut self, effects: &[Effect], sample_rate: u32) {
         self.specs.clear();
         self.specs

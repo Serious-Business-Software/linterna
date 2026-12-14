@@ -1,7 +1,7 @@
 //! Desktop audio output backend powered by `cpal` and the pure-Rust `Mixer`.
 
 use crate::backend::AudioBackend;
-use crate::effects::{BusEffectSpecs, Effect};
+use crate::effects::{BusEffectSpecs, BusEffects, Effect};
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams};
 use crate::sound::{AudioError, SoundData};
 use crate::stream::StreamedSound;
@@ -159,7 +159,17 @@ impl AudioBackend for DesktopBackend {
     fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
         self.effects.set(bus, effects);
         let kept = self.effects.get(bus);
-        self.with_mixer(|m| m.set_effects(bus, kept));
+        // Allocate new delay lines and drop the replaced ones outside the real-time mixer mutex.
+        let rate = self.mixer.lock().map_or(48_000, |m| m.sample_rate());
+        let mut next = BusEffects::from_slice(kept, rate);
+        self.with_mixer(|m| {
+            if m.sample_rate() == rate {
+                m.swap_effects(bus, &mut next);
+            } else {
+                m.set_effects(bus, kept);
+            }
+        });
+        drop(next);
     }
     fn effects(&self, bus: Bus) -> &[Effect] {
         self.effects.get(bus)
