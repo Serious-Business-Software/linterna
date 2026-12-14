@@ -72,6 +72,14 @@ fn js_err(err: JsValue) -> AudioError {
     AudioError::Device(format!("Web Audio error: {err:?}"))
 }
 
+fn finite_fade_seconds(seconds: f32) -> f32 {
+    if seconds.is_finite() && seconds > 0.0 {
+        seconds
+    } else {
+        0.0
+    }
+}
+
 /// A playing source and its own gain, so it can be stopped, faded, or migrated into `Streams` when effects turn on.
 struct Playing {
     name: String,
@@ -88,7 +96,7 @@ struct Playing {
 impl Playing {
     /// Ramps the gain to silence over `seconds` from now and stops the source then.
     fn fade_out(&self, now: f64, seconds: f32) {
-        let end = now + f64::from(seconds.max(0.0));
+        let end = now + f64::from(finite_fade_seconds(seconds));
         let param = self.gain.gain();
         let _ = param.cancel_scheduled_values(now);
         let _ = param.set_value_at_time(param.value(), now);
@@ -317,6 +325,7 @@ impl AudioBackend for WebBackend {
     }
 
     fn crossfade_music(&mut self, name: &str, sound: &Arc<SoundData>, volume: f32, seconds: f32) {
+        let seconds = finite_fade_seconds(seconds);
         let now = self.ctx.current_time();
         if let Some(old) = self.music_src.take() {
             old.fade_out(now, seconds);
@@ -352,11 +361,7 @@ impl AudioBackend for WebBackend {
             && gain.connect_with_audio_node(&self.music).is_ok()
             && src.start().is_ok()
         {
-            let fade_in_ends = if seconds.is_finite() && seconds > 0.0 {
-                now + f64::from(seconds)
-            } else {
-                now
-            };
+            let fade_in_ends = now + f64::from(seconds);
             self.music_src = Some(Playing {
                 name: name.to_string(),
                 sound: Arc::clone(sound),
@@ -380,6 +385,7 @@ impl AudioBackend for WebBackend {
     }
 
     fn fade_sound(&mut self, name: &str, sound: &Arc<SoundData>, seconds: f32) {
+        let seconds = finite_fade_seconds(seconds);
         let now = self.ctx.current_time();
         self.playing.retain(|p| {
             let stop = p.name == name && p.ends > now;
@@ -397,6 +403,7 @@ impl AudioBackend for WebBackend {
     }
 
     fn fade_bus(&mut self, bus: Bus, seconds: f32) {
+        let seconds = finite_fade_seconds(seconds);
         let now = self.ctx.current_time();
         self.playing.retain(|p| {
             let fade = (bus == Bus::Master || p.params.bus == bus) && p.ends > now;
@@ -458,6 +465,7 @@ impl AudioBackend for WebBackend {
         volume: f32,
         seconds: f32,
     ) {
+        let seconds = finite_fade_seconds(seconds);
         if let Some(old) = self.music_src.take() {
             old.fade_out(self.ctx.current_time(), seconds);
         }

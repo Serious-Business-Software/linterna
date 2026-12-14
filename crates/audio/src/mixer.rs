@@ -112,13 +112,18 @@ struct Voice {
 /// one fading up stops ramping at one.
 #[derive(Clone, Copy, Debug)]
 struct Fade {
-    gain: f32,
-    step: f32,
+    gain: f64,
+    step: f64,
 }
 
 impl Fade {
     fn over(seconds: f32, rate: u32, up: bool) -> Fade {
-        let step = 1.0 / (seconds * rate.max(1) as f32).max(1.0);
+        let frames = if seconds.is_finite() && seconds > 0.0 {
+            (f64::from(seconds) * f64::from(rate.max(1))).max(1.0)
+        } else {
+            1.0
+        };
+        let step = (1.0 / frames).max(f64::EPSILON);
         match up {
             true => Fade { gain: 0.0, step },
             false => Fade {
@@ -133,8 +138,8 @@ impl Fade {
         let Some(f) = fade.as_mut() else {
             return (1.0, true);
         };
-        let g = f.gain;
-        f.gain = (g + f.step).clamp(0.0, 1.0);
+        let g = f.gain as f32;
+        f.gain = (f.gain + f.step).clamp(0.0, 1.0);
         let (down, up) = (f.step < 0.0 && f.gain <= 0.0, f.step > 0.0 && f.gain >= 1.0);
         if up {
             *fade = None;
@@ -149,11 +154,18 @@ impl Fade {
             step: Fade::over(seconds, rate, false).step,
         }
     }
-    /// A ramp from `gain` up to full volume (`1.0`) over `seconds`.
-    fn up_from(gain: f32, seconds: f32, rate: u32) -> Fade {
-        let gain = clamp_unit(gain);
-        let step = (1.0 - gain) / (seconds * rate.max(1) as f32).max(1.0);
-        Fade { gain, step }
+    /// A ramp from `gain` up to full volume (`1.0`) over `seconds`, or `None` if no representable ramp is needed.
+    fn up_from(gain: f32, seconds: f32, rate: u32) -> Option<Fade> {
+        let gain = f64::from(clamp_unit(gain));
+        if !(seconds.is_finite() && seconds > 0.0) || gain >= 1.0 {
+            return None;
+        }
+        let frames = (f64::from(seconds) * f64::from(rate.max(1))).max(1.0);
+        let step = (1.0 - gain) / frames;
+        if !(step.is_finite() && step >= f64::EPSILON) {
+            return None;
+        }
+        Some(Fade { gain, step })
     }
 }
 
@@ -399,17 +411,10 @@ impl Mixer {
         fade_remaining_seconds: f32,
     ) {
         self.play_music_at(sound, volume, start_frame);
-        let gain = clamp_unit(fade_gain);
-        if fade_remaining_seconds.is_finite()
-            && fade_remaining_seconds > 0.0
-            && gain < 1.0
+        if let Some(fade) = Fade::up_from(fade_gain, fade_remaining_seconds, self.sample_rate)
             && let Some(m) = self.music.as_mut()
         {
-            m.fade = Some(Fade::up_from(
-                gain,
-                fade_remaining_seconds,
-                self.sample_rate,
-            ));
+            m.fade = Some(fade);
         }
     }
     pub fn stop_music(&mut self) {
