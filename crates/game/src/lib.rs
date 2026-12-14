@@ -17,6 +17,7 @@ pub mod particles;
 pub mod platform;
 pub mod platformer;
 pub mod progress;
+pub mod query;
 pub mod render;
 pub mod replay;
 pub mod save;
