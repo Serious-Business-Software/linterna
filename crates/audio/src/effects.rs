@@ -7,14 +7,35 @@ use serde::{Deserialize, Serialize};
 pub const MAX_BUS_EFFECTS: usize = 4;
 
 const BIQUAD_Q: f64 = std::f64::consts::FRAC_1_SQRT_2;
+const COMB_TUNINGS: [usize; 4] = [1116, 1188, 1277, 1356];
+const ALLPASS_TUNINGS: [usize; 2] = [556, 441];
+const STEREO_SPREAD: usize = 23;
+const REVERB_REF_RATE: f64 = 44_100.0;
+const REVERB_INPUT_GAIN: f32 = 0.15;
 
-/// One audio effect in a bus chain. Cutoffs are clamped to `[10 Hz, 0.45 * sample_rate]`, and non-finite parameters are treated as a bypass so rendering never produces NaN or infinity.
+fn flush_subnormal(v: f32) -> f32 {
+    if v.abs() < 1e-20 { 0.0 } else { v }
+}
+
+fn scaled_delay(base: usize, sample_rate: u32) -> usize {
+    ((base as f64 * f64::from(sample_rate.max(1)) / REVERB_REF_RATE).round() as usize).max(1)
+}
+
+/// One audio effect in a bus chain. Parameters are clamped to their valid ranges, and non-finite parameters are treated as a bypass so rendering never produces NaN or infinity.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Effect {
-    /// Second-order RBJ biquad low-pass filter (`Q = 0.7071`), one state per channel.
+    /// Second-order RBJ biquad low-pass filter (`Q = 1/sqrt(2)`), cutoff clamped to `[10 Hz, 0.45 * sample_rate]`, one state per channel.
     LowPass { cutoff_hz: f32 },
-    /// Second-order RBJ biquad high-pass filter (`Q = 0.7071`), one state per channel.
+    /// Second-order RBJ biquad high-pass filter (`Q = 1/sqrt(2)`), cutoff clamped to `[10 Hz, 0.45 * sample_rate]`, one state per channel.
     HighPass { cutoff_hz: f32 },
+    /// Feedback delay line: `delay_ms` clamped to `1..=2000`, `feedback` to `0..=0.95`, `mix` to `0..=1`. An impulse outputs `1 - mix` dry, `mix` on the first repeat at `delay_ms`, and `mix * feedback^(k - 1)` on repeat `k`.
+    Echo {
+        delay_ms: f32,
+        feedback: f32,
+        mix: f32,
+    },
+    /// Small Freeverb-style stereo reverb (4 parallel lowpass-feedback combs and 2 series all-passes per channel): `room`, `damping`, and `mix` are clamped to `0..=1`.
+    Reverb { room: f32, damping: f32, mix: f32 },
 }
 
 pub(crate) fn bus_index(bus: Bus) -> usize {
@@ -84,8 +105,167 @@ impl Biquad {
     }
 }
 
+struct Echo {
+    buf: Vec<[f32; 2]>,
+    pos: usize,
+    feedback: f32,
+    mix: f32,
+}
+
+impl Echo {
+    fn new(delay_ms: f32, feedback: f32, mix: f32, sample_rate: u32) -> Option<Self> {
+        if !(delay_ms.is_finite() && feedback.is_finite() && mix.is_finite()) {
+            return None;
+        }
+        let delay_ms = delay_ms.clamp(1.0, 2_000.0);
+        let len =
+            ((f64::from(delay_ms) * 0.001 * f64::from(sample_rate.max(1))).round() as usize).max(1);
+        Some(Self {
+            buf: vec![[0.0; 2]; len],
+            pos: 0,
+            feedback: feedback.clamp(0.0, 0.95),
+            mix: mix.clamp(0.0, 1.0),
+        })
+    }
+
+    fn process_stereo(&mut self, interleaved: &mut [f32]) {
+        let dry = 1.0 - self.mix;
+        for frame in interleaved.chunks_exact_mut(2) {
+            let delayed = self.buf[self.pos];
+            self.buf[self.pos] = [
+                flush_subnormal(frame[0] + delayed[0] * self.feedback),
+                flush_subnormal(frame[1] + delayed[1] * self.feedback),
+            ];
+            self.pos += 1;
+            if self.pos >= self.buf.len() {
+                self.pos = 0;
+            }
+            frame[0] = frame[0] * dry + delayed[0] * self.mix;
+            frame[1] = frame[1] * dry + delayed[1] * self.mix;
+        }
+    }
+}
+
+struct Comb {
+    buf: Vec<f32>,
+    pos: usize,
+    filter_store: f32,
+}
+
+impl Comb {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(1)],
+            pos: 0,
+            filter_store: 0.0,
+        }
+    }
+
+    fn process(&mut self, input: f32, feedback: f32, damp1: f32, damp2: f32) -> f32 {
+        let out = self.buf[self.pos];
+        self.filter_store = flush_subnormal(out * damp2 + self.filter_store * damp1);
+        self.buf[self.pos] = flush_subnormal(input + self.filter_store * feedback);
+        self.pos += 1;
+        if self.pos >= self.buf.len() {
+            self.pos = 0;
+        }
+        out
+    }
+}
+
+struct AllPass {
+    buf: Vec<f32>,
+    pos: usize,
+}
+
+impl AllPass {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(1)],
+            pos: 0,
+        }
+    }
+
+    fn process(&mut self, input: f32) -> f32 {
+        let buffered = self.buf[self.pos];
+        self.buf[self.pos] = flush_subnormal(input + buffered * 0.5);
+        self.pos += 1;
+        if self.pos >= self.buf.len() {
+            self.pos = 0;
+        }
+        buffered - input
+    }
+}
+
+struct ReverbChannel {
+    combs: [Comb; 4],
+    allpasses: [AllPass; 2],
+}
+
+impl ReverbChannel {
+    fn new(sample_rate: u32, spread: usize) -> Self {
+        Self {
+            combs: COMB_TUNINGS.map(|len| Comb::new(scaled_delay(len + spread, sample_rate))),
+            allpasses: ALLPASS_TUNINGS
+                .map(|len| AllPass::new(scaled_delay(len + spread, sample_rate))),
+        }
+    }
+
+    fn process(&mut self, input: f32, feedback: f32, damp1: f32, damp2: f32) -> f32 {
+        let mut sum = 0.0f32;
+        for comb in &mut self.combs {
+            sum += comb.process(input, feedback, damp1, damp2);
+        }
+        for ap in &mut self.allpasses {
+            sum = ap.process(sum);
+        }
+        sum
+    }
+}
+
+struct Reverb {
+    channels: [ReverbChannel; 2],
+    feedback: f32,
+    damp1: f32,
+    damp2: f32,
+    mix: f32,
+}
+
+impl Reverb {
+    fn new(room: f32, damping: f32, mix: f32, sample_rate: u32) -> Option<Self> {
+        if !(room.is_finite() && damping.is_finite() && mix.is_finite()) {
+            return None;
+        }
+        let feedback = 0.70 + 0.28 * room.clamp(0.0, 1.0);
+        let damp1 = 0.4 * damping.clamp(0.0, 1.0);
+        Some(Self {
+            channels: [
+                ReverbChannel::new(sample_rate, 0),
+                ReverbChannel::new(sample_rate, STEREO_SPREAD),
+            ],
+            feedback,
+            damp1,
+            damp2: 1.0 - damp1,
+            mix: mix.clamp(0.0, 1.0),
+        })
+    }
+
+    fn process_stereo(&mut self, interleaved: &mut [f32]) {
+        let dry = 1.0 - self.mix;
+        for frame in interleaved.chunks_exact_mut(2) {
+            let input = (frame[0] + frame[1]) * 0.5 * REVERB_INPUT_GAIN;
+            for (c, sample) in frame.iter_mut().enumerate() {
+                let wet = self.channels[c].process(input, self.feedback, self.damp1, self.damp2);
+                *sample = *sample * dry + wet * self.mix;
+            }
+        }
+    }
+}
+
 enum EffectStage {
     Biquad(Biquad),
+    Echo(Echo),
+    Reverb(Box<Reverb>),
 }
 
 impl EffectStage {
@@ -97,12 +277,22 @@ impl EffectStage {
             Effect::HighPass { cutoff_hz } => {
                 Biquad::new(cutoff_hz, sample_rate, true).map(Self::Biquad)
             }
+            Effect::Echo {
+                delay_ms,
+                feedback,
+                mix,
+            } => Echo::new(delay_ms, feedback, mix, sample_rate).map(Self::Echo),
+            Effect::Reverb { room, damping, mix } => {
+                Reverb::new(room, damping, mix, sample_rate).map(|r| Self::Reverb(Box::new(r)))
+            }
         }
     }
 
     fn process_stereo(&mut self, interleaved: &mut [f32]) {
         match self {
             Self::Biquad(b) => b.process_stereo(interleaved),
+            Self::Echo(e) => e.process_stereo(interleaved),
+            Self::Reverb(r) => r.process_stereo(interleaved),
         }
     }
 }

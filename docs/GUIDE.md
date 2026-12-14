@@ -688,6 +688,28 @@ Long sounds stream: an Ogg sound longer than 10 seconds keeps only its compresse
 
 `AudioPlayer::is_streamed` says which sounds stream. Short effects are better decoded at load, which is what happens to every other sound (and to WAV files always). Streaming changes only how a sound is decoded: what plays and when is still decided by your events. Stops, fades and crossfades work the same on streamed sounds.
 
+### Audio effects
+
+Each bus (`Bus::Music`, `Bus::Sfx` and `Bus::Master`) holds an effect chain of up to `MAX_BUS_EFFECTS` (4) effects; extra entries passed to `set_effects` are ignored. `Music` and `Sfx` effects process their own bus before the two mixes meet on `Master`, where `Master`'s chain runs last. An empty chain bypasses processing with bit-identical output, and calling `set_effects` allocates any delay lines up front and resets that bus's effect state so rendering stays lock-free and allocation-free.
+
+```rust
+use linterna::audio::{Bus, Effect};
+
+// Muffle music while underwater and add a cavern echo plus reverb to sound effects.
+player.set_effects(Bus::Music, &[Effect::LowPass { cutoff_hz: 600.0 }]);
+player.set_effects(
+    Bus::Sfx,
+    &[
+        Effect::Echo { delay_ms: 140.0, feedback: 0.45, mix: 0.35 },
+        Effect::Reverb { room: 0.7, damping: 0.3, mix: 0.4 },
+    ],
+);
+// Clear a bus's effects when returning to normal play.
+player.set_effects(Bus::Music, &[]);
+```
+
+The four effects are `Effect::LowPass { cutoff_hz }` and `Effect::HighPass { cutoff_hz }` (second-order biquads, cutoff clamped to `[10 Hz, 0.45 * sample_rate]`), `Effect::Echo { delay_ms, feedback, mix }` (`delay_ms` clamped to `1..=2000`, `feedback` to `0..=0.95`, `mix` to `0..=1`; an impulse plays dry at `1 - mix`, repeats first at `delay_ms` with amplitude `mix`, and scales each following repeat by `feedback`), and `Effect::Reverb { room, damping, mix }` (a small Freeverb-style stereo reverb, all parameters clamped to `0..=1`). Non-finite parameters are treated as a bypass and never produce NaN or infinity. `Mixer::set_effects` takes the same arguments when rendering directly into buffers.
+
 ## Sprites
 
 List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.
