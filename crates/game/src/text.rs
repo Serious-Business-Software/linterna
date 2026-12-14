@@ -1,5 +1,10 @@
 //! Text: the metrics of a packed font (made by `cargo xtask fonts`), all in fixed point or whole pixels, so game
 //! logic and `state` can measure and lay out text deterministically. The atlas pixels are the renderer's concern.
+//!
+//! Text names a [`FontId`], which is a chain of fonts: a first font and up to seven fallbacks. Each character is
+//! drawn, measured and wrapped with the first font in the chain that has a glyph for it; line metrics always come
+//! from the first font. There is no system font lookup: the chain holds only fonts the game embeds, the engine's
+//! [`DEFAULT_FONT`] included when the game lists it.
 
 use fixed::Fx;
 use std::sync::OnceLock;
@@ -77,7 +82,12 @@ impl FontSize {
 
     /// True when `ch` has its own glyph at this size.
     pub fn has(&self, ch: char) -> bool {
-        self.glyphs.binary_search_by_key(&ch, |g| g.ch).is_ok()
+        self.find(ch).is_some()
+    }
+
+    fn find(&self, ch: char) -> Option<&Glyph> {
+        let i = self.glyphs.binary_search_by_key(&ch, |g| g.ch).ok()?;
+        Some(&self.glyphs[i])
     }
 
     /// The glyph for `ch`, or the replacement glyph when this size has none. Never panics.
@@ -96,6 +106,89 @@ impl FontSize {
     /// Every glyph, sorted by character.
     pub fn glyphs(&self) -> &[Glyph] {
         &self.glyphs
+    }
+}
+
+/// The most fonts a chain holds, its first font included.
+pub const MAX_CHAIN: usize = 8;
+
+/// A chain of fonts at one pixel size: the first font gives the line metrics (copied into the public fields), and
+/// each character uses the first font in the chain with a glyph for it. A fallback slot is `None` when that font
+/// was not packed at this size; it keeps its slot, so a glyph's [`PlacedGlyph::font`] always names its position in
+/// the chain (0 is the first font).
+#[derive(Clone, Copy)]
+pub struct FontChain<'a> {
+    pub px: u16,
+    pub ascent: Fx,
+    pub descent: Fx,
+    pub line_height: Fx,
+    first: &'a FontSize,
+    fallbacks: [Option<&'a FontSize>; MAX_CHAIN - 1],
+}
+
+impl<'a> FontChain<'a> {
+    /// `first`, then `fallbacks` in order. Fallbacks past the seventh are ignored.
+    pub fn new(first: &'a FontSize, fallbacks: &[Option<&'a FontSize>]) -> FontChain<'a> {
+        let mut slots = [None; MAX_CHAIN - 1];
+        for (slot, font) in slots.iter_mut().zip(fallbacks) {
+            *slot = *font;
+        }
+        FontChain {
+            px: first.px,
+            ascent: first.ascent,
+            descent: first.descent,
+            line_height: first.line_height,
+            first,
+            fallbacks: slots,
+        }
+    }
+
+    /// The font in `slot` (0 is the first font), or `None` past the chain or where the font lacks this size.
+    pub fn font(&self, slot: usize) -> Option<&'a FontSize> {
+        match slot {
+            0 => Some(self.first),
+            _ => self.fallbacks.get(slot - 1).copied().flatten(),
+        }
+    }
+
+    /// The slot and glyph that draw `ch`: the first font with a glyph for it, else the first font's replacement.
+    pub fn pick(&self, ch: char) -> (u8, &'a Glyph) {
+        if let Some(g) = self.first.find(ch) {
+            return (0, g);
+        }
+        for (i, font) in self.fallbacks.iter().enumerate() {
+            if let Some(g) = font.and_then(|f| f.find(ch)) {
+                return (i as u8 + 1, g);
+            }
+        }
+        (0, self.first.glyph(ch))
+    }
+
+    /// The glyph that draws `ch` (see [`FontChain::pick`]).
+    pub fn glyph(&self, ch: char) -> &'a Glyph {
+        self.pick(ch).1
+    }
+
+    /// True when some font in the chain has its own glyph for `ch`.
+    pub fn has(&self, ch: char) -> bool {
+        self.first.has(ch) || self.fallbacks.iter().flatten().any(|f| f.has(ch))
+    }
+}
+
+impl<'a> From<&'a FontSize> for FontChain<'a> {
+    fn from(font: &'a FontSize) -> FontChain<'a> {
+        FontChain::new(font, &[])
+    }
+}
+
+impl std::fmt::Debug for FontChain<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let fallbacks: Vec<bool> = self.fallbacks.iter().map(Option::is_some).collect();
+        write!(
+            f,
+            "FontChain({} px, fallbacks present {fallbacks:?})",
+            self.px
+        )
     }
 }
 
@@ -195,43 +288,88 @@ impl FontAsset {
             parsed: OnceLock::new(),
         }
     }
+
+    /// The parsed font. Panics if the metrics do not parse, which the packer and its tests rule out.
+    pub fn font(&'static self) -> &'static Font {
+        self.parsed
+            .get_or_init(|| Font::from_json(self.json).expect("packed font metrics parse"))
+    }
 }
 
 /// The engine's default font.
 pub static DEFAULT_FONT: FontAsset = FontAsset::new(DEFAULT_FONT_JSON, DEFAULT_FONT_ATLAS);
 
-/// A font a text item draws with. Two ids are equal when they name the same asset.
+/// The fonts a text item draws with: a first font and its fallbacks, in order (see [`FontChain`]). Two ids are
+/// equal when they name the same assets in the same order.
 #[derive(Clone, Copy)]
-pub struct FontId(&'static FontAsset);
+pub struct FontId {
+    first: &'static FontAsset,
+    fallbacks: &'static [&'static FontAsset],
+}
 
 impl FontId {
-    pub const DEFAULT: FontId = FontId(&DEFAULT_FONT);
+    pub const DEFAULT: FontId = FontId::new(&DEFAULT_FONT);
 
+    /// `asset` with no fallbacks.
     pub const fn new(asset: &'static FontAsset) -> FontId {
-        FontId(asset)
+        FontId {
+            first: asset,
+            fallbacks: &[],
+        }
     }
 
+    /// This id's first font with `fallbacks` after it, replacing any it had: for example
+    /// `FontId::new(&TITLE).with_fallbacks(&[&CJK, &DEFAULT_FONT])`. Panics (at compile time in a `const`) with
+    /// more than seven fallbacks.
+    pub const fn with_fallbacks(self, fallbacks: &'static [&'static FontAsset]) -> FontId {
+        assert!(
+            fallbacks.len() < MAX_CHAIN,
+            "a font chain holds at most seven fallbacks"
+        );
+        FontId {
+            first: self.first,
+            fallbacks,
+        }
+    }
+
+    /// The first font's asset.
     pub fn asset(self) -> &'static FontAsset {
-        self.0
+        self.first
     }
 
-    /// The parsed font. Panics if the asset's metrics do not parse, which the packer and its tests rule out.
+    pub fn fallbacks(self) -> &'static [&'static FontAsset] {
+        self.fallbacks
+    }
+
+    /// Every asset in the chain, the first font first.
+    pub fn assets(self) -> impl Iterator<Item = &'static FontAsset> {
+        std::iter::once(self.first).chain(self.fallbacks.iter().copied())
+    }
+
+    /// The first font, parsed. Panics if the asset's metrics do not parse, which the packer and its tests rule out.
     pub fn font(self) -> &'static Font {
-        let asset = self.0;
-        asset
-            .parsed
-            .get_or_init(|| Font::from_json(asset.json).expect("packed font metrics parse"))
+        self.first.font()
+    }
+
+    /// The chain at `px`, or `None` when the first font was not packed at that size. Fallbacks not packed at `px`
+    /// are skipped.
+    pub fn chain(self, px: u16) -> Option<FontChain<'static>> {
+        let mut fallbacks = [None; MAX_CHAIN - 1];
+        for (slot, asset) in fallbacks.iter_mut().zip(self.fallbacks) {
+            *slot = asset.font().size(px);
+        }
+        Some(FontChain::new(self.font().size(px)?, &fallbacks))
     }
 
     /// The size `[width, height]`, in pixels, of `text` drawn at `px` without wrapping: its widest line and its lines
     /// times the line height, as a text item lays it out (an outline effect draws past it by its width). `None` when
-    /// the font was not packed at that size.
+    /// the first font was not packed at that size.
     pub fn measure(self, px: u16, text: &str) -> Option<[Fx; 2]> {
         let laid = self.layout(px, text, None, Align::Left)?;
         Some([laid.width, laid.height])
     }
 
-    /// [`layout`] at `px`, or `None` when the font was not packed at that size.
+    /// [`layout`] with the chain at `px`, or `None` when the first font was not packed at that size.
     pub fn layout(
         self,
         px: u16,
@@ -239,13 +377,26 @@ impl FontId {
         max_width: Option<Fx>,
         align: Align,
     ) -> Option<TextLayout> {
-        Some(layout(self.font().size(px)?, text, max_width, align))
+        Some(layout(self.chain(px)?, text, max_width, align))
+    }
+}
+
+impl Default for FontId {
+    fn default() -> FontId {
+        FontId::DEFAULT
     }
 }
 
 impl PartialEq for FontId {
     fn eq(&self, other: &FontId) -> bool {
-        std::ptr::eq(self.0, other.0)
+        let same = |a: &FontAsset, b: &FontAsset| std::ptr::eq(a, b);
+        same(self.first, other.first)
+            && self.fallbacks.len() == other.fallbacks.len()
+            && self
+                .fallbacks
+                .iter()
+                .zip(other.fallbacks)
+                .all(|(a, b)| same(a, b))
     }
 }
 
@@ -253,6 +404,10 @@ impl Eq for FontId {}
 
 impl std::fmt::Debug for FontId {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "FontId({:?})", self.font().name)
+        let names: Vec<String> = self
+            .assets()
+            .map(|a| format!("{:?}", a.font().name))
+            .collect();
+        write!(f, "FontId({})", names.join(", "))
     }
 }

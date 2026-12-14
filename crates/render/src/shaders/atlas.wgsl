@@ -51,8 +51,8 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1)
     }
     o.pos = vec4(p, 0.0, 1.0);
     o.uv = texel / vec2<f32>(textureDimensions(pages));
-    // A glyph samples the glyph page, always the last layer.
-    o.page = select(packed & 0xffu, textureNumLayers(pages) - 1u, ((packed >> 17u) & 1u) == 1u);
+    // A glyph samples its font's glyph page: the chain's slot `n` (in the low byte) is layer `layers - 1 - n`.
+    o.page = select(packed & 0xffu, textureNumLayers(pages) - 1u - (packed & 0xffu), ((packed >> 17u) & 1u) == 1u);
     o.tint = (packed >> 8u) & 0xffu;
     o.local = corner;
     // A fill carries its colour in `rect.x` and its shape in `rect.y`.

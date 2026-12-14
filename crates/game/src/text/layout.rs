@@ -3,7 +3,7 @@
 //! Layout space is y down, in pixels of the font's size, with the origin at the top-left of the text box. Line
 //! `n` has its top at `n * line_height` and its baseline at `top + ascent`.
 
-use super::FontSize;
+use super::FontChain;
 use fixed::Fx;
 
 /// Where each line sits inside the box: the `max_width` given to [`layout`], or else the widest line.
@@ -16,10 +16,12 @@ pub enum Align {
 }
 
 /// A glyph placed in layout space: `x` and `y` are the top-left corner of its bitmap, `atlas` the same corner in
-/// the font's atlas. `ch` is the character in the text, even when the replacement glyph draws it.
+/// the atlas of the chain's font in slot `font` (0 is the first font). `ch` is the character in the text, even when
+/// the replacement glyph draws it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlacedGlyph {
     pub ch: char,
+    pub font: u8,
     pub x: Fx,
     pub y: Fx,
     pub width: u32,
@@ -45,7 +47,7 @@ pub struct TextLayout {
     pub height: Fx,
 }
 
-fn advance(font: &FontSize, ch: char) -> Fx {
+fn advance(font: &FontChain, ch: char) -> Fx {
     if ch == '\r' {
         Fx::ZERO
     } else {
@@ -53,15 +55,22 @@ fn advance(font: &FontSize, ch: char) -> Fx {
     }
 }
 
-/// The width of the widest line of `text`, without wrapping.
-pub fn measure(font: &FontSize, text: &str) -> Fx {
+/// The width of the widest line of `text`, without wrapping, in a font or a [`FontChain`].
+pub fn measure<'a>(font: impl Into<FontChain<'a>>, text: &str) -> Fx {
     layout(font, text, None, Align::Left).width
 }
 
 /// Lays out `text`. `\n` always starts a new line and `\r` is ignored. With `max_width`, lines wrap greedily at
 /// spaces, and a word wider than the line breaks between characters (always at least one character per line).
-/// Characters the font lacks use its replacement glyph. Never panics.
-pub fn layout(font: &FontSize, text: &str, max_width: Option<Fx>, align: Align) -> TextLayout {
+/// Each character uses the first font in the chain with a glyph for it, and characters no font has use the first
+/// font's replacement glyph. Never panics.
+pub fn layout<'a>(
+    font: impl Into<FontChain<'a>>,
+    text: &str,
+    max_width: Option<Fx>,
+    align: Align,
+) -> TextLayout {
+    let font = &font.into();
     let chars: Vec<char> = text.chars().collect();
     let mut lines = Vec::new();
     let mut start = 0;
@@ -84,10 +93,11 @@ pub fn layout(font: &FontSize, text: &str, max_width: Option<Fx>, align: Align) 
         };
         let baseline = Fx(font.line_height.0.wrapping_mul(n as i32)).add(font.ascent);
         for &ch in &chars[line.start..line.end] {
-            let g = font.glyph(ch);
+            let (slot, g) = font.pick(ch);
             if ch != '\r' && g.width > 0 && g.height > 0 {
                 glyphs.push(PlacedGlyph {
                     ch,
+                    font: slot,
                     x: pen.add(Fx::from_int(g.left)),
                     y: baseline.sub(Fx::from_int(g.top)),
                     width: g.width,
@@ -109,7 +119,7 @@ pub fn layout(font: &FontSize, text: &str, max_width: Option<Fx>, align: Align) 
 
 /// Appends the lines of the paragraph `chars[from..to]` (no newlines inside).
 fn wrap(
-    font: &FontSize,
+    font: &FontChain,
     chars: &[char],
     from: usize,
     to: usize,

@@ -93,7 +93,7 @@ pub struct SpriteRenderer {
     params: [Instances; 2],
     /// The atlas whose pages are uploaded, kept until a frame names another.
     atlas: Option<&'static Atlas>,
-    /// The font whose glyph atlas is uploaded as the last layer, kept likewise.
+    /// The font chain whose glyph atlases are uploaded as the last layers, kept likewise.
     font: Option<FontId>,
     shape_instances: Instances,
     atlas_instances: Instances,

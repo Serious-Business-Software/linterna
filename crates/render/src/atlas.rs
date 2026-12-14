@@ -41,8 +41,9 @@ pub fn upload(gpu: &Gpu, atlas: Option<&Atlas>) -> wgpu::TextureView {
     upload_with_font(gpu, atlas, None)
 }
 
-/// `upload`, with the glyph atlas of `font` (coverage as white with alpha) as the last layer, the one glyph
-/// instances sample. A glyph atlas that does not decode becomes one transparent texel.
+/// `upload`, with the glyph atlases of `font`'s chain (coverage as white with alpha) as the last layers: the chain's
+/// font in slot `n` is layer `layers - 1 - n`, so the first font is the last layer. A glyph atlas that does not
+/// decode becomes one transparent texel.
 pub fn upload_with_font(
     gpu: &Gpu,
     atlas: Option<&Atlas>,
@@ -56,8 +57,9 @@ pub fn upload_with_font(
         .and_then(|a| decode_pages(a).ok())
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| vec![blank()]);
-    if let Some(font) = font {
-        pages.push(match decode_atlas(font.asset().atlas) {
+    let chain: Vec<_> = font.into_iter().flat_map(FontId::assets).collect();
+    for asset in chain.into_iter().rev() {
+        pages.push(match decode_atlas(asset.atlas) {
             Ok((size, mut rgba)) => {
                 // Straight alpha: the atlas shader premultiplies by alpha itself.
                 rgba.chunks_mut(4).for_each(|t| t[..3].fill(255));

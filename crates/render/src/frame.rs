@@ -24,8 +24,8 @@ pub struct AtlasInstance {
     pub half: [f32; 2],
     /// The frame's rectangle on its page in pixels: `x | y << 16`, then `w | h << 16`.
     pub rect: [u32; 2],
-    /// `page | tint << 8 | flip_x << 16`, plus `GLYPH_PAGE_BIT` for a glyph, which samples the glyph page (the last
-    /// layer) instead of `page`.
+    /// `page | tint << 8 | flip_x << 16`, plus `GLYPH_PAGE_BIT` for a glyph, which samples a glyph page instead: there
+    /// `page` is the glyph's font slot in the chain, and slot `n` is layer `layers - 1 - n`.
     pub packed: u32,
 }
 
@@ -190,7 +190,7 @@ pub struct Frame {
     pub batches: Vec<Batch>,
     /// The atlas of the first sprite in the list. Sprites from any other atlas are skipped.
     pub atlas: Option<&'static Atlas>,
-    /// The font of the first text item. Text in any other font is skipped.
+    /// The font chain of the first text item. Text in any other font or chain is skipped.
     pub font: Option<FontId>,
     /// The world lights, drawn into the light buffer that multiplies the world batches when `ambient` is below 255.
     pub lights: Vec<LightInstance>,
@@ -808,7 +808,7 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
                 pos: center,
                 half,
                 rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
-                packed: (tint as u32) << 8 | GLYPH_PAGE_BIT,
+                packed: (tint as u32) << 8 | GLYPH_PAGE_BIT | u32::from(g.font),
             });
         }
     }

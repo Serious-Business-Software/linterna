@@ -24,7 +24,8 @@ fn fx(v: Fx) -> f32 {
 }
 
 /// Appends a quad for each placed glyph of `layout`: layout space is scaled by `scale` and moved to `origin`, and
-/// the UVs cover the glyph's rectangle in an atlas of `atlas_size` pixels.
+/// the UVs cover the glyph's rectangle in an atlas of `atlas_size` pixels. Every glyph is taken to be in that one
+/// atlas, so give it a layout from a single font, or only the glyphs of one slot of a chain.
 pub fn glyph_quads(
     layout: &TextLayout,
     origin: [f32; 2],
