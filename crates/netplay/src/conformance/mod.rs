@@ -1,1 +1,7 @@
-//! Conformance suites for netplay transports, lobbies and games. Later steps add the suites here.
+//! Conformance test suites and test games for rollback netcode.
+
+pub mod counter;
+
+pub use counter::{
+    Counter, CounterDrift, CounterState, DEFAULT_DRIFT_TICK, PlainCounter, PlainCounterState,
+};
