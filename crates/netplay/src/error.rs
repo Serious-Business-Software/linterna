@@ -25,4 +25,6 @@ pub enum NetError {
     DuplicateChangeTick { slot: usize, tick: u32 },
     #[error("player slot {slot} has no owner and cannot be present")]
     UnownedPresent { slot: usize },
+    #[error("invalid netplay configuration: {0}")]
+    Config(String),
 }

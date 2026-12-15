@@ -7404,3 +7404,11 @@ Results: both tests in `xtask/tests/gate_netplay_is_float_free.rs` pass (`netpla
 Plan: RN-7 hardened the gate (`netplay` joined the float-free crates), so PROCESS 6.1h's `GATE_EPOCH` moves to RN-7's merged commit `81b385ba4acd01e7a13bed4bff3179d5442865df`, as the plan assigns to the reviewer on merge. A candidate can no longer pick a judge from before the float check covered `netplay`.
 
 Results: the one-line change to `xtask/src/gate/remote.rs`; no test, as with F-55.
+
+## [RN-4a] Add MatchStart, DelayPolicy, HostSetup and Fingerprint to netplay
+
+Plan: split RN-4 into RN-4a and RN-4b so the match-start types and the rollback timeline each stay well under the 300-line engine source budget without compressing code. Add `crates/netplay/src/start.rs` with `MatchStart` (deserialized through a `deny_unknown_fields` `RawMatchStart` calling `MatchStart::validate` against rules 2 and 4: `input_delay <= 8`, `prediction <= 16`, `input_delay + prediction >= 1`, `checksum_every` in `1..=600`, valid `Roster`), `DelayPolicy` (`Fixed(u8)` defaulting to 2, or `Auto`), `HostSetup` (holding `netplay` and `random`), `Fingerprint` (16-hex-digit serde newtype over `StateHash`, rule 18) and `NetError::Config`.
+
+The first failing test is `crates/netplay/tests/match_start.rs`, which fails to compile on RN-3b (`E0432` unresolved imports `DelayPolicy`, `Fingerprint`, `HostSetup`, `MatchStart` and `E0599` missing `NetError::Config`).
+
+Results: both tests in `crates/netplay/tests/match_start.rs` pass (`match_start_round_trips_and_validates_bounds` and `delay_policy_and_host_setup_hold_match_configuration`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), `cargo test --offline -p netplay -p game` (all passing), and `cargo check --offline -p netplay --target wasm32-unknown-unknown` (pass).

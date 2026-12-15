@@ -9,8 +9,10 @@ pub mod error;
 pub mod input;
 pub mod merge;
 pub mod roster;
+pub mod start;
 
 pub use error::NetError;
 pub use input::{SlotInput, local_slots};
 pub use merge::{merge, predict};
 pub use roster::{PeerId, Roster};
+pub use start::{DelayPolicy, Fingerprint, HostSetup, MatchStart};
