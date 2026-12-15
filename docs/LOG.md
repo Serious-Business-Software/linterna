@@ -7390,3 +7390,11 @@ Results: both tests in `crates/netplay/tests/roster.rs` pass (`roster_tracks_pre
 ```
 
 Review fix: `validate` and `set_present` refuse a present slot with no owner (`NetError::UnownedPresent`), since nobody would send its inputs and the timeline would stall; the roster test now assigns slot 3 an owner before its late join and checks both refusals.
+
+## [RN-7] Scan netplay in the float-free crates gate check
+
+Plan: add `"netplay"` to `FLOAT_FREE_CRATES` in `xtask/src/gate/checks/static_checks.rs` (rollback netcode decision 11) so the gate scans `crates/netplay` whole for `f32`, `f64`, float literals and float suffixes like `fixed` and `sim`. This lands as its own branch so every later `netplay` step is checked float-free once merged; the reviewer handles the `GATE_EPOCH` update on merge.
+
+The first failing test is `xtask/tests/gate_netplay_is_float_free.rs`, which compiles on the parent and fails by assertion (`netplay_crate_is_scanned_for_floats`: `crates/netplay/src/lib.rs not flagged: []`) because `FLOAT_FREE_CRATES` does not include `"netplay"` yet.
+
+Results: both tests in `xtask/tests/gate_netplay_is_float_free.rs` pass (`netplay_crate_is_scanned_for_floats` confirms an `f32` in a scratch workspace's `crates/netplay/src/lib.rs` is flagged with the file path and that removing the float clears the failure; `workspace_passes_float_check` runs `xtask::gate::checks::static_checks::float_failures` on the real workspace root and confirms zero violations). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), and `cargo test --offline -p xtask` (all passing).
