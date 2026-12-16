@@ -7549,3 +7549,11 @@ Plan: split DT-4 into DT-4a (the `Game::DEV_CONSOLE_KEY` constant plus `DevConso
 The first failing test is `crates/runtime/tests/dev_console_input.rs`, which fails to compile on DT-3 (`E0432` unresolved import `runtime::console`; `E0438` and `E0599` missing `Game::DEV_CONSOLE_KEY`).
 
 Results: all three tests in `crates/runtime/tests/dev_console_input.rs` pass (`dev_console_key_defaults_true_and_can_be_disabled_per_game`, `backquote_opens_captures_keys_edits_and_navigates_history`, and `output_and_history_respect_fixed_bounds`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p game -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-4b] Add built-in runner-side developer console commands
+
+Plan: finish DT-4 by adding `ConsoleTarget` (`Desktop`, `Web`) and `DevConsole::execute` in `crates/runtime/src/console.rs` implementing `help`, `overlay`, `profile`, `hash` (tick and full 16-hex state hash), `state <json-pointer>` (with RFC 6901 pointer validation matching `game::query`), `trace <ticks> <path>`, and `save-replay <path>`. `execute` takes an immutable `&Session<G>` so no command can mutate game state. `pause`, `resume`, `step [n]`, and `speed <percent>` are intentionally omitted because neither `GameRunner` nor the web `Player` has an existing runner-side paused-stepping or runner time-scaling path. On `ConsoleTarget::Web`, `trace` and `save-replay` print that they are not available on the web because `crates/web` has no browser file-download path.
+
+The first failing test is `crates/runtime/tests/dev_console_commands.rs`, which fails to compile on DT-4a (`E0432` unresolved import `runtime::console::ConsoleTarget`; `E0599` missing `DevConsole::execute`).
+
+Results: `built_in_commands_work_and_never_mutate_game_state` in `crates/runtime/tests/dev_console_commands.rs` passes, covering all seven commands on both `Desktop` and `Web` targets, RFC 6901 pointer validation, resumed-session save-replay refusal, unknown commands, and unchanged session state hashes. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).

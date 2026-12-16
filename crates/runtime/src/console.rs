@@ -2,8 +2,12 @@
 //! scrollback. Presentation only; never enters game state or replays.
 
 use crate::input::KeyCode;
+use crate::overlay::DebugOverlay;
+use crate::profiler::Profiler;
 use game::Game;
+use game::session::Session;
 use std::collections::VecDeque;
+use std::path::Path;
 
 /// The key that opens and closes the developer console unless `Game::DEV_CONSOLE_KEY` is false.
 pub const CONSOLE_KEY: KeyCode = KeyCode::Backquote;
@@ -23,6 +27,13 @@ pub enum ConsoleAction {
     Consumed,
     /// The user pressed Enter on a non-empty command line to execute.
     Submit(String),
+}
+
+/// Platform environment for file-writing commands (`trace`, `save-replay`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConsoleTarget {
+    Desktop,
+    Web,
 }
 
 /// Runner-side developer console state: open/closed, input line, scrollback output, and history.
@@ -211,6 +222,168 @@ impl DevConsole {
             self.history_cursor = None;
         }
     }
+
+    /// Runs a runner-side command against immutable `session` state plus overlay and profiler.
+    /// No command mutates game state (`pause`, `resume`, `step`, and `speed` are omitted because
+    /// the windowed and web runners do not have a paused-stepping or runner time-scaling path).
+    pub fn execute<G: Game>(
+        &mut self,
+        line: &str,
+        session: &Session<G>,
+        overlay: &mut DebugOverlay,
+        profiler: &Profiler,
+        target: ConsoleTarget,
+    ) {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        self.push_output(format!("> {trimmed}"));
+        let parts: Vec<&str> = trimmed.split_whitespace().collect();
+        match parts[0] {
+            "help" => {
+                self.push_output(
+                    "commands: help, overlay, profile, hash, state <ptr>, trace <ticks> <path>, save-replay <path>",
+                );
+            }
+            "overlay" => {
+                overlay.toggle();
+                let state = if overlay.is_shown() {
+                    "shown"
+                } else {
+                    "hidden"
+                };
+                self.push_output(format!("overlay {state}"));
+            }
+            "profile" => {
+                if !overlay.is_shown() {
+                    overlay.set_shown(true);
+                    overlay.set_profiler(true);
+                } else {
+                    overlay.toggle_profiler();
+                }
+                let msg = if overlay.is_profiler() {
+                    "profiler view on"
+                } else {
+                    "profiler view off (stats)"
+                };
+                self.push_output(msg);
+            }
+            "hash" => {
+                self.push_output(format!(
+                    "tick {}, hash {}",
+                    session.tick_index(),
+                    session.hash().to_hex(),
+                ));
+            }
+            "state" => self.cmd_state(&parts[1..], session),
+            "trace" => self.cmd_trace(&parts[1..], profiler, target),
+            "save-replay" => self.cmd_save_replay(&parts[1..], session, target),
+            other => self.push_output(format!("unknown command {other:?}; type 'help'")),
+        }
+    }
+
+    fn cmd_state<G: Game>(&mut self, args: &[&str], session: &Session<G>) {
+        if args.len() != 1 {
+            self.push_output("usage: state <json-pointer>");
+            return;
+        }
+        let ptr = if args[0] == "\"\"" { "" } else { args[0] };
+        if let Err(err) = validate_pointer(ptr) {
+            self.push_output(err);
+            return;
+        }
+        match session.state_json() {
+            Ok(root) => match root.pointer(ptr) {
+                Some(val) => self.push_output(val.to_string()),
+                None => self.push_output(format!("no value at {ptr:?}")),
+            },
+            Err(e) => self.push_output(format!("state error: {e}")),
+        }
+    }
+
+    fn cmd_trace(&mut self, args: &[&str], profiler: &Profiler, target: ConsoleTarget) {
+        if target == ConsoleTarget::Web {
+            self.push_output("trace export is not available on the web");
+            return;
+        }
+        if args.len() != 2 {
+            self.push_output("usage: trace <ticks> <path>");
+            return;
+        }
+        let Ok(ticks) = args[0].parse::<usize>() else {
+            self.push_output(format!("invalid tick count {:?}", args[0]));
+            return;
+        };
+        if ticks == 0 {
+            self.push_output("tick count must be at least 1");
+            return;
+        }
+        match crate::trace::write_chrome_trace(profiler, ticks, Path::new(args[1])) {
+            Ok(m) => self.push_output(format!(
+                "wrote {} ticks ({} events) to {}",
+                m.ticks, m.events, args[1]
+            )),
+            Err(e) => self.push_output(format!("trace failed: {e}")),
+        }
+    }
+
+    fn cmd_save_replay<G: Game>(
+        &mut self,
+        args: &[&str],
+        session: &Session<G>,
+        target: ConsoleTarget,
+    ) {
+        if target == ConsoleTarget::Web {
+            self.push_output("save-replay is not available on the web");
+            return;
+        }
+        if args.len() != 1 {
+            self.push_output("usage: save-replay <path>");
+            return;
+        }
+        let replay = match session.try_record() {
+            Ok(r) => r,
+            Err(e) => return self.push_output(format!("save-replay failed: {e}")),
+        };
+        let path = Path::new(args[0]);
+        let write = serde_json::to_string(&replay)
+            .map_err(|e| std::io::Error::other(e.to_string()))
+            .and_then(|json| {
+                if let Some(p) = path.parent()
+                    && !p.as_os_str().is_empty()
+                {
+                    std::fs::create_dir_all(p)?;
+                }
+                std::fs::write(path, json)
+            });
+        match write {
+            Ok(()) => self.push_output(format!(
+                "saved replay ({} ticks) to {}",
+                replay.inputs.len(),
+                args[0]
+            )),
+            Err(e) => self.push_output(format!("save-replay failed: {e}")),
+        }
+    }
+}
+
+fn validate_pointer(ptr: &str) -> Result<(), String> {
+    if ptr.is_empty() {
+        return Ok(());
+    }
+    if !ptr.starts_with('/') {
+        return Err(format!("JSON pointer {ptr:?} must start with '/'"));
+    }
+    let mut chars = ptr.chars();
+    while let Some(c) = chars.next() {
+        if c == '~' && !matches!(chars.next(), Some('0' | '1')) {
+            return Err(format!(
+                "invalid escape in JSON pointer {ptr:?}: '~' must be followed by '0' or '1'"
+            ));
+        }
+    }
+    Ok(())
 }
 
 const ASCII_KEYS: &[(KeyCode, char, char)] = &[
