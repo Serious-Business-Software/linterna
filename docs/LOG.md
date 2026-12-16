@@ -7541,3 +7541,11 @@ Plan: add `crates/runtime/src/trace.rs` with `TraceExport`, `to_chrome_json(prof
 The first failing test is `crates/runtime/tests/profiler_trace.rs`, which fails to compile on DT-2b (`E0432` unresolved import `runtime::trace`; `E0599` missing `LiveSession::step_profiled`).
 
 Results: all three tests in `crates/runtime/tests/profiler_trace.rs` pass (`chrome_trace_json_exports_last_n_ticks_with_relative_microseconds`, `write_chrome_trace_writes_valid_json_file`, and `live_session_step_profiled_matches_step_bit_for_bit`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-4a] Add Game::DEV_CONSOLE_KEY and the console input and history state
+
+Plan: split DT-4 into DT-4a (the `Game::DEV_CONSOLE_KEY` constant plus `DevConsole` toggle, key capture, line editing, and Up/Down command history) and DT-4b (built-in runner-side console commands) to stay under the 300-line engine source budget without compressing code. Add `Game::DEV_CONSOLE_KEY: bool = true` in `crates/game/src/lib.rs`, forward it on `Shell<G>` in `crates/game/src/shell.rs`, and add `crates/runtime/src/console.rs` with `CONSOLE_KEY` (`KeyCode::Backquote`), `MAX_HISTORY`, `MAX_OUTPUT_LINES`, `MAX_INPUT_CHARS`, `ConsoleAction`, and `DevConsole` (`new`, `for_game`, `is_open`, `key_enabled`, `open`, `close`, `toggle`, `input`, `output`, `history`, `push_output`, `handle_key`). While open, all key events are consumed by the console; closing returns input to the game.
+
+The first failing test is `crates/runtime/tests/dev_console_input.rs`, which fails to compile on DT-3 (`E0432` unresolved import `runtime::console`; `E0438` and `E0599` missing `Game::DEV_CONSOLE_KEY`).
+
+Results: all three tests in `crates/runtime/tests/dev_console_input.rs` pass (`dev_console_key_defaults_true_and_can_be_disabled_per_game`, `backquote_opens_captures_keys_edits_and_navigates_history`, and `output_and_history_respect_fixed_bounds`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p game -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).

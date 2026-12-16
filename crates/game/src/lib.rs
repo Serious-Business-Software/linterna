@@ -123,6 +123,10 @@ pub trait Game: Sized {
     /// Whether F3 shows and hides the debug overlay in the desktop window and the web player: true by default. A
     /// game that uses F3 itself sets it to false and gets the key. Sessions, hashing and replays never read it.
     const DEBUG_OVERLAY_KEY: bool = true;
+    /// Whether Backquote opens and closes the developer console in the desktop window and the web player: true by
+    /// default. A game that uses Backquote itself sets it to false and gets the key. Sessions, hashing and replays
+    /// never read it.
+    const DEV_CONSOLE_KEY: bool = true;
     /// Whether hosts build a launch context (E4) for each session, keep the game's profile and cycle its sessions.
     /// Off by default, which keeps everything as it was. Sessions never read it.
     const LAUNCH_CONTEXT: bool = false;
