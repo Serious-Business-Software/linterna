@@ -1,8 +1,9 @@
 //! Per-system profiler over recent ticks: nested scope median, 99th percentile and share of the
 //! tick, available headlessly as [`ProfilerSummary`].
 
-use crate::overlay::ms;
+use crate::overlay::{draw_panel, ms};
 use crate::stats::WINDOW;
+use game::DrawList;
 use game::profile::{ProfileClock, TickProfile};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
@@ -10,6 +11,11 @@ use web_time::Instant;
 
 /// Ticks kept in the profiler's rolling window by default.
 pub const DEFAULT_WINDOW: usize = WINDOW;
+/// First draw id of the profiler panel, clear of `overlay::DRAW_ID` and `TIMES_DRAW_ID`.
+pub const PROFILER_DRAW_ID: u32 = 0x7f10_0000;
+/// Maximum scope rows shown in the on-screen profiler panel before truncating.
+pub const MAX_PANEL_SCOPES: usize = 20;
+const MARGIN: i32 = 8;
 
 /// Monotonic wall-clock source backed by `web_time::Instant` (desktop and wasm32).
 pub struct MonotonicClock(Instant);
@@ -90,6 +96,18 @@ impl ProfilerSummary {
     /// All summary lines joined on one line by `; `.
     pub fn describe(&self) -> String {
         self.lines().join("; ")
+    }
+
+    /// Appends the profiler panel to `out` in screen space at the top-left corner, capping the
+    /// displayed scope rows to [`MAX_PANEL_SCOPES`].
+    pub fn draw(&self, out: &mut DrawList) {
+        let mut lines = self.lines();
+        if self.scopes.len() > MAX_PANEL_SCOPES {
+            let hidden = self.scopes.len() - MAX_PANEL_SCOPES;
+            lines.truncate(1 + MAX_PANEL_SCOPES);
+            lines.push(format!("... (+{hidden} more)"));
+        }
+        draw_panel(out, &lines, MARGIN, MARGIN, PROFILER_DRAW_ID);
     }
 }
 

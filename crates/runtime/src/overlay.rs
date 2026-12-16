@@ -140,14 +140,19 @@ fn ceil(v: Fx) -> i32 {
 
 /// The key that shows and hides the overlay in the desktop window and the web player.
 pub const OVERLAY_KEY: KeyCode = KeyCode::F3;
+/// The key that switches the overlay between stats and the profiler view while the overlay is shown.
+pub const PROFILER_KEY: KeyCode = KeyCode::F4;
 
-/// Whether the overlay is shown, and whether [`OVERLAY_KEY`] toggles it. Both runners pass every key event through
-/// [`DebugOverlay::takes`] before their input sees it, so the key never reaches a game or a recording.
+/// Whether the overlay is shown, whether it displays the profiler view, and whether its keys are enabled.
+/// Both runners pass every key event through [`DebugOverlay::takes`] before their input sees it, so taken
+/// keys never reach a game or a recording.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DebugOverlay {
     shown: bool,
     key: bool,
     held: bool,
+    profiler: bool,
+    profiler_held: bool,
 }
 
 impl DebugOverlay {
@@ -157,6 +162,8 @@ impl DebugOverlay {
             shown,
             key,
             held: false,
+            profiler: false,
+            profiler_held: false,
         }
     }
 
@@ -170,9 +177,24 @@ impl DebugOverlay {
         self.shown
     }
 
+    /// True while the overlay is switched to the profiler view.
+    pub fn is_profiler(&self) -> bool {
+        self.profiler
+    }
+
     /// True when [`OVERLAY_KEY`] toggles the panel; when false the key goes to the game like any other.
     pub fn key_enabled(&self) -> bool {
         self.key
+    }
+
+    /// Shows or hides the panel.
+    pub fn set_shown(&mut self, shown: bool) {
+        self.shown = shown;
+    }
+
+    /// Selects the profiler view (`true`) or the stats view (`false`).
+    pub fn set_profiler(&mut self, profiler: bool) {
+        self.profiler = profiler;
     }
 
     /// Shows the panel if hidden and hides it if shown.
@@ -180,8 +202,13 @@ impl DebugOverlay {
         self.shown = !self.shown;
     }
 
-    /// Takes `event` when it is [`OVERLAY_KEY`] and the key is on: a press toggles the panel once however long the
-    /// key is held, and the press and its release are kept from the game. Returns whether it took the event.
+    /// Switches between the stats view and the profiler view.
+    pub fn toggle_profiler(&mut self) {
+        self.profiler = !self.profiler;
+    }
+
+    /// Takes `event` when it is [`OVERLAY_KEY`] (and the key is on) or [`PROFILER_KEY`] while the overlay is
+    /// shown (or finishing a held press): each press toggles once and press and release are kept from the game.
     pub fn takes(&mut self, event: &DeviceEvent) -> bool {
         match *event {
             DeviceEvent::Key(OVERLAY_KEY, down) if self.key => {
@@ -189,6 +216,15 @@ impl DebugOverlay {
                     self.toggle();
                 }
                 self.held = down;
+                true
+            }
+            DeviceEvent::Key(PROFILER_KEY, down)
+                if self.key && (self.shown || self.profiler_held) =>
+            {
+                if down && !self.profiler_held && self.shown {
+                    self.toggle_profiler();
+                }
+                self.profiler_held = down;
                 true
             }
             _ => false,

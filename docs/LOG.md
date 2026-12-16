@@ -7525,3 +7525,11 @@ Plan: split DT-2 into DT-2a (rolling profiler aggregator and headless summary) a
 The first failing test is `crates/runtime/tests/profiler_summary.rs`, which fails to compile on DT-1 (`E0432` unresolved import `runtime::profiler`).
 
 Results: all three tests in `crates/runtime/tests/profiler_summary.rs` pass (`profiler_computes_nested_median_p99_and_share_sorted_slowest_first`, `rolling_window_evicts_old_ticks_and_empty_summary_is_clean`, and `monotonic_clock_never_goes_backwards`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-2b] Add the profiler overlay panel and F4 view switching
+
+Plan: finish DT-2 by adding `PROFILER_DRAW_ID`, `MAX_PANEL_SCOPES`, and `ProfilerSummary::draw` in `crates/runtime/src/profiler.rs`, and adding `PROFILER_KEY = KeyCode::F4` (free in `crates/runtime/src/bindings.rs`) plus `is_profiler`, `set_shown`, `set_profiler`, and `toggle_profiler` to `DebugOverlay` in `crates/runtime/src/overlay.rs`. Pressing F4 while the overlay is shown toggles between the stats view and the profiler view without reaching game inputs; while the overlay is hidden (or `Game::DEBUG_OVERLAY_KEY` is false), F4 passes through to the game (except releasing an F4 that was pressed while shown).
+
+The first failing test is `crates/runtime/tests/profiler_panel.rs`, which fails to compile on DT-2a (`E0432` unresolved `PROFILER_KEY`, `MAX_PANEL_SCOPES`, and `PROFILER_DRAW_ID`; `E0599` missing `DebugOverlay::is_profiler`, `toggle_profiler`, `set_profiler`, `set_shown`, and `ProfilerSummary::draw`).
+
+Results: both tests in `crates/runtime/tests/profiler_panel.rs` pass (`f4_switches_to_profiler_only_while_overlay_is_shown` and `profiler_panel_draws_in_screen_space_without_touching_game_items`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
