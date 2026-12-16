@@ -1,12 +1,18 @@
-//! Rollback timeline core: confirmed history, speculative ring, advancing, rollback and stalls (rules 4 to 7, 42).
+//! Rollback timeline core: confirmed history, speculative ring, advancing, rollback and stalls (rules 4 to 7, 12, 42).
+
+mod history;
 
 use crate::{MatchStart, NetError, Roster, SlotInput, merge, predict};
 use fixed::StateHash;
-use game::session::{Session, prepare_inputs};
-use game::{Event, EventPositions, Game, Inputs, StateHasher, TickCtx};
+use game::launch::LaunchContext;
+use game::replay::GameReplay;
+use game::session::{Session, SessionError, prepare_inputs};
+use game::{Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiAction};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
+/// Lookback horizon of raw per-slot inputs kept after confirmation before pruning to sparse history.
+const KNOWN_RETAIN_TICKS: u32 = 256;
 /// Maximum ticks ahead of `current + P` accepted by [`Timeline::add_input`] (rule 36).
 const MAX_INPUT_AHEAD: u32 = 64;
 
@@ -52,12 +58,15 @@ struct RingEntry<S> {
 
 /// The rollback core for one game: confirmed history plus a speculative ring. Pure and I/O-free.
 pub struct Timeline<G: Game> {
+    config: serde_json::Value,
     seed: u32,
+    launch: Option<LaunchContext>,
     roster: Roster,
     local: u8,
     input_delay: u8,
     prediction: u8,
     start_tick: u32,
+    resumed: bool,
     current: u32,
     state: G::State,
     known: [BTreeMap<u32, SlotInput>; 4],
@@ -65,6 +74,8 @@ pub struct Timeline<G: Game> {
     ring: VecDeque<RingEntry<G::State>>,
     confirmed_inputs: Vec<Inputs>,
     confirmed_hashes: Vec<StateHash>,
+    confirmed_events: Vec<(Vec<Event>, EventPositions)>,
+    confirmed_ui: BTreeMap<(u32, usize), UiAction>,
     last_events: Vec<TickEventsAt>,
     pending_confirmed_events: Vec<TickEventsAt>,
     stats: TimelineStats,
@@ -73,6 +84,52 @@ pub struct Timeline<G: Game> {
 impl<G: Game> Timeline<G> {
     /// Creates a timeline at tick 0 from the agreed [`MatchStart`] and local slot bitmask `local` (rules 2, 4, 5).
     pub fn new(start: &MatchStart, local: u8) -> Result<Timeline<G>, NetError> {
+        Self::validate_start(start, local)?;
+        let session = Session::<G>::from_json_launched(
+            start.config.clone(),
+            start.seed,
+            start.launch.clone(),
+            u32::MAX,
+        )
+        .map_err(|e| NetError::Config(e.to_string()))?;
+        Ok(Self::build(
+            start,
+            local,
+            0,
+            session.state().clone(),
+            session.launch().cloned(),
+            false,
+        ))
+    }
+
+    /// Creates a timeline whose confirmed history starts at `tick` from a transferred `state` (rule 39).
+    pub fn resumed(
+        start: &MatchStart,
+        local: u8,
+        tick: u32,
+        state: G::State,
+    ) -> Result<Timeline<G>, NetError> {
+        Self::validate_start(start, local)?;
+        let session = Session::<G>::resume_launched(
+            start.config.clone(),
+            start.seed,
+            tick,
+            state.clone(),
+            start.launch.clone(),
+            u32::MAX,
+        )
+        .map_err(|e| NetError::Config(e.to_string()))?;
+        Ok(Self::build(
+            start,
+            local,
+            tick,
+            state,
+            session.launch().cloned(),
+            true,
+        ))
+    }
+
+    fn validate_start(start: &MatchStart, local: u8) -> Result<(), NetError> {
         start.validate()?;
         if start.game != G::NAME {
             return Err(NetError::Config(format!(
@@ -86,16 +143,19 @@ impl<G: Game> Timeline<G> {
                 "local slot mask {local:#x} has bits outside 0..4"
             )));
         }
-        let session = Session::<G>::from_json_launched(
-            start.config.clone(),
-            start.seed,
-            start.launch.clone(),
-            u32::MAX,
-        )
-        .map_err(|e| NetError::Config(e.to_string()))?;
+        Ok(())
+    }
 
+    fn build(
+        start: &MatchStart,
+        local: u8,
+        start_tick: u32,
+        state: G::State,
+        launch: Option<LaunchContext>,
+        resumed: bool,
+    ) -> Timeline<G> {
         let mut known: [BTreeMap<u32, SlotInput>; 4] = Default::default();
-        for t in 0..u32::from(start.input_delay) {
+        for t in start_tick..u32::from(start.input_delay) {
             let present = start.roster.present_at(t);
             for (slot, slot_map) in known.iter_mut().enumerate() {
                 if (present & (1 << slot)) != 0 {
@@ -104,29 +164,34 @@ impl<G: Game> Timeline<G> {
             }
         }
         let mut tl = Timeline {
+            config: start.config.clone(),
             seed: start.seed,
+            launch,
             roster: start.roster.clone(),
             local,
             input_delay: start.input_delay,
             prediction: start.prediction,
-            start_tick: 0,
-            current: 0,
-            state: session.state().clone(),
+            start_tick,
+            resumed,
+            current: start_tick,
+            state,
             known,
-            inputs_confirmed: None,
+            inputs_confirmed: start_tick.checked_sub(1),
             ring: VecDeque::new(),
             confirmed_inputs: Vec::new(),
             confirmed_hashes: Vec::new(),
+            confirmed_events: Vec::new(),
+            confirmed_ui: BTreeMap::new(),
             last_events: Vec::new(),
             pending_confirmed_events: Vec::new(),
             stats: TimelineStats::default(),
         };
         tl.refresh_inputs_confirmed();
-        Ok(tl)
+        tl
     }
 
-    /// Records `slot`'s input for `tick`. Rejects out-of-range slots and ticks past `current + P + 64`; ignores
-    /// inputs for slots absent on `tick` (rules 14, 36).
+    /// Records `slot`'s input for `tick`. Ignores inputs for slots absent on `tick` and identical repeats; returns
+    /// [`NetError::Conflict`] for a different input on a known tick and [`NetError::TooFarAhead`] past `current + P + 64`.
     pub fn add_input(&mut self, slot: usize, tick: u32, input: SlotInput) -> Result<(), NetError> {
         if slot >= 4 {
             return Err(NetError::InvalidSlot { slot });
@@ -142,7 +207,31 @@ impl<G: Game> Timeline<G> {
             return Ok(());
         }
         let clean = input.clamped();
-        self.known[slot].entry(tick).or_insert(clean);
+        if let Some(&existing) = self.known[slot].get(&tick) {
+            return if existing == clean {
+                Ok(())
+            } else {
+                Err(NetError::Conflict { slot, tick })
+            };
+        }
+        if let Some(matches) = history::matches_confirmed_slot(
+            self.start_tick,
+            &self.confirmed_inputs,
+            &self.confirmed_ui,
+            slot,
+            tick,
+            clean,
+        ) {
+            return if matches {
+                Ok(())
+            } else {
+                Err(NetError::Conflict { slot, tick })
+            };
+        }
+        if tick < self.start_tick {
+            return Ok(());
+        }
+        self.known[slot].insert(tick, clean);
         self.refresh_inputs_confirmed();
         self.confirm_matching_prefix();
         Ok(())
@@ -207,6 +296,46 @@ impl<G: Game> Timeline<G> {
     /// Events of every tick newly confirmed since the last call, in tick order (rule 42).
     pub fn take_confirmed_events(&mut self) -> Vec<TickEventsAt> {
         std::mem::take(&mut self.pending_confirmed_events)
+    }
+
+    /// The confirmed history as a standard replay (rule 22); `None` for a resumed timeline.
+    pub fn record(&self) -> Option<GameReplay> {
+        if self.resumed {
+            return None;
+        }
+        Some(history::build_replay::<G>(
+            &self.config,
+            self.seed,
+            &self.launch,
+            &self.confirmed_inputs,
+            &self.confirmed_hashes,
+            &self.confirmed_events,
+        ))
+    }
+
+    /// The first confirmed tick held (0, or the resume tick) and the confirmed inputs and hashes from it.
+    pub fn history(&self) -> (u32, &[Inputs], &[StateHash]) {
+        (
+            self.start_tick,
+            &self.confirmed_inputs,
+            &self.confirmed_hashes,
+        )
+    }
+
+    /// A [`Session`] holding the confirmed history, re-simulated from tick 0.
+    pub fn to_session(&self, snapshot_every: u32) -> Result<Session<G>, SessionError> {
+        if self.resumed {
+            return Err(SessionError::Resumed {
+                start: self.start_tick,
+            });
+        }
+        history::build_session(
+            &self.config,
+            self.seed,
+            &self.launch,
+            &self.confirmed_inputs,
+            snapshot_every,
+        )
     }
 
     /// Cumulative timeline statistics.
@@ -297,6 +426,8 @@ impl<G: Game> Timeline<G> {
             let entry = self.ring.pop_front().expect("checked non-empty");
             self.commit_confirmed(
                 entry.tick,
+                entry.slots,
+                entry.present,
                 entry.merged,
                 entry.hash,
                 entry.events,
@@ -379,13 +510,16 @@ impl<G: Game> Timeline<G> {
                 positions,
             });
         } else {
-            self.commit_confirmed(tick, prepared, hash, events, positions);
+            self.commit_confirmed(tick, slots, present, prepared, hash, events, positions);
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn commit_confirmed(
         &mut self,
         tick: u32,
+        slots: [SlotInput; 4],
+        present: u8,
         merged: Inputs,
         hash: StateHash,
         events: Vec<Event>,
@@ -395,10 +529,24 @@ impl<G: Game> Timeline<G> {
         self.confirmed_hashes.push(hash);
         self.pending_confirmed_events.push(TickEventsAt {
             tick,
-            events,
-            positions,
+            events: events.clone(),
+            positions: positions.clone(),
             confirmed: true,
         });
+        self.confirmed_events.push((events, positions));
+        for (slot, input) in slots.iter().enumerate() {
+            if (present & (1 << slot)) != 0
+                && let Some(action) = input.ui
+            {
+                self.confirmed_ui.insert((tick, slot), action);
+            }
+        }
+        let keep_from = tick.saturating_sub(KNOWN_RETAIN_TICKS);
+        for slot_map in &mut self.known {
+            let anchor = slot_map.range(..=tick).next_back().map(|(&k, _)| k);
+            let floor = anchor.map_or(keep_from, |a| a.min(keep_from));
+            slot_map.retain(|&k, _| k >= floor);
+        }
     }
 }
 

@@ -29,4 +29,6 @@ pub enum NetError {
     Config(String),
     #[error("input for slot {slot} at tick {tick} exceeds allowed frontier {max}")]
     TooFarAhead { slot: usize, tick: u32, max: u32 },
+    #[error("conflicting input for slot {slot} at tick {tick}")]
+    Conflict { slot: usize, tick: u32 },
 }
