@@ -7517,3 +7517,11 @@ Plan: add out-of-band profile scopes in `crates/game/src/profile.rs` (`MAX_SCOPE
 The first failing test is `crates/game/tests/profile_scopes.rs`, which fails to compile on the parent (`E0432` unresolved import `game::profile`).
 
 Results: all six tests in `crates/game/tests/profile_scopes.rs` pass (`nested_scopes_record_in_tick_and_draw`, `scopes_in_shell_game_record_through_at_seed_tick`, `scope_cap_counts_extra_scopes_without_storing`, `profiling_never_changes_hashes_events_draw_lists_or_replays`, `backward_clock_clamps_duration_to_zero`, and `panic_inside_scope_restores_recorder_and_balances_stack`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p game` (all passing), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-2a] Add the rolling profiler aggregator and headless summary
+
+Plan: split DT-2 into DT-2a (rolling profiler aggregator and headless summary) and DT-2b (profiler panel drawing and F4 view toggle) so each step stays cleanly under the 300-line engine source limit without compressing code. Add `crates/runtime/src/profiler.rs` with `DEFAULT_WINDOW`, `MonotonicClock` (using `web_time::Instant`, so it works on both desktop and wasm32), `ScopeStats`, `ProfilerSummary` (`lines()` and `describe()`, matching `OverlayStats`), `RecordedTick`, and `Profiler` (`with_window`, `record_tick`, `clear`, `recorded_ticks`, `recent_ticks`, `summary`). `summary()` aggregates repeated calls per scope path within a tick, computes nearest-rank median, p99, max, and tick share in tenths of a percent (`share_per_mille`) across the window, and emits nested scopes with siblings sorted slowest first.
+
+The first failing test is `crates/runtime/tests/profiler_summary.rs`, which fails to compile on DT-1 (`E0432` unresolved import `runtime::profiler`).
+
+Results: all three tests in `crates/runtime/tests/profiler_summary.rs` pass (`profiler_computes_nested_median_p99_and_share_sorted_slowest_first`, `rolling_window_evicts_old_ticks_and_empty_summary_is_clean`, and `monotonic_clock_never_goes_backwards`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).

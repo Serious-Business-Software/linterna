@@ -24,6 +24,7 @@ pub mod launch;
 pub mod overlay;
 pub mod plans;
 pub mod platform;
+pub mod profiler;
 pub mod progress;
 pub mod runner_ui;
 pub mod saves;
