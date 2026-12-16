@@ -1,5 +1,6 @@
 //! What a game asks the renderer to draw, and where to look.
 
+use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
 use crate::render::{MaterialUse, TargetId};
 use crate::text::{Align, FontId};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
@@ -511,7 +512,7 @@ impl DrawIds {
 ///
 /// The renderer pairs items by id, kind and space, so an id should appear once per space for each kind of item.
 /// A repeat is kept (it draws, but may not interpolate), and `duplicate_ids` lists them, for example in a test.
-#[derive(Clone, Default, PartialEq)]
+#[derive(Default)]
 pub struct DrawList {
     items: Vec<(u32, bool, DrawItem)>,
     spaces: Vec<Space>,
@@ -519,6 +520,28 @@ pub struct DrawList {
     materials: Vec<(usize, MaterialUse)>,
     /// The screen items drawn inside a clip, by index, in ascending order.
     clips: Vec<(usize, ClipRect)>,
+    profiler: Option<Box<ScopeRecorderInner>>,
+}
+
+impl Clone for DrawList {
+    fn clone(&self) -> Self {
+        DrawList {
+            items: self.items.clone(),
+            spaces: self.spaces.clone(),
+            materials: self.materials.clone(),
+            clips: self.clips.clone(),
+            profiler: None,
+        }
+    }
+}
+
+impl PartialEq for DrawList {
+    fn eq(&self, other: &Self) -> bool {
+        self.items == other.items
+            && self.spaces == other.spaces
+            && self.materials == other.materials
+            && self.clips == other.clips
+    }
 }
 
 /// Shows the clips only when there are any, so a list without them prints as it did before clips existed.
@@ -627,5 +650,20 @@ impl DrawList {
 
     pub fn items(&self) -> &[(u32, bool, DrawItem)] {
         &self.items
+    }
+
+    /// Marks a named section of `draw` for the runner's profiler. Without an attached recorder,
+    /// this costs a single pointer check and records nothing.
+    pub fn scope<R>(&mut self, name: &'static str, f: impl FnOnce(&mut Self) -> R) -> R {
+        run_scope(self, |list| &mut list.profiler, name, f)
+    }
+
+    /// Attaches `recorder` while running `f`, then restores `recorder` even if `f` unwinds.
+    pub fn with_profiler<R>(
+        &mut self,
+        recorder: &mut ScopeRecorder,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        run_attached(self, |list| &mut list.profiler, recorder, f)
     }
 }

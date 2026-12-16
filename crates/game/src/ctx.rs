@@ -1,5 +1,6 @@
 //! The per-tick context and the ordered state hasher.
 
+use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
 use crate::{EventPosition, EventPositions};
 use fixed::{Fx, StateHash, WorldPos, mix32};
 
@@ -23,6 +24,7 @@ pub struct TickCtx {
     seed: u32,
     tick: u32,
     output: TickEvents,
+    profiler: Option<Box<ScopeRecorderInner>>,
 }
 
 impl TickCtx {
@@ -31,25 +33,55 @@ impl TickCtx {
             seed,
             tick,
             output: TickEvents::default(),
+            profiler: None,
         }
     }
 
     pub(crate) fn at_seed_tick(&mut self, seed: u32, tick: u32, run: impl FnOnce(&mut Self)) {
+        struct Restore<'a> {
+            outer: &'a mut Option<Box<ScopeRecorderInner>>,
+            inner: TickCtx,
+        }
+        impl Drop for Restore<'_> {
+            fn drop(&mut self) {
+                *self.outer = self.inner.profiler.take();
+            }
+        }
         let mut inner = Self::new(seed, tick);
-        run(&mut inner);
+        inner.profiler = self.profiler.take();
+        let mut guard = Restore {
+            outer: &mut self.profiler,
+            inner,
+        };
+        run(&mut guard.inner);
+        let mut output = std::mem::take(&mut guard.inner.output);
+        drop(guard);
         if self.output.events.is_empty() {
-            self.output = inner.output;
+            self.output = output;
         } else {
             let offset = self.output.events.len();
-            self.output.events.append(&mut inner.output.events);
+            self.output.events.append(&mut output.events);
             self.output.positions.extend(
-                inner
-                    .output
+                output
                     .positions
                     .into_iter()
                     .map(|(i, position)| (offset + i, position)),
             );
         }
+    }
+
+    /// Marks a named section of `tick` for the runner's profiler. Without an attached recorder
+    /// (headless sessions, replays, tests), this costs a single pointer check and records nothing.
+    pub fn scope<R>(&mut self, name: &'static str, f: impl FnOnce(&mut Self) -> R) -> R {
+        run_scope(self, |ctx| &mut ctx.profiler, name, f)
+    }
+
+    pub(crate) fn with_profiler<R>(
+        &mut self,
+        recorder: &mut ScopeRecorder,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        run_attached(self, |ctx| &mut ctx.profiler, recorder, f)
     }
 
     pub fn tick(&self) -> u32 {

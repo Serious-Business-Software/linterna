@@ -2,6 +2,7 @@
 
 use crate::ctx::TickEvents;
 use crate::launch::LaunchContext;
+use crate::profile::ScopeRecorder;
 use crate::replay::{
     EventRecord, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay, supported_version,
 };
@@ -225,6 +226,16 @@ impl<G: Game> Session<G> {
     /// canonical, or dropped with the reason kept for [`Session::ui_rejection`]. The clamped and checked inputs are
     /// what is recorded. After a `seek` this replaces the recorded future from the current tick on.
     pub fn step(&mut self, inputs: &Inputs) -> StateHash {
+        self.step_with(inputs, None)
+    }
+
+    /// Like [`Session::step`], attaching `recorder` to `TickCtx` out of band so the game's profile
+    /// scopes record into it without touching the state, events, hash or replay.
+    pub fn step_profiled(&mut self, inputs: &Inputs, recorder: &mut ScopeRecorder) -> StateHash {
+        self.step_with(inputs, Some(recorder))
+    }
+
+    fn step_with(&mut self, inputs: &Inputs, recorder: Option<&mut ScopeRecorder>) -> StateHash {
         let clamped = inputs.clamped();
         let candidate = clamped.ui.map(|action| (clamped.ui_player(), action));
         let (prepared, rejection) =
@@ -235,7 +246,10 @@ impl<G: Game> Session<G> {
             self.truncate_future();
         }
         let mut ctx = TickCtx::new(self.seed, self.tick);
-        G::tick(&mut self.state, inputs, &mut ctx);
+        match recorder {
+            Some(rec) => ctx.with_profiler(rec, |ctx| G::tick(&mut self.state, inputs, ctx)),
+            None => G::tick(&mut self.state, inputs, &mut ctx),
+        }
         self.tick += 1;
         let hash = self.hash();
         self.inputs.push(*inputs);

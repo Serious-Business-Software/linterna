@@ -17,6 +17,7 @@ pub mod parallax;
 pub mod particles;
 pub mod platform;
 pub mod platformer;
+pub mod profile;
 pub mod progress;
 pub mod query;
 pub mod render;
