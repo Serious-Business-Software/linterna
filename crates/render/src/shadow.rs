@@ -31,8 +31,10 @@ fn norm(v: [f32; 2]) -> Option<([f32; 2], f32)> {
     (len > 1e-5).then(|| ([v[0] / len, v[1] / len], len))
 }
 
-/// Half-angle of each outward penumbra wedge in radians on `Quality::Full` (~4.6 degrees).
-const PENUMBRA_RAD: f32 = 0.08;
+/// Cosine and sine of the half-angle of each outward penumbra wedge on `Quality::Full` (0.08 radians, about 4.6
+/// degrees), written out so every platform builds the same vertices.
+const PENUMBRA_COS: f32 = 0.996_801_7;
+const PENUMBRA_SIN: f32 = 0.079_914_69;
 
 fn rotate(d: [f32; 2], cos_a: f32, sin_a: f32) -> [f32; 2] {
     [d[0] * cos_a - d[1] * sin_a, d[0] * sin_a + d[1] * cos_a]
@@ -74,7 +76,7 @@ pub(crate) fn build_shadow_volume(
     out: &mut Vec<ShadowVertex>,
 ) {
     let r2 = radius * radius;
-    let (cos_a, sin_a) = (PENUMBRA_RAD.cos(), PENUMBRA_RAD.sin());
+    let (cos_a, sin_a) = (PENUMBRA_COS, PENUMBRA_SIN);
     let umbra = [1.0, 0.0];
     let tri = |out: &mut Vec<ShadowVertex>, p0, p1, p2| {
         for pos in [p0, p1, p2] {

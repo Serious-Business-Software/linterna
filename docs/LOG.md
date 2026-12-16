@@ -7501,3 +7501,12 @@ Plan: extend `build_shadow_volume` in `crates/render/src/shadow.rs` with a `soft
 The first failing test is `crates/render/tests/light_shadows_soft.rs`, which fails on `SH-3` with an assertion failure in `full_quality_softens_shadow_edge_while_reduced_stays_hard` (`full should soften the edge (got full=129, reduced=129)`).
 
 Results: on `Quality::Full`, pixels just outside the hard shadow boundary transition smoothly from umbra to open light while deep umbra stays dark, open floor matches `Quality::Reduced`, and joined right-angle wall corners have zero light leaks; on `Quality::Reduced` (both via `Capturer` quality and via `RenderPlan::quality`), shadows remain hard only; repeated captures produce identical pixels. `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test -p render -p game -p world` pass.
+
+## [SH-5] Shadow review fixes: slots, edge overflow and limits
+
+Plan: fix the light leaks review found in SH-1 to SH-4. The third, a shadow-casting light with no occluder edge in reach using one of the 16 shadow slots so a later light near a wall went unshadowed, was folded into SH-3 at review, together with its cap test now giving the cap-filling lights an edge in reach. A frame that draws more than `MAX_OCCLUDER_EDGES` edges sets `Frame::occluders_overflowed` and renders all its lights without shadows, instead of shadowing with whichever edges came first in list order and leaking through the dropped ones. `tile_occluder_segments` refuses a region over `world::MAX_OCCLUDER_TILES` (1024 by 1024) instead of scanning up to a billion tiles. The soft penumbra's rotation is written as constants instead of calling `cos` and `sin` at run time. Review also flagged a light exactly on an edge skipping that edge; tests show a closed polygon still blocks such a light through its other faces, so this is documented in the GUIDE (with the two-pass cost per shadow light and the light-inside-a-polygon case) rather than changed.
+
+The first failing test is `crates/render/tests/light_shadow_limits.rs`, which fails on SH-4: `a_frame_past_the_edge_cap_draws_its_lights_without_shadows` finds it shadowed, and `the_tile_helper_refuses_a_region_too_large_to_scan` gets `Ok` for a 2048 by 1024 region.
+
+Results: all five tests in `light_shadow_limits.rs` pass, including a light on a block face and on a block corner still leaving the far side dark; `cargo clippy -p render -p world --all-targets -- -D warnings` and `cargo test -p render -p world` pass.
+

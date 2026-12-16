@@ -201,7 +201,9 @@ fn draw_room_lighting(map: &TileMap, torch: WorldPos, out: &mut DrawList) {
 
 Use `world::draw_tile_occluders_where` when light blocking differs from solidity (for example `|t| t.opaque` for glass walls). Occluders are draw output only and never feed back into simulation state or state hashes.
 
-Per-frame limits keep rendering bounded: the renderer keeps at most 2048 occluder edges (`render::frame::MAX_OCCLUDER_EDGES`) and casts shadows for the first 16 shadow-casting lights (`render::frame::MAX_SHADOW_LIGHTS`); extra shadow-casting lights past the cap render without shadows rather than failing. On `Quality::Full`, shadow edges get a soft penumbra; on `Quality::Reduced` (WebGL2, iOS and Android by default), shadows are hard only.
+Per-frame limits keep rendering bounded. Shadows go to the first 16 shadow-casting lights that have an occluder edge within their radius (`render::frame::MAX_SHADOW_LIGHTS`); lights past that render without shadows rather than failing. A frame keeps at most 2048 occluder edges (`render::frame::MAX_OCCLUDER_EDGES`); a frame that draws more renders all its lights without shadows, since a partial set of walls would leak light, so pass `draw_tile_occluders` the tiles around the camera rather than the whole map (one call scans at most `world::MAX_OCCLUDER_TILES`, a 1024 by 1024 region). On `Quality::Full`, shadow edges get a soft penumbra; on `Quality::Reduced` (WebGL2, iOS and Android by default), shadows are hard only.
+
+Each shadow-casting light costs two extra render passes, which adds up on phones and Apple GPUs, so give shadows to the few lights that need them. A light touching an occluder (on a wall face or a corner) is not blocked by the edges it touches, but a closed polygon or a tile wall still blocks it through its other faces; for a single-segment wall, keep torches a little off the line. A light inside a closed polygon is blocked on every side and lights only the polygon's inside.
 
 ## Colour vision filters
 

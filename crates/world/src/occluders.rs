@@ -8,6 +8,8 @@ use crate::{DrawError, Tile, TileCoord, TileMap};
 
 /// Maximum tile span along either axis whose edge offsets fit in `Fx` without overflowing.
 const MAX_OCCLUDER_SPAN: i64 = (i32::MAX / Fx::ONE.raw()) as i64;
+/// The most tiles one call scans (a 1024 by 1024 region). Pass the tiles around the camera, not a whole world.
+pub const MAX_OCCLUDER_TILES: i64 = 1 << 20;
 
 /// Turns the exterior faces of solid tiles in `min..=max` into merged horizontal and vertical
 /// segments relative to the returned `origin` (the bottom-left corner of `min`). Shared faces
@@ -34,7 +36,10 @@ pub fn tile_occluder_segments_where(
     }
     let width = i64::from(max.x) - i64::from(min.x) + 1;
     let height = i64::from(max.y) - i64::from(min.y) + 1;
-    if width > MAX_OCCLUDER_SPAN || height > MAX_OCCLUDER_SPAN {
+    if width > MAX_OCCLUDER_SPAN
+        || height > MAX_OCCLUDER_SPAN
+        || width * height > MAX_OCCLUDER_TILES
+    {
         return Err(DrawError::InvalidBounds);
     }
 

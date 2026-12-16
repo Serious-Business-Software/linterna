@@ -214,6 +214,9 @@ pub struct Frame {
     pub lights: Vec<LightInstance>,
     /// The world occluder edges, relative to the camera in units, capped at `MAX_OCCLUDER_EDGES`.
     pub occluders: Vec<OccluderEdge>,
+    /// Set when the frame drew more than `MAX_OCCLUDER_EDGES` edges. The frame's lights then render without
+    /// shadows: a partial set of edges would leak light through the walls it dropped.
+    pub occluders_overflowed: bool,
     /// The game's ambient level (see `game::Game::ambient`), reset to 255 by `clear`.
     pub ambient: u8,
     /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
@@ -238,6 +241,7 @@ impl Default for Frame {
             font: None,
             lights: Vec::new(),
             occluders: Vec::new(),
+            occluders_overflowed: false,
             ambient: 255,
             screen: None,
             clips: Vec::new(),
@@ -259,6 +263,7 @@ impl Frame {
         self.font = None;
         self.lights.clear();
         self.occluders.clear();
+        self.occluders_overflowed = false;
         self.ambient = 255;
         self.screen = None;
         self.clips.clear();
@@ -581,7 +586,11 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
 fn push_occluder(out: &mut Frame, rel: [f32; 2], shape: &OccluderShape) {
     let at = |p: &Vec2Fx| [rel[0] + fx_units(p.x), rel[1] + fx_units(p.y)];
     let mut push_edge = |a: [f32; 2], b: [f32; 2]| {
-        if out.occluders.len() >= MAX_OCCLUDER_EDGES || a == b {
+        if a == b {
+            return;
+        }
+        if out.occluders.len() >= MAX_OCCLUDER_EDGES {
+            out.occluders_overflowed = true;
             return;
         }
         out.occluders.push(OccluderEdge { a, b });

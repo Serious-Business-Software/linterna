@@ -143,6 +143,7 @@ impl Lighting {
             self.buffer = Some(self.make_buffer(&gpu.device, size, self.format, "light buffer"));
         }
         let has_shadows = !frame.occluders.is_empty()
+            && !frame.occluders_overflowed
             && frame
                 .lights
                 .iter()
