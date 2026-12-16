@@ -237,6 +237,52 @@ impl<G: Game> Timeline<G> {
         Ok(())
     }
 
+    /// Inserts `slot`'s input for `tick` and forces a rollback restore and re-run from `tick` through `current`
+    /// even when the input matches what was predicted (used by [`crate::sync_test`], rule 8).
+    pub(crate) fn add_input_and_force_rollback(
+        &mut self,
+        slot: usize,
+        tick: u32,
+        input: SlotInput,
+    ) -> Result<(), NetError> {
+        if slot >= 4 {
+            return Err(NetError::InvalidSlot { slot });
+        }
+        let max = self
+            .current
+            .saturating_add(u32::from(self.prediction))
+            .saturating_add(MAX_INPUT_AHEAD);
+        if tick > max {
+            return Err(NetError::TooFarAhead { slot, tick, max });
+        }
+        if (self.roster.present_at(tick) & (1 << slot)) == 0 {
+            return Ok(());
+        }
+        let clean = input.clamped();
+        if let Some(&existing) = self.known[slot].get(&tick) {
+            if existing != clean {
+                return Err(NetError::Conflict { slot, tick });
+            }
+        } else {
+            self.known[slot].insert(tick, clean);
+            self.refresh_inputs_confirmed();
+        }
+        if let Some(idx) = self.ring.iter().position(|e| e.tick == tick) {
+            self.last_events.clear();
+            self.state = self.ring[idx].state_before.clone();
+            self.ring.truncate(idx);
+            let depth = self.current - tick;
+            self.stats.rollbacks += 1;
+            self.stats.deepest_rollback = self.stats.deepest_rollback.max(depth);
+            for t in tick..self.current {
+                self.step_tick(t, true);
+            }
+        } else {
+            self.confirm_matching_prefix();
+        }
+        Ok(())
+    }
+
     /// Runs any rollback re-run (rule 7) then up to `P + 1` new ticks toward `target`, never past `C + P` (rules 4
     /// to 7). Before each new tick `t`, calls `sample` with the state before `t` and schedules its outputs for `t + D`.
     pub fn advance_to(

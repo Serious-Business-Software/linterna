@@ -2,7 +2,8 @@
 //! Pure, I/O-free rollback netcode core for deterministic Linterna games.
 //!
 //! Implements the contract in `docs/superpowers/specs/2026-12-14-rollback-netcode-contract.md`: slot inputs,
-//! deterministic merging and prediction, and match rosters, with integer arithmetic only.
+//! deterministic merging and prediction, match rosters and start configuration, the rollback timeline, seeded input
+//! scripts, rules fingerprints, the sync test and conformance test games, with integer arithmetic only.
 
 pub mod conformance;
 pub mod error;
@@ -12,6 +13,7 @@ pub mod merge;
 pub mod roster;
 pub mod script;
 pub mod start;
+pub mod sync_test;
 pub mod timeline;
 
 pub use error::NetError;
@@ -21,4 +23,5 @@ pub use merge::{merge, predict};
 pub use roster::{PeerId, Roster};
 pub use script::InputScript;
 pub use start::{DelayPolicy, Fingerprint, HostSetup, MatchStart};
+pub use sync_test::{SyncFailure, sync_test};
 pub use timeline::{Advance, TickEventsAt, Timeline, TimelineStats};
