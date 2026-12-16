@@ -7398,3 +7398,9 @@ Plan: add `"netplay"` to `FLOAT_FREE_CRATES` in `xtask/src/gate/checks/static_ch
 The first failing test is `xtask/tests/gate_netplay_is_float_free.rs`, which compiles on the parent and fails by assertion (`netplay_crate_is_scanned_for_floats`: `crates/netplay/src/lib.rs not flagged: []`) because `FLOAT_FREE_CRATES` does not include `"netplay"` yet.
 
 Results: both tests in `xtask/tests/gate_netplay_is_float_free.rs` pass (`netplay_crate_is_scanned_for_floats` confirms an `f32` in a scratch workspace's `crates/netplay/src/lib.rs` is flagged with the file path and that removing the float clears the failure; `workspace_passes_float_check` runs `xtask::gate::checks::static_checks::float_failures` on the real workspace root and confirms zero violations). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), and `cargo test --offline -p xtask` (all passing).
+
+## [RN-7] Raise the gate epoch to the RN-7 merge
+
+Plan: RN-7 hardened the gate (`netplay` joined the float-free crates), so PROCESS 6.1h's `GATE_EPOCH` moves to RN-7's merged commit `81b385ba4acd01e7a13bed4bff3179d5442865df`, as the plan assigns to the reviewer on merge. A candidate can no longer pick a judge from before the float check covered `netplay`.
+
+Results: the one-line change to `xtask/src/gate/remote.rs`; no test, as with F-55.
