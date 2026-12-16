@@ -207,6 +207,12 @@ impl DebugOverlay {
         self.profiler = !self.profiler;
     }
 
+    /// Clears tracked key-hold flags (for example when window focus is lost).
+    pub fn reset_held(&mut self) {
+        self.held = false;
+        self.profiler_held = false;
+    }
+
     /// Takes `event` when it is [`OVERLAY_KEY`] (and the key is on) or [`PROFILER_KEY`] while the overlay is
     /// shown (or finishing a held press): each press toggles once and press and release are kept from the game.
     pub fn takes(&mut self, event: &DeviceEvent) -> bool {

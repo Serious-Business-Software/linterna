@@ -148,6 +148,11 @@ impl RunnerInput {
         self.window.push_device(event);
     }
 
+    /// Releases all currently held and tapped keyboard keys without changing capture mode or other devices.
+    pub fn clear_keys(&mut self) {
+        self.live.clear_keys();
+    }
+
     /// The events this frame's adapters delivered (desktop keys, mouse and pads), not those queued with `push`.
     pub fn adapter_events(&self) -> &[HostEvent] {
         &self.events[self.adapter_start.min(self.events.len())..]

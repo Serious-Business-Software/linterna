@@ -168,6 +168,11 @@ impl LiveInputState for LiveState {
         self.gestures.set_screen(setup);
     }
 
+    fn clear_keys(&mut self) {
+        self.keys.clear();
+        self.tapped.retain(|s| !matches!(s, DigitalSource::Key(_)));
+    }
+
     fn ingest(&mut self, event: &HostEvent, viewport: [u32; 2]) {
         use DeviceEvent as D;
         match event {

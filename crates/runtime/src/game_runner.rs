@@ -208,6 +208,8 @@ struct GameRunner<G: Game> {
     recorder: ScopeRecorder,
     /// Runner-side developer console toggled with Backquote.
     console: DevConsole,
+    /// Set whenever the console opens so held game keys are cleared on the next frame.
+    console_opened: bool,
     /// Sound captions, when they are on and there is an audio player.
     #[cfg(feature = "audio")]
     captions: Option<audio::captions::Captions>,
@@ -343,6 +345,9 @@ impl<G: Game> GameRunner<G> {
         #[cfg(all(target_os = "android", feature = "audio"))]
         self.android_audio_session(None);
         self.input.begin_frame();
+        if self.console.is_open() || std::mem::take(&mut self.console_opened) {
+            self.input.clear_keys();
+        }
         self.ui.ingest(self.input.frame_events(), viewport);
         // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
         self.input.take_text(&mut Vec::new());
@@ -859,6 +864,10 @@ impl<G: Game> GameRunner<G> {
 
     #[cfg(not(target_arch = "wasm32"))]
     fn push_desktop_event(&mut self, el: &ActiveEventLoop, event: &WindowEvent) {
+        if let WindowEvent::ModifiersChanged(mods) = event {
+            self.console.set_super_held(mods.state().super_key());
+            return;
+        }
         if let WindowEvent::Ime(ime) = event {
             if !self.console.is_open() {
                 self.input.push_text(TextReport::from_ime(ime));
@@ -881,29 +890,43 @@ impl<G: Game> GameRunner<G> {
             },
             other => other,
         };
-        if let WindowInput::Key { code, down, repeat } = report
-            && (self.console.is_open() || !self.ui.host().editing())
-        {
-            let text = match event {
-                WindowEvent::KeyboardInput { event, .. } => event.text.as_deref(),
-                _ => None,
-            };
-            if let Some(key) = crate::input::desktop::key_code(code) {
-                match self.console.handle_key(key, down, repeat, text) {
-                    ConsoleAction::Ignored => {}
-                    ConsoleAction::Consumed => return,
-                    ConsoleAction::Submit(line) => {
-                        self.console.execute(
-                            &line,
-                            self.live.session(),
-                            &mut self.debug,
-                            &self.profiler,
-                            ConsoleTarget::Desktop,
-                        );
-                        return;
-                    }
+        if let WindowInput::Key { code, down, repeat } = report {
+            if matches!(code, KeyCode::SuperLeft | KeyCode::SuperRight) {
+                self.console.set_super_held(down);
+                if self.console.is_open() {
+                    return;
                 }
-            } else if self.console.is_open() {
+            } else if self.console.is_open() || !self.ui.host().editing() {
+                let text = match event {
+                    WindowEvent::KeyboardInput { event, .. } => event.text.as_deref(),
+                    _ => None,
+                };
+                let was_open = self.console.is_open();
+                if let Some(key) = crate::input::desktop::key_code(code) {
+                    let action = self.console.handle_key(key, down, repeat, text);
+                    if !was_open && self.console.is_open() {
+                        self.console_opened = true;
+                    }
+                    match action {
+                        ConsoleAction::Ignored => {}
+                        ConsoleAction::Consumed => return,
+                        ConsoleAction::Submit(line) => {
+                            self.console.execute(
+                                &line,
+                                self.live.session(),
+                                &mut self.debug,
+                                &self.profiler,
+                                ConsoleTarget::Desktop,
+                            );
+                            return;
+                        }
+                    }
+                } else if self.console.is_open() {
+                    return;
+                }
+            } else if let Some(key) = crate::input::desktop::key_code(code)
+                && self.console.sync_passive_key(key, down)
+            {
                 return;
             }
         }
@@ -1144,6 +1167,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             }
             WindowEvent::Focused(false) => {
                 self.console.reset_modifiers();
+                self.debug.reset_held();
                 self.touch.release_all();
                 self.pointer.release_all();
                 self.left_foreground();
@@ -1394,6 +1418,7 @@ fn play_configured<G: Game>(
         profiler: Profiler::new(),
         recorder: ScopeRecorder::new(Arc::new(MonotonicClock::new())),
         console: DevConsole::for_game::<G>(),
+        console_opened: false,
         #[cfg(feature = "audio")]
         captions: audio
             .as_ref()

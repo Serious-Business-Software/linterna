@@ -224,9 +224,10 @@ impl<G: Game> Player<G> {
         }
         let mut text = self.text_queue.borrow_mut();
         for event in text.drain(..) {
-            if !self.dev.console.is_open() {
-                self.host.push(event);
+            if self.dev.console.is_open() && matches!(event, runtime::input::HostEvent::Text(_)) {
+                continue;
             }
+            self.host.push(event);
         }
     }
 
@@ -346,6 +347,9 @@ impl<G: Game> Player<G> {
         let mut events = Vec::new();
         self.host.drain(&mut events);
         self.input.ingest(&events);
+        if self.dev.take_clear_keys() {
+            self.input.clear_keys();
+        }
         let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         self.place_screen(size);
         self.ui.ingest(&events, size);
@@ -621,10 +625,24 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     self.host.device(event);
                 }
             }
+            WindowEvent::ModifiersChanged(mods) => {
+                self.dev.set_super_held(mods.state().super_key());
+            }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
+                }
+                if matches!(
+                    event.physical_key,
+                    PhysicalKey::Code(
+                        winit::keyboard::KeyCode::SuperLeft | winit::keyboard::KeyCode::SuperRight
+                    )
+                ) {
+                    self.dev.set_super_held(down);
+                    if self.dev.console.is_open() {
+                        return;
+                    }
                 }
                 let code = match event.physical_key {
                     PhysicalKey::Code(c) => key(c),

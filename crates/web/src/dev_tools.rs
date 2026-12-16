@@ -16,6 +16,7 @@ pub struct WebDevTools {
     pub profiler: Profiler,
     pub recorder: ScopeRecorder,
     pub console: DevConsole,
+    opened_since_frame: bool,
 }
 
 impl WebDevTools {
@@ -31,6 +32,7 @@ impl WebDevTools {
             profiler: Profiler::new(),
             recorder: ScopeRecorder::new(clock),
             console: DevConsole::for_game::<G>(),
+            opened_since_frame: false,
         }
     }
 
@@ -44,9 +46,21 @@ impl WebDevTools {
         self.profiler.clear();
     }
 
-    /// Clears tracked modifier keys on focus loss.
+    /// Clears tracked modifier and overlay key-hold state on focus loss.
     pub fn reset_modifiers(&mut self) {
         self.console.reset_modifiers();
+        self.overlay.reset_held();
+    }
+
+    /// Updates the browser Super/Cmd/Meta modifier bit.
+    pub fn set_super_held(&mut self, down: bool) {
+        self.console.set_super_held(down);
+    }
+
+    /// Returns `true` if held game keys should be cleared this frame (while the console is open,
+    /// or after it opened and closed since the previous frame).
+    pub fn take_clear_keys(&mut self) -> bool {
+        self.console.is_open() || std::mem::take(&mut self.opened_since_frame)
     }
 
     /// Routes one browser keyboard event through the console and overlay before game input sees it.
@@ -61,8 +75,13 @@ impl WebDevTools {
         session: &Session<G>,
     ) -> bool {
         if self.console.is_open() || !ui_editing {
+            let was_open = self.console.is_open();
             if let Some(code) = key {
-                match self.console.handle_key(code, down, repeat, text) {
+                let action = self.console.handle_key(code, down, repeat, text);
+                if !was_open && self.console.is_open() {
+                    self.opened_since_frame = true;
+                }
+                match action {
                     ConsoleAction::Ignored => {}
                     ConsoleAction::Consumed => return true,
                     ConsoleAction::Submit(line) => {
@@ -79,9 +98,12 @@ impl WebDevTools {
             } else if self.console.is_open() {
                 return true;
             }
+        } else if let Some(code) = key
+            && self.console.sync_passive_key(code, down)
+        {
+            return true;
         }
-        if !repeat
-            && let Some(code) = key
+        if let Some(code) = key
             && self.overlay.takes(&DeviceEvent::Key(code, down))
         {
             return true;
