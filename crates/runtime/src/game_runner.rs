@@ -2,6 +2,9 @@
 
 use crate::bindings::{Action, ActionMap, BindingsError, InputSource};
 use crate::clock::TickClock;
+use crate::console::DevConsole;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::console::{ConsoleAction, ConsoleTarget};
 use crate::game_saves::{QuickKey, SaveAction, SaveHook, SaveWriter, save_actions, toast_lines};
 use crate::gfx::Gfx;
 #[cfg(not(target_arch = "wasm32"))]
@@ -12,6 +15,7 @@ use crate::input::{self, RunnerInput, TouchPad, TouchPhase, TouchPointer};
 use crate::launch::{DeviceClock, LaunchDriver, LiveSession, SlotProfile};
 use crate::overlay::{DebugOverlay, OverlayMeter};
 use crate::plans::Plans;
+use crate::profiler::{MonotonicClock, Profiler};
 use crate::progress::ProgressKeeper;
 use crate::stats::{FrameStats, WINDOW};
 use crate::toast::Toasts;
@@ -20,6 +24,7 @@ use audio::{AudioBackend, AudioPlayer, Bus};
 #[cfg(feature = "audio")]
 use game::Settings;
 use game::platform::{InputKind, Platform, SafeView, TouchMode};
+use game::profile::ScopeRecorder;
 use game::progress::{DrawCtx, NoRecord, Record};
 use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
@@ -198,6 +203,11 @@ struct GameRunner<G: Game> {
     debug: DebugOverlay,
     /// Frame and tick times for the debug overlay.
     meter: OverlayMeter,
+    /// Per-system profiler over recent ticks and reusable out-of-band scope recorder.
+    profiler: Profiler,
+    recorder: ScopeRecorder,
+    /// Runner-side developer console toggled with Backquote.
+    console: DevConsole,
     /// Sound captions, when they are on and there is an audio player.
     #[cfg(feature = "audio")]
     captions: Option<audio::captions::Captions>,
@@ -384,9 +394,13 @@ impl<G: Game> GameRunner<G> {
             };
             #[cfg(feature = "audio")]
             let settings = G::audio_settings(state);
+            self.recorder.reset();
             let started = Instant::now();
-            self.live.step(&inputs);
-            self.meter.tick(nanos_since(started));
+            let tick_tok = self.recorder.enter("tick");
+            self.live.step_profiled(&inputs, &mut self.recorder);
+            self.recorder.exit(tick_tok);
+            let tick_ns = nanos_since(started);
+            self.meter.tick(tick_ns);
             self.print_launch_warnings();
             if self.replay.is_none() {
                 self.send_rumbles();
@@ -422,8 +436,16 @@ impl<G: Game> GameRunner<G> {
                 self.meter.audio(nanos_since(started));
             }
             let started = Instant::now();
-            self.redraw();
-            self.meter.draw(nanos_since(started));
+            let draw_tok = self.recorder.enter("draw");
+            self.redraw_profiled();
+            self.recorder.exit(draw_tok);
+            let draw_ns = nanos_since(started);
+            self.meter.draw(draw_ns);
+            self.profiler.record_tick(
+                self.live.session().tick_index(),
+                tick_ns.saturating_add(draw_ns),
+                self.recorder.take_profile(),
+            );
             if self.replay.is_none() {
                 let events = self.live.session().events().to_vec();
                 self.run_saves(&events, None);
@@ -597,6 +619,7 @@ impl<G: Game> GameRunner<G> {
         );
         let shown = self.touch.is_shown()
             || self.debug.is_shown()
+            || self.console.is_open()
             || self.toasts.is_shown()
             || !captions.is_empty();
         let curr = if shown || self.ui.shows() {
@@ -612,10 +635,17 @@ impl<G: Game> GameRunner<G> {
                 self.touch.draw(&mut self.overlay);
             }
             if self.debug.is_shown() {
-                let items = self.curr.items().len();
-                let stats = self.meter.stats(tick, self.live.session().hash(), items);
-                stats.draw(&mut self.overlay);
-                self.meter.times().draw(&mut self.overlay);
+                if self.debug.is_profiler() {
+                    self.profiler.summary().draw(&mut self.overlay);
+                } else {
+                    let items = self.curr.items().len();
+                    let stats = self.meter.stats(tick, self.live.session().hash(), items);
+                    stats.draw(&mut self.overlay);
+                    self.meter.times().draw(&mut self.overlay);
+                }
+            }
+            if self.console.is_open() {
+                self.console.draw_on(&mut self.overlay, G::SCREEN.size);
             }
             self.toasts.draw_on(&mut self.overlay, G::SCREEN.size);
             let env = &self.ui.host().env;
@@ -682,6 +712,7 @@ impl<G: Game> GameRunner<G> {
     /// the tick clock's leftover time, and the UI's focus, presses and text editing. The window, audio, bindings,
     /// progress and toasts carry over. The frame's remaining due ticks go to the new session.
     fn reset_session_state(&mut self) {
+        self.profiler.clear();
         self.plans = Plans::new::<G>(self.live.session().state());
         self.redraw();
         self.redraw();
@@ -721,6 +752,22 @@ impl<G: Game> GameRunner<G> {
             screen: self.screen_view,
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
+        self.plans.advance::<G>(self.live.session().state());
+    }
+
+    /// Like [`redraw`], attaching the runner's scope recorder to `self.curr` for `draw` scopes.
+    fn redraw_profiled(&mut self) {
+        std::mem::swap(&mut self.prev, &mut self.curr);
+        self.curr.clear();
+        let ctx = DrawCtx {
+            platform: self.platform,
+            view: Some(self.safe_view()),
+            record: record(&self.progress),
+            screen: self.screen_view,
+        };
+        let state = self.live.session().state();
+        self.curr
+            .with_profiler(&mut self.recorder, |out| G::draw_with(state, &ctx, out));
         self.plans.advance::<G>(self.live.session().state());
     }
 
@@ -813,7 +860,9 @@ impl<G: Game> GameRunner<G> {
     #[cfg(not(target_arch = "wasm32"))]
     fn push_desktop_event(&mut self, el: &ActiveEventLoop, event: &WindowEvent) {
         if let WindowEvent::Ime(ime) = event {
-            self.input.push_text(TextReport::from_ime(ime));
+            if !self.console.is_open() {
+                self.input.push_text(TextReport::from_ime(ime));
+            }
             return;
         }
         let Some(report) = window_input(event) else {
@@ -832,6 +881,32 @@ impl<G: Game> GameRunner<G> {
             },
             other => other,
         };
+        if let WindowInput::Key { code, down, repeat } = report
+            && (self.console.is_open() || !self.ui.host().editing())
+        {
+            let text = match event {
+                WindowEvent::KeyboardInput { event, .. } => event.text.as_deref(),
+                _ => None,
+            };
+            if let Some(key) = crate::input::desktop::key_code(code) {
+                match self.console.handle_key(key, down, repeat, text) {
+                    ConsoleAction::Ignored => {}
+                    ConsoleAction::Consumed => return,
+                    ConsoleAction::Submit(line) => {
+                        self.console.execute(
+                            &line,
+                            self.live.session(),
+                            &mut self.debug,
+                            &self.profiler,
+                            ConsoleTarget::Desktop,
+                        );
+                        return;
+                    }
+                }
+            } else if self.console.is_open() {
+                return;
+            }
+        }
         if let WindowInput::Key {
             down: true,
             repeat: false,
@@ -1068,6 +1143,7 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                 return;
             }
             WindowEvent::Focused(false) => {
+                self.console.reset_modifiers();
                 self.touch.release_all();
                 self.pointer.release_all();
                 self.left_foreground();
@@ -1315,6 +1391,9 @@ fn play_configured<G: Game>(
         overlay: DrawList::default(),
         debug: DebugOverlay::for_game::<G>(opts.debug_overlay),
         meter: OverlayMeter::default(),
+        profiler: Profiler::new(),
+        recorder: ScopeRecorder::new(Arc::new(MonotonicClock::new())),
+        console: DevConsole::for_game::<G>(),
         #[cfg(feature = "audio")]
         captions: audio
             .as_ref()

@@ -2,12 +2,23 @@
 //! scrollback. Presentation only; never enters game state or replays.
 
 use crate::input::KeyCode;
-use crate::overlay::DebugOverlay;
+use crate::overlay::{self, DebugOverlay, LAYER, TEXT_PX};
 use crate::profiler::Profiler;
-use game::Game;
+use fixed::{Fx, Vec2Fx, WorldPos};
 use game::session::Session;
+use game::text::{Align, FontId, FontSize};
+use game::{Color, DrawItem, DrawList, FillShape, Game, Rgba, Screen, Space};
 use std::collections::VecDeque;
 use std::path::Path;
+
+/// First screen-space draw id of the developer console, clear of overlay and profiler ids.
+pub const DRAW_ID: u32 = 0x7f20_0000;
+/// Maximum output lines drawn above the input line at once.
+pub const VISIBLE_OUTPUT_LINES: usize = 10;
+const MARGIN: i32 = 8;
+const PAD: i32 = 6;
+const LINE_STEP: i32 = 20;
+const BACKING: Rgba = Rgba::new(0, 0, 0, 210);
 
 /// The key that opens and closes the developer console unless `Game::DEV_CONSOLE_KEY` is false.
 pub const CONSOLE_KEY: KeyCode = KeyCode::Backquote;
@@ -107,6 +118,74 @@ impl DevConsole {
             self.output.pop_front();
         }
         self.output.push_back(line.into());
+    }
+
+    /// Clears tracked modifier and toggle-hold state (for example on window focus loss).
+    pub fn reset_modifiers(&mut self) {
+        self.toggle_held = false;
+        self.shift_held = false;
+        self.mod_held = false;
+    }
+
+    /// Appends the open console panel to `out` on the default landscape screen.
+    pub fn draw(&self, out: &mut DrawList) {
+        self.draw_on(out, Screen::LANDSCAPE.size);
+    }
+
+    /// Appends the open console panel to `out` at the bottom of a screen of `size` virtual pixels.
+    /// Does nothing while closed; never modifies items already in `out`.
+    pub fn draw_on(&self, out: &mut DrawList, size: [u16; 2]) {
+        if !self.open {
+            return;
+        }
+        let [screen_w, screen_h] = size.map(i32::from);
+        let width = (screen_w - 2 * MARGIN).max(PAD * 2);
+        let max_text = (width - 2 * PAD).max(0);
+        let font = FontId::DEFAULT.font().size(TEXT_PX);
+
+        let skip = self.output.len().saturating_sub(VISIBLE_OUTPUT_LINES);
+        let mut lines: Vec<String> = self
+            .output
+            .iter()
+            .skip(skip)
+            .map(|line| match font {
+                Some(f) => fit_end(f, line, max_text),
+                None => line.clone(),
+            })
+            .collect();
+        let prompt = format!("> {}_", self.input);
+        lines.push(match font {
+            Some(f) => fit_input(f, &self.input, max_text),
+            None => prompt,
+        });
+
+        let height = overlay::panel_height(lines.len());
+        let top = (screen_h - MARGIN - height).max(MARGIN);
+        let half = Vec2Fx::new(Fx::ratio(width, 2), Fx::ratio(height, 2));
+        let backing = DrawItem::Fill {
+            center: WorldPos::from_units(Fx::from_int(MARGIN), Fx::from_int(top)).offset(half),
+            half,
+            shape: FillShape::Rect,
+            color: BACKING,
+            layer: LAYER - 1,
+        };
+        out.push_in(Space::Screen, DRAW_ID, true, backing);
+        for (n, line) in (0u32..).zip(lines) {
+            let text = DrawItem::Text {
+                pos: WorldPos::from_units(
+                    Fx::from_int(MARGIN + PAD),
+                    Fx::from_int(top + PAD + LINE_STEP * n as i32),
+                ),
+                text: line,
+                font: FontId::DEFAULT,
+                px: TEXT_PX,
+                color: Color::White,
+                align: Align::Left,
+                max_width: None,
+                layer: LAYER,
+            };
+            out.push_in(Space::Screen, DRAW_ID + 1 + n, true, text);
+        }
     }
 
     /// Feeds one key event to the console. While open, all keys are consumed so none reach the game.
@@ -366,6 +445,41 @@ impl DevConsole {
             Err(e) => self.push_output(format!("save-replay failed: {e}")),
         }
     }
+}
+
+fn fit_end(font: &FontSize, line: &str, max: i32) -> String {
+    if ceil_px(game::text::measure(font, line)) <= max {
+        return line.to_string();
+    }
+    let mut chars: Vec<char> = line.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let candidate = format!("{}...", chars.iter().collect::<String>());
+        if ceil_px(game::text::measure(font, &candidate)) <= max {
+            return candidate;
+        }
+    }
+    "...".to_string()
+}
+
+fn fit_input(font: &FontSize, input: &str, max: i32) -> String {
+    let full = format!("> {input}_");
+    if ceil_px(game::text::measure(font, &full)) <= max {
+        return full;
+    }
+    let chars: Vec<char> = input.chars().collect();
+    for start in 1..=chars.len() {
+        let tail: String = chars[start..].iter().collect();
+        let candidate = format!("> ...{tail}_");
+        if ceil_px(game::text::measure(font, &candidate)) <= max {
+            return candidate;
+        }
+    }
+    "> ..._".to_string()
+}
+
+fn ceil_px(v: Fx) -> i32 {
+    (v.raw() + 0xffff) >> 16
 }
 
 fn validate_pointer(ptr: &str) -> Result<(), String> {
