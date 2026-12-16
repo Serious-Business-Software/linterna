@@ -7420,3 +7420,11 @@ Plan: split the timeline core of RN-4 into RN-4b (initialization, input bufferin
 The first failing test is `crates/netplay/tests/timeline_inputs.rs`, which fails to compile on RN-4a (`E0432` unresolved imports `netplay::Timeline`, `netplay::TimelineStats` and `E0599` missing `NetError::TooFarAhead`).
 
 Results: both tests in `crates/netplay/tests/timeline_inputs.rs` pass (`timeline_new_validates_config_and_handles_all_absent_roster_without_hanging` and `timeline_add_input_validates_bounds_and_ignores_absent_slots`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline -p netplay --all-targets -- -D warnings` (pass), and `cargo test --offline -p netplay` (all passing).
+
+## [RN-4c] Add Timeline advancing, speculative ring, prediction and stalls
+
+Plan: complete RN-4 by adding `Timeline::advance_to`, the speculative ring (`RingEntry`), prediction via `predict`, stalls at `C + P`, and the `P + 1` new-tick cap to `crates/netplay/src/timeline.rs` (rollback netcode rules 4, 5 and 6 without corrections). Local sampler scheduling uses `checked_add` (avoiding `u32::MAX` wrap/aliasing) and only schedules into slots present at `t + D`.
+
+The first failing test is `crates/netplay/tests/timeline_advance.rs`, which fails to compile on RN-4b (`E0599` no method named `advance_to` on `Timeline<G>`).
+
+Results: both contract tests in `crates/netplay/tests/timeline_advance.rs` pass (`timeline_without_latency_never_rolls_back` and `timeline_stalls_at_the_prediction_window`, asserting the `P + 1` and `2P + 1` bounds, sampler invocation before each new tick only, `D = 1, P = 0` lockstep, `D = 0, P = 3` stalling, all-absent roster advancing without hanging, and absent-slot prediction isolation). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline -p netplay --all-targets -- -D warnings` (pass), and `cargo test --offline -p netplay` (all passing).

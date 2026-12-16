@@ -1,11 +1,11 @@
-//! Rollback timeline core: initialization, input buffering and frontier tracking (rules 2, 4, 5, 14).
+//! Rollback timeline core: confirmed history, speculative ring, advancing and stalls (rules 4 to 6).
 
-use crate::{MatchStart, NetError, Roster, SlotInput};
+use crate::{MatchStart, NetError, Roster, SlotInput, merge, predict};
 use fixed::StateHash;
-use game::session::Session;
-use game::{Game, Inputs};
+use game::session::{Session, prepare_inputs};
+use game::{Game, Inputs, StateHasher, TickCtx};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 /// Maximum ticks ahead of `current + P` accepted by [`Timeline::add_input`] (rule 36).
 const MAX_INPUT_AHEAD: u32 = 64;
@@ -30,15 +30,27 @@ pub struct TimelineStats {
     pub stalls: u64,
 }
 
+struct RingEntry {
+    tick: u32,
+    slots: [SlotInput; 4],
+    present: u8,
+    merged: Inputs,
+    hash: StateHash,
+}
+
 /// The rollback core for one game: confirmed history plus a speculative ring. Pure and I/O-free.
 pub struct Timeline<G: Game> {
+    seed: u32,
     roster: Roster,
+    local: u8,
+    input_delay: u8,
     prediction: u8,
     start_tick: u32,
     current: u32,
     state: G::State,
     known: [BTreeMap<u32, SlotInput>; 4],
     inputs_confirmed: Option<u32>,
+    ring: VecDeque<RingEntry>,
     confirmed_inputs: Vec<Inputs>,
     confirmed_hashes: Vec<StateHash>,
     stats: TimelineStats,
@@ -78,13 +90,17 @@ impl<G: Game> Timeline<G> {
             }
         }
         let mut tl = Timeline {
+            seed: start.seed,
             roster: start.roster.clone(),
+            local,
+            input_delay: start.input_delay,
             prediction: start.prediction,
             start_tick: 0,
             current: 0,
             state: session.state().clone(),
             known,
             inputs_confirmed: None,
+            ring: VecDeque::new(),
             confirmed_inputs: Vec::new(),
             confirmed_hashes: Vec::new(),
             stats: TimelineStats::default(),
@@ -113,6 +129,34 @@ impl<G: Game> Timeline<G> {
         self.known[slot].entry(tick).or_insert(clean);
         self.refresh_inputs_confirmed();
         Ok(())
+    }
+
+    /// Runs new ticks toward `target`, at most `P + 1` per call and never past `C + P` (rules 4, 5, 6).
+    /// Before each new tick `t`, calls `sample` with the state before `t` and schedules its outputs for `t + D`.
+    pub fn advance_to(
+        &mut self,
+        target: u32,
+        sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
+    ) -> Advance {
+        self.confirm_matching_prefix();
+        let mut ran = 0u32;
+        let mut stalled = false;
+        let max_new = u32::from(self.prediction) + 1;
+        while self.current < target && ran < max_new {
+            if !self.can_run_tick(self.current) {
+                stalled = true;
+                self.stats.stalls += 1;
+                break;
+            }
+            self.run_new_tick(sample);
+            ran += 1;
+        }
+        Advance {
+            ran,
+            reran: 0,
+            rolled_back_from: None,
+            stalled,
+        }
     }
 
     /// Number of ticks the shown state has run.
@@ -185,4 +229,92 @@ impl<G: Game> Timeline<G> {
             .filter(|&t| t > after)
             .min()
     }
+
+    fn can_run_tick(&self, tick: u32) -> bool {
+        let p = u64::from(self.prediction);
+        match self.inputs_confirmed {
+            Some(c) => u64::from(tick) <= u64::from(c) + p,
+            None => u64::from(tick) < u64::from(self.start_tick) + p,
+        }
+    }
+
+    fn resolve_tick_inputs(&self, tick: u32) -> ([SlotInput; 4], u8) {
+        let present = self.roster.present_at(tick);
+        let mut slots = [SlotInput::default(); 4];
+        for (slot, dst) in slots.iter_mut().enumerate() {
+            if (present & (1 << slot)) == 0 {
+                continue;
+            }
+            *dst = match self.known[slot].get(&tick) {
+                Some(&inp) => inp,
+                None => self.known[slot]
+                    .range(..tick)
+                    .next_back()
+                    .map_or(SlotInput::default(), |(_, last)| predict(last)),
+            };
+        }
+        (slots, present)
+    }
+
+    fn confirm_matching_prefix(&mut self) {
+        while let Some(front) = self.ring.front() {
+            let tick = front.tick;
+            if !self.tick_inputs_known(tick) {
+                break;
+            }
+            let (slots, present) = self.resolve_tick_inputs(tick);
+            if front.slots != slots || front.present != present {
+                break;
+            }
+            let entry = self.ring.pop_front().expect("checked non-empty");
+            self.commit_confirmed(entry.merged, entry.hash);
+        }
+    }
+
+    fn run_new_tick(&mut self, sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>) {
+        let tick = self.current;
+        if self.local != 0 {
+            let mut sampled = sample(&self.state).into_iter();
+            let sched = tick.checked_add(u32::from(self.input_delay));
+            for slot in (0..4).filter(|s| (self.local & (1 << s)) != 0) {
+                let inp = sampled.next().unwrap_or_default().clamped();
+                if let Some(sched_tick) = sched
+                    && (self.roster.present_at(sched_tick) & (1 << slot)) != 0
+                {
+                    self.known[slot].entry(sched_tick).or_insert(inp);
+                }
+            }
+            self.refresh_inputs_confirmed();
+        }
+        let (slots, present) = self.resolve_tick_inputs(tick);
+        let (merged_raw, candidates) = merge(&slots, present);
+        let (prepared, _) = prepare_inputs::<G>(&self.state, &merged_raw, &candidates);
+        let mut ctx = TickCtx::new(self.seed, tick);
+        G::tick(&mut self.state, &prepared, &mut ctx);
+        let hash = hash_state::<G>(&self.state);
+        self.current += 1;
+        self.stats.ticks_run += 1;
+        if self.ring.is_empty() && self.tick_inputs_known(tick) {
+            self.commit_confirmed(prepared, hash);
+        } else {
+            self.ring.push_back(RingEntry {
+                tick,
+                slots,
+                present,
+                merged: prepared,
+                hash,
+            });
+        }
+    }
+
+    fn commit_confirmed(&mut self, merged: Inputs, hash: StateHash) {
+        self.confirmed_inputs.push(merged);
+        self.confirmed_hashes.push(hash);
+    }
+}
+
+fn hash_state<G: Game>(state: &G::State) -> StateHash {
+    let mut h = StateHasher::new();
+    G::hash(state, &mut h);
+    h.finish()
 }
