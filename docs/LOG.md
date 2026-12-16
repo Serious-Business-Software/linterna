@@ -7533,3 +7533,11 @@ Plan: finish DT-2 by adding `PROFILER_DRAW_ID`, `MAX_PANEL_SCOPES`, and `Profile
 The first failing test is `crates/runtime/tests/profiler_panel.rs`, which fails to compile on DT-2a (`E0432` unresolved `PROFILER_KEY`, `MAX_PANEL_SCOPES`, and `PROFILER_DRAW_ID`; `E0599` missing `DebugOverlay::is_profiler`, `toggle_profiler`, `set_profiler`, `set_shown`, and `ProfilerSummary::draw`).
 
 Results: both tests in `crates/runtime/tests/profiler_panel.rs` pass (`f4_switches_to_profiler_only_while_overlay_is_shown` and `profiler_panel_draws_in_screen_space_without_touching_game_items`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-3] Export recorded profile scopes as Chrome trace JSON
+
+Plan: add `crates/runtime/src/trace.rs` with `TraceExport`, `to_chrome_json(profiler, last_ticks)` (emitting Chrome Trace Event JSON with `displayTimeUnit: "ms"` and `ph: "X"` complete events whose `ts` and `dur` are in microseconds relative to the earliest exported scope, plus `args.tick` and `args.depth`), and `write_chrome_trace(profiler, last_ticks, path)` for headless and console file export. Also add `LiveSession::step_profiled` in `crates/runtime/src/launch/live.rs` sharing the exact `PROFILE`/`END_SESSION` path with `LiveSession::step`.
+
+The first failing test is `crates/runtime/tests/profiler_trace.rs`, which fails to compile on DT-2b (`E0432` unresolved import `runtime::trace`; `E0599` missing `LiveSession::step_profiled`).
+
+Results: all three tests in `crates/runtime/tests/profiler_trace.rs` pass (`chrome_trace_json_exports_last_n_ticks_with_relative_microseconds`, `write_chrome_trace_writes_valid_json_file`, and `live_session_step_profiled_matches_step_bit_for_bit`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).

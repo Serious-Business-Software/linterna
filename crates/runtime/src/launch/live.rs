@@ -4,6 +4,7 @@
 use super::{HostClock, LaunchDriver, ProfileStore};
 use fixed::StateHash;
 use game::launch::{END_SESSION, LaunchContext, PROFILE};
+use game::profile::ScopeRecorder;
 use game::session::{Session, SessionError};
 use game::{Game, Inputs};
 
@@ -182,8 +183,20 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
     /// Steps one tick: starts a pending session, steps, saves the profile if the tick emitted `PROFILE`, and keeps
     /// the last `END_SESSION` for the next tick. `session().events()` afterwards are this tick's.
     pub fn step(&mut self, inputs: &Inputs) -> StateHash {
+        self.step_with(inputs, None)
+    }
+
+    /// Like [`LiveSession::step`], recording out-of-band profile scopes into `recorder`.
+    pub fn step_profiled(&mut self, inputs: &Inputs, recorder: &mut ScopeRecorder) -> StateHash {
+        self.step_with(inputs, Some(recorder))
+    }
+
+    fn step_with(&mut self, inputs: &Inputs, recorder: Option<&mut ScopeRecorder>) -> StateHash {
         self.begin_tick();
-        let hash = self.session.step(inputs);
+        let hash = match recorder {
+            Some(rec) => self.session.step_profiled(inputs, rec),
+            None => self.session.step(inputs),
+        };
         self.since_check = self.since_check.saturating_add(1);
         if let Some(driver) = self.driver.as_mut().filter(|_| !self.playback) {
             let events = self.session.events();
