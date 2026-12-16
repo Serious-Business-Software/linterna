@@ -26,8 +26,20 @@ pub const CONSOLE_KEY: KeyCode = KeyCode::Backquote;
 pub const MAX_HISTORY: usize = 32;
 /// Maximum output lines retained in the scrollback buffer.
 pub const MAX_OUTPUT_LINES: usize = 64;
+/// Maximum characters stored in a single output line before truncating with `...`.
+pub const MAX_OUTPUT_LINE_CHARS: usize = 512;
 /// Maximum characters accepted in one input line.
 pub const MAX_INPUT_CHARS: usize = 256;
+
+const MOD_SHIFT_L: u8 = 1 << 0;
+const MOD_SHIFT_R: u8 = 1 << 1;
+const MOD_CTRL_L: u8 = 1 << 2;
+const MOD_CTRL_R: u8 = 1 << 3;
+const MOD_ALT_L: u8 = 1 << 4;
+const MOD_ALT_R: u8 = 1 << 5;
+const MOD_SUPER: u8 = 1 << 6;
+const MOD_SHIFT_MASK: u8 = MOD_SHIFT_L | MOD_SHIFT_R;
+const MOD_NON_SHIFT_MASK: u8 = MOD_CTRL_L | MOD_CTRL_R | MOD_ALT_L | MOD_ALT_R | MOD_SUPER;
 
 /// Outcome of passing a keyboard event to [`DevConsole::handle_key`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,8 +64,8 @@ pub struct DevConsole {
     open: bool,
     key_enabled: bool,
     toggle_held: bool,
-    shift_held: bool,
-    mod_held: bool,
+    escape_held: bool,
+    mods: u8,
     input: String,
     output: VecDeque<String>,
     history: VecDeque<String>,
@@ -67,8 +79,8 @@ impl DevConsole {
             open: false,
             key_enabled,
             toggle_held: false,
-            shift_held: false,
-            mod_held: false,
+            escape_held: false,
+            mods: 0,
             input: String::new(),
             output: VecDeque::new(),
             history: VecDeque::new(),
@@ -113,18 +125,74 @@ impl DevConsole {
         &self.history
     }
 
+    /// Appends `line` to scrollback, splitting multi-line strings, stripping control characters,
+    /// and capping each stored line to [`MAX_OUTPUT_LINE_CHARS`].
     pub fn push_output(&mut self, line: impl Into<String>) {
-        if self.output.len() == MAX_OUTPUT_LINES {
-            self.output.pop_front();
+        let raw = line.into();
+        for segment in raw.split('\n') {
+            let clean: String = segment.chars().filter(|c| !c.is_control()).collect();
+            let capped = cap_line(&clean, MAX_OUTPUT_LINE_CHARS);
+            if self.output.len() == MAX_OUTPUT_LINES {
+                self.output.pop_front();
+            }
+            self.output.push_back(capped);
         }
-        self.output.push_back(line.into());
     }
 
-    /// Clears tracked modifier and toggle-hold state (for example on window focus loss).
+    /// Updates the platform Super/Cmd/Win modifier bit (not part of `runtime::input::KeyCode`).
+    pub fn set_super_held(&mut self, down: bool) {
+        if down {
+            self.mods |= MOD_SUPER;
+        } else {
+            self.mods &= !MOD_SUPER;
+        }
+    }
+
+    /// Clears tracked modifier and toggle/escape hold state (for example on window focus loss).
     pub fn reset_modifiers(&mut self) {
         self.toggle_held = false;
-        self.shift_held = false;
-        self.mod_held = false;
+        self.escape_held = false;
+        self.mods = 0;
+    }
+
+    /// Updates held modifier and close-key release flags while the console is closed and bypassed
+    /// (such as during UI text editing). Returns `true` when consuming a deferred close release.
+    pub fn sync_passive_key(&mut self, key: KeyCode, down: bool) -> bool {
+        self.update_modifier(key, down);
+        if !down && key == CONSOLE_KEY && self.toggle_held {
+            self.toggle_held = false;
+            return true;
+        }
+        if !down && key == KeyCode::Escape && self.escape_held {
+            self.escape_held = false;
+            return true;
+        }
+        false
+    }
+
+    fn update_modifier(&mut self, key: KeyCode, down: bool) {
+        let bit = match key {
+            KeyCode::ShiftLeft => MOD_SHIFT_L,
+            KeyCode::ShiftRight => MOD_SHIFT_R,
+            KeyCode::ControlLeft => MOD_CTRL_L,
+            KeyCode::ControlRight => MOD_CTRL_R,
+            KeyCode::AltLeft => MOD_ALT_L,
+            KeyCode::AltRight => MOD_ALT_R,
+            _ => return,
+        };
+        if down {
+            self.mods |= bit;
+        } else {
+            self.mods &= !bit;
+        }
+    }
+
+    fn shift_held(&self) -> bool {
+        self.mods & MOD_SHIFT_MASK != 0
+    }
+
+    fn non_shift_mod_held(&self) -> bool {
+        self.mods & MOD_NON_SHIFT_MASK != 0
     }
 
     /// Appends the open console panel to `out` on the default landscape screen.
@@ -153,10 +221,9 @@ impl DevConsole {
                 None => line.clone(),
             })
             .collect();
-        let prompt = format!("> {}_", self.input);
         lines.push(match font {
             Some(f) => fit_input(f, &self.input, max_text),
-            None => prompt,
+            None => format!("> {}_", self.input),
         });
 
         let height = overlay::panel_height(lines.len());
@@ -196,22 +263,23 @@ impl DevConsole {
         repeat: bool,
         text: Option<&str>,
     ) -> ConsoleAction {
-        match key {
-            KeyCode::ShiftLeft | KeyCode::ShiftRight => self.shift_held = down,
-            KeyCode::ControlLeft | KeyCode::ControlRight | KeyCode::AltLeft | KeyCode::AltRight => {
-                self.mod_held = down;
+        self.update_modifier(key, down);
+        if key == KeyCode::Escape && self.escape_held {
+            if !down {
+                self.escape_held = false;
             }
-            _ => {}
+            return ConsoleAction::Consumed;
         }
         if key == CONSOLE_KEY && self.key_enabled {
-            if down {
+            let plain_toggle = !self.shift_held() && !self.non_shift_mod_held();
+            if down && (plain_toggle || self.toggle_held) {
                 if !repeat && !self.toggle_held {
                     self.toggle();
                     self.toggle_held = true;
                 }
                 return ConsoleAction::Consumed;
             }
-            if self.toggle_held || self.open {
+            if !down && self.toggle_held {
                 self.toggle_held = false;
                 return ConsoleAction::Consumed;
             }
@@ -223,7 +291,10 @@ impl DevConsole {
             return ConsoleAction::Consumed;
         }
         match key {
-            KeyCode::Escape if !repeat => self.close(),
+            KeyCode::Escape if !repeat => {
+                self.close();
+                self.escape_held = true;
+            }
             KeyCode::Enter | KeyCode::NumpadEnter if !repeat => {
                 let raw = std::mem::take(&mut self.input);
                 self.history_cursor = None;
@@ -281,7 +352,7 @@ impl DevConsole {
     }
 
     fn insert_text(&mut self, key: KeyCode, text: Option<&str>) {
-        if self.mod_held {
+        if self.non_shift_mod_held() {
             return;
         }
         let mut count = self.input.chars().count();
@@ -295,7 +366,7 @@ impl DevConsole {
                 self.history_cursor = None;
             }
         } else if count < MAX_INPUT_CHARS
-            && let Some(ch) = key_to_ascii(key, self.shift_held)
+            && let Some(ch) = key_to_ascii(key, self.shift_held())
         {
             self.input.push(ch);
             self.history_cursor = None;
@@ -447,35 +518,56 @@ impl DevConsole {
     }
 }
 
+fn cap_line(line: &str, max_chars: usize) -> String {
+    if line.chars().count() <= max_chars {
+        return line.to_string();
+    }
+    let keep = max_chars.saturating_sub(3);
+    let end = line
+        .char_indices()
+        .nth(keep)
+        .map_or(line.len(), |(idx, _)| idx);
+    format!("{}...", &line[..end])
+}
+
 fn fit_end(font: &FontSize, line: &str, max: i32) -> String {
     if ceil_px(game::text::measure(font, line)) <= max {
         return line.to_string();
     }
-    let mut chars: Vec<char> = line.chars().collect();
-    while !chars.is_empty() {
-        chars.pop();
-        let candidate = format!("{}...", chars.iter().collect::<String>());
-        if ceil_px(game::text::measure(font, &candidate)) <= max {
-            return candidate;
+    let ellipsis = game::text::measure(font, "...");
+    let mut width = Fx::ZERO;
+    let mut end = 0;
+    for (idx, ch) in line.char_indices() {
+        let next = width.add(font.glyph(ch).advance);
+        if ceil_px(next.add(ellipsis)) > max {
+            break;
         }
+        width = next;
+        end = idx + ch.len_utf8();
     }
-    "...".to_string()
+    format!("{}...", &line[..end])
 }
 
 fn fit_input(font: &FontSize, input: &str, max: i32) -> String {
-    let full = format!("> {input}_");
-    if ceil_px(game::text::measure(font, &full)) <= max {
-        return full;
+    let cursor = game::text::measure(font, "_");
+    let total = game::text::measure(font, "> ")
+        .add(game::text::measure(font, input))
+        .add(cursor);
+    if ceil_px(total) <= max {
+        return format!("> {input}_");
     }
-    let chars: Vec<char> = input.chars().collect();
-    for start in 1..=chars.len() {
-        let tail: String = chars[start..].iter().collect();
-        let candidate = format!("> ...{tail}_");
-        if ceil_px(game::text::measure(font, &candidate)) <= max {
-            return candidate;
+    let chrome = game::text::measure(font, "> ...").add(cursor);
+    let mut width = Fx::ZERO;
+    let mut start = input.len();
+    for (idx, ch) in input.char_indices().rev() {
+        let next = width.add(font.glyph(ch).advance);
+        if ceil_px(next.add(chrome)) > max {
+            break;
         }
+        width = next;
+        start = idx;
     }
-    "> ..._".to_string()
+    format!("> ...{}_", &input[start..])
 }
 
 fn ceil_px(v: Fx) -> i32 {

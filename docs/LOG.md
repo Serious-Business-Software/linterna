@@ -7573,3 +7573,11 @@ Plan: add `crates/web/src/dev_tools.rs` with `WebDevTools` (compiled on both nat
 The first failing test is `crates/web/tests/dev_tools_web.rs`, which fails to compile on DT-5 (`E0432` unresolved import `web::dev_tools`).
 
 Results: `web_dev_tools_switch_profiler_view_and_run_web_console_commands` in `crates/web/tests/dev_tools_web.rs` passes. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p web` (all passing), `cargo check --offline -p web --no-default-features` (pass), `cargo clippy --offline -p web --target wasm32-unknown-unknown -- -D warnings` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-7a] Harden console modifiers, Shift+Backquote, Escape release, and output truncation
+
+Plan: address adversarial review findings in `crates/runtime/src/console.rs` and `crates/game/src/profile.rs`: replace `shift_held`/`mod_held` booleans with an independent per-key modifier bitmask plus `set_super_held` (suppressing typing under Cmd/Super shortcuts) and `sync_passive_key` (clearing deferred releases when bypassed during UI text editing); only toggle on `Backquote` when no Shift/Ctrl/Alt/Super modifier is held so `Shift+Backquote` types `~` for RFC 6901 `~0`/`~1` pointers; track `escape_held` so Escape repeats and key-up after closing the console stay consumed; split multi-line output on `\n`, strip control chars, and cap stored lines to `MAX_OUTPUT_LINE_CHARS` (512); replace the quadratic `fit_end`/`fit_input` loops with single-pass `FontSize::glyph` advance accumulation and avoid eager prompt formatting; and clarify `MAX_SCOPES_PER_TICK`'s shared tick+draw runner budget in `profile.rs`.
+
+The first failing test is `crates/runtime/tests/dev_console_input_hardening.rs`, which fails to compile on DT-6 (`E0432` unresolved `MAX_OUTPUT_LINE_CHARS`; `E0599` missing `set_super_held` and `sync_passive_key`).
+
+Results: both tests in `crates/runtime/tests/dev_console_input_hardening.rs` pass (`shift_backquote_types_tilde_and_escape_consumes_release_and_repeats` and `multiline_and_huge_output_are_split_and_capped`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p game -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
