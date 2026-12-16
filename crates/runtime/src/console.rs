@@ -389,46 +389,78 @@ impl DevConsole {
             return;
         }
         self.push_output(format!("> {trimmed}"));
-        let parts: Vec<&str> = trimmed.split_whitespace().collect();
-        match parts[0] {
+        let parts = match split_args(trimmed) {
+            Ok(parts) if !parts.is_empty() => parts,
+            Ok(_) => return,
+            Err(err) => return self.push_output(err),
+        };
+        let args: Vec<&str> = parts[1..].iter().map(String::as_str).collect();
+        match parts[0].as_str() {
             "help" => {
+                if !args.is_empty() {
+                    return self.push_output("usage: help");
+                }
                 self.push_output(
-                    "commands: help, overlay, profile, hash, state <ptr>, trace <ticks> <path>, save-replay <path>",
+                    "commands: help, overlay [on|off], profile [on|off], hash, state <ptr>, trace <ticks> <path>, save-replay <path>",
                 );
             }
-            "overlay" => {
-                overlay.toggle();
-                let state = if overlay.is_shown() {
-                    "shown"
-                } else {
-                    "hidden"
-                };
-                self.push_output(format!("overlay {state}"));
-            }
-            "profile" => {
-                if !overlay.is_shown() {
+            "overlay" => match args.as_slice() {
+                [] => {
+                    overlay.toggle();
+                    self.push_output(if overlay.is_shown() {
+                        "overlay shown"
+                    } else {
+                        "overlay hidden"
+                    });
+                }
+                ["on"] => {
+                    overlay.set_shown(true);
+                    self.push_output("overlay shown");
+                }
+                ["off"] => {
+                    overlay.set_shown(false);
+                    self.push_output("overlay hidden");
+                }
+                _ => self.push_output("usage: overlay [on|off]"),
+            },
+            "profile" => match args.as_slice() {
+                [] => {
+                    if !overlay.is_shown() {
+                        overlay.set_shown(true);
+                        overlay.set_profiler(true);
+                    } else {
+                        overlay.toggle_profiler();
+                    }
+                    self.push_output(if overlay.is_profiler() {
+                        "profiler view on"
+                    } else {
+                        "profiler view off (stats)"
+                    });
+                }
+                ["on"] => {
                     overlay.set_shown(true);
                     overlay.set_profiler(true);
-                } else {
-                    overlay.toggle_profiler();
+                    self.push_output("profiler view on");
                 }
-                let msg = if overlay.is_profiler() {
-                    "profiler view on"
-                } else {
-                    "profiler view off (stats)"
-                };
-                self.push_output(msg);
-            }
+                ["off"] => {
+                    overlay.set_profiler(false);
+                    self.push_output("profiler view off (stats)");
+                }
+                _ => self.push_output("usage: profile [on|off]"),
+            },
             "hash" => {
+                if !args.is_empty() {
+                    return self.push_output("usage: hash");
+                }
                 self.push_output(format!(
                     "tick {}, hash {}",
                     session.tick_index(),
                     session.hash().to_hex(),
                 ));
             }
-            "state" => self.cmd_state(&parts[1..], session),
-            "trace" => self.cmd_trace(&parts[1..], profiler, target),
-            "save-replay" => self.cmd_save_replay(&parts[1..], session, target),
+            "state" => self.cmd_state(&args, session),
+            "trace" => self.cmd_trace(&args, profiler, target),
+            "save-replay" => self.cmd_save_replay(&args, session, target),
             other => self.push_output(format!("unknown command {other:?}; type 'help'")),
         }
     }
@@ -438,7 +470,7 @@ impl DevConsole {
             self.push_output("usage: state <json-pointer>");
             return;
         }
-        let ptr = if args[0] == "\"\"" { "" } else { args[0] };
+        let ptr = args[0];
         if let Err(err) = validate_pointer(ptr) {
             self.push_output(err);
             return;
@@ -516,6 +548,50 @@ impl DevConsole {
             Err(e) => self.push_output(format!("save-replay failed: {e}")),
         }
     }
+}
+
+fn split_args(line: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_token = false;
+    let mut in_quotes = false;
+    let mut chars = line.chars();
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            match ch {
+                '"' => in_quotes = false,
+                '\\' => match chars.next() {
+                    Some(esc) => cur.push(esc),
+                    None => return Err("unterminated escape in quoted argument".into()),
+                },
+                other => cur.push(other),
+            }
+        } else {
+            match ch {
+                '"' => {
+                    in_quotes = true;
+                    in_token = true;
+                }
+                c if c.is_whitespace() => {
+                    if in_token {
+                        args.push(std::mem::take(&mut cur));
+                        in_token = false;
+                    }
+                }
+                other => {
+                    cur.push(other);
+                    in_token = true;
+                }
+            }
+        }
+    }
+    if in_quotes {
+        return Err("unterminated quoted argument".into());
+    }
+    if in_token {
+        args.push(cur);
+    }
+    Ok(args)
 }
 
 fn cap_line(line: &str, max_chars: usize) -> String {
