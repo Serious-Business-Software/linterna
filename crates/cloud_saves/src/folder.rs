@@ -14,7 +14,7 @@ use std::time::{Duration, SystemTime};
 pub const STALE_LOCK: Duration = Duration::from_secs(30);
 
 /// How long a write waits for another writer's lock before giving up as `Unavailable`.
-const LOCK_WAIT: Duration = Duration::from_secs(1);
+const LOCK_WAIT: Duration = Duration::from_secs(5);
 
 /// Slots in a folder. Clones and other `FolderBackend`s on the same folder act as other devices.
 #[derive(Clone, Debug)]

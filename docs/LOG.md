@@ -7605,3 +7605,11 @@ Plan: address Round 2 adversarial review findings across `runtime` and `web`: ca
 The first failing tests are `crates/runtime/tests/dev_console_text_and_mods.rs` (fails to compile on DT-8 with `E0599` missing `handle_text`, `set_super_key`, and `sync_modifiers`) and `crates/web/tests/dev_tools_web_edge_cases.rs` (`E0599` missing `WebDevTools::sync_modifiers` and `set_super_key`).
 
 Results: both tests in `crates/runtime/tests/dev_console_text_and_mods.rs` and `opening_console_resets_overlay_held_and_accepts_unmapped_key_text` in `crates/web/tests/dev_tools_web_edge_cases.rs` pass. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime -p web` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), `cargo check --offline -p web --no-default-features` (pass), `cargo clippy --offline -p web --target wasm32-unknown-unknown -- -D warnings` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [CS-1] Wait longer for a folder lock so a busy machine does not fail a racing upload
+
+Plan: `a_locked_folder_conforms` failed several times in the gate (g-295, g-377, g-378) with `Unavailable("s is locked by another writer")` from the conformance suite's racing uploads. Two writers race for `<game>/<slot>.lock`; the loser waits up to `LOCK_WAIT` for the winner to finish and release, and then reports a conflict. With `LOCK_WAIT` at one second, a winner slowed by a fully loaded gate machine (two jobs running the whole workspace at once) held the lock past the wait, so the loser gave up as `Unavailable` instead of seeing the conflict. Raise `LOCK_WAIT` to five seconds, still well under `STALE_LOCK` (30 seconds), so a slow but live writer is waited out and only a writer that really holds the lock past five seconds reads as unavailable.
+
+No new test: this is a timing constant, and the existing `a_locked_folder_conforms` and `an_old_lock_is_cleared_and_a_fresh_one_waits` cover both sides (the race resolves as a conflict, and a fresh lock still makes a write give up as `Unavailable`, now after five seconds).
+
+Results: `cargo test -p cloud_saves` passes.
