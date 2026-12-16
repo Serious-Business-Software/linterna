@@ -27,4 +27,6 @@ pub enum NetError {
     UnownedPresent { slot: usize },
     #[error("invalid netplay configuration: {0}")]
     Config(String),
+    #[error("input for slot {slot} at tick {tick} exceeds allowed frontier {max}")]
+    TooFarAhead { slot: usize, tick: u32, max: u32 },
 }

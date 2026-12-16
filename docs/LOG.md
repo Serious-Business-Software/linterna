@@ -7412,3 +7412,11 @@ Plan: split RN-4 into RN-4a and RN-4b so the match-start types and the rollback 
 The first failing test is `crates/netplay/tests/match_start.rs`, which fails to compile on RN-3b (`E0432` unresolved imports `DelayPolicy`, `Fingerprint`, `HostSetup`, `MatchStart` and `E0599` missing `NetError::Config`).
 
 Results: both tests in `crates/netplay/tests/match_start.rs` pass (`match_start_round_trips_and_validates_bounds` and `delay_policy_and_host_setup_hold_match_configuration`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), `cargo test --offline -p netplay -p game` (all passing), and `cargo check --offline -p netplay --target wasm32-unknown-unknown` (pass).
+
+## [RN-4b] Add Timeline initialization, input buffering and frontier tracking
+
+Plan: split the timeline core of RN-4 into RN-4b (initialization, input buffering, O(1) absent-roster frontier handling and absent-slot guards) and RN-4c (speculative ring, advancing, sampler scheduling and stalls) so each commit stays well under the 300-line engine source budget without compressing code. Add `crates/netplay/src/timeline.rs` (`Timeline::new`, `add_input`, `current_tick`, `confirmed` in `u64` arithmetic, `state`, `confirmed_hash`, `stats`, `Advance`, `TimelineStats`) and `NetError::TooFarAhead`. Pre-fill `0..D` idle inputs only for present slots, ignore inputs for slots absent on `tick`, and jump past empty-presence spans in `refresh_inputs_confirmed` in O(1) via `next_roster_change` so an all-absent roster cannot hang.
+
+The first failing test is `crates/netplay/tests/timeline_inputs.rs`, which fails to compile on RN-4a (`E0432` unresolved imports `netplay::Timeline`, `netplay::TimelineStats` and `E0599` missing `NetError::TooFarAhead`).
+
+Results: both tests in `crates/netplay/tests/timeline_inputs.rs` pass (`timeline_new_validates_config_and_handles_all_absent_roster_without_hanging` and `timeline_add_input_validates_bounds_and_ignores_absent_slots`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline -p netplay --all-targets -- -D warnings` (pass), and `cargo test --offline -p netplay` (all passing).
