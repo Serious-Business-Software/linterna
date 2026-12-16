@@ -865,7 +865,9 @@ impl<G: Game> GameRunner<G> {
     #[cfg(not(target_arch = "wasm32"))]
     fn push_desktop_event(&mut self, el: &ActiveEventLoop, event: &WindowEvent) {
         if let WindowEvent::ModifiersChanged(mods) = event {
-            self.console.set_super_held(mods.state().super_key());
+            let s = mods.state();
+            self.console
+                .sync_modifiers(s.shift_key(), s.control_key(), s.alt_key(), s.super_key());
             return;
         }
         if let WindowEvent::Ime(ime) = event {
@@ -875,6 +877,13 @@ impl<G: Game> GameRunner<G> {
             return;
         }
         let Some(report) = window_input(event) else {
+            if self.console.is_open()
+                && let WindowEvent::KeyboardInput { event: key_ev, .. } = event
+                && key_ev.state == winit::event::ElementState::Pressed
+                && let Some(text) = key_ev.text.as_deref()
+            {
+                self.console.handle_text(text);
+            }
             return;
         };
         #[cfg(target_os = "android")]
@@ -892,7 +901,7 @@ impl<G: Game> GameRunner<G> {
         };
         if let WindowInput::Key { code, down, repeat } = report {
             if matches!(code, KeyCode::SuperLeft | KeyCode::SuperRight) {
-                self.console.set_super_held(down);
+                self.console.set_super_key(code == KeyCode::SuperLeft, down);
                 if self.console.is_open() {
                     return;
                 }
@@ -906,6 +915,7 @@ impl<G: Game> GameRunner<G> {
                     let action = self.console.handle_key(key, down, repeat, text);
                     if !was_open && self.console.is_open() {
                         self.console_opened = true;
+                        self.debug.reset_held();
                     }
                     match action {
                         ConsoleAction::Ignored => {}
@@ -922,6 +932,9 @@ impl<G: Game> GameRunner<G> {
                         }
                     }
                 } else if self.console.is_open() {
+                    if down && let Some(text) = text {
+                        self.console.handle_text(text);
+                    }
                     return;
                 }
             } else if let Some(key) = crate::input::desktop::key_code(code)

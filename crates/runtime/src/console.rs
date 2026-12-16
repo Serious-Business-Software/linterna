@@ -37,9 +37,13 @@ const MOD_CTRL_L: u8 = 1 << 2;
 const MOD_CTRL_R: u8 = 1 << 3;
 const MOD_ALT_L: u8 = 1 << 4;
 const MOD_ALT_R: u8 = 1 << 5;
-const MOD_SUPER: u8 = 1 << 6;
+const MOD_SUPER_L: u8 = 1 << 6;
+const MOD_SUPER_R: u8 = 1 << 7;
 const MOD_SHIFT_MASK: u8 = MOD_SHIFT_L | MOD_SHIFT_R;
-const MOD_NON_SHIFT_MASK: u8 = MOD_CTRL_L | MOD_CTRL_R | MOD_ALT_L | MOD_ALT_R | MOD_SUPER;
+const MOD_CTRL_MASK: u8 = MOD_CTRL_L | MOD_CTRL_R;
+const MOD_ALT_MASK: u8 = MOD_ALT_L | MOD_ALT_R;
+const MOD_SUPER_MASK: u8 = MOD_SUPER_L | MOD_SUPER_R;
+const MOD_NON_SHIFT_MASK: u8 = MOD_CTRL_MASK | MOD_ALT_MASK | MOD_SUPER_MASK;
 
 /// Outcome of passing a keyboard event to [`DevConsole::handle_key`].
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -139,13 +143,53 @@ impl DevConsole {
         }
     }
 
-    /// Updates the platform Super/Cmd/Win modifier bit (not part of `runtime::input::KeyCode`).
+    /// Updates the platform Super/Cmd/Win modifier bits (not part of `runtime::input::KeyCode`).
     pub fn set_super_held(&mut self, down: bool) {
         if down {
-            self.mods |= MOD_SUPER;
+            self.mods |= MOD_SUPER_MASK;
         } else {
-            self.mods &= !MOD_SUPER;
+            self.mods &= !MOD_SUPER_MASK;
         }
+    }
+
+    /// Updates the left (`left = true`) or right (`left = false`) Super/Cmd/Win modifier bit
+    /// independently so releasing one keeps the other active.
+    pub fn set_super_key(&mut self, left: bool, down: bool) {
+        let bit = if left { MOD_SUPER_L } else { MOD_SUPER_R };
+        if down {
+            self.mods |= bit;
+        } else {
+            self.mods &= !bit;
+        }
+    }
+
+    /// Reconciles all four modifier groups from a host `ModifiersChanged` report without clobbering
+    /// left/right side tracking when a group is already active.
+    pub fn sync_modifiers(&mut self, shift: bool, ctrl: bool, alt: bool, super_key: bool) {
+        for (active, mask, primary) in [
+            (shift, MOD_SHIFT_MASK, MOD_SHIFT_L),
+            (ctrl, MOD_CTRL_MASK, MOD_CTRL_L),
+            (alt, MOD_ALT_MASK, MOD_ALT_L),
+            (super_key, MOD_SUPER_MASK, MOD_SUPER_L),
+        ] {
+            if !active {
+                self.mods &= !mask;
+            } else if self.mods & mask == 0 {
+                self.mods |= primary;
+            }
+        }
+    }
+
+    /// Appends printable text from an unmapped or unidentified physical key while the console is
+    /// open (such as numpad `/`, `-`, `.` or ISO `IntlBackslash`). Returns `true` when open.
+    pub fn handle_text(&mut self, text: &str) -> bool {
+        if !self.open {
+            return false;
+        }
+        if !self.non_shift_mod_held() {
+            self.append_printable(text);
+        }
+        true
     }
 
     /// Clears tracked modifier and toggle/escape hold state (for example on window focus loss).
@@ -351,21 +395,21 @@ impl DevConsole {
         }
     }
 
+    fn append_printable(&mut self, text: &str) {
+        let remaining = MAX_INPUT_CHARS.saturating_sub(self.input.chars().count());
+        for ch in text.chars().filter(|c| !c.is_control()).take(remaining) {
+            self.input.push(ch);
+            self.history_cursor = None;
+        }
+    }
+
     fn insert_text(&mut self, key: KeyCode, text: Option<&str>) {
         if self.non_shift_mod_held() {
             return;
         }
-        let mut count = self.input.chars().count();
         if let Some(s) = text {
-            for ch in s.chars().filter(|c| !c.is_control()) {
-                if count >= MAX_INPUT_CHARS {
-                    break;
-                }
-                self.input.push(ch);
-                count += 1;
-                self.history_cursor = None;
-            }
-        } else if count < MAX_INPUT_CHARS
+            self.append_printable(s);
+        } else if self.input.chars().count() < MAX_INPUT_CHARS
             && let Some(ch) = key_to_ascii(key, self.shift_held())
         {
             self.input.push(ch);

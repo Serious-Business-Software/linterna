@@ -52,9 +52,19 @@ impl WebDevTools {
         self.overlay.reset_held();
     }
 
-    /// Updates the browser Super/Cmd/Meta modifier bit.
+    /// Updates the browser Super/Cmd/Meta modifier bits.
     pub fn set_super_held(&mut self, down: bool) {
         self.console.set_super_held(down);
+    }
+
+    /// Updates left (`left = true`) or right (`left = false`) Super/Cmd/Meta independently.
+    pub fn set_super_key(&mut self, left: bool, down: bool) {
+        self.console.set_super_key(left, down);
+    }
+
+    /// Reconciles Shift, Control, Alt, and Super modifier state from `ModifiersChanged`.
+    pub fn sync_modifiers(&mut self, shift: bool, ctrl: bool, alt: bool, super_key: bool) {
+        self.console.sync_modifiers(shift, ctrl, alt, super_key);
     }
 
     /// Returns `true` if held game keys should be cleared this frame (while the console is open,
@@ -80,6 +90,7 @@ impl WebDevTools {
                 let action = self.console.handle_key(code, down, repeat, text);
                 if !was_open && self.console.is_open() {
                     self.opened_since_frame = true;
+                    self.overlay.reset_held();
                 }
                 match action {
                     ConsoleAction::Ignored => {}
@@ -96,6 +107,9 @@ impl WebDevTools {
                     }
                 }
             } else if self.console.is_open() {
+                if down && let Some(text) = text {
+                    self.console.handle_text(text);
+                }
                 return true;
             }
         } else if let Some(code) = key

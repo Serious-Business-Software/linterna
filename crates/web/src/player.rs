@@ -626,20 +626,22 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 }
             }
             WindowEvent::ModifiersChanged(mods) => {
-                self.dev.set_super_held(mods.state().super_key());
+                let s = mods.state();
+                self.dev
+                    .sync_modifiers(s.shift_key(), s.control_key(), s.alt_key(), s.super_key());
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
                 }
-                if matches!(
-                    event.physical_key,
-                    PhysicalKey::Code(
-                        winit::keyboard::KeyCode::SuperLeft | winit::keyboard::KeyCode::SuperRight
-                    )
-                ) {
-                    self.dev.set_super_held(down);
+                if let PhysicalKey::Code(
+                    code @ (winit::keyboard::KeyCode::SuperLeft
+                    | winit::keyboard::KeyCode::SuperRight),
+                ) = event.physical_key
+                {
+                    self.dev
+                        .set_super_key(code == winit::keyboard::KeyCode::SuperLeft, down);
                     if self.dev.console.is_open() {
                         return;
                     }
