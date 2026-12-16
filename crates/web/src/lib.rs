@@ -2,6 +2,7 @@
 //! Linterna in the browser: the same game, the same simulation, drawn into a canvas with wgpu (WebGPU, or WebGL2 as
 //! the fallback) on winit's web event loop.
 
+pub mod dev_tools;
 #[cfg(target_arch = "wasm32")]
 mod gfx;
 pub mod input;

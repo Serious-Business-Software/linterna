@@ -373,6 +373,42 @@ The same numbers are there without a window: `linterna::runtime::overlay::Overla
 
 A second line under the panel shows frames per second and where a frame's time goes: the sim ticks it ran, its drawing (the game's draw after each tick, then building and presenting the frame) and the audio player, each the median over recent frames. Headless, `OverlayMeter::times()` gives them as `linterna::runtime::overlay::FrameTimes`. The web player always starts with the overlay hidden; F3 shows it there.
 
+## Profiling and the developer console
+
+To see which part of `tick` or `draw` is slow, mark named sections with `ctx.scope` in `tick` and `out.scope` in `draw`. Scope names are `&'static str`, and scopes nest arbitrarily:
+
+```rust
+fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+    ctx.scope("physics", |ctx| {
+        ctx.scope("broadphase", |_| update_grid(state));
+        step_bodies(state, inputs, ctx);
+    });
+    ctx.scope("ai", |ctx| step_ai(state, ctx));
+}
+
+fn draw(state: &State, out: &mut DrawList) {
+    out.scope("world", |out| draw_world(state, out));
+    out.scope("hud", |out| draw_hud(state, out));
+}
+```
+
+The `game` crate never reads a clock itself. The desktop window and web player supply a monotonic clock out of band through `game::profile::ScopeRecorder` and `Session::step_profiled` / `DrawList::with_profiler`, wrapping each tick in `"tick"` and each draw in `"draw"`. Headless sessions, replays, tests and agent tools attach no recorder, so every `scope` call is a single null-pointer check and records nothing. Timings never enter state, `TickEvents`, state hashes, recorded inputs, replays or captures. Up to `game::profile::MAX_SCOPES_PER_TICK` (256) scopes are stored per tick; extra scopes are counted in `TickProfile::dropped` and not stored.
+
+With the debug overlay shown (F3), press F4 to switch between the stats panel and the profiler view: the slowest scopes by median and 99th percentile over recent ticks, nested, with each scope's share of the tick. Headless, `linterna::runtime::profiler::Profiler` aggregates ticks and returns a `ProfilerSummary` with `lines()` and `describe()`, matching `OverlayStats`.
+
+To inspect a timeline in `chrome://tracing` or Perfetto, export the last N recorded ticks as Chrome Trace Event JSON (`ph: "X"` complete events in relative microseconds) via `linterna::runtime::trace::to_chrome_json` or `write_chrome_trace`, or from the console with `trace <ticks> <path>`.
+
+Press Backquote (`` ` ``) in the desktop window or the web player to open the developer console at the bottom of the screen. Like the overlay, it draws on a copy of the frame's draw list and never touches the session. While it is open, keyboard input goes to the console rather than the game; press Backquote or Escape to close it and return input. Up and Down arrows step through command history, and recent output lines scroll above the input line. A game that uses Backquote itself disables the console key with one line in its `Game` impl:
+
+```rust
+impl Game for CoinRush {
+    // ...
+    const DEV_CONSOLE_KEY: bool = false;
+}
+```
+
+Built-in commands are all runner-side and read-only so they never invalidate replays: `help`, `overlay` (toggle the debug overlay), `profile` (toggle the profiler view), `hash` (current tick and full 16-hex state hash), `state <json-pointer>` (value at an RFC 6901 pointer in the state's JSON, as `game::query` reads it), `trace <ticks> <path>` (write Chrome trace JSON), and `save-replay <path>` (write the session's replay JSON). State-mutating commands are out of scope because they would break replays, and `pause`, `resume`, `step` and `speed` are omitted because the windowed and web runners do not have a runner-side paused-stepping or time-scaling path. In the web player, `trace` and `save-replay` print that they are not available on the web.
+
 ## Achievements and high scores
 
 A game declares its achievements and high-score tables as fixed lists and reports them from `tick`. The reports are events, like sounds and rumble, so they never change the state, a hash or a replay. The window, the iPhone and iPad app and the web player record them on the device, show a toast when an achievement unlocks, and keep them between runs. Headless runs, replays and the agent tools never write anything.

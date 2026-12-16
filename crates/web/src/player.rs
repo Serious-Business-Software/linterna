@@ -1,8 +1,9 @@
 //! The winit web event loop for one game: draws the game's draw list into the canvas.
 
+use crate::dev_tools::WebDevTools;
 use crate::gfx::init_gfx;
 use crate::input::{
-    WebGamepads, WebInput, cursor_event, key_event, mouse_button_event, wheel_event,
+    WebGamepads, WebInput, cursor_event, key, key_event, mouse_button_event, wheel_event,
 };
 use crate::launch::{BrowserClock, WebProfile};
 use crate::progress::WebProgress;
@@ -21,7 +22,7 @@ use runtime::game_runner::{apply_shell_settings, frame_tick_budget};
 use runtime::gfx::Gfx;
 use runtime::input::{DefaultResolver, InputBackend, LiveInput};
 use runtime::launch::{LaunchDriver, LiveSession, SeedPolicy};
-use runtime::overlay::{DebugOverlay, OverlayMeter};
+use runtime::overlay::OverlayMeter;
 use runtime::plans::Plans;
 use runtime::progress::ProgressKeeper;
 use runtime::runner_ui::RunnerUi;
@@ -36,6 +37,7 @@ use web_time::Instant;
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::PhysicalKey;
 use winit::platform::web::{EventLoopExtWebSys, WindowAttributesExtWebSys};
 use winit::window::{Window, WindowId};
 
@@ -182,8 +184,8 @@ struct Player<G: Game> {
     prev: DrawList,
     curr: DrawList,
     plans: Plans,
-    /// Whether the debug overlay is shown (F3), its numbers, and the draw list with its panel added.
-    debug: DebugOverlay,
+    /// Debug overlay (F3), profiler view (F4), and developer console (Backquote), plus overlay meter and draw list.
+    dev: WebDevTools,
     meter: OverlayMeter,
     overlay: DrawList,
     /// Sound captions, kept while `crate::captions_on()` (QW-4); none without audio.
@@ -222,7 +224,9 @@ impl<G: Game> Player<G> {
         }
         let mut text = self.text_queue.borrow_mut();
         for event in text.drain(..) {
-            self.host.push(event);
+            if !self.dev.console.is_open() {
+                self.host.push(event);
+            }
         }
     }
 
@@ -275,6 +279,7 @@ impl<G: Game> Player<G> {
     /// the end watch, the tick clock's leftover time, the UI's focus and text editing, and the status `status()`
     /// reports (tick 0, the new hash, no checkpoint or end yet).
     fn reset_session_state(&mut self) {
+        self.dev.clear_profiler();
         self.prev.clear();
         self.curr.clear();
         let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
@@ -382,9 +387,13 @@ impl<G: Game> Player<G> {
                 self.meter.audio(nanos_since(started));
             }
             let settings = G::audio_settings(state);
+            self.dev.recorder.reset();
             let started = Instant::now();
-            self.live.step(&inputs);
-            self.meter.tick(nanos_since(started));
+            let tick_tok = self.dev.recorder.enter("tick");
+            self.live.step_profiled(&inputs, &mut self.dev.recorder);
+            self.dev.recorder.exit(tick_tok);
+            let tick_ns = nanos_since(started);
+            self.meter.tick(tick_ns);
             for warning in self.live.take_warnings() {
                 web_sys::console::warn_1(&format!("profile: {warning}").into());
             }
@@ -424,14 +433,22 @@ impl<G: Game> Player<G> {
             let started = Instant::now();
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
-            draw::<G>(
-                self.live.session().state(),
-                self.progress.progress(),
-                (self.platform, self.screen_view),
-                &mut self.curr,
-            );
+            let draw_tok = self.dev.recorder.enter("draw");
+            let state = self.live.session().state();
+            let record = self.progress.progress();
+            let on = (self.platform, self.screen_view);
+            self.curr.with_profiler(&mut self.dev.recorder, |out| {
+                draw::<G>(state, record, on, out)
+            });
+            self.dev.recorder.exit(draw_tok);
             self.plans.advance::<G>(self.live.session().state());
-            self.meter.draw(nanos_since(started));
+            let draw_ns = nanos_since(started);
+            self.meter.draw(draw_ns);
+            self.dev.profiler.record_tick(
+                self.live.session().tick_index(),
+                tick_ns.saturating_add(draw_ns),
+                self.dev.recorder.take_profile(),
+            );
             if self.live.session().tick_index() == self.checkpoint {
                 let hash = self.live.session().hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
@@ -475,7 +492,7 @@ impl<G: Game> Player<G> {
                 .as_ref()
                 .map(|c| c.lines())
                 .unwrap_or_default();
-            let shown = self.debug.is_shown() || self.toasts.is_shown() || !captions.is_empty();
+            let shown = self.dev.is_drawn() || self.toasts.is_shown() || !captions.is_empty();
             let curr = if shown || self.ui.shows() {
                 self.overlay.clear();
                 for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
@@ -485,12 +502,10 @@ impl<G: Game> Player<G> {
                 for warning in self.ui.draw::<G>(state, &mut self.overlay) {
                     web_sys::console::warn_1(&format!("ui: {warning:?}").into());
                 }
-                if self.debug.is_shown() {
-                    let items = self.curr.items().len();
-                    let stats = self.meter.stats(tick, self.live.session().hash(), items);
-                    stats.draw(&mut self.overlay);
-                    self.meter.times().draw(&mut self.overlay);
-                }
+                let items = self.curr.items().len();
+                let stats = self.meter.stats(tick, self.live.session().hash(), items);
+                self.dev
+                    .draw_into(&mut self.overlay, stats, self.meter.times(), G::SCREEN.size);
                 self.toasts.draw_on(&mut self.overlay, G::SCREEN.size);
                 let env = &self.ui.host().env;
                 runtime::captions::draw_on(
@@ -579,8 +594,11 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 self.background(!focused);
                 self.focused = focused;
                 self.host.focus(focused);
-                if !focused && let Some(touch) = self.touch.as_ref() {
-                    touch.cancel();
+                if !focused {
+                    self.dev.reset_modifiers();
+                    if let Some(touch) = self.touch.as_ref() {
+                        touch.cancel();
+                    }
                 }
             }
             WindowEvent::CursorLeft { .. } => self.host.pointer_left(),
@@ -608,9 +626,21 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
                 }
-                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat)
-                    && !self.debug.takes(&event)
-                {
+                let code = match event.physical_key {
+                    PhysicalKey::Code(c) => key(c),
+                    _ => None,
+                };
+                if self.dev.handle_key(
+                    code,
+                    down,
+                    event.repeat,
+                    event.text.as_deref(),
+                    self.ui.host().editing(),
+                    self.live.session(),
+                ) {
+                    return;
+                }
+                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
                     self.host.device(event);
                 }
             }
@@ -723,7 +753,7 @@ pub(crate) fn run<G: Game + 'static>(
         prev,
         curr,
         plans,
-        debug: DebugOverlay::for_game::<G>(false),
+        dev: WebDevTools::for_game::<G>(),
         meter: OverlayMeter::default(),
         overlay: DrawList::default(),
         progress,

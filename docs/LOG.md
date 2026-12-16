@@ -7565,3 +7565,11 @@ Plan: add screen-space rendering (`DRAW_ID = 0x7f20_0000`, `VISIBLE_OUTPUT_LINES
 The first failing test is `crates/runtime/tests/dev_console_draw.rs`, which fails to compile on DT-4b (`E0432` unresolved `DRAW_ID` and `VISIBLE_OUTPUT_LINES`; `E0599` missing `DevConsole::draw` and `DevConsole::draw_on`).
 
 Results: all three tests in `crates/runtime/tests/dev_console_draw.rs` pass (`closed_console_draws_nothing`, `open_console_draws_scrolling_output_above_input_line_in_screen_space`, and `console_draw_on_fits_portrait_screen_and_truncates_long_lines`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo check --offline -p runtime --no-default-features` (pass), `cargo check --offline -p runtime --target wasm32-unknown-unknown --no-default-features --features audio` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
+
+## [DT-6] Wire profiler and developer console into the web player and document in GUIDE
+
+Plan: add `crates/web/src/dev_tools.rs` with `WebDevTools` (compiled on both native and wasm32) combining `DebugOverlay`, `Profiler`, `ScopeRecorder`, and `DevConsole` on `ConsoleTarget::Web`, and wire it into `crates/web/src/player.rs` so the web player records `"tick"` and `"draw"` scopes, switches to the profiler panel on F4 while the overlay is shown, opens the developer console on Backquote (consuming keyboard and DOM text input while open), and reports `trace` and `save-replay` as unavailable on the web (since `crates/web` has no browser download path). Add the "Profiling and the developer console" section to `docs/GUIDE.md` with an example of `ctx.scope` and `out.scope`.
+
+The first failing test is `crates/web/tests/dev_tools_web.rs`, which fails to compile on DT-5 (`E0432` unresolved import `web::dev_tools`).
+
+Results: `web_dev_tools_switch_profiler_view_and_run_web_console_commands` in `crates/web/tests/dev_tools_web.rs` passes. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p web` (all passing), `cargo check --offline -p web --no-default-features` (pass), `cargo clippy --offline -p web --target wasm32-unknown-unknown -- -D warnings` (pass), and `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass).
