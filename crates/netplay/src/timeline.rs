@@ -1,9 +1,9 @@
-//! Rollback timeline core: confirmed history, speculative ring, advancing and stalls (rules 4 to 6).
+//! Rollback timeline core: confirmed history, speculative ring, advancing, rollback and stalls (rules 4 to 7, 42).
 
 use crate::{MatchStart, NetError, Roster, SlotInput, merge, predict};
 use fixed::StateHash;
 use game::session::{Session, prepare_inputs};
-use game::{Game, Inputs, StateHasher, TickCtx};
+use game::{Event, EventPositions, Game, Inputs, StateHasher, TickCtx};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -30,12 +30,24 @@ pub struct TimelineStats {
     pub stalls: u64,
 }
 
-struct RingEntry {
+/// Events emitted by one simulated tick, tagged with the tick index and whether that tick is confirmed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TickEventsAt {
+    pub tick: u32,
+    pub events: Vec<Event>,
+    pub positions: EventPositions,
+    pub confirmed: bool,
+}
+
+struct RingEntry<S> {
     tick: u32,
+    state_before: S,
     slots: [SlotInput; 4],
     present: u8,
     merged: Inputs,
     hash: StateHash,
+    events: Vec<Event>,
+    positions: EventPositions,
 }
 
 /// The rollback core for one game: confirmed history plus a speculative ring. Pure and I/O-free.
@@ -50,9 +62,11 @@ pub struct Timeline<G: Game> {
     state: G::State,
     known: [BTreeMap<u32, SlotInput>; 4],
     inputs_confirmed: Option<u32>,
-    ring: VecDeque<RingEntry>,
+    ring: VecDeque<RingEntry<G::State>>,
     confirmed_inputs: Vec<Inputs>,
     confirmed_hashes: Vec<StateHash>,
+    last_events: Vec<TickEventsAt>,
+    pending_confirmed_events: Vec<TickEventsAt>,
     stats: TimelineStats,
 }
 
@@ -103,6 +117,8 @@ impl<G: Game> Timeline<G> {
             ring: VecDeque::new(),
             confirmed_inputs: Vec::new(),
             confirmed_hashes: Vec::new(),
+            last_events: Vec::new(),
+            pending_confirmed_events: Vec::new(),
             stats: TimelineStats::default(),
         };
         tl.refresh_inputs_confirmed();
@@ -128,17 +144,19 @@ impl<G: Game> Timeline<G> {
         let clean = input.clamped();
         self.known[slot].entry(tick).or_insert(clean);
         self.refresh_inputs_confirmed();
+        self.confirm_matching_prefix();
         Ok(())
     }
 
-    /// Runs new ticks toward `target`, at most `P + 1` per call and never past `C + P` (rules 4, 5, 6).
-    /// Before each new tick `t`, calls `sample` with the state before `t` and schedules its outputs for `t + D`.
+    /// Runs any rollback re-run (rule 7) then up to `P + 1` new ticks toward `target`, never past `C + P` (rules 4
+    /// to 7). Before each new tick `t`, calls `sample` with the state before `t` and schedules its outputs for `t + D`.
     pub fn advance_to(
         &mut self,
         target: u32,
         sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Advance {
-        self.confirm_matching_prefix();
+        self.last_events.clear();
+        let (reran, rolled_back_from) = self.reconcile_ring();
         let mut ran = 0u32;
         let mut stalled = false;
         let max_new = u32::from(self.prediction) + 1;
@@ -153,8 +171,8 @@ impl<G: Game> Timeline<G> {
         }
         Advance {
             ran,
-            reran: 0,
-            rolled_back_from: None,
+            reran,
+            rolled_back_from,
             stalled,
         }
     }
@@ -179,6 +197,16 @@ impl<G: Game> Timeline<G> {
     pub fn confirmed_hash(&self, tick: u32) -> Option<StateHash> {
         let idx = tick.checked_sub(self.start_tick)? as usize;
         self.confirmed_hashes.get(idx).copied()
+    }
+
+    /// Events of ticks run or re-run by the last [`Timeline::advance_to`], tagged with whether each is confirmed.
+    pub fn take_events(&mut self) -> Vec<TickEventsAt> {
+        std::mem::take(&mut self.last_events)
+    }
+
+    /// Events of every tick newly confirmed since the last call, in tick order (rule 42).
+    pub fn take_confirmed_events(&mut self) -> Vec<TickEventsAt> {
+        std::mem::take(&mut self.pending_confirmed_events)
     }
 
     /// Cumulative timeline statistics.
@@ -267,8 +295,35 @@ impl<G: Game> Timeline<G> {
                 break;
             }
             let entry = self.ring.pop_front().expect("checked non-empty");
-            self.commit_confirmed(entry.merged, entry.hash);
+            self.commit_confirmed(
+                entry.tick,
+                entry.merged,
+                entry.hash,
+                entry.events,
+                entry.positions,
+            );
         }
+    }
+
+    fn reconcile_ring(&mut self) -> (u32, Option<u32>) {
+        self.confirm_matching_prefix();
+        let mismatch = self.ring.iter().position(|entry| {
+            let (slots, present) = self.resolve_tick_inputs(entry.tick);
+            entry.slots != slots || entry.present != present
+        });
+        let Some(idx) = mismatch else {
+            return (0, None);
+        };
+        let rollback_tick = self.ring[idx].tick;
+        self.state = self.ring[idx].state_before.clone();
+        self.ring.truncate(idx);
+        let depth = self.current - rollback_tick;
+        self.stats.rollbacks += 1;
+        self.stats.deepest_rollback = self.stats.deepest_rollback.max(depth);
+        for tick in rollback_tick..self.current {
+            self.step_tick(tick, true);
+        }
+        (depth, Some(rollback_tick))
     }
 
     fn run_new_tick(&mut self, sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>) {
@@ -286,30 +341,64 @@ impl<G: Game> Timeline<G> {
             }
             self.refresh_inputs_confirmed();
         }
+        self.step_tick(tick, false);
+    }
+
+    fn step_tick(&mut self, tick: u32, is_rerun: bool) {
         let (slots, present) = self.resolve_tick_inputs(tick);
+        let confirm_now = self.ring.is_empty() && self.tick_inputs_known(tick);
+        let state_before = (!confirm_now).then(|| self.state.clone());
         let (merged_raw, candidates) = merge(&slots, present);
         let (prepared, _) = prepare_inputs::<G>(&self.state, &merged_raw, &candidates);
         let mut ctx = TickCtx::new(self.seed, tick);
         G::tick(&mut self.state, &prepared, &mut ctx);
         let hash = hash_state::<G>(&self.state);
-        self.current += 1;
-        self.stats.ticks_run += 1;
-        if self.ring.is_empty() && self.tick_inputs_known(tick) {
-            self.commit_confirmed(prepared, hash);
+        let events = ctx.events().to_vec();
+        let positions = ctx.event_positions().clone();
+        if is_rerun {
+            self.stats.ticks_rerun += 1;
         } else {
+            self.current += 1;
+            self.stats.ticks_run += 1;
+        }
+        self.last_events.push(TickEventsAt {
+            tick,
+            events: events.clone(),
+            positions: positions.clone(),
+            confirmed: confirm_now,
+        });
+        if let Some(before) = state_before {
             self.ring.push_back(RingEntry {
                 tick,
+                state_before: before,
                 slots,
                 present,
                 merged: prepared,
                 hash,
+                events,
+                positions,
             });
+        } else {
+            self.commit_confirmed(tick, prepared, hash, events, positions);
         }
     }
 
-    fn commit_confirmed(&mut self, merged: Inputs, hash: StateHash) {
+    fn commit_confirmed(
+        &mut self,
+        tick: u32,
+        merged: Inputs,
+        hash: StateHash,
+        events: Vec<Event>,
+        positions: EventPositions,
+    ) {
         self.confirmed_inputs.push(merged);
         self.confirmed_hashes.push(hash);
+        self.pending_confirmed_events.push(TickEventsAt {
+            tick,
+            events,
+            positions,
+            confirmed: true,
+        });
     }
 }
 

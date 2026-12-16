@@ -17,4 +17,4 @@ pub use input::{SlotInput, local_slots};
 pub use merge::{merge, predict};
 pub use roster::{PeerId, Roster};
 pub use start::{DelayPolicy, Fingerprint, HostSetup, MatchStart};
-pub use timeline::{Advance, Timeline, TimelineStats};
+pub use timeline::{Advance, TickEventsAt, Timeline, TimelineStats};
