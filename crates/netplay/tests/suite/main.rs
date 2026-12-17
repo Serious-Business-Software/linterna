@@ -10,6 +10,8 @@ mod control_roles;
 mod control_validate;
 #[path = "../counter_conformance.rs"]
 mod counter_conformance;
+#[path = "../desync_report.rs"]
+mod desync_report;
 #[path = "../fingerprint.rs"]
 mod fingerprint;
 #[path = "../links.rs"]

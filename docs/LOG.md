@@ -9646,3 +9646,11 @@ Plan: second part of RN-13. Add `crates/netplay/src/peer/sync.rs` and wire it in
 First failing test: `crates/netplay/tests/peer_time_sync.rs` failed to compile on `RN-13-1` (`E0609`: no fields `stalled`, `slowed` on `Update`).
 
 Results: `cargo test -p netplay --test peer_time_sync --test clock_owed` (all passed: tests 23 for 4-tick and 20-tick leads and test 33 for 30-tick waiting status), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 256 lines (+243/-13).
+
+## [RN-14-1] Add DesyncReport model and aligned RecordDigest block hashing
+
+Plan: first part of RN-14 (split into `RN-14-1` `desync.rs` data model and digest helpers, and `RN-14-2` `Peer` checksum/desync/ReplayChunk protocol exchange). Add `crates/netplay/src/desync.rs` implementing `DesyncReport` (JSON-serializable with hex `StateHash` maps for `desync.json`), `build_desync_report` (finding `first_differing_tick` and 3+-member `majority_hash`, rule 24), `record_digest_blocks` (FNV-1a 64 over aligned complete blocks of rule 26 merged-inputs bytes followed by `StateHash` as `u64` little-endian, rule 22), and `compare_record_digests`.
+
+First failing test: `crates/netplay/tests/desync_report.rs` failed to compile on `RN-13-2` (`E0432`: unresolved import `netplay::desync`).
+
+Results: `cargo test -p netplay --test desync_report` (2 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 206 lines (+206/-0).

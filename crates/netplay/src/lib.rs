@@ -8,6 +8,7 @@
 pub mod clock;
 pub mod conformance;
 pub mod control;
+pub mod desync;
 pub mod error;
 pub mod fingerprint;
 pub mod input;
@@ -24,6 +25,7 @@ pub mod timeline;
 pub mod transport;
 pub mod wire;
 
+pub use desync::DesyncReport;
 pub use error::NetError;
 pub use fingerprint::{FINGERPRINT_TICKS, fingerprint};
 pub use input::{SlotInput, local_slots};
