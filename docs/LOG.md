@@ -8271,3 +8271,11 @@ Plan: record the owner's three calls of 2026-12-17 in the contract and plan: no 
 No test: docs only.
 
 Results: no em dashes, emojis or hard-wrapped paragraphs in the changed lines.
+
+## [SK-1a1] Saturating `Fx` arithmetic and exact decimals
+
+Plan: first half of the contract's SK-1a, split because SK-1a's three files come to about 400 lines. `fixed::Sat`, the saturation counter of rule 7, and `Fx::add_sat`, `sub_sat`, `mul_sat`, `div_sat` with their counted `_c` forms: each computes in `i64` (division in `i128`), floors like `*` and `/`, and clamps to `Fx`'s range; division by zero gives the signed maximum (0 for 0 / 0) and counts. `fixed::decimal_scaled`, `decimal_product_scaled` and `Fx::from_decimal` (rule 3) read `-?d+(.d+)?([eE][+-]?d+)?`, multiply the digit strings exactly in base 10, and round once to nearest, ties to even; text with more than 64 significant digits is refused as out of range, so the work stays linear in the input.
+
+First failing test: `crates/fixed/tests/decimals.rs` (contract test 3); fails to compile on the parent (`E0432` unresolved imports `fixed::Sat`, `fixed::decimal_product_scaled`, `fixed::decimal_scaled`).
+
+Results: `cargo test -p fixed --test decimals` (6 passed). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
