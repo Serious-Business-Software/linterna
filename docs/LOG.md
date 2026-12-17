@@ -8751,3 +8751,12 @@ Plan: fixes from the reviewer's pass over the branch. Two blockers: the DragonBo
 First failing test: `crates/devtools/tests/skel_import_hostile.rs` (mirrored minimums in `slotPose`, `bonePose` and an `ffd` frame; a 4097-vertex DragonBones mesh, an 8193-triangle mesh, a 4097-vertex Spine mesh; three 1024-key deform timelines on a 2048-vertex mesh in each reader; a skin named with quotes and a backslash, referenced by a deform); on the parent the first panics with an overflow on negation, the second builds the oversized DragonBones meshes, the third allocates every key, and the fourth names the skin with escaped text, so its deform's skin is unknown.
 
 Results: `cargo test -p devtools` (pass, 80). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass). Engine lines: 77 added, 26 removed.
+## [DG-P] Game seams for design by goals: unrecorded sessions and public condition checks
+
+Plan: rule 8a of the design-by-goals contract (`docs/superpowers/specs/2026-12-17-design-by-goals-contract.md`). `Condition::check` and `Condition::eval` are the private `validate_for_eval` and `matches` made public under these names; the replay queries and `holds` call them. `Session::unrecorded(config, seed)` is a session that keeps only the current state, tick and hash plus, in a new `last` field, the last tick's events and positions: it appends nothing to its input, hash or event logs and keeps no snapshots (neither `build`'s tick-0 snapshot nor `with_state`'s). On it `try_record`, `seek` and `seek_with` return the new `SessionError::Unrecorded` and `record` panics naming the cause. The agent's `SessionError` match gains the arm (a replay error). Goal runs (DG-3a) use it so a run's memory does not grow with its length.
+
+First failing test: `crates/game/tests/unrecorded_session.rs` (conformance test 0, with its own small game that emits events with and without positions); fails to compile on the parent (`E0599` no function or associated item named `unrecorded`, no method named `check` and `eval`, no variant `Unrecorded`).
+
+Results: `cargo test -p game --test unrecorded_session` (3 passed); `cargo test -p game` (every test passes); `cargo clippy -p game -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

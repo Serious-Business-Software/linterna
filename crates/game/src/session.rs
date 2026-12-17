@@ -29,6 +29,8 @@ pub enum SessionError {
     PastEnd { tick: u32, last: u32 },
     #[error("the session resumed at tick {start}, so it holds no replay from tick 0")]
     Resumed { start: u32 },
+    #[error("the session is unrecorded, so it holds no replay and cannot seek")]
+    Unrecorded,
 }
 
 /// One game, its seed, and everything needed to move to any recorded tick and to record a replay.
@@ -48,6 +50,10 @@ pub struct Session<G: Game> {
     snapshots: Vec<(u32, G::State)>,
     edited_at: Option<u32>,
     rejection: Option<Rejection>,
+    /// False for [`Session::unrecorded`]: no input, hash or event logs and no snapshots.
+    recorded: bool,
+    /// The last tick's events and positions, kept only when unrecorded (the logs hold them otherwise).
+    last: TickEvents,
 }
 
 /// Snapshots kept at most; past this every other one is dropped and the interval doubles.
@@ -65,6 +71,20 @@ impl<G: Game> Session<G> {
             problem: e.to_string(),
         })?;
         Session::build(json, &config, seed, None, snapshot_every)
+    }
+
+    /// A session that keeps only the current state, tick, hash and the last tick's events (design-by-goals rule 8a):
+    /// it appends nothing to its input, hash or event logs and keeps no snapshots, so a long run costs no memory for
+    /// its length. Its states, hashes and events equal a recorded session's for the same inputs. It cannot record a
+    /// replay or seek ([`SessionError::Unrecorded`]).
+    pub fn unrecorded(config: G::Config, seed: u32) -> Result<Session<G>, SessionError> {
+        let json =
+            serde_json::to_value(&config).map_err(|e| SessionError::Config(e.to_string()))?;
+        let mut session = Session::build(json, &config, seed, None, u32::MAX)
+            .map_err(|e| SessionError::Config(e.to_string()))?;
+        session.snapshots = Vec::new();
+        session.recorded = false;
+        Ok(session)
     }
 
     /// Like `new`, with the host's launch context, which the session keeps and records.
@@ -218,6 +238,8 @@ impl<G: Game> Session<G> {
             events_log: Vec::new(),
             edited_at: None,
             rejection: None,
+            recorded: true,
+            last: TickEvents::default(),
         })
     }
 
@@ -252,6 +274,10 @@ impl<G: Game> Session<G> {
         }
         self.tick += 1;
         let hash = self.hash();
+        if !self.recorded {
+            self.last = ctx.into_output();
+            return hash;
+        }
         self.inputs.push(*inputs);
         self.hashes.push(hash);
         self.events_log.push(ctx.into_output());
@@ -294,6 +320,10 @@ impl<G: Game> Session<G> {
     pub fn with_state<R>(&mut self, edit: impl FnOnce(&mut G::State) -> R) -> R {
         self.truncate_future();
         let out = edit(&mut self.state);
+        if !self.recorded {
+            self.edited_at.get_or_insert(self.tick);
+            return out;
+        }
         self.snapshots.retain(|(t, _)| *t < self.tick);
         self.snapshots.push((self.tick, self.state.clone()));
         self.thin_snapshots();
@@ -341,6 +371,9 @@ impl<G: Game> Session<G> {
     }
 
     fn current_events(&self) -> Option<&TickEvents> {
+        if !self.recorded {
+            return Some(&self.last);
+        }
         (self.tick - self.start)
             .checked_sub(1)
             .and_then(|index| self.events_log.get(index as usize))
@@ -378,6 +411,9 @@ impl<G: Game> Session<G> {
         tick: u32,
         mut keep_going: impl FnMut(u32, u32) -> bool,
     ) -> Result<Option<StateHash>, SessionError> {
+        if !self.recorded {
+            return Err(SessionError::Unrecorded);
+        }
         let last = self.start + self.inputs.len() as u32;
         if tick > last {
             return Err(SessionError::PastEnd { tick, last });
@@ -408,6 +444,9 @@ impl<G: Game> Session<G> {
     /// The replay of this session, or `Resumed` for a session resumed from a saved state, whose replay could not
     /// start from tick 0.
     pub fn try_record(&self) -> Result<GameReplay, SessionError> {
+        if !self.recorded {
+            return Err(SessionError::Unrecorded);
+        }
         match self.start {
             0 => Ok(self.record()),
             start => Err(SessionError::Resumed { start }),
@@ -415,8 +454,13 @@ impl<G: Game> Session<G> {
     }
 
     /// The replay of this session. For a resumed session it holds only the ticks from [`Session::start_tick`] on and
-    /// will not verify from the config; use [`Session::try_record`] where that matters.
+    /// will not verify from the config; use [`Session::try_record`] where that matters. Panics on an unrecorded
+    /// session, which holds no inputs to record.
     pub fn record(&self) -> GameReplay {
+        assert!(
+            self.recorded,
+            "Session::record on an unrecorded session (Session::unrecorded keeps no inputs)"
+        );
         GameReplay {
             version: match self.launch {
                 Some(_) => GAME_REPLAY_LAUNCH_VERSION,
@@ -460,6 +504,8 @@ impl<G: Game> Clone for Session<G> {
             snapshots: self.snapshots.clone(),
             edited_at: self.edited_at,
             rejection: self.rejection,
+            recorded: self.recorded,
+            last: self.last.clone(),
         }
     }
 }

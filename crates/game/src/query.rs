@@ -140,7 +140,9 @@ impl Condition {
         }
     }
 
-    fn validate_for_eval(&self) -> Result<(), QueryError> {
+    /// Checks the condition before evaluation: a valid pointer, and an integer value for an ordered comparison.
+    /// [`Condition::eval`] assumes this passed.
+    pub fn check(&self) -> Result<(), QueryError> {
         validate_pointer(&self.pointer, true)?;
         if matches!(self.op, Op::Lt | Op::Le | Op::Gt | Op::Ge) && as_integer(&self.value).is_none()
         {
@@ -152,11 +154,13 @@ impl Condition {
     /// Whether the condition holds on `state`, a game's JSON state. A missing pointer does not hold; an ordered
     /// comparison on a value that is not an integer is an error.
     pub fn holds(&self, state: &Value) -> Result<bool, QueryError> {
-        self.validate_for_eval()?;
-        self.matches(state)
+        self.check()?;
+        self.eval(state)
     }
 
-    fn matches(&self, state: &Value) -> Result<bool, QueryError> {
+    /// Whether the condition holds on `state`, without [`Condition::check`]: a missing pointer does not hold, and an
+    /// ordered comparison on a state value that is not an integer is an error.
+    pub fn eval(&self, state: &Value) -> Result<bool, QueryError> {
         let Some(actual) = state.pointer(&self.pointer) else {
             return Ok(false);
         };
@@ -240,7 +244,7 @@ fn eval_tick<G: Game>(s: &Session<G>, tick: u32, cond: &Condition) -> Result<boo
     let state = s
         .state_json()
         .map_err(|e| step_failed(tick, e.to_string()))?;
-    cond.matches(&state)
+    cond.eval(&state)
 }
 
 fn eval_replay<G: Game>(
@@ -248,7 +252,7 @@ fn eval_replay<G: Game>(
     cond: &Condition,
     mut on_tick: impl FnMut(u32, bool) -> ControlFlow<()>,
 ) -> Result<(), QueryError> {
-    cond.validate_for_eval()?;
+    cond.check()?;
     let mut session = Session::<G>::from_replay(replay, u32::MAX)?;
     if !replay.hashes.is_empty() && replay.hashes.len() != replay.inputs.len() {
         return Err(step_failed(
