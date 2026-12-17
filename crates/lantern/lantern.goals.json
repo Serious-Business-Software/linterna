@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "game": "lantern",
+  "seed": 20261217,
+  "players": [{ "slot": 0, "bot": "lantern-pathfinder" }],
+  "profiles": {
+    "novice": "novice",
+    "average": "average"
+  },
+  "run": {
+    "stops": [{ "event": { "kind": "caught" } }, { "event": { "kind": "escaped" } }],
+    "max_seconds": 300
+  },
+  "metrics": {
+    "escape": { "time_to": { "event": { "kind": "escaped" } } },
+    "caught": { "time_to": { "event": { "kind": "caught" } } }
+  },
+  "goals": [
+    { "name": "the median novice escapes in 60 to 120 seconds", "profile": "novice", "metric": "escape",
+      "stat": { "percentile": 50 }, "target": { "between": [60, 120] }, "unit": "seconds" },
+    { "name": "under 30 percent of novice runs are caught in the first 20 seconds", "profile": "novice",
+      "metric": "caught", "stat": { "rate": { "at_most": 20 } }, "target": { "at_most": 300 }, "unit": "per_mille" },
+    { "name": "most average players escape", "profile": "average", "metric": "escape",
+      "stat": { "rate": "reached" }, "target": { "at_least": 500 }, "unit": "per_mille" }
+  ],
+  "params": [
+    { "pointer": "/wanderers", "kind": "int", "min": "0", "max": "8", "step": "1" },
+    { "pointer": "/wander_ticks", "kind": "int", "min": "6", "max": "30", "step": "1" }
+  ],
+  "budget": { "runs_per_eval": 200, "max_runs": 20000 }
+}

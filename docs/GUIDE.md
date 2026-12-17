@@ -1221,6 +1221,29 @@ impl HashState for Guard {
 
 `self.mind.state()` is the current mode and `ticks_in_state()` how long it has lasted. `transition_if` adds a rule with a guard that reads the blackboard. `crates/ai/tests/guard_example.rs` is a full example: a guard that patrols, chases what it sees and searches where it lost it.
 
+## Design by goals
+
+Say what play should feel like as numbers, and let the engine check it or find the config values that make it so. Bots play the game headlessly by the thousand, each made human by a skill profile, and a report says which goals are met, with confidence intervals, replays of telling runs and difficulty curves. `crates/pong/pong.goals.json` and `crates/lantern/lantern.goals.json` are worked examples; `docs/goals-format.md` documents every field.
+
+**Write a bot.** A goal bot is a competent player of your game, written once; the engine supplies the skill levels. Implement `goals::Bot<G>` (`start(config, state, slot)` and `intent(state, tick, rng) -> Intent`) behind a `goals` feature of your game crate, keep it deterministic under the tick rules (no floats, clocks, threads or `HashMap` order; randomness only from the `rng` it is given), and register it by name with `.with_bots(&[goals::runner::<MyGame, MyBot>("my-bot", "what it does")])` beside the game's registration. Check it first with the `perfect` profile: it should rarely fail, or every number after it is about the bot, not the game.
+
+**Write a goals file.** Name the game, seed, bot slots, the profiles to measure (presets such as `novice`, `average`, `expert`, `slow` and `one_handed`, or your own values), how a run ends, the metrics (time to an event, event counts, a final value, a category, a progress value for curves) and the goals (a percentile, mean or rate against a range). Add `params` (config pointers with a grid) and `budget.max_runs` for a tune.
+
+**Run it.**
+
+```bash
+cargo run --release -p app --bin linterna -- goals evaluate crates/pong/pong.goals.json
+cargo run --release -p app --bin linterna -- goals tune crates/pong/pong.goals.json
+cargo run --release -p app --bin linterna -- goals reproduce .linterna/goals/<folder>/report.json
+cargo run --release -p app --bin linterna -- goals query .linterna/goals/<folder>/report.json "/scores/0 >= 3"
+```
+
+`evaluate` measures the base config (`--set /pointer=value` tries a change), `tune` searches the parameters and confirms its choice on held-out runs, `reproduce` re-runs a report and checks its digests, and `query` asks a question of every kept replay. `--jobs` sets the threads, `--bench` measures throughput, and `--remote hosts.json` spreads the runs over your own machines (`docs/goals-format.md`, "Remote hosts"). The agent has the same as its `goals` command, capped at 20,000 runs a call.
+
+**Read the report.** Each run writes a folder under `.linterna/goals/` named by the file and the report's digest: `report.json` (everything, for tools), `report.md` (for people), `replays/` (the runs that tell most: failures, the fastest and slowest, and the median, watchable with `linterna play <game> --replay <file>`), `curve-<metric>.csv` and `.svg` (how far each profile gets) and heat maps where the game gives event positions. A goal is met when its whole interval is inside the target, missed when it is wholly outside, and uncertain otherwise: raise `runs_per_eval` rather than read an uncertain estimate. A tune names the values it chose and its stop reason; it never changes your config, so applying them is your call. Pong's tune on this file, for example, takes 7,350 runs and about a second, and proposes a slower in-game opponent (`bot_speed` 4.0 instead of 9), which meets the novice and expert goals on held-out runs; no parameter it may change helps a one-handed player return the ball more, so that goal stays missed, which is the kind of answer a tune is for.
+
+**What the skill layer does, and does not.** A profile delays the bot's intents, not what it sees: the bot reads the present state and its input lands its reaction time later. That gives every change the same reaction time and keeps bots simple, but a bot that steers by exact positions (turning at a corridor's mouth, stepping off a ledge) acts on a decision that is already stale when it lands. Write bots that commit early and tolerate lateness, as a person does: Lantern's pathfinder, written for instant input, turns too late at novice reaction times, so its novices rarely escape even with no wanderers, and its file's goals measure the bot as much as the maze. A missed press stays released until the bot releases the button and presses it again, so a bot that holds a button forever never retries a missed press; release and press again when the press did not take.
+
 ## Small helpers
 
 - `ConfigError::range("speed", config.speed, 1, 40)?` checks an integer config field and names it in the error.

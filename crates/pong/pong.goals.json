@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "game": "pong",
+  "seed": 20261217,
+  "players": [{ "slot": 0, "bot": "pong-tracker" }],
+  "profiles": {
+    "novice": "novice",
+    "expert": "expert",
+    "one_handed": "one_handed"
+  },
+  "run": {
+    "stops": [{ "event": { "kind": "win" } }],
+    "max_seconds": 600
+  },
+  "metrics": {
+    "player_points": { "final": "/scores/0" },
+    "winner": { "category": { "event": "win", "field": "id", "names": { "player": 0, "bot": 1 } } },
+    "player_returns": { "count": { "kind": "paddle_hit", "id": 0 } },
+    "rally_points": { "progress": "/serves" }
+  },
+  "goals": [
+    { "name": "a novice takes 2 to 4 points of the bot's 7 (20 to 40 percent of points)", "profile": "novice",
+      "metric": "player_points", "stat": { "percentile": 50 }, "target": { "between": [2, 4] }, "unit": "count" },
+    { "name": "an expert wins most matches", "profile": "expert", "metric": "winner",
+      "stat": { "rate": { "is": "player" } }, "target": { "at_least": 600 }, "unit": "per_mille" },
+    { "name": "a one-handed player returns the ball at least 6 times a match", "profile": "one_handed",
+      "metric": "player_returns", "stat": { "percentile": 50 }, "target": { "at_least": 6 }, "unit": "count" }
+  ],
+  "params": [
+    { "pointer": "/bot_reaction_ticks", "kind": "int", "min": "0", "max": "30", "step": "1" },
+    { "pointer": "/bot_speed", "kind": "fx", "encoding": "decimal", "min": "4", "max": "16", "step": "0.5" }
+  ],
+  "budget": { "runs_per_eval": 200, "max_runs": 20000 }
+}
