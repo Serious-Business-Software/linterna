@@ -336,6 +336,18 @@ impl Composer {
     }
 
     /// The renderer that draws legacy frames straight to the output.
+    /// Swaps the drawing atlas's pages in every renderer that has drawn it (`SpriteRenderer::replace_atlas_pages`);
+    /// an error when none took them.
+    pub fn replace_atlas_pages(&mut self, pages: Vec<Vec<u8>>) -> anyhow::Result<()> {
+        let scene = self.scene_renderer.as_mut();
+        let second = scene.map(|r| r.replace_atlas_pages(pages.clone()));
+        let first = self.renderer.replace_atlas_pages(pages);
+        match second {
+            Some(Ok(())) => first.or(Ok(())),
+            _ => first,
+        }
+    }
+
     pub fn renderer(&mut self) -> &mut SpriteRenderer {
         &mut self.renderer
     }

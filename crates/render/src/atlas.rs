@@ -14,24 +14,25 @@ pub struct Page {
 
 /// Decodes every page of `atlas`; pages must be 8-bit RGBA PNGs, as `cargo xtask assets` writes them.
 pub fn decode_pages(atlas: &Atlas) -> anyhow::Result<Vec<Page>> {
-    let mut out = Vec::new();
-    for bytes in atlas.pages {
-        let mut reader = png::Decoder::new(*bytes).read_info()?;
-        let mut rgba = vec![0; reader.output_buffer_size()];
-        let info = reader.next_frame(&mut rgba)?;
-        ensure!(
-            info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight,
-            "an atlas page must be 8-bit RGBA, not {:?} {:?}",
-            info.color_type,
-            info.bit_depth
-        );
-        rgba.truncate(info.buffer_size());
-        out.push(Page {
-            size: [info.width, info.height],
-            rgba,
-        });
-    }
-    Ok(out)
+    atlas.pages.iter().map(|bytes| decode_page(bytes)).collect()
+}
+
+/// Decodes one page's PNG bytes, which must be 8-bit RGBA.
+pub fn decode_page(bytes: &[u8]) -> anyhow::Result<Page> {
+    let mut reader = png::Decoder::new(bytes).read_info()?;
+    let mut rgba = vec![0; reader.output_buffer_size()];
+    let info = reader.next_frame(&mut rgba)?;
+    ensure!(
+        info.color_type == png::ColorType::Rgba && info.bit_depth == png::BitDepth::Eight,
+        "an atlas page must be 8-bit RGBA, not {:?} {:?}",
+        info.color_type,
+        info.bit_depth
+    );
+    rgba.truncate(info.buffer_size());
+    Ok(Page {
+        size: [info.width, info.height],
+        rgba,
+    })
 }
 
 /// Uploads the pages of `atlas` as layers of one texture array as large as the largest page (pages sit at its top
@@ -49,12 +50,21 @@ pub fn upload_with_font(
     atlas: Option<&Atlas>,
     font: Option<FontId>,
 ) -> wgpu::TextureView {
+    upload_pages(gpu, atlas.and_then(|a| decode_pages(a).ok()), font)
+}
+
+/// `upload_with_font` for already decoded `pages` (one transparent texel when `None` or empty), such as an atlas's
+/// pages swapped while the game runs.
+pub fn upload_pages(
+    gpu: &Gpu,
+    pages: Option<Vec<Page>>,
+    font: Option<FontId>,
+) -> wgpu::TextureView {
     let blank = || Page {
         size: [1, 1],
         rgba: vec![0; 4],
     };
-    let mut pages = atlas
-        .and_then(|a| decode_pages(a).ok())
+    let mut pages = pages
         .filter(|p| !p.is_empty())
         .unwrap_or_else(|| vec![blank()]);
     let chain: Vec<_> = font.into_iter().flat_map(FontId::assets).collect();

@@ -7915,3 +7915,11 @@ Plan: add `runtime::asset_watch::AssetWatch` (`crates/runtime/src/asset_watch.rs
 The first failing test is `crates/runtime/tests/asset_watch_reports_changed_pages_and_sounds.rs`, which fails to compile on the parent (`E0432` no `runtime::asset_watch`).
 
 Results: `cargo test -p runtime --test asset_watch_reports_changed_pages_and_sounds`: 3 passed. `cargo clippy -p runtime --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-3b] The renderer swaps in new atlas pages while the game runs
+
+Plan: give the GPU side of image hot reload one entry point, `Composer::replace_atlas_pages(pages)` over `SpriteRenderer::replace_atlas_pages` (`crates/render/src/compose.rs`, `crates/render/src/pipeline.rs`). It swaps the PNG bytes of the atlas being drawn for new ones, uploaded at the next frame, and refuses (keeping the pages drawing) before any atlas has drawn, when the page count differs, or when a page does not decode as 8-bit RGBA at the size of the page it replaces, since a game's sprite rectangles are compiled in and a repack that moves them needs a rebuild. A frame of another atlas drops the swap; a font change re-uploads with the swapped pages. `atlas::decode_page` and `atlas::upload_pages` split out of `decode_pages` and `upload_with_font` (`crates/render/src/atlas.rs`) with the same behaviour, and `Capturer::composer` exposes the capturer's composer for tests.
+
+The first failing test is `crates/render/tests/atlas_pages_swap_while_running.rs`, which fails to compile on QW2-3a (`E0599` no method `composer` on `Capturer`).
+
+Results: `cargo test -p render --test atlas_pages_swap_while_running`: 1 passed (a swap before any sprite drew is refused; a red sprite draws blue after a same-size swap; a resized page, an extra page and bytes that are not a PNG are refused with messages naming the sizes and page count, and blue keeps drawing). `cargo test -p render`: all passed. `cargo clippy -p render --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.

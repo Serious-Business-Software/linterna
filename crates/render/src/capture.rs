@@ -58,6 +58,11 @@ impl Capturer {
         self.composer.set_screen(setup);
     }
 
+    /// The composer every capture draws through.
+    pub fn composer(&mut self) -> &mut Composer {
+        &mut self.composer
+    }
+
     /// Opens a headless GPU and builds the offscreen composer on it, for a game without shaders.
     pub fn new() -> anyhow::Result<Capturer> {
         Capturer::with_shaders(&[], None)
