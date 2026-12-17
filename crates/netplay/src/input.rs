@@ -2,12 +2,14 @@
 
 use game::input::canonical_aim;
 use game::{Inputs, MouseInput, PlayerInput, UiAction, buttons};
+use serde::{Deserialize, Serialize};
 
 /// Lifecycle button bits (14 and 15) that are never sent over the network (rule 9).
 const LIFECYCLE_MASK: u16 = buttons::BACKGROUNDED | buttons::RESUMED;
 
 /// One slot's input for one tick, as a peer produces it and the wire carries it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct SlotInput {
     /// Clamped player input; lifecycle bits 14 and 15 are always clear (rule 9).
     pub player: PlayerInput,

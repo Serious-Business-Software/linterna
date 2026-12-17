@@ -7725,3 +7725,11 @@ Plan: split RN-10b into RN-10b-1 (all 28 `ControlKind` tags, `ControlError`, and
 First failing test: `crates/netplay/tests/control_roles.rs`; failed to compile on RN-10a-3 (`E0432` unresolved import `netplay::control`).
 
 Results: `all_28_control_kinds_and_rule_36_role_table` in `crates/netplay/tests/control_roles.rs` passes, verifying all 28 tag bytes `1..=28`, unknown tag refusal, and every role-policy entry against rule 36. Checked `cargo test --locked -p netplay --test control_roles`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10b-2] Add JSON control message codecs and SlotInput serde
+
+Plan: add `Serialize`/`Deserialize` (`deny_unknown_fields`) to `SlotInput` in `crates/netplay/src/input.rs` and implement the 25 JSON reliable control messages in `crates/netplay/src/control.rs` (`ControlMessage`, `encode_control`, `decode_control`, `validate_control`, rules 27, 27a, 36). Every JSON variant enforces `deny_unknown_fields`, checks exact match against the leading tag byte, and rejects reserved `PeerId`s, out-of-range slots, and non-canonical `SlotInput`s. `Ended` encodes its reason as a `String` per the plan's Round 10 review notes.
+
+First failing test: `crates/netplay/tests/control_json.rs`; failed to compile on RN-10b-1 (`E0432` unresolved `ControlMessage`, `encode_control`, `decode_control`).
+
+Results: both tests in `crates/netplay/tests/control_json.rs` pass (`all_json_control_messages_round_trip_and_reject_unknown_fields` and `random_bytes_never_panic_json_control_decoder`). Checked `cargo test --locked -p netplay --test control_json`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
