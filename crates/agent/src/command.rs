@@ -143,6 +143,16 @@ pub struct GameInfo {
     pub name: String,
     pub tick_rate: u32,
     pub description: String,
+    /// The game's goal bots; absent for a game without any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bots: Vec<BotInfo>,
+}
+
+/// A goal bot a game registers (design by goals).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BotInfo {
+    pub name: String,
+    pub about: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]

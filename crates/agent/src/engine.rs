@@ -21,8 +21,8 @@ use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
 use crate::{
-    AgentError, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK, MAX_STEP_TICKS,
-    Registry, Response, StepInputs, UiRejected,
+    AgentError, BotInfo, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK,
+    MAX_STEP_TICKS, Registry, Response, StepInputs, UiRejected,
 };
 
 /// How often, in ticks, a long `step` reports progress (it also reports at the end).
@@ -135,6 +135,14 @@ impl Engine {
                         name: e.name.to_string(),
                         tick_rate: e.tick_rate,
                         description: e.description.to_string(),
+                        bots: e
+                            .bots
+                            .iter()
+                            .map(|b| BotInfo {
+                                name: b.bot.to_string(),
+                                about: b.about.to_string(),
+                            })
+                            .collect(),
                     })
                     .collect(),
             }),

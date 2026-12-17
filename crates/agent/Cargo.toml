@@ -17,6 +17,7 @@ workspace = true
 [dependencies]
 fixed = { path = "../fixed" }
 game = { path = "../game" }
+goals = { path = "../goals" }
 locale = { path = "../locale" }
 render = { path = "../render" }
 ui = { path = "../ui" }

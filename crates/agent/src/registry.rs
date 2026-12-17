@@ -197,6 +197,8 @@ pub struct GameEntry {
     pub type_path: &'static str,
     /// Checks a bug report on this build of the game ([`game::repro::check`]).
     pub repro: fn(&BugBundle, Option<&Condition>) -> Result<Check, ReproError>,
+    /// The game's goal bots (design by goals, rule 25); empty from [`entry`], filled by the app's catalog.
+    pub bots: Vec<goals::runner::GoalRunner>,
 }
 
 fn schema_of<G: Game>() -> serde_json::Value {
@@ -236,6 +238,7 @@ where
         verify: verify_of::<G>,
         type_path: std::any::type_name::<G>(),
         repro: check::<G>,
+        bots: Vec::new(),
     }
 }
 

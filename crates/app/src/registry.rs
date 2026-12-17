@@ -6,6 +6,7 @@ use crate::game_cmd::{self, DefaultAudioBuilder, GameCommand};
 use anyhow::bail;
 use game::Game;
 use game::replay::{GameDivergence, GameReplay, load_game_replay, verify};
+use goals::runner::GoalRunner;
 use std::path::Path;
 
 /// One registered game: its name, embedded default config and agent description, plus the generic functions the app
@@ -25,6 +26,8 @@ struct Registered {
     ) -> anyhow::Result<Option<serde_json::Value>>,
     verify: fn(&GameReplay) -> anyhow::Result<Option<GameDivergence>>,
     agent: fn(&'static str, &'static str) -> agent::GameEntry,
+    /// The game's goal bots (design by goals).
+    bots: &'static [GoalRunner],
 }
 
 /// Registers `G` with its embedded config and agent description, in the default agent catalog.
@@ -41,6 +44,7 @@ where
         run: game_cmd::execute_with_audio::<G>,
         verify: verify_as::<G>,
         agent: agent::entry::<G>,
+        bots: &[],
     }
 }
 
@@ -51,6 +55,12 @@ impl Registered {
             preview: true,
             ..self
         }
+    }
+
+    /// Registers the game's goal bots, each made with `goals::runner::<G, B>`.
+    #[allow(dead_code)] // The built-in games register their bots in DG-9b.
+    const fn with_bots(self, bots: &'static [GoalRunner]) -> Self {
+        Registered { bots, ..self }
     }
 
     /// Gives `play` a default audio player.
@@ -171,6 +181,32 @@ impl Catalog {
         self
     }
 
+    /// Adds a goal bot to the game added last (rule 25). The runner must be for that game. Catalogs are built once per
+    /// process, so the game's runners are kept in a leaked slice, as the built-in table keeps them in a static one.
+    pub fn bot(mut self, runner: GoalRunner) -> anyhow::Result<Catalog> {
+        let Some(last) = self.games.last_mut() else {
+            bail!("no game to add bot {:?} to: add its game first", runner.bot);
+        };
+        if runner.game != last.name {
+            bail!(
+                "bot {:?} plays {:?}, not {:?}, the game added last",
+                runner.bot,
+                runner.game,
+                last.name
+            );
+        }
+        let mut bots = last.bots.to_vec();
+        bots.push(runner);
+        last.bots = Box::leak(bots.into_boxed_slice());
+        Ok(self)
+    }
+
+    /// The goal bot `bot` of game `game`.
+    pub fn goal_runner(&self, game: &str, bot: &str) -> Option<GoalRunner> {
+        let g = self.find(game)?;
+        g.bots.iter().find(|b| b.bot == bot).copied()
+    }
+
     fn find(&self, name: &str) -> Option<&Registered> {
         self.games.iter().find(|g| g.name == name)
     }
@@ -187,7 +223,10 @@ impl Catalog {
                 .games
                 .iter()
                 .filter(|g| previews || !g.preview)
-                .map(|g| (g.agent)(g.config, g.about))
+                .map(|g| agent::GameEntry {
+                    bots: g.bots.to_vec(),
+                    ..(g.agent)(g.config, g.about)
+                })
                 .collect(),
         }
     }

@@ -9039,3 +9039,13 @@ First failing test: `crates/linterna/tests/goals_facade.rs` (test 26: a scratch 
 Results: `cargo test -p linterna --test goals_facade` (1 passed); `cargo test -p linterna` (all passed); `cargo check -p linterna --no-default-features` (builds); `cargo clippy -p linterna --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). (`cargo clippy -p linterna --no-default-features --all-targets` fails on the parent too, in existing tests such as `app_store_screenshots.rs` that use `window` items without a `cfg`; the new test is gated and adds no failure.)
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.
+
+## [DG-9a] Bot registration
+
+Plan: rule 25's plumbing. The app's `Registered` gains `bots: &'static [GoalRunner]` with a `const fn with_bots` builder for the built-in table (used by DG-9b); `Registered::agent` and `agent::entry::<G>` keep their signatures. `agent::GameEntry` gains `bots: Vec<GoalRunner>`, empty from `entry`, and `Catalog::agent_registry` fills it as `GameEntry { bots: g.bots.to_vec(), ..(g.agent)(g.config, g.about) }`. A game in its own repository adds bots with `Catalog::game::<G>(..).bot(goals::runner::<G, B>(..))?`, which keeps the game's runners in a leaked slice (catalogs are built once per process) and refuses a runner for another game than the one added last, or with no game added; `Catalog::goal_runner(game, bot)` finds one for the command line. The agent's `games` answer lists each game's bots (`name` and `about`) in a new `bots` field of `GameInfo`, omitted for a game without bots, so every documented answer stays valid until DG-9b adds the first bots. `agent` and `app` depend on `goals`.
+
+First failing test: `crates/app/tests/goal_bot_registry.rs` (test 23's scratch-game case: Corridor with two `CorridorBot` runners added through `Catalog::bot`, found by `goal_runner`, listed in the agent registry and in `games` with their names and abouts; a runner for another game and a runner with no game are refused by name; Pong without bots has no `bots` field); fails to compile on the parent (`E0599` no method `bot` or `goal_runner` on `Catalog`, `E0609` no field `bots` on `GameEntry`, and `E0433`/`E0432` for `goals`, which `app` did not depend on).
+
+Results: `cargo test -p app --test goal_bot_registry` (2 passed); `cargo test -p agent -p app` (all passed, `front_end_parity` included); `cargo clippy -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/app/Cargo.toml crates/agent/Cargo.toml`.
