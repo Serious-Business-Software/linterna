@@ -157,8 +157,14 @@ impl AudioBackend for DesktopBackend {
         self.volumes.get(bus)
     }
     fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        let in_place = crate::effects::updates_in_place(self.effects.get(bus), effects);
         self.effects.set(bus, effects);
         let kept = self.effects.get(bus);
+        if in_place {
+            // The same chain, or new filter cutoffs: retuned under the lock without allocating, keeping state.
+            self.with_mixer(|m| m.update_effects(bus, kept));
+            return;
+        }
         // Allocate new delay lines and drop the replaced ones outside the real-time mixer mutex.
         let rate = self.mixer.lock().map_or(48_000, |m| m.sample_rate());
         let mut next = BusEffects::from_slice(kept, rate);

@@ -341,6 +341,12 @@ impl Mixer {
     pub fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
         self.effects[bus_index(bus)].set(effects, self.sample_rate);
     }
+    /// `set_effects` that keeps the chain's state where it can: the same chain again changes nothing, and moving
+    /// only filter cutoffs retunes those filters, keeping their history so a sweep does not click. Any other change
+    /// resets the chain like `set_effects`. Backends apply a game's effects this way.
+    pub fn update_effects(&mut self, bus: Bus, effects: &[Effect]) {
+        self.effects[bus_index(bus)].update(effects, self.sample_rate);
+    }
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn swap_effects(&mut self, bus: Bus, chain: &mut BusEffects) {
         std::mem::swap(&mut self.effects[bus_index(bus)], chain);

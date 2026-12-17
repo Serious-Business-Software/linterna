@@ -481,7 +481,9 @@ impl AudioBackend for WebBackend {
     fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {
         self.effects.set(bus, effects);
         if let Some(s) = &self.streams {
-            s.mixer.borrow_mut().set_effects(bus, self.effects.get(bus));
+            s.mixer
+                .borrow_mut()
+                .update_effects(bus, self.effects.get(bus));
         }
         if self.effects.has_active(bus) {
             self.migrate_to_mixer(bus);

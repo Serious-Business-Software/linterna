@@ -130,6 +130,13 @@ impl Biquad {
         })
     }
 
+    /// Moves the cutoff, keeping the filter's history so a sweep does not click.
+    fn retune(&mut self, cutoff_hz: f32, sample_rate: u32, high_pass: bool) {
+        if let Some(next) = Self::new(cutoff_hz, sample_rate, high_pass) {
+            (self.b, self.a) = (next.b, next.a);
+        }
+    }
+
     fn process_stereo(&mut self, interleaved: &mut [f32]) {
         for frame in interleaved.chunks_exact_mut(2) {
             for (c, sample) in frame.iter_mut().enumerate() {
@@ -337,6 +344,19 @@ impl EffectStage {
     }
 }
 
+/// Whether a chain of `old` can become `new` without losing state: the same length, every effect finite (so each
+/// has its own stage), and each pair equal or the same kind of filter with another cutoff.
+pub(crate) fn updates_in_place(old: &[Effect], new: &[Effect]) -> bool {
+    let new = &new[..new.len().min(MAX_BUS_EFFECTS)];
+    old.len() == new.len()
+        && old.iter().chain(new).all(|e| e.is_finite())
+        && old.iter().zip(new).all(|pair| match pair {
+            (Effect::LowPass { .. }, Effect::LowPass { .. }) => true,
+            (Effect::HighPass { .. }, Effect::HighPass { .. }) => true,
+            (a, b) => a == b,
+        })
+}
+
 /// One bus's configured effect list and its preallocated DSP state.
 #[derive(Default)]
 pub(crate) struct BusEffects {
@@ -351,11 +371,34 @@ impl BusEffects {
         chain.set(effects, sample_rate);
         chain
     }
+    /// Replaces the chain with `effects` (the first `MAX_BUS_EFFECTS`) and resets its state.
     pub(crate) fn set(&mut self, effects: &[Effect], sample_rate: u32) {
         self.specs.clear();
         self.specs
             .extend(effects.iter().copied().take(MAX_BUS_EFFECTS));
         self.rebuild(sample_rate);
+    }
+
+    /// `set`, keeping state where it can: the same chain changes nothing, and one that differs only in filter
+    /// cutoffs ([`updates_in_place`]) retunes those filters without allocating; anything else is `set`.
+    pub(crate) fn update(&mut self, effects: &[Effect], sample_rate: u32) {
+        let effects = &effects[..effects.len().min(MAX_BUS_EFFECTS)];
+        if updates_in_place(&self.specs, effects) {
+            for ((stage, spec), &next) in self.stages.iter_mut().zip(&mut self.specs).zip(effects) {
+                match (stage, next) {
+                    (EffectStage::Biquad(b), Effect::LowPass { cutoff_hz }) if *spec != next => {
+                        b.retune(cutoff_hz, sample_rate, false)
+                    }
+                    (EffectStage::Biquad(b), Effect::HighPass { cutoff_hz }) if *spec != next => {
+                        b.retune(cutoff_hz, sample_rate, true)
+                    }
+                    _ => {}
+                }
+                *spec = next;
+            }
+            return;
+        }
+        self.set(effects, sample_rate);
     }
     pub(crate) fn rebuild(&mut self, sample_rate: u32) {
         self.stages.clear();
