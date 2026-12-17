@@ -8255,3 +8255,11 @@ Plan: apply the second adversarial review. The launch checklist gains a step 0 t
 No test: docs only.
 
 Results: no em dashes, emojis or hard-wrapped paragraphs in the changed files.
+
+## [OS-7] Review round 3: option C pushes develop and shares A's follow-up, one push command
+
+Plan: apply the third and last adversarial review. Option C now pushes `develop` as well as `main`, so step 5 can make it the default branch and the publish-prep steps have a branch to gate through, and it gets option A's follow-up (the `GATE_EPOCH` step, the URL constants, the game repositories, the lanes). The audit's option A push names only `main` and `develop`, matching the checklist, instead of `--all`. Step 4 says the Modal app name is also expected in history, since the replacements file does not cover it.
+
+No test: docs only.
+
+Results: both documents now push the same refs. Three review rounds are done, the cap for this lane.
