@@ -451,9 +451,11 @@ pub fn minimal_feature_failures_with_target(root: &Path, target: Option<&Path>) 
 }
 
 /// Crates scanned whole for floats: the numbers, the simulation, every crate holding simulation geometry
-/// (fixed rule 1 of the shapes and maps contract), and the pure rollback netcode core (rollback netcode
-/// decision 11).
-const FLOAT_FREE_CRATES: [&str; 7] = ["fixed", "sim", "geom", "physics", "nav", "world", "netplay"];
+/// (fixed rule 1 of the shapes and maps contract), the pure rollback netcode core (rollback netcode
+/// decision 11), and skeletal animation (skeletal animation contract, rule 7).
+const FLOAT_FREE_CRATES: [&str; 8] = [
+    "fixed", "sim", "geom", "physics", "nav", "world", "netplay", "skel",
+];
 
 pub fn float_failures(root: &Path) -> Vec<String> {
     let mut files = source_files(root);

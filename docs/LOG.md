@@ -8297,3 +8297,11 @@ The contract's test 1 said the recomposition holds within one unit per entry; th
 First failing test: `crates/fixed/tests/atan2.rs` (contract test 2) and `crates/fixed/tests/affine_parts.rs` (the rest of test 1); both fail to compile on the parent (`E0599` no function or associated item named `atan2`, `from_degrees_fx`; no method named `rotation`, `scale`, `acos_angle`, `to_degrees_fx`). The table `crates/fixed/tests/data/atan2.csv` (10360 rows of raw x, raw y and the exact angle in units of 2^-32 turn, rounded to nearest) was written by a Python script, not committed, that evaluates `mpmath.atan2` at 60 digits: one row per whole degree on a circle of radius 1000, then 10000 points from a 64-bit LCG seeded with 1217 (multiplier 6364136223846793005, increment 1442695040888963407, the high 32 bits per draw), every third point with components in -256..256 and the rest across the whole `i32` range.
 
 Results: `cargo test -p fixed --test atan2` (4 passed), `--test affine_parts` (3 passed), `--test affine` (4), `--test decimals` (6). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-G] Scan skel in the float-free crates gate check
+
+Plan: add `"skel"` to `FLOAT_FREE_CRATES` in `xtask/src/gate/checks/static_checks.rs` (skeletal animation contract, rule 7) before the crate exists, so every `skel` step is checked float-free from its first line. This tightens the gate, so the reviewer raises `GATE_EPOCH` to this step's merged commit in a one-line follow-up and runs the canary gate before SK-2 is gated, as for RN-7.
+
+First failing test: `xtask/tests/gate_skel_is_float_free.rs`, which compiles on the parent and fails by assertion (`skel_crate_is_scanned_for_floats`: `crates/skel/src/lib.rs not flagged: []`).
+
+Results: `cargo test -p xtask --test gate_skel_is_float_free` (1 passed) and `--test gate_netplay_is_float_free` (2 passed, including `workspace_passes_float_check` on the real workspace). Checked `cargo clippy -p xtask --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
