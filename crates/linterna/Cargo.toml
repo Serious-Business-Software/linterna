@@ -15,7 +15,7 @@ publish = false
 workspace = true
 
 [features]
-default = ["window", "audio", "gamepad", "cloud", "skel"]
+default = ["window", "audio", "gamepad", "cloud", "skel", "goals"]
 # Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
 window = ["dep:runtime", "dep:serde_json"]
 audio = ["dep:audio", "runtime?/audio"]
@@ -23,6 +23,9 @@ gamepad = ["runtime?/gamepad"]
 # Cloud saves for any provider (`linterna::saves::cloud`), and `Play::cloud` in the window. On by default: it adds no
 # network code, and a game syncs only when it calls `Play::cloud`.
 cloud = ["dep:cloud_saves"]
+# Design by goals (`linterna::goals`): bots, skill profiles, goal runs, the tuner and reports. `Bot` and `Intent`
+# are in the prelude.
+goals = ["dep:goals"]
 # Cloud saves on any server that speaks the documented HTTP protocol (`linterna::saves::cloud_http`).
 cloud-http = ["cloud", "dep:cloud_http"]
 # Skeletal animation (`linterna::skel`): bones, meshes, timelines, mixing and IK in fixed point.
@@ -45,10 +48,12 @@ audio = { path = "../audio", optional = true }
 cloud_saves = { path = "../cloud_saves", optional = true }
 cloud_http = { path = "../cloud_http", optional = true }
 skel = { path = "../skel", optional = true }
+goals = { path = "../goals", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
 hound = "3.5"
+serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 schemars = "1"

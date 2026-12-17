@@ -1577,6 +1577,7 @@ dependencies = [
  "cloud_saves",
  "fixed",
  "game",
+ "goals",
  "hound",
  "locale",
  "nav",

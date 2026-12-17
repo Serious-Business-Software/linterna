@@ -9029,3 +9029,13 @@ First failing test: `crates/goals/tests/curves.rs` (test 22's curve cases: a scr
 Results: `cargo test -p goals --test curves` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-15] The facade
+
+Plan: rule 28. `linterna` gains a default-on `goals` feature (the optional `goals` dependency) that re-exports the crate as `linterna::goals` and puts `Bot` and `Intent` in the prelude, so a game in its own repository writes its bot and runs goals through the facade alone. `serde_json` joins the facade's dev-dependencies for the test's goals document (it is already a workspace dependency, so nothing new is pulled in).
+
+First failing test: `crates/linterna/tests/goals_facade.rs` (test 26: a scratch game written against `linterna::prelude`, a bot implementing the prelude's `Bot` and returning `Intent`, registered with `linterna::goals::runner::runner`, and a goals file loaded and evaluated through `linterna::goals` with the goal Met over 64 runs; the file is compiled only with the `goals` feature); fails to compile on the parent (`E0432` unresolved import `linterna::goals`, `E0405` no `Bot` and `E0425` no `Intent` in the prelude).
+
+Results: `cargo test -p linterna --test goals_facade` (1 passed); `cargo test -p linterna` (all passed); `cargo check -p linterna --no-default-features` (builds); `cargo clippy -p linterna --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). (`cargo clippy -p linterna --no-default-features --all-targets` fails on the parent too, in existing tests such as `app_store_screenshots.rs` that use `window` items without a `cfg`; the new test is gated and adds no failure.)
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.

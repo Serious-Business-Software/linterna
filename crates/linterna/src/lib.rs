@@ -9,7 +9,7 @@
 //! [`world`] (tile maps, paths, line of sight), [`physics`], [`scene`] (node trees and prefabs),
 //! [`locale`] (string tables and plurals), [`nav`] (navigation meshes from tile maps, paths and steering),
 //! [`ai`] (state machines, behaviour trees and utility scoring), [`ui`] (UI layout, theme and strings), and
-//! with the `window` feature [`runtime`].
+//! with the `window` feature [`runtime`], and with the `goals` feature [`goals`] (design by goals).
 
 #![forbid(unsafe_code)]
 
@@ -27,6 +27,8 @@ pub use world;
 
 #[cfg(feature = "audio")]
 pub use audio;
+#[cfg(feature = "goals")]
+pub use goals;
 #[cfg(feature = "window")]
 pub use runtime;
 #[cfg(all(feature = "window", target_os = "android"))]
@@ -166,6 +168,8 @@ pub mod prelude {
         TickCtx, TimeScale, View, buttons,
     };
     pub use game::{UiAction, UiState, UiTree, WidgetId};
+    #[cfg(feature = "goals")]
+    pub use goals::{Bot, Intent};
 
     #[cfg(feature = "audio")]
     pub use crate::Sounds;
