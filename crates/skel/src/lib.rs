@@ -11,6 +11,7 @@ pub mod format;
 pub mod ids;
 pub mod serde_parts;
 pub mod setup;
+pub mod validate;
 
 pub use anim::{Animation, Bezier, BoneChannel, ColorChannel, Curve, DeformKey, Key, Timeline};
 pub use data::{
