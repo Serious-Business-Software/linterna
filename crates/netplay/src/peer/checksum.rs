@@ -10,6 +10,7 @@ use game::Game;
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_PENDING_CHECKSUMS: usize = 1024;
+const MAX_PENDING_CHECKSUMS_PER_PEER: usize = 256;
 
 #[derive(Default)]
 pub(crate) struct ChecksumState {
@@ -50,7 +51,7 @@ impl<G: Game> Peer<G> {
         if self.outcome.is_some() || self.checksums.exchange.is_some() {
             return;
         }
-        let Some(ms) = self.match_start.as_ref() else {
+        let Some(ms) = self.match_start.clone() else {
             return;
         };
         let step = u32::from(ms.checksum_every);
@@ -58,10 +59,32 @@ impl<G: Game> Peer<G> {
             self.count_hostile(from, now_ms);
             return;
         }
-        if self.checksums.remote.len() >= MAX_PENDING_CHECKSUMS
-            && !self.checksums.remote.contains_key(&(from, tick))
+        if let Some(local_hash) = self
+            .timeline
+            .as_ref()
+            .and_then(|tl| tl.confirmed_hash(tick))
+        {
+            self.apply_confirmed_checksum(&ms, from, tick, hash, local_hash, now_ms);
+            return;
+        }
+        if self
+            .timeline
+            .as_ref()
+            .is_some_and(|tl| tick < tl.history().0)
         {
             return;
+        }
+        if !self.checksums.remote.contains_key(&(from, tick)) {
+            let peer_count = self
+                .checksums
+                .remote
+                .range((from, 0)..=(from, u32::MAX))
+                .count();
+            if peer_count >= MAX_PENDING_CHECKSUMS_PER_PEER
+                || self.checksums.remote.len() >= MAX_PENDING_CHECKSUMS
+            {
+                return;
+            }
         }
         self.checksums.remote.insert((from, tick), hash);
         self.check_pending_checksums(now_ms);
@@ -141,7 +164,6 @@ impl<G: Game> Peer<G> {
         let Some(confirmed) = self.timeline.as_ref().and_then(|tl| tl.confirmed()) else {
             return;
         };
-        let other_owners = self.other_slot_owners(&ms);
         let ready: Vec<(PeerId, u32, StateHash)> = self
             .checksums
             .remote
@@ -158,34 +180,50 @@ impl<G: Game> Peer<G> {
             else {
                 continue;
             };
-            if local_hash != remote_hash {
-                self.begin_desync(
-                    tick,
-                    format!("checksum mismatch at tick {tick}"),
-                    now_ms,
-                    true,
-                );
+            if self.apply_confirmed_checksum(&ms, peer, tick, remote_hash, local_hash, now_ms) {
                 return;
             }
-            if self.checksums.last_agreed.is_some_and(|la| tick <= la) {
-                continue;
-            }
-            if self.checksums.agreed_by.len() >= MAX_PENDING_CHECKSUMS
-                && !self.checksums.agreed_by.contains_key(&tick)
-            {
-                continue;
-            }
-            let set = self.checksums.agreed_by.entry(tick).or_default();
-            set.insert(peer);
-            if other_owners.iter().all(|o| set.contains(o)) {
-                self.checksums.last_agreed = Some(
-                    self.checksums
-                        .last_agreed
-                        .map_or(tick, |prev| prev.max(tick)),
-                );
-                self.checksums.agreed_by.retain(|&t, _| t > tick);
-            }
         }
+    }
+
+    fn apply_confirmed_checksum(
+        &mut self,
+        ms: &MatchStart,
+        peer: PeerId,
+        tick: u32,
+        remote_hash: StateHash,
+        local_hash: StateHash,
+        now_ms: u64,
+    ) -> bool {
+        if local_hash != remote_hash {
+            self.begin_desync(
+                tick,
+                format!("checksum mismatch at tick {tick}"),
+                now_ms,
+                true,
+            );
+            return true;
+        }
+        if self.checksums.last_agreed.is_some_and(|la| tick <= la) {
+            return false;
+        }
+        if self.checksums.agreed_by.len() >= MAX_PENDING_CHECKSUMS
+            && !self.checksums.agreed_by.contains_key(&tick)
+        {
+            return false;
+        }
+        let other_owners = self.other_slot_owners(ms);
+        let set = self.checksums.agreed_by.entry(tick).or_default();
+        set.insert(peer);
+        if other_owners.iter().all(|o| set.contains(o)) {
+            self.checksums.last_agreed = Some(
+                self.checksums
+                    .last_agreed
+                    .map_or(tick, |prev| prev.max(tick)),
+            );
+            self.checksums.agreed_by.retain(|&t, _| t > tick);
+        }
+        false
     }
 
     pub(crate) fn other_slot_owners(&self, ms: &MatchStart) -> Vec<PeerId> {

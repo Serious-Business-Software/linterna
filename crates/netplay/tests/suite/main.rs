@@ -62,6 +62,8 @@ mod rn14_review_r1a_guard_budget;
 mod rn14_review_r1b_handshake_sync;
 #[path = "../rn14_review_r1c_checksum_desync.rs"]
 mod rn14_review_r1c_checksum_desync;
+#[path = "../rn14_review_r2_hardening.rs"]
+mod rn14_review_r2_hardening;
 #[path = "../roster.rs"]
 mod roster;
 #[path = "../sim_link.rs"]

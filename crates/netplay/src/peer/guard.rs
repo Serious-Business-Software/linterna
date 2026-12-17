@@ -6,6 +6,10 @@ use crate::peer::{
 };
 use std::collections::{BTreeMap, VecDeque};
 
+/// Minimum spacing between consecutive `Inputs` datagrams so high-refresh hosts (120/240 Hz)
+/// pace smoothly at ~60/s without exhausting the 1 s window in <500 ms (rule 17).
+const MIN_INPUT_SEND_INTERVAL_MS: u64 = 1000 / (MAX_INPUT_DATAGRAMS_PER_SEC as u64);
+
 /// Sliding-window counter of dropped-and-counted hostile datagrams per peer (rule 36).
 ///
 /// Each peer's window holds at most `HOSTILE_LIMIT + 1` timestamps so a flood cannot grow memory.
@@ -49,7 +53,14 @@ impl SendBudget {
 
     pub(crate) fn can_send_inputs(&mut self, now_ms: u64) -> bool {
         self.prune(now_ms);
-        self.total.len() < MAX_DATAGRAMS_PER_SEC && self.inputs.len() < MAX_INPUT_DATAGRAMS_PER_SEC
+        if self.total.len() >= MAX_DATAGRAMS_PER_SEC
+            || self.inputs.len() >= MAX_INPUT_DATAGRAMS_PER_SEC
+        {
+            return false;
+        }
+        self.inputs
+            .back()
+            .is_none_or(|&last| now_ms.saturating_sub(last) >= MIN_INPUT_SEND_INTERVAL_MS)
     }
 
     pub(crate) fn note_inputs(&mut self, now_ms: u64) {

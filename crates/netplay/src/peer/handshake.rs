@@ -2,6 +2,7 @@
 
 use crate::control::{ControlMessage, SenderKind, decode_control};
 use crate::peer::{MAX_PENDING_PONGS, MatchEnd, Peer, Role};
+use crate::reliable::ReliableChannel;
 use crate::start::PROTOCOL_VERSION;
 use crate::wire::{Datagram, decode_datagram};
 use crate::{Fingerprint, HostSetup, PeerId, Roster, fingerprint};
@@ -72,15 +73,25 @@ impl<G: Game> Peer<G> {
         }
         match dg {
             Datagram::Segment(seg) => {
-                self.ensure_link(from, Role::Watcher);
-                let mut delivered = Vec::new();
-                if self
-                    .channels
-                    .entry(from)
-                    .or_default()
-                    .receive(seg, now_ms, &mut delivered)
-                    .is_err()
+                if !self.is_priority_member(from)
+                    && self.status.links.get(&from).is_some_and(|l| l.silent)
                 {
+                    self.count_hostile(from, now_ms);
+                    return;
+                }
+                let mut delivered = Vec::new();
+                let res = if let Some(ch) = self.channels.get_mut(&from) {
+                    ch.receive(seg, now_ms, &mut delivered)
+                } else {
+                    let mut tmp = ReliableChannel::new();
+                    let r = tmp.receive(seg, now_ms, &mut delivered);
+                    if r.is_ok() {
+                        self.ensure_link_status(from, Role::Watcher);
+                        self.channels.insert(from, tmp);
+                    }
+                    r
+                };
+                if res.is_err() {
                     self.count_hostile(from, now_ms);
                 }
                 for raw in delivered {

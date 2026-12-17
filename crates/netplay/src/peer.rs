@@ -334,8 +334,35 @@ impl<G: Game> Peer<G> {
         }
     }
 
+    pub(crate) fn is_priority_member(&self, peer: PeerId) -> bool {
+        if peer == self.host_id {
+            return true;
+        }
+        if let Some(ms) = &self.match_start {
+            return ms.roster.owned_mask(peer) != 0;
+        }
+        self.status
+            .links
+            .get(&peer)
+            .is_some_and(|l| l.role == Role::Player)
+    }
+
+    fn ordered_reliable_peers<I: IntoIterator<Item = PeerId>>(&self, iter: I) -> Vec<PeerId> {
+        let mut members = Vec::new();
+        let mut others = Vec::new();
+        for peer in iter {
+            if self.is_priority_member(peer) {
+                members.push(peer);
+            } else if !self.status.links.get(&peer).is_some_and(|l| l.silent) {
+                others.push(peer);
+            }
+        }
+        members.extend(others);
+        members
+    }
+
     pub(crate) fn flush_reliable(&mut self, now_ms: u64) {
-        let peers: Vec<PeerId> = self.channels.keys().copied().collect();
+        let peers = self.ordered_reliable_peers(self.channels.keys().copied());
         for peer in peers {
             let rem = self.budget.remaining_total(now_ms);
             if rem == 0 {
@@ -360,7 +387,7 @@ impl<G: Game> Peer<G> {
     }
 
     fn flush_bulk(&mut self, now_ms: u64) {
-        let peers: Vec<PeerId> = self.pending_bulk.keys().copied().collect();
+        let peers = self.ordered_reliable_peers(self.pending_bulk.keys().copied());
         for peer in peers {
             let rem = self.budget.remaining_total(now_ms);
             if rem == 0 {
