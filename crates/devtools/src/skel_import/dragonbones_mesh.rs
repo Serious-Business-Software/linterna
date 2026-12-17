@@ -52,7 +52,7 @@ impl Reader<'_, '_, '_> {
     }
 
     /// The display's transform as a matrix in the slot bone's y-up space.
-    fn display_matrix(&self, d: &Obj) -> Read<(Affine, bool)> {
+    pub(super) fn display_matrix(&self, d: &Obj) -> Read<(Affine, bool)> {
         let t = d.obj("transform", format!("{} transform", d.what))?;
         let local = self.local(t.as_ref())?;
         Ok((matrix(&local), local != Local::IDENTITY))

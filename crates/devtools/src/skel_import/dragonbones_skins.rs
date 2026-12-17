@@ -60,7 +60,10 @@ impl Reader<'_, '_, '_> {
                     if i == 0 {
                         names.insert(key, own.clone());
                     }
-                    let key = names.get(&key).cloned().unwrap_or(own);
+                    let key = names.get(&key).cloned().unwrap_or(own.clone());
+                    let place = self.display_matrix(&d)?.0;
+                    self.displays
+                        .insert((i as u16, slot, own), (key.clone(), place));
                     if let Some(a) = self.display(&d)? {
                         attachments.insert((slot, key), a);
                     }

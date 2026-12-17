@@ -9,6 +9,7 @@ mod dragonbones_anim;
 mod dragonbones_events;
 mod dragonbones_mesh;
 mod dragonbones_skins;
+mod dragonbones_slots;
 pub mod spine;
 mod spine_anim;
 mod spine_mesh;

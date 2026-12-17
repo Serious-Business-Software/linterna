@@ -9,13 +9,17 @@
 //! shear of `-skew` here.
 
 use super::dragonbones::{Reader, fit};
+use super::dragonbones_skins::Names;
 use super::{ImportError, Obj, Read, length, number};
 use serde_json::value::RawValue;
-use skel::{Animation, Bezier, BoneChannel, Curve, IkData, Key, Timeline};
+use skel::{Animation, Bezier, BoneChannel, Curve, IkData, Key, Skin, Timeline};
 
 const ONE: i64 = 65536;
 /// The keys of a 5.5 animation that this part reads.
-const ANIMATION_KEYS: [&str; 9] = [
+const ANIMATION_KEYS: [&str; 12] = [
+    "slot",
+    "ffd",
+    "zOrder",
     "ik",
     "frame",
     "name",
@@ -26,6 +30,13 @@ const ANIMATION_KEYS: [&str; 9] = [
     "userData",
     "bone",
 ];
+
+/// What the animation reader needs from the setup data.
+pub(super) struct Setup<'a> {
+    pub(super) ik: &'a [IkData],
+    pub(super) skins: &'a [Skin],
+    pub(super) names: &'a Names,
+}
 
 /// Frames to microseconds at one frame rate.
 #[derive(Clone, Copy)]
@@ -139,6 +150,11 @@ impl Reader<'_, '_, '_> {
                 _ => v,
             });
         }
+        self.keyed(frames, values)
+    }
+
+    /// Keys of `values`, one per frame, each with the tween to the next.
+    pub(super) fn keyed(&mut self, frames: &[(u32, Obj)], values: Vec<i64>) -> Read<Vec<Key>> {
         let mut keys = Vec::with_capacity(frames.len());
         for (i, (time_us, f)) in frames.iter().enumerate() {
             let curve = match (frames.get(i + 1), values.get(i + 1)) {
@@ -219,7 +235,7 @@ impl Reader<'_, '_, '_> {
     pub(super) fn animations(
         &mut self,
         arm: &Obj,
-        ik: &[IkData],
+        setup: &Setup,
         clock: Clock,
     ) -> Read<Vec<Animation>> {
         let mut out = Vec::new();
@@ -241,7 +257,10 @@ impl Reader<'_, '_, '_> {
                 self.features.unsupported("animation time scales", &a.what);
             }
             let mut timelines = self.bone_timelines(&a, clock)?;
-            timelines.extend(self.ik_timelines(&a, ik, clock)?);
+            timelines.extend(self.ik_timelines(&a, setup.ik, clock)?);
+            timelines.extend(self.slot_timelines(&a, setup, clock)?);
+            timelines.extend(self.deform_timelines(&a, setup, clock)?);
+            timelines.extend(self.draw_order(&a, clock)?);
             timelines.extend(self.event_timelines(&a, clock)?);
             let duration_us = clock.us(i64::from(a.int("duration", 1)?.max(0)), &a.what)?;
             out.push(Animation {

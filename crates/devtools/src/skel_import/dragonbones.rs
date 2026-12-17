@@ -4,11 +4,12 @@
 //! mirrored through the x axis: y is negated, a bone's rotation is `-skY` and its y axis keeps `skY - skX` of shear
 //! (so x shear is 0). The bend of an IK constraint flips with it. Lengths are multiplied by the asset scale.
 
-use super::dragonbones_anim::Clock;
+use super::dragonbones_anim::{Clock, Setup};
 use super::{Features, ImportError, Imported, Obj, Read, check_depth};
-use fixed::Fx;
+use fixed::{Affine, Fx};
 use game::Rgba;
 use skel::{BoneData, EventData, Inherit, Local, SkeletonData, SlotData};
+use std::collections::BTreeMap;
 
 const ONE: i64 = 65536;
 const TOP_LEVEL: [&str; 7] = [
@@ -62,6 +63,7 @@ pub fn import(
         features: &mut features,
         shown: Vec::new(),
         events: Vec::new(),
+        displays: BTreeMap::new(),
         bones: Vec::new(),
         slots: Vec::new(),
     };
@@ -74,7 +76,15 @@ pub fn import(
     if rate <= 0 {
         return Err(ImportError::one(format!("{}: frame rate {rate}", arm.what)));
     }
-    let animations = r.animations(&arm, &ik, Clock(i64::from(rate)))?;
+    let animations = r.animations(
+        &arm,
+        &Setup {
+            ik: &ik,
+            skins: &skins,
+            names: &names,
+        },
+        Clock(i64::from(rate)),
+    )?;
     let data = SkeletonData {
         name: name.to_string(),
         bones: std::mem::take(&mut r.bones),
@@ -127,6 +137,8 @@ pub(super) struct Reader<'s, 'f, 'i> {
     pub(super) shown: Vec<i32>,
     /// The events met so far in the animations, in that order.
     pub(super) events: Vec<EventData>,
+    /// Every display by (skin, slot, its own name): its attachment key and its transform, for deform timelines.
+    pub(super) displays: BTreeMap<(u16, u16, String), (String, Affine)>,
 }
 
 /// `v` as an `i32`, or an error naming `what`.
@@ -245,7 +257,7 @@ impl Reader<'_, '_, '_> {
     }
 
     /// A colour transform's multipliers (percent, default 100) as a colour; offsets are refused.
-    fn color(&mut self, c: Option<&Obj>) -> Read<Rgba> {
+    pub(super) fn color(&mut self, c: Option<&Obj>) -> Read<Rgba> {
         let Some(c) = c else {
             return Ok(Rgba::new(255, 255, 255, 255));
         };
