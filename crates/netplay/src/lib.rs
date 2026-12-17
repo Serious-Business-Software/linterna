@@ -12,6 +12,7 @@ pub mod input;
 pub mod merge;
 pub mod roster;
 pub mod script;
+pub mod sim;
 pub mod start;
 pub mod sync_test;
 pub mod timeline;

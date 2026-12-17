@@ -7661,3 +7661,11 @@ Plan: finish RN-8 by adding `crates/netplay/src/wire/inputs_dg.rs` (`InputsDatag
 First failing test: `crates/netplay/tests/wire.rs` (contract tests 13 and 14); failed to compile on RN-8d (`E0432` unresolved `InputsDatagram`, `SlotAck`, `PingEcho`, `SlotRun`, `encode_inputs_trimmed` and `E0599` missing `Datagram::Inputs`).
 
 Results: all four tests in `crates/netplay/tests/wire.rs` pass (`wire_round_trips_every_message`, `wire_refuses_garbage_without_panicking`, `wire_size_bounds_typical_pong_and_worst_case_trimming`, `wire_refuses_inputs_u32_max_length_and_truncations`, verifying 4 slots x 64 identical ticks without UI stay within 40 bytes/slot, 4 slots x 64 ticks of typical Pong play fit in 1200 bytes untrimmed, and 4 slots x 64 worst-case ticks trim from the newest end while preserving every slot's oldest tick). Checked `cargo test -p netplay` (all passing), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-9a] Add SimNet LinkModel, SimEvent, ScheduleEntry and schedule digest
+
+Plan: split RN-9 into RN-9a (`LinkModel`, `SimEvent`, `ScheduleEntry`, `schedule_digest`), RN-9b (`SimNet` virtual microsecond clock and impairments, tests 16 & 17), and RN-9c (`Transport`, `LinkEvent`, `Group`, `Loopback`, and `netplay::conformance::transport`, test 18) so each commit stays under 300 changed lines of engine source without compression. Add `crates/netplay/src/sim/link.rs` and `crates/netplay/src/sim.rs` (rule 51, integer-only).
+
+First failing test: `crates/netplay/tests/sim_link.rs`; failed to compile on RN-8e (`E0432` unresolved import `netplay::sim`).
+
+Results: `link_model_defaults_and_schedule_digest_are_deterministic` in `crates/netplay/tests/sim_link.rs` passes. Checked `cargo test -p netplay --test sim_link`, `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
