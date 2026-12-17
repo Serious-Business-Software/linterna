@@ -96,13 +96,14 @@ impl Reader<'_, '_, '_> {
                         d.get(),
                         format!("display {index} of slot {slot_name:?} in {}", s.what),
                     )?;
-                    self.known(&d, "display", &DISPLAY_KEYS);
                     let own = d.str("name")?.unwrap_or_default();
                     let key = unique_name(&mut names, (slot, index as i32), &own);
                     let place = self.display_matrix(&d)?.0;
-                    self.displays
-                        .insert((i as u16, slot, own), (key.clone(), place));
+                    // A deform names its display by its own name; the first of two such names keeps it.
+                    let entry = self.displays.entry((i as u16, slot, own));
+                    entry.or_insert((key.clone(), place));
                     if let Some(a) = self.display(&d)? {
+                        self.known(&d, "display", &DISPLAY_KEYS);
                         attachments.insert((slot, key), a);
                     }
                 }
@@ -192,6 +193,9 @@ impl Reader<'_, '_, '_> {
                         )));
                     }
                 },
+                n if n < 0 => {
+                    return Err(ImportError::one(format!("{}: a chain of {n}", k.what)));
+                }
                 _ => {
                     self.features
                         .unsupported("IK chains of more than two bones", &k.what);

@@ -314,18 +314,20 @@ pub fn hex_color(text: &str) -> Option<game::Rgba> {
     Some(game::Rgba::new(byte(0)?, byte(2)?, byte(4)?, byte(6)?))
 }
 
-/// Event keys in event timelines: each key joins the first timeline whose last key is earlier, so keys at one time
-/// land in separate timelines (a timeline's times must increase) and fire in the order they were listed (rule 16).
-fn event_lines(keys: Vec<(u32, u16, skel::EventValues)>) -> Vec<skel::Timeline> {
+/// Event keys in event timelines, sorted by time (stably): the n-th key at one time goes in the n-th timeline, so
+/// keys at one time land in separate timelines (a timeline's times must increase) and fire in the order they were
+/// listed (rule 16).
+fn event_lines(mut keys: Vec<(u32, u16, skel::EventValues)>) -> Vec<skel::Timeline> {
+    keys.sort_by_key(|k| k.0);
     let mut lines: Vec<Vec<(u32, u16, skel::EventValues)>> = Vec::new();
+    let (mut at, mut n) = (None, 0);
     for k in keys {
-        match lines
-            .iter_mut()
-            .find(|l| l.last().is_none_or(|last| last.0 < k.0))
-        {
-            Some(line) => line.push(k),
-            None => lines.push(vec![k]),
+        n = if at == Some(k.0) { n + 1 } else { 0 };
+        at = Some(k.0);
+        if lines.len() <= n {
+            lines.push(Vec::new());
         }
+        lines[n].push(k);
     }
     lines
         .into_iter()

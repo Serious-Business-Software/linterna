@@ -82,6 +82,17 @@ impl Reader<'_, '_, '_> {
         clock: Clock,
         what: &str,
     ) -> Read<Vec<(u32, Obj<'a>)>> {
+        self.frames_in(list, clock, what, false)
+    }
+
+    /// As `frames`; `stacked` allows frames of no duration anywhere (an event list's frames).
+    pub(super) fn frames_in<'a>(
+        &mut self,
+        list: &[&'a RawValue],
+        clock: Clock,
+        what: &str,
+        stacked: bool,
+    ) -> Read<Vec<(u32, Obj<'a>)>> {
         let (mut at, mut out) = (0i64, Vec::with_capacity(list.len()));
         for raw in list {
             let f = Obj::parse(raw.get(), what)?;
@@ -90,7 +101,7 @@ impl Reader<'_, '_, '_> {
                 return Err(ImportError::one(format!("{what}: a negative duration")));
             }
             let last = out.len() + 1 == list.len();
-            if duration == 0 && !last {
+            if duration == 0 && !last && !stacked {
                 return Err(ImportError::one(format!(
                     "{what}: a frame of no duration before the last"
                 )));
@@ -102,7 +113,7 @@ impl Reader<'_, '_, '_> {
             }
             let tweens = !f.list("curve")?.is_empty()
                 || f.raw("tweenEasing").is_some_and(|e| e.get() != "null");
-            if last && duration > 0 && tweens && list.len() > 1 {
+            if last && duration > 0 && tweens && list.len() > 1 && at < clock.1 {
                 self.features
                     .unsupported("tweens from the last frame to the first", what);
             }

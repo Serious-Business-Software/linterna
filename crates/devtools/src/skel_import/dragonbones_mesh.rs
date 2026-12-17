@@ -193,7 +193,11 @@ impl Reader<'_, '_, '_> {
                 let inverse = inverses.get(&bone).ok_or_else(|| {
                     ImportError::one(format!("{what}: bone {bone} has no bonePose"))
                 })?;
-                influences.push((bone, inverse.apply(at), Fx(number(pair[1], ONE, &what)?)));
+                let weight = number(pair[1], ONE, &what)?;
+                if weight < 0 {
+                    return Err(ImportError::one(format!("{what}: a negative weight")));
+                }
+                influences.push((bone, inverse.apply(at), Fx(weight)));
             }
             if n > MAX_INFLUENCES {
                 self.features

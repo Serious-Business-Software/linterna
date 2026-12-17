@@ -58,7 +58,7 @@ impl Reader<'_, '_, '_> {
     /// which fires after the first at the same time. Sound events and animation actions are features.
     pub(super) fn event_timelines(&mut self, a: &Obj, clock: Clock) -> Read<Vec<Timeline>> {
         let mut keys = Vec::new();
-        for (time, f) in self.frames(&a.items("frame")?, clock, &a.what)? {
+        for (time, f) in self.frames_in(&a.items("frame")?, clock, &a.what, true)? {
             // The older single form, an event's name alone, fires before the frame's list.
             if let Some(name) = f.str("event")? {
                 keys.push((time, self.event_index(name), EventValues::default()));
