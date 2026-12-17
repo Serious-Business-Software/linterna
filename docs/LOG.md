@@ -7814,3 +7814,12 @@ Plan: avoid serializing an entire game state JSON document into a huge temporary
 The first failing test is `crates/runtime/tests/dev_console_state_root.rs`, which fails on DT-10f (`expected key count: {"alpha":"xxxx...`).
 
 Results: `state_root_summarizes_object_keys_and_array_length_without_dumping_values` in `crates/runtime/tests/dev_console_state_root.rs` passes, covering object roots, array roots, scalar roots, and sub-pointer lookups, while `dev_console_commands.rs` and `dev_console_input_hardening.rs` pass. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), and `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass).
+
+
+## [DT-10h] Mark `DrawList::with_profiler` as `#[doc(hidden)]`
+
+Plan: mark `DrawList::with_profiler` (`crates/game/src/draw.rs`) as `#[doc(hidden)]` and note in its doc comment that it is a runner-internal hook. Unlike `TickCtx::with_profiler` (which is only called inside `game::session` and stays `pub(crate)`), `DrawList::with_profiler` must remain `pub` because external runner crates (`runtime::game_runner` and `web::player`) and integration tests invoke it to profile `Game::draw_with`.
+
+No new test: attribute and doc-only visibility polish; existing tests in `crates/game/tests/profile_scopes.rs` and `crates/web/tests/dev_tools_web.rs` already exercise `DrawList::with_profiler`.
+
+Results: `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), `cargo clippy --offline -p game --all-targets -- -D warnings` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).

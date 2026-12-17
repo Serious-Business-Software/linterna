@@ -658,7 +658,9 @@ impl DrawList {
         run_scope(self, |list| &mut list.profiler, name, f)
     }
 
-    /// Attaches `recorder` while running `f`, then restores `recorder` even if `f` unwinds.
+    /// Runner-internal hook: attaches `recorder` while running `f`, then restores `recorder` even
+    /// if `f` unwinds. Public only so the desktop and web runners can profile `Game::draw_with`.
+    #[doc(hidden)]
     pub fn with_profiler<R>(
         &mut self,
         recorder: &mut ScopeRecorder,
