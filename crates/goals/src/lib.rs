@@ -20,6 +20,7 @@ pub mod presets;
 pub mod profile;
 pub mod rates;
 pub mod record;
+pub mod report;
 pub mod resolve;
 pub mod run;
 pub mod runner;

@@ -8979,3 +8979,13 @@ First failing test: `crates/goals/tests/tune_budget.rs` (test 18's budget clause
 Results: `cargo test -p goals --test tune_budget` (3 passed); `cargo test -p goals` (all passed, the DG-6a2 tests unchanged); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-7a1] The report
+
+Plan: the plan's DG-7a (rule 20's report, `report.md` and `reproduce`) is over 300 source lines, so it is split into DG-7a1 (this step: the report model and `report.json`) and DG-7a2 (`reproduce` and `report.md`). `goals::report::Report` holds the game and bot, `provenance` (the caller's `Source`: engine commit and `Tree` state, the game's crate, commit and tree, a `Cargo.lock` hash and the rustc version, all passed in so `goals` spawns no processes, with `Tree::Unknown` where git or a checkout is unavailable; the resolved file; and the digest and run range of every reported evaluation), the reported candidate and the config values it writes, the stop reason and the runs spent of the budget (for a tune), the goal table, warnings, the search log, the reported evaluations with every record, and an optional `timing` section that nothing compares. `Report::tune` reports the held-out evaluations of the base (`before`) and the chosen candidate (`after`) as the headline (rule 24), keeps the chosen candidate's status on the search runs beside each goal, and warns for a goal Met on the search runs and not on the held-out runs; `Report::evaluation` reports one evaluation. Goal results' own warnings (a `Mean` value past `2^40`) are collected too. `write_json` writes `report.json` into a folder; `from_json` reads one back.
+
+First failing test: `crates/goals/tests/report.rs` (test 21 without kept replays and `reproduce`: a tune's report holds provenance, goals, the search log with its held-out steps, the two held-out evaluations with their digests under provenance, goal rows with `before`, `after` and the search status, reads back unchanged, and two reports of the same tune differ only under `timing`; an evaluation's report has one evaluation, no `before`, no search log and no `timing`, and round-trips through `report.json`); fails to compile on the parent (`E0432` unresolved import `goals::report`).
+
+Results: `cargo test -p goals --test report` (2 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
