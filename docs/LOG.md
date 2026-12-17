@@ -8989,3 +8989,13 @@ First failing test: `crates/goals/tests/report.rs` (test 21 without kept replays
 Results: `cargo test -p goals --test report` (2 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-7a2] Reproduce and report.md
+
+Plan: the second part of the plan's DG-7a. `goals::reproduce::reproduce` re-runs every evaluation a report stands on (its candidate on its run range, through any `Executor`) and compares the new records and digest with the stored ones; it names the first differing evaluation, profile and run (records are in item order, so the first differing record is the lowest run of the lowest profile), and catches a stored digest that does not match even when the records do. A report from a dirty or unknown tree reproduces with a warning that it cannot check the code (rule 20). `goals::report_md::markdown` renders `report.md`: a first line saying so for a dirty or unknown tree, the title, the config values, why a tune stopped and the runs it spent, the goal table (target, before and after for a tune, result for an evaluation, with estimates and approximately 95 percent intervals in the goal's unit, times in seconds with three decimals by integer division), the run range, for a tune the held-out note telling the reader to change `seed` when tuning a file repeatedly, warnings, and the search log with cache marks. `write_markdown` writes it into a folder.
+
+First failing test: `crates/goals/tests/report_reproduce.rs` (test 21's reproduce cases: a tune's report reproduces with no mismatch and no warning, a report with one record edited names that evaluation, profile and run, and a wrong stored digest is caught; a dirty tree reproduces with one warning; `report.md` opens with the dirty-tree line or the title, shows targets in their units, the before and after columns for a tune, the held-out note and the search log, and `write_markdown` writes the same text); fails to compile on the parent (`E0432` unresolved imports `goals::report_md` and `goals::reproduce`).
+
+Results: `cargo test -p goals --test report_reproduce` (2 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

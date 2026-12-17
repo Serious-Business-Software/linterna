@@ -21,6 +21,8 @@ pub mod profile;
 pub mod rates;
 pub mod record;
 pub mod report;
+pub mod report_md;
+pub mod reproduce;
 pub mod resolve;
 pub mod run;
 pub mod runner;
