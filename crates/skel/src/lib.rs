@@ -18,7 +18,10 @@ pub mod ids;
 mod ik;
 pub mod pose;
 pub mod query;
+pub mod registry;
 pub mod serde_parts;
+// The plan's `serde.rs`, named `serialized` because a module named `serde` would shadow the crate.
+mod serialized;
 pub mod setup;
 pub mod skeleton;
 mod skin;
@@ -36,6 +39,7 @@ pub use error::SkelError;
 pub use geometry::{Geometry, GeometryItem};
 pub use ids::{AnimId, BoneId, EventId, Id, IkId, SkinId, SlotId};
 pub use pose::Pose;
+pub use registry::{lookup, register};
 pub use setup::compose;
 pub use skeleton::{FiredEvent, Skeleton, SkeletonId};
 pub use state::{AnimState, Blend, Entry, TrackPlay};

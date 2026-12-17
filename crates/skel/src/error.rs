@@ -12,4 +12,8 @@ pub enum SkelError {
     /// An attachment names an image the atlas does not have.
     #[error("attachment {attachment}: no sprite named {name:?}")]
     Sprite { attachment: String, name: String },
+    /// A skeleton name the registry cannot resolve (rule 26): none registered, or several and none with the saved
+    /// fingerprint.
+    #[error("skeleton {name:?}: {reason}")]
+    Lookup { name: String, reason: String },
 }
