@@ -8780,3 +8780,13 @@ First failing test: `xtask/tests/gate_goals_is_float_free.rs`; compiles on the p
 Results: `cargo test -p xtask --test gate_goals_is_float_free` (1 passed) and `--test gate_netplay_is_float_free` (2 passed, including `workspace_passes_float_check` on the real workspace with `goals` now scanned); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none (the change hardens the gate, so the reviewer's `GATE_EPOCH` follow-up and one canary gate run apply after merge).
+
+## [DG-1a2] The goals file's types
+
+Plan: the second part of the plan's DG-1a (split in DG-1a1's entry). `GoalsFile` and its parts as the contract's seam lists them, with serde and `deny_unknown_fields` everywhere (rule 1): `BotSlot`, `RunSpec` (`check_every` defaults to 6), `StopSpec` (`{"event": {...}}`, `{"condition": "..."}` or `"run_end"`), `EventMatch`, `MetricSpec` (`time_to`, `count`, `final`, `stopped_by`, `category`, `progress`), `GoalSpec` (`weight` defaults to 1), `Stat` (`percentile`, `mean`, `rate`), `Predicate` (`reached`, `at_least`, `at_most`, `equals`, `is`), `Target` (`between`, `at_most`, `at_least`), `Unit`, `Budget` (`runs_per_eval` defaults to 200; `max_runs` is optional here and required for a file with parameters at validation, DG-1b), `ReportSpec` and `HeatMapSpec`, and `ParamSpec` with `ParamKind` and `Encoding` (types only; the grid is DG-1a3). Predicate and target numbers are in the goal's unit, so a time goal written in seconds compares in seconds converted to ticks at load (DG-1b). Every goals number is an integer or decimal text; nothing is a JSON float. The format example `crates/goals/tests/data/corridor.goals.json` is the one DG-1b's `docs/goals-format.md` documents.
+
+First failing test: `crates/goals/tests/goals_file_types.rs`; fails to compile on the parent (`E0432` unresolved imports `goals::EventMatch`, `goals::GoalsFile` and the other new types).
+
+Results: `cargo test -p goals --test goals_file_types` (2 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -5,9 +5,16 @@
 //! arithmetic, so every report reproduces exactly.
 
 pub mod error;
+pub mod file;
+pub mod param;
 pub mod profile;
 pub mod record;
 
 pub use error::GoalsError;
+pub use file::{
+    BotSlot, Budget, EventMatch, Field, GoalSpec, GoalsFile, HeatMapSpec, MetricSpec, Predicate,
+    ReportSpec, RunSpec, Stat, StopSpec, Target, Unit,
+};
+pub use param::{Encoding, ParamKind, ParamSpec};
 pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
