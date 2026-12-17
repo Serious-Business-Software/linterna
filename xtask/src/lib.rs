@@ -144,6 +144,7 @@ pub mod downstream;
 pub mod gate;
 pub mod import_map;
 pub mod new_game;
+pub mod repro;
 
 pub use gate::assertions::assertion_lines;
 pub use gate::checks::protected::protected_violations;

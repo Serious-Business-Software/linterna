@@ -122,6 +122,24 @@ enum Command {
         #[arg(long)]
         png: bool,
     },
+    /// Turn a bug report into a regression test in the package's tests/ folder: check that the report (an F9
+    /// report folder or its bundle.json) reproduces bit for bit, then write `tests/bug_<game>_t<tick>.rs` and its
+    /// bundle, pinning the report's hash and asking for the expected behavior, or asserting `--expect`.
+    Repro {
+        /// The report folder or its bundle.json, relative to the repository root unless absolute.
+        bundle: PathBuf,
+        /// The game's package.
+        #[arg(long, short)]
+        package: String,
+        /// The package's binary that plays the game with `linterna::Play::run` (default: the one named like the
+        /// game, else like the package).
+        #[arg(long)]
+        bin: Option<String>,
+        /// A replay query that should hold at the report tick, such as "/alive == true"; the test asserts it, so it
+        /// fails until the bug is fixed.
+        #[arg(long)]
+        expect: Option<String>,
+    },
     /// Pack every font in assets/fonts/fonts.json into its glyph atlas and metrics table.
     Fonts {
         /// Write nothing; fail if any committed output differs from a fresh pack.
@@ -308,6 +326,16 @@ fn main() -> anyhow::Result<ExitCode> {
             };
             let request = xtask::clip::request(root, &replay, spec, out.as_deref(), png);
             xtask::clip::clip(root, &package, &request)?;
+            true
+        }
+        Command::Repro {
+            bundle,
+            package,
+            bin,
+            expect,
+        } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            xtask::repro::repro(root, &bundle, &package, bin.as_deref(), expect.as_deref())?;
             true
         }
         Command::Fonts { check } => {
