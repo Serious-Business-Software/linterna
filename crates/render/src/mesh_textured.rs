@@ -2,9 +2,7 @@
 //! relative to the camera, sampling its sprite frame's atlas rectangle at the point's uv, its colours multiplied by
 //! the tint. A malformed mesh (`game::mesh_is_drawable`), a clear tint or a frame of another atlas draws nothing.
 
-use crate::draw_list::fx_units;
 use bytemuck::{Pod, Zeroable};
-use fixed::Vec2Fx;
 use game::{Atlas, DrawItem, mesh_is_drawable};
 
 /// One triangle corner for the textured mesh pipeline.
@@ -24,17 +22,19 @@ pub struct TexturedVertex {
 /// Size in bytes of one [`TexturedVertex`].
 pub const TEXTURED_VERTEX_BYTES: u64 = std::mem::size_of::<TexturedVertex>() as u64;
 
-/// Appends the triangles of a mesh item placed at `rel` with `points` (its own, or moved by interpolation); `flip`
-/// mirrors y for the screen space. `atlas` is the frame's atlas, which the first atlas item fixes.
+/// Appends the triangles of a mesh item placed at `rel` with `moved`, its points in units from its origin (its own,
+/// or moved by interpolation, `draw_list::interpolated_mesh_points`); `flip` mirrors y for the screen space.
+/// `atlas` is the frame's atlas, which the first atlas item fixes.
 pub fn push_textured(
     out: &mut Vec<TexturedVertex>,
     atlas: &mut Option<&'static Atlas>,
     rel: [f32; 2],
     flip: bool,
     item: &DrawItem,
-    points: &[Vec2Fx],
+    moved: &[[f32; 2]],
 ) {
     let DrawItem::Mesh {
+        points,
         sprite,
         frame,
         uvs,
@@ -45,7 +45,7 @@ pub fn push_textured(
     else {
         return;
     };
-    if tint.a == 0 || !mesh_is_drawable(points, uvs, indices) {
+    if tint.a == 0 || !mesh_is_drawable(points, uvs, indices) || moved.len() != points.len() {
         return;
     }
     let atlas = *atlas.get_or_insert(sprite.atlas());
@@ -60,10 +60,9 @@ pub fn push_textured(
     };
     let whole = indices.len() / 3 * 3;
     for &i in &indices[..whole] {
-        let (p, uv) = (points[usize::from(i)], uvs[usize::from(i)]);
-        let y = fx_units(p.y);
+        let (p, uv) = (moved[usize::from(i)], uvs[usize::from(i)]);
         out.push(TexturedVertex {
-            pos: [rel[0] + fx_units(p.x), rel[1] + if flip { -y } else { y }],
+            pos: [rel[0] + p[0], rel[1] + if flip { -p[1] } else { p[1] }],
             uv: [texel(uv[0], r.w, r.x), texel(uv[1], r.h, r.y)],
             page: u32::from(r.page),
             color: tint.packed(),

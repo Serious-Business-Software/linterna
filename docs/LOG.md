@@ -8481,3 +8481,11 @@ Plan: rule 20 in the renderer. `render::mesh_textured::TexturedVertex { pos, uv,
 First failing test: `crates/render/tests/mesh_textured.rs` (contract test 18 and the layering half of test 17); fails to compile on the parent (`E0599` no variant named `TexturedMesh` on `Pipe`, `E0609` no field `textured` on `Frame`).
 
 Results: `cargo test -p render` (every file passes; mesh_textured 3: a two-triangle mesh captures within one channel value of the same frame drawn as a `Sprite`, for a frame on the atlas's first page and one on its second, which differ; layering by layer then list order with the vertices of each mesh in order; malformed, clear, short-triangle, other-atlas and screen-space meshes). Captured on this machine's Metal adapter; the gate runs it on lavapipe. Checked `cargo clippy -p render --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-10b] Mesh interpolation
+
+Plan: rule 21. `render::interpolated_mesh_points(prev, curr, i, t)` gives the points the frame draws for a mesh item as offsets from its origin in units: each point moves by `t` (in `f32`, presentation only) from the previous list's item with the same id, kind and space, when that mesh has the same sprite, frame, point count and indices; a `snap` mesh, or one without such a match, draws its own points. The origin moves as any item's does. `push_textured` now takes those points, so `build_frame` draws exactly what the seam returns. Nothing the game, session, hash or replay sees depends on `t`.
+
+First failing test: `crates/render/tests/mesh_interpolation.rs` (contract test 19); fails to compile on the parent (`E0432` unresolved import `render::interpolated_mesh_points`).
+
+Results: `cargo test -p render --test mesh_interpolation --test mesh_textured` (5 pass: points a quarter of the way, the frame drawing them around a moved origin, the list unchanged, and own points for a snap and for a previous mesh of another frame, point count, indices or space). Checked `cargo clippy -p render --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

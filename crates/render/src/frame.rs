@@ -1,7 +1,9 @@
 //! A frame to draw: shape and atlas sprite instances in batches that share a pipeline and a camera, ordered by space
 //! (world, then screen), then layer, then list order, plus the world lights and the ambient level they add to.
 
-use crate::draw_list::{fx_units, place, place_angle, push_shape, q4, visible};
+use crate::draw_list::{
+    fx_units, interpolated_mesh_points, place, place_angle, push_shape, q4, visible,
+};
 use crate::instance::SpriteInstance;
 use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
@@ -513,10 +515,11 @@ fn fill(
             DrawItem::Polygon { .. } | DrawItem::Polyline { .. } => {
                 crate::mesh::push_mesh(&mut out.meshes, rel, space == Space::Screen, item)
             }
-            DrawItem::Mesh { points, .. } => {
+            DrawItem::Mesh { .. } => {
                 let flip = space == Space::Screen;
+                let moved = interpolated_mesh_points(prev, curr, i, t).unwrap_or_default();
                 let (textured, atlas) = (&mut out.textured, &mut out.atlas);
-                crate::mesh_textured::push_textured(textured, atlas, rel, flip, item, points)
+                crate::mesh_textured::push_textured(textured, atlas, rel, flip, item, &moved)
             }
             DrawItem::Target { .. } => {
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();

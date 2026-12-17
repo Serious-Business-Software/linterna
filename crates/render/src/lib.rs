@@ -28,3 +28,5 @@ pub mod shader;
 pub mod shadow;
 pub mod sprites;
 pub mod text;
+
+pub use draw_list::interpolated_mesh_points;

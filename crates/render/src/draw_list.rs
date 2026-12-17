@@ -123,6 +123,50 @@ pub(crate) fn place(
     }
 }
 
+/// Test seam for rule 21 of the skeletal animation contract: the points `build_frame` draws for `curr`'s mesh
+/// item `i` at fraction `t`, as offsets from its origin in units. Each point moves by `t` from the matching item in
+/// `prev` (same id, kind and space) when that mesh has the same sprite, frame, point count and indices; a `snap`
+/// mesh, or one with no such match, draws its own points. `None` when item `i` is not a mesh.
+pub fn interpolated_mesh_points(
+    prev: &DrawList,
+    curr: &DrawList,
+    i: usize,
+    t: f32,
+) -> Option<Vec<[f32; 2]>> {
+    let (_, snap, item) = curr.items().get(i)?;
+    let DrawItem::Mesh {
+        sprite,
+        frame,
+        points,
+        indices,
+        ..
+    } = item
+    else {
+        return None;
+    };
+    let units = |p: &fixed::Vec2Fx| [fx_units(p.x), fx_units(p.y)];
+    let before = previous(prev, curr, i)
+        .filter(|_| !snap)
+        .and_then(|p| match p {
+            DrawItem::Mesh {
+                sprite: s,
+                frame: f,
+                points: q,
+                indices: ix,
+                ..
+            } if s == sprite && f == frame && q.len() == points.len() && ix == indices => Some(q),
+            _ => None,
+        });
+    Some(match before {
+        Some(q) => q
+            .iter()
+            .zip(points)
+            .map(|(a, b)| lerp2(units(a), units(b), t))
+            .collect(),
+        None => points.iter().map(units).collect(),
+    })
+}
+
 fn angle_of(item: &DrawItem) -> Option<Angle> {
     match item {
         DrawItem::RectEx { angle, .. }
