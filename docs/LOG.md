@@ -7750,7 +7750,6 @@ First failing test: `crates/netplay/tests/control.rs`; failed to compile on RN-1
 
 Results: all 25 test binaries in `crates/netplay` pass under `cargo test --locked -p netplay`, including `all_28_control_messages_round_trip_and_role_table_matches_rule_36` and `random_bytes_never_decode_without_error_or_panic` in `crates/netplay/tests/control.rs`. Checked `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), and `cargo check --locked -p netplay --target wasm32-unknown-unknown` (pass).
 
-
 ## [DT-10a] Share the developer-tools keyboard router between desktop and web
 
 Plan: extract the duplicated console/overlay/UI/game key routing from `GameRunner::push_desktop_event` (`crates/runtime/src/game_runner.rs`) and `WebDevTools::handle_key` (`crates/web/src/dev_tools.rs`) into one shared `DevKeyEvent` + `route_dev_key` function in `crates/runtime/src/console.rs`. Both runners now call `route_dev_key`, giving desktop and web identical precedence (open console > closed plain Backquote when not UI-editing > passive modifier and deferred close-key release sync > debug overlay F3/F4 > UI/game), shared held-key clearing flagging (`console_opened`), and overlay held-state reset on console open.
@@ -7758,7 +7757,6 @@ Plan: extract the duplicated console/overlay/UI/game key routing from `GameRunne
 The first failing test is `crates/runtime/tests/dev_key_router.rs`, which fails to compile on the parent (`E0432` unresolved imports `runtime::console::DevKeyEvent`, `runtime::console::route_dev_key`).
 
 Results: `route_dev_key_enforces_precedence_clears_held_and_handles_ui_shift_backquote` in `crates/runtime/tests/dev_key_router.rs` passes, covering console vs overlay vs UI vs game precedence, `Shift+Backquote` while editing a UI text field and after closing, overlay reset on open, and command submission. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), `cargo clippy --offline -p web --all-targets -- -D warnings` (pass), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo check --offline -p web --no-default-features` (pass).
-
 
 ## [DT-10b] Consume the console-opened flag while open so closing does not drop new keys
 
@@ -7768,7 +7766,6 @@ The first failing tests are `crates/web/tests/dev_tools_web_close_keys.rs` (fail
 
 Results: `closing_console_and_holding_w_same_frame_preserves_w_in_next_tick` (`crates/runtime/tests/dev_console_close_keys.rs`) and `web_closing_console_and_pressing_w_same_frame_keeps_w` (`crates/web/tests/dev_tools_web_close_keys.rs`) pass, while quick open+close within the same frame still triggers one clear pass (`dev_tools_web_hardening.rs`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).
 
-
 ## [DT-10c] Suppress mouse buttons, wheel, and gamepad inputs while the console is open
 
 Plan: extend the console-open input suppression path beyond keyboard keys so mouse pointer buttons, scroll wheel, and gamepad buttons/axes do not reach the game or UI while the developer console is open. Add `InputState::clear_wheel`, `LiveInputState::clear_controls` (implemented on `LiveState` to clear held/tapped keyboard keys, mouse buttons, wheel travel, and per-slot pad buttons/tapped/axes while preserving pad slot assignments, cursor position, and `Capture` mode), `LiveInput::clear_controls`, `RunnerInput::clear_controls`, `UiFeed::clear_pointer`, and `RunnerUi::clear_pointer`, and invoke `clear_controls` and `clear_pointer` in both desktop `GameRunner::frame` and web `Player::frame` whenever `take_clear_held` is true.
@@ -7776,7 +7773,6 @@ Plan: extend the console-open input suppression path beyond keyboard keys so mou
 The first failing test is `crates/runtime/tests/dev_console_suppress_devices.rs`, which fails to compile on DT-10b (`E0599` no method `clear_controls` on `RunnerInput`).
 
 Results: both tests in `crates/runtime/tests/dev_console_suppress_devices.rs` pass (`clear_controls_suppresses_pointer_buttons_and_pad_buttons_and_axes` verifies mouse buttons, wheel, pad buttons, pad stick axes, and pad aim are suppressed on open and while open while pad assignments, cursor position, and `Capture::TextField` survive; `ui_feed_clear_pointer_suppresses_buttons_and_wheel_while_keeping_cursor` verifies UI pointer suppression). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).
-
 
 ## [DT-10d] Accept AltGr and Option composed text in the developer console
 
@@ -7786,7 +7782,6 @@ The first failing test is `crates/runtime/tests/dev_console_altgr_option.rs`, wh
 
 Results: `altgr_and_option_text_are_accepted_while_plain_ctrl_and_super_stay_blocked` in `crates/runtime/tests/dev_console_altgr_option.rs` passes, covering `Ctrl+Alt` (AltGr) and `Alt` (Option) text via `handle_key` and `handle_text`, control-character stripping, `text: None` non-fallback under `AltGr`, `Alt+Backquote` non-toggle, and plain `Ctrl` / `Super` blocking. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), and `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass).
 
-
 ## [DT-10e] Clarify that MAX_SCOPES_PER_TICK is shared across tick and draw combined
 
 Plan: keep the single shared `ScopeRecorder` and unified per-tick `TickProfile` (rather than splitting draw into its own separate budget, which would require two recorders/profiles per tick), and clarify the doc comment on `game::profile::MAX_SCOPES_PER_TICK` (`crates/game/src/profile.rs`) and `docs/GUIDE.md` so it explicitly states that after the runner's `"tick"` and `"draw"` wrappers, the 254 remaining slots are a shared combined budget for game scopes across `tick` and `draw` together — not 254 each.
@@ -7794,7 +7789,6 @@ Plan: keep the single shared `ScopeRecorder` and unified per-tick `TickProfile` 
 No new test: documentation clarification only; `crates/game/tests/profile_scopes.rs` already covers the `MAX_SCOPES_PER_TICK` cap and `dropped` counter.
 
 Results: `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), and `cargo clippy --offline -p game --all-targets -- -D warnings` (pass).
-
 
 ## [DT-10f] Recycle evicted profiler scope Vecs and cache on-screen profiler summaries
 
@@ -7806,7 +7800,6 @@ The first failing test is `crates/runtime/tests/profiler_allocation_and_cache.rs
 
 Results: both tests in `crates/runtime/tests/profiler_allocation_and_cache.rs` pass (`record_from_reuses_evicted_tick_scope_vec_without_reallocating` verifies steady-state pointer reuse across 25 ticks with zero new heap allocations; `cached_summary_recomputes_at_most_every_ten_frames_and_invalidates_on_clear` verifies 10-frame throttling and immediate invalidation on `clear()`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p game --all-targets -- -D warnings` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).
 
-
 ## [DT-10g] Summarize object and array roots in `state ""` instead of serializing everything
 
 Plan: avoid serializing an entire game state JSON document into a huge temporary `String` before the 512-character output cap when the user runs `state ""` in the developer console (`crates/runtime/src/console.rs`). Add `format_state_root` so an object root prints its key count and top-level quoted keys (stopping once past `MAX_OUTPUT_LINE_CHARS` in O(1) per key), an array root prints its element count (`array (N items)`), and scalar roots print their JSON value directly, while non-empty sub-pointers (`state /...`) keep printing the targeted value. Update `docs/GUIDE.md` accordingly, and adjust line 123 of `crates/runtime/tests/dev_console_input_hardening.rs` from `state ""` to `state /blob` so that test continues testing 512-character truncation of the 50,000-character `blob` field (requires `--allow-protected-edits crates/runtime/tests/dev_console_input_hardening.rs` in the merge gate, authorized by the user).
@@ -7814,7 +7807,6 @@ Plan: avoid serializing an entire game state JSON document into a huge temporary
 The first failing test is `crates/runtime/tests/dev_console_state_root.rs`, which fails on DT-10f (`expected key count: {"alpha":"xxxx...`).
 
 Results: `state_root_summarizes_object_keys_and_array_length_without_dumping_values` in `crates/runtime/tests/dev_console_state_root.rs` passes, covering object roots, array roots, scalar roots, and sub-pointer lookups, while `dev_console_commands.rs` and `dev_console_input_hardening.rs` pass. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), and `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass).
-
 
 ## [DT-10h] Mark `DrawList::with_profiler` as `#[doc(hidden)]`
 
@@ -7824,7 +7816,6 @@ No new test: attribute and doc-only visibility polish; existing tests in `crates
 
 Results: `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), `cargo clippy --offline -p game --all-targets -- -D warnings` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).
 
-
 ## [DT-10i] Add end-to-end web console input test and trace export over-window test
 
 Plan: add the two missing regression tests requested by review (coverage-only commit, zero engine `src/` changes): (1) `crates/web/tests/dev_tools_web_end_to_end.rs` exercises the full web player path (`WebDevTools` -> `WebInput` -> `LiveInput` -> `Session::step` -> `Session::record`) to confirm no previously held or newly pressed game key, pointer button, or gamepad input survives the developer console opening into recorded tick inputs and no held key sticks after closing; (2) `crates/runtime/tests/profiler_trace_over_window.rs` exercises `to_chrome_json` and console `trace` when the requested tick count exceeds the profiler's rolling window (including `100`, `usize::MAX`, and an empty profiler).
@@ -7832,3 +7823,11 @@ Plan: add the two missing regression tests requested by review (coverage-only co
 Coverage-only tests: both new tests pass against DT-10h (`--coverage-only` in the merge gate).
 
 Results: `web_player_path_prevents_any_game_key_from_surviving_console_open` (`crates/web/tests/dev_tools_web_end_to_end.rs`) and `trace_export_clamps_to_rolling_window_when_requested_ticks_exceeds_window` (`crates/runtime/tests/profiler_trace_over_window.rs`) pass. Checked `cargo fmt --all --check` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), `cargo clippy --offline -p web --all-targets -- -D warnings` (pass), and `cargo check --offline -p web --target wasm32-unknown-unknown` (pass).
+
+## [DT-10j] Address Round 1 adversarial review findings across UI, pointer, profiler cache, and passive key repeat
+
+Plan: fix all five findings from adversarial review Round 1: (1) cancel active UI mouse/touch presses without synthesizing release clicks (`RunnerUi::clear_pointer` calls `self.host.blur()` and `UiFeed::clear_pointer` also clears `self.touches`); (2) drop `MouseInput`/`MouseButton` and `MouseWheel` events while the console is open in desktop `GameRunner::push_desktop_event` and web `Player::window_event` (via `WebDevTools::blocks_pointer`) so console clicks/scrolls never flip `InputState::mouse_seen` or `platform.last_input`; (3) add `Profiler::invalidate_cache`, invalidate when the profiler view is not shown on both desktop and web (including on F3/F4 toggle in `WebDevTools::handle_key`), and refresh immediately in `cached_summary` when transitioning from an empty cached summary (`ticks == 0`) to recorded ticks; (4) make `DevConsole::sync_passive_key` consume held `Escape` and `Backquote` auto-repeats while `ui_editing == true` to match `handle_key`; (5) align `SuperLeft`/`SuperRight` `else` branching between desktop and web, update `WebDevTools::take_clear_keys` and `docs/GUIDE.md` to mention pointer/gamepad suppression, normalize `docs/LOG.md` section spacing, and add regression tests for same-frame web key taps and empty/singular/many-key `state ""` roots.
+
+The first failing tests are `crates/runtime/tests/dev_tools_review_fixes.rs` (fails to compile on DT-10i with `E0599` missing `Profiler::invalidate_cache`) and `crates/web/tests/dev_tools_web_review_fixes.rs` (`E0599` missing `WebDevTools::blocks_pointer`).
+
+Results: all 4 tests in `crates/runtime/tests/dev_tools_review_fixes.rs` and `web_same_frame_tap_and_console_mouse_clicks_do_not_leak_into_recorded_inputs` in `crates/web/tests/dev_tools_web_review_fixes.rs` pass. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), `cargo clippy --offline -p web --all-targets -- -D warnings` (pass), `cargo check --offline -p runtime --no-default-features` (pass), `cargo check --offline -p web --no-default-features` (pass), and `cargo check --offline -p web --target wasm32-unknown-unknown` (pass).

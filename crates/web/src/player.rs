@@ -500,6 +500,9 @@ impl<G: Game> Player<G> {
                 .as_ref()
                 .map(|c| c.lines())
                 .unwrap_or_default();
+            if !self.dev.overlay.is_shown() || !self.dev.overlay.is_profiler() {
+                self.dev.profiler.invalidate_cache();
+            }
             let shown = self.dev.is_drawn() || self.toasts.is_shown() || !captions.is_empty();
             let curr = if shown || self.ui.shows() {
                 self.overlay.clear();
@@ -616,6 +619,9 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 }
             }
             WindowEvent::MouseInput { state, button, .. } => {
+                if self.dev.blocks_pointer() {
+                    return;
+                }
                 let down = state == ElementState::Pressed;
                 if down && let Some(audio) = self.audio.as_mut() {
                     audio.unlock();
@@ -625,6 +631,9 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 }
             }
             WindowEvent::MouseWheel { delta, .. } => {
+                if self.dev.blocks_pointer() {
+                    return;
+                }
                 if let Some(event) = wheel_event(&delta) {
                     self.host.device(event);
                 }
@@ -649,23 +658,24 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     if self.dev.console.is_open() {
                         return;
                     }
-                }
-                let code = match event.physical_key {
-                    PhysicalKey::Code(c) => key(c),
-                    _ => None,
-                };
-                if self.dev.handle_key(
-                    code,
-                    down,
-                    event.repeat,
-                    event.text.as_deref(),
-                    self.ui.host().editing(),
-                    self.live.session(),
-                ) {
-                    return;
-                }
-                if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
-                    self.host.device(event);
+                } else {
+                    let code = match event.physical_key {
+                        PhysicalKey::Code(c) => key(c),
+                        _ => None,
+                    };
+                    if self.dev.handle_key(
+                        code,
+                        down,
+                        event.repeat,
+                        event.text.as_deref(),
+                        self.ui.host().editing(),
+                        self.live.session(),
+                    ) {
+                        return;
+                    }
+                    if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
+                        self.host.device(event);
+                    }
                 }
             }
             _ => {}

@@ -277,16 +277,20 @@ impl DevConsole {
         self.mods = 0;
     }
 
-    /// Updates held modifier and close-key release flags while the console is closed and bypassed
-    /// (such as during UI text editing). Returns `true` when consuming a deferred close release.
+    /// Updates held modifier and close-key state while the console is closed and bypassed (such as
+    /// during UI text editing). Returns `true` when consuming a deferred close-key repeat or release.
     pub fn sync_passive_key(&mut self, key: KeyCode, down: bool) -> bool {
         self.update_modifier(key, down);
-        if !down && key == CONSOLE_KEY && self.toggle_held {
-            self.toggle_held = false;
+        if key == CONSOLE_KEY && self.toggle_held {
+            if !down {
+                self.toggle_held = false;
+            }
             return true;
         }
-        if !down && key == KeyCode::Escape && self.escape_held {
-            self.escape_held = false;
+        if key == KeyCode::Escape && self.escape_held {
+            if !down {
+                self.escape_held = false;
+            }
             return true;
         }
         false

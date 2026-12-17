@@ -121,10 +121,12 @@ impl UiFeed {
         std::mem::take(&mut self.blurred)
     }
 
-    /// Releases held pointer buttons and wheel travel without discarding cursor position or text.
+    /// Releases held pointer buttons, wheel travel, and pending touches without discarding cursor
+    /// position or text.
     pub fn clear_pointer(&mut self) {
         self.buttons = 0;
         self.wheel = 0.0;
+        self.touches.clear();
     }
 
     /// The input for the next due tick: the mouse as it is now, with the whole wheel notches turned since the last

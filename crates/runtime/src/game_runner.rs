@@ -626,6 +626,9 @@ impl<G: Game> GameRunner<G> {
             self.live.session().state(),
             self.live.session().tick_index(),
         );
+        if !self.debug.is_shown() || !self.debug.is_profiler() {
+            self.profiler.invalidate_cache();
+        }
         let shown = self.touch.is_shown()
             || self.debug.is_shown()
             || self.console.is_open()
@@ -925,6 +928,16 @@ impl<G: Game> GameRunner<G> {
         let Some(report) = window_input(event) else {
             return;
         };
+        if self.console.is_open()
+            && matches!(
+                report,
+                WindowInput::MouseButton { .. }
+                    | WindowInput::WheelLines(_)
+                    | WindowInput::WheelPixels(_)
+            )
+        {
+            return;
+        }
         #[cfg(target_os = "android")]
         let report = match report {
             WindowInput::Key {

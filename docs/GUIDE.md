@@ -398,7 +398,7 @@ With the debug overlay shown (F3), press F4 to switch between the stats panel an
 
 To inspect a timeline in `chrome://tracing` or Perfetto, export the last N recorded ticks as Chrome Trace Event JSON (`ph: "X"` complete events in relative microseconds) via `linterna::runtime::trace::to_chrome_json` or `write_chrome_trace`, or from the console with `trace <ticks> <path>`.
 
-Press Backquote (`` ` ``) in the desktop window or the web player to open the developer console at the bottom of the screen. Like the overlay, it draws on a copy of the frame's draw list and never touches the session. While it is open, keyboard input goes to the console rather than the game; press Backquote or Escape to close it and return input. Up and Down arrows step through command history, and recent output lines scroll above the input line. A game that uses Backquote itself disables the console key with one line in its `Game` impl:
+Press Backquote (`` ` ``) in the desktop window or the web player to open the developer console at the bottom of the screen. Like the overlay, it draws on a copy of the frame's draw list and never touches the session. While it is open, keyboard input goes to the console and game controls (keys, pointer buttons/wheel, and gamepad buttons/axes) are suppressed; press Backquote or Escape to close it and return input. Up and Down arrows step through command history, and recent output lines scroll above the input line. A game that uses Backquote itself disables the console key with one line in its `Game` impl:
 
 ```rust
 impl Game for CoinRush {

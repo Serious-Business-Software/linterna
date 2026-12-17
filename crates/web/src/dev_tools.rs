@@ -67,8 +67,14 @@ impl WebDevTools {
         self.console.sync_modifiers(shift, ctrl, alt, super_key);
     }
 
-    /// Returns `true` if held game keys should be cleared this frame (while the console is open,
-    /// or after it opened and closed since the previous frame).
+    /// True when mouse button and wheel events should be suppressed because the console is open.
+    pub fn blocks_pointer(&self) -> bool {
+        self.console.is_open()
+    }
+
+    /// Returns `true` if held game inputs (keyboard, pointer buttons/wheel, and gamepad) should be
+    /// cleared this frame (while the console is open, or after it opened and closed since the
+    /// previous frame).
     pub fn take_clear_keys(&mut self) -> bool {
         take_clear_held(&self.console, &mut self.opened_since_frame)
     }
@@ -84,7 +90,7 @@ impl WebDevTools {
         ui_editing: bool,
         session: &Session<G>,
     ) -> bool {
-        route_dev_key(
+        let consumed = route_dev_key(
             &mut self.console,
             &mut self.overlay,
             &self.profiler,
@@ -98,7 +104,11 @@ impl WebDevTools {
             },
             ConsoleTarget::Web,
             session,
-        )
+        );
+        if !self.overlay.is_shown() || !self.overlay.is_profiler() {
+            self.profiler.invalidate_cache();
+        }
+        consumed
     }
 
     /// Draws the active overlay view (stats or profiler) and open console into `out`.
@@ -113,9 +123,12 @@ impl WebDevTools {
             if self.overlay.is_profiler() {
                 self.profiler.cached_summary().draw(out);
             } else {
+                self.profiler.invalidate_cache();
                 stats.draw(out);
                 times.draw(out);
             }
+        } else {
+            self.profiler.invalidate_cache();
         }
         if self.console.is_open() {
             self.console.draw_on(out, screen_size);

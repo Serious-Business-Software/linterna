@@ -49,9 +49,11 @@ impl RunnerUi {
         }
     }
 
-    /// Releases held pointer buttons and wheel travel (for example while the developer console is open).
+    /// Cancels active UI presses, drags, touches, and pointer buttons/wheel without firing release
+    /// actions (for example while the developer console is open).
     pub fn clear_pointer(&mut self) {
         self.feed.clear_pointer();
+        self.host.blur();
     }
 
     /// Resolves one due tick of `G` from `state` (the pre-tick state) into `inputs`, the tick's live sample, and

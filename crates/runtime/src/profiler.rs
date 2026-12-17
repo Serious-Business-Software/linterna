@@ -200,14 +200,26 @@ impl Profiler {
         self.summary_frames = 0;
     }
 
+    /// Discards any cached on-screen summary so the next [`Profiler::cached_summary`] call
+    /// recomputes immediately (for example after hiding and reopening the profiler overlay view).
+    pub fn invalidate_cache(&mut self) {
+        self.cached_summary = None;
+        self.summary_frames = 0;
+    }
+
     /// Returns a cached [`ProfilerSummary`] for on-screen rendering, recomputing at most once
-    /// every [`SUMMARY_REFRESH_FRAMES`] calls and skipping recomputation when no new ticks arrived.
+    /// every [`SUMMARY_REFRESH_FRAMES`] calls (or immediately when transitioning from empty to
+    /// recorded ticks) and skipping recomputation when no new ticks arrived.
     pub fn cached_summary(&mut self) -> &ProfilerSummary {
         let recompute = match &self.cached_summary {
             None => true,
-            Some((rev, _)) => {
-                self.summary_frames = self.summary_frames.saturating_add(1);
-                self.summary_frames >= SUMMARY_REFRESH_FRAMES && *rev != self.revision
+            Some((rev, summary)) => {
+                if summary.ticks == 0 && !self.ticks.is_empty() {
+                    true
+                } else {
+                    self.summary_frames = self.summary_frames.saturating_add(1);
+                    self.summary_frames >= SUMMARY_REFRESH_FRAMES && *rev != self.revision
+                }
             }
         };
         if recompute {
