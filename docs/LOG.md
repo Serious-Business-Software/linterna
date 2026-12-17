@@ -8865,3 +8865,13 @@ First failing test: `crates/goals/tests/corridor.rs`; fails to compile on the pa
 Results: `cargo test -p goals --test corridor` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-3a2] The run loop
+
+Plan: the second part of the plan's DG-3a: `play::<G, B>(file, config, profile, run, recorded, hook)` (rule 8). It builds the candidate's config from JSON, creates `Session::unrecorded(config, game_seed)` (or, with `recorded`, a normal session with snapshots every 60 ticks whose replay the outcome returns, for rule 19), starts each slot's bot with its slot, its own `Rng` (stream `slot` of its bot seed) and a `Skilled` (stream `slot + 4`) for the slot's profile (the slot's own `profile`, else the run's), then each tick asks every bot for its intent on the current state, passes it through its `Skilled`, steps the outputs (axis, buttons and aim in the bot's slot, everything else default), calls `hook` with the session and the inputs played (DG-3b extracts metrics there), and checks the stops in file order after each step: event stops against the tick's events, `run_end` against `Game::run_end`, condition stops by `Condition::eval` on `state_json()` at ticks where `tick % check_every == 0`, then the tick limit. `stopped_by` is the first matching stop's index (the tick limit is the last) and `ticks` the session's tick index after the step. A condition `eval` error, such as an ordered comparison on a non-integer, ends the run with `GoalsError::Condition { run, tick, error }`. `RunOutcome` holds the seeds, the stop, the tick and the final hash.
+
+First failing test: `crates/goals/tests/runs.rs` (contract tests 7 and 8: a run's final hash equals a recorded `Session` stepped with the inputs it played, seeds follow rule 9 for every profile, each bot starts with its slot, stops in order with condition lag at `check_every` 1 and 10, ties to the earlier stop, the tick limit, and a condition error); fails to compile on the parent (`E0432` unresolved import `goals::play`).
+
+Results: `cargo test -p goals --test runs` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -15,6 +15,7 @@ pub mod presets;
 pub mod profile;
 pub mod record;
 pub mod resolve;
+pub mod run;
 pub mod skill;
 
 pub use bot::{Bot, STREAM_BOT, STREAM_GAME, STREAM_SAMPLE, bot_seed, game_seed};
@@ -29,4 +30,5 @@ pub use presets::PRESETS;
 pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
 pub use resolve::{ResolvedFile, ResolvedGoal, resolve};
+pub use run::{RunOutcome, event_matches, play};
 pub use skill::{Intent, SkillProfile, Skilled, TickProfile, ms_to_ticks};
