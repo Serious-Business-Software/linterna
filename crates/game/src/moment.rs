@@ -6,6 +6,9 @@
 //! megabytes and never panics.
 
 mod b64;
+mod open;
+
+pub use open::{Opened, ReplayStore, SameOrigin, Verdict, link, open, reference_for, run_of};
 
 use crate::Inputs;
 use crate::launch::LaunchContext;

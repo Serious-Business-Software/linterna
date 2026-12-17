@@ -26,7 +26,7 @@ A moment lives in the URL fragment, which browsers never send to a server:
 - `file` is a reference resolved by a `ReplayStore` (below) to a file holding the run's JSON (a `MomentRun` or a full `GameReplay`, both accepted).
 - Exactly these keys, in this order, each once. Unknown keys, repeats, empty values and anything outside the base64url alphabet are refused. The page may pass the fragment with or without its leading `#`.
 
-`moment::link(run, tick, store)` builds the inline form when the whole fragment fits in `MAX_LINK_CHARS`, and otherwise asks the store to keep the run and returns the `file` form. A store that cannot keep files (`SameOrigin`, the browser's) makes an oversized moment an error, `TooLarge`, which the player shows instead of a link.
+`moment::link(run, tick, end, store)` builds the inline form when the whole fragment fits in `MAX_LINK_CHARS`, and otherwise asks the store to keep the run and returns the `file` form. A store that cannot keep files (`SameOrigin`, the browser's) makes an oversized moment an error, `TooLarge`, which the player shows instead of a link.
 
 ### Size limits
 
@@ -44,8 +44,8 @@ A minute of input that changes every seven ticks on average packs to about 2500 
 
 A URL is copied, pasted and logged, so it never carries personal data:
 
-- A run whose launch context holds a profile (the player's saved records) is never written inline: `link` refuses it with `PersonalData`. The file form still works, because the file is the store's to protect, and the link then carries only the reference.
-- A reference is content-addressed: `<game>-<end hash>-<ticks>.json`, so it names no player, device or date.
+- A run whose launch context holds a profile (the player's saved records) is never linked: `link` refuses it with `PersonalData`, inline or by reference, because a kept file is as shareable as the link that names it. Dropping the profile would change the run (the game starts from it), so a launch game's run is shareable only while its profile is empty. A scrubbed or consented form is a later decision.
+- A reference is content-addressed: `<game>-<end hash>-<ticks>-<digest>.json`, the digest a 64-bit FNV-1a of the run JSON (so two runs of one length that end in the same state never share a name); it names no player, device or date.
 - The launch date stays in a run (the game's start depends on it); it is a calendar date, not an identity.
 
 ### Replay stores
