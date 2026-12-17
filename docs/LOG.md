@@ -9219,3 +9219,15 @@ First failing test: `crates/goals_remote/tests/ssh_bounded.rs` (the self-re-runn
 Results: `cargo test -p goals_remote` (15 passed); `cargo test -p app --test goals_remote_cli` (3 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R1d] A goals file's budget.jobs sets the threads
+
+Plan: the review found rule 17's `budget.jobs` parsed and checked but never read: `evaluate`, `tune`, `--bench` and the agent always used `--jobs` or all cores but one. `--jobs` now wins, then the file's `budget.jobs`, then the default (`goals_tune::jobs`), for evaluate, tune (local and as the remote executor's local pool) and bench; the agent, which has no `--jobs`, uses the file's value.
+
+Ruling on the review's other Important finding, rule 26's `inline-<game>` stem for an inline agent document: not changed. The agent uses the game's name as the stem, and the committed DG-11b test `crates/agent/tests/goals_command.rs` (lines 67 to 72) asserts that the same document by path (`corridor.goals.json`) and inline give the same response, report path included, which `inline-corridor` would break; committed tests are not edited. Cost: an inline document and a file named `<game>.goals.json` doing the same runs with different goal tables share a folder, so the second is refused with "holds a different report" (no data is lost or overwritten). Changing it is the main session's call, with the test change under `--allow-protected-edits`.
+
+First failing test: `crates/app/tests/goals_file_jobs.rs` (a file with `"jobs": 3` benches on 3 jobs without `--jobs` and on 2 with `--jobs 2`); failed on the parent with `bench: the same on 13 jobs` for the first case.
+
+Results: `cargo test -p app` (all passed); `cargo test -p agent` (all passed); `cargo clippy -p app -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

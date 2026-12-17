@@ -251,8 +251,13 @@ pub fn evaluate_on(
     )?;
     let (start, started) = (Instant::now(), SystemTime::now());
     let candidate = Candidate::base(file.file.params.len());
-    let mut exec =
-        crate::goals_remote_cmd::executor(catalog, runner.game, root, remote, args.jobs)?;
+    let mut exec = crate::goals_remote_cmd::executor(
+        catalog,
+        runner.game,
+        root,
+        remote,
+        crate::goals_tune::jobs(args.jobs, &file),
+    )?;
     let e = run_evaluation(&file, &runner, &mut exec, &candidate, 0..n);
     exec.warn(err)?;
     let e = e?;

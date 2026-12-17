@@ -63,8 +63,13 @@ pub fn tune_on(
     )?;
     let (start, started) = (Instant::now(), SystemTime::now());
     let mut log = SearchLog::default();
-    let mut exec =
-        crate::goals_remote_cmd::executor(catalog, runner.game, root, remote, args.jobs)?;
+    let mut exec = crate::goals_remote_cmd::executor(
+        catalog,
+        runner.game,
+        root,
+        remote,
+        jobs(args.jobs, &file),
+    )?;
     let result = goals::tune::tune(&file, &runner, &mut exec, &mut |s| {
         let _ = writeln!(err, "{}", step_line(log.steps.len(), s));
         log.push(s);
@@ -144,7 +149,7 @@ pub fn bench(
     let (runner, file) = load(catalog, &args.file, &args.set)?;
     let n = args.runs.unwrap_or(file.file.budget.runs_per_eval);
     let candidate = Candidate::base(file.file.params.len());
-    let jobs = LocalPool::new(args.jobs).jobs;
+    let jobs = LocalPool::new(jobs(args.jobs, &file)).jobs;
     let timed = |jobs: u32| -> anyhow::Result<_> {
         let start = Instant::now();
         let e = run_evaluation(&file, &runner, &mut LocalPool { jobs }, &candidate, 0..n)?;
@@ -181,4 +186,9 @@ pub fn bench(
         runs_per_second: per_second(runs, many) as u64,
     };
     report_evaluation(catalog, args, root, (&runner, &file), &e, timing, out, err)
+}
+
+/// `--jobs`, else the file's `budget.jobs` (rule 17); `None` leaves the default.
+pub(crate) fn jobs(flag: Option<u32>, file: &goals::ResolvedFile) -> Option<u32> {
+    flag.or(file.file.budget.jobs)
 }
