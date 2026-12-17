@@ -56,6 +56,8 @@ pub mod clip {
     pub use runtime::clip::{ClipSpec, clip_each, clip_frames, save_gif, save_png_sequence};
 }
 
+pub mod repro;
+
 /// Set to a [`ClipRequest`] as JSON, this makes [`Play::run`] write that clip and return without opening a window.
 /// `cargo xtask clip <game> <replay> --to N` sets it.
 #[cfg(feature = "window")]
@@ -547,8 +549,14 @@ impl<G: game::Game> Play<G> {
     /// Opens the window and plays until the window closes, or Escape unless the game owns it (`Game::ESCAPE`
     /// set to `EscapeKey::Back` makes Escape press player one's Back instead). Sound uses the default output device,
     /// or plays silently when there is none. With [`APP_STORE_SCREENSHOTS_ENV`] set to a folder it opens no window
-    /// and writes [`Play::app_store_screenshots`] there instead, and with [`CLIP_ENV`] set it writes that clip.
+    /// and writes [`Play::app_store_screenshots`] there instead, with [`CLIP_ENV`] set it writes that clip, and with
+    /// [`repro::REPRO_ENV`] set it turns that bug report into a regression test.
     pub fn run(self) -> anyhow::Result<()> {
+        if let Some(json) = std::env::var_os(repro::REPRO_ENV) {
+            let request: repro::ReproRequest = serde_json::from_str(&json.to_string_lossy())?;
+            print!("{}", request.run::<G>()?);
+            return Ok(());
+        }
         if let Some(json) = std::env::var_os(CLIP_ENV) {
             let request: ClipRequest = serde_json::from_str(&json.to_string_lossy())?;
             println!("{}", request.run::<G>()?);
