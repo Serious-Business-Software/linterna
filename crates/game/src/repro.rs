@@ -121,20 +121,13 @@ impl BugBundle {
         let Ok(meta) = std::fs::symlink_metadata(&marker) else {
             return Ok(folder.join("replay.json"));
         };
-        // The marker is quoted only when it is a plain file, and only its first line, at most 300 bytes of it,
-        // so a folder inside an agent's root cannot make it echo a file from elsewhere.
-        let why = match meta.is_file() {
-            true => {
-                let mut head = Vec::new();
-                std::fs::File::open(&marker)
-                    .and_then(|f| {
-                        std::io::Read::read_to_end(&mut std::io::Read::take(f, 300), &mut head)
-                    })
-                    .ok();
-                let head = String::from_utf8_lossy(&head);
-                format!(": {}", head.lines().next().unwrap_or_default().trim())
-            }
-            false => format!(" (its {NO_BUNDLE_FILE} is not a plain file)"),
+        let why = match meta
+            .is_file()
+            .then(|| marker_reason(&marker, &meta))
+            .flatten()
+        {
+            Some(reason) => format!(": {reason}"),
+            None => format!(" (see its {NO_BUNDLE_FILE})"),
         };
         Err(SessionError::Parse(format!(
             "{} has no bundle, so it cannot be reproduced{why}",
@@ -397,4 +390,29 @@ fn kind(value: &Value) -> &'static str {
         Value::Array(_) => "an array",
         Value::Object(_) => "an object",
     }
+}
+
+/// The first line, from at most 300 bytes, of the no-bundle marker at `path`, which `meta` (not following links)
+/// found to be a plain file. A folder inside an agent's root must not make it echo a file from elsewhere, so the
+/// marker is quoted only when the file opened is the one checked (no swap to a link in between) and has no other
+/// hard link. Elsewhere than Unix, where that cannot be checked, it is never quoted.
+#[cfg(unix)]
+fn marker_reason(path: &std::path::Path, meta: &std::fs::Metadata) -> Option<String> {
+    use std::io::Read;
+    use std::os::unix::fs::MetadataExt;
+    let file = std::fs::File::open(path).ok()?;
+    let opened = file.metadata().ok()?;
+    let same = (opened.dev(), opened.ino()) == (meta.dev(), meta.ino());
+    if !same || !opened.is_file() || opened.nlink() != 1 {
+        return None;
+    }
+    let mut head = Vec::new();
+    file.take(300).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    Some(head.lines().next().unwrap_or_default().trim().to_string())
+}
+
+#[cfg(not(unix))]
+fn marker_reason(_path: &std::path::Path, _meta: &std::fs::Metadata) -> Option<String> {
+    None
 }
