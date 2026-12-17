@@ -124,9 +124,8 @@ impl Pose {
                 .get(usize::from(slot_data.bone))
                 .copied()
                 .unwrap_or(Affine::IDENTITY);
-            let deform = self.deforms[s]
-                .as_ref()
-                .filter(|d| d.skin == skin && d.attachment == name);
+            let deform = self.deforms.get(s).and_then(Option::as_ref);
+            let deform = deform.filter(|d| d.skin == skin && d.attachment == name);
             let offsets = deform.map(|d| d.offsets.as_slice());
             let (sprite, frame, points, uvs, triangles, color) = match attachment {
                 Attachment::Region {

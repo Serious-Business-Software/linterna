@@ -52,15 +52,22 @@ impl SkeletonData {
         let Some(ik) = self.ik.get(i) else {
             return;
         };
-        let parent = usize::from(ik.bones[0]);
-        let grand = self.bones[parent]
-            .parent
-            .map_or(Affine::IDENTITY, |p| world[usize::from(p)]);
+        let Some(&first) = ik.bones.first() else {
+            return;
+        };
+        let parent = usize::from(first);
+        let (Some(bone), Some(&w)) = (self.bones.get(parent), world.get(parent)) else {
+            return;
+        };
+        let grand = match bone.parent {
+            Some(g) => *world.get(usize::from(g)).unwrap_or(&Affine::IDENTITY),
+            None => Affine::IDENTITY,
+        };
         let Some(inv) = grand.inverse_c(sat) else {
             return;
         };
         let t = inv.apply_c(target, sat);
-        let p = inv.then_c(world[parent], sat);
+        let p = inv.then_c(w, sat);
         let to_target = sub(t, origin(p), sat);
         if to_target == Vec2Fx::ZERO {
             return;
@@ -69,8 +76,13 @@ impl SkeletonData {
         let (dp, child) = match ik.bones.get(1).map(|c| usize::from(*c)) {
             None => (turn(p.rotation(), aim), None),
             Some(c) => {
-                let m = inv.then_c(world[c], sat);
-                let tip = m.apply_c(Vec2Fx::new(self.bones[c].length, Fx::ZERO), sat);
+                let (Some(cb), Some(&cw), Some(pin)) =
+                    (self.bones.get(c), world.get(c), p.inverse_c(sat))
+                else {
+                    return;
+                };
+                let m = inv.then_c(cw, sat);
+                let tip = m.apply_c(Vec2Fx::new(cb.length, Fx::ZERO), sat);
                 let (v1, v2) = (sub(origin(m), origin(p), sat), sub(tip, origin(m), sat));
                 let l1 = i128::from(v1.length_raw());
                 if l1 == 0 {
@@ -93,14 +105,21 @@ impl SkeletonData {
                 } else {
                     heading(rest)
                 };
-                let dp = turn(heading(v1), a1);
-                let moved = Angle(heading(v2).0.wrapping_add(a1.0.wrapping_sub(heading(v1).0)));
-                (dp, Some((c, turn(moved, a2))))
+                let spin = Angle(a1.0.wrapping_sub(heading(v1).0));
+                // The child's turn is found in its parent's frame (the parent turned by `spin`), so a reflected or
+                // unevenly scaled parent still brings the tip to the target: the wanted direction and the child's
+                // x axis, both mapped back through the parent's linear part.
+                let (s, co) = Angle(a2.0.wrapping_sub(spin.0)).sin_cos();
+                let want = heading(pin.apply_vector_c(Vec2Fx::new(co, s), sat));
+                let now = heading(pin.apply_vector_c(Vec2Fx::new(m.a, m.c), sat));
+                (turn(heading(v1), a1), Some((c, turn(now, want))))
             }
         };
         for (bone, delta) in [(parent, dp)].into_iter().chain(child) {
-            let r = locals[bone].rotation;
-            locals[bone].rotation = mix_rotation(r, r.add_sat_c(delta, sat), pose.mix, sat);
+            if let Some(local) = locals.get_mut(bone) {
+                let r = local.rotation;
+                local.rotation = mix_rotation(r, r.add_sat_c(delta, sat), pose.mix, sat);
+            }
         }
     }
 }

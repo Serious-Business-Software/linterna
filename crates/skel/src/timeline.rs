@@ -198,6 +198,20 @@ impl Animation {
     /// bones as [`Animation::apply_bones`], colours, attachments, deforms, the draw order and IK mix and bend
     /// (rule 10). Events are not channels.
     pub fn apply(&self, data: &SkeletonData, time_us: u32, ch: &mut Channels, sat: &mut Sat) {
+        self.apply_for(data, time_us, ch, None, sat);
+    }
+
+    /// [`Animation::apply`] for a skeleton showing the skin set `skins`: a deform timeline then applies only while
+    /// its slot shows its attachment from its skin (rule 18), so an animation that deforms several attachments of
+    /// one slot keeps the one shown. Without `skins` every deform timeline applies in data order.
+    pub fn apply_for(
+        &self,
+        data: &SkeletonData,
+        time_us: u32,
+        ch: &mut Channels,
+        skins: Option<&[u16]>,
+        sat: &mut Sat,
+    ) {
         self.apply_bones(&data.bones, time_us, &mut ch.locals, sat);
         let t = time_us;
         for timeline in &self.timelines {
@@ -225,24 +239,7 @@ impl Animation {
                         pose.attachment = name.clone();
                     }
                 }
-                Timeline::Deform {
-                    slot,
-                    skin,
-                    attachment,
-                    keys,
-                } => {
-                    if let (Some(d), Some(offsets)) = (
-                        ch.deforms.get_mut(usize::from(*slot)),
-                        deform_at(keys, t, sat),
-                    ) {
-                        let (skin, attachment) = (*skin, attachment.clone());
-                        *d = Some(Deform {
-                            skin,
-                            attachment,
-                            offsets,
-                        });
-                    }
-                }
+                Timeline::Deform { .. } => {}
                 Timeline::DrawOrder { keys } => {
                     if let Some(order) = stepped(keys, t) {
                         let setup = || (0..data.slots.len() as u16).collect();
@@ -264,6 +261,39 @@ impl Animation {
                     }
                 }
                 Timeline::Bone { .. } | Timeline::Event { .. } => {}
+            }
+        }
+        for timeline in &self.timelines {
+            let Timeline::Deform {
+                slot,
+                skin,
+                attachment,
+                keys,
+            } = timeline
+            else {
+                continue;
+            };
+            let shown = |ch: &Channels| {
+                let showing = ch
+                    .slots
+                    .get(usize::from(*slot))
+                    .and_then(|p| p.attachment.as_deref());
+                let from = |s: &[u16]| data.resolve(s, *slot, attachment).map(|r| r.0);
+                showing == Some(attachment.as_str()) && skins.and_then(from) == Some(*skin)
+            };
+            if skins.is_some() && !shown(ch) {
+                continue;
+            }
+            if let (Some(d), Some(offsets)) = (
+                ch.deforms.get_mut(usize::from(*slot)),
+                deform_at(keys, t, sat),
+            ) {
+                let (skin, attachment) = (*skin, attachment.clone());
+                *d = Some(Deform {
+                    skin,
+                    attachment,
+                    offsets,
+                });
             }
         }
     }

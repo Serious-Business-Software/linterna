@@ -53,7 +53,8 @@ impl Skeleton {
         match entry.blend {
             Blend::Replace => {
                 let mut target = base.clone();
-                animation.apply(data, time, &mut target, sat);
+                let skins = self.skin_indices();
+                animation.apply_for(data, time, &mut target, Some(&skins), sat);
                 replace(base, &target, entry.weight, sat)
             }
             Blend::Add => {

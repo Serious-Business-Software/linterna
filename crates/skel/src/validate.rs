@@ -1,7 +1,7 @@
 //! Rule 5: everything `from_json` refuses, each refusal naming its item. Validation never panics and allocates
 //! at most a constant times the input's size.
 
-use crate::data::{Attachment, MeshVertices, SkeletonData};
+use crate::data::{Attachment, Inherit, MeshVertices, SkeletonData};
 use crate::error::SkelError;
 use fixed::Fx;
 use std::collections::BTreeSet;
@@ -215,6 +215,18 @@ impl SkeletonData {
             }
             for b in ik.bones.iter().chain([&ik.target]) {
                 index(&item, "bone", usize::from(*b), bones)?;
+            }
+            // Rule 17 turns local rotations, which turn a bone in its parent's frame only under `Normal`.
+            if let Some(b) = ik
+                .bones
+                .iter()
+                .find(|b| self.bones[usize::from(**b)].inherit != Inherit::Normal)
+            {
+                let name = &self.bones[usize::from(*b)].name;
+                return Err(bad(
+                    item,
+                    format!("bone {name} inherits other than normally"),
+                ));
             }
             if let [parent, child] = ik.bones[..]
                 && self.bones[usize::from(child)].parent != Some(parent)
