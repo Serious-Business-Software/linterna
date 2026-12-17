@@ -40,10 +40,12 @@ impl std::fmt::Debug for SkeletonId {
     }
 }
 
-/// An event an `update` emitted: `tick` is the tick it belongs to (rule 16).
+/// An event an `update` emitted: `tick` is the tick it belongs to (rule 16). `name` is the data's event name, or
+/// `skel.loop` or `skel.complete` (with no `event`), whose int value is the track.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiredEvent {
-    pub event: EventId,
+    pub name: &'static str,
+    pub event: Option<EventId>,
     pub track: u8,
     pub tick: u32,
     pub time_us: u32,
@@ -129,14 +131,20 @@ impl Skeleton {
         }
     }
 
-    /// Advances to `ctx.tick()`; called once per tick from `Game::tick`.
+    /// Advances to `ctx.tick()` and emits, in rule 16's order, every event that belongs to a tick passed, as
+    /// `ctx.emit(name, instance, int)`. Called once per tick from `Game::tick`.
     pub fn update(&mut self, ctx: &mut TickCtx) {
         let mut fired = Vec::new();
         self.advance(ctx.tick(), &mut fired);
+        for f in fired {
+            ctx.emit(f.name, self.instance, f.values.int);
+        }
     }
 
     /// Advances to `tick` for code without a `TickCtx`, appending the events that belong to the ticks passed.
-    pub fn advance(&mut self, tick: u32, _out: &mut Vec<FiredEvent>) {
-        self.anim.update(tick, self.data.data(), self.tick_rate);
+    pub fn advance(&mut self, tick: u32, out: &mut Vec<FiredEvent>) {
+        let data = self.data.data();
+        let spans = self.anim.update(tick, data, self.tick_rate);
+        out.extend(crate::events::events(data, self.tick_rate, &spans));
     }
 }

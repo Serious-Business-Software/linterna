@@ -9,6 +9,7 @@ pub mod conformance;
 pub mod curve;
 pub mod data;
 pub mod error;
+pub mod events;
 pub mod format;
 pub mod ids;
 pub mod pose;

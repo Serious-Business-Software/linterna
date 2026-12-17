@@ -197,18 +197,87 @@ impl AnimState {
     }
 
     /// Moves to tick `n`: starts every queued entry whose promotion tick has come, each at its own tick, and drops
-    /// a `previous` whose mix has ended.
-    pub fn update(&mut self, n: u32, data: &SkeletonData, tick_rate: u32) {
-        for t in &mut self.tracks {
+    /// a `previous` whose mix has ended. Returns the ticks each entry owned events for on the way (rule 16).
+    pub fn update(&mut self, n: u32, data: &SkeletonData, tick_rate: u32) -> Vec<Span> {
+        let mut spans = Vec::new();
+        let from = self.now.saturating_add(1);
+        for (track, t) in self.tracks.iter_mut().enumerate() {
+            let mut close = |open: Option<Open>, to: u32| {
+                if let Some((entry, from, order)) = open.filter(|o| o.1 <= to) {
+                    spans.push(Span {
+                        track,
+                        order,
+                        entry,
+                        from,
+                        to,
+                    });
+                }
+            };
+            let mut previous = t.previous.as_mut().map(|e| opened(e, from, 0));
+            let mut current = t.current.as_mut().map(|e| opened(e, from, 1));
+            let mut half = half_end(t);
+            let mut order = 2;
             while let Some(at) = t.promotion(data, tick_rate).filter(|at| *at <= n) {
                 let mut entry = t.queue.pop_front().expect("a queued entry");
                 entry.start_events_owed = false;
+                let mixing = entry.mix_ticks > 0;
                 t.start(entry, at);
+                match (current.take(), mixing) {
+                    (Some(old), true) => {
+                        close(previous.take(), at.min(half));
+                        previous = Some(old);
+                    }
+                    (Some(old), false) => close(Some(old), at),
+                    (None, true) => {
+                        let old = previous.take();
+                        close(old.clone(), at.min(half));
+                        let kept = old.filter(|_| t.previous.is_some());
+                        previous = kept.map(|(e, _, o)| (e, at.saturating_add(1), o));
+                    }
+                    (None, false) => close(previous.take(), at.min(half)),
+                }
+                half = half_end(t);
+                current = t.current.clone().map(|e| (e, at, order));
+                order += 1;
             }
+            close(previous, n.min(half));
+            close(current, n);
             if n >= t.mix_start.saturating_add(t.mix_ticks) {
                 t.previous = None;
             }
         }
         self.now = self.now.max(n);
+        spans
     }
+}
+
+/// An entry, the first tick it owns in this update and the order it became current on its track.
+type Open = (Entry, u32, usize);
+
+/// The ticks an entry owned events for during one `update` (rule 16): `from..=to`, and the order it became current
+/// on its track in that update, which sorts entries that started on one tick.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub track: usize,
+    pub order: usize,
+    pub entry: Entry,
+    pub from: u32,
+    pub to: u32,
+}
+
+/// An entry's span opens at `from`, or at its start when it still owes its start tick's events (then cleared).
+fn opened(entry: &mut Entry, from: u32, order: usize) -> Open {
+    let from = if entry.start_events_owed {
+        entry.start
+    } else {
+        from
+    };
+    entry.start_events_owed = false;
+    (entry.clone(), from, order)
+}
+
+/// The last tick a mixing-out entry owns events: while `r < 1/2`, so before `mix_start + ceil(mix_ticks / 2)`.
+fn half_end(t: &Track) -> u32 {
+    let h = t.mix_ticks.div_ceil(2);
+    t.mix_start.saturating_add(h).saturating_sub(1)
 }
