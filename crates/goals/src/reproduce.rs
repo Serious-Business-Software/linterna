@@ -34,6 +34,18 @@ pub fn reproduce(
         warnings.push("the report was made from a dirty or unknown working tree, so reproduce cannot check the code".into());
     }
     let file = &report.provenance.file;
+    let digests = &report.provenance.digests;
+    let named = digests.len() == report.evaluations.len()
+        && digests
+            .iter()
+            .zip(&report.evaluations)
+            .all(|(d, r)| d.name == r.name && d.runs == r.runs);
+    if !named {
+        return Err(GoalsError::invalid(
+            "provenance.digests",
+            "must name each evaluation, with its runs, in order",
+        ));
+    }
     for (r, d) in report.evaluations.iter().zip(&report.provenance.digests) {
         let again = evaluate(
             file,

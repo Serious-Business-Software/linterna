@@ -9231,3 +9231,13 @@ First failing test: `crates/app/tests/goals_file_jobs.rs` (a file with `"jobs": 
 Results: `cargo test -p app` (all passed); `cargo test -p agent` (all passed); `cargo clippy -p app -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R1e] reproduce checks the whole report
+
+Plan: a review minor with a misleading result: `reproduce` paired evaluations with `provenance.digests` by position, so a report whose digest list was shorter (edited, or from a broken writer) printed "reproduced: N evaluations match" having checked fewer, or none. It now refuses with `GoalsError::Invalid` on `provenance.digests` unless the list names each evaluation, with its runs, in order.
+
+First failing test: `crates/goals/tests/reproduce_digest_list.rs` (a fresh report reproduces; with its digest list emptied, or its one entry renamed, `reproduce` is `Invalid` naming `digests`); failed on the parent with `called Result::unwrap_err() on an Ok value: Reproduction { mismatch: None, warnings: [] }`.
+
+Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
