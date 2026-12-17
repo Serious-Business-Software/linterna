@@ -81,7 +81,7 @@ pub fn tune(
     let source = source(catalog, runner.game, root);
     let mut report = Report::tune(&file, &runner, source, &result, &log, Some(timing))?;
     let folder = folder(root, &stem(&args.file), &report, args.out.as_deref())?;
-    let path = write(&mut report, &runner, &folder, err)?;
+    let path = write(catalog, &mut report, &runner, &folder, err)?;
     std::fs::write(folder.join("search-log.jsonl"), log.lines()?)?;
     writeln!(out, "{}", path.display())?;
     Ok(path)

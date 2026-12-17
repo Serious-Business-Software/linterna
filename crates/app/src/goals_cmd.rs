@@ -185,9 +185,10 @@ pub(crate) fn folder(
     Ok(folder)
 }
 
-/// Writes the report and everything it points to into `folder` (see `goals::output::write_all`), with its notes on
-/// stderr; returns `report.json`'s path.
+/// Writes the report and everything it points to into `folder` (see `goals::output::write_all`), and the heat maps
+/// asking for `over_capture` drawn over a capture, with its notes on stderr; returns `report.json`'s path.
 pub(crate) fn write(
+    catalog: &Catalog,
     report: &mut Report,
     runner: &GoalRunner,
     folder: &Path,
@@ -195,10 +196,13 @@ pub(crate) fn write(
 ) -> anyhow::Result<PathBuf> {
     let mut notes = Vec::new();
     let path = output::write_all(report, runner, folder, &mut |n| notes.push(n));
-    for n in notes {
+    // The goals crate never renders and says so for `over_capture`; the command line draws those maps below.
+    for n in notes.iter().filter(|n| !n.contains("over a capture")) {
         writeln!(err, "{n}")?;
     }
-    Ok(path?)
+    let path = path?;
+    crate::goals_overlay::write_overlays(catalog, &report.provenance.file, folder, err)?;
+    Ok(path)
 }
 
 /// `linterna goals evaluate`: evaluates the base config (with `--set` overrides) and writes a report; prints the
@@ -247,7 +251,7 @@ pub(crate) fn report_evaluation(
     let source = source(catalog, runner.game, root);
     let mut report = Report::evaluation(file, runner, source, e, [0, n], Some(timing))?;
     let folder = folder(root, &stem(&args.file), &report, args.out.as_deref())?;
-    let path = write(&mut report, runner, &folder, err)?;
+    let path = write(catalog, &mut report, runner, &folder, err)?;
     writeln!(out, "{}", path.display())?;
     Ok(path)
 }

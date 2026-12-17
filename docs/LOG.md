@@ -9119,3 +9119,13 @@ First failing test: `crates/goals/tests/file_names.rs` (plain names load; a prof
 Results: `cargo test -p goals` (all passed); `cargo test -p agent --test goals_command` (3 passed); `cargo test -p app --test goals_cli --test goals_cli_reproduce --test goals_cli_tune --test goal_bots_registered --test front_end_parity` (all passed); `cargo test -p linterna --test goals_facade` (passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-12] Heat maps over captures
+
+Plan: rule 18's `over_capture`. A new `app::goals_overlay`: `still::<G>` opens the base config at tick 0 (run 0's game seed) and captures it headlessly with the existing `game_cmd::capture_image`, at the game's own capture size, returning the image and `G::view` of that state; every registered game carries it as a `StillFn` (`Catalog::still`), as it carries its other generic entry points. `composite` paints each pixel whose world position (through `render::draw_list::camera_for_view`, the camera every capture uses, with world y up) falls in a heat map cell that saw an event with that cell's ramp colour (the ramp is opaque, so empty cells show the capture). `write_overlays` writes `heat-<name>-capture.png` beside each map asking for it, reading the map the goals crate wrote, and the command line's `write` calls it after `goals::output::write_all`, dropping the goals crate's "not supported" note. The goals crate still never renders; the agent's `goals` command still writes the plain map and says so in its warnings. Float arithmetic here is in `app`, outside the float-free crates, and does not feed any digest.
+
+First failing test: `crates/app/tests/goals_overlay.rs` (on Corridor, registered in the test's own catalog: an evaluation with an `over_capture` heat map writes the plain map and `heat-deaths-capture.png`; composited in memory at 640 by 360, the pixel at the hottest cell's centre, placed by Corridor's view at tick 0, is the ramp's top colour, and a corner pixel far from any death is not); fails to compile on the parent (`E0432` unresolved import `app::goals_overlay`). On the first run after implementing, the test's own pixel arithmetic was off by ten (it sampled pixel (177, 10)); the test was corrected before this commit.
+
+Results: `cargo test -p app --test goals_overlay` (1 passed, Metal here, lavapipe in the gate); `cargo test -p app` (all passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

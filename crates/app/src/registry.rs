@@ -7,6 +7,7 @@ use anyhow::bail;
 use game::Game;
 use game::replay::{GameDivergence, GameReplay, load_game_replay, verify};
 use goals::runner::GoalRunner;
+use render::readback::RgbaImage;
 use std::path::Path;
 
 /// One registered game: its name, embedded default config and agent description, plus the generic functions the app
@@ -28,7 +29,12 @@ struct Registered {
     agent: fn(&'static str, &'static str) -> agent::GameEntry,
     /// The game's goal bots (design by goals).
     bots: &'static [GoalRunner],
+    /// The game at tick 0 of a config and seed, captured, and its view (for heat maps over captures).
+    still: StillFn,
 }
+
+/// Captures a game at tick 0 of a config and seed, at a size, and gives its view there.
+type StillFn = fn(serde_json::Value, u32, [u32; 2]) -> anyhow::Result<(RgbaImage, game::View)>;
 
 /// Registers `G` with its embedded config and agent description, in the default agent catalog.
 const fn game<G: Game + 'static>(config: &'static str, about: &'static str) -> Registered
@@ -45,6 +51,7 @@ where
         verify: verify_as::<G>,
         agent: agent::entry::<G>,
         bots: &[],
+        still: crate::goals_overlay::still::<G>,
     }
 }
 
@@ -212,6 +219,18 @@ impl Catalog {
     /// The goal bots of game `game`.
     pub fn goal_runners(&self, game: &str) -> &[GoalRunner] {
         self.find(game).map_or(&[], |g| g.bots)
+    }
+
+    /// Game `game` at tick 0 of `config` and `seed`, captured at `size`, and its view there.
+    pub fn still(
+        &self,
+        game: &str,
+        config: serde_json::Value,
+        seed: u32,
+        size: [u32; 2],
+    ) -> anyhow::Result<(RgbaImage, game::View)> {
+        let g = self.find(game).ok_or_else(|| self.unknown(game))?;
+        (g.still)(config, seed, size)
     }
 
     /// The goal bot `bot` of game `game`.
