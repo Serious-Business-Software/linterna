@@ -8183,3 +8183,11 @@ Plan: fix the second review's memory finding and its round trip finding. A run's
 First failing test: `crates/game/tests/moment_bounds.rs`; fails to compile on the parent (`E0432` unresolved import `game::moment::MAX_CONFIG_BYTES`).
 
 Results: `cargo test -p game --test moment_bounds` (4 passed), `--test moment_replay_fallback` (3), `--test moment_link` (11), `--test moment_open` (6), `--test moment_pack` (5); `cargo test -p game` (all pass). Checked `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [ML-11b] Review round 2: close the rewind bar when the session changes outside it
+
+Plan: fix the second review's stale rewind finding. A config reload, a loaded save, a new session or a background tick could replace or step the live session while the bar was open, so the arrow keys then sought the new session inside the old one's window (their errors ignored) and resuming built a ghost of the old session. `Rewind::close` drops the bar and the ghost; the desktop runner calls it from `reset_session_state` (every new, loaded or reloaded session) and before a background tick.
+
+First failing test: `crates/runtime/tests/rewind_close.rs`; fails to compile on the parent (`E0599` no method named `close` found for struct `Rewind<G>`).
+
+Results: `cargo test -p runtime --test rewind_close` (1 passed); `rewind_branch.rs` (5), `rewind_draw.rs` (2), `rewind_review_fixes.rs` (3) and `runtime_game_runner.rs` (2) still pass. Checked `cargo clippy -p runtime --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

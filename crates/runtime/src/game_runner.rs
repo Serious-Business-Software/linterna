@@ -802,6 +802,9 @@ impl<G: Game> GameRunner<G> {
     /// the tick clock's leftover time, and the UI's focus, presses and text editing. The window, audio, bindings,
     /// progress and toasts carry over. The frame's remaining due ticks go to the new session.
     fn reset_session_state(&mut self) {
+        if let Some(rewind) = self.rewind.as_mut() {
+            rewind.close();
+        }
         self.profiler.clear();
         self.plans = Plans::new::<G>(self.live.session().state());
         self.redraw();
@@ -883,6 +886,9 @@ impl<G: Game> GameRunner<G> {
         let camera = pointer_camera_in(&self.plans.curr, &G::view(state), viewport, self.safe);
         let mut inputs = self.input.take_tick_inputs(&camera, G::mouse_space(state));
         inputs.players[0].buttons |= game::buttons::BACKGROUNDED;
+        if let Some(rewind) = self.rewind.as_mut() {
+            rewind.close();
+        }
         self.live.step(&inputs);
         self.print_launch_warnings();
         self.redraw();

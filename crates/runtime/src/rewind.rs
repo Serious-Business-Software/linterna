@@ -141,6 +141,13 @@ impl<G: Game> Rewind<G> {
         }
     }
 
+    /// Closes the bar and drops the ghost, for when the live session is replaced or stepped outside the bar (a new
+    /// session, a loaded save, a config reload, a background tick): neither belongs to what runs next.
+    pub fn close(&mut self) {
+        self.scrub = None;
+        self.ghost = None;
+    }
+
     /// Whether Shift is held, from the window's modifier state, which stays right when a key release goes elsewhere
     /// (to the console, or another window).
     pub fn set_shift(&mut self, held: bool) {
