@@ -4,6 +4,8 @@
 
 pub mod bot;
 pub mod draw;
+#[cfg(feature = "goals")]
+pub mod goal_bot;
 pub mod maze;
 pub mod rules;
 pub mod sprites;

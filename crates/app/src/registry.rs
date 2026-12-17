@@ -58,7 +58,7 @@ impl Registered {
     }
 
     /// Registers the game's goal bots, each made with `goals::runner::<G, B>`.
-    #[allow(dead_code)] // The built-in games register their bots in DG-9b.
+    #[cfg_attr(not(feature = "fixtures"), allow(dead_code))]
     const fn with_bots(self, bots: &'static [GoalRunner]) -> Self {
         Registered { bots, ..self }
     }
@@ -83,13 +83,21 @@ const GAMES: &[Registered] = &[
         include_str!("../../pong/pong.json"),
         "Pong for two players; each paddle is a human or a bot",
     )
-    .audio(pong_audio_player),
+    .audio(pong_audio_player)
+    .with_bots(&[goals::runner::<pong::Pong, pong::goal_bot::PongTracker>(
+        "pong-tracker",
+        "follows the ball with its paddle (slot 0 is the left paddle, 1 the right; set that player to human)",
+    )]),
     #[cfg(feature = "fixtures")]
     game::<lantern::Lantern>(
         include_str!("../../lantern/lantern.json"),
         "Lantern: find the exit of a dark maze by lantern light; running is fast but noisy, and wanderers \
          follow noise (set /bot=true for a simple bot)",
-    ),
+    )
+    .with_bots(&[goals::runner::<lantern::Lantern, lantern::goal_bot::LanternPathfinder>(
+        "lantern-pathfinder",
+        "walks the shortest path to the exit and steps back from a visible wanderer (set /bot to false)",
+    )]),
     game::<crate::particles_preview::Particles>(
         include_str!("../particles.json"),
         "Particle fountains preview. Set /count to 1..6 before capture.",

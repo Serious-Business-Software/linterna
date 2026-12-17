@@ -49,4 +49,5 @@ pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
 pub use resolve::{ResolvedFile, ResolvedGoal, resolve};
 pub use run::{RunOutcome, event_matches, play};
+pub use runner::{GoalRunner, runner};
 pub use skill::{Intent, SkillProfile, Skilled, TickProfile, ms_to_ticks};

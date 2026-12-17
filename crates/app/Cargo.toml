@@ -38,10 +38,10 @@ sim = { path = "../sim" }
 fixed = { path = "../fixed" }
 render = { path = "../render" }
 game = { path = "../game" }
-pong = { path = "../pong", features = ["audio"], optional = true }
+pong = { path = "../pong", features = ["audio", "goals"], optional = true }
 agent = { path = "../agent" }
 goals = { path = "../goals" }
-lantern = { path = "../lantern", optional = true }
+lantern = { path = "../lantern", features = ["goals"], optional = true }
 physics = { path = "../physics" }
 samples = { path = "../samples", optional = true }
 audio = { path = "../audio" }

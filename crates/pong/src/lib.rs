@@ -2,6 +2,8 @@
 //! Pong on the game API: a deterministic two-player game, with a scripted bot for either side.
 
 pub mod bot;
+#[cfg(feature = "goals")]
+pub mod goal_bot;
 pub mod rules;
 pub mod sounds;
 

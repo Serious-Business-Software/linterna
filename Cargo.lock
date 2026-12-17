@@ -1502,6 +1502,7 @@ version = "0.1.0"
 dependencies = [
  "fixed",
  "game",
+ "goals",
  "schemars",
  "serde",
  "serde_json",
@@ -2376,6 +2377,7 @@ dependencies = [
  "audio",
  "fixed",
  "game",
+ "goals",
  "proptest",
  "schemars",
  "serde",

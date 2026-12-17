@@ -9049,3 +9049,13 @@ First failing test: `crates/app/tests/goal_bot_registry.rs` (test 23's scratch-g
 Results: `cargo test -p app --test goal_bot_registry` (2 passed); `cargo test -p agent -p app` (all passed, `front_end_parity` included); `cargo clippy -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/app/Cargo.toml crates/agent/Cargo.toml`.
+
+## [DG-9b] The first bots
+
+Plan: rule 25's first bots. `pong::goal_bot::PongTracker` steers the paddle of its slot (0 left, 1 right) toward the ball's current y with `pong::bot::paddle_delta`, with no delay of its own (the skill layer supplies reaction time), moving a full step only when the ball is at least half a step away so the paddle settles. `lantern::goal_bot::LanternPathfinder` turns `lantern::bot::next_cell` into the axis toward that cell. Each sits behind its crate's own `goals` feature (default off); `app` turns both on, so the `web` build stays without `goals` (`cargo tree -p web -e normal,build -i goals` prints nothing). They are registered in `const GAMES` with `with_bots` as `pong-tracker` and `lantern-pathfinder`, and `goals` re-exports `runner` and `GoalRunner` at its root so the table reads `goals::runner::<G, B>(..)` as rule 25 writes it. The `games` example in `docs/AGENT-INTERFACE.md` lists the bots. Finding: with the `perfect` profile the pathfinder escapes Lantern's default maze in the same 47 of 64 runs as Lantern's own `/bot`, while the `average` profile escapes in 8 of 64, so human reaction and hesitation make Lantern much harder than its scripted bot suggests (a first result for DG-14's goals file).
+
+First failing test: `crates/app/tests/goal_bots_registered.rs` (test 23's Pong and Lantern cases: both bots listed through `Catalog::builtin()` and the agent's `games`; a 64-run evaluation of each through `Catalog::goal_runner`: a perfect tracker hits the ball in every Pong run and an average one in at least 48, the perfect pathfinder escapes exactly as often as Lantern's own bot and the average one less often); fails on the parent (the catalog has no bots, so `goal_runner` finds none and `games` has no `bots` field).
+
+Results: `cargo test -p app --test goal_bots_registered` (3 passed); `cargo test -p app -p pong -p lantern` (all passed, `front_end_parity` included with the updated example, every Pong and Lantern replay and test unchanged); `cargo clippy -p app -p pong -p lantern -p goals --all-targets -- -D warnings` and `cargo clippy -p pong -p lantern --features goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/app/Cargo.toml crates/pong/Cargo.toml crates/lantern/Cargo.toml`.
