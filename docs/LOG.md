@@ -8223,3 +8223,11 @@ Plan: license the engine under `MIT OR Apache-2.0`, the Rust ecosystem's convent
 No test: manifest metadata and license files only, no source or dependency changes.
 
 Results: `cargo metadata --no-deps` reads all 32 packages, all but `starter` with `license = "MIT OR Apache-2.0"`, and each of the 24 with a description, the repository and the root README. `Cargo.lock` is unchanged.
+
+## [OS-3] A public README, CONTRIBUTING and a code of conduct
+
+Plan: rewrite `README.md` for a developer choosing an engine: what Linterna is in one line, what determinism gives (headless tests, F9 bug reports, replays from the command line, the agent interface, screenshots and clips) with examples taken from `docs/GUIDE.md` and `docs/AGENT-INTERFACE.md`, the rest of the engine in one paragraph, a quick start with `cargo xtask new`, a platform table (Windows not supported yet), build requirements, how the engine is built and the license. The private game repositories are no longer listed. Add `CONTRIBUTING.md`, which says plainly that the full gate runs on a private server, so maintainers gate outside pull requests, and `CODE_OF_CONDUCT.md`, the Contributor Covenant 3.0 as adapted by the `cpal` project, with Linterna's scope and reporting channel.
+
+No test: docs only.
+
+Results: every command and example in the README comes from the guide, the agent interface page or the CLI source (`crates/app/src/cli.rs`, `crates/runtime/src/bug_report.rs`).

@@ -1,88 +1,134 @@
 # Linterna
 
-Linterna is a deterministic fixed-point 2D game engine and agent workbench in Rust (edition 2024, pinned to Rust 1.95.0 in `rust-toolchain.toml`, `#![forbid(unsafe_code)]` across every crate).
+A 2D game engine in Rust where every game replays exactly, so tests and AI agents can play it.
 
-To make a game, start with [docs/GUIDE.md](docs/GUIDE.md). `cargo run -p samples --bin dodge` plays a sample.
+The same config, seed and inputs always produce the same game, tick for tick, on every machine: the simulation is integer and fixed-point only, with no floats and no unordered iteration. A game is a plain Rust type you can run in a window, in a test without a window, in the browser or on a phone, and drive from an AI agent over MCP. Linterna is dual-licensed under MIT or Apache-2.0.
+
+## What determinism gives you
+
+**Tests that play the game.** A `Session` runs any game headlessly. Two runs with the same inputs must reach the same state hash, so a test can check gameplay without a window or a GPU:
+
+```rust
+use linterna::prelude::*;
+use coin_rush::{Config, CoinRush};
+
+#[test]
+fn the_same_inputs_give_the_same_game() {
+    let mut right = Inputs::default();
+    right.players[0].axis = [1, 0];
+    let play = || {
+        let mut session = Session::<CoinRush>::new(Config::default(), 7, 60).unwrap();
+        for _ in 0..300 {
+            session.step(&right);
+        }
+        session.hash()
+    };
+    assert_eq!(play(), play());
+}
+```
+
+A session can also `seek` back to any tick it has run, have its state edited to set up a situation (`with_state`), and be saved as a replay that `verify` re-runs, reporting the first tick that differs.
+
+**Bug reports that replay.** Press F9 while playing and Linterna saves a folder with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check the fix.
+
+**Replays from the command line.** Record a headless run, watch it at double speed, and check that it still reproduces:
+
+```sh
+cargo run -p app --bin linterna -- game-run pong --ticks 3600 --record run.json
+cargo run -p app --bin linterna -- play pong --replay run.json --speed 2
+cargo run -p app --bin linterna -- game-verify run.json
+```
+
+**An interface for AI agents.** `linterna mcp` serves every registered game to an MCP client such as Claude Code, and `linterna repl` takes the same commands as JSON lines. An agent can open a game, step it with inputs, read its state by JSON pointer, fork it, rewind it, capture a PNG and verify a replay. From [docs/AGENT-INTERFACE.md](docs/AGENT-INTERFACE.md):
+
+```json
+{"command": "open", "game": "pong", "seed": 1}
+{"response": "opened", "session": "s1", "tick": 0, "hash": "cf84ae67a9c9bf2a"}
+
+{"command": "step", "session": "s1", "ticks": 600, "inputs": {"players": [{"axis": [0, 1]}]}}
+{"response": "stepped", "tick": 600, "hash": "c77618a6943dd143", "events": [...]}
+
+{"command": "fork", "session": "s1"}
+{"response": "opened", "session": "s2", "tick": 600, "hash": "c77618a6943dd143"}
+```
+
+A test (`crates/app/tests/front_end_parity.rs`) runs those examples through the MCP server, the REPL and the Rust library and checks that all three give the same answers.
+
+**Screenshots and clips without a window.** `linterna::screenshot` draws a session to a PNG through the same renderer the window uses, and `linterna::clip` turns a replay into an animated GIF.
+
+## What else is in the box
+
+Sprites and Aseprite import, lights and cast shadows, particles, tile maps (square, isometric and hex), fixed-point physics, navigation meshes, AI helpers (state machines, behaviour trees, utility scoring), a UI toolkit for menus and dialogs, localization, sound with buses and effects, saves and cloud saves, achievements, split screen, shaders that reload while the game runs, a profiler and a developer console. A rollback netcode core (`crates/netplay`) exists; its network transports are in progress. [docs/GUIDE.md](docs/GUIDE.md) covers each one.
+
+## Quick start
+
+Linterna is not on crates.io yet. Clone the repository and play a sample:
+
+```sh
+git clone https://github.com/Serious-Business-Software/linterna.git
+cd linterna
+cargo run -p samples --bin dodge        # survive the chasers
+cargo test -p samples                   # every sample, played headlessly
+```
+
+Make your own game from the starter, a small complete game:
+
+```sh
+cargo xtask new coin_rush                              # crates/coin_rush, in this workspace
+cargo xtask new coin_rush --path ~/games/coin_rush     # or a crate of its own, outside it
+cargo run -p coin_rush                                 # play it
+cargo test -p coin_rush                                # its tests, headless
+```
+
+A game outside the repository depends on your checkout's `crates/linterna` by path. Then read [docs/GUIDE.md](docs/GUIDE.md), which walks through a first game and every part of the engine.
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| macOS | Supported: window, audio, gamepads. `cargo xtask bundle <game> --target mac` makes an app |
+| Linux | Supported: window on X11 or Wayland, audio through ALSA, gamepads through udev. The test suite runs on Linux for every change |
+| Web | Supported: WebGPU, or WebGL2 as the fallback. `cargo xtask web <game>` builds a page |
+| iPhone and iPad | Supported: runs from Xcode, with game controllers, haptics and the safe area. See [docs/ios.md](docs/ios.md) |
+| Android | Supported: builds and Google Play bundles. See [docs/android.md](docs/android.md) |
+| Windows | Not supported yet |
 
 ## Build requirements
 
-### Toolchain
-
-- Rust 1.95.0 (installed automatically from `rust-toolchain.toml`)
-- Optional for browser builds: `rustup target add wasm32-unknown-unknown`
-
-### Linux system dependencies
-
-Desktop audio output (`cpal` via ALSA) and desktop gamepad input (`gilrs` via udev) require native development headers on Linux:
-
-- `libasound2-dev` (ALSA development headers for `cpal`)
-- `libudev-dev` (udev development headers for `gilrs`)
-- `pkg-config` (used by Cargo build scripts to locate ALSA and udev)
-
-On Debian or Ubuntu:
+- Rust 1.95.0, installed automatically from `rust-toolchain.toml`. Edition 2024.
+- For browser builds: `rustup target add wasm32-unknown-unknown`. `cargo xtask web` installs the `wasm-bindgen-cli` version pinned in `Cargo.lock` when it is missing.
+- On Debian or Ubuntu, the audio and gamepad headers:
 
 ```sh
 sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
 ```
 
-macOS uses CoreAudio and IOKit frameworks bundled with the Xcode Command Line Tools and needs no extra packages.
+macOS needs only the Xcode Command Line Tools.
 
-## Common commands
-
-Run the test suite without opening real audio or gamepad hardware:
+Run the tests without opening real audio or gamepad devices, and the checks every change must pass:
 
 ```sh
 LINTERNA_NO_DEVICES=1 cargo test --workspace
-```
-
-Run formatting, lint, browser build, and dependency checks:
-
-```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo check --target wasm32-unknown-unknown -p web
 cargo deny check
 ```
 
-Play Pong in a desktop window:
+## How it is built
 
-```sh
-cargo run --bin linterna -- play pong
-```
-
-Use `cargo xtask bundle` to package Pong or Lantern for distribution.
-
-```sh
-cargo xtask bundle pong --target mac
-cargo xtask bundle lantern --target web
-```
-
-The macOS command runs on a Mac and writes a host-native app under `dist/mac/`.
-Opening the app starts the selected game. The build leaves distribution signing and notarization to the owner.
-The web command requires the wasm target and the version of `wasm-bindgen-cli` pinned in `Cargo.lock`; `cargo xtask web` and the web bundle install that version with `cargo install` when it is missing or another version is installed.
-It writes a static site under `dist/web-bundle/<game>/` with HTTP serving instructions.
-
-`cargo xtask web <game>` builds one browser game into `dist/web/<game>/` with a wasm module carrying only that game's code and assets (`pong`, `lantern`, `playground` or `teatime`); `cargo xtask web` alone builds every game's folder quicker, all sharing one module with every game in it.
-
-## Games built with Linterna
-
-Each of these lives in its own private repository under `Serious-Business-Software`, depends on the engine as a git dependency pinned to an engine commit, and runs the engine's command line over its own game with `cargo xtask` (see "A game in its own repository" in [docs/GUIDE.md](docs/GUIDE.md)):
-
-- `garland`: an endless Christmas match-3 in a portrait frame, with an iOS project.
-- `wickwood`: a lantern platformer through six levels of dark wood and caves, for the desktop, the browser and iOS.
-- `warren`: sneak through a lit cave past guards and gather every gem.
-- `knockabout`: a small 2.5D arena brawler for two players or one against the CPU, in the desktop and the browser.
-- `popfall`: aim, bank off the walls and pop three of a colour.
-- `survival`: a zombie stealth-survival slice, with its playtest bots and horde benchmark, in the desktop and the browser.
-
-`cargo xtask downstream` runs every game's tests against this checkout before an engine release.
+Linterna is written mostly by AI coding agents, with a human owner reviewing and deciding. Every change is one small step: a failing test first, at most 300 changed lines of engine source, and a merge gate that checks tests, determinism, lint, dependencies and performance before the step lands. Every crate forbids `unsafe` code except two small native crates for iOS and Android. Each step's plan and results are in [docs/LOG.md](docs/LOG.md), and the rules are in [docs/PROCESS.md](docs/PROCESS.md).
 
 ## Documentation
 
-- `docs/AGENT-INTERFACE.md`: MCP, REPL, and library interface for driving games
-- `docs/PROCESS.md`: development workflow, gate checks, and test immutability rules
-- `docs/LOG.md`: step-by-step engineering log
+- [docs/GUIDE.md](docs/GUIDE.md): make a game, and every part of the engine
+- [docs/AGENT-INTERFACE.md](docs/AGENT-INTERFACE.md): the MCP server, the REPL and the library interface for agents
+- [docs/ios.md](docs/ios.md) and [docs/android.md](docs/android.md): phones and tablets
+- [docs/cloud-protocol.md](docs/cloud-protocol.md): the cloud saves protocol
+- [docs/PROCESS.md](docs/PROCESS.md) and [docs/LOG.md](docs/LOG.md): how the engine is built, step by step
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to send a change
 
-## Third-party assets
+## License
 
-- `assets/fonts/AtkinsonHyperlegible-Regular.ttf`: Atkinson Hyperlegible by the Braille Institute, under the SIL Open Font License 1.1 (`assets/fonts/AtkinsonHyperlegible-OFL.txt`).
+Linterna is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Unless you state otherwise, any contribution you submit for inclusion in Linterna, as defined in the Apache-2.0 license, is dual licensed as above, without any additional terms or conditions.
+
+The bundled font `assets/fonts/AtkinsonHyperlegible-Regular.ttf` is Atkinson Hyperlegible by the Braille Institute, under the SIL Open Font License 1.1 (`assets/fonts/AtkinsonHyperlegible-OFL.txt`).
