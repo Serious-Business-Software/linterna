@@ -7717,3 +7717,11 @@ Plan: complete RN-10a by adding `crates/netplay/src/reliable/recv.rs` (`Reliable
 First failing test: `crates/netplay/tests/reliable.rs` (contract test 15 + framing hardening); failed to compile on RN-10a-2 (`E0599` missing `ReliableChannel::receive`).
 
 Results: both tests in `crates/netplay/tests/reliable.rs` pass (`reliable_channel_delivers_in_order` delivering 1000 messages from 1 byte to 256 KiB over `SimNet` at 30% loss/duplication/reordering within 64 KiB in-flight and 60 seg/s caps plus `DROP_AFTER_MS` silence; `reliable_receive_rejects_bad_framing_without_acking_or_losing_prior_messages`). Checked `cargo test --locked -p netplay --test reliable`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10b-1] Add control message kinds and rule 36 role table
+
+Plan: split RN-10b into RN-10b-1 (all 28 `ControlKind` tags, `ControlError`, and rule 36's `CONTROL_ROLES` / `SenderKind` / `AllowedSenders` role table), RN-10b-2 (`SlotInput` serde and the 25 JSON control message codecs with `deny_unknown_fields`), RN-10b-3 (protocol-invariant validation in `control/validate.rs`), and RN-10b-4 (the 3 binary bulk codecs `ReplayChunk`, `HistoryChunk`, `StateChunk` and full 28-kind round-trip/proptest suite) so each commit stays under 300 changed lines of engine source without compression. Keep `SenderKind` separate from RN-11's `Role` per the plan's Round 10 review notes.
+
+First failing test: `crates/netplay/tests/control_roles.rs`; failed to compile on RN-10a-3 (`E0432` unresolved import `netplay::control`).
+
+Results: `all_28_control_kinds_and_rule_36_role_table` in `crates/netplay/tests/control_roles.rs` passes, verifying all 28 tag bytes `1..=28`, unknown tag refusal, and every role-policy entry against rule 36. Checked `cargo test --locked -p netplay --test control_roles`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

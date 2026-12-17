@@ -6,6 +6,7 @@
 //! scripts, rules fingerprints, the sync test and conformance test games, with integer arithmetic only.
 
 pub mod conformance;
+pub mod control;
 pub mod error;
 pub mod fingerprint;
 pub mod input;
