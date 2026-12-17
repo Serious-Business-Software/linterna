@@ -8369,3 +8369,11 @@ Plan: rule 8's curves and rule 10's bone channels. `skel::curve::bake` turns a B
 First failing test: `crates/skel/tests/curves.rs` (contract test 7) and `crates/skel/tests/bone_channels.rs` (test 8's bone parts); both fail to compile on the parent (`E0432` unresolved import `skel::curve`; `E0599` no method named `apply_bones`). The on-the-line Bezier check uses microsecond times, as files hold them: with a 300-microsecond segment the baked times round by a third of a unit and the floor of the interpolation then differs from the line's by 2.
 
 Results: `cargo test -p skel` (every file passes; curves 5, bone_channels 2). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-R1] Review fix: Affine sums products in i128
+
+Plan: the M1 adversarial review found that `Affine::then_c`, `apply_c`, `apply_vector_c` and `inverse_c` added two `i64` products that can each reach 2^62, so all-`i32::MIN` entries overflowed `i64` (a debug panic, and a release wrap that saturated to the wrong sign). A bone that saturated once feeds exactly that value to its children. Each pair of products now sums in `i128` before the shift and narrows with `Sat::narrow_wide`, which now clamps once into a range just past `i32` so a value beyond `i64` is counted as one saturation, not two.
+
+First failing test: `crates/fixed/tests/affine_extremes.rs`; compiles on the parent and fails by panic (`minimum_entries_saturate_positive_and_count_once`: "attempt to add with overflow" at `affine.rs:103`).
+
+Results: `cargo test -p fixed` (every file passes; affine_extremes 3, affine 4, affine_parts 3). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

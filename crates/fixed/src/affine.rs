@@ -22,6 +22,11 @@ fn prod(x: Fx, y: Fx) -> i64 {
     i64::from(x.0) * i64::from(y.0)
 }
 
+/// `(x1 * y1 + x2 * y2) >> 16` in `i128`: two products near 2^62 sum past `i64`.
+fn dot(x1: Fx, y1: Fx, x2: Fx, y2: Fx) -> i128 {
+    (i128::from(prod(x1, y1)) + i128::from(prod(x2, y2))) >> 16
+}
+
 impl Affine {
     pub const IDENTITY: Affine = Affine {
         a: Fx::ONE,
@@ -72,10 +77,10 @@ impl Affine {
     pub fn then_c(self, child: Affine, sat: &mut Sat) -> Affine {
         let t = self.apply_c(Vec2Fx::new(child.tx, child.ty), sat);
         Affine {
-            a: sat.narrow((prod(self.a, child.a) + prod(self.b, child.c)) >> 16),
-            b: sat.narrow((prod(self.a, child.b) + prod(self.b, child.d)) >> 16),
-            c: sat.narrow((prod(self.c, child.a) + prod(self.d, child.c)) >> 16),
-            d: sat.narrow((prod(self.c, child.b) + prod(self.d, child.d)) >> 16),
+            a: sat.narrow_wide(dot(self.a, child.a, self.b, child.c)),
+            b: sat.narrow_wide(dot(self.a, child.b, self.b, child.d)),
+            c: sat.narrow_wide(dot(self.c, child.a, self.d, child.c)),
+            d: sat.narrow_wide(dot(self.c, child.b, self.d, child.d)),
             tx: t.x,
             ty: t.y,
         }
@@ -88,9 +93,9 @@ impl Affine {
 
     /// [`Affine::apply`], counting clamps in `sat`.
     pub fn apply_c(self, p: Vec2Fx, sat: &mut Sat) -> Vec2Fx {
-        let x = ((prod(self.a, p.x) + prod(self.b, p.y)) >> 16) + i64::from(self.tx.0);
-        let y = ((prod(self.c, p.x) + prod(self.d, p.y)) >> 16) + i64::from(self.ty.0);
-        Vec2Fx::new(sat.narrow(x), sat.narrow(y))
+        let x = dot(self.a, p.x, self.b, p.y) + i128::from(self.tx.0);
+        let y = dot(self.c, p.x, self.d, p.y) + i128::from(self.ty.0);
+        Vec2Fx::new(sat.narrow_wide(x), sat.narrow_wide(y))
     }
 
     /// The image of the vector `v` (no translation).
@@ -100,9 +105,9 @@ impl Affine {
 
     /// [`Affine::apply_vector`], counting clamps in `sat`.
     pub fn apply_vector_c(self, v: Vec2Fx, sat: &mut Sat) -> Vec2Fx {
-        let x = (prod(self.a, v.x) + prod(self.b, v.y)) >> 16;
-        let y = (prod(self.c, v.x) + prod(self.d, v.y)) >> 16;
-        Vec2Fx::new(sat.narrow(x), sat.narrow(y))
+        let x = dot(self.a, v.x, self.b, v.y);
+        let y = dot(self.c, v.x, self.d, v.y);
+        Vec2Fx::new(sat.narrow_wide(x), sat.narrow_wide(y))
     }
 
     /// The determinant `a*d - b*c` in raw Q32.32 units.
@@ -127,15 +132,15 @@ impl Affine {
         let b = inv(-i64::from(self.b.0), sat);
         let c = inv(-i64::from(self.c.0), sat);
         let d = inv(i64::from(self.a.0), sat);
-        let tx = -((prod(a, self.tx) + prod(b, self.ty)) >> 16);
-        let ty = -((prod(c, self.tx) + prod(d, self.ty)) >> 16);
+        let tx = -dot(a, self.tx, b, self.ty);
+        let ty = -dot(c, self.tx, d, self.ty);
         Some(Affine {
             a,
             b,
             c,
             d,
-            tx: sat.narrow(tx),
-            ty: sat.narrow(ty),
+            tx: sat.narrow_wide(tx),
+            ty: sat.narrow_wide(ty),
         })
     }
 }

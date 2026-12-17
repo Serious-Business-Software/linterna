@@ -24,11 +24,9 @@ impl Sat {
 
     /// Like [`Sat::narrow`] for an `i128` intermediate.
     pub fn narrow_wide(&mut self, v: i128) -> Fx {
-        let clamped = v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
-        if i128::from(clamped) != v {
-            self.0 = self.0.saturating_add(1);
-        }
-        self.narrow(clamped)
+        // Clamp once into `i64` range just past `i32`, so a value beyond `i64` is still counted once.
+        let edge = i128::from(i32::MAX) + 1;
+        self.narrow(v.clamp(-edge - 1, edge) as i64)
     }
 }
 
