@@ -328,6 +328,38 @@ impl EndWatch {
     }
 }
 
+/// An [`EndWatch`] that follows rewinds: it keeps the watch as it stood after each tick that changed it, so moving to
+/// a tick shows the end as it stood there, and stepping on from a rewound tick drops the old future's changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EndHistory {
+    watch: EndWatch,
+    changes: Vec<(u32, EndWatch)>,
+}
+
+impl EndHistory {
+    /// As [`EndWatch::after_step`]; a step from a rewound tick first forgets what the old future changed.
+    pub fn after_step(&mut self, inputs: &Inputs, events: &[Event], tick: u32) {
+        while self.changes.last().is_some_and(|(t, _)| *t >= tick) {
+            self.changes.pop();
+        }
+        let before = self.watch;
+        self.watch.after_step(inputs, events, tick);
+        if self.watch != before {
+            self.changes.push((tick, self.watch));
+        }
+    }
+
+    /// The session moved to `tick` without stepping (a rewind): the watch as it stood after that tick.
+    pub fn at(&mut self, tick: u32) {
+        let last = self.changes.iter().rev().find(|(t, _)| *t <= tick);
+        self.watch = last.map_or_else(EndWatch::default, |(_, watch)| *watch);
+    }
+
+    pub fn ended(&self) -> Option<Ended> {
+        self.watch.ended()
+    }
+}
+
 /// The JSON text of `status`.
 pub fn status_json_with_end(
     tick: u32,

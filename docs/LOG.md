@@ -8191,3 +8191,11 @@ Plan: fix the second review's stale rewind finding. A config reload, a loaded sa
 First failing test: `crates/runtime/tests/rewind_close.rs`; fails to compile on the parent (`E0599` no method named `close` found for struct `Rewind<G>`).
 
 Results: `cargo test -p runtime --test rewind_close` (1 passed); `rewind_branch.rs` (5), `rewind_draw.rs` (2), `rewind_review_fixes.rs` (3) and `runtime_game_runner.rs` (2) still pass. Checked `cargo clippy -p runtime --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [ML-11c] Review round 2: the browser end watch follows rewinds, and file moments copy links to their file
+
+Plan: fix the second review's two web findings and its spec drift note. ML-10b reset the browser player's end watch on every rewind key, which dropped ends that still held (opening the bar at a game over, or moving after the end), left `status().ended` stale until the next tick and lost the round's start tick; `EndHistory` now keeps the watch as it stood after each tick that changed it, a rewind restores the watch at the cursor and writes `status().ended` at once, and stepping on from a rewound tick drops the old future's changes. A moment opened from a `file` link copied its link through the browser's store, which cannot keep files, so the copy always failed; `MomentPlay::from_link` remembers the file, and links copied during its playback name it at the shown tick. Playback builds the run's record once instead of twice. The web player also closes the rewind bar when a new session starts. The design doc now matches the code (entry point names, the new limit, the writing side's checks, no Home, End or click seeking yet).
+
+First failing test: `crates/web/tests/moment_review2_web.rs`; fails to compile on the parent (`E0432` unresolved import `web::EndHistory`; `E0599` no function or associated item named `from_link` found for struct `MomentPlay`).
+
+Results: `cargo test -p web --test moment_review2_web` (2 passed); `moment_playback_link.rs` (2), `moment_play_web.rs` (3), `moment_web.rs` (5) and `rewind_web.rs` (2) still pass. Checked `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check -p web --target wasm32-unknown-unknown` with and without `--features rewind` (pass) and `cargo fmt --all --check` (pass).

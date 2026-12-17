@@ -194,7 +194,7 @@ struct Player<G: Game> {
     bindings_rev: u64,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     _audio_unlock: Option<GestureUnlockGuard>,
-    ends: crate::EndWatch,
+    ends: crate::EndHistory,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
     /// The built-in default config a restart re-initialises from (with the running session's seed).
@@ -315,7 +315,10 @@ impl<G: Game> Player<G> {
         draw::<G>(self.live.session().state(), record, on, &mut self.prev);
         draw::<G>(self.live.session().state(), record, on, &mut self.curr);
         self.plans = Plans::new::<G>(self.live.session().state());
-        self.ends = crate::EndWatch::default();
+        self.ends = crate::EndHistory::default();
+        if let Some(rewind) = self.rewind.as_mut() {
+            rewind.close();
+        }
         self.clock = TickClock::new(G::TICK_RATE);
         self.last_frame = Instant::now();
         if let Some(capture) = self.ui.new_session() {
@@ -338,7 +341,7 @@ impl<G: Game> Player<G> {
     }
 
     /// Draws the session where a rewind key left it into both draw lists (no interpolation from the tick before),
-    /// reports its tick and hash, and forgets any end seen, since the ticks that reported it may be rewound away.
+    /// and reports its tick, hash and the end as it stood at that tick.
     fn show_rewound(&mut self) {
         let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
         let state = self.live.session().state();
@@ -347,11 +350,11 @@ impl<G: Game> Player<G> {
             draw::<G>(state, record, on, out);
         }
         self.plans = Plans::new::<G>(state);
-        self.ends = crate::EndWatch::default();
         let (tick, hash) = (self.live.session().tick_index(), self.live.session().hash());
+        self.ends.at(tick);
         STATUS.with(|s| {
             let mut s = s.borrow_mut();
-            (s.tick, s.hash) = (tick, hash.to_hex());
+            (s.tick, s.hash, s.ended) = (tick, hash.to_hex(), self.ends.ended());
         });
     }
 
@@ -811,7 +814,7 @@ pub(crate) fn run<G: Game + 'static>(
                 .map_err(|e| anyhow::anyhow!(e))?;
             // A moment is watched, not played: it runs without focus once unpaused.
             attended = false;
-            let moment = crate::moment::MomentPlay::playback(&session, verdict);
+            let moment = crate::moment::MomentPlay::from_link(&fragment, &session, verdict);
             (Live::<G>::playback(session), moment)
         }
         None => {
@@ -872,7 +875,7 @@ pub(crate) fn run<G: Game + 'static>(
         bindings_rev,
         audio,
         _audio_unlock: audio_unlock,
-        ends: crate::EndWatch::default(),
+        ends: crate::EndHistory::default(),
         checkpoint,
         default_config,
         last_frame: Instant::now(),

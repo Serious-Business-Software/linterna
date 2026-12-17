@@ -115,8 +115,9 @@ pub fn open_moment(
 pub struct MomentPlay {
     recording: Option<Vec<game::Inputs>>,
     verdict: Option<Verdict>,
-    /// The run played back and its final hash, which links copied during playback share whole.
-    run: Option<(MomentRun, StateHash)>,
+    /// What links copied during playback share: the whole run played back (or the file it came from) and its final
+    /// hash.
+    shared: Option<(MomentSource, StateHash)>,
 }
 
 impl MomentPlay {
@@ -127,19 +128,51 @@ impl MomentPlay {
 
     /// Playback of `session`'s whole recorded run, from wherever the session stands.
     pub fn playback<G: Game>(session: &Session<G>, verdict: Verdict) -> MomentPlay {
+        let shared = game::moment::run_of(session).ok();
         MomentPlay {
-            recording: Some(session.record().inputs),
+            recording: Some(match &shared {
+                Some((run, _)) => run.inputs.clone(),
+                None => session.recorded_inputs().to_vec(),
+            }),
             verdict: Some(verdict),
-            run: game::moment::run_of(session).ok(),
+            shared: shared.map(|(run, end)| (MomentSource::Run(run), end)),
         }
     }
 
-    /// The link fragment of the moment `session` shows: in playback, the whole run played back at `session`'s tick
-    /// (stepping on cuts the session's own record short); in live play, [`link_of`].
+    /// Playback of the moment `fragment` opened as `session`: as [`MomentPlay::playback`], except that links copied
+    /// from a `file` moment name the same file (the browser has no store to keep a new one in).
+    pub fn from_link<G: Game>(
+        fragment: &str,
+        session: &Session<G>,
+        verdict: Verdict,
+    ) -> MomentPlay {
+        let mut play = MomentPlay::playback(session, verdict);
+        if let Ok(MomentLink {
+            end,
+            source: MomentSource::File(reference),
+            ..
+        }) = MomentLink::parse(fragment)
+        {
+            play.shared = Some((MomentSource::File(reference), end));
+        }
+        play
+    }
+
+    /// The link fragment of the moment `session` shows: in playback, the whole run played back (or its file) at
+    /// `session`'s tick, since stepping on cuts the session's own record short; in live play, [`link_of`].
     pub fn link<G: Game>(&self, session: &Session<G>) -> Result<String, String> {
-        match &self.run {
-            Some((run, end)) => game::moment::link(run, session.tick_index(), *end, &mut store())
-                .map_err(|e| e.to_string()),
+        let tick = session.tick_index();
+        match &self.shared {
+            Some((MomentSource::Run(run), end)) => {
+                game::moment::link(run, tick, *end, &mut store()).map_err(|e| e.to_string())
+            }
+            Some((MomentSource::File(reference), end)) => MomentLink {
+                tick,
+                end: *end,
+                source: MomentSource::File(reference.clone()),
+            }
+            .to_fragment()
+            .map_err(|e| e.to_string()),
             None => link_of(session),
         }
     }

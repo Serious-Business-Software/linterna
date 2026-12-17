@@ -8,7 +8,7 @@ Two features that only a deterministic engine can offer cheaply: a URL that open
 
 A moment is a run (game name, config, seed, launch context, the inputs of every tick), a tick to pause at, and the claimed state hash at the end of the run. The per-tick hashes and events of a full `GameReplay` are left out: they are 16 incompressible hex digits per tick, they can be recomputed, and the final hash alone is enough to check the run.
 
-`game::moment::MomentRun` is that run; `MomentRun::from_replay` makes one from any `GameReplay`, and `MomentRun::replay::<G>()` turns it back into a full replay by re-running it.
+`game::moment::MomentRun` is that run; `MomentRun::from_replay` makes one from any `GameReplay`, and `MomentRun::from_json` reads a run or a full replay file (skipping its hashes and events unread).
 
 ### Link format
 
@@ -36,7 +36,10 @@ A moment lives in the URL fragment, which browsers never send to a server:
 | `MAX_RUN_BYTES` | 4 MiB | The inflated JSON of an inline run, enforced while inflating, so a small hostile link cannot expand without bound. |
 | `MAX_FILE_BYTES` | 16 MiB | A referenced file, checked before parsing. |
 | `MAX_REFERENCE_CHARS` | 160 | A referenced file's name. |
-| `MAX_RUN_TICKS` | 216000 | An hour at 60 ticks a second; checked on the run lengths before any input is expanded, so a tiny link cannot ask for gigabytes. |
+| `MAX_RUN_TICKS` | 216000 | An hour at 60 ticks a second; checked on the run lengths while they are read, before any input is expanded, so a tiny link cannot ask for gigabytes. |
+| `MAX_CONFIG_BYTES` | 64 KiB | The JSON of a run's config and launch context together, held raw and checked before either is parsed. |
+
+The writing side checks the same limits: an inline link is only written when its run inflates within `MAX_RUN_BYTES`, a kept file only within `MAX_FILE_BYTES`, so every link written reads back.
 
 A minute of input that changes every seven ticks on average packs to about 2500 characters (`moment_link.rs`), so typical moments travel inline.
 
@@ -70,9 +73,9 @@ pub trait ReplayStore {
 ### The web player
 
 - `web::open_moment(game, fragment, file_text)` is the whole decision path, testable on the host: it parses, decodes (or parses the fetched file), opens with verification, and returns the tick, the hash and the verdict. The browser player starts from the very session it opened.
-- `web::moment_reference(fragment)` returns the URL to fetch for a `file` link (through `SameOrigin { prefix: "replays/" }`), so the page fetches it and passes the text.
+- `web::moment_file(fragment)` returns the URL to fetch for a `file` link (through `SameOrigin { prefix: "replays/" }`), so the page fetches it and passes the text.
 - `web::start_moment(canvas, game, fragment, file_text)` starts the player paused at the tick, playing the recording back (never writing progress, saves or profiles). `web::set_paused(bool)` pauses and resumes.
-- `web::moment_link()` returns a link to the tick the player is showing, for live play and playback alike; the page's "Copy link to this moment" button writes it to the clipboard.
+- `web::request_moment_link()` asks the player for a link to the tick it is showing, which `web::take_moment_link()` returns on a later frame, for live play and playback alike; the page's "Copy link to this moment" button writes it to the clipboard. During playback the link shares the whole run played back at the shown tick, and for a `file` moment it names the same file.
 - `status()` gains `paused` and `verdict` (`null`, `"valid"`, `"invalid"`).
 
 ## 2. Rewind and branch (development builds)
@@ -86,7 +89,8 @@ pub trait ReplayStore {
 The session already records every input and keeps up to 64 snapshots, and `Session::seek` puts it at any recorded tick; stepping after a seek replaces the recorded future. Rewind is a controller over that:
 
 - **F6** pauses and opens the scrub bar over the last `WINDOW_SECONDS` (30) seconds of play.
-- **Left / Right** move one tick, with **Shift** one second; **Home / End** jump to the window's ends; a click on the bar seeks there. Each move is a `seek`.
+- **Left / Right** move one tick, with **Shift** one second. Each move is a `seek`. (Jumps to the window's ends and seeking by a click on the bar are left for later.)
+- A session replaced or stepped outside the bar (a new session, a loaded save, a config reload, a background tick) closes it and drops the ghost.
 - **F6** again (or Enter) resumes. Live input then steps from the cursor, which replaces the old future: a new branch. Resuming at the window's end changes nothing.
 - The old future is kept as a ghost: a clone of the session before the first step of the branch, stepped with its own recorded inputs alongside the new branch until the old run ends. If the game implements `Game::ghost` (default `None`: one world position, typically the player), the runner draws a translucent marker there.
 
