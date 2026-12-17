@@ -143,6 +143,9 @@ pub struct Composer {
     renderer: SpriteRenderer,
     /// Draws into the composer's textures when the output format differs, made on the first frame that needs it.
     scene_renderer: Option<SpriteRenderer>,
+    /// The atlas pages last swapped in (`replace_atlas_pages`) and the atlas they replace, for a scene renderer made
+    /// after the swap.
+    swap: Option<(&'static game::Atlas, Vec<Vec<u8>>)>,
     copy: wgpu::RenderPipeline,
     /// The same nearest copy into a pool texture, for `Resolution::Fixed`.
     upscale: wgpu::RenderPipeline,
@@ -217,6 +220,7 @@ impl Composer {
             caps,
             renderer: SpriteRenderer::new(gpu, output_format),
             scene_renderer: None,
+            swap: None,
             copy,
             upscale,
             copy_layout,
@@ -335,19 +339,28 @@ impl Composer {
         self.quality
     }
 
-    /// The renderer that draws legacy frames straight to the output.
-    /// Swaps the drawing atlas's pages in every renderer that has drawn it (`SpriteRenderer::replace_atlas_pages`);
-    /// an error when none took them.
+    /// Swaps the drawing atlas's pages (`SpriteRenderer::replace_atlas_pages`), checked against the atlas the
+    /// legacy renderer drew (the scene renderer's before the legacy one has drawn). Both renderers, the scene renderer
+    /// included when it is made later, draw them whenever they draw that atlas. An error when no atlas has drawn yet
+    /// or the pages do not fit it, keeping the pages drawing.
     pub fn replace_atlas_pages(&mut self, pages: Vec<Vec<u8>>) -> anyhow::Result<()> {
-        let scene = self.scene_renderer.as_mut();
-        let second = scene.map(|r| r.replace_atlas_pages(pages.clone()));
-        let first = self.renderer.replace_atlas_pages(pages);
-        match second {
-            Some(Ok(())) => first.or(Ok(())),
-            _ => first,
+        let checker = match self.scene_renderer.as_mut() {
+            Some(scene) if self.renderer.atlas().is_none() => scene,
+            _ => &mut self.renderer,
+        };
+        checker.replace_atlas_pages(pages.clone())?;
+        let Some(atlas) = checker.atlas() else {
+            anyhow::bail!("no atlas has drawn yet");
+        };
+        self.renderer.adopt_pages(atlas, pages.clone());
+        if let Some(scene) = self.scene_renderer.as_mut() {
+            scene.adopt_pages(atlas, pages.clone());
         }
+        self.swap = Some((atlas, pages));
+        Ok(())
     }
 
+    /// The renderer that draws legacy frames straight to the output.
     pub fn renderer(&mut self) -> &mut SpriteRenderer {
         &mut self.renderer
     }
@@ -588,9 +601,13 @@ impl Composer {
         f.ambient = job.ambient;
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
-            false => self
-                .scene_renderer
-                .get_or_insert_with(|| SpriteRenderer::new(gpu, OFFSCREEN_FORMAT)),
+            false => self.scene_renderer.get_or_insert_with(|| {
+                let mut r = SpriteRenderer::new(gpu, OFFSCREEN_FORMAT);
+                if let Some((atlas, pages)) = &self.swap {
+                    r.adopt_pages(atlas, pages.clone());
+                }
+                r
+            }),
         };
         let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
         r.set_quality(self.chain.quality);

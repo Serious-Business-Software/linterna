@@ -7979,3 +7979,11 @@ Plan: review fix for QW2-3c. `AudioPlayer::load_sound_bytes` replaced the data s
 The first failing test is `crates/audio/tests/sound_reload_stops_the_old_copies.rs`, which fails on QW2-5c by assertion (`the copy playing the old data was stopped`).
 
 Results: `cargo test -p audio --test sound_reload_stops_the_old_copies --test sound_reload_keeps_the_last_good`: 2 passed. `cargo test -p audio`: all passed. `cargo clippy -p audio --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-6b] Swapped atlas pages reach both of the composer's renderers
+
+Plan: review fix for QW2-3b. A composer whose output is not `OFFSCREEN_FORMAT` (a window) draws legacy frames with its own renderer and planned frames with a scene renderer it makes on the first planned frame. `Composer::replace_atlas_pages` only swapped pages in renderers that had already drawn, so a game that turned on lighting or another plan after a reload drew the old pages there next to the new ones. The composer now checks the pages against the atlas the legacy renderer drew (the scene renderer's when the legacy one has not drawn), keeps them with that atlas, and hands them to both renderers, a scene renderer made later included (`crates/render/src/compose.rs`). A renderer keeps the swapped pages with the atlas they replace and draws them whenever it draws that atlas (`SpriteRenderer::adopt_pages`, `crates/render/src/pipeline.rs`), so they apply from its first frame. The doc comment that the change displaced onto `replace_atlas_pages` is back on `renderer`.
+
+The first failing test is `crates/render/tests/atlas_pages_swap_reaches_every_renderer.rs`, which fails on QW2-6a by assertion (`the planned frame's renderer, made now, draws the swapped pages`, `left: [0, 0, 255, 255]` the old red page in BGRA, `right: [0, 255, 0, 255]`).
+
+Results: `cargo test -p render --test atlas_pages_swap_reaches_every_renderer --test atlas_pages_swap_while_running`: 2 passed. `cargo test -p render`: all passed. `cargo clippy -p render --all-targets -- -D warnings`: pass. `cargo check -p web --target wasm32-unknown-unknown`: pass. `cargo fmt --all --check`: pass.

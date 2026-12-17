@@ -106,9 +106,9 @@ pub struct SpriteRenderer {
     atlas: Option<&'static Atlas>,
     /// The font chain whose glyph atlases are uploaded as the last layers, kept likewise.
     font: Option<FontId>,
-    /// Pages swapped in for `atlas`'s own while the game runs (`replace_atlas_pages`), already checked to decode at
-    /// their sizes, and whether they still need uploading.
-    swapped_pages: Option<Vec<Vec<u8>>>,
+    /// Pages swapped in for an atlas's own while the game runs (`replace_atlas_pages`), already checked to decode at
+    /// their sizes, with the atlas they replace, and whether they still need uploading.
+    swapped: Option<(&'static Atlas, Vec<Vec<u8>>)>,
     pages_stale: bool,
     shape_instances: Instances,
     atlas_instances: Instances,
@@ -335,7 +335,7 @@ impl SpriteRenderer {
             params: [0, 1].map(|_| Instances::new(device, 16)),
             atlas: None,
             font: None,
-            swapped_pages: None,
+            swapped: None,
             pages_stale: false,
             shape_instances: Instances::new(device, INSTANCE_BYTES),
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
@@ -393,7 +393,7 @@ impl SpriteRenderer {
     /// Draws the atlas it is drawing with `pages` (PNG bytes, page by page) from the next frame on, as when its
     /// files change while the game runs. Refused, keeping the pages drawing, before any atlas has drawn and unless
     /// every page decodes as 8-bit RGBA at the size of the page it replaces: sprite rectangles are built into the
-    /// game, so a repack that moves them needs a rebuild. A frame of another atlas drops the swap.
+    /// game, so a repack that moves them needs a rebuild. A frame of another atlas draws that atlas's own pages.
     pub fn replace_atlas_pages(&mut self, pages: Vec<Vec<u8>>) -> anyhow::Result<()> {
         let atlas = self
             .atlas
@@ -412,8 +412,19 @@ impl SpriteRenderer {
                 "page {n} is {w}x{h}, not {ow}x{oh}; rebuild the game to pick up a new layout"
             );
         }
-        (self.swapped_pages, self.pages_stale) = (Some(pages), true);
+        self.adopt_pages(atlas, pages);
         Ok(())
+    }
+
+    /// The atlas this renderer draws, once a frame has named one.
+    pub(crate) fn atlas(&self) -> Option<&'static Atlas> {
+        self.atlas
+    }
+
+    /// Draws `pages`, already checked against `atlas`, in place of `atlas`'s own whenever `atlas` is the one drawn,
+    /// from the next frame on (or from the first frame that draws it).
+    pub(crate) fn adopt_pages(&mut self, atlas: &'static Atlas, pages: Vec<Vec<u8>>) {
+        (self.swapped, self.pages_stale) = (Some((atlas, pages)), true);
     }
 
     /// Records one clear and the frame's batches, in order, into `encoder`. Uploads through the queue, so submit the
@@ -472,13 +483,11 @@ impl SpriteRenderer {
             .atlas
             .filter(|a| !self.atlas.is_some_and(|b| std::ptr::eq(*a, b)));
         let new_font = frame.font.filter(|f| self.font != Some(*f));
-        if new_atlas.is_some() {
-            self.swapped_pages = None;
-        }
         if new_atlas.is_some() || new_font.is_some() || self.pages_stale {
             let (a, f) = (new_atlas.or(self.atlas), new_font.or(self.font));
-            let pages = match &self.swapped_pages {
-                Some(pages) => pages.iter().map(|p| atlas::decode_page(p)).collect(),
+            let swapped = self.swapped.as_ref();
+            let pages = match swapped.filter(|(of, _)| a.is_some_and(|a| std::ptr::eq(*of, a))) {
+                Some((_, pages)) => pages.iter().map(|p| atlas::decode_page(p)).collect(),
                 None => a.map(atlas::decode_pages).unwrap_or(Ok(Vec::new())),
             };
             let view = atlas::upload_pages(gpu, pages.ok(), f);
