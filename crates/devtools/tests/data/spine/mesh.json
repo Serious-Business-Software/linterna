@@ -1,0 +1,59 @@
+{
+"skeleton": { "hash": "hand-written", "spine": "4.2.40", "x": -30, "y": 0, "width": 60, "height": 100, "images": "./images/", "audio": "" },
+"bones": [
+	{ "name": "root" },
+	{ "name": "hip", "parent": "root", "y": 50 },
+	{ "name": "thigh", "parent": "hip", "length": 25, "rotation": -90 },
+	{ "name": "shin", "parent": "thigh", "x": 25, "length": 25 }
+],
+"slots": [
+	{ "name": "leg", "bone": "hip", "attachment": "leg" },
+	{ "name": "patch", "bone": "shin", "color": "ffffffe0", "attachment": "patch" },
+	{ "name": "hitbox", "bone": "hip", "attachment": "box" }
+],
+"skins": [
+	{
+		"name": "default",
+		"attachments": {
+			"leg": {
+				"leg": {
+					"type": "mesh",
+					"path": "legs/leg",
+					"uvs": [ 0, 0, 1, 0, 1, 0.5, 0, 0.5, 0.25, 1 ],
+					"triangles": [ 0, 1, 2, 0, 2, 3, 3, 2, 4 ],
+					"vertices": [
+						3, 3, -4, 2.5, 0.333333, 1, 4, -2.5, 0.333333, 2, -4, 0, 0.333334,
+						2, 2, 4, 0, 0.5, 3, -21, 0, 0.5,
+						2, 2, 25, 4.25, 0.7, 3, 0, 4.25, 0.3000076,
+						2, 3, 0, -4, 0.50001, 2, 25, -4, 0.50001,
+						1, 3, 25, 0, 1
+					],
+					"hull": 4,
+					"edges": [ 0, 2, 2, 4, 4, 6, 6, 0 ],
+					"width": 16,
+					"height": 60
+				}
+			},
+			"patch": {
+				"patch": {
+					"type": "mesh",
+					"uvs": [ 0, 0, 1, 0, 0.5, 1 ],
+					"triangles": [ 0, 1, 2 ],
+					"vertices": [ 0, 1.5, 10.125, 1.5, 5, -3 ],
+					"hull": 3,
+					"color": "ff8080ff",
+					"width": 10,
+					"height": 4
+				}
+			},
+			"hitbox": {
+				"box": {
+					"type": "boundingbox",
+					"vertexCount": 3,
+					"vertices": [ 1, 1, -5, 5, 1, 1, 1, 5, 5, 1, 2, 2, 0, -40, 0.75, 3, 0, -15, 0.25 ]
+				}
+			}
+		}
+	}
+]
+}

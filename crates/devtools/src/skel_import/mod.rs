@@ -5,6 +5,7 @@
 //! with a warning; every such feature in a file is reported in one error.
 
 pub mod spine;
+mod spine_mesh;
 
 use fixed::{decimal_product_scaled, decimal_scaled};
 use serde::Deserialize;
@@ -183,6 +184,20 @@ impl<'a> Obj<'a> {
         let n = read(v.get()).map_err(|e| self.bad(key, format!("{e:?}")))?;
         i32::try_from(n).map_err(|_| self.bad(key, "out of range"))
     }
+}
+
+/// One number of a list, times `scale`; `what` names it in errors.
+pub fn number(v: &RawValue, scale: i64, what: &str) -> Read<i32> {
+    let n =
+        decimal_scaled(v.get(), scale).map_err(|e| ImportError::one(format!("{what}: {e:?}")))?;
+    i32::try_from(n).map_err(|_| ImportError::one(format!("{what}: out of range")))
+}
+
+/// One length of a list: the number times the asset scale times `scale`, rounded once.
+pub fn length(v: &RawValue, asset: &str, scale: i64, what: &str) -> Read<i32> {
+    let n = decimal_product_scaled(v.get(), asset, scale)
+        .map_err(|e| ImportError::one(format!("{what}: {e:?}")))?;
+    i32::try_from(n).map_err(|_| ImportError::one(format!("{what}: out of range")))
 }
 
 /// `RRGGBBAA` hex text as a colour.

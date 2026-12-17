@@ -7,13 +7,13 @@ use super::{Features, ImportError, Imported, Obj, Read, hex_color};
 use fixed::{Fx, Vec2Fx};
 use game::Rgba;
 use skel::{
-    Attachment, BoneData, EventData, IkData, Inherit, Local, MeshVertices, SkeletonData, Skin,
-    SlotData, SpriteRef,
+    Attachment, BoneData, EventData, IkData, Inherit, Local, SkeletonData, Skin, SlotData,
+    SpriteRef,
 };
 use std::collections::BTreeMap;
 
 const DEG: i64 = 65536;
-const ONE: i64 = 65536;
+pub(super) const ONE: i64 = 65536;
 
 /// Reads a Spine JSON export as the skeleton `name`, with lengths multiplied by `scale` (exact decimal text, such
 /// as `"0.015625"`). `ignore` lists unsupported features to drop with a warning instead of refusing them.
@@ -77,11 +77,11 @@ pub fn import(
     Ok(imported)
 }
 
-struct Reader<'s, 'f, 'i> {
-    scale: &'s str,
-    features: &'f mut Features<'i>,
-    bones: Vec<BoneData>,
-    slots: Vec<SlotData>,
+pub(super) struct Reader<'s, 'f, 'i> {
+    pub(super) scale: &'s str,
+    pub(super) features: &'f mut Features<'i>,
+    pub(super) bones: Vec<BoneData>,
+    pub(super) slots: Vec<SlotData>,
 }
 
 fn index_of<T>(list: &[T], name: &str, of: impl Fn(&T) -> &str, what: &str) -> Read<u16> {
@@ -95,7 +95,7 @@ impl Reader<'_, '_, '_> {
         index_of(&self.bones, name, |b| &b.name, "bone")
     }
 
-    fn color(&mut self, o: &Obj, key: &str) -> Read<Rgba> {
+    pub(super) fn color(&mut self, o: &Obj, key: &str) -> Read<Rgba> {
         let text = o.str(key)?.unwrap_or_else(|| "ffffffff".to_string());
         hex_color(&text)
             .ok_or_else(|| ImportError::one(format!("{} `{key}`: not RRGGBBAA", o.what)))
@@ -310,15 +310,11 @@ impl Reader<'_, '_, '_> {
                 }));
             }
             "boundingbox" => {
-                let vertices = self.plain(a)?;
+                let count = a.num("vertexCount", 1, 0)?;
+                let vertices = self.vertices(a, usize::try_from(count).unwrap_or(usize::MAX))?;
                 return Ok(Some(Attachment::BoundingBox { vertices }));
             }
-            "mesh" => {
-                return Err(ImportError::one(format!(
-                    "{}: meshes are not read yet",
-                    a.what
-                )));
-            }
+            "mesh" => return self.mesh(a, key).map(Some),
             "linkedmesh" => "linked meshes",
             "clipping" => "clipping",
             "path" => "path attachments",
@@ -331,28 +327,6 @@ impl Reader<'_, '_, '_> {
         };
         self.features.unsupported(refused, &a.what);
         Ok(None)
-    }
-
-    /// A bounding box's unweighted vertices.
-    fn plain(&self, a: &Obj) -> Read<MeshVertices> {
-        let count = a.num("vertexCount", 1, 0)? as usize;
-        let values = a.list("vertices")?;
-        if values.len() != count * 2 {
-            return Err(ImportError::one(format!(
-                "{}: weighted bounding boxes are not read yet",
-                a.what
-            )));
-        }
-        let mut points = Vec::with_capacity(count);
-        for pair in values.chunks(2) {
-            let wrap = format!("{{\"x\":{},\"y\":{}}}", pair[0].get(), pair[1].get());
-            let p = Obj::parse(&wrap, a.what.clone())?;
-            points.push(Vec2Fx::new(
-                Fx(p.length("x", self.scale, ONE)?),
-                Fx(p.length("y", self.scale, ONE)?),
-            ));
-        }
-        Ok(MeshVertices::Plain(points))
     }
 
     fn events(&mut self, file: &Obj) -> Read<Vec<EventData>> {
