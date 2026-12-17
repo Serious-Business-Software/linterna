@@ -1,0 +1,166 @@
+//! Bug report bundles (BR-1): everything a report needs to be re-run, checked and turned into a regression test.
+//!
+//! A tick here is a state index, as [`Session::tick_index`] counts: tick N is the state after N ticks.
+
+use crate::Game;
+use crate::replay::GameReplay;
+use crate::session::{Session, SessionError};
+use fixed::StateHash;
+use serde::{Deserialize, Serialize};
+
+/// The bundle format's version; any other is refused.
+pub const BUNDLE_VERSION: u32 = 1;
+/// The bundle's file name in a report folder.
+pub const BUNDLE_FILE: &str = "bundle.json";
+/// The engine version written into new bundles.
+pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// A bug report: the run's replay from tick 0, the tick the report was taken at and the state hash there.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BugBundle {
+    pub version: u32,
+    /// `Game::NAME`; equal to `replay.game`.
+    pub game: String,
+    /// `Game::VERSION` of the build that wrote the report.
+    pub game_version: String,
+    /// [`ENGINE_VERSION`] of the build that wrote the report.
+    pub engine_version: String,
+    /// The tick the report was taken at, at most the replay's input count.
+    pub tick: u32,
+    /// The state hash at `tick`, 16 hex digits.
+    pub hash: String,
+    /// What the person filing the report said, if anything.
+    #[serde(default)]
+    pub note: Option<String>,
+    pub replay: GameReplay,
+}
+
+impl BugBundle {
+    /// The bundle for `session` at its current tick. A session resumed from a save has no replay from tick 0 and
+    /// is refused with `SessionError::Resumed`.
+    pub fn of<G: Game>(
+        session: &Session<G>,
+        note: Option<String>,
+    ) -> Result<BugBundle, SessionError> {
+        let mut replay = session.try_record()?;
+        let tick = session.tick_index();
+        let kept = tick as usize;
+        replay.inputs.truncate(kept);
+        replay.hashes.truncate(kept);
+        replay.events.truncate(kept);
+        replay.event_positions.retain(|t, _| *t < tick);
+        Ok(BugBundle {
+            version: BUNDLE_VERSION,
+            game: G::NAME.to_string(),
+            game_version: G::VERSION.to_string(),
+            engine_version: ENGINE_VERSION.to_string(),
+            tick,
+            hash: session.hash().to_hex(),
+            note,
+            replay,
+        })
+    }
+
+    /// Reads a bundle and checks it with [`BugBundle::check`].
+    pub fn from_json(text: &str) -> Result<BugBundle, SessionError> {
+        let bundle: BugBundle =
+            serde_json::from_str(text).map_err(|e| SessionError::Parse(e.to_string()))?;
+        bundle.check()?;
+        Ok(bundle)
+    }
+
+    /// The bundle as pretty JSON with a final newline, the form written to disk.
+    pub fn to_json(&self) -> String {
+        let mut text = serde_json::to_string_pretty(self).unwrap_or_default();
+        text.push('\n');
+        text
+    }
+
+    /// Refuses another version, a game that differs from the replay's, a tick past the replay's end, a hash that
+    /// is not 16 hex digits and a replay whose inputs and hashes differ in length.
+    pub fn check(&self) -> Result<(), SessionError> {
+        let parse = |m: String| Err(SessionError::Parse(m));
+        if self.version != BUNDLE_VERSION {
+            return Err(SessionError::Version(self.version));
+        }
+        if self.game != self.replay.game {
+            return parse(format!(
+                "the bundle is for game {:?} but its replay is for {:?}",
+                self.game, self.replay.game
+            ));
+        }
+        if self.tick as usize > self.replay.inputs.len() {
+            return parse(format!(
+                "report tick {} is past the replay's last tick {}",
+                self.tick,
+                self.replay.inputs.len()
+            ));
+        }
+        if StateHash::from_hex(&self.hash).is_none() {
+            return parse(format!(
+                "the report hash {:?} is not 16 hex digits",
+                self.hash
+            ));
+        }
+        if self.replay.hashes.len() != self.replay.inputs.len() {
+            return parse("the replay's inputs and hashes have different lengths".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// The first state whose hash differs from the report's.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Divergence {
+    /// The state index: the state after this many ticks.
+    pub tick: u32,
+    /// The hash the report recorded there.
+    pub expected: String,
+    /// The hash this build gives.
+    pub found: String,
+}
+
+/// What re-running a bundle found.
+pub enum Reproduction<G: Game> {
+    /// Every hash matched; the session is at the report tick.
+    Reproduced(Session<G>),
+    /// A hash differed.
+    Diverged(Divergence),
+}
+
+/// Re-runs `bundle` to its report tick, comparing every state's hash with the replay's and the last with the
+/// report's, and stops at the first that differs.
+pub fn reproduce<G: Game>(bundle: &BugBundle) -> Result<Reproduction<G>, SessionError> {
+    bundle.check()?;
+    let mut session = Session::<G>::from_replay(&bundle.replay, u32::MAX)?;
+    let diverged = |tick: u32, expected: &str, found: StateHash| {
+        Reproduction::Diverged(Divergence {
+            tick,
+            expected: expected.to_string(),
+            found: found.to_hex(),
+        })
+    };
+    for t in 0..bundle.tick {
+        let hash = session.step(&bundle.replay.inputs[t as usize]);
+        let expected = &bundle.replay.hashes[t as usize];
+        if StateHash::from_hex(expected) != Some(hash) {
+            return Ok(diverged(t + 1, expected, hash));
+        }
+    }
+    if StateHash::from_hex(&bundle.hash) != Some(session.hash()) {
+        return Ok(diverged(bundle.tick, &bundle.hash, session.hash()));
+    }
+    Ok(Reproduction::Reproduced(session))
+}
+
+/// The session at the report tick, reached by stepping the recorded inputs without comparing hashes, so it still
+/// loads once the game has changed (for example after the bug is fixed).
+pub fn session_at<G: Game>(bundle: &BugBundle) -> Result<Session<G>, SessionError> {
+    bundle.check()?;
+    let mut session = Session::<G>::from_replay(&bundle.replay, u32::MAX)?;
+    for inputs in &bundle.replay.inputs[..bundle.tick as usize] {
+        session.step(inputs);
+    }
+    Ok(session)
+}

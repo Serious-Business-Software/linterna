@@ -22,6 +22,7 @@ pub mod progress;
 pub mod query;
 pub mod render;
 pub mod replay;
+pub mod repro;
 pub mod save;
 pub mod screen;
 pub mod serde_fx;
@@ -109,6 +110,9 @@ pub trait Game: Sized {
     type Config: serde::Serialize + serde::de::DeserializeOwned + schemars::JsonSchema;
     type State: Clone + serde::Serialize;
     const NAME: &'static str;
+    /// The game's own version, recorded in bug reports (BR-1): empty by default; a game sets it to
+    /// `env!("CARGO_PKG_VERSION")`. Sessions, hashing and replays never read it.
+    const VERSION: &'static str = "";
     /// Fixed ticks per second; the runner's TickClock uses it.
     const TICK_RATE: u32;
     /// What Escape does in a desktop window: [`EscapeKey::Quits`] by default, or [`EscapeKey::Back`] for a game
