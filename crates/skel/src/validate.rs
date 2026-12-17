@@ -62,7 +62,10 @@ impl SkeletonData {
         unique("event", self.events.iter().map(|e| &e.name))?;
         self.validate_bones()?;
         self.validate_slots_and_skins(known_sprite)?;
-        self.validate_ik()
+        self.validate_ik()?;
+        self.animations
+            .iter()
+            .try_for_each(|a| self.validate_animation(a))
     }
 
     fn validate_bones(&self) -> Result<(), SkelError> {

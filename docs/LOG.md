@@ -8353,3 +8353,11 @@ Plan: the first part of the contract's SK-3b (split because rule 5's checks came
 First failing test: `crates/skel/tests/validate.rs` (contract test 6 without animations); compiles on the parent and fails by assertion (`bones_and_names`: expected "bone thigh" / "not a lower index" to be refused, got `Ok`). Before this step, `crates/skel/tests/format_basics.rs`'s own skeleton had an IK bend timeline and an event key with no IK constraint or event to point at; the fix (one IK constraint and one event definition) is folded into the unmerged SK-3a2 commit that introduced the file.
 
 Results: `cargo test -p skel` (data_model 1, data_serde 4, format 3, format_basics 4, setup_pose 3, validate 5 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-3b2] Validation: animations
+
+Plan: the rest of rule 5. `validate` now checks every animation: a duration over one hour; more than 1024 timelines, or more than 1024 keys in one timeline; keys not in strictly increasing time or past the duration; a bone, slot, IK constraint or event index past its list; a colour value outside 0..=255; a draw order that is not every slot exactly once; a deform timeline whose skin is past the skins, whose (slot, attachment) in that skin is not a mesh, or whose key has a different number of offsets than the mesh has vertices.
+
+First failing test: `crates/skel/tests/validate_animations.rs` (the animation half of contract test 6, with the proptest that random byte edits and truncations of the `layered` fixture's JSON never panic); compiles on the parent and fails by assertion (`animations`: expected "animation walk timeline 0" / "strictly increasing" to be refused, got `Ok`).
+
+Results: `cargo test -p skel` (every file passes, validate_animations 3 with the 256-case proptest). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
