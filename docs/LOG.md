@@ -8279,3 +8279,11 @@ Plan: first half of the contract's SK-1a, split because SK-1a's three files come
 First failing test: `crates/fixed/tests/decimals.rs` (contract test 3); fails to compile on the parent (`E0432` unresolved imports `fixed::Sat`, `fixed::decimal_product_scaled`, `fixed::decimal_scaled`).
 
 Results: `cargo test -p fixed --test decimals` (6 passed). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-1a2] `fixed::Affine`
+
+Plan: second half of the contract's SK-1a. `Affine { a, b, c, d, tx, ty }` with `IDENTITY`, `from_parts` (scale, then shear of each axis by its own angle, then rotate, then translate: rule 6's local order), `then` (`parent.then(local)` is the world transform), `apply`, `apply_vector`, `det_raw` and `inverse` (`None` for a zero determinant), each with a counted `_c` form. Products are summed in `i64`, the inverse divides in `i128`, and every narrowing saturates through `Sat` (rule 7).
+
+First failing test: `crates/fixed/tests/affine.rs` (contract test 1 without `rotation` and `scale`, which come in SK-1b); fails to compile on the parent (`E0432` unresolved import `fixed::Affine`).
+
+Results: `cargo test -p fixed --test affine` (4 passed), `--test decimals` (6 passed). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

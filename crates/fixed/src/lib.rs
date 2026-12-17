@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod affine;
 pub mod angle;
 pub mod collide;
 pub mod decimal;
@@ -14,6 +15,7 @@ pub mod sqrt;
 pub mod vec2;
 pub mod world;
 
+pub use affine::Affine;
 pub use angle::Angle;
 pub use collide::{Aabb, Contact, circle_vs_aabb, circle_vs_circle, reflect};
 pub use decimal::{decimal_product_scaled, decimal_scaled};
