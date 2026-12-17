@@ -1,0 +1,193 @@
+//! Skeleton importers (skeletal animation contract, rules 3 and 31): independent readers of Spine JSON exports
+//! that write Linterna's `.skel.json`. Every number is read from its JSON text exactly, never through `f64`, so
+//! the same export gives the same file on every machine. A feature that would change the pose and that the
+//! `skel` runtime does not have is an error naming it, unless the caller lists it to be ignored, which drops it
+//! with a warning; every such feature in a file is reported in one error.
+
+use fixed::{decimal_product_scaled, decimal_scaled};
+use serde::Deserialize;
+use serde::de::{Deserializer, MapAccess, Visitor};
+use serde_json::value::RawValue;
+use std::fmt;
+
+/// An imported skeleton: its canonical `.skel.json` and the warnings for ignored features.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Imported {
+    pub json: String,
+    pub warnings: Vec<String>,
+}
+
+/// Why an import failed: every problem found, one per line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ImportError {
+    pub problems: Vec<String>,
+}
+
+impl fmt::Display for ImportError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.problems.join("\n"))
+    }
+}
+
+impl std::error::Error for ImportError {}
+
+impl ImportError {
+    pub fn one(problem: impl Into<String>) -> ImportError {
+        ImportError {
+            problems: vec![problem.into()],
+        }
+    }
+}
+
+/// The unsupported features met so far: refused, or dropped with a warning when the caller ignores them.
+pub struct Features<'i> {
+    ignore: &'i [String],
+    refused: Vec<String>,
+    warnings: Vec<String>,
+}
+
+impl<'i> Features<'i> {
+    pub fn new(ignore: &'i [String]) -> Features<'i> {
+        Features {
+            ignore,
+            refused: Vec::new(),
+            warnings: Vec::new(),
+        }
+    }
+
+    /// Records `feature` on `item`. Returns true when it is ignored, so the caller drops it.
+    pub fn unsupported(&mut self, feature: &str, item: &str) -> bool {
+        let line = format!("{feature} ({item})");
+        if self.ignore.iter().any(|f| f == feature) {
+            self.warnings.push(format!("ignored {line}"));
+            true
+        } else {
+            self.refused.push(format!("unsupported: {line}"));
+            false
+        }
+    }
+
+    pub fn finish(self, json: String) -> Result<Imported, ImportError> {
+        if self.refused.is_empty() {
+            Ok(Imported {
+                json,
+                warnings: self.warnings,
+            })
+        } else {
+            Err(ImportError {
+                problems: self.refused,
+            })
+        }
+    }
+}
+
+/// A JSON object read in file order, its values kept as raw text so that numbers are read exactly (rule 3).
+pub struct Obj<'a> {
+    pub fields: Vec<(String, &'a RawValue)>,
+    /// What the object is, for error messages: `bone "hip"`.
+    pub what: String,
+}
+
+struct Fields<'a>(Vec<(String, &'a RawValue)>);
+
+impl<'de: 'a, 'a> Deserialize<'de> for Fields<'a> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Fields<'a>, D::Error> {
+        struct V<'a>(std::marker::PhantomData<&'a ()>);
+        impl<'de: 'a, 'a> Visitor<'de> for V<'a> {
+            type Value = Fields<'a>;
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Fields<'a>, M::Error> {
+                let mut fields = Vec::new();
+                while let Some(entry) = map.next_entry::<String, &'a RawValue>()? {
+                    fields.push(entry);
+                }
+                Ok(Fields(fields))
+            }
+        }
+        d.deserialize_map(V(std::marker::PhantomData))
+    }
+}
+
+pub type Read<T> = Result<T, ImportError>;
+
+impl<'a> Obj<'a> {
+    pub fn parse(raw: &'a str, what: impl Into<String>) -> Read<Obj<'a>> {
+        let what = what.into();
+        let fields = serde_json::from_str::<Fields>(raw)
+            .map_err(|e| ImportError::one(format!("{what}: {e}")))?;
+        Ok(Obj {
+            fields: fields.0,
+            what,
+        })
+    }
+
+    pub fn raw(&self, key: &str) -> Option<&'a RawValue> {
+        self.fields.iter().find(|(k, _)| k == key).map(|(_, v)| *v)
+    }
+
+    fn bad(&self, key: &str, why: impl fmt::Display) -> ImportError {
+        ImportError::one(format!("{} `{key}`: {why}", self.what))
+    }
+
+    pub fn de<T: serde::de::DeserializeOwned>(&self, key: &str) -> Read<Option<T>> {
+        self.raw(key)
+            .map(|v| serde_json::from_str(v.get()).map_err(|e| self.bad(key, e)))
+            .transpose()
+    }
+
+    pub fn str(&self, key: &str) -> Read<Option<String>> {
+        self.de(key)
+    }
+
+    pub fn flag(&self, key: &str, default: bool) -> Read<bool> {
+        Ok(self.de(key)?.unwrap_or(default))
+    }
+
+    pub fn obj(&self, key: &str, what: impl Into<String>) -> Read<Option<Obj<'a>>> {
+        self.raw(key).map(|v| Obj::parse(v.get(), what)).transpose()
+    }
+
+    pub fn list(&self, key: &str) -> Read<Vec<&'a RawValue>> {
+        Ok(self.de_borrowed(key)?.unwrap_or_default())
+    }
+
+    fn de_borrowed(&self, key: &str) -> Read<Option<Vec<&'a RawValue>>> {
+        self.raw(key)
+            .map(|v| serde_json::from_str(v.get()).map_err(|e| self.bad(key, e)))
+            .transpose()
+    }
+
+    /// A number times `scale`, or `default` when absent; it must fit an `i32`.
+    pub fn num(&self, key: &str, scale: i64, default: i32) -> Read<i32> {
+        self.scaled(key, |t| decimal_scaled(t, scale), default)
+    }
+
+    /// A length: the number times the asset scale (itself decimal text) times `scale`, rounded once.
+    pub fn length(&self, key: &str, asset: &str, scale: i64) -> Read<i32> {
+        self.scaled(key, |t| decimal_product_scaled(t, asset, scale), 0)
+    }
+
+    fn scaled(
+        &self,
+        key: &str,
+        read: impl Fn(&str) -> Result<i64, fixed::ParseFxError>,
+        default: i32,
+    ) -> Read<i32> {
+        let Some(v) = self.raw(key) else {
+            return Ok(default);
+        };
+        let n = read(v.get()).map_err(|e| self.bad(key, format!("{e:?}")))?;
+        i32::try_from(n).map_err(|_| self.bad(key, "out of range"))
+    }
+}
+
+/// `RRGGBBAA` hex text as a colour.
+pub fn hex_color(text: &str) -> Option<game::Rgba> {
+    let byte = |i: usize| u8::from_str_radix(text.get(i..i + 2)?, 16).ok();
+    if text.len() != 8 {
+        return None;
+    }
+    Some(game::Rgba::new(byte(0)?, byte(2)?, byte(4)?, byte(6)?))
+}

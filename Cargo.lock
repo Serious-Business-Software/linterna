@@ -777,11 +777,15 @@ version = "0.7.0"
 dependencies = [
  "anyhow",
  "clap",
+ "fixed",
+ "game",
  "hound",
  "miniz_oxide 0.8.9",
  "png",
+ "proptest",
  "serde",
  "serde_json",
+ "skel",
  "vorbis-enc",
 ]
 
