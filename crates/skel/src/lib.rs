@@ -12,6 +12,7 @@ pub mod error;
 pub mod events;
 pub mod format;
 pub mod ids;
+mod ik;
 pub mod pose;
 pub mod serde_parts;
 pub mod setup;

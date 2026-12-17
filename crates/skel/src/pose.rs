@@ -1,5 +1,5 @@
-//! `Skeleton::pose` (rules 11 and 15): the setup pose, each track's entry over the tracks below it, then world
-//! transforms in bone order. IK and flips come later in rule 15's order.
+//! `Skeleton::pose` (rules 11 and 15): the setup pose, each track's entry over the tracks below it, world transforms
+//! in bone order, then IK constraints in data order. Flips come later in rule 15's order.
 
 use crate::blend::{add, replace};
 use crate::skeleton::Skeleton;
@@ -63,8 +63,16 @@ impl Skeleton {
     /// The pose at `now` (rule 11). Pure; one full evaluation, so a tick that reads several bones calls it once.
     pub fn pose(&self) -> Pose {
         let mut sat = Sat::default();
-        let ch = self.channels(&mut sat);
-        let bones = self.data().data().world(&ch.locals, &mut sat);
+        let mut ch = self.channels(&mut sat);
+        let data = self.data().data();
+        // Intermediate world transforms are recomputed after each constraint; only the final pass counts.
+        let mut scratch = Sat::default();
+        for i in 0..data.ik.len() {
+            let world = data.world(&ch.locals, &mut scratch);
+            let target = self.ik_target(i, &world, &mut sat);
+            data.solve_ik(i, ch.ik[i], target, &world, &mut ch.locals, &mut sat);
+        }
+        let bones = data.world(&ch.locals, &mut sat);
         Pose {
             bones,
             slots: ch.slots,

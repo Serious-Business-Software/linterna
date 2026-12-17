@@ -2,9 +2,9 @@
 //! (rule 11): the data handle and what the game and the animation state decide, never the pose.
 
 use crate::data::{EventValues, SkeletonData};
-use crate::ids::{AnimId, EventId, SkinId, SlotId};
+use crate::ids::{AnimId, EventId, IkId, SkinId, SlotId};
 use crate::state::{AnimState, Entry, MAX_TRACKS, TrackPlay};
-use fixed::Vec2Fx;
+use fixed::{Affine, Fx, Sat, Vec2Fx};
 use game::TickCtx;
 
 /// A static handle used in game state. Equality and `Debug` use the name and fingerprint, never the pointer.
@@ -128,6 +128,31 @@ impl Skeleton {
         debug_assert!(track < MAX_TRACKS, "track {track}");
         if track < MAX_TRACKS {
             self.anim.clear(track, mix_ticks);
+        }
+    }
+
+    /// Sets IK constraint `ik`'s target in flipped skeleton space, like every pose value, or `None` to follow its
+    /// target bone again.
+    pub fn set_ik_target(&mut self, ik: IkId, target: Option<Vec2Fx>) {
+        let ok = ik.belongs_to(self.data.data()) && ik.index() < self.ik_targets.len();
+        debug_assert!(ok, "{ik:?} is not this skeleton's");
+        if ok {
+            self.ik_targets[ik.index()] = target;
+        }
+    }
+
+    /// Constraint `i`'s target in unflipped skeleton space: the game's, mapped back through the flips (their own
+    /// inverse), else the target bone's position in `world`.
+    pub(crate) fn ik_target(&self, i: usize, world: &[Affine], sat: &mut Sat) -> Vec2Fx {
+        let flip = |v: Fx, on: bool, sat: &mut Sat| if on { Fx::ZERO.sub_sat_c(v, sat) } else { v };
+        match self.ik_targets.get(i).copied().flatten() {
+            Some(t) => Vec2Fx::new(flip(t.x, self.flip_x, sat), flip(t.y, self.flip_y, sat)),
+            None => {
+                let bone = self.data.data().ik[i].target;
+                world
+                    .get(usize::from(bone))
+                    .map_or(Vec2Fx::ZERO, |m| Vec2Fx::new(m.tx, m.ty))
+            }
         }
     }
 
