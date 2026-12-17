@@ -26,7 +26,7 @@ impl ReliableChannel {
     pub fn receive(
         &mut self,
         seg: SegmentDatagram,
-        _now_ms: u64,
+        now_ms: u64,
         delivered: &mut Vec<Vec<u8>>,
     ) -> Result<(), ReliableError> {
         if (seg.frag_flags & !(SEG_FIRST | SEG_LAST)) != 0 {
@@ -47,13 +47,18 @@ impl ReliableChannel {
         {
             return Err(ReliableError::BadFraming(reason));
         }
+        let mut acked_any = false;
         while let Some(front) = self.in_flight.front() {
             if front.seq <= seg.ack {
                 let done = self.in_flight.pop_front().expect("checked non-empty");
                 self.in_flight_bytes = self.in_flight_bytes.saturating_sub(done.payload.len());
+                acked_any = true;
             } else {
                 break;
             }
+        }
+        if acked_any {
+            self.last_ack_ms = Some(self.last_ack_ms.map_or(now_ms, |prev| prev.max(now_ms)));
         }
         if seg.seq == 0 {
             return Ok(());

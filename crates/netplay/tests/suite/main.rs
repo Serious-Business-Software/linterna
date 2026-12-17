@@ -22,6 +22,10 @@ mod reliable_send;
 mod rn10c_fuzz;
 #[path = "../rn10c_hardening.rs"]
 mod rn10c_hardening;
+#[path = "../rn10c_reliable.rs"]
+mod rn10c_reliable;
+#[path = "../rn10c_sync_detail.rs"]
+mod rn10c_sync_detail;
 #[path = "../roster.rs"]
 mod roster;
 #[path = "../sim_link.rs"]

@@ -52,6 +52,7 @@ pub struct ReliableChannel {
     pending: VecDeque<PendingSeg>,
     pub(crate) in_flight: VecDeque<InFlightSeg>,
     pub(crate) in_flight_bytes: usize,
+    pub(crate) last_ack_ms: Option<u64>,
     sent_times: VecDeque<u64>,
     pub(crate) recv_ack: u32,
     pub(crate) ack_dirty: bool,
@@ -75,6 +76,7 @@ impl ReliableChannel {
             pending: VecDeque::new(),
             in_flight: VecDeque::new(),
             in_flight_bytes: 0,
+            last_ack_ms: None,
             sent_times: VecDeque::new(),
             recv_ack: 0,
             ack_dirty: false,
@@ -197,15 +199,21 @@ impl ReliableChannel {
         }
     }
 
-    /// True when the oldest unacknowledged segment has gone undelivered for at least `drop_after_ms` (rule 27).
+    /// True when unacknowledged data has made no delivery progress (measured from the later of
+    /// the oldest unacked segment's first send and the last advancing cumulative ack) for at least
+    /// `drop_after_ms` (rules 15, 27).
     pub fn is_silent(&self, now_ms: u64, drop_after_ms: u64) -> bool {
-        self.in_flight
-            .front()
-            .is_some_and(|seg| now_ms.saturating_sub(seg.first_sent_ms) >= drop_after_ms)
+        self.in_flight.front().is_some_and(|seg| {
+            let since = self
+                .last_ack_ms
+                .map_or(seg.first_sent_ms, |ack_ms| seg.first_sent_ms.max(ack_ms));
+            now_ms.saturating_sub(since) >= drop_after_ms
+        })
     }
 
     /// Resets unacknowledged delivery timers to `now_ms` after resuming from suspension (rule 46).
     pub fn reset_delivery_timers(&mut self, now_ms: u64) {
+        self.last_ack_ms = Some(self.last_ack_ms.map_or(now_ms, |prev| prev.max(now_ms)));
         for seg in &mut self.in_flight {
             seg.first_sent_ms = now_ms;
             seg.next_retry_ms = now_ms.saturating_add(seg.rto_ms);

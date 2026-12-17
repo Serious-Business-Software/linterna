@@ -28,6 +28,6 @@ pub use merge::{merge, predict};
 pub use roster::{PeerId, Roster};
 pub use script::InputScript;
 pub use start::{DelayPolicy, Fingerprint, HostSetup, MatchStart};
-pub use sync_test::{SyncFailure, sync_test};
+pub use sync_test::{SyncDetail, SyncFailure, sync_test, sync_test_detailed};
 pub use timeline::{Advance, TickEventsAt, Timeline, TimelineStats};
 pub use transport::{Group, LinkEvent, Loopback, Transport};
