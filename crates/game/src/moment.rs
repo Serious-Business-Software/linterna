@@ -2,8 +2,8 @@
 //! (`docs/superpowers/specs/2026-12-17-moment-links-and-rewind-design.md`).
 //!
 //! `moment=1&tick=<u32>&end=<16 hex>&run=<base64url DEFLATE>` holds the run itself; `..&file=<reference>` names a
-//! file holding it. Every limit is checked before the work it guards, so a hostile link costs at most a few
-//! megabytes and never panics.
+//! file holding it. Every limit is checked before the work it guards, so a hostile link or file is refused
+//! before it is expanded past the limits and never panics.
 
 mod b64;
 mod open;
@@ -12,7 +12,7 @@ pub use open::{Opened, ReplayStore, SameOrigin, Verdict, link, open, reference_f
 
 use crate::Inputs;
 use crate::launch::LaunchContext;
-use crate::replay::{GameReplay, load_game_replay, supported_version};
+use crate::replay::{GameReplay, supported_version};
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
 
@@ -60,6 +60,72 @@ pub struct MomentRun {
     pub seed: u32,
     pub launch: Option<LaunchContext>,
     pub inputs: Vec<Inputs>,
+}
+
+/// A full replay file read as a run: its per-tick hashes, events and event positions are skipped unread, and its
+/// inputs stop at `MAX_RUN_TICKS` while they are read, so a large file never builds those arrays in memory.
+#[derive(Deserialize)]
+struct ReplayRun {
+    version: u32,
+    game: String,
+    config: serde_json::Value,
+    seed: u32,
+    #[serde(deserialize_with = "at_most_max_ticks")]
+    inputs: Vec<Inputs>,
+    #[serde(rename = "hashes")]
+    _hashes: serde::de::IgnoredAny,
+    #[serde(rename = "events")]
+    _events: serde::de::IgnoredAny,
+    #[serde(default, rename = "event_positions")]
+    _event_positions: Option<serde::de::IgnoredAny>,
+    #[serde(default)]
+    launch: Option<LaunchContext>,
+}
+
+impl ReplayRun {
+    fn into_run(self) -> Result<MomentRun, MomentError> {
+        let replay = GameReplay {
+            version: self.version,
+            game: self.game,
+            config: self.config,
+            seed: self.seed,
+            inputs: self.inputs,
+            hashes: Vec::new(),
+            events: Vec::new(),
+            event_positions: Default::default(),
+            launch: self.launch,
+        };
+        supported_version(&replay).map_err(|e| malformed(e.to_string()))?;
+        Ok(MomentRun::from_replay(&replay))
+    }
+}
+
+/// The start of the error a replay's inputs give past `MAX_RUN_TICKS`.
+const TOO_MANY_TICKS: &str = "more than MAX_RUN_TICKS inputs";
+
+/// A replay's inputs, refused as soon as they pass `MAX_RUN_TICKS`.
+fn at_most_max_ticks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Inputs>, D::Error> {
+    struct Bounded;
+    impl<'de> serde::de::Visitor<'de> for Bounded {
+        type Value = Vec<Inputs>;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("an array of inputs")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Vec<Inputs>, A::Error> {
+            let mut inputs = Vec::new();
+            while let Some(input) = seq.next_element()? {
+                if inputs.len() == MAX_RUN_TICKS as usize {
+                    return Err(serde::de::Error::custom(TOO_MANY_TICKS));
+                }
+                inputs.push(input);
+            }
+            Ok(inputs)
+        }
+    }
+    d.deserialize_seq(Bounded)
 }
 
 /// The JSON form of a run: its inputs as `[count, input]` runs of equal ticks, so held keys cost one entry.
@@ -119,14 +185,11 @@ impl MomentRun {
         let wire = match serde_json::from_str::<Wire>(text) {
             Ok(wire) => wire,
             Err(e) => {
-                let Ok(replay) = load_game_replay(text) else {
-                    return Err(malformed(e.to_string()));
+                return match serde_json::from_str::<ReplayRun>(text) {
+                    Ok(replay) => replay.into_run(),
+                    Err(r) if r.to_string().starts_with(TOO_MANY_TICKS) => Err(too_long),
+                    Err(_) => Err(malformed(e.to_string())),
                 };
-                supported_version(&replay).map_err(|e| malformed(e.to_string()))?;
-                if replay.inputs.len() > MAX_RUN_TICKS as usize {
-                    return Err(too_long);
-                }
-                return Ok(MomentRun::from_replay(&replay));
             }
         };
         let mut total = 0u32;

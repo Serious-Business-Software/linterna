@@ -2,6 +2,7 @@
 //! verification, and the link of the moment the player shows. The browser player starts from the very session
 //! [`moment_session`] opens, so a host test of [`open_moment`] covers the player's whole decision path.
 
+use fixed::StateHash;
 use game::Game;
 use game::moment::{MomentLink, MomentRun, MomentSource, ReplayStore, SameOrigin, Verdict};
 use game::session::Session;
@@ -114,6 +115,8 @@ pub fn open_moment(
 pub struct MomentPlay {
     recording: Option<Vec<game::Inputs>>,
     verdict: Option<Verdict>,
+    /// The run played back and its final hash, which links copied during playback share whole.
+    run: Option<(MomentRun, StateHash)>,
 }
 
 impl MomentPlay {
@@ -127,6 +130,17 @@ impl MomentPlay {
         MomentPlay {
             recording: Some(session.record().inputs),
             verdict: Some(verdict),
+            run: game::moment::run_of(session).ok(),
+        }
+    }
+
+    /// The link fragment of the moment `session` shows: in playback, the whole run played back at `session`'s tick
+    /// (stepping on cuts the session's own record short); in live play, [`link_of`].
+    pub fn link<G: Game>(&self, session: &Session<G>) -> Result<String, String> {
+        match &self.run {
+            Some((run, end)) => game::moment::link(run, session.tick_index(), *end, &mut store())
+                .map_err(|e| e.to_string()),
+            None => link_of(session),
         }
     }
 

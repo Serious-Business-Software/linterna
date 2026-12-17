@@ -337,8 +337,8 @@ impl<G: Game> Player<G> {
         });
     }
 
-    /// Draws the session where a rewind key left it into both draw lists (no interpolation from the tick before) and
-    /// reports its tick and hash.
+    /// Draws the session where a rewind key left it into both draw lists (no interpolation from the tick before),
+    /// reports its tick and hash, and forgets any end seen, since the ticks that reported it may be rewound away.
     fn show_rewound(&mut self) {
         let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
         let state = self.live.session().state();
@@ -347,6 +347,7 @@ impl<G: Game> Player<G> {
             draw::<G>(state, record, on, out);
         }
         self.plans = Plans::new::<G>(state);
+        self.ends = crate::EndWatch::default();
         let (tick, hash) = (self.live.session().tick_index(), self.live.session().hash());
         STATUS.with(|s| {
             let mut s = s.borrow_mut();
@@ -390,7 +391,7 @@ impl<G: Game> Player<G> {
             }
         });
         if crate::take_link_request() {
-            crate::offer_moment_link(crate::moment::link_of(self.live.session()));
+            crate::offer_moment_link(self.moment.link(self.live.session()));
         }
         let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
         let clear_inputs = self.dev.take_clear_keys() || scrubbing;
@@ -713,6 +714,9 @@ impl<G: Game> ApplicationHandler for Player<G> {
                 let s = mods.state();
                 self.dev
                     .sync_modifiers(s.shift_key(), s.control_key(), s.alt_key(), s.super_key());
+                if let Some(rewind) = self.rewind.as_mut() {
+                    rewind.set_shift(s.shift_key());
+                }
             }
             WindowEvent::KeyboardInput { event, .. } => {
                 let down = event.state == ElementState::Pressed;
