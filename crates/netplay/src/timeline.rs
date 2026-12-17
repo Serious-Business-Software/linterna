@@ -78,6 +78,7 @@ pub struct Timeline<G: Game> {
     confirmed_ui: BTreeMap<(u32, usize), UiAction>,
     last_events: Vec<TickEventsAt>,
     pending_confirmed_events: Vec<TickEventsAt>,
+    forced_rollback_from: Option<u32>,
     stats: TimelineStats,
 }
 
@@ -184,6 +185,7 @@ impl<G: Game> Timeline<G> {
             confirmed_ui: BTreeMap::new(),
             last_events: Vec::new(),
             pending_confirmed_events: Vec::new(),
+            forced_rollback_from: None,
             stats: TimelineStats::default(),
         };
         tl.refresh_inputs_confirmed();
@@ -237,49 +239,25 @@ impl<G: Game> Timeline<G> {
         Ok(())
     }
 
-    /// Inserts `slot`'s input for `tick` and forces a rollback restore and re-run from `tick` through `current`
-    /// even when the input matches what was predicted (used by [`crate::sync_test`], rule 8).
-    pub(crate) fn add_input_and_force_rollback(
-        &mut self,
-        slot: usize,
-        tick: u32,
-        input: SlotInput,
-    ) -> Result<(), NetError> {
-        if slot >= 4 {
-            return Err(NetError::InvalidSlot { slot });
+    /// Requests that the next [`Timeline::advance_to`] force a rollback restore and re-run through
+    /// `reconcile_ring` starting at or before `tick`, even when every input matches what was predicted
+    /// (used by [`crate::sync_test`], rule 8).
+    ///
+    /// Refuses any `tick` outside the current speculative ring (already confirmed / deeper than the
+    /// prediction window, or at/past `current_tick()`) with [`NetError::RollbackOutOfWindow`].
+    pub fn force_rollback_from(&mut self, tick: u32) -> Result<(), NetError> {
+        let oldest_in_ring = self.ring.front().map(|e| e.tick);
+        if oldest_in_ring.is_none_or(|oldest| tick < oldest) || tick >= self.current {
+            return Err(NetError::RollbackOutOfWindow {
+                tick,
+                oldest_in_ring,
+                current: self.current,
+            });
         }
-        let max = self
-            .current
-            .saturating_add(u32::from(self.prediction))
-            .saturating_add(MAX_INPUT_AHEAD);
-        if tick > max {
-            return Err(NetError::TooFarAhead { slot, tick, max });
-        }
-        if (self.roster.present_at(tick) & (1 << slot)) == 0 {
-            return Ok(());
-        }
-        let clean = input.clamped();
-        if let Some(&existing) = self.known[slot].get(&tick) {
-            if existing != clean {
-                return Err(NetError::Conflict { slot, tick });
-            }
-        } else {
-            self.known[slot].insert(tick, clean);
-            self.refresh_inputs_confirmed();
-        }
-        if let Some(idx) = self.ring.iter().position(|e| e.tick == tick) {
-            self.last_events.clear();
-            self.state = self.ring[idx].state_before.clone();
-            self.ring.truncate(idx);
-            let depth = self.current - tick;
-            self.stats.rollbacks += 1;
-            self.stats.deepest_rollback = self.stats.deepest_rollback.max(depth);
-            for t in tick..self.current {
-                self.step_tick(t, true);
-            }
-        } else {
-            self.confirm_matching_prefix();
-        }
+        self.forced_rollback_from = Some(
+            self.forced_rollback_from
+                .map_or(tick, |prev| prev.min(tick)),
+        );
         Ok(())
     }
 
@@ -291,7 +269,8 @@ impl<G: Game> Timeline<G> {
         sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Advance {
         self.last_events.clear();
-        let (reran, rolled_back_from) = self.reconcile_ring();
+        let forced = self.forced_rollback_from.take();
+        let (reran, rolled_back_from) = self.reconcile_ring(forced);
         let mut ran = 0u32;
         let mut stalled = false;
         let max_new = u32::from(self.prediction) + 1;
@@ -317,7 +296,24 @@ impl<G: Game> Timeline<G> {
         self.current
     }
 
-    /// Highest confirmed tick committed to confirmed history, or `None` before any.
+    /// Highest tick that has BOTH had every present slot's input received locally AND been simulated
+    /// and committed to this timeline's confirmed history (`start_tick + confirmed_inputs.len() - 1`),
+    /// or `None` before any confirmed tick exists.
+    ///
+    /// For a timeline created with [`Timeline::resumed`] at `start_tick > 0` before any new ticks
+    /// are committed, this returns `Some(start_tick - 1)`.
+    ///
+    /// Note the two distinct frontiers callers (such as RN-13 time sync and RN-15b/rule 22 agreed end)
+    /// must not confuse:
+    /// - **This method (`confirmed()`)** is the local **confirmed-and-run** tick frontier: every tick
+    ///   `<= confirmed()` has merged inputs, a final state hash, and final events stored in
+    ///   [`Timeline::history`]. It never exceeds `current_tick().checked_sub(1)`.
+    /// - **Inputs received** (the internal `inputs_confirmed` frontier used for the prediction-window
+    ///   stall check `C + P` in rule 6) can lead `confirmed()` when inputs for future ticks have
+    ///   already arrived (for example, pre-filled idle ticks `0..D` before tick 0 runs).
+    /// - **Inputs acknowledged by remote members** are not tracked by `Timeline`; `Peer` tracks
+    ///   per-member acknowledgements separately for input-run trimming (rule 17) and agreed-end
+    ///   completion (rule 22).
     pub fn confirmed(&self) -> Option<u32> {
         let end = u64::from(self.start_tick) + self.confirmed_inputs.len() as u64;
         end.checked_sub(1).and_then(|t| u32::try_from(t).ok())
@@ -460,8 +456,15 @@ impl<G: Game> Timeline<G> {
     }
 
     fn confirm_matching_prefix(&mut self) {
+        self.confirm_matching_prefix_before(self.forced_rollback_from);
+    }
+
+    fn confirm_matching_prefix_before(&mut self, stop_at: Option<u32>) {
         while let Some(front) = self.ring.front() {
             let tick = front.tick;
+            if stop_at.is_some_and(|limit| tick >= limit) {
+                break;
+            }
             if !self.tick_inputs_known(tick) {
                 break;
             }
@@ -482,13 +485,18 @@ impl<G: Game> Timeline<G> {
         }
     }
 
-    fn reconcile_ring(&mut self) -> (u32, Option<u32>) {
-        self.confirm_matching_prefix();
+    fn reconcile_ring(&mut self, force_from: Option<u32>) -> (u32, Option<u32>) {
+        self.confirm_matching_prefix_before(force_from);
         let mismatch = self.ring.iter().position(|entry| {
             let (slots, present) = self.resolve_tick_inputs(entry.tick);
             entry.slots != slots || entry.present != present
         });
-        let Some(idx) = mismatch else {
+        let forced = force_from.and_then(|ft| self.ring.iter().position(|entry| entry.tick == ft));
+        let idx = match (mismatch, forced) {
+            (Some(m), Some(f)) => Some(m.min(f)),
+            (a, b) => a.or(b),
+        };
+        let Some(idx) = idx else {
             return (0, None);
         };
         let rollback_tick = self.ring[idx].tick;

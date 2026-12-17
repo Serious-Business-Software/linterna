@@ -31,4 +31,12 @@ pub enum NetError {
     TooFarAhead { slot: usize, tick: u32, max: u32 },
     #[error("conflicting input for slot {slot} at tick {tick}")]
     Conflict { slot: usize, tick: u32 },
+    #[error(
+        "cannot roll back to tick {tick}: outside speculative window (oldest_in_ring={oldest_in_ring:?}, current={current})"
+    )]
+    RollbackOutOfWindow {
+        tick: u32,
+        oldest_in_ring: Option<u32>,
+        current: u32,
+    },
 }
