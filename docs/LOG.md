@@ -9574,3 +9574,11 @@ Plan: third part of RN-11. Add `crates/netplay/src/peer/handshake.rs` and wire `
 First failing test: `crates/netplay/tests/peer_handshake_flow.rs` (and `peer_hello_welcome.rs`) failed to compile on `RN-11-2` (`E0599`: no method `receive` on `Peer<G>`).
 
 Results: `cargo test -p netplay --test peer_hello_welcome --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 215 lines (+212/-3).
+
+## [RN-11-4] Implement Ready collection, 10s timeout, Auto delay, MatchStart, and Seat tokens
+
+Plan: fourth part of RN-11. Add `crates/netplay/src/peer/start_match.rs` implementing `Peer::auto_input_delay` (rule 4's integer formula `clamp(ceil(max_rtt_ms * TICK_RATE / 2000) - P / 2, 1, 4)`), host `Ready` collection with rule 18's exact fingerprint mismatch refusal message, the 10-second `START_READY_TIMEOUT_MS` check (aborting with `"Not enough players ready"` when fewer than `min_players` are ready), `MatchStart` broadcast to every welcomed member, rejoin token generation from `HostSetup::random` sent via `Seat`, and `Timeline::new` creation on both host and joiner.
+
+First failing test: `crates/netplay/tests/peer_handshake_flow.rs` failed to compile on `RN-11-3` (`E0599`: no associated item `auto_input_delay` on `Peer<Counter>`).
+
+Results: `cargo test -p netplay --test peer_handshake_flow --test peer_hello_welcome --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 233 lines (+226/-7).

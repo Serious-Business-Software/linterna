@@ -1,6 +1,7 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
 mod handshake;
+mod start_match;
 pub mod types;
 
 pub use types::{
@@ -84,8 +85,11 @@ impl<G: Game> Peer<G> {
         peer.host_hs = Some(HostHandshake {
             setup,
             fingerprint: fp,
+            initial_members: members.to_vec(),
             initial_roster: roster,
             welcomed: BTreeSet::new(),
+            ready: BTreeMap::new(),
+            wait_since_ms: None,
         });
         Ok(peer)
     }
@@ -231,6 +235,7 @@ impl<G: Game> Peer<G> {
         now_ms: u64,
         _sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Update {
+        self.step_host_handshake(now_ms);
         self.flush_reliable(now_ms);
         Update {
             ended: self.outcome.clone(),

@@ -6,13 +6,16 @@ use crate::start::PROTOCOL_VERSION;
 use crate::wire::{Datagram, decode_datagram};
 use crate::{Fingerprint, HostSetup, PeerId, Roster, fingerprint};
 use game::Game;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct HostHandshake {
     pub(crate) setup: HostSetup,
     pub(crate) fingerprint: Fingerprint,
+    pub(crate) initial_members: Vec<(PeerId, u8)>,
     pub(crate) initial_roster: Roster,
     pub(crate) welcomed: BTreeSet<PeerId>,
+    pub(crate) ready: BTreeMap<PeerId, Vec<(PeerId, u32)>>,
+    pub(crate) wait_since_ms: Option<u64>,
 }
 
 pub(crate) struct JoinHandshake {
@@ -114,6 +117,18 @@ impl<G: Game> Peer<G> {
             ControlMessage::Refused { reason } if !self.is_host => {
                 self.outcome = Some(MatchEnd::Abandoned { reason });
             }
+            ControlMessage::Ready {
+                fingerprint: fp,
+                rtt_ms,
+            } if self.is_host => {
+                self.on_ready(from, fp, rtt_ms);
+            }
+            ControlMessage::MatchStart(ms) if !self.is_host => {
+                self.on_match_start(*ms);
+            }
+            ControlMessage::Seat { slots, token, .. } if !self.is_host => {
+                self.status.seat = Some((slots, token));
+            }
             _ => {}
         }
     }
@@ -169,12 +184,14 @@ impl<G: Game> Peer<G> {
                 if let Some(js) = &mut self.join_hs {
                     js.welcome_fp = Some(fp);
                 }
-                if let Some(ms) = start
-                    && ms.fingerprint != fp
-                {
-                    self.outcome = Some(MatchEnd::Abandoned {
-                        reason: fingerprint_mismatch_reason::<G>(),
-                    });
+                if let Some(ms) = start {
+                    if ms.fingerprint != fp {
+                        self.outcome = Some(MatchEnd::Abandoned {
+                            reason: fingerprint_mismatch_reason::<G>(),
+                        });
+                    } else {
+                        self.on_match_start(ms);
+                    }
                 }
             }
             Err(e) => {
