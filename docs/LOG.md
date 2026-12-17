@@ -7785,3 +7785,12 @@ Plan: replace `non_shift_mod_held()` with `shortcut_mod_held()` (`super || (ctrl
 The first failing test is `crates/runtime/tests/dev_console_altgr_option.rs`, which fails on DT-10c (`assertion left == right failed: left: "", right: "~\\@\\"`).
 
 Results: `altgr_and_option_text_are_accepted_while_plain_ctrl_and_super_stay_blocked` in `crates/runtime/tests/dev_console_altgr_option.rs` passes, covering `Ctrl+Alt` (AltGr) and `Alt` (Option) text via `handle_key` and `handle_text`, control-character stripping, `text: None` non-fallback under `AltGr`, `Alt+Backquote` non-toggle, and plain `Ctrl` / `Super` blocking. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), and `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass).
+
+
+## [DT-10e] Clarify that MAX_SCOPES_PER_TICK is shared across tick and draw combined
+
+Plan: keep the single shared `ScopeRecorder` and unified per-tick `TickProfile` (rather than splitting draw into its own separate budget, which would require two recorders/profiles per tick), and clarify the doc comment on `game::profile::MAX_SCOPES_PER_TICK` (`crates/game/src/profile.rs`) and `docs/GUIDE.md` so it explicitly states that after the runner's `"tick"` and `"draw"` wrappers, the 254 remaining slots are a shared combined budget for game scopes across `tick` and `draw` together — not 254 each.
+
+No new test: documentation clarification only; `crates/game/tests/profile_scopes.rs` already covers the `MAX_SCOPES_PER_TICK` cap and `dropped` counter.
+
+Results: `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), and `cargo clippy --offline -p game --all-targets -- -D warnings` (pass).

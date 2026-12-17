@@ -6,9 +6,10 @@
 
 use std::sync::Arc;
 
-/// Maximum scopes stored in one recorded pass; extra scopes are counted in `dropped`. Runners
-/// share one [`ScopeRecorder`] across a tick and its draw pass (wrapping them in `"tick"` and
-/// `"draw"`), leaving 254 slots per tick for game scopes.
+/// Maximum scopes stored in one [`ScopeRecorder`] before extra scopes are counted in
+/// [`TickProfile::dropped`]. Runners share one recorder across both `tick` and `draw` (wrapping
+/// them in `"tick"` and `"draw"`), so the 254 remaining slots are a shared combined budget for
+/// game scopes across `tick` and `draw` together — not 254 each.
 pub const MAX_SCOPES_PER_TICK: usize = 256;
 
 /// Monotonic time source supplied by a runner for profile scopes.
