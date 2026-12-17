@@ -167,6 +167,9 @@ pub struct FixedWorld {
     joint_warm: BTreeMap<JointId, JointWarm>,
     contact_warm: BTreeMap<ContactKey, ContactImpulse>,
     stats: SolverStats,
+    /// The last solve's normal (from the lower collider ID's body toward the other) and first
+    /// point per touching pair, for contact begin events. Scratch: never hashed or checkpointed.
+    touched: BTreeMap<(ColliderId, ColliderId), (Vec2Fx, Vec2Fx)>,
 }
 
 impl FixedWorld {
@@ -179,6 +182,7 @@ impl FixedWorld {
             joint_warm: BTreeMap::new(),
             contact_warm: BTreeMap::new(),
             stats: SolverStats::default(),
+            touched: BTreeMap::new(),
         }
     }
 
@@ -1491,6 +1495,7 @@ impl FixedWorld {
         self.stats = SolverStats::default();
         let (mut manifolds, tested) = self.manifolds()?;
         self.stats.pairs_tested = tested;
+        self.touched = self.touched_pairs(&manifolds);
         let joints = self.joint_list();
         self.wake_islands(&manifolds, &joints, moving);
         if !manifolds.is_empty() {
@@ -1651,6 +1656,54 @@ impl FixedWorld {
             .collect();
         self.update_sleep(&manifolds, &joints);
         Ok(())
+    }
+
+    /// The normal, turned to point from the lower collider ID's body toward the other, and the
+    /// first point of each pair's first manifold.
+    fn touched_pairs(
+        &self,
+        manifolds: &[Manifold],
+    ) -> BTreeMap<(ColliderId, ColliderId), (Vec2Fx, Vec2Fx)> {
+        let mut touched = BTreeMap::new();
+        for manifold in manifolds {
+            let Some(first) = manifold.points.first() else {
+                continue;
+            };
+            let (low, high) = ordered_colliders(first.key.first, first.key.second);
+            let low_body = self.topology.collider(low).map(|def| def.body);
+            // A manifold's normal points from body b toward body a.
+            let normal = if low_body == Some(manifold.a) {
+                -manifold.normal
+            } else {
+                manifold.normal
+            };
+            touched.entry((low, high)).or_insert((normal, first.point));
+        }
+        touched
+    }
+
+    /// The begin and end edges between the touching pairs before the tick and after it, sorted by
+    /// pair.
+    fn contact_events(&self, before: &BTreeSet<(ColliderId, ColliderId)>) -> Vec<ContactEvent> {
+        let after = touching_pairs(&self.contact_warm);
+        let ends = before.difference(&after).map(|&(a, b)| ContactEvent {
+            pair: [a, b],
+            edge: ContactEdge::End,
+            normal: None,
+            point: None,
+        });
+        let begins = after.difference(before).map(|&(a, b)| {
+            let touch = self.touched.get(&(a, b));
+            ContactEvent {
+                pair: [a, b],
+                edge: ContactEdge::Begin,
+                normal: touch.map(|&(normal, _)| normal),
+                point: touch.map(|&(_, point)| self.config.origin.offset(point)),
+            }
+        });
+        let mut events: Vec<ContactEvent> = ends.chain(begins).collect();
+        events.sort_by_key(|event| event.pair);
+        events
     }
 
     fn warm_start_contacts(
@@ -2926,7 +2979,9 @@ impl PhysicsBackend for FixedWorld {
 
     fn step(&mut self, commands: &[PhysicsCommand]) -> Result<TickResult, PhysicsError> {
         let staged = self.topology.stage(&self.config, commands)?;
+        let before = touching_pairs(&self.contact_warm);
         let mut next = self.clone();
+        next.touched.clear();
         next.topology = staged.state.clone();
         next.sync_bodies(&staged.state);
         let aside = next.set_aside();
@@ -2948,8 +3003,10 @@ impl PhysicsBackend for FixedWorld {
         next.bring_back(aside);
         next.check_checkpoint_budget()?;
         *self = next;
+        let contacts = self.contact_events(&before);
         Ok(TickResult {
             tick: self.topology.tick(),
+            contacts,
             ccd_clamped,
             solver: self.stats,
             ..TickResult::default()
@@ -3047,6 +3104,7 @@ impl PhysicsBackend for FixedWorld {
             joint_warm,
             contact_warm,
             stats: SolverStats::default(),
+            touched: BTreeMap::new(),
         };
         Ok(())
     }
@@ -3076,6 +3134,19 @@ fn take_where<K: Ord + Copy, V>(
         .collect();
     keys.into_iter()
         .filter_map(|k| map.remove_entry(&k))
+        .collect()
+}
+
+fn ordered_colliders(a: ColliderId, b: ColliderId) -> (ColliderId, ColliderId) {
+    if a <= b { (a, b) } else { (b, a) }
+}
+
+/// The collider pairs with at least one warm contact row, as ascending ID pairs.
+fn touching_pairs(
+    warm: &BTreeMap<ContactKey, ContactImpulse>,
+) -> BTreeSet<(ColliderId, ColliderId)> {
+    (warm.keys())
+        .map(|key| ordered_colliders(key.first, key.second))
         .collect()
 }
 

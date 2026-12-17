@@ -290,6 +290,25 @@ pub struct SensorEvent {
     pub edge: SensorEdge,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ContactEdge {
+    Begin,
+    End,
+}
+
+/// A solid solver contact between two colliders starting or stopping. The set of touching pairs is
+/// the one the solver keeps for warm starting, so a resting contact begins once and ends once when
+/// the colliders separate or one is removed. `pair` holds the two ascending collider IDs. A begin
+/// carries the contact normal (unit, pointing from `pair[0]` toward `pair[1]`) and the first
+/// contact point; an end carries neither.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContactEvent {
+    pub pair: [ColliderId; 2],
+    pub edge: ContactEdge,
+    pub normal: Option<Vec2Fx>,
+    pub point: Option<WorldPos>,
+}
+
 /// Work the fixed solver did on the committed tick. Rows are contact normal and tangent rows plus
 /// joint constraint rows; a sleeping island contributes no solved rows. `pairs_tested` counts the
 /// broad-phase candidate pairs (convex, tile cell and segment) the narrow phase examined.
@@ -305,6 +324,8 @@ pub struct SolverStats {
 pub struct TickResult {
     pub tick: u64,
     pub sensors: Vec<SensorEvent>,
+    /// Contact begin and end events, sorted by pair, then ends before begins.
+    pub contacts: Vec<ContactEvent>,
     pub characters: Vec<CharacterResult>,
     pub ccd_clamped: Vec<BodyId>,
     pub solver: SolverStats,

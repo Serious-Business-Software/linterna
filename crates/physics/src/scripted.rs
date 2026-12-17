@@ -183,6 +183,7 @@ impl PhysicsBackend for ScriptedWorld {
         let result = TickResult {
             tick: topology.tick(),
             sensors: frame.sensors.clone(),
+            contacts: Vec::new(),
             characters: frame.characters.clone(),
             ccd_clamped: frame.ccd_clamped.clone(),
             solver: SolverStats::default(),
