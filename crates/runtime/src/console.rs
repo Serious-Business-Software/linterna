@@ -610,6 +610,10 @@ impl DevConsole {
             self.push_output(err);
             return;
         }
+        let summary = || crate::state_summary::summarize(session.state(), MAX_OUTPUT_LINE_CHARS);
+        if let Some(line) = ptr.is_empty().then(summary).flatten() {
+            return self.push_output(line);
+        }
         match session.state_json() {
             Ok(root) => match root.pointer(ptr) {
                 Some(val) if ptr.is_empty() => self.push_output(format_state_root(val)),

@@ -34,6 +34,7 @@ pub mod saves;
 pub mod screenshot;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub mod shader_watch;
+mod state_summary;
 pub mod stats;
 pub mod toast;
 pub mod trace;

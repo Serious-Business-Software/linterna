@@ -7947,3 +7947,11 @@ Plan: the other MX-7 review follow-up. `Mixer::fade_music` and `Mixer::fade_soun
 The first failing test is `crates/audio/tests/mixer_fades_respect_the_voice_cap.rs`, which fails on QW2-4a by assertion in all three tests (`left: 65 right: 64` after a fade with the voices full; the faded music was stolen first).
 
 Results: `cargo test -p audio --test mixer_fades_respect_the_voice_cap`: 3 passed. `cargo test -p audio`: all passed. `cargo clippy -p audio --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-5a] `state ""` summarizes object and array roots without building the state's JSON
+
+Plan: the dev console follow-up. `state ""` built the whole state as a `serde_json::Value` only to print its root's key names or item count. `state_summary::summarize` (`crates/runtime/src/state_summary.rs`) is a `serde` serializer that reads the root one level deep: a struct or map root counts its keys and writes them, quoted, until the line passes `MAX_OUTPUT_LINE_CHARS`, never serializing a value; a sequence root counts its items; a scalar prints as its JSON. The console uses it for the empty pointer (`crates/runtime/src/console.rs`). Keys now print in the order the state serializes them, its field order, where the `Value` printed them sorted. Tuple roots and enum variants with data are not covered by this step: `summarize` returns `None` for them and the console falls back to the whole value, which QW2-5b replaces. The step is split here to keep each commit under 300 lines of engine source.
+
+The first failing test is `crates/runtime/tests/dev_console_state_root_streams.rs`, which fails on QW2-4b by assertion in both tests (`left: "object (3 keys): \"alpha\", \"many\", \"zeta\""` against field order, and `left: 4 right: 0` values serialized for an array root).
+
+Results: `cargo test -p runtime --test dev_console_state_root_streams --test dev_console_state_root --test dev_console_commands --test dev_console_input_hardening`: all passed (the 10000-key map line stays within 512 characters and serializes no value). `cargo test -p runtime`: all passed. `cargo clippy -p runtime --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
