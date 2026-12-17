@@ -7891,3 +7891,11 @@ Plan: add `ContactEdge { Begin, End }`, `ContactEvent { pair, edge, normal, poin
 The first failing test is `crates/physics/tests/fixed_contact_events.rs`, which fails to compile on the parent (`E0425` no `ContactEvent` and `ContactEdge`, `E0609` no field `contacts` on `TickResult`).
 
 Results: `cargo test -p physics --test fixed_contact_events`: 4 passed (two boxes landing on a floor begin once each on the same tick in pair order with normal (0, 1) and a point on the floor top, then sleep; lifting one box ends its pair once and removing the other body ends its pair; a sensor overlapping everything makes no contact events; a checkpoint restored mid-fall and one restored at rest continue with identical events and no repeated begin). `cargo test -p physics`: all passed. `cargo clippy -p physics --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-2a] Per-item blend modes on the draw list
+
+Plan: add `game::BlendMode { Alpha (default), Add, Multiply, Screen }` and a side table on `DrawList` (`crates/game/src/draw.rs`), set by `DrawList::push_blended` and read by `DrawList::blend(index)`, following the existing material and clip side tables. A field or variant on `DrawItem` would break every exhaustive match on it downstream (games, the renderer, the UI and web crates), so the mode lives beside the item: every item pushed any other way stays `Alpha`, and `DrawItem` is unchanged. Clone, equality, `clear` and `Debug` (only when there are any) include the table. QW2-2b makes the renderer draw the modes.
+
+The first failing test is `crates/game/tests/draw_blend_modes.rs`, which fails to compile on the parent (`E0432` no `game::BlendMode`, `E0599` no `push_blended` or `blend` on `DrawList`).
+
+Results: `cargo test -p game --test draw_blend_modes`: 2 passed. `cargo clippy -p game --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.

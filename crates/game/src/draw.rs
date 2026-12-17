@@ -520,6 +520,8 @@ pub struct DrawList {
     materials: Vec<(usize, MaterialUse)>,
     /// The screen items drawn inside a clip, by index, in ascending order.
     clips: Vec<(usize, ClipRect)>,
+    /// The items drawn with a blend mode other than `Alpha`, by index, in ascending order.
+    blends: Vec<(usize, BlendMode)>,
     profiler: Option<Box<ScopeRecorderInner>>,
 }
 
@@ -530,6 +532,7 @@ impl Clone for DrawList {
             spaces: self.spaces.clone(),
             materials: self.materials.clone(),
             clips: self.clips.clone(),
+            blends: self.blends.clone(),
             profiler: None,
         }
     }
@@ -541,6 +544,7 @@ impl PartialEq for DrawList {
             && self.spaces == other.spaces
             && self.materials == other.materials
             && self.clips == other.clips
+            && self.blends == other.blends
     }
 }
 
@@ -554,8 +558,26 @@ impl std::fmt::Debug for DrawList {
         if !self.clips.is_empty() {
             d.field("clips", &self.clips);
         }
+        if !self.blends.is_empty() {
+            d.field("blends", &self.blends);
+        }
         d.finish()
     }
+}
+
+/// How an item's colour combines with what is already drawn, its colour premultiplied by its alpha.
+/// Choose one per item with [`DrawList::push_blended`]; an item drawn with a material keeps `Alpha`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub enum BlendMode {
+    /// Over what is below, hiding it by the item's alpha.
+    #[default]
+    Alpha,
+    /// Adds the item's colour to what is below (glows, sparks, light shafts).
+    Add,
+    /// Multiplies what is below by the item's colour where it covers (shadows, tinting).
+    Multiply,
+    /// Brightens what is below by the item's colour, never past white (`1 - (1 - a)(1 - b)`).
+    Screen,
 }
 
 /// A screen-space rectangle in virtual pixels, `x` right and `y` down from the top-left: an item pushed with
@@ -580,6 +602,7 @@ impl DrawList {
         self.spaces.clear();
         self.materials.clear();
         self.clips.clear();
+        self.blends.clear();
     }
 
     /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.
@@ -641,6 +664,27 @@ impl DrawList {
         }
         let i = self.clips.binary_search_by_key(&index, |c| c.0).ok()?;
         Some(self.clips[i].1)
+    }
+
+    /// Adds an item drawn with `blend` (see [`BlendMode`]) in `space`.
+    pub fn push_blended(
+        &mut self,
+        space: Space,
+        id: u32,
+        snap: bool,
+        item: DrawItem,
+        blend: BlendMode,
+    ) {
+        if blend != BlendMode::Alpha {
+            self.blends.push((self.items.len(), blend));
+        }
+        self.push_in(space, id, snap, item);
+    }
+
+    /// The blend mode of item `index`: `Alpha` for an item pushed any other way or past the end.
+    pub fn blend(&self, index: usize) -> BlendMode {
+        let i = self.blends.binary_search_by_key(&index, |b| b.0);
+        i.map_or(BlendMode::Alpha, |i| self.blends[i].1)
     }
 
     /// The space of item `index` (`World` past the end).
