@@ -64,6 +64,51 @@ impl BugBundle {
         })
     }
 
+    /// A bundle for a plain replay, reported at its last tick with its last recorded hash; the versions are
+    /// unknown (empty). This lets a replay saved before bundles existed, or by an agent, become a test too.
+    pub fn from_replay(
+        replay: GameReplay,
+        note: Option<String>,
+    ) -> Result<BugBundle, SessionError> {
+        let Some(hash) = replay.hashes.last().cloned() else {
+            return Err(SessionError::Parse(
+                "a replay with no ticks has no hash to check".to_string(),
+            ));
+        };
+        let bundle = BugBundle {
+            version: BUNDLE_VERSION,
+            game: replay.game.clone(),
+            game_version: String::new(),
+            engine_version: String::new(),
+            tick: u32::try_from(replay.inputs.len()).unwrap_or(u32::MAX),
+            hash,
+            note,
+            replay,
+        };
+        bundle.check()?;
+        Ok(bundle)
+    }
+
+    /// Reads a bundle, or a plain replay as [`BugBundle::from_replay`] makes one (a JSON object with no `replay`
+    /// field is read as a replay).
+    pub fn read(text: &str) -> Result<BugBundle, SessionError> {
+        let value: Value =
+            serde_json::from_str(text).map_err(|e| SessionError::Parse(e.to_string()))?;
+        if value.get("replay").is_some() {
+            return BugBundle::from_json(text);
+        }
+        let replay = crate::replay::load_game_replay(text)?;
+        BugBundle::from_replay(replay, None)
+    }
+
+    /// The report file in a report folder: `bundle.json`, or `replay.json` for a report written before bundles.
+    pub fn file_in(folder: &std::path::Path) -> std::path::PathBuf {
+        match folder.join(BUNDLE_FILE) {
+            bundle if bundle.exists() => bundle,
+            _ => folder.join("replay.json"),
+        }
+    }
+
     /// Reads a bundle and checks it with [`BugBundle::check`].
     pub fn from_json(text: &str) -> Result<BugBundle, SessionError> {
         let bundle: BugBundle =
@@ -217,5 +262,50 @@ pub fn expect_in<G: Game>(bundle: &BugBundle, condition: &Condition) -> Result<(
         tick: bundle.tick,
         condition: format!("{} {} {}", condition.pointer, condition.op, condition.value),
         found,
+    })
+}
+
+/// What [`check`] found: where the report diverges, if it does, whether an expectation fails at the report tick
+/// now (and why) or already holds (and the warning), and version differences between the report and this build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Check {
+    pub diverged: Option<Divergence>,
+    pub fails_now: Option<Result<String, String>>,
+    pub warnings: Vec<String>,
+}
+
+/// Checks `bundle` on this build of `G` before a regression test is written from it.
+pub fn check<G: Game>(bundle: &BugBundle, expect: Option<&Condition>) -> Result<Check, ReproError> {
+    let diverged = match reproduce::<G>(bundle)? {
+        Reproduction::Diverged(d) => Some(d),
+        Reproduction::Reproduced(_) => None,
+    };
+    let mut warnings = Vec::new();
+    for (what, theirs, ours) in [
+        ("game", &bundle.game_version, G::VERSION),
+        ("engine", &bundle.engine_version, ENGINE_VERSION),
+    ] {
+        if !theirs.is_empty() && theirs != ours {
+            warnings.push(format!(
+                "the report was written by {what} version {theirs:?}; this build is {ours:?}"
+            ));
+        }
+    }
+    let fails_now = match expect {
+        Some(cond) => Some(match expect_in::<G>(bundle, cond) {
+            Err(e @ ReproError::Unmet { .. }) => Ok(e.to_string()),
+            Err(e) => return Err(e),
+            Ok(()) => Err(format!(
+                "`{}` already holds at tick {}, so the test passes now; is that the behavior the report is about?",
+                crate::regression::query_text(cond),
+                bundle.tick
+            )),
+        }),
+        None => None,
+    };
+    Ok(Check {
+        diverged,
+        fails_now,
+        warnings,
     })
 }

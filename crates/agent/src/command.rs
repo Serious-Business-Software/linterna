@@ -68,6 +68,15 @@ pub enum Command {
     Load { path: PathBuf, tick: Option<u32> },
     /// Re-run a replay file and report the first tick that differs.
     Verify { path: PathBuf },
+    /// Turn a bug report (an F9 report folder or its bundle.json) into a regression test: check it reproduces bit
+    /// for bit, then write `bug_<game>_t<tick>.rs` and its bundle into `tests` (default `tests`). With `expect`, a
+    /// replay query such as "/alive == true", the test asserts it at the report tick and fails until the bug is
+    /// fixed; without, it pins the report's hash and asks for the expected behavior.
+    Repro {
+        path: PathBuf,
+        tests: Option<PathBuf>,
+        expect: Option<String>,
+    },
     /// Close a session.
     Close { session: String },
     /// List a session's widgets: one line each with its role, id, rectangle, text, value and flags, laid out for
@@ -181,6 +190,21 @@ pub enum Response {
         ok: bool,
         tick: Option<u32>,
         what: Option<String>,
+    },
+    /// The answer to `repro`. When a state's hash differs from the report's, `reproduced` is false, `diverged_at`
+    /// names that tick and nothing is written. `fails_now` says whether the expectation fails at the report tick
+    /// now (it should). `message` says all of it in words.
+    Reproduced {
+        game: String,
+        tick: u32,
+        hash: String,
+        reproduced: bool,
+        diverged_at: Option<u32>,
+        test: Option<PathBuf>,
+        data: Option<PathBuf>,
+        fails_now: Option<bool>,
+        message: String,
+        warnings: Vec<String>,
     },
     Closed,
     /// The answer to `ui`: the widget lines and the layout's warnings.

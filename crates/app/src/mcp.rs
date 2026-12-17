@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 14] = [
+const TOOLS: [(&str, &str); 15] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -31,6 +31,7 @@ const TOOLS: [(&str, &str); 14] = [
     ("save", "saved"),
     ("load", "opened"),
     ("verify", "verified"),
+    ("repro", "reproduced"),
     ("close", "closed"),
     ("ui", "ui"),
 ];
@@ -45,6 +46,9 @@ slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick
 pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. \
 `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
 `save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
+`repro` turns a bug report (a report folder or its bundle.json) into a regression test in a tests folder: it checks \
+the report reproduces bit for bit, then writes a test that pins its hash, or with `expect` (a query such as \
+\"/alive == true\") one that asserts it at the report tick and fails until the bug is fixed. \
 `close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object \
 drives them with an optional `ui` action such as {\"activate\": \"menu.play\"} (a widget named by key or key#index) or \
 {\"navigate\": \"down\"}, and `step` answers list any dropped action in `ui_rejected`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
@@ -247,6 +251,7 @@ fn summary(r: &Response) -> String {
             tick.unwrap_or(0),
             what.as_deref().unwrap_or("")
         ),
+        Response::Reproduced { message, .. } => message.lines().collect::<Vec<_>>().join("; "),
         Response::Closed => "closed".into(),
         Response::Ui { tick, widgets, .. } => {
             format!("{} widgets at tick {tick}", widgets.lines().count())

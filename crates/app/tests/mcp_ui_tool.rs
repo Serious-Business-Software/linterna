@@ -4,7 +4,7 @@ use rmcp::ServiceExt;
 use rmcp::transport::TokioChildProcess;
 
 #[test]
-fn the_mcp_server_lists_fourteen_tools_including_ui() {
+fn the_mcp_server_lists_fifteen_tools_including_ui() {
     let ui = agent::Command::Ui {
         session: "s1".into(),
         env: None,
@@ -19,7 +19,7 @@ fn the_mcp_server_lists_fourteen_tools_including_ui() {
         cmd.arg("mcp");
         let client = ().serve(TokioChildProcess::new(cmd).unwrap()).await.unwrap();
         let tools = client.peer().list_all_tools().await.unwrap();
-        assert_eq!(tools.len(), 14);
+        assert_eq!(tools.len(), 15);
         assert!(tools.iter().any(|t| t.name == "ui"), "no ui tool");
         client.cancel().await.unwrap();
     });

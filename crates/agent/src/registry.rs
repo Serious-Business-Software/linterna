@@ -4,7 +4,9 @@ use crate::engine::{Progress, REPORT_EVERY};
 use crate::{AgentError, ErrorCode};
 use fixed::StateHash;
 use game::launch::LaunchContext;
+use game::query::Condition;
 use game::replay::{EventRecord, GameDivergence, GameReplay, verify};
+use game::repro::{BugBundle, Check, ReproError, check};
 use game::session::{Session, SessionError};
 use game::widget::Rejection;
 use game::{Color, DrawList, Game, Inputs, RenderPlan, ShaderSource, UiTree, View};
@@ -190,6 +192,10 @@ pub struct GameEntry {
     pub schema: fn() -> serde_json::Value,
     pub open: fn(serde_json::Value, u32) -> Result<Box<dyn DynSession>, AgentError>,
     pub verify: fn(&GameReplay) -> Result<Option<GameDivergence>, AgentError>,
+    /// The game type's path (`std::any::type_name`), as a test in its package names it.
+    pub type_path: &'static str,
+    /// Checks a bug report on this build of the game ([`game::repro::check`]).
+    pub repro: fn(&BugBundle, Option<&Condition>) -> Result<Check, ReproError>,
 }
 
 fn schema_of<G: Game>() -> serde_json::Value {
@@ -227,6 +233,8 @@ where
         schema: schema_of::<G>,
         open: open_of::<G>,
         verify: verify_of::<G>,
+        type_path: std::any::type_name::<G>(),
+        repro: check::<G>,
     }
 }
 

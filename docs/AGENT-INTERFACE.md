@@ -183,6 +183,18 @@ Re-runs a replay file from tick 0 and compares every tick's hash and events with
 {"response": "verified", "ok": true, "tick": null, "what": null}
 ```
 
+### repro
+
+Turns a bug report into a regression test. `path` is an F9 report folder, its `bundle.json`, or a plain replay (such as one `save` wrote), which counts as a report at its last tick. It re-runs the report to its tick and checks every state's hash; when one differs, `reproduced` is `false`, `diverged_at` is that tick and nothing is written. Otherwise it writes `bug_<game>_t<tick>.rs` and `data/bug_<game>_t<tick>.json` into `tests` (default `tests`, inside the root), never overwriting a file. Without `expect` the test pins the report's hash and asks for the expected behavior; with `expect`, a replay query such as `"/alive == true"`, it asserts the query at the report tick, so it fails until the bug is fixed, and `fails_now` says whether it fails now. `message` says all of it in words, and `warnings` lists version differences between the report and this build. The test uses the `linterna` facade (`linterna::repro`).
+
+```json
+{"command": "repro", "path": "left-up.json", "tests": "crates/pong/tests"}
+```
+
+```json
+{"response": "reproduced", "game": "pong", "tick": 600, "hash": "c77618a6943dd143", "reproduced": true, "diverged_at": null, "test": "<root>/crates/pong/tests/bug_pong_t600.rs", "data": "<root>/crates/pong/tests/data/bug_pong_t600.json", "fails_now": null, "message": "the pong bug report at tick 600 reproduces bit for bit (hash c77618a6943dd143); wrote bug_pong_t600.rs and data/bug_pong_t600.json\nedit its expected_behavior test to say what should have happened", "warnings": []}
+```
+
 ### ui
 
 Lists a session's widgets (the menus, panels, dialogs and inventories a game declares with `Game::ui`) as a headless host lays them out: the default theme, no string tables (a text key shows as `[missing: key]`) and the game's camera. `widgets` has one line per widget in tree order, indented by depth: its role, its id in hex, its rectangle on the 1280 by 720 virtual screen as `x,y wxh`, the text it shows, its value (`=on`, a slider's `=0.5 in 0..1`, a slot's `=sprite/frame xcount` or `=empty`), a tooltip, and the flags `focused`, `held` (a slot picked up), `disabled`, `selected` and `hidden` (scrolled out of view). `warnings` lists what laying it out found, such as a missing string key. An optional `env` lays it out for another player: `text_scale` (100, 125, 150 or 200), `contrast` (`normal` or `high`), `locale` (a tag such as `pt-BR`), `safe_area` (`[top, right, bottom, left]` insets in virtual pixels) and `last_input` (`keyboard_mouse`, `touch` or `controller`, which picks the prompts shown). Pong declares no widgets, so its list is empty:

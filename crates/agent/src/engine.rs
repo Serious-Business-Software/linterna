@@ -8,6 +8,8 @@
 //! game replay, new files are written through a `create_new` temporary file and a rename, and a replay that does
 //! not parse is reported by path, line and column, never by its contents.
 
+mod repro;
+
 use fixed::StateHash;
 use game::DrawList;
 use game::replay::{GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
@@ -221,6 +223,11 @@ impl Engine {
             }
             Command::Load { path, tick } => self.load(&path, tick, progress),
             Command::Verify { path } => self.verify(&path, progress),
+            Command::Repro {
+                path,
+                tests,
+                expect,
+            } => self.repro(&path, tests, expect.as_deref()),
             Command::Capture { session, dir, size } => self.capture(&session, dir, size),
         }
     }

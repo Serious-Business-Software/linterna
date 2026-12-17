@@ -27,10 +27,12 @@ pub struct Target {
     pub bin: String,
 }
 
-/// The `game` named by the bundle at `path`, or at `path/bundle.json` when `path` is a report folder.
+/// The `game` named by the bundle (or plain replay) at `path`, or by the report in `path` when it is a report
+/// folder: its `bundle.json`, or `replay.json` for a report written before bundles.
 pub fn bundle_game(path: &Path) -> Result<String> {
     let file = match path.is_dir() {
-        true => path.join("bundle.json"),
+        true if path.join("bundle.json").exists() => path.join("bundle.json"),
+        true => path.join("replay.json"),
         false => path.to_path_buf(),
     };
     let text =

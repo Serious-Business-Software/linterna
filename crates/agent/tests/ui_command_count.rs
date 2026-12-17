@@ -11,13 +11,13 @@ fn variants(schema: &schemars::Schema) -> usize {
 }
 
 #[test]
-fn the_ui_command_brings_the_protocol_to_fourteen_commands_and_eleven_responses() {
+fn the_ui_command_brings_the_protocol_to_fifteen_commands_and_twelve_responses() {
     let ui = Command::Ui {
         session: "s1".into(),
         env: None,
     };
     assert!(matches!(ui, Command::Ui { .. }));
-    assert_eq!(variants(&schemars::schema_for!(Command)), 14);
-    assert_eq!(variants(&schemars::schema_for!(Response)), 11);
-    assert_eq!(agent::parse::COMMAND_NAMES.len(), 14);
+    assert_eq!(variants(&schemars::schema_for!(Command)), 15);
+    assert_eq!(variants(&schemars::schema_for!(Response)), 12);
+    assert_eq!(agent::parse::COMMAND_NAMES.len(), 15);
 }

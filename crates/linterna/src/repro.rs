@@ -65,15 +65,16 @@ impl fmt::Display for ReproOutcome {
     }
 }
 
-/// Reads the bundle at `path`, or `path/bundle.json` when `path` is a report folder.
+/// Reads the bundle (or plain replay) at `path`, or the report in `path` when it is a report folder
+/// ([`BugBundle::file_in`]).
 pub fn read_bundle(path: &Path) -> anyhow::Result<BugBundle> {
     let file = match path.is_dir() {
-        true => path.join(BUNDLE_FILE),
+        true => BugBundle::file_in(path),
         false => path.to_path_buf(),
     };
     let text =
         std::fs::read_to_string(&file).with_context(|| format!("reading {}", file.display()))?;
-    BugBundle::from_json(&text).with_context(|| format!("reading {}", file.display()))
+    BugBundle::read(&text).with_context(|| format!("reading {}", file.display()))
 }
 
 impl ReproRequest {
@@ -82,7 +83,8 @@ impl ReproRequest {
     pub fn run<G: Game>(&self) -> anyhow::Result<ReproOutcome> {
         let bundle = read_bundle(&self.bundle)?;
         let expect = self.expect.as_deref().map(Condition::parse).transpose()?;
-        if let Reproduction::Diverged(d) = reproduce::<G>(&bundle)? {
+        let check = check::<G>(&bundle, expect.as_ref())?;
+        if let Some(d) = check.diverged {
             bail!(
                 "the {} bug report does not reproduce on this build: the state at tick {} has hash {}, the \
                  report recorded {}",
@@ -92,29 +94,6 @@ impl ReproRequest {
                 d.expected
             );
         }
-        let mut warnings = Vec::new();
-        for (what, theirs, ours) in [
-            ("game", &bundle.game_version, G::VERSION),
-            ("engine", &bundle.engine_version, ENGINE_VERSION),
-        ] {
-            if theirs != ours {
-                warnings.push(format!(
-                    "the report was written by {what} version {theirs:?}; this build is {ours:?}"
-                ));
-            }
-        }
-        let fails_now = match &expect {
-            Some(cond) => Some(match expect_in::<G>(&bundle, cond) {
-                Err(e @ ReproError::Unmet { .. }) => Ok(e.to_string()),
-                Err(e) => return Err(e.into()),
-                Ok(()) => Err(format!(
-                    "`{}` already holds at tick {}, so the test passes now; is that the behavior the report is about?",
-                    game::regression::query_text(cond),
-                    bundle.tick
-                )),
-            }),
-            None => None,
-        };
         let spec = TestSpec {
             bundle: &bundle,
             game_type: std::any::type_name::<G>(),
@@ -128,8 +107,8 @@ impl ReproRequest {
             tick: bundle.tick,
             hash: bundle.hash.clone(),
             written,
-            fails_now,
-            warnings,
+            fails_now: check.fails_now,
+            warnings: check.warnings,
         })
     }
 }
