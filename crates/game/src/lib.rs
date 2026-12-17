@@ -20,6 +20,7 @@ pub mod platformer;
 pub mod profile;
 pub mod progress;
 pub mod query;
+pub mod regression;
 pub mod render;
 pub mod replay;
 pub mod repro;
