@@ -29,6 +29,7 @@ pub mod plans;
 pub mod platform;
 pub mod profiler;
 pub mod progress;
+pub mod rewind;
 pub mod runner_ui;
 pub mod saves;
 pub mod screenshot;

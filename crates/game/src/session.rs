@@ -351,6 +351,11 @@ impl<G: Game> Session<G> {
         serde_json::to_value(&self.state).map_err(|e| SessionError::Parse(e.to_string()))
     }
 
+    /// The recorded inputs, from [`Session::start_tick`] on (the future too, after a seek back).
+    pub fn recorded_inputs(&self) -> &[Inputs] {
+        &self.inputs
+    }
+
     /// How many snapshots are held (at most 64).
     pub fn snapshot_count(&self) -> usize {
         self.snapshots.len()

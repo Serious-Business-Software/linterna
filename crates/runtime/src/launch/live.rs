@@ -257,6 +257,14 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         Ok(())
     }
 
+    /// Puts the session at a recorded `tick` (`Session::seek`); the next step replaces the recorded future. A new
+    /// session an `END_SESSION` asked for is dropped, since the tick that asked may be undone.
+    pub fn seek(&mut self, tick: u32) -> Result<StateHash, SessionError> {
+        let hash = self.session.seek(tick)?;
+        self.pending = None;
+        Ok(hash)
+    }
+
     /// The host left the foreground; a repeat keeps the first start.
     pub fn backgrounded(&mut self) {
         if let (None, Some(driver)) = (self.background, self.driver.as_mut()) {

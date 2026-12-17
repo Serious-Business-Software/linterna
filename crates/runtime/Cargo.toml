@@ -12,6 +12,8 @@ workspace = true
 default = ["audio", "gamepad"]
 audio = ["dep:audio"]
 gamepad = ["dep:gilrs"]
+# Rewind and branch (F6) in an optimized build; debug builds always have it.
+rewind = []
 
 [dependencies]
 sim = { path = "../sim" }
