@@ -8885,3 +8885,13 @@ First failing test: `crates/goals/tests/metrics.rs` (contract test 9: forty novi
 Results: `cargo test -p goals --test metrics` (2 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-3b2] The goal runner
+
+Plan: the second part of the plan's DG-3b (rule 25's `GoalRunner`). `goals::runner::runner::<G, B>(bot, about)` is a `const fn` returning a `Copy` `GoalRunner` holding `G::NAME`, the bot's name, `about`, `G::TICK_RATE` and five monomorphized function pointers. `check` resolves a file with DG-1b's `resolve` and the game's checks: the base config through `G::Config` and `init` (a refusal is an error at `config`), then every `Final` and `Progress` pointer and every heat-map pointer must be present in the initial state's JSON (a typo would otherwise read as nothing on every run). `GoalRunner::load` adds rule 2's name checks first (the file's game and each slot's bot must be this runner's), so it lists every problem in one go. `accepts` applies the candidate with `game::overrides::apply_overrides` (each override written as `pointer=json`, rule 3) through `candidate_config` and runs `init` (rule 22). `run_item` plays one unrecorded run through DG-3b1's `record_run`; its record's `candidate` is 0, for the executor (which knows the number) to set. `replay` plays the same run recorded and writes its `GameReplay` as JSON at the path (rule 19), returning the same record. `query` loads a saved replay and returns RQ's `first_tick` and `count` for a condition. Ruling: the contract's `check: fn(&GoalsFile)` cannot know the game's default config, which lives in the engine's registry as text (`Registered::config`) and not in `Game`, so `check` also takes the default config as a `Value` (the registry and the command line pass it); a file's own `config` still wins.
+
+First failing test: `crates/goals/tests/runner.rs` (a `const` array of runners, `Copy`, names and tick rate; `load` refusing another game, another bot and a config `init` refuses in one list, then missing `Final`, `Progress` and heat-map pointers, then an unparsable config; `accepts` refusing a candidate with `window` 0 and accepting the base and another; `run_item` equal to `record_run`; `replay` writing a replay that `verify` passes and whose record equals the run's; `query` against RQ directly, a bad condition and a missing file); fails to compile on the parent (`E0432` unresolved import `goals::runner`).
+
+Results: `cargo test -p goals --test runner` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -17,6 +17,7 @@ pub mod profile;
 pub mod record;
 pub mod resolve;
 pub mod run;
+pub mod runner;
 pub mod skill;
 
 pub use bot::{Bot, STREAM_BOT, STREAM_GAME, STREAM_SAMPLE, bot_seed, game_seed};
