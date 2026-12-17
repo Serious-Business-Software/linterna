@@ -12,7 +12,8 @@ use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::render::{MaterialId, MaterialUse, TargetId};
 use game::text::{Align, FontId};
 use game::{
-    Atlas, ClipRect, Color, DrawItem, DrawList, OccluderShape, SCREEN_SIZE, Space, TextEffect,
+    Atlas, BlendMode, ClipRect, Color, DrawItem, DrawList, OccluderShape, SCREEN_SIZE, Space,
+    TextEffect,
 };
 use std::ops::Range;
 
@@ -224,6 +225,9 @@ pub struct Frame {
     /// The batches drawn inside a clip (virtual screen pixels), by batch index, in ascending order. Batches split
     /// where the clip changes.
     pub clips: Vec<(usize, ClipRect)>,
+    /// The batches drawn with a blend mode other than `Alpha`, by batch index, in ascending order. Batches split
+    /// where the mode changes.
+    pub blends: Vec<(usize, BlendMode)>,
     order: Vec<(Space, i8, usize)>,
 }
 
@@ -245,6 +249,7 @@ impl Default for Frame {
             ambient: 255,
             screen: None,
             clips: Vec::new(),
+            blends: Vec::new(),
             order: Vec::new(),
         }
     }
@@ -267,12 +272,19 @@ impl Frame {
         self.ambient = 255;
         self.screen = None;
         self.clips.clear();
+        self.blends.clear();
     }
 
     /// The clip of batch `index`, if it has one.
     pub fn clip(&self, index: usize) -> Option<ClipRect> {
         let i = self.clips.binary_search_by_key(&index, |c| c.0).ok()?;
         Some(self.clips[i].1)
+    }
+
+    /// The blend mode of batch `index`: `Alpha` unless the batch has another.
+    pub fn blend(&self, index: usize) -> BlendMode {
+        let i = self.blends.binary_search_by_key(&index, |b| b.0);
+        i.map_or(BlendMode::Alpha, |i| self.blends[i].1)
     }
 
     /// A frame of already built world shape instances (from `build_draw_list`), in one batch.
@@ -512,13 +524,21 @@ fn fill(
             None => pipe,
         };
         let clip = curr.clip(i);
+        // Material items keep premultiplied alpha.
+        let blend = match pipe {
+            Pipe::Material { .. } => BlendMode::Alpha,
+            _ => curr.blend(i),
+        };
         let last = out.batches.len().checked_sub(1);
-        let same_clip = last.is_some_and(|b| out.clip(b) == clip);
+        let same = last.is_some_and(|b| out.clip(b) == clip && out.blend(b) == blend);
         match out.batches.last_mut() {
-            Some(b) if b.space == space && b.pipe == pipe && same_clip => b.range.end = end,
+            Some(b) if b.space == space && b.pipe == pipe && same => b.range.end = end,
             _ => {
                 if let Some(clip) = clip {
                     out.clips.push((out.batches.len(), clip));
+                }
+                if blend != BlendMode::Alpha {
+                    out.blends.push((out.batches.len(), blend));
                 }
                 out.batches.push(Batch {
                     space,

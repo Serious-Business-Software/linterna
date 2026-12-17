@@ -17,7 +17,7 @@ use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
 use game::render::{Filter, Quality, TargetId};
 use game::text::FontId;
-use game::{Atlas, ClipRect, SCREEN_SIZE, ScreenSetup, Space};
+use game::{Atlas, BlendMode, ClipRect, SCREEN_SIZE, ScreenSetup, Space};
 use wgpu::util::DeviceExt;
 
 const INSTANCE_BYTES: u64 = std::mem::size_of::<SpriteInstance>() as u64;
@@ -59,14 +59,25 @@ impl Instances {
     }
 }
 
+/// One pipeline per `BlendMode`, in `BLEND_MODES` order.
+type Blended = [wgpu::RenderPipeline; 4];
+
+/// The blend modes in the order `Blended` holds their pipelines.
+const BLEND_MODES: [BlendMode; 4] = [
+    BlendMode::Alpha,
+    BlendMode::Add,
+    BlendMode::Multiply,
+    BlendMode::Screen,
+];
+
 pub struct SpriteRenderer {
-    shapes: wgpu::RenderPipeline,
-    sprites: wgpu::RenderPipeline,
-    transformed_shapes: wgpu::RenderPipeline,
-    transformed_sprites: wgpu::RenderPipeline,
-    targets: wgpu::RenderPipeline,
+    shapes: Blended,
+    sprites: Blended,
+    transformed_shapes: Blended,
+    transformed_sprites: Blended,
+    targets: Blended,
     /// Polygons and strokes: plain triangles from `Frame::meshes` (`Pipe::Mesh`).
-    mesh: wgpu::RenderPipeline,
+    mesh: Blended,
     mesh_vertices: Instances,
     layout: wgpu::BindGroupLayout,
     target_layout: wgpu::BindGroupLayout,
@@ -232,58 +243,59 @@ impl SpriteRenderer {
                 ..Default::default()
             })
         });
-        let shapes = make_pipeline(
-            device,
-            &pipeline_layout,
-            &device.create_shader_module(wgpu::include_wgsl!("shaders/sprite.wgsl")),
-            INSTANCE_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
-            target_format.into(),
+        let shader = |source| device.create_shader_module(source);
+        let quad = &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32];
+        let atlas =
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32];
+        let target_attributes = &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32];
+        let mesh_attributes = &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32];
+        let blended =
+            |module: wgpu::ShaderModule, step, attributes: &[wgpu::VertexAttribute], plain| {
+                BLEND_MODES.map(|mode| {
+                    let target = blend_target(target_format, mode, plain);
+                    let layout = match step {
+                        (TARGET_INSTANCE_BYTES, _) => &target_pipeline_layout,
+                        _ => &pipeline_layout,
+                    };
+                    make_pipeline_stepped(device, layout, &module, step, attributes, target)
+                })
+            };
+        let instance = wgpu::VertexStepMode::Instance;
+        let shapes = blended(
+            shader(wgpu::include_wgsl!("shaders/sprite.wgsl")),
+            (INSTANCE_BYTES, instance),
+            quad,
+            true,
         );
-        let atlas_target = wgpu::ColorTargetState {
-            format: target_format,
-            blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-            write_mask: wgpu::ColorWrites::ALL,
-        };
-        let sprites = make_pipeline(
-            device,
-            &pipeline_layout,
-            &device.create_shader_module(wgpu::include_wgsl!("shaders/atlas.wgsl")),
-            ATLAS_INSTANCE_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
-            atlas_target.clone(),
+        let sprites = blended(
+            shader(wgpu::include_wgsl!("shaders/atlas.wgsl")),
+            (ATLAS_INSTANCE_BYTES, instance),
+            atlas,
+            false,
         );
-        let transformed_shapes = make_pipeline(
-            device,
-            &pipeline_layout,
-            &device.create_shader_module(wgpu::include_wgsl!("shaders/shape_transform.wgsl")),
-            INSTANCE_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32, 2 => Uint32],
-            target_format.into(),
+        let transformed_shapes = blended(
+            shader(wgpu::include_wgsl!("shaders/shape_transform.wgsl")),
+            (INSTANCE_BYTES, instance),
+            quad,
+            true,
         );
-        let transformed_sprites = make_pipeline(
-            device,
-            &pipeline_layout,
-            &device.create_shader_module(wgpu::include_wgsl!("shaders/atlas_transform.wgsl")),
-            ATLAS_INSTANCE_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32],
-            atlas_target.clone(),
+        let transformed_sprites = blended(
+            shader(wgpu::include_wgsl!("shaders/atlas_transform.wgsl")),
+            (ATLAS_INSTANCE_BYTES, instance),
+            atlas,
+            false,
         );
-        let targets = make_pipeline(
-            device,
-            &target_pipeline_layout,
-            &device.create_shader_module(wgpu::include_wgsl!("shaders/target.wgsl")),
-            TARGET_INSTANCE_BYTES,
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32],
-            atlas_target.clone(),
+        let targets = blended(
+            shader(wgpu::include_wgsl!("shaders/target.wgsl")),
+            (TARGET_INSTANCE_BYTES, instance),
+            target_attributes,
+            false,
         );
-        let mesh = make_pipeline_stepped(
-            device,
-            &pipeline_layout,
-            &device.create_shader_module(wgpu::include_wgsl!("shaders/mesh.wgsl")),
+        let mesh = blended(
+            shader(wgpu::include_wgsl!("shaders/mesh.wgsl")),
             (MESH_VERTEX_BYTES, wgpu::VertexStepMode::Vertex),
-            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32],
-            atlas_target,
+            mesh_attributes,
+            false,
         );
         let light_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
         let lighting = Lighting::new(
@@ -537,6 +549,8 @@ impl SpriteRenderer {
         }
         let (mut in_screen, mut clipped) = (false, false);
         for (n, Batch { space, pipe, range }) in frame.batches[which.clone()].iter().enumerate() {
+            let mode = frame.blend(which.start + n);
+            let b = BLEND_MODES.iter().position(|m| *m == mode).unwrap_or(0);
             let s = usize::from(*space == Space::Screen);
             if s == 1 && !in_screen && known {
                 // Screen batches come last; a target too small for any letterbox shows none of them.
@@ -578,15 +592,23 @@ impl SpriteRenderer {
                 pipe => pipe,
             };
             let (pipeline, group, buffer) = match pipe {
-                Pipe::Shapes => (&self.shapes, &self.shape_groups[s], &self.shape_instances),
-                Pipe::Atlas => (&self.sprites, &self.atlas_groups[s], &self.atlas_instances),
+                Pipe::Shapes => (
+                    &self.shapes[b],
+                    &self.shape_groups[s],
+                    &self.shape_instances,
+                ),
+                Pipe::Atlas => (
+                    &self.sprites[b],
+                    &self.atlas_groups[s],
+                    &self.atlas_instances,
+                ),
                 Pipe::TransformedShapes => (
-                    &self.transformed_shapes,
+                    &self.transformed_shapes[b],
                     &self.shape_groups[s],
                     &self.shape_instances,
                 ),
                 Pipe::TransformedAtlas => (
-                    &self.transformed_sprites,
+                    &self.transformed_sprites[b],
                     &self.atlas_groups[s],
                     &self.atlas_instances,
                 ),
@@ -595,10 +617,14 @@ impl SpriteRenderer {
                         continue;
                     };
                     pass.set_bind_group(1, g, &[]);
-                    (&self.targets, &self.shape_groups[s], &self.target_instances)
+                    (
+                        &self.targets[b],
+                        &self.shape_groups[s],
+                        &self.target_instances,
+                    )
                 }
                 Pipe::Mesh => {
-                    pass.set_pipeline(&self.mesh);
+                    pass.set_pipeline(&self.mesh[b]);
                     pass.set_bind_group(0, &self.shape_groups[s], &[]);
                     pass.set_vertex_buffer(0, self.mesh_vertices.buffer.slice(..));
                     pass.draw(range.clone(), 0..1);
@@ -770,6 +796,37 @@ pub(crate) fn make_pipeline(
 ) -> wgpu::RenderPipeline {
     let step = (stride, wgpu::VertexStepMode::Instance);
     make_pipeline_stepped(device, layout, shader, step, attributes, target)
+}
+
+/// The colour target for blend `mode` (render contract: colours are premultiplied). `plain` targets (the
+/// alpha-tested shapes) draw `Alpha` without blending, as they always have.
+fn blend_target(
+    format: wgpu::TextureFormat,
+    mode: BlendMode,
+    plain: bool,
+) -> wgpu::ColorTargetState {
+    use wgpu::{BlendComponent, BlendFactor as F, BlendOperation, BlendState};
+    // The alpha channel keeps premultiplied coverage in every mode, so a target composites the same way.
+    let color = |src_factor, dst_factor| BlendState {
+        color: BlendComponent {
+            src_factor,
+            dst_factor,
+            operation: BlendOperation::Add,
+        },
+        alpha: BlendComponent::OVER,
+    };
+    let blend = match mode {
+        BlendMode::Alpha if plain => None,
+        BlendMode::Alpha => Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        BlendMode::Add => Some(color(F::One, F::One)),
+        BlendMode::Multiply => Some(color(F::Dst, F::OneMinusSrcAlpha)),
+        BlendMode::Screen => Some(color(F::One, F::OneMinusSrc)),
+    };
+    wgpu::ColorTargetState {
+        format,
+        blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    }
 }
 
 /// `make_pipeline` with the vertex buffer stepped per vertex or per instance: `(stride, step)`.

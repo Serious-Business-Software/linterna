@@ -7899,3 +7899,11 @@ Plan: add `game::BlendMode { Alpha (default), Add, Multiply, Screen }` and a sid
 The first failing test is `crates/game/tests/draw_blend_modes.rs`, which fails to compile on the parent (`E0432` no `game::BlendMode`, `E0599` no `push_blended` or `blend` on `DrawList`).
 
 Results: `cargo test -p game --test draw_blend_modes`: 2 passed. `cargo clippy -p game --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-2b] The renderer draws each item's blend mode
+
+Plan: draw the QW2-2a blend modes in `render` without touching `Batch` (tests build it by literal): `Frame::blends` is a side table by batch index like `Frame::clips`, `Frame::blend(index)` reads it, and `build_frame` starts a new batch where the mode changes (`crates/render/src/frame.rs`). Material batches stay `Alpha`. Each plain pipeline (shapes, atlas, transformed shapes and atlas, targets, meshes) is now built once per mode (`crates/render/src/pipeline.rs`), and `record_batches` picks the batch's. The colour factors, for premultiplied colours: `Alpha` One / OneMinusSrcAlpha (shapes keep drawing unblended), `Add` One / One, `Multiply` Dst / OneMinusSrcAlpha (so a transparent pixel leaves what is below), `Screen` One / OneMinusSrc; the alpha channel stays premultiplied over in every mode, so a render target composites as before. wgpu translates the same blend state for WebGL2, whose GLES 3.0 blending has all four factors.
+
+The first failing test is `crates/render/tests/blend_modes_draw.rs`, which fails to compile on QW2-2a (`E0599` no method `blend` on `Frame`).
+
+Results: `cargo test -p render --test blend_modes_draw`: 3 passed (opaque and half-transparent fills and opaque polygons in each mode over an opaque fill match the linear-space formula within 2 per channel; an added palette rect; batches split at each mode change and report it). `cargo test -p render`: all passed. `cargo clippy -p render --all-targets -- -D warnings`: pass. `cargo check -p web --target wasm32-unknown-unknown`: pass. `cargo fmt --all --check`: pass.
