@@ -8790,3 +8790,13 @@ First failing test: `crates/goals/tests/goals_file_types.rs`; fails to compile o
 Results: `cargo test -p goals --test goals_file_types` (2 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-1a3] Parameter grids and candidates
+
+Plan: the last part of the plan's DG-1a. `ParamSpec::grid` builds a parameter's values in scaled-decimal integers (rule 3): `min`, `max` and `step` are read exactly as `-?[0-9]+(\.[0-9]+)?` with at most 9 decimal places (as `Fx::parse` reads), `d` is the most places among them, and the grid is `min + i * step` in units of `10^-d`. It refuses a decimal for an `int` parameter, a non-positive step, `max < min`, a range that is not a whole number of steps, more than 4096 values (`MAX_GRID`, rule 2) and an `fx` value outside the `Fx` range. `Grid::value` writes a JSON integer for `int`, the decimal string with `d` places for `fx` with `"encoding": "decimal"`, and the nearest raw `Fx` (ties to even, by integer division) for `"raw"`; with at most 9 decimal places an exact tie cannot occur, since `65536 * m / 10^d` has a factor of 2 too few. `Candidate` holds a grid position per parameter, or `None` to keep the base config's value, and `overrides` gives the `(pointer, value)` pairs it writes.
+
+First failing test: `crates/goals/tests/param_grid.rs`; fails to compile on the parent (`E0432` unresolved import `goals::Candidate`, `E0599` no method named `grid` found for struct `ParamSpec`).
+
+Results: `cargo test -p goals --test param_grid` (1 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

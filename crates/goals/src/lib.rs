@@ -15,6 +15,6 @@ pub use file::{
     BotSlot, Budget, EventMatch, Field, GoalSpec, GoalsFile, HeatMapSpec, MetricSpec, Predicate,
     ReportSpec, RunSpec, Stat, StopSpec, Target, Unit,
 };
-pub use param::{Encoding, ParamKind, ParamSpec};
+pub use param::{Candidate, Encoding, Grid, MAX_GRID, ParamKind, ParamSpec};
 pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
