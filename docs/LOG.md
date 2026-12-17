@@ -8929,3 +8929,13 @@ First failing test: `crates/goals/tests/executor.rs` (contract tests 14's job-co
 Results: `cargo test -p goals --test executor` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-5b1] Evaluations and the digest
+
+Plan: the plan's DG-5b (rules 5 and 20 plus the executor conformance suite) is 302 source lines, so it is split into DG-5b1 (this step: evaluations, the digest and the determinism re-check) and DG-5b2 (`goals::conformance::executor`). `goals::digest::digest(records)` feeds a `game::StateHasher` every record in order, field by field in declaration order: `u32` and `u16` with `write_u32`, an `i64` as its low then high 32 bits, `StateHash` as `a` then `b`, an `Option` as 0 or 1 then the value, a `Vec` as its length (refused past `u32`) then its items, a tuple or array element by element. `goals::evaluate::evaluate(file, runner, exec, candidate, runs)` builds the batch (by profile, for each profile the file's goals use, then run index), runs it on the executor, re-runs the lowest-index run of each profile in this process and requires an identical record, else `GoalsError::Nondeterministic { run }` (rule 5), then computes the goal results, the loss and the digest into an `Evaluation { candidate, records, goals, loss, digest }`. `evaluate_many` does the same for several candidates in one batch (candidate, then profile, then run index; record `candidate` is the index in the slice), for the tuner. The contract's `digest: u64` is stored as the `StateHash` itself (two lanes, printed as 16 hex digits as rule 20 says). An empty run range or candidate list is refused.
+
+First failing test: `crates/goals/tests/evaluate.rs` (contract tests 10 and 14's digest half: an evaluation's record order, goal results, loss and digest, identical for 1, 2, 3 and 8 jobs, and a different digest for another run range; two hand-built records whose digest equals `a3c141b2dc81b5dd`, and the empty digest `01fce5521efee872`, both computed offline by an independent Python implementation of `StateHasher` and the encoding (script not committed); a bot that waits as many ticks as runs have started in the process fails with `Nondeterministic { run: 0 }`); fails to compile on the parent (`E0432` unresolved imports `goals::digest` and `goals::evaluate`).
+
+Results: `cargo test -p goals --test evaluate` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -29,11 +29,11 @@ pub struct RunRecord {
     pub progress: Option<i64>,
 }
 
-fn hash_out<S: Serializer>(hash: &StateHash, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn hash_out<S: Serializer>(hash: &StateHash, s: S) -> Result<S::Ok, S::Error> {
     s.serialize_str(&hash.to_hex())
 }
 
-fn hash_in<'de, D: Deserializer<'de>>(d: D) -> Result<StateHash, D::Error> {
+pub(crate) fn hash_in<'de, D: Deserializer<'de>>(d: D) -> Result<StateHash, D::Error> {
     let text = String::deserialize(d)?;
     StateHash::from_hex(&text)
         .ok_or_else(|| serde::de::Error::custom(format!("{text:?} is not 16 hex digits")))

@@ -7,7 +7,9 @@
 pub mod accuracy;
 pub mod bot;
 pub mod conformance;
+pub mod digest;
 pub mod error;
+pub mod evaluate;
 pub mod exec;
 pub mod file;
 pub mod goal_check;
