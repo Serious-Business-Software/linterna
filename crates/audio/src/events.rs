@@ -283,8 +283,9 @@ impl<B: AudioBackend> AudioPlayer<B> {
     }
     /// Loads WAV or Ogg Vorbis bytes. An Ogg sound the config's `stream` section picks keeps only its compressed
     /// bytes and is decoded as it plays; every other sound is decoded now. Bytes that do not decode leave a sound
-    /// already loaded under `name` in place, so a half-saved file during hot reload never silences it. A playing
-    /// copy keeps the data it started with.
+    /// already loaded under `name` in place, so a half-saved file during hot reload never silences it. Replacing a
+    /// loaded sound stops its playing copies, the music included when it is that sound; the next play uses the new
+    /// data.
     pub fn load_sound_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), AudioError> {
         let mut streamed = None;
         let decoded = if bytes.starts_with(b"OggS") {
@@ -298,8 +299,14 @@ impl<B: AudioBackend> AudioPlayer<B> {
         } else {
             Some(decode_bytes(bytes)?)
         };
-        self.sounds.remove(name);
-        self.streams.remove(name);
+        // Backends match playing copies by their data, so stop the old data's copies now: after the swap a stop or a
+        // fade by name would miss them, and a looping sound would play on.
+        if let Some(old) = self.sounds.remove(name) {
+            self.backend.stop_sound(name, &old);
+        }
+        if let Some(old) = self.streams.remove(name) {
+            self.backend.stop_stream(name, &old);
+        }
         if let Some(sound) = streamed {
             self.streams.insert(name.into(), sound);
         }

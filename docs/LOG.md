@@ -7971,3 +7971,11 @@ Plan: the other dev console follow-up. The runner clears every control on each f
 The first failing tests are `crates/runtime/tests/console_close_rereads_held_sticks.rs`, which fails on QW2-5b by assertion (`real position after close`, `left: [0, 0] right: [1, 0]`), and `crates/web/tests/web_pad_resync.rs`, which fails to compile on QW2-5b (`E0599` no method `resync` on `PadSnapshots`).
 
 Results: `cargo test -p runtime --test console_close_rereads_held_sticks`: 2 passed. `cargo test -p web --test web_pad_resync --test web_pad_snapshots`: 10 passed. `cargo test -p runtime -p web`: all passed. `cargo clippy -p runtime -p web --all-targets -- -D warnings`: pass. `cargo check -p runtime --no-default-features`: pass. `cargo clippy -p web -p runtime --target wasm32-unknown-unknown -- -D warnings`: one `needless_return` at `crates/web/src/player.rs:668`, which this step does not touch and which fails the same way on QW2-5b. `cargo fmt --all --check`: pass.
+
+## [QW2-6a] Reloading a sound stops the copies playing its old data
+
+Plan: review fix for QW2-3c. `AudioPlayer::load_sound_bytes` replaced the data stored under a sound's name while copies of the old data kept playing, and the desktop mixer matches voices to a sound by its data (`Arc::ptr_eq`), so after a hot reload `stop_sound` and `fade_sound` by name missed those copies and a looping sound played on until restart. A successful reload now stops the old data's copies, streamed or not, the music included when it is that sound, before storing the new data (`crates/audio/src/events.rs`). Bytes that do not decode still change nothing. Only development builds reload sounds, and the change touches no simulation state.
+
+The first failing test is `crates/audio/tests/sound_reload_stops_the_old_copies.rs`, which fails on QW2-5c by assertion (`the copy playing the old data was stopped`).
+
+Results: `cargo test -p audio --test sound_reload_stops_the_old_copies --test sound_reload_keeps_the_last_good`: 2 passed. `cargo test -p audio`: all passed. `cargo clippy -p audio --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
