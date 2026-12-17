@@ -4,9 +4,12 @@
 //! carry over unchanged; lengths are multiplied by the asset scale.
 
 use super::{Features, ImportError, Imported, Obj, Read, hex_color};
-use fixed::Fx;
+use fixed::{Fx, Vec2Fx};
 use game::Rgba;
-use skel::{BoneData, EventData, IkData, Inherit, Local, SkeletonData, Skin, SlotData};
+use skel::{
+    Attachment, BoneData, EventData, IkData, Inherit, Local, MeshVertices, SkeletonData, Skin,
+    SlotData, SpriteRef,
+};
 use std::collections::BTreeMap;
 
 const DEG: i64 = 65536;
@@ -41,9 +44,7 @@ pub fn import(
     r.bones(&file)?;
     r.slots(&file)?;
     let ik = r.ik(&file)?;
-    if file.raw("skins").is_some() {
-        return Err(ImportError::one("skins are not read yet"));
-    }
+    let skins = r.skins(&file)?;
     let events = r.events(&file)?;
     for (key, feature) in [
         ("transform", "transform constraints"),
@@ -63,10 +64,7 @@ pub fn import(
         name: name.to_string(),
         bones: std::mem::take(&mut r.bones),
         slots: std::mem::take(&mut r.slots),
-        skins: vec![Skin {
-            name: "default".to_string(),
-            attachments: BTreeMap::new(),
-        }],
+        skins,
         animations: Vec::new(),
         ik,
         events,
@@ -227,6 +225,134 @@ impl Reader<'_, '_, '_> {
         }
         out.sort_by_key(|(order, _)| *order);
         Ok(out.into_iter().map(|(_, k)| k).collect())
+    }
+
+    fn skins(&mut self, file: &Obj) -> Read<Vec<Skin>> {
+        let mut skins = vec![Skin {
+            name: "default".to_string(),
+            attachments: BTreeMap::new(),
+        }];
+        for raw in file.list("skins")? {
+            let s = Obj::parse(raw.get(), "a skin")?;
+            let name = s.str("name")?.unwrap_or_default();
+            let s = Obj {
+                what: format!("skin {name:?}"),
+                ..s
+            };
+            for key in ["bones", "ik", "transform", "path", "physics"] {
+                let feature = if key == "bones" {
+                    "skin bones"
+                } else {
+                    "skin constraints"
+                };
+                if s.raw(key).is_some() {
+                    self.features.unsupported(feature, &s.what);
+                }
+            }
+            let mut attachments = BTreeMap::new();
+            if let Some(by_slot) = s.obj("attachments", s.what.clone())? {
+                for (slot_name, by_name) in &by_slot.fields {
+                    let slot = index_of(&self.slots, slot_name, |s| &s.name, "slot")?;
+                    for (key, a) in Obj::parse(by_name.get(), format!("slot {slot_name:?}"))?.fields
+                    {
+                        let a = Obj::parse(
+                            a.get(),
+                            format!("attachment {key:?} of slot {slot_name:?} in {}", s.what),
+                        )?;
+                        if let Some(read) = self.attachment(&a, &key)? {
+                            attachments.insert((slot, key), read);
+                        }
+                    }
+                }
+            }
+            if name == "default" {
+                skins[0].attachments = attachments;
+            } else {
+                skins.push(Skin { name, attachments });
+            }
+        }
+        Ok(skins)
+    }
+
+    /// One attachment, or `None` when it is an ignored unsupported feature.
+    fn attachment(&mut self, a: &Obj, key: &str) -> Read<Option<Attachment>> {
+        let kind = a.str("type")?.unwrap_or_else(|| "region".to_string());
+        if a.raw("sequence").is_some() && self.features.unsupported("sequences", &a.what) {
+            return Ok(None);
+        }
+        let refused = match kind.as_str() {
+            "region" => {
+                let sprite = a
+                    .str("path")?
+                    .or(a.str("name")?)
+                    .unwrap_or_else(|| key.to_string());
+                let half = |k| a.length(k, self.scale, ONE / 2);
+                let (w, h) = (Fx(half("width")?), Fx(half("height")?));
+                let (local, color) = (self.local(a)?, self.color(a, "color")?);
+                let sprite = SpriteRef::unbound(&sprite);
+                return Ok(Some(Attachment::Region {
+                    sprite,
+                    frame: 0,
+                    local,
+                    half: Vec2Fx::new(w, h),
+                    color,
+                }));
+            }
+            "point" => {
+                let (x, y) = (
+                    Fx(a.length("x", self.scale, ONE)?),
+                    Fx(a.length("y", self.scale, ONE)?),
+                );
+                return Ok(Some(Attachment::Point {
+                    x,
+                    y,
+                    rotation: Fx(a.num("rotation", DEG, 0)?),
+                }));
+            }
+            "boundingbox" => {
+                let vertices = self.plain(a)?;
+                return Ok(Some(Attachment::BoundingBox { vertices }));
+            }
+            "mesh" => {
+                return Err(ImportError::one(format!(
+                    "{}: meshes are not read yet",
+                    a.what
+                )));
+            }
+            "linkedmesh" => "linked meshes",
+            "clipping" => "clipping",
+            "path" => "path attachments",
+            other => {
+                return Err(ImportError::one(format!(
+                    "{}: unknown type {other:?}",
+                    a.what
+                )));
+            }
+        };
+        self.features.unsupported(refused, &a.what);
+        Ok(None)
+    }
+
+    /// A bounding box's unweighted vertices.
+    fn plain(&self, a: &Obj) -> Read<MeshVertices> {
+        let count = a.num("vertexCount", 1, 0)? as usize;
+        let values = a.list("vertices")?;
+        if values.len() != count * 2 {
+            return Err(ImportError::one(format!(
+                "{}: weighted bounding boxes are not read yet",
+                a.what
+            )));
+        }
+        let mut points = Vec::with_capacity(count);
+        for pair in values.chunks(2) {
+            let wrap = format!("{{\"x\":{},\"y\":{}}}", pair[0].get(), pair[1].get());
+            let p = Obj::parse(&wrap, a.what.clone())?;
+            points.push(Vec2Fx::new(
+                Fx(p.length("x", self.scale, ONE)?),
+                Fx(p.length("y", self.scale, ONE)?),
+            ));
+        }
+        Ok(MeshVertices::Plain(points))
     }
 
     fn events(&mut self, file: &Obj) -> Read<Vec<EventData>> {

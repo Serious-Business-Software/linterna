@@ -1,0 +1,42 @@
+{
+"skeleton": { "hash": "hand-written", "spine": "4.3.12", "x": -20, "y": 0, "width": 40, "height": 80, "images": "./images/", "audio": "" },
+"bones": [
+	{ "name": "root" },
+	{ "name": "body", "parent": "root", "y": 40, "length": 30, "rotation": 90 },
+	{ "name": "hand", "parent": "body", "x": 20, "y": -12.5, "length": 8, "rotation": -90 }
+],
+"slots": [
+	{ "name": "body", "bone": "body", "attachment": "body" },
+	{ "name": "sword", "bone": "hand", "color": "c0c0ffff", "attachment": "sword" },
+	{ "name": "muzzle", "bone": "hand", "attachment": "tip" },
+	{ "name": "hitbox", "bone": "body", "attachment": "box" }
+],
+"skins": [
+	{
+		"name": "default",
+		"attachments": {
+			"body": {
+				"body": { "x": 14.75, "y": -0.5, "rotation": -90, "scaleX": 1.5, "width": 24, "height": 33, "color": "ffffffc0" }
+			},
+			"sword": {
+				"sword": { "path": "weapons/sword", "x": 9, "rotation": 45.5, "width": 21, "height": 5 },
+				"dagger": { "name": "weapons/dagger", "x": 5, "width": 11, "height": 4 }
+			},
+			"muzzle": {
+				"tip": { "type": "point", "x": 18.25, "y": 0.5, "rotation": 12, "color": "f1f100ff" }
+			},
+			"hitbox": {
+				"box": { "type": "boundingbox", "vertexCount": 4, "vertices": [ -10, 12, -10, -12, 40, -12, 40.5, 12 ], "color": "60f000ff" }
+			}
+		}
+	},
+	{
+		"name": "armor",
+		"attachments": {
+			"body": {
+				"body": { "name": "body_armor", "x": 15, "rotation": -90, "width": 26, "height": 35 }
+			}
+		}
+	}
+]
+}

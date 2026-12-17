@@ -8577,3 +8577,11 @@ Plan: fix the real findings of the adversarial review of SK-12a1 to SK-16. (1) `
 First failing test: `crates/skel/tests/review_m6.rs` (2 tests: edited data's fingerprint and hash differ and both register; a save's weight 10 and speed -1 are clamped and a doubled override is refused) and `crates/samples/tests/skel_demo.rs` (the demo's buttons); on the parent all three fail (equal fingerprints, weight 655360 kept, and the index-out-of-bounds panic at `skel_demo.rs:105`). The new `crates/linterna/tests/skel_follow_bone_animated.rs` passes on the parent (it covers behaviour that was right).
 
 Results: `cargo test -p skel -p samples` (pass), `cargo test -p linterna --test skel_follow_bone_animated` (pass). Checked `cargo clippy -p skel -p samples -p linterna --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-14a3] The Spine reader: skins and attachments
+
+Plan: the last part of the plan's SK-14a. Spine 4.x skins (the list form) become `.skel.json` skins with `default` first (an empty one when the export has none); attachments by slot and key: regions (image from `path`, then `name`, then the key; `x`, `y`, `rotation`, `scaleX`, `scaleY` as the local transform; `half` is half of `width` and `height` times the asset scale, rounded once; colour), points, and bounding boxes with unweighted vertices. Refused by name unless ignored: clipping, linked meshes, path attachments, sequences, skin-only bones and constraints. Meshes and weighted bounding boxes are errors until SK-14b. Fixture: `crates/devtools/tests/data/spine/skins.json` (hand-written, Spine 4.3 header) and the committed `skins.skel.json`, checked by hand (the body's x, 14.75 at scale 2, is 29.5 units, 1933312).
+
+First failing test: `crates/devtools/tests/spine_import_skins.rs` (the skins fixture byte for byte with its image names, local transforms, halves, colours, point and bounding box; six unsupported attachment features refused by name and ignored with one warning; meshes, unknown types, a wrong vertex count and an unknown slot refused); on the parent the export is refused (`skins are not read yet`).
+
+Results: `cargo test -p devtools` (spine_import_skins 2, spine_import 4, skel_import_reader 4). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
