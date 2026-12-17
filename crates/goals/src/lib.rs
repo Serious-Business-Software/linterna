@@ -14,6 +14,7 @@ pub mod evaluate;
 pub mod exec;
 pub mod file;
 pub mod goal_check;
+pub mod keep;
 pub mod metrics;
 pub mod param;
 pub mod presets;

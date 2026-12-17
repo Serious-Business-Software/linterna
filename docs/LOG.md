@@ -8999,3 +8999,13 @@ First failing test: `crates/goals/tests/report_reproduce.rs` (test 21's reproduc
 Results: `cargo test -p goals --test report_reproduce` (2 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-7b] Kept replays
+
+Plan: rule 19. `goals::keep::select` picks, per run profile, the run nearest the median of each `TimeTo` metric a goal reads (the median is the censored p50 of `stats::percentile`; nearest by absolute difference, ties to the lower index; when the median is not reached, the lowest-index run that did not reach it), the three lowest-index runs of each value of each `Category` metric, of each stop and of the tick limit. A run kept for several reasons appears once, at its first place, with every reason. `write_replays` re-runs the first 64 (`KEEP_LIMIT`) through `GoalRunner::replay` (the session's normal recording, snapshots every 60 ticks) into `replays/<profile>-<run>.json` under the report's folder, sets their paths relative to it, and refuses a re-run whose final hash differs from its record's with `GoalsError::Nondeterministic`; the rest are named without a replay. `Report::keep_replays` does both for the report's final evaluation (the last reported: the chosen candidate's held-out evaluation for a tune, the evaluation itself otherwise) and stores them under `kept`. Ruling: "in the order of the list above (per profile in profile order)" is read as list-major: every profile's median runs first, then every profile's category runs, and so on, so a report past the limit still has a median replay for every profile. Cost if wrong: a reordering in `select`.
+
+First failing test: `crates/goals/tests/kept_replays.rs` (test 21's replay cases: the kept runs match a brute-force reading of rule 19 on a Corridor evaluation that reaches every kind of reason (a median, both causes, both stops and the tick limit), one entry per run with the record's stop tick; every kept replay verifies with `verify::<Corridor>` and has exactly its stop tick's inputs, and the report's JSON lists them; a record with a wrong final hash is refused as `Nondeterministic` naming its run; with eight profiles more than 64 runs are kept, the medians come first in profile order, and exactly the first 64 have replays); fails to compile on the parent (`E0432` unresolved import `goals::keep`, no `kept` field or `keep_replays` method on `Report`).
+
+Results: `cargo test -p goals --test kept_replays` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

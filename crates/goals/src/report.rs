@@ -4,6 +4,7 @@
 use crate::error::GoalsError;
 use crate::evaluate::Evaluation;
 use crate::file::{Target, Unit};
+use crate::keep::{Kept, select, write_replays};
 use crate::param::Candidate;
 use crate::resolve::ResolvedFile;
 use crate::runner::GoalRunner;
@@ -104,6 +105,9 @@ pub struct Report {
     pub warnings: Vec<String>,
     pub search_log: Vec<TuneStep>,
     pub evaluations: Vec<Reported>,
+    /// The final evaluation's kept runs (rule 19), once `keep_replays` ran.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<Kept>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<Timing>,
 }
@@ -182,6 +186,7 @@ impl Report {
             warnings,
             search_log: Vec::new(),
             evaluations: reported,
+            kept: Vec::new(),
             timing: None,
         })
     }
@@ -235,6 +240,18 @@ impl Report {
         report.search_log = log.steps.clone();
         report.timing = timing;
         Ok(report)
+    }
+
+    /// Keeps runs of the final evaluation (the last reported) and writes their replays under `dir` (rule 19).
+    pub fn keep_replays(&mut self, runner: &GoalRunner, dir: &Path) -> Result<(), GoalsError> {
+        let Some(last) = self.evaluations.last() else {
+            return Ok(());
+        };
+        let file = &self.provenance.file;
+        let mut kept = select(file, &last.evaluation);
+        write_replays(file, runner, &last.evaluation, &mut kept, dir)?;
+        self.kept = kept;
+        Ok(())
     }
 
     pub fn from_json(text: &str) -> Result<Report, GoalsError> {
