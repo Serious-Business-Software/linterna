@@ -1,10 +1,112 @@
-//! Rule 10 for bone channels: what a key's value does to a bone's setup transform, and an animation applied to the
-//! setup pose with Replace at full weight.
+//! Rule 10: what each timeline's keys do to the setup pose, and an animation applied with Replace at full weight.
 
-use crate::anim::{Animation, BoneChannel, Timeline};
-use crate::curve::sample;
-use crate::data::{BoneData, Local};
-use fixed::{Fx, Sat};
+use crate::anim::{Animation, BoneChannel, ColorChannel, DeformKey, Timeline};
+use crate::curve::{Round, round_div, sample, sample_with, segment};
+use crate::data::{BoneData, Local, SkeletonData};
+use fixed::{Fx, Sat, Vec2Fx};
+use game::Rgba;
+
+/// A slot's current attachment name and colour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotPose {
+    pub attachment: Option<String>,
+    pub color: Rgba,
+}
+
+/// An IK constraint's current mix and bend direction.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IkPose {
+    pub mix: Fx,
+    pub bend_positive: bool,
+}
+
+/// A slot's keyed deform: the skin and attachment the timeline names, and one offset per vertex. It applies only
+/// while the slot shows that attachment from that skin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deform {
+    pub skin: u16,
+    pub attachment: String,
+    pub offsets: Vec<Vec2Fx>,
+}
+
+/// Every animated value before world transforms are computed: the setup pose, then what animations write.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Channels {
+    pub locals: Vec<Local>,
+    pub slots: Vec<SlotPose>,
+    pub draw_order: Vec<u16>,
+    pub deforms: Vec<Option<Deform>>,
+    pub ik: Vec<IkPose>,
+}
+
+impl SkeletonData {
+    /// The setup pose's channels: setup locals, attachments and colours, the slots in order, no deforms, and each
+    /// IK constraint's setup mix and bend.
+    pub fn setup_channels(&self) -> Channels {
+        Channels {
+            locals: self.bones.iter().map(|b| b.setup).collect(),
+            slots: self
+                .slots
+                .iter()
+                .map(|s| SlotPose {
+                    attachment: s.attachment.clone(),
+                    color: s.color,
+                })
+                .collect(),
+            draw_order: (0..self.slots.len() as u16).collect(),
+            deforms: vec![None; self.slots.len()],
+            ik: self
+                .ik
+                .iter()
+                .map(|k| IkPose {
+                    mix: k.mix,
+                    bend_positive: k.bend_positive,
+                })
+                .collect(),
+        }
+    }
+}
+
+fn color_mut(c: &mut Rgba, channel: ColorChannel) -> &mut u8 {
+    match channel {
+        ColorChannel::R => &mut c.r,
+        ColorChannel::G => &mut c.g,
+        ColorChannel::B => &mut c.b,
+        ColorChannel::A => &mut c.a,
+    }
+}
+
+/// `setup * key / 255`, rounded to nearest, ties to even (rule 10); `key` is clamped to 0..=255.
+pub fn color_value(setup: u8, key: i64) -> u8 {
+    round_div(i128::from(setup) * i128::from(key.clamp(0, 255)), 255) as u8
+}
+
+/// A stepped channel's value at `t`: the last key at or before `t`, or the first key before it.
+pub fn stepped<T>(keys: &[(u32, T)], t: u32) -> Option<&T> {
+    let i = keys.partition_point(|k| k.0 <= t);
+    keys.get(i.saturating_sub(1)).map(|k| &k.1)
+}
+
+/// The deform offsets at `t`: the first key's before it, the last key's after it, otherwise each vertex moved from
+/// one key's offset toward the next by the curve's fraction (0 to 65536), flooring.
+pub fn deform_at(keys: &[DeformKey], t: u32, sat: &mut Sat) -> Option<Vec<Vec2Fx>> {
+    let i = keys.partition_point(|k| k.time_us <= t);
+    let a = keys.get(i.saturating_sub(1))?;
+    let Some(b) = keys.get(i).filter(|_| i > 0) else {
+        return Some(a.offsets.clone());
+    };
+    let f = i128::from(segment(&a.curve, t, (a.time_us, 0), (b.time_us, 65536)));
+    let mut mix = |p: Fx, q: Fx| {
+        let d = i128::from(q.raw()) - i128::from(p.raw());
+        sat.narrow_wide(i128::from(p.raw()) + (d * f).div_euclid(65536))
+    };
+    let pairs = a.offsets.iter().zip(&b.offsets);
+    Some(
+        pairs
+            .map(|(p, q)| Vec2Fx::new(mix(p.x, q.x), mix(p.y, q.y)))
+            .collect(),
+    )
+}
 
 /// The field of `local` that `channel` keys.
 pub fn channel_mut(local: &mut Local, channel: BoneChannel) -> &mut Fx {
@@ -68,6 +170,82 @@ impl Animation {
             };
             let setup = channel_of(&data.setup, *channel);
             *channel_mut(local, *channel) = keyed_value(setup, *channel, v, sat);
+        }
+    }
+}
+
+impl Animation {
+    /// Sets every channel this animation keys to its value at `time_us`, replacing the value in `ch` at full weight:
+    /// bones as [`Animation::apply_bones`], colours, attachments, deforms, the draw order and IK mix and bend
+    /// (rule 10). Events are not channels.
+    pub fn apply(&self, data: &SkeletonData, time_us: u32, ch: &mut Channels, sat: &mut Sat) {
+        self.apply_bones(&data.bones, time_us, &mut ch.locals, sat);
+        let t = time_us;
+        for timeline in &self.timelines {
+            match timeline {
+                Timeline::Color {
+                    slot,
+                    channel,
+                    keys,
+                } => {
+                    let i = usize::from(*slot);
+                    let (Some(pose), Some(setup), Some(v)) = (
+                        ch.slots.get_mut(i),
+                        data.slots.get(i),
+                        sample_with(keys, t, Round::Nearest),
+                    ) else {
+                        continue;
+                    };
+                    let setup = *color_mut(&mut setup.color.clone(), *channel);
+                    *color_mut(&mut pose.color, *channel) = color_value(setup, v);
+                }
+                Timeline::Attachment { slot, keys } => {
+                    if let (Some(pose), Some(name)) =
+                        (ch.slots.get_mut(usize::from(*slot)), stepped(keys, t))
+                    {
+                        pose.attachment = name.clone();
+                    }
+                }
+                Timeline::Deform {
+                    slot,
+                    skin,
+                    attachment,
+                    keys,
+                } => {
+                    if let (Some(d), Some(offsets)) = (
+                        ch.deforms.get_mut(usize::from(*slot)),
+                        deform_at(keys, t, sat),
+                    ) {
+                        let (skin, attachment) = (*skin, attachment.clone());
+                        *d = Some(Deform {
+                            skin,
+                            attachment,
+                            offsets,
+                        });
+                    }
+                }
+                Timeline::DrawOrder { keys } => {
+                    if let Some(order) = stepped(keys, t) {
+                        let setup = || (0..data.slots.len() as u16).collect();
+                        ch.draw_order = order.clone().unwrap_or_else(setup);
+                    }
+                }
+                Timeline::IkMix { constraint, keys } => {
+                    if let (Some(k), Some(v)) =
+                        (ch.ik.get_mut(usize::from(*constraint)), sample(keys, t))
+                    {
+                        k.mix = sat.narrow(v);
+                    }
+                }
+                Timeline::IkBend { constraint, keys } => {
+                    if let (Some(k), Some(b)) =
+                        (ch.ik.get_mut(usize::from(*constraint)), stepped(keys, t))
+                    {
+                        k.bend_positive = *b;
+                    }
+                }
+                Timeline::Bone { .. } | Timeline::Event { .. } => {}
+            }
         }
     }
 }

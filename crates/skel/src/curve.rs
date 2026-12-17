@@ -5,7 +5,7 @@ use crate::anim::{Curve, DeformKey, Key, Timeline};
 use crate::data::SkeletonData;
 
 /// Rounds `n / d` (with `d > 0`) to the nearest integer, ties to even.
-fn round_div(n: i128, d: i128) -> i128 {
+pub fn round_div(n: i128, d: i128) -> i128 {
     let (q, r) = (n.div_euclid(d), n.rem_euclid(d));
     match (2 * r).cmp(&d) {
         core::cmp::Ordering::Greater => q + 1,
@@ -39,19 +39,40 @@ pub fn bake(start: (u32, i64), control: [(u32, i64); 2], end: (u32, i64)) -> [(u
     out
 }
 
+/// How an interpolation rounds: bone channels and IK mixes floor, colours round to nearest, ties to even (rule 10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Round {
+    Floor,
+    Nearest,
+}
+
 /// `v0 + (v1 - v0) * (t - t0) / (t1 - t0)`, flooring, for `t0 <= t <= t1`; a zero-length span gives `v1`.
-pub fn lerp(t: u32, (t0, v0): (u32, i64), (t1, v1): (u32, i64)) -> i64 {
+pub fn lerp(t: u32, start: (u32, i64), end: (u32, i64)) -> i64 {
+    lerp_with(t, start, end, Round::Floor)
+}
+
+fn lerp_with(t: u32, (t0, v0): (u32, i64), (t1, v1): (u32, i64), round: Round) -> i64 {
     if t1 <= t0 {
         return v1;
     }
     let span = i128::from(t1 - t0);
     let num = (i128::from(v1) - i128::from(v0)) * i128::from(t.saturating_sub(t0));
-    let v = i128::from(v0) + num.div_euclid(span);
+    // Rounding the whole value, not the step, so a tie goes to the even value.
+    let whole = i128::from(v0) * span + num;
+    let v = match round {
+        Round::Floor => whole.div_euclid(span),
+        Round::Nearest => round_div(whole, span),
+    };
     v.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
 }
 
-/// The value at `t` of the segment from `(t0, v0)` to `(t1, v1)` under `curve`, for `t0 <= t < t1`.
+/// The value at `t` of the segment from `(t0, v0)` to `(t1, v1)` under `curve`, for `t0 <= t < t1`, flooring.
 pub fn segment(curve: &Curve, t: u32, start: (u32, i64), end: (u32, i64)) -> i64 {
+    segment_with(curve, t, start, end, Round::Floor)
+}
+
+fn segment_with(curve: &Curve, t: u32, start: (u32, i64), end: (u32, i64), round: Round) -> i64 {
+    let lerp = |t, a, b| lerp_with(t, a, b, round);
     match curve {
         Curve::Linear => lerp(t, start, end),
         Curve::Stepped => start.1,
@@ -67,8 +88,13 @@ pub fn segment(curve: &Curve, t: u32, start: (u32, i64), end: (u32, i64)) -> i64
 }
 
 /// A channel's value at `t`: its first key's value before it, its last key's after it, otherwise the curve of the
-/// key before `t`. `None` for a channel with no keys.
+/// key before `t`, flooring. `None` for a channel with no keys.
 pub fn sample(keys: &[Key], t: u32) -> Option<i64> {
+    sample_with(keys, t, Round::Floor)
+}
+
+/// [`sample`] with the given rounding.
+pub fn sample_with(keys: &[Key], t: u32, round: Round) -> Option<i64> {
     let first = keys.first()?;
     let i = keys.partition_point(|k| k.time_us <= t);
     if i == 0 {
@@ -77,7 +103,13 @@ pub fn sample(keys: &[Key], t: u32) -> Option<i64> {
     let (a, next) = (&keys[i - 1], keys.get(i));
     Some(match next {
         None => a.value,
-        Some(b) => segment(&a.curve, t, (a.time_us, a.value), (b.time_us, b.value)),
+        Some(b) => segment_with(
+            &a.curve,
+            t,
+            (a.time_us, a.value),
+            (b.time_us, b.value),
+            round,
+        ),
     })
 }
 
