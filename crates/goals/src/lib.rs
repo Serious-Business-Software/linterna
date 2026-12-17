@@ -6,6 +6,7 @@
 
 pub mod accuracy;
 pub mod bot;
+pub mod budget;
 pub mod conformance;
 pub mod digest;
 pub mod error;
@@ -22,6 +23,7 @@ pub mod record;
 pub mod resolve;
 pub mod run;
 pub mod runner;
+pub mod search_log;
 pub mod skill;
 pub mod stats;
 pub mod status;

@@ -1,6 +1,7 @@
 //! The tuner (rules 22 and 23): a sweep of each parameter's ends, then a pattern search on the grids with screening
 //! on a quarter of the runs and confirmation on all of them, every comparison on the same run range.
 
+use crate::budget::{HELD_OUT_START, RunBudget};
 use crate::error::GoalsError;
 use crate::evaluate::{Evaluation, assemble, evaluate};
 use crate::exec::Executor;
@@ -38,6 +39,8 @@ pub struct TuneStep {
     pub cached: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub refused: Option<String>,
+    /// The runs it cost (rule 22a): 0 when cached or refused.
+    pub cost: u64,
 }
 
 /// Why the search stopped.
@@ -48,6 +51,8 @@ pub enum StopReason {
     Converged,
     /// Every goal was Met at the current point on the full range.
     AllMet,
+    /// The next evaluation would have passed `max_runs` (with the held-out reserve kept).
+    Budget,
 }
 
 /// The search's outcome.
@@ -60,18 +65,27 @@ pub struct TuneResult {
     /// The base config on runs `0..n`.
     pub base: Evaluation,
     pub stop: StopReason,
+    /// The base and the chosen candidate on the held-out runs `1_000_000 .. 1_000_000 + 2n` (rule 24): the report's
+    /// headline numbers.
+    pub held_out: [Evaluation; 2],
+    /// Their search-log steps (`Confirm` steps on held-out runs; the second is cached when the base was chosen).
+    pub held_out_steps: [TuneStep; 2],
+    /// Every run charged to the budget, held-out runs included.
+    pub spent: u64,
 }
 
 /// What an evaluation request gave.
 enum Outcome {
     Refused,
     Done(Evaluation),
+    /// Not run: it would have passed the budget.
+    OverBudget,
 }
 
 /// The order moves and points compare by (rule 16's: loss, then fewer Missed, then fewer Uncertain); refused is worst.
 fn key(o: &Outcome) -> (u64, u32, u32) {
     match o {
-        Outcome::Refused => (u64::MAX, u32::MAX, u32::MAX),
+        Outcome::Refused | Outcome::OverBudget => (u64::MAX, u32::MAX, u32::MAX),
         Outcome::Done(e) => {
             let count = |s: Status| e.goals.iter().filter(|g| g.status == s).count() as u32;
             (e.loss, count(Status::Missed), count(Status::Uncertain))
@@ -90,6 +104,7 @@ struct Tuner<'a> {
     /// Per parameter: the grid position nearest the base value, and whether the base value is exactly that one.
     nearest: Vec<(u32, bool)>,
     last: Vec<u32>,
+    budget: RunBudget,
 }
 
 impl Tuner<'_> {
@@ -112,6 +127,7 @@ impl Tuner<'_> {
         {
             self.done.insert(c.clone(), Err(reason));
         }
+        let mut cost = 0;
         let (outcome, cached, refused) = match self.done.get(c) {
             Some(Err(reason)) => (Outcome::Refused, number != fresh, Some(reason.clone())),
             Some(Ok((have, e))) if *have >= end => {
@@ -123,6 +139,11 @@ impl Tuner<'_> {
                     Some(Ok((have, e))) => (*have, e.records.clone()),
                     _ => (0, Vec::new()),
                 };
+                cost = self.budget.cost(end - start);
+                if !self.budget.fits(cost) {
+                    return Ok(Outcome::OverBudget);
+                }
+                self.budget.charge(cost);
                 let more = evaluate(self.file, self.runner, self.exec, c, start..end)?;
                 records.extend(more.records);
                 let e = assemble(self.file, c, records)?;
@@ -131,7 +152,7 @@ impl Tuner<'_> {
             }
         };
         let (loss, statuses) = match &outcome {
-            Outcome::Refused => (None, Vec::new()),
+            Outcome::Refused | Outcome::OverBudget => (None, Vec::new()),
             Outcome::Done(e) => (Some(e.loss), e.goals.iter().map(|g| g.status).collect()),
         };
         (self.log)(&TuneStep {
@@ -143,6 +164,7 @@ impl Tuner<'_> {
             statuses,
             cached,
             refused,
+            cost,
         });
         Ok(outcome)
     }
@@ -189,6 +211,7 @@ pub fn tune(
         done: BTreeMap::new(),
         nearest: nearest(file)?,
         last,
+        budget: RunBudget::new(file)?,
     };
     let n = file.file.budget.runs_per_eval;
     let q = (n / 4).max(4);
@@ -199,70 +222,119 @@ pub fn tune(
             "the base config is refused by the game",
         ));
     };
-    // (b) The sweep: each parameter's grid ends on 0..q; widest spread of loss first, ties in file order.
-    let mut order = Vec::new();
-    let swept: Vec<usize> = (0..params).filter(|p| t.last[*p] > 0).collect();
-    for p in swept {
-        let mut ends = [0u64; 2];
-        for (i, at) in [0, t.last[p]].into_iter().enumerate() {
-            let mut c = base.clone();
-            c.positions[p] = Some(at);
-            let c = t.canonical(c);
-            ends[i] = key(&t.eval(&c, Phase::Sweep, q)?).0;
-        }
-        order.push((ends[0].abs_diff(ends[1]), p));
-    }
-    order.sort_by_key(|(spread, p)| (std::cmp::Reverse(*spread), *p));
-    // (c) The pattern search from the base.
-    let mut step: Vec<u32> = t
-        .last
-        .iter()
-        .map(|l| if *l > 0 { (l / 4).max(1) } else { 0 })
-        .collect();
     let (mut current, mut current_n) = (base.clone(), base_n.clone());
     let all_met = |e: &Evaluation| e.goals.iter().all(|g| g.status == Status::Met);
-    let stop = loop {
-        if all_met(&current_n) {
-            break StopReason::AllMet;
-        }
-        if step.iter().all(|s| *s == 0) {
-            break StopReason::Converged;
-        }
-        let mut moved = false;
-        for &(_, p) in &order {
-            if step[p] == 0 {
-                continue;
-            }
-            let at = current.positions[p].unwrap_or(t.nearest[p].0);
-            let mut best: Option<((u64, u32, u32), Candidate)> = None;
-            for to in [at.saturating_sub(step[p]), (at + step[p]).min(t.last[p])] {
-                let mut c = current.clone();
-                c.positions[p] = Some(to);
+    let stop = 'search: {
+        // (b) The sweep: each parameter's grid ends on 0..q; widest spread of loss first, ties in file order.
+        let mut order = Vec::new();
+        let swept: Vec<usize> = (0..params).filter(|p| t.last[*p] > 0).collect();
+        for p in swept {
+            let mut ends = [0u64; 2];
+            for (i, at) in [0, t.last[p]].into_iter().enumerate() {
+                let mut c = base.clone();
+                c.positions[p] = Some(at);
                 let c = t.canonical(c);
-                if c == current {
+                let o = t.eval(&c, Phase::Sweep, q)?;
+                if matches!(o, Outcome::OverBudget) {
+                    break 'search StopReason::Budget;
+                }
+                ends[i] = key(&o).0;
+            }
+            order.push((ends[0].abs_diff(ends[1]), p));
+        }
+        order.sort_by_key(|(spread, p)| (std::cmp::Reverse(*spread), *p));
+        // (c) The pattern search from the base.
+        let mut step: Vec<u32> = t
+            .last
+            .iter()
+            .map(|l| if *l > 0 { (l / 4).max(1) } else { 0 })
+            .collect();
+        loop {
+            if all_met(&current_n) {
+                break 'search StopReason::AllMet;
+            }
+            if step.iter().all(|s| *s == 0) {
+                break 'search StopReason::Converged;
+            }
+            let mut moved = false;
+            for &(_, p) in &order {
+                if step[p] == 0 {
                     continue;
                 }
-                let k = key(&t.eval(&c, Phase::Screen, q)?);
-                if best.as_ref().is_none_or(|(b, _)| k < *b) {
-                    best = Some((k, c));
+                let at = current.positions[p].unwrap_or(t.nearest[p].0);
+                let mut best: Option<((u64, u32, u32), Candidate)> = None;
+                for to in [at.saturating_sub(step[p]), (at + step[p]).min(t.last[p])] {
+                    let mut c = current.clone();
+                    c.positions[p] = Some(to);
+                    let c = t.canonical(c);
+                    if c == current {
+                        continue;
+                    }
+                    let o = t.eval(&c, Phase::Screen, q)?;
+                    if matches!(o, Outcome::OverBudget) {
+                        break 'search StopReason::Budget;
+                    }
+                    let k = key(&o);
+                    if best.as_ref().is_none_or(|(b, _)| k < *b) {
+                        best = Some((k, c));
+                    }
+                }
+                let Some((k, c)) = best else { continue };
+                if k < key(&t.eval(&current, Phase::Screen, q)?) {
+                    let confirmed = t.eval(&c, Phase::Confirm, n)?;
+                    if matches!(confirmed, Outcome::OverBudget) {
+                        break 'search StopReason::Budget;
+                    }
+                    if key(&confirmed) < key(&Outcome::Done(current_n.clone())) {
+                        if let Outcome::Done(e) = confirmed {
+                            (current, current_n, moved) = (c, e, true);
+                        }
+                        if all_met(&current_n) {
+                            break 'search StopReason::AllMet;
+                        }
+                    }
                 }
             }
-            let Some((k, c)) = best else { continue };
-            if k < key(&t.eval(&current, Phase::Screen, q)?) {
-                let confirmed = t.eval(&c, Phase::Confirm, n)?;
-                if key(&confirmed) < key(&Outcome::Done(current_n.clone())) {
-                    if let Outcome::Done(e) = confirmed {
-                        (current, current_n, moved) = (c, e, true);
-                    }
-                    if all_met(&current_n) {
-                        break;
-                    }
-                }
+            if !moved {
+                step.iter_mut().for_each(|s| *s /= 2);
             }
         }
-        if !moved {
-            step.iter_mut().for_each(|s| *s /= 2);
-        }
+    };
+    // Rule 24: the base and the chosen candidate on runs the search never used, from the reserve.
+    t.budget.release();
+    let held = HELD_OUT_START..HELD_OUT_START + 2 * n;
+    let mut held_out = Vec::new();
+    let mut steps = Vec::new();
+    for c in [&base, &current] {
+        let again = held_out
+            .first()
+            .filter(|e: &&Evaluation| e.candidate == *c)
+            .cloned();
+        let cost = if again.is_some() {
+            0
+        } else {
+            t.budget.cost(held.end - held.start)
+        };
+        let e = match again {
+            Some(e) => e,
+            None => evaluate(file, runner, t.exec, c, held.clone())?,
+        };
+        t.budget.charge(cost);
+        steps.push(TuneStep {
+            number: t.numbers[c],
+            candidate: c.clone(),
+            phase: Phase::Confirm,
+            range: [held.start, held.end],
+            loss: Some(e.loss),
+            statuses: e.goals.iter().map(|g| g.status).collect(),
+            cached: cost == 0,
+            refused: None,
+            cost,
+        });
+        held_out.push(e);
+    }
+    let (Ok(held_out), Ok(held_out_steps)) = (held_out.try_into(), steps.try_into()) else {
+        unreachable!("two candidates give two evaluations and two steps");
     };
     Ok(TuneResult {
         number: t.numbers[&current],
@@ -270,5 +342,8 @@ pub fn tune(
         evaluation: current_n,
         base: base_n,
         stop,
+        held_out,
+        held_out_steps,
+        spent: t.budget.spent,
     })
 }
