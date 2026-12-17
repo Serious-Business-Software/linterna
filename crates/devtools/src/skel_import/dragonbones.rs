@@ -8,7 +8,7 @@ use super::dragonbones_anim::Clock;
 use super::{Features, ImportError, Imported, Obj, Read, check_depth};
 use fixed::Fx;
 use game::Rgba;
-use skel::{BoneData, Inherit, Local, SkeletonData, SlotData};
+use skel::{BoneData, EventData, Inherit, Local, SkeletonData, SlotData};
 
 const ONE: i64 = 65536;
 const TOP_LEVEL: [&str; 7] = [
@@ -61,6 +61,7 @@ pub fn import(
         size,
         features: &mut features,
         shown: Vec::new(),
+        events: Vec::new(),
         bones: Vec::new(),
         slots: Vec::new(),
     };
@@ -73,7 +74,7 @@ pub fn import(
     if rate <= 0 {
         return Err(ImportError::one(format!("{}: frame rate {rate}", arm.what)));
     }
-    let animations = r.animations(&arm, Clock(i64::from(rate)))?;
+    let animations = r.animations(&arm, &ik, Clock(i64::from(rate)))?;
     let data = SkeletonData {
         name: name.to_string(),
         bones: std::mem::take(&mut r.bones),
@@ -81,7 +82,7 @@ pub fn import(
         skins,
         animations,
         ik,
-        events: Vec::new(),
+        events: std::mem::take(&mut r.events),
         source: Some(format!("dragonbones {version}")),
         fingerprint: 0,
     };
@@ -124,6 +125,8 @@ pub(super) struct Reader<'s, 'f, 'i> {
     pub(super) slots: Vec<SlotData>,
     /// Each slot's setup display index, until `attach` names it.
     pub(super) shown: Vec<i32>,
+    /// The events met so far in the animations, in that order.
+    pub(super) events: Vec<EventData>,
 }
 
 /// `v` as an `i32`, or an error naming `what`.

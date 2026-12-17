@@ -8693,3 +8693,11 @@ Plan: SK-18b is split, because the animation reader is over 300 lines: 18b1 bone
 First failing test: `crates/devtools/tests/dragonbones_import_anim.rs` (the committed `.skel.json` byte for byte; keys, times, mirrored values, the shorter-way rotation, skew, Bezier control points, stepped frames; six features refused together or ignored; six bad animations); on the parent it fails because the reader writes no animations and refuses nothing (`the_anim_export_imports_to_its_skel_json` differs at `animations`).
 
 Results: `cargo test -p devtools` (pass). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass). Engine lines: 265 added, 8 removed.
+
+## [SK-18b2] The DragonBones reader: IK and event timelines
+
+Plan: `crates/devtools/src/skel_import/dragonbones_events.rs` reads each animation's `ik` timelines and its own `frame` list. An IK frame's `weight` becomes an `IkMix` key with the frame's tween, and its `bendPositive`, inverted like the setup's, an `IkBend` key. DragonBones has no event definitions, so every event name met in a frame's `events` becomes one, in the order met, with no default values; a key's first int and first string are its values, and more of either, or floats, are a named feature, as are sound events (`sound`), animation actions (`action`) and the action list (`actions`). An event's `bone` places it in DragonBones; Linterna's events have no place, so it is not read. A timeline's keys need distinct times, so a frame's second event goes in a second event timeline, which rule 16's key order fires after the first. The fixture `anim_events_ske.json` is the 18b1 fixture with IK and event frames added. SK-18b1's test named `ik` as an unknown animation key; that fix (now `slotz`) is folded into the unmerged SK-18b1 commit.
+
+First failing test: `crates/devtools/tests/dragonbones_import_anim_events.rs` (the committed `.skel.json`, IK mix and bend keys, events in the order met with their values, two event timelines for one frame's two events, four features refused together or ignored, five bad exports); on the parent it fails because `ik` and `frame` are unknown animation keys.
+
+Results: `cargo test -p devtools` (pass). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass). Engine lines: 129 added, 7 removed.

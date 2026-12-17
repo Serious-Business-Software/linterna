@@ -6,6 +6,7 @@
 
 pub mod dragonbones;
 mod dragonbones_anim;
+mod dragonbones_events;
 mod dragonbones_mesh;
 mod dragonbones_skins;
 pub mod spine;

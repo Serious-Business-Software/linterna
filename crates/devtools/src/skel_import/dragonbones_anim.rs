@@ -11,11 +11,13 @@
 use super::dragonbones::{Reader, fit};
 use super::{ImportError, Obj, Read, length, number};
 use serde_json::value::RawValue;
-use skel::{Animation, Bezier, BoneChannel, Curve, Key, Timeline};
+use skel::{Animation, Bezier, BoneChannel, Curve, IkData, Key, Timeline};
 
 const ONE: i64 = 65536;
 /// The keys of a 5.5 animation that this part reads.
-const ANIMATION_KEYS: [&str; 7] = [
+const ANIMATION_KEYS: [&str; 9] = [
+    "ik",
+    "frame",
     "name",
     "duration",
     "playTimes",
@@ -214,7 +216,12 @@ impl Reader<'_, '_, '_> {
         Ok(())
     }
 
-    pub(super) fn animations(&mut self, arm: &Obj, clock: Clock) -> Read<Vec<Animation>> {
+    pub(super) fn animations(
+        &mut self,
+        arm: &Obj,
+        ik: &[IkData],
+        clock: Clock,
+    ) -> Read<Vec<Animation>> {
         let mut out = Vec::new();
         for raw in arm.items("animation")? {
             let a = Obj::parse(raw.get(), "an animation")?;
@@ -233,7 +240,9 @@ impl Reader<'_, '_, '_> {
             if a.num("scale", ONE, ONE as i32)? != ONE as i32 {
                 self.features.unsupported("animation time scales", &a.what);
             }
-            let timelines = self.bone_timelines(&a, clock)?;
+            let mut timelines = self.bone_timelines(&a, clock)?;
+            timelines.extend(self.ik_timelines(&a, ik, clock)?);
+            timelines.extend(self.event_timelines(&a, clock)?);
             let duration_us = clock.us(i64::from(a.int("duration", 1)?.max(0)), &a.what)?;
             out.push(Animation {
                 name,
