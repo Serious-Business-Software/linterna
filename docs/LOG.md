@@ -9139,3 +9139,13 @@ First failing test: `crates/goals_remote/tests/worker_protocol.rs` (a shard serv
 Results: `cargo test -p goals_remote` (3 passed); `cargo clippy -p goals_remote --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-new-member goals_remote`.
+
+## [DG-13b1] The hosts file
+
+Plan: the plan's DG-13b (the SSH executor) is over 300 source lines, so it is split: DG-13b1 (this step) is the hosts file and how a host is reached, DG-13b2 the executor, DG-13b3 the command line. `goals_remote::hosts`: `Host { name, destination, jobs, timeout_seconds, dir, command }` and `HostsFile { hosts }`, read from JSON with unknown fields refused (rule 21: the engine has no TOML parser); `Launch`, a function from a host and a shell command to the process that runs it there, so tests can reach a host without a network; `ssh`, the default launcher (`ssh -T -o BatchMode=yes -- <destination> <command>`: no terminal, no password prompt, and a destination can never be read as an option); `shell_quote` and `shell_dir` (a leading `~/` stays outside the quotes so the remote shell expands it).
+
+First failing test: `crates/goals_remote/tests/hosts_file.rs` (a hosts file reads as JSON and refuses an unknown field; `ssh` builds the expected argument list; quoting keeps a directory one shell word, `'` and `$(...)` included, and leaves `~/` expandable); fails to compile on the parent (`E0432` unresolved import `goals_remote::hosts`).
+
+Results: `cargo test -p goals_remote` (6 passed); `cargo clippy -p goals_remote --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
