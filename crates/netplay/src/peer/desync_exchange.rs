@@ -140,25 +140,40 @@ impl<G: Game> Peer<G> {
                 let local = self.slice_local_hashes(win_start, desync_tick);
                 ex.chunks.insert(self.me, (win_start, local));
             }
-            let expected_len = (desync_tick.saturating_sub(win_start) as usize) + 1;
-            let mut aligned = BTreeMap::new();
+            let full_expected = (desync_tick.saturating_sub(win_start) as usize) + 1;
             let mut partial = !all_recv;
+            let mut report_win_start = win_start;
+            for &(st, ref list) in ex.chunks.values() {
+                if st > win_start {
+                    partial = true;
+                    if st <= desync_tick && !list.is_empty() {
+                        report_win_start = report_win_start.max(st);
+                    }
+                }
+            }
+            let aligned_len = (desync_tick.saturating_sub(report_win_start) as usize) + 1;
+            let mut aligned = BTreeMap::new();
             for (peer, (st, list)) in ex.chunks {
-                let slice = if st <= win_start {
-                    let skip = (win_start - st) as usize;
-                    list.get(skip..).unwrap_or(&[]).to_vec()
+                let slice: Vec<StateHash> = if st <= report_win_start {
+                    let skip = (report_win_start - st) as usize;
+                    list.get(skip..)
+                        .unwrap_or(&[])
+                        .iter()
+                        .take(aligned_len)
+                        .copied()
+                        .collect()
                 } else {
                     partial = true;
-                    list
+                    Vec::new()
                 };
-                if slice.len() < expected_len {
+                if slice.len() < aligned_len || aligned_len < full_expected {
                     partial = true;
                 }
                 aligned.insert(peer, slice);
             }
             self.checksums.report = Some(build_desync_report(
                 self.me,
-                win_start,
+                report_win_start,
                 desync_tick,
                 ex.reason.clone(),
                 aligned,
@@ -173,12 +188,12 @@ impl<G: Game> Peer<G> {
 
     fn compute_window_start(&self, ms: &MatchStart, start_tick: u32, desync_tick: u32) -> u32 {
         let floor = desync_tick.saturating_sub(u32::from(ms.checksum_every));
-        self.checksums
+        let agreed_before = self
+            .checksums
             .last_agreed
-            .unwrap_or(start_tick)
-            .min(desync_tick)
-            .max(floor)
-            .max(start_tick)
+            .filter(|&la| la < desync_tick)
+            .unwrap_or(floor);
+        agreed_before.max(floor).max(start_tick).min(desync_tick)
     }
 
     fn slice_local_hashes(&self, win_start: u32, desync_tick: u32) -> Vec<StateHash> {

@@ -47,7 +47,15 @@ impl<G: Game> Peer<G> {
     }
 
     pub(crate) fn on_checksum(&mut self, from: PeerId, tick: u32, hash: StateHash, now_ms: u64) {
-        if self.outcome.is_some() || self.match_start.is_none() {
+        if self.outcome.is_some() || self.checksums.exchange.is_some() {
+            return;
+        }
+        let Some(ms) = self.match_start.as_ref() else {
+            return;
+        };
+        let step = u32::from(ms.checksum_every);
+        if step == 0 || !tick.is_multiple_of(step) {
+            self.count_hostile(from, now_ms);
             return;
         }
         if self.checksums.remote.len() >= MAX_PENDING_CHECKSUMS
@@ -72,9 +80,11 @@ impl<G: Game> Peer<G> {
         let (start_tick, inputs, hashes) = tl.history();
         let local = record_digest_blocks(start_tick, inputs, hashes, None, ms.checksum_every);
         if let Some(diff_start) = compare_record_digests(&local, blocks) {
+            let diff_end =
+                diff_start.saturating_add(u32::from(ms.checksum_every).saturating_sub(1));
             self.begin_desync(
-                diff_start,
-                format!("record digest mismatch at block {diff_start}"),
+                diff_end,
+                format!("record digest mismatch in block {diff_start}..={diff_end}"),
                 now_ms,
                 true,
             );
@@ -156,6 +166,14 @@ impl<G: Game> Peer<G> {
                     true,
                 );
                 return;
+            }
+            if self.checksums.last_agreed.is_some_and(|la| tick <= la) {
+                continue;
+            }
+            if self.checksums.agreed_by.len() >= MAX_PENDING_CHECKSUMS
+                && !self.checksums.agreed_by.contains_key(&tick)
+            {
+                continue;
             }
             let set = self.checksums.agreed_by.entry(tick).or_default();
             set.insert(peer);
