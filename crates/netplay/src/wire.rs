@@ -1,7 +1,11 @@
 //! Hand-written little-endian wire codec for rollback netcode datagrams (rules 25, 26, 36).
 
+pub mod input;
+
 use crate::PeerId;
 use crate::start::PROTOCOL_VERSION;
+
+pub use input::{decode_slot_input, encode_slot_input};
 
 /// Two-byte magic prefix on every netplay datagram (rule 25).
 pub const MAGIC: [u8; 2] = *b"LN";
@@ -165,14 +169,37 @@ impl<'a> Reader<'a> {
         Ok(self.read_bytes(1)?[0])
     }
 
+    pub(crate) fn read_i8(&mut self) -> Result<i8, WireError> {
+        Ok(self.read_u8()? as i8)
+    }
+
     pub(crate) fn read_u16(&mut self) -> Result<u16, WireError> {
         let b = self.read_bytes(2)?;
         Ok(u16::from_le_bytes([b[0], b[1]]))
     }
 
+    pub(crate) fn read_i16(&mut self) -> Result<i16, WireError> {
+        let b = self.read_bytes(2)?;
+        Ok(i16::from_le_bytes([b[0], b[1]]))
+    }
+
     pub(crate) fn read_u32(&mut self) -> Result<u32, WireError> {
         let b = self.read_bytes(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    pub(crate) fn read_i32(&mut self) -> Result<i32, WireError> {
+        let b = self.read_bytes(4)?;
+        Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    pub(crate) fn read_bool_byte(&mut self, what: &'static str) -> Result<bool, WireError> {
+        let offset = self.pos;
+        match self.read_u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(WireError::InvalidValue { offset, what }),
+        }
     }
 
     pub(crate) fn finish(&self) -> Result<(), WireError> {

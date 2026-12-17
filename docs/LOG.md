@@ -7629,3 +7629,11 @@ Plan: split RN-8 into RN-8a (header, `WireError`, `DatagramKind`, bounded `Reade
 First failing test: `crates/netplay/tests/wire_header.rs`; failed to compile on RN-6d (`E0432` unresolved import `netplay::wire`).
 
 Results: all three tests in `crates/netplay/tests/wire_header.rs` pass (`header_round_trips`, `random_bytes_never_panic_header_decoder`, `header_rejects_malformed_inputs`). Checked `cargo test -p netplay` (all passing), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-8b] Add SlotInput, pointer and UiAction wire encoding
+
+Plan: implement rule 26's hand-written little-endian `SlotInput` codec in `crates/netplay/src/wire/input.rs` (presence byte, axes in `-1..=1`, buttons with lifecycle bits clear, canonical aim, 19-byte canonical `MouseInput` pointer, and tagged `UiAction` up to 30 bytes, capping any `SlotInput` at 58 bytes) plus signed/bool `Reader` methods in `crates/netplay/src/wire.rs`.
+
+First failing test: `crates/netplay/tests/wire_slot.rs`; failed to compile on RN-8a (`E0432` unresolved imports `encode_slot_input`, `decode_slot_input`).
+
+Results: all three tests in `crates/netplay/tests/wire_slot.rs` pass (`slot_input_round_trips_within_58_bytes`, `random_bytes_never_panic_slot_decoder`, `slot_input_rejects_non_canonical_and_hostile_bytes`). Checked `cargo test -p netplay` (all passing), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
