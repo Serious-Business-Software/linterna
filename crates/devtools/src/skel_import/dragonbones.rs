@@ -7,8 +7,7 @@
 use super::{Features, ImportError, Imported, Obj, Read, check_depth};
 use fixed::Fx;
 use game::Rgba;
-use skel::{BoneData, Inherit, Local, SkeletonData, Skin, SlotData};
-use std::collections::BTreeMap;
+use skel::{BoneData, Inherit, Local, SkeletonData, SlotData};
 
 const ONE: i64 = 65536;
 const TOP_LEVEL: [&str; 7] = [
@@ -30,7 +29,7 @@ pub fn import(
     name: &str,
     scale: &str,
     ignore: &[String],
-    _size: &dyn Fn(&str) -> Option<(u32, u32)>,
+    size: &dyn Fn(&str) -> Option<(u32, u32)>,
 ) -> Result<Imported, ImportError> {
     check_depth(text)?;
     let file = Obj::parse(text, "the export")?;
@@ -58,22 +57,24 @@ pub fn import(
     let mut features = Features::new(ignore);
     let mut r = Reader {
         scale,
+        size,
         features: &mut features,
+        shown: Vec::new(),
         bones: Vec::new(),
         slots: Vec::new(),
     };
     r.bones(&arm)?;
     r.slots(&arm)?;
+    let (skins, names) = r.skins(&arm)?;
+    r.attach(&names)?;
+    let ik = r.ik(&arm)?;
     let data = SkeletonData {
         name: name.to_string(),
         bones: std::mem::take(&mut r.bones),
         slots: std::mem::take(&mut r.slots),
-        skins: vec![Skin {
-            name: "default".to_string(),
-            attachments: BTreeMap::new(),
-        }],
+        skins,
         animations: Vec::new(),
-        ik: Vec::new(),
+        ik,
         events: Vec::new(),
         source: Some(format!("dragonbones {version}")),
         fingerprint: 0,
@@ -111,9 +112,12 @@ fn armature<'a>(file: &Obj<'a>, name: &str) -> Read<Obj<'a>> {
 
 pub(super) struct Reader<'s, 'f, 'i> {
     pub(super) scale: &'s str,
+    pub(super) size: &'s dyn Fn(&str) -> Option<(u32, u32)>,
     pub(super) features: &'f mut Features<'i>,
     pub(super) bones: Vec<BoneData>,
     pub(super) slots: Vec<SlotData>,
+    /// Each slot's setup display index, until `attach` names it.
+    pub(super) shown: Vec<i32>,
 }
 
 /// `v` as an `i32`, or an error naming `what`.
@@ -122,7 +126,7 @@ pub(super) fn fit(v: i64, what: &str) -> Read<i32> {
 }
 
 /// A boolean that some exports write as the text `"true"` or `"false"`.
-fn boolish(o: &Obj, key: &str, default: bool) -> Read<bool> {
+pub(super) fn boolish(o: &Obj, key: &str, default: bool) -> Read<bool> {
     match o.raw(key).map(|v| v.get()) {
         None => Ok(default),
         Some("true" | "\"true\"") => Ok(true),
@@ -219,6 +223,7 @@ impl Reader<'_, '_, '_> {
                     s.what
                 )));
             }
+            self.shown.push(index);
             let color = self.color(s.obj("color", format!("{} color", s.what))?.as_ref())?;
             self.slots.push(SlotData {
                 name,
