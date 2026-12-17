@@ -8919,3 +8919,13 @@ First failing test: `crates/goals/tests/status.rs` (contract tests 12 and 13: th
 Results: `cargo test -p goals --test status` (4 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-5a] The local executor
+
+Plan: rule 17 in `goals::exec`. `Batch { items: Vec<(candidate, profile, run)>, candidates }` and `trait Executor { fn run(&mut self, runner, file, batch) -> Result<Vec<RunRecord>, GoalsError> }` as the contract states them. `run_one` runs one item from scratch through `GoalRunner::run_item` inside `catch_unwind`, sets the record's `candidate` to the item's (DG-3b2 leaves it 0), and turns a panic into `GoalsError::RunPanicked { candidate, profile, run, message }` (the payload's `&str` or `String`). `LocalPool { jobs }` (`LocalPool::new(None)` is the available parallelism minus one, at least one; `Some(0)` becomes 1) runs `min(jobs, items)` scoped threads that take the next item index from an `AtomicUsize` and store each result in the item's own `Mutex` slot. After any failure an `AtomicBool` stops workers from taking new items, but each finishes its current one; since indices are handed out in increasing order, every item below a failing one has already been taken and finishes, so scanning the slots in order returns the lowest-index error, the same for any number of jobs. Nothing a worker does depends on which worker it is.
+
+First failing test: `crates/goals/tests/executor.rs` (contract tests 14's job-count half and 15: two candidates and two profiles interleaved, records in item order with candidate numbers set and equal to direct runs, identical for 1, 2, 3 and 8 jobs; the default and clamped job counts; a Corridor whose game seeds for runs 5 and 11 panic gives `RunPanicked` naming candidate 1, profile 1, run 5 (item 10) with 1 and 8 jobs; a candidate `init` refuses fails the batch at its first item with 1, 3 and 8 jobs); fails to compile on the parent (`E0432` unresolved import `goals::exec`).
+
+Results: `cargo test -p goals --test executor` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

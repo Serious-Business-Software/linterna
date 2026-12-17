@@ -8,6 +8,7 @@ pub mod accuracy;
 pub mod bot;
 pub mod conformance;
 pub mod error;
+pub mod exec;
 pub mod file;
 pub mod goal_check;
 pub mod metrics;
