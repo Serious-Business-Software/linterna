@@ -4,13 +4,33 @@ use crate::start::PROTOCOL_VERSION;
 use crate::wire::inputs_dg::{InputsDatagram, decode_inputs_body, encode_inputs_body};
 use crate::wire::runs::{encode_merged_run, read_merged_run};
 use crate::wire::{
-    DatagramKind, Header, MAX_DATAGRAM, Reader, WireError, encode_header, read_header,
+    DatagramKind, HEADER_LEN, Header, MAX_DATAGRAM, Reader, WireError, encode_header, read_header,
 };
 use fixed::StateHash;
 use game::Inputs;
 
 /// Maximum ticks carried per slot run or confirmed batch in one datagram (rules 17, 34).
 pub const MAX_RUN_TICKS: usize = 64;
+/// Fixed per-segment framing overhead inside a `Segment` datagram (seq + ack + flags + len).
+pub const SEGMENT_OVERHEAD: usize = 11;
+/// Maximum payload bytes carried by one `Segment` datagram (`MAX_DATAGRAM - HEADER_LEN - 11`).
+pub const MAX_SEGMENT_PAYLOAD: usize = MAX_DATAGRAM - HEADER_LEN - SEGMENT_OVERHEAD;
+/// Segment flag marking the first fragment of a reliable message.
+pub const SEG_FIRST: u8 = 1 << 0;
+/// Segment flag marking the last fragment of a reliable message.
+pub const SEG_LAST: u8 = 1 << 1;
+
+/// One segment of the per-link reliable ordered channel (rules 27, 27a).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SegmentDatagram {
+    /// 1-based data segment sequence number, or `0` for an ACK-only segment.
+    pub seq: u32,
+    /// Cumulative acknowledgement of the highest contiguous data `seq` received.
+    pub ack: u32,
+    /// Bit 0 (`SEG_FIRST`) and bit 1 (`SEG_LAST`); `0` for ACK-only segments.
+    pub frag_flags: u8,
+    pub payload: Vec<u8>,
+}
 
 /// Confirmed merged-input stream datagram for spectators and joiners (rules 26, 27a, 34).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,6 +48,7 @@ pub enum Datagram {
     Pong { stamp: u32 },
     Confirmed(ConfirmedDatagram),
     ConfirmedAck { ack_tick: Option<u32> },
+    Segment(SegmentDatagram),
 }
 
 impl Datagram {
@@ -39,6 +60,7 @@ impl Datagram {
             Self::Pong { .. } => DatagramKind::Pong,
             Self::Confirmed(_) => DatagramKind::Confirmed,
             Self::ConfirmedAck { .. } => DatagramKind::ConfirmedAck,
+            Self::Segment(_) => DatagramKind::Segment,
         }
     }
 }
@@ -78,6 +100,7 @@ pub fn encode_datagram(header: &Header, datagram: &Datagram) -> Result<Vec<u8>, 
             }
             None => out.push(0),
         },
+        Datagram::Segment(seg) => encode_segment_body(seg, &mut out)?,
     }
     if out.len() > MAX_DATAGRAM {
         return Err(WireError::Oversize {
@@ -115,12 +138,7 @@ pub fn decode_datagram(bytes: &[u8]) -> Result<(Header, Datagram), WireError> {
             };
             Datagram::ConfirmedAck { ack_tick }
         }
-        other => {
-            return Err(WireError::UnknownKind {
-                offset: 4,
-                kind: other as u8,
-            });
-        }
+        DatagramKind::Segment => Datagram::Segment(decode_segment_body(&mut r)?),
     };
     r.finish()?;
     Ok((header, body))
@@ -244,4 +262,57 @@ pub(crate) fn read_bounded_count(
         });
     }
     Ok(count)
+}
+
+fn encode_segment_body(seg: &SegmentDatagram, out: &mut Vec<u8>) -> Result<(), WireError> {
+    if seg.payload.len() > MAX_SEGMENT_PAYLOAD
+        || (seg.frag_flags & !(SEG_FIRST | SEG_LAST)) != 0
+        || (seg.seq == 0 && (seg.frag_flags != 0 || !seg.payload.is_empty()))
+    {
+        return Err(WireError::InvalidValue {
+            offset: out.len(),
+            what: "invalid SegmentDatagram",
+        });
+    }
+    out.extend_from_slice(&seg.seq.to_le_bytes());
+    out.extend_from_slice(&seg.ack.to_le_bytes());
+    out.push(seg.frag_flags);
+    out.extend_from_slice(&(seg.payload.len() as u16).to_le_bytes());
+    out.extend_from_slice(&seg.payload);
+    Ok(())
+}
+
+fn decode_segment_body(r: &mut Reader<'_>) -> Result<SegmentDatagram, WireError> {
+    let seq = r.read_u32()?;
+    let ack = r.read_u32()?;
+    let flags_off = r.pos();
+    let frag_flags = r.read_u8()?;
+    if (frag_flags & !(SEG_FIRST | SEG_LAST)) != 0 {
+        return Err(WireError::InvalidValue {
+            offset: flags_off,
+            what: "unknown segment frag_flags bits",
+        });
+    }
+    let len_off = r.pos();
+    let len = usize::from(r.read_u16()?);
+    if len > MAX_SEGMENT_PAYLOAD || len > r.remaining() {
+        return Err(WireError::TooLong {
+            offset: len_off,
+            claimed: len,
+            remaining: r.remaining(),
+        });
+    }
+    if seq == 0 && (frag_flags != 0 || len != 0) {
+        return Err(WireError::InvalidValue {
+            offset: flags_off,
+            what: "ACK-only segment must have zero flags and empty payload",
+        });
+    }
+    let payload = r.read_bytes(len)?.to_vec();
+    Ok(SegmentDatagram {
+        seq,
+        ack,
+        frag_flags,
+        payload,
+    })
 }

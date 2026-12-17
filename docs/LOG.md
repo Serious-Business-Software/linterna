@@ -7693,3 +7693,11 @@ Plan: complete RN-9 by adding `crates/netplay/src/conformance/transport.rs` (`Tr
 First failing test: `crates/netplay/tests/transport_loopback.rs` (contract test 18); failed to compile on RN-9c (`E0432` unresolved import `netplay::conformance::transport`).
 
 Results: `transport_conformance_loopback` in `crates/netplay/tests/transport_loopback.rs` passes on both perfect and delayed/jittered `SimNet` links. Checked `cargo test --locked -p netplay --test transport_loopback`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10a-1] Add SegmentDatagram wire codec
+
+Plan: split RN-10a into RN-10a-1 (`SegmentDatagram` wire codec in `wire/datagram.rs`), RN-10a-2 (`ReliableChannel` outbound fragmentation, in-flight window, backoff, rate limit, and silence detection), and RN-10a-3 (`ReliableChannel::receive` out-of-order reassembly and framing hardening) so each commit stays cleanly under 300 changed lines of engine source without compression. Add `SegmentDatagram`, `SEGMENT_OVERHEAD = 11`, `MAX_SEGMENT_PAYLOAD = 1177`, `SEG_FIRST`, `SEG_LAST`, and `Datagram::Segment` encoding/decoding with bounds checks (rules 25, 27, 27a, 36).
+
+First failing test: `crates/netplay/tests/wire_segment.rs`; failed to compile on RN-9d (`E0432` unresolved `SegmentDatagram`, `MAX_SEGMENT_PAYLOAD`, `SEG_FIRST`, `SEG_LAST`, `SEGMENT_OVERHEAD` and `E0599` missing `Datagram::Segment`).
+
+Results: both tests in `crates/netplay/tests/wire_segment.rs` pass (`segment_datagram_round_trips` proptest and `segment_datagram_bounds_and_ack_only`). Checked `cargo test --locked -p netplay --test wire_segment`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

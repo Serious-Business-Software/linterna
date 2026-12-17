@@ -9,8 +9,8 @@ use crate::PeerId;
 use crate::start::PROTOCOL_VERSION;
 
 pub use datagram::{
-    ConfirmedDatagram, Datagram, MAX_RUN_TICKS, decode_datagram, encode_confirmed_trimmed,
-    encode_datagram,
+    ConfirmedDatagram, Datagram, MAX_RUN_TICKS, MAX_SEGMENT_PAYLOAD, SEG_FIRST, SEG_LAST,
+    SEGMENT_OVERHEAD, SegmentDatagram, decode_datagram, encode_confirmed_trimmed, encode_datagram,
 };
 pub use input::{decode_slot_input, encode_slot_input};
 pub use inputs_dg::{
