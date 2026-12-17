@@ -9550,3 +9550,11 @@ Plan: second half of the lane 3 review fixes. Add `SyncDetail` and `sync_test_de
 First failing tests: `crates/netplay/tests/rn10c_sync_detail.rs` failed to compile on `RN-10c-1` (`E0432`: unresolved `SyncDetail`, `sync_test_detailed`), and `crates/netplay/tests/rn10c_reliable.rs` failed at runtime on the parent (`link must not read silent 100 ms after an advancing cumulative ack`).
 
 Results: `cargo test -p netplay` (all 29 test binaries pass, including `rn10c_sync_detail` and `rn10c_reliable`), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 159 lines (+134/-25).
+
+## [RN-11-1] Add Peer seam types, LinkCaps, RoomMember, and protocol constants
+
+Plan: first part of RN-11 (split into `RN-11-1` seam types, `RN-11-2` `Peer` constructors/accessors, `RN-11-3` handshake state machine, and `RN-11-4` pre-start pings and `MatchHarness` to stay well under 300 changed engine lines per commit). Add `crates/netplay/src/peer/types.rs` and `crates/netplay/src/peer.rs` exporting `LinkCaps`, `RoomMember`, `Role`, `Dest`, `JoinRole`, `MatchEnd`, `Update`, `PeerLinkStatus`, `NetStatus`, and the contract's named timing/rate/budget constants (`HANDSHAKE_PING_INTERVAL_MS`, `READY_PING_SAMPLES`, `READY_PING_TIMEOUT_MS`, `READY_DEFAULT_RTT_MS`, `START_READY_TIMEOUT_MS`, `RTT_WINDOW`, `KEEPALIVE_INTERVAL_MS`, `MAX_INPUT_DATAGRAMS_PER_SEC`, `MAX_DATAGRAMS_PER_SEC`, `MAX_SPECTATOR_DATAGRAMS_PER_SEC`, `STALL_WAITING_TICKS`, `HOSTILE_LIMIT`, `HOSTILE_WINDOW_MS`, `DESYNC_EXCHANGE_TIMEOUT_MS`).
+
+First failing test: `crates/netplay/tests/peer_types.rs` (and `peer_handshake_basic.rs` on parent `70034e5b`) failed to compile on `RN-10c-2` with `E0432` unresolved import `netplay::peer`.
+
+Results: `cargo test -p netplay --test peer_types` (1 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 155 lines (+155/-0).
