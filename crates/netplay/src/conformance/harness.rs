@@ -2,7 +2,7 @@
 
 use crate::peer::{Dest, MatchEnd, NetStatus, Peer, Role, Update};
 use crate::sim::SimNet;
-use crate::{Group, MatchStart, PeerId, SlotInput};
+use crate::{DesyncReport, Group, MatchStart, PeerId, SlotInput};
 use game::Game;
 use game::replay::GameReplay;
 use std::collections::BTreeMap;
@@ -24,6 +24,7 @@ pub trait HarnessPeer {
     fn status(&self) -> NetStatus;
     fn match_start(&self) -> Option<&MatchStart>;
     fn outcome(&self) -> Option<&MatchEnd>;
+    fn desync_report(&self) -> Option<&DesyncReport>;
     fn record(&self) -> Option<GameReplay>;
     fn current_tick(&self) -> u32;
     fn confirmed(&self) -> Option<u32>;
@@ -55,6 +56,9 @@ impl<G: Game> HarnessPeer for Peer<G> {
     }
     fn outcome(&self) -> Option<&MatchEnd> {
         Peer::outcome(self)
+    }
+    fn desync_report(&self) -> Option<&DesyncReport> {
+        Peer::desync_report(self)
     }
     fn record(&self) -> Option<GameReplay> {
         self.timeline().and_then(|tl| tl.record())
@@ -275,6 +279,9 @@ impl MatchHarness {
     }
     pub fn outcome(&self, peer: PeerId) -> Option<&MatchEnd> {
         self.peers[&peer].peer.outcome()
+    }
+    pub fn desync_report(&self, peer: PeerId) -> Option<&DesyncReport> {
+        self.peers[&peer].peer.desync_report()
     }
     pub fn record(&self, peer: PeerId) -> Option<GameReplay> {
         self.peers[&peer].peer.record()

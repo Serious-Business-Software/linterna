@@ -145,6 +145,12 @@ impl<G: Game> Peer<G> {
             ControlMessage::Checksum { tick, hash } => {
                 self.on_checksum(from, tick, hash, now_ms);
             }
+            ControlMessage::Desync { tick, reason } => {
+                self.on_desync_msg(tick, reason, now_ms);
+            }
+            ControlMessage::ReplayChunk { start_tick, hashes } => {
+                self.on_replay_chunk(from, start_tick, hashes, now_ms);
+            }
             ControlMessage::RecordDigest { blocks } => {
                 self.on_record_digest(from, &blocks, now_ms);
             }

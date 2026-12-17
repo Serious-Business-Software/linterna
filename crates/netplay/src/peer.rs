@@ -1,6 +1,7 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
 mod checksum;
+mod desync_exchange;
 mod guard;
 mod handshake;
 mod inputs;

@@ -1,8 +1,9 @@
 //! Periodic confirmed checksums and `RecordDigest` comparison (rollback netcode rules 20, 22, 23).
 
 use crate::control::ControlMessage;
-use crate::desync::{compare_record_digests, record_digest_blocks};
-use crate::peer::{MatchEnd, Peer};
+use crate::desync::{DesyncReport, compare_record_digests, record_digest_blocks};
+use crate::peer::Peer;
+use crate::peer::desync_exchange::DesyncExchange;
 use crate::{MatchStart, PeerId};
 use fixed::StateHash;
 use game::Game;
@@ -16,6 +17,8 @@ pub(crate) struct ChecksumState {
     remote: BTreeMap<(PeerId, u32), StateHash>,
     agreed_by: BTreeMap<u32, BTreeSet<PeerId>>,
     pub(crate) last_agreed: Option<u32>,
+    pub(crate) exchange: Option<DesyncExchange>,
+    pub(crate) report: Option<DesyncReport>,
 }
 
 impl<G: Game> Peer<G> {
@@ -56,7 +59,7 @@ impl<G: Game> Peer<G> {
         self.check_pending_checksums(now_ms);
     }
 
-    pub(crate) fn on_record_digest(&mut self, _from: PeerId, blocks: &[(u32, u64)], _now_ms: u64) {
+    pub(crate) fn on_record_digest(&mut self, _from: PeerId, blocks: &[(u32, u64)], now_ms: u64) {
         if self.outcome.is_some() {
             return;
         }
@@ -69,10 +72,12 @@ impl<G: Game> Peer<G> {
         let (start_tick, inputs, hashes) = tl.history();
         let local = record_digest_blocks(start_tick, inputs, hashes, None, ms.checksum_every);
         if let Some(diff_start) = compare_record_digests(&local, blocks) {
-            self.outcome = Some(MatchEnd::Desync {
-                tick: diff_start,
-                reason: format!("record digest mismatch at block {diff_start}"),
-            });
+            self.begin_desync(
+                diff_start,
+                format!("record digest mismatch at block {diff_start}"),
+                now_ms,
+                true,
+            );
         }
     }
 
@@ -91,7 +96,9 @@ impl<G: Game> Peer<G> {
             };
             (tl.history().0, tl.confirmed())
         };
-        if let Some(c) = confirmed {
+        if self.checksums.exchange.is_none()
+            && let Some(c) = confirmed
+        {
             let first = start_tick.div_ceil(step).saturating_mul(step);
             let mut next = *self.checksums.next_send_tick.get_or_insert(first);
             while next <= c {
@@ -114,9 +121,10 @@ impl<G: Game> Peer<G> {
             self.checksums.next_send_tick = Some(next);
             self.check_pending_checksums(now_ms);
         }
+        self.step_desync_exchange(&ms, now_ms);
     }
 
-    fn check_pending_checksums(&mut self, _now_ms: u64) {
+    fn check_pending_checksums(&mut self, now_ms: u64) {
         let Some(ms) = self.match_start.clone() else {
             return;
         };
@@ -141,10 +149,12 @@ impl<G: Game> Peer<G> {
                 continue;
             };
             if local_hash != remote_hash {
-                self.outcome = Some(MatchEnd::Desync {
+                self.begin_desync(
                     tick,
-                    reason: format!("checksum mismatch at tick {tick}"),
-                });
+                    format!("checksum mismatch at tick {tick}"),
+                    now_ms,
+                    true,
+                );
                 return;
             }
             let set = self.checksums.agreed_by.entry(tick).or_default();

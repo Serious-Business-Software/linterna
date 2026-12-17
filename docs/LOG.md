@@ -9662,3 +9662,11 @@ Plan: second part of RN-14 (split into `RN-14-1` data model, `RN-14-2` periodic 
 First failing test: `crates/netplay/tests/peer_checksums.rs` failed to compile on `RN-14-1` (`E0599`: no associated item `resumed` on `Peer<Counter>`).
 
 Results: `cargo test -p netplay --test peer_checksums --test desync_report` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 244 lines (+236/-8).
+
+## [RN-14-3] Implement Desync broadcast, state freeze, and ReplayChunk report exchange
+
+Plan: final part of RN-14. Add `crates/netplay/src/peer/desync_exchange.rs` and wire it into `peer.rs`, `peer/checksum.rs`, `peer/handshake.rs`, `peer/inputs.rs`, and `conformance/harness.rs` (`HarnessPeer::desync_report`, `MatchHarness::desync_report`): only slot owners send `Desync` reliably to all (spectators stop and report locally without sending, rule 23); on desync, freeze presentation past `desync_tick` while continuing to confirm ticks up to `desync_tick`; exchange confirmed hashes over `[last_agreed_checksum_tick..=desync_tick]` (at most `checksum_every + 1` hashes) via `ReplayChunk`; assemble `DesyncReport` with `first_differing_tick`, 3+-peer `majority_hash`, and `partial` flag on `DESYNC_EXCHANGE_TIMEOUT_MS` (10 s) timeout (rule 24).
+
+First failing test: `crates/netplay/tests/peer_desync.rs` failed to compile on `RN-14-2` (`E0599`: no method `desync_report` on `MatchHarness`).
+
+Results: `cargo test -p netplay` (all 44 test binaries pass, including `peer_desync` conformance test 24 for tick-500 drift, 3-peer majority hash, and 216,000-tick match desyncing within 10 s virtual time), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 265 lines (+246/-19).

@@ -1,6 +1,6 @@
 //! Per-tick input scheduling, player-group input exchange, acks, keep-alive, and conflict handling (rules 4, 11, 17, 36).
 
-use crate::peer::{Dest, KEEPALIVE_INTERVAL_MS, MatchEnd, Peer, Role};
+use crate::peer::{Dest, KEEPALIVE_INTERVAL_MS, Peer, Role};
 use crate::start::PROTOCOL_VERSION;
 use crate::wire::{
     DatagramKind, Header, InputsDatagram, MAX_RUN_TICKS, SlotAck, SlotRun, encode_inputs_trimmed,
@@ -104,10 +104,12 @@ impl<G: Game> Peer<G> {
                 match res {
                     Ok(()) => self.inputs.note_received(slot, tick),
                     Err(NetError::Conflict { slot, tick }) => {
-                        self.outcome = Some(MatchEnd::Desync {
+                        self.begin_desync(
                             tick,
-                            reason: format!("conflicting input for slot {slot} at tick {tick}"),
-                        });
+                            format!("conflicting input for slot {slot} at tick {tick}"),
+                            now_ms,
+                            true,
+                        );
                         return;
                     }
                     Err(_) => {
@@ -140,8 +142,13 @@ impl<G: Game> Peer<G> {
         self.inputs.ensure_init(start_tick, ms.input_delay);
 
         let cur_before = self.timeline.as_ref().map_or(0, |tl| tl.current_tick());
-        let slowed = self.check_slowdown(&ms, cur_before, due_ticks);
-        let effective_due = due_ticks.saturating_sub(u32::from(slowed));
+        let (slowed, effective_due) = if let Some(ex) = &self.checksums.exchange {
+            let need = ex.desync_tick.saturating_add(1).saturating_sub(cur_before);
+            (false, due_ticks.min(need))
+        } else {
+            let s = self.check_slowdown(&ms, cur_before, due_ticks);
+            (s, due_ticks.saturating_sub(u32::from(s)))
+        };
 
         let mut captured: Vec<(usize, u32, SlotInput)> = Vec::new();
         let (ran, reran, stalled, current_tick) = {
