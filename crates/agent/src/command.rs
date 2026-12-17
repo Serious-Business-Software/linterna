@@ -77,6 +77,14 @@ pub enum Command {
         tests: Option<PathBuf>,
         expect: Option<String>,
     },
+    /// Design by goals: `evaluate` a goals file's base config with its bots, or `tune` its parameters toward its
+    /// goals, writing the report under `.linterna/goals/` in the root. Give the file by `path` or the document inline
+    /// as `goals`. At most 20,000 runs (held-out reserve included); larger budgets belong to `linterna goals`.
+    Goals {
+        action: GoalsAction,
+        path: Option<PathBuf>,
+        goals: Option<Value>,
+    },
     /// Close a session.
     Close { session: String },
     /// List a session's widgets: one line each with its role, id, rectangle, text, value and flags, laid out for
@@ -155,6 +163,24 @@ pub struct BotInfo {
     pub about: String,
 }
 
+/// What a `goals` command does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalsAction {
+    Evaluate,
+    Tune,
+}
+
+/// A replay a goals report kept: `load` it at `tick` to open the moment it shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct KeptReplay {
+    pub path: PathBuf,
+    pub tick: u32,
+    pub profile: String,
+    pub run: u32,
+    pub reasons: Vec<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "response", rename_all = "snake_case")]
 pub enum Response {
@@ -221,6 +247,15 @@ pub enum Response {
     Ui {
         tick: u32,
         widgets: String,
+        warnings: Vec<String>,
+    },
+    /// The answer to `goals`: the report's path, its goal table, why a tune stopped, the kept replays and the
+    /// report's warnings. It carries no timing, so the same call gives the same answer.
+    Goals {
+        report: PathBuf,
+        goals: Value,
+        stop: Option<String>,
+        kept: Vec<KeptReplay>,
         warnings: Vec<String>,
     },
 }

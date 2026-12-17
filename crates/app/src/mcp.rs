@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 15] = [
+const TOOLS: [(&str, &str); 16] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -34,6 +34,7 @@ const TOOLS: [(&str, &str); 15] = [
     ("repro", "reproduced"),
     ("close", "closed"),
     ("ui", "ui"),
+    ("goals", "goals"),
 ];
 
 /// What the server tells a client about itself when it connects, so an agent can start without other docs.
@@ -51,7 +52,9 @@ the report reproduces bit for bit, then writes a test that pins its hash, or wit
 \"/alive == true\") one that asserts it at the report tick and fails until the bug is fixed. \
 `close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object \
 drives them with an optional `ui` action such as {\"activate\": \"menu.play\"} (a widget named by key or key#index) or \
-{\"navigate\": \"down\"}, and `step` answers list any dropped action in `ui_rejected`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+{\"navigate\": \"down\"}, and `step` answers list any dropped action in `ui_rejected`. `goals` evaluates or tunes a \
+goals file (by `path` or inline as `goals`) with a game's bots (listed by `games`) and answers with the report's goal \
+table and kept replays, which `load` opens at their `tick`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
 
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.
@@ -256,6 +259,17 @@ fn summary(r: &Response) -> String {
         Response::Ui { tick, widgets, .. } => {
             format!("{} widgets at tick {tick}", widgets.lines().count())
         }
+        Response::Goals {
+            report,
+            goals,
+            kept,
+            ..
+        } => format!(
+            "{} goals, {} kept replays, report {}",
+            goals.as_array().map_or(0, Vec::len),
+            kept.len(),
+            report.display()
+        ),
     }
 }
 
@@ -330,7 +344,8 @@ struct Linterna {
 
 impl Linterna {
     fn new(root: &Path, registry: agent::Registry) -> Result<Linterna, AgentError> {
-        let engine = Engine::with_root(registry, root)?;
+        let engine =
+            Engine::with_root(registry, root)?.with_goals_source(crate::goals_cmd::git_source);
         Ok(Linterna {
             engine: Arc::new(Mutex::new(engine)),
             tools: tools(),

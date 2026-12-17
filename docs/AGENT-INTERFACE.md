@@ -227,6 +227,18 @@ Drive the widgets through `step`. An inputs object's `ui` holds one action for t
 
 `capture` draws the widgets over the frame as they look once settled, with the default theme.
 
+### goals
+
+Design by goals: plays a game many times with one of its goal bots (`games` lists them) at the skill profiles a goals file names, and measures its goals (see `docs/goals-format.md`). `action` is `evaluate` (the file's base config, on `budget.runs_per_eval` runs per profile) or `tune` (searches the file's `params` toward its goals within `budget.max_runs`). Give the file as `path`, inside the root, or the document inline as `goals`. The report, its kept replays, heat maps and curves are written to `.linterna/goals/<name>-<digest>/` under the root, `<name>` being the file's name without `.goals.json` (the game's name after `inline-` for an inline document, as `inline-pong`) and `<digest>` the evaluation's, so the same call writes the same folder; a folder holding a different report is refused. The answer is the report's path, its goal table (each goal's result `after`, and `before` for a tune's base), why a tune stopped (`stop`, null for an evaluation), the kept replays (`load` one at its `tick` to open the moment it shows) and the report's warnings; it carries no timing. A call may spend at most 20,000 runs, the held-out reserve of a tune included (rule 22a of the contract); `linterna goals` on the command line takes larger budgets. A novice tracker returning Pong's first ball, over 16 runs of at most 5 seconds:
+
+```json
+{"command": "goals", "action": "evaluate", "goals": {"version": 1, "game": "pong", "seed": 7, "config": {"p1": "human", "p2": "bot", "win_score": 3}, "players": [{"slot": 0, "bot": "pong-tracker"}], "profiles": {"novice": "novice"}, "run": {"stops": [{"event": {"kind": "win"}}], "max_seconds": 5}, "metrics": {"return": {"time_to": {"event": {"kind": "paddle_hit", "id": 0}}}}, "goals": [{"name": "a novice returns the first ball", "profile": "novice", "metric": "return", "stat": {"rate": "reached"}, "target": {"at_least": 500}, "unit": "per_mille"}], "budget": {"runs_per_eval": 16}}}
+```
+
+```json
+{"response": "goals", "report": "<root>/.linterna/goals/inline-pong-82a29f0d2db3f2c0/report.json", "goals": [{"name": "a novice returns the first ball", "profile": "novice", "metric": "return", "target": {"at_least": 500}, "unit": "per_mille", "weight": 1, "after": {"runs": 16, "censored": 10, "missing": 0, "estimate": {"at": 375}, "interval": [{"at": 184}, {"at": 614}], "status": "uncertain"}}], "stop": null, "kept": [{"path": "<root>/.linterna/goals/inline-pong-82a29f0d2db3f2c0/replays/novice-0.json", "tick": 300, "profile": "novice", "run": 0, "reasons": ["nearest the median of return", "stopped by the tick limit"]}, {"path": "<root>/.linterna/goals/inline-pong-82a29f0d2db3f2c0/replays/novice-1.json", "tick": 300, "profile": "novice", "run": 1, "reasons": ["stopped by the tick limit"]}, {"path": "<root>/.linterna/goals/inline-pong-82a29f0d2db3f2c0/replays/novice-2.json", "tick": 300, "profile": "novice", "run": 2, "reasons": ["stopped by the tick limit"]}], "warnings": []}
+```
+
 ### close
 
 Ends a session and frees it. Its id is never reused.

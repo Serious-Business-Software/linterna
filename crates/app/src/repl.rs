@@ -44,7 +44,8 @@ pub(crate) fn run_repl_with_registry(
     mut out: impl Write,
     registry: agent::Registry,
 ) -> anyhow::Result<()> {
-    let mut engine = Engine::with_root(registry, root)?;
+    let mut engine =
+        Engine::with_root(registry, root)?.with_goals_source(crate::goals_cmd::git_source);
     let mut bytes = Vec::new();
     loop {
         bytes.clear();

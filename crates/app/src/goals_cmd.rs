@@ -114,13 +114,18 @@ fn tree(dir: &Path) -> Tree {
 /// The code a report was made with (rule 20): the engine checkout this binary was built from, and the game's checkout,
 /// taken to be `root`; `"unknown"` where `git` or a checkout is unavailable.
 pub(crate) fn source(catalog: &Catalog, game: &str, root: &Path) -> Source {
-    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let registry = catalog.agent_registry(true);
     let type_path = registry
         .entries
         .iter()
         .find(|e| e.name == game)
         .map_or("unknown", |e| e.type_path);
+    git_source(type_path, root)
+}
+
+/// [`source`] for the game whose type path is `type_path`; the agent's front ends pass it to their engines.
+pub fn git_source(type_path: &str, root: &Path) -> Source {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let lock = std::fs::read(engine.join("Cargo.lock")).ok().map(|bytes| {
         let mut h = StateHasher::new();
         bytes.iter().for_each(|b| h.write_u32(u32::from(*b)));

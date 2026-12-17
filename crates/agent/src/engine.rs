@@ -8,6 +8,7 @@
 //! game replay, new files are written through a `create_new` temporary file and a rename, and a replay that does
 //! not parse is reported by path, line and column, never by its contents.
 
+pub mod goals;
 mod repro;
 
 use fixed::StateHash;
@@ -63,6 +64,8 @@ pub struct Engine {
     capturer: Option<Capturer>,
     /// Where command paths may point; `None` for an engine whose caller is trusted.
     files: Option<FileRoot>,
+    /// The provenance of the goals reports it writes, from the game's type path and the root.
+    goals_source: fn(&str, &Path) -> ::goals::report::Source,
 }
 
 impl Engine {
@@ -73,6 +76,7 @@ impl Engine {
             next_id: 1,
             capturer: None,
             files: None,
+            goals_source: goals::unknown_source,
         }
     }
 
@@ -83,6 +87,14 @@ impl Engine {
             files: Some(files),
             ..Engine::new(registry)
         })
+    }
+
+    /// The engine with `source` giving its goals reports' provenance (rule 27: the app passes its `git` provenance).
+    pub fn with_goals_source(self, source: fn(&str, &Path) -> ::goals::report::Source) -> Engine {
+        Engine {
+            goals_source: source,
+            ..self
+        }
     }
 
     /// `path` as the engine will use it: checked against the file root, or made absolute when there is none.
@@ -237,6 +249,11 @@ impl Engine {
                 expect,
             } => self.repro(&path, tests, expect.as_deref()),
             Command::Capture { session, dir, size } => self.capture(&session, dir, size),
+            Command::Goals {
+                action,
+                path,
+                goals,
+            } => self.goals(action, path.as_deref(), goals),
         }
     }
 

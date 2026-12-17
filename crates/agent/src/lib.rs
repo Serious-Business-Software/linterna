@@ -12,9 +12,10 @@ pub mod registry;
 mod widgets;
 
 pub use command::{
-    BotInfo, Command, GameInfo, Response, StepInputs, UiContrast, UiEnvArgs, UiInputKind,
-    UiRejected,
+    BotInfo, Command, GameInfo, GoalsAction, KeptReplay, Response, StepInputs, UiContrast,
+    UiEnvArgs, UiInputKind, UiRejected,
 };
+pub use engine::goals::{AGENT_MAX_RUNS, unknown_source};
 pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY, within_session_limit};
 pub use error::{AgentError, ErrorCode};
 pub use files::FileRoot;
