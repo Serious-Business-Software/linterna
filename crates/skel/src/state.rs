@@ -1,8 +1,11 @@
-//! The animation state (rules 12, 13): entries on tracks, each playhead in closed form from integer ticks.
-//! Nothing is accumulated, so nothing drifts.
+//! The animation state (rules 12, 13): entries on tracks, each playhead in closed form from integer ticks, and how
+//! `set`, `queue`, `clear` and `update` move entries. Nothing is accumulated, so nothing drifts, and every start,
+//! end and mix boundary is a function of entries' own ticks.
 
+use crate::data::SkeletonData;
 use crate::ids::AnimId;
 use fixed::Fx;
+use std::collections::VecDeque;
 
 /// Tracks apply in index order; at most this many.
 pub const MAX_TRACKS: usize = 16;
@@ -98,5 +101,114 @@ impl Entry {
         let per_tick = 1_000_000 * speed;
         let ticks = (need + per_tick - 1) / per_tick;
         u32::try_from(i128::from(self.start) + ticks).ok()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Track {
+    pub current: Option<Entry>,
+    pub previous: Option<Entry>,
+    pub queue: VecDeque<Entry>,
+    pub mix_start: u32,
+    pub mix_ticks: u32,
+}
+
+impl Track {
+    /// Makes `entry` current at tick `at`, as `set` does (rule 13): the old current entry mixes out when the new
+    /// one has a mix, otherwise it is dropped; a `previous` whose mix has ended is dropped first.
+    fn start(&mut self, mut entry: Entry, at: u32) {
+        if at >= self.mix_start.saturating_add(self.mix_ticks) {
+            self.previous = None;
+        }
+        entry.start = at;
+        let mixing = entry.mix_ticks > 0;
+        match self.current.take() {
+            Some(old) if mixing => self.previous = Some(old),
+            Some(_) => {}
+            None if mixing => {}
+            None => self.previous = None,
+        }
+        if mixing && self.previous.is_some() {
+            self.mix_start = at;
+            self.mix_ticks = entry.mix_ticks;
+        }
+        self.current = Some(entry);
+    }
+
+    /// The tick the first queued entry starts (rule 13), or `None` when it never does.
+    fn promotion(&self, data: &SkeletonData, tick_rate: u32) -> Option<u32> {
+        let next = self.queue.front()?;
+        let rule = match &self.current {
+            None => next.queued_at.saturating_add(next.delay),
+            Some(c) if c.looping => c.start.saturating_add(next.delay),
+            Some(c) => {
+                let duration = data.animations.get(c.animation.index())?.duration_us;
+                c.end_tick(duration, tick_rate)?.saturating_add(next.delay)
+            }
+        };
+        Some(rule.max(next.queued_at))
+    }
+}
+
+/// The tracks and the tick of the last `update`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AnimState {
+    pub now: u32,
+    pub tracks: Vec<Track>,
+}
+
+impl AnimState {
+    fn track(&mut self, track: usize) -> &mut Track {
+        if self.tracks.len() <= track {
+            self.tracks.resize_with(track + 1, Track::default);
+        }
+        &mut self.tracks[track]
+    }
+
+    /// Clears the track's queue and starts `entry` now.
+    pub fn set(&mut self, track: usize, entry: Entry) {
+        let now = self.now;
+        let t = self.track(track);
+        t.queue.clear();
+        t.start(entry, now);
+    }
+
+    /// Appends `entry`; if it is first and its promotion tick is now, it starts at once, owing its start events.
+    pub fn queue(&mut self, track: usize, entry: Entry, data: &SkeletonData, tick_rate: u32) {
+        let now = self.now;
+        let t = self.track(track);
+        t.queue.push_back(entry);
+        if t.queue.len() == 1 && t.promotion(data, tick_rate) == Some(now) {
+            let entry = t.queue.pop_front().expect("one entry");
+            t.start(entry, now);
+        }
+    }
+
+    /// Mixes the current entry out to nothing over `mix_ticks` (dropping it at once for 0) and empties the queue.
+    pub fn clear(&mut self, track: usize, mix_ticks: u32) {
+        let now = self.now;
+        let t = self.track(track);
+        t.queue.clear();
+        if let Some(old) = t.current.take().filter(|_| mix_ticks > 0) {
+            t.previous = Some(old);
+            t.mix_start = now;
+            t.mix_ticks = mix_ticks;
+        }
+    }
+
+    /// Moves to tick `n`: starts every queued entry whose promotion tick has come, each at its own tick, and drops
+    /// a `previous` whose mix has ended.
+    pub fn update(&mut self, n: u32, data: &SkeletonData, tick_rate: u32) {
+        for t in &mut self.tracks {
+            while let Some(at) = t.promotion(data, tick_rate).filter(|at| *at <= n) {
+                let mut entry = t.queue.pop_front().expect("a queued entry");
+                entry.start_events_owed = false;
+                t.start(entry, at);
+            }
+            if n >= t.mix_start.saturating_add(t.mix_ticks) {
+                t.previous = None;
+            }
+        }
+        self.now = self.now.max(n);
     }
 }

@@ -12,6 +12,7 @@ pub mod format;
 pub mod ids;
 pub mod serde_parts;
 pub mod setup;
+pub mod skeleton;
 mod skin;
 pub mod state;
 pub mod timeline;
@@ -26,5 +27,6 @@ pub use data::{
 pub use error::SkelError;
 pub use ids::{AnimId, BoneId, EventId, Id, IkId, SkinId, SlotId};
 pub use setup::compose;
-pub use state::{Blend, Entry, TrackPlay};
+pub use skeleton::{FiredEvent, Skeleton, SkeletonId};
+pub use state::{AnimState, Blend, Entry, TrackPlay};
 pub use timeline::{Channels, Deform, IkPose, SlotPose};

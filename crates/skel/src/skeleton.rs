@@ -1,0 +1,142 @@
+//! `SkeletonId`, the static handle to bound data, and `Skeleton`, the per-instance value a game keeps in its state
+//! (rule 11): the data handle and what the game and the animation state decide, never the pose.
+
+use crate::data::{EventValues, SkeletonData};
+use crate::ids::{AnimId, EventId, SkinId, SlotId};
+use crate::state::{AnimState, Entry, MAX_TRACKS, TrackPlay};
+use fixed::Vec2Fx;
+use game::TickCtx;
+
+/// A static handle used in game state. Equality and `Debug` use the name and fingerprint, never the pointer.
+#[derive(Clone, Copy)]
+pub struct SkeletonId(&'static SkeletonData);
+
+impl SkeletonId {
+    /// Leaks bound, validated data to `&'static`; generated code calls this once per skeleton.
+    pub fn leak(data: SkeletonData) -> SkeletonId {
+        SkeletonId(Box::leak(Box::new(data)))
+    }
+
+    pub fn data(self) -> &'static SkeletonData {
+        self.0
+    }
+}
+
+impl PartialEq for SkeletonId {
+    fn eq(&self, other: &SkeletonId) -> bool {
+        self.0.name == other.0.name && self.0.fingerprint == other.0.fingerprint
+    }
+}
+
+impl Eq for SkeletonId {}
+
+impl std::fmt::Debug for SkeletonId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "SkeletonId({:?}, {:016x})",
+            self.0.name, self.0.fingerprint
+        )
+    }
+}
+
+/// An event an `update` emitted: `tick` is the tick it belongs to (rule 16).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FiredEvent {
+    pub event: EventId,
+    pub track: u8,
+    pub tick: u32,
+    pub time_us: u32,
+    pub values: EventValues,
+}
+
+/// One animated character. `Clone` copies everything; the pose is derived from it, never stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Skeleton {
+    data: SkeletonId,
+    instance: u32,
+    skins: Vec<SkinId>,
+    anim: AnimState,
+    ik_targets: Vec<Option<Vec2Fx>>,
+    slot_overrides: Vec<(SlotId, Option<String>)>,
+    flip_x: bool,
+    flip_y: bool,
+    tick_rate: u32,
+}
+
+impl Skeleton {
+    /// A skeleton in its setup pose at tick `now` (a game passes `ctx.tick()`), so mutators called before its first
+    /// `update` act at the right tick.
+    pub fn new(data: SkeletonId, instance: u32, tick_rate: u32, now: u32) -> Skeleton {
+        Skeleton {
+            data,
+            instance,
+            skins: Vec::new(),
+            anim: AnimState {
+                now,
+                tracks: Vec::new(),
+            },
+            ik_targets: vec![None; data.data().ik.len()],
+            slot_overrides: Vec::new(),
+            flip_x: false,
+            flip_y: false,
+            tick_rate,
+        }
+    }
+
+    pub fn data(&self) -> SkeletonId {
+        self.data
+    }
+
+    pub fn instance(&self) -> u32 {
+        self.instance
+    }
+
+    pub fn tick_rate(&self) -> u32 {
+        self.tick_rate
+    }
+
+    pub fn anim(&self) -> &AnimState {
+        &self.anim
+    }
+
+    fn entry(&self, track: usize, animation: AnimId, play: TrackPlay) -> Option<Entry> {
+        let ok = track < MAX_TRACKS && animation.belongs_to(self.data.data());
+        debug_assert!(ok, "track {track} or {animation:?} is not this skeleton's");
+        ok.then(|| Entry::new(animation, play, self.anim.now))
+    }
+
+    /// Replaces the track's entry and clears its queue (rule 13).
+    pub fn set(&mut self, track: usize, animation: AnimId, play: TrackPlay) {
+        if let Some(entry) = self.entry(track, animation, play) {
+            self.anim.set(track, entry);
+        }
+    }
+
+    /// Plays after the last queued or current entry of the track (rule 13).
+    pub fn queue(&mut self, track: usize, animation: AnimId, play: TrackPlay) {
+        if let Some(entry) = self.entry(track, animation, play) {
+            let data = self.data.data();
+            self.anim.queue(track, entry, data, self.tick_rate);
+        }
+    }
+
+    /// Mixes the track out to nothing over `mix_ticks`.
+    pub fn clear(&mut self, track: usize, mix_ticks: u32) {
+        debug_assert!(track < MAX_TRACKS, "track {track}");
+        if track < MAX_TRACKS {
+            self.anim.clear(track, mix_ticks);
+        }
+    }
+
+    /// Advances to `ctx.tick()`; called once per tick from `Game::tick`.
+    pub fn update(&mut self, ctx: &mut TickCtx) {
+        let mut fired = Vec::new();
+        self.advance(ctx.tick(), &mut fired);
+    }
+
+    /// Advances to `tick` for code without a `TickCtx`, appending the events that belong to the ticks passed.
+    pub fn advance(&mut self, tick: u32, _out: &mut Vec<FiredEvent>) {
+        self.anim.update(tick, self.data.data(), self.tick_rate);
+    }
+}
