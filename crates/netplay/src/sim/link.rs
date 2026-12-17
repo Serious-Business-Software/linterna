@@ -3,6 +3,43 @@
 use crate::PeerId;
 use crate::wire::MAX_DATAGRAM;
 
+/// Extra delay applied to reordered datagrams so following packets (including at 60 Hz / 16,667 us cadence)
+/// overtake them deterministically.
+pub(crate) const REORDER_DELAY_US: u64 = 25_000;
+/// Delay offset applied to duplicate copies so they arrive just after the original.
+pub(crate) const DUPLICATE_OFFSET_US: u64 = 100;
+
+/// Deterministic xorshift64* generator (no OS randomness, no floats).
+#[derive(Clone, Debug)]
+pub(crate) struct SimRng {
+    state: u64,
+}
+
+impl SimRng {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self {
+            state: if seed == 0 {
+                0x9E37_79B9_7F4A_7C15
+            } else {
+                seed
+            },
+        }
+    }
+
+    pub(crate) fn next_u64(&mut self) -> u64 {
+        let mut x = self.state;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.state = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    pub(crate) fn hit_per_mille(&mut self, per_mille: u16) -> bool {
+        per_mille >= 1000 || (per_mille > 0 && (self.next_u64() % 1000) < u64::from(per_mille))
+    }
+}
+
 /// Per-directed-link impairment parameters (rule 51, integer-only).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LinkModel {

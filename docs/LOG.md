@@ -7669,3 +7669,11 @@ Plan: split RN-9 into RN-9a (`LinkModel`, `SimEvent`, `ScheduleEntry`, `schedule
 First failing test: `crates/netplay/tests/sim_link.rs`; failed to compile on RN-8e (`E0432` unresolved import `netplay::sim`).
 
 Results: `link_model_defaults_and_schedule_digest_are_deterministic` in `crates/netplay/tests/sim_link.rs` passes. Checked `cargo test -p netplay --test sim_link`, `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-9b] Add SimNet virtual clock and deterministic impairment simulator
+
+Plan: implement `SimNet` in `crates/netplay/src/sim.rs` and its seeded xorshift64* generator `SimRng` in `crates/netplay/src/sim/link.rs` (rule 51). `SimNet` runs on a virtual microsecond clock (`now_us`/`now_ms`, `advance_us`/`advance_ms`/`advance_to_us`), uses only `BTreeMap`/`BTreeSet` (no `HashMap`, no wall clock, no threads, no floats), models latency, uniform jitter, loss, duplication, reordering, bandwidth serialization queues, MTU drops, `LinkDown`, `Partition`, and `FreezePeer`, and records every delivery in `schedule()` with a deterministic FNV-1a 64 `schedule_digest()`.
+
+First failing test: `crates/netplay/tests/simnet.rs` (contract tests 16 and 17); failed to compile on RN-9a (`E0432` unresolved import `netplay::sim::SimNet`).
+
+Results: both contract tests in `crates/netplay/tests/simnet.rs` pass (`simnet_is_deterministic` verifies identical schedules across two runs, different schedules for different seeds, and pins the digest `0x35FD_83DB_54BB_4067`; `simnet_models_each_impairment` verifies loss, duplication, and reordering within 1 percentage point over 10,000 datagrams, 60 Hz / 16,667 us reordering, latency within the jitter range, bandwidth serialization queueing, and `LinkDown`, `Partition`, `FreezePeer`, and `mtu` enforcement). Checked `cargo test --locked -p netplay --test simnet`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
