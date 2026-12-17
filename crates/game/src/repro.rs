@@ -117,14 +117,29 @@ impl BugBundle {
         if bundle.exists() {
             return Ok(bundle);
         }
-        match std::fs::read_to_string(folder.join(NO_BUNDLE_FILE)) {
-            Ok(why) => Err(SessionError::Parse(format!(
-                "{} has no bundle, so it cannot be reproduced: {}",
-                folder.display(),
-                why.trim()
-            ))),
-            Err(_) => Ok(folder.join("replay.json")),
-        }
+        let marker = folder.join(NO_BUNDLE_FILE);
+        let Ok(meta) = std::fs::symlink_metadata(&marker) else {
+            return Ok(folder.join("replay.json"));
+        };
+        // The marker is quoted only when it is a plain file, and only its first line, at most 300 bytes of it,
+        // so a folder inside an agent's root cannot make it echo a file from elsewhere.
+        let why = match meta.is_file() {
+            true => {
+                let mut head = Vec::new();
+                std::fs::File::open(&marker)
+                    .and_then(|f| {
+                        std::io::Read::read_to_end(&mut std::io::Read::take(f, 300), &mut head)
+                    })
+                    .ok();
+                let head = String::from_utf8_lossy(&head);
+                format!(": {}", head.lines().next().unwrap_or_default().trim())
+            }
+            false => format!(" (its {NO_BUNDLE_FILE} is not a plain file)"),
+        };
+        Err(SessionError::Parse(format!(
+            "{} has no bundle, so it cannot be reproduced{why}",
+            folder.display()
+        )))
     }
 
     /// Reads a bundle and checks it with [`BugBundle::check`].
