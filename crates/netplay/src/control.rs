@@ -20,8 +20,9 @@ fn max_json_body_bytes(kind: ControlKind) -> usize {
         ControlKind::Welcome | ControlKind::MatchStart | ControlKind::SpectateAccept => {
             MAX_MESSAGE_BYTES
         }
-        ControlKind::InputReply | ControlKind::RecordDigest => 2 * 1024 * 1024,
-        ControlKind::Seat => 64 * 1024,
+        ControlKind::RecordDigest => 3 * 1024 * 1024,
+        ControlKind::InputReply => 2 * 1024 * 1024,
+        ControlKind::Seat => 128 * 1024,
         ControlKind::Refused
         | ControlKind::Desync
         | ControlKind::Ended
@@ -230,6 +231,14 @@ pub fn encode_control(msg: &ControlMessage) -> Result<Vec<u8>, ControlError> {
         }
         _ => {
             serde_json::to_writer(&mut out, msg).map_err(|e| ControlError::Json(e.to_string()))?;
+            let body_len = out.len().saturating_sub(1);
+            let body_cap = max_json_body_bytes(msg.kind());
+            if body_len > body_cap {
+                return Err(ControlError::TooLarge {
+                    len: body_len,
+                    max: body_cap,
+                });
+            }
         }
     }
     if out.len() > MAX_MESSAGE_BYTES {

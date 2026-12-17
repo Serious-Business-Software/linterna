@@ -41,7 +41,7 @@ impl<G: Game> Peer<G> {
         let (start_tick, inputs, hashes) = tl.history();
         let blocks = record_digest_blocks(start_tick, inputs, hashes, end_tick, ms.checksum_every);
         let msg = ControlMessage::RecordDigest { blocks };
-        for peer in self.other_members(&ms) {
+        for peer in self.other_slot_owners(&ms) {
             self.send_control(peer, &msg);
         }
     }
@@ -109,7 +109,7 @@ impl<G: Game> Peer<G> {
                         .and_then(|tl| tl.confirmed_hash(next))
                 {
                     let msg = ControlMessage::Checksum { tick: next, hash };
-                    for peer in self.other_members(&ms) {
+                    for peer in self.other_slot_owners(&ms) {
                         self.send_control(peer, &msg);
                     }
                 }
@@ -180,15 +180,5 @@ impl<G: Game> Peer<G> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect()
-    }
-
-    pub(crate) fn other_members(&self, ms: &MatchStart) -> Vec<PeerId> {
-        let mut set: BTreeSet<PeerId> = self.other_slot_owners(ms).into_iter().collect();
-        for &p in self.status.links.keys() {
-            if p != self.me {
-                set.insert(p);
-            }
-        }
-        set.into_iter().collect()
     }
 }

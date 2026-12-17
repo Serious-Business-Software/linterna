@@ -56,6 +56,8 @@ mod rn10c_hardening;
 mod rn10c_reliable;
 #[path = "../rn10c_sync_detail.rs"]
 mod rn10c_sync_detail;
+#[path = "../rn14_review_r1a_guard_budget.rs"]
+mod rn14_review_r1a_guard_budget;
 #[path = "../roster.rs"]
 mod roster;
 #[path = "../sim_link.rs"]

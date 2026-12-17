@@ -6,7 +6,7 @@ use crate::peer::{DESYNC_EXCHANGE_TIMEOUT_MS, MatchEnd, Peer};
 use crate::{MatchStart, PeerId};
 use fixed::StateHash;
 use game::Game;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 
 pub(crate) struct DesyncExchange {
     pub(crate) desync_tick: u32,
@@ -86,7 +86,7 @@ impl<G: Game> Peer<G> {
             });
             if detected {
                 let msg = ControlMessage::Desync { tick, reason };
-                for peer in self.other_members(&ms) {
+                for peer in self.other_slot_owners(&ms) {
                     self.send_control(peer, &msg);
                 }
             }
@@ -111,7 +111,7 @@ impl<G: Game> Peer<G> {
                     start_tick: win_start,
                     hashes: local_hashes.clone(),
                 };
-                for peer in self.other_members(ms) {
+                for peer in self.other_slot_owners(ms) {
                     self.send_control(peer, &msg);
                 }
             }
@@ -127,9 +127,11 @@ impl<G: Game> Peer<G> {
                 && owners.iter().all(|o| ex.chunks.contains_key(o))
         });
         let all_acked = owners.iter().all(|o| {
-            self.channels
-                .get(o)
-                .is_none_or(|c| c.in_flight_bytes() == 0 && c.pending_count() == 0)
+            self.pending_bulk.get(o).is_none_or(VecDeque::is_empty)
+                && self
+                    .channels
+                    .get(o)
+                    .is_none_or(|c| c.in_flight_bytes() == 0 && c.pending_count() == 0)
         });
         let timed_out = now_ms.saturating_sub(started_ms) >= DESYNC_EXCHANGE_TIMEOUT_MS;
         if (all_recv && all_acked) || timed_out {

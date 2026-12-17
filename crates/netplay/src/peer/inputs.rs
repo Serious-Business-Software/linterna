@@ -1,7 +1,9 @@
 //! Per-tick input scheduling, player-group input exchange, acks, keep-alive, and conflict handling (rules 4, 11, 17, 36).
 
-use crate::peer::{Dest, KEEPALIVE_INTERVAL_MS, Peer, Role};
+use crate::control::SenderKind;
+use crate::peer::{Dest, JoinRole, KEEPALIVE_INTERVAL_MS, Peer, Role};
 use crate::start::PROTOCOL_VERSION;
+use crate::timeline::MAX_INPUT_AHEAD;
 use crate::wire::{
     DatagramKind, Header, InputsDatagram, MAX_RUN_TICKS, SlotAck, SlotRun, encode_inputs_trimmed,
 };
@@ -52,6 +54,15 @@ impl<G: Game> Peer<G> {
             return;
         }
         let Some(ms) = self.match_start.clone() else {
+            if matches!(
+                self.pings.join_role,
+                Some(JoinRole::Spectate | JoinRole::Join { .. })
+            ) || matches!(
+                self.sender_kind(from),
+                SenderKind::Host | SenderKind::SlotOwner
+            ) {
+                return;
+            }
             self.count_hostile(from, now_ms);
             return;
         };
@@ -64,6 +75,30 @@ impl<G: Game> Peer<G> {
         if ms.roster.owned_mask(from) == 0 {
             self.count_hostile(from, now_ms);
             return;
+        }
+        let max_tick = self
+            .timeline
+            .as_ref()
+            .map_or(0, |tl| tl.current_tick())
+            .saturating_add(u32::from(ms.prediction))
+            .saturating_add(MAX_INPUT_AHEAD);
+        for run in &msg.runs {
+            let slot = usize::from(run.slot);
+            if ms.roster.slots.get(slot).copied().flatten() != Some(from) {
+                self.count_hostile(from, now_ms);
+                return;
+            }
+            if !run.inputs.is_empty() {
+                let Some(last_tick) = run.first_tick.checked_add((run.inputs.len() - 1) as u32)
+                else {
+                    self.count_hostile(from, now_ms);
+                    return;
+                };
+                if last_tick > max_tick {
+                    self.count_hostile(from, now_ms);
+                    return;
+                }
+            }
         }
         let start_tick = self.timeline.as_ref().map_or(0, |tl| tl.history().0);
         self.inputs.ensure_init(start_tick, ms.input_delay);
@@ -84,16 +119,8 @@ impl<G: Game> Peer<G> {
                     .or_insert(ack.tick);
             }
         }
-        let mut counted_hostile = false;
         for run in msg.runs {
             let slot = usize::from(run.slot);
-            if ms.roster.slots.get(slot).copied().flatten() != Some(from) {
-                if !counted_hostile {
-                    self.count_hostile(from, now_ms);
-                    counted_hostile = true;
-                }
-                continue;
-            }
             for (i, inp) in run.inputs.into_iter().enumerate() {
                 let tick = run.first_tick + i as u32;
                 let res = self
@@ -113,11 +140,8 @@ impl<G: Game> Peer<G> {
                         return;
                     }
                     Err(_) => {
-                        if !counted_hostile {
-                            self.count_hostile(from, now_ms);
-                            counted_hostile = true;
-                        }
-                        break;
+                        self.count_hostile(from, now_ms);
+                        return;
                     }
                 }
             }

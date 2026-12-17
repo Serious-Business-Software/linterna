@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, VecDeque};
 /// Lookback horizon of raw per-slot inputs kept after confirmation before pruning to sparse history.
 const KNOWN_RETAIN_TICKS: u32 = 256;
 /// Maximum ticks ahead of `current + P` accepted by [`Timeline::add_input`] (rule 36).
-const MAX_INPUT_AHEAD: u32 = 64;
+pub(crate) const MAX_INPUT_AHEAD: u32 = 64;
 
 /// Summary of what a single `Timeline::advance_to` call did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -1,7 +1,7 @@
 //! Inbound datagram framing, rule 36 role checks, and `Hello`/`Welcome`/`Refused` handshake (rules 18, 25, 36).
 
 use crate::control::{ControlMessage, SenderKind, decode_control};
-use crate::peer::{Dest, MatchEnd, Peer, Role};
+use crate::peer::{MAX_PENDING_PONGS, MatchEnd, Peer, Role};
 use crate::start::PROTOCOL_VERSION;
 use crate::wire::{Datagram, decode_datagram};
 use crate::{Fingerprint, HostSetup, PeerId, Roster, fingerprint};
@@ -31,7 +31,7 @@ pub(crate) fn fingerprint_mismatch_reason<G: Game>() -> String {
 
 impl<G: Game> Peer<G> {
     pub(crate) fn count_hostile(&mut self, from: PeerId, now_ms: u64) {
-        self.ensure_link(from, Role::Watcher);
+        self.ensure_link_status(from, Role::Watcher);
         let silent = self.hostile.record(from, now_ms);
         if let Some(link) = self.status.links.get_mut(&from) {
             link.hostile_dropped = link.hostile_dropped.saturating_add(1);
@@ -85,8 +85,12 @@ impl<G: Game> Peer<G> {
                     self.handle_control_bytes(from, &raw, now_ms);
                 }
             }
-            Datagram::Ping { stamp } => {
-                let _ = self.queue_datagram(Dest::Peer(from), Datagram::Pong { stamp }, now_ms);
+            Datagram::Ping { stamp }
+                if self.pending_pongs.contains_key(&from)
+                    || (self.pending_pongs.len() < MAX_PENDING_PONGS
+                        && !self.status.links.get(&from).is_some_and(|l| l.silent)) =>
+            {
+                self.pending_pongs.insert(from, stamp);
             }
             Datagram::Pong { stamp } => {
                 self.on_pong(from, stamp, now_ms);

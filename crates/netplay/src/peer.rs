@@ -36,7 +36,9 @@ use crate::{
     fingerprint,
 };
 use game::Game;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+pub(crate) const MAX_PENDING_PONGS: usize = 64;
 
 /// Sans-IO protocol state machine for one member of a match.
 pub struct Peer<G: Game> {
@@ -54,6 +56,8 @@ pub struct Peer<G: Game> {
     pub(crate) budget: SendBudget,
     pub(crate) engine_version: String,
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
+    pub(crate) pending_bulk: BTreeMap<PeerId, VecDeque<Vec<u8>>>,
+    pub(crate) pending_pongs: BTreeMap<PeerId, u32>,
     pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
     pub(crate) match_start: Option<MatchStart>,
     pub(crate) timeline: Option<Timeline<G>>,
@@ -194,6 +198,8 @@ impl<G: Game> Peer<G> {
             budget: SendBudget::default(),
             engine_version: ENGINE_VERSION.to_string(),
             channels: BTreeMap::new(),
+            pending_bulk: BTreeMap::new(),
+            pending_pongs: BTreeMap::new(),
             outbox: Vec::new(),
             match_start: None,
             timeline: None,
@@ -214,8 +220,7 @@ impl<G: Game> Peer<G> {
         );
     }
 
-    pub(crate) fn ensure_link(&mut self, peer: PeerId, role: Role) {
-        self.channels.entry(peer).or_default();
+    pub(crate) fn ensure_link_status(&mut self, peer: PeerId, role: Role) {
         self.status
             .links
             .entry(peer)
@@ -233,16 +238,22 @@ impl<G: Game> Peer<G> {
             });
     }
 
+    pub(crate) fn ensure_link(&mut self, peer: PeerId, role: Role) {
+        self.channels.entry(peer).or_default();
+        self.ensure_link_status(peer, role);
+    }
+
     pub(crate) fn send_control(&mut self, to: PeerId, msg: &ControlMessage) {
         if let Ok(bytes) = encode_control(msg) {
-            let _ = self.channels.entry(to).or_default().send(bytes);
+            if msg.kind().is_binary() {
+                self.pending_bulk.entry(to).or_default().push_back(bytes);
+            } else {
+                let _ = self.channels.entry(to).or_default().send(bytes);
+            }
         }
     }
 
     pub(crate) fn queue_datagram(&mut self, dest: Dest, dg: Datagram, now_ms: u64) -> bool {
-        if !self.budget.try_take_total(now_ms) {
-            return false;
-        }
         let hdr = Header {
             protocol: PROTOCOL_VERSION,
             kind: dg.kind(),
@@ -250,12 +261,14 @@ impl<G: Game> Peer<G> {
             match_id_low: self.match_id as u32,
             sender: self.me,
         };
-        if let Ok(bytes) = encode_datagram(&hdr, &dg) {
-            self.outbox.push((dest, bytes));
-            true
-        } else {
-            false
+        let Ok(bytes) = encode_datagram(&hdr, &dg) else {
+            return false;
+        };
+        if !self.budget.try_take_total(now_ms) {
+            return false;
         }
+        self.outbox.push((dest, bytes));
+        true
     }
 
     /// Processes a transport link event (rule 28).
@@ -301,7 +314,9 @@ impl<G: Game> Peer<G> {
         self.step_host_handshake(now_ms);
         self.step_checksums(now_ms);
         self.flush_reliable(now_ms);
-        // Priority 3: pre-start pings (within remaining 200/s total).
+        // Priority 4 (after spectator stream): bulk chunks, pending pongs, and pre-start pings.
+        self.flush_bulk(now_ms);
+        self.flush_pongs(now_ms);
         self.step_prestart_pings(now_ms);
         Update {
             ticks_run,
@@ -316,7 +331,8 @@ impl<G: Game> Peer<G> {
     pub(crate) fn flush_reliable(&mut self, now_ms: u64) {
         let peers: Vec<PeerId> = self.channels.keys().copied().collect();
         for peer in peers {
-            if self.budget.remaining_total(now_ms) == 0 {
+            let rem = self.budget.remaining_total(now_ms);
+            if rem == 0 {
                 break;
             }
             let rtt = self
@@ -327,13 +343,57 @@ impl<G: Game> Peer<G> {
                 .map_or(50, u64::from);
             let mut segs = Vec::new();
             if let Some(ch) = self.channels.get_mut(&peer) {
-                ch.poll_outgoing(now_ms, rtt, &mut segs);
+                ch.poll_outgoing_capped(now_ms, rtt, rem, &mut segs);
             }
             for seg in segs {
                 if !self.queue_datagram(Dest::Peer(peer), Datagram::Segment(seg), now_ms) {
                     break;
                 }
             }
+        }
+    }
+
+    fn flush_bulk(&mut self, now_ms: u64) {
+        let peers: Vec<PeerId> = self.pending_bulk.keys().copied().collect();
+        for peer in peers {
+            let rem = self.budget.remaining_total(now_ms);
+            if rem == 0 {
+                break;
+            }
+            let rtt = self
+                .status
+                .links
+                .get(&peer)
+                .and_then(|l| l.rtt_ms)
+                .map_or(50, u64::from);
+            let mut segs = Vec::new();
+            {
+                let ch = self.channels.entry(peer).or_default();
+                if ch.pending_count() == 0
+                    && let Some(q) = self.pending_bulk.get_mut(&peer)
+                    && let Some(bytes) = q.pop_front()
+                {
+                    let _ = ch.send(bytes);
+                }
+                ch.poll_outgoing_capped(now_ms, rtt, rem, &mut segs);
+            }
+            if self.pending_bulk.get(&peer).is_some_and(VecDeque::is_empty) {
+                self.pending_bulk.remove(&peer);
+            }
+            for seg in segs {
+                if !self.queue_datagram(Dest::Peer(peer), Datagram::Segment(seg), now_ms) {
+                    break;
+                }
+            }
+        }
+    }
+
+    fn flush_pongs(&mut self, now_ms: u64) {
+        while self.budget.remaining_total(now_ms) > 0 {
+            let Some((peer, stamp)) = self.pending_pongs.pop_first() else {
+                break;
+            };
+            let _ = self.queue_datagram(Dest::Peer(peer), Datagram::Pong { stamp }, now_ms);
         }
     }
 

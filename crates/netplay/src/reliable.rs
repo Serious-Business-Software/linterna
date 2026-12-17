@@ -132,6 +132,18 @@ impl ReliableChannel {
     /// Emits due retransmissions, new in-flight segments (within 64 KiB in flight), or a pure ACK,
     /// respecting the 60 segments/second sliding-window cap (rules 17, 27).
     pub fn poll_outgoing(&mut self, now_ms: u64, rtt_ms: u64, out: &mut Vec<SegmentDatagram>) {
+        self.poll_outgoing_capped(now_ms, rtt_ms, usize::MAX, out);
+    }
+
+    /// Like [`Self::poll_outgoing`], emitting at most `max_segments` segments so callers with a
+    /// tighter outer sending budget never drop segments or clear `ack_dirty` locally (rules 17, 27).
+    pub fn poll_outgoing_capped(
+        &mut self,
+        now_ms: u64,
+        rtt_ms: u64,
+        max_segments: usize,
+        out: &mut Vec<SegmentDatagram>,
+    ) {
         while self
             .sent_times
             .front()
@@ -139,8 +151,9 @@ impl ReliableChannel {
         {
             self.sent_times.pop_front();
         }
+        let mut emitted = 0usize;
         for seg in &mut self.in_flight {
-            if self.sent_times.len() >= MAX_SEGMENTS_PER_SEC {
+            if emitted >= max_segments || self.sent_times.len() >= MAX_SEGMENTS_PER_SEC {
                 return;
             }
             if now_ms >= seg.next_retry_ms {
@@ -148,6 +161,7 @@ impl ReliableChannel {
                 seg.next_retry_ms = now_ms.saturating_add(seg.rto_ms);
                 self.sent_times.push_back(now_ms);
                 self.ack_dirty = false;
+                emitted += 1;
                 out.push(SegmentDatagram {
                     seq: seg.seq,
                     ack: self.recv_ack,
@@ -157,7 +171,8 @@ impl ReliableChannel {
             }
         }
         let init_rto = rtt_ms.saturating_mul(2).clamp(MIN_RTO_MS, MAX_RTO_MS);
-        while self.sent_times.len() < MAX_SEGMENTS_PER_SEC
+        while emitted < max_segments
+            && self.sent_times.len() < MAX_SEGMENTS_PER_SEC
             && self.in_flight.len() < MAX_IN_FLIGHT_SEGS
         {
             let Some(next) = self.pending.front() else {
@@ -172,6 +187,7 @@ impl ReliableChannel {
             self.in_flight_bytes = self.in_flight_bytes.saturating_add(seg.payload.len());
             self.sent_times.push_back(now_ms);
             self.ack_dirty = false;
+            emitted += 1;
             out.push(SegmentDatagram {
                 seq: seg.seq,
                 ack: self.recv_ack,
@@ -187,7 +203,8 @@ impl ReliableChannel {
                 rto_ms: init_rto,
             });
         }
-        if self.ack_dirty && self.sent_times.len() < MAX_SEGMENTS_PER_SEC {
+        if self.ack_dirty && emitted < max_segments && self.sent_times.len() < MAX_SEGMENTS_PER_SEC
+        {
             self.sent_times.push_back(now_ms);
             self.ack_dirty = false;
             out.push(SegmentDatagram {
