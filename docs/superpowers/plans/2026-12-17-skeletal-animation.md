@@ -230,7 +230,7 @@ Each step lists: goal; files; the first failing test (new test files, so red on 
 
 ### M7 Import
 
-Before SK-14a starts, open decision 2 (who makes the fixture exports) is settled and the exports are committed as test data with the tool and version that made each recorded in the LOG.
+Owner decision 2 settles the fixture exports: free tools where they run headlessly, otherwise hand-written files labeled as such; the tool and version that made each (or "hand-written") is recorded in the LOG.
 
 **SK-14a The Spine JSON reader: bones, slots and skins.**
 - Goal: `devtools::skel_import::spine` reading the skeleton header, bones (both inherit keys, refusing `noScaleOrReflection`), slots, skins with region, point and bounding-box attachments, events and IK definitions, exactly (rule 3), refusing unsupported features with names (rule 31), writing `.skel.json` validated through `from_json`. Written from the public format page and the fixture exports only; the LOG entry states that no runtime source was consulted (decision 4).
@@ -294,7 +294,7 @@ Before SK-14a starts, open decision 2 (who makes the fixture exports) is settled
 
 - **Fixed-point precision on large skeletons.** Spine skeletons are authored in pixels, often several hundred tall; the importer's `scale` brings them to world units, and rule 7's saturation counter shows any overflow. The bench and test 16 watch it.
 - **Format drift.** Spine's JSON gains fields between versions and its documentation lags; the readers refuse what they do not know that changes the pose and skip what does not, and every refusal names the field, so a new export fails loudly rather than drawing wrong.
-- **Licensing.** Decision 4 rests on Esoteric's license text and public staff statements; open decision 1 asks whether to get written confirmation before the engine is published.
+- **Licensing.** Decision 4 rests on Esoteric's license text and public staff statements; the owner decided that no written confirmation is needed, since the reader is independent and copies no runtime code.
 - **Renderer cost.** One draw item per slot means hundreds of items per crowd; the textured pipeline batches by layer like sprites, and the bench measures it.
 
 ## Review rounds

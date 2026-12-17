@@ -8263,3 +8263,11 @@ Plan: apply the third and last adversarial review. Option C now pushes `develop`
 No test: docs only.
 
 Results: both documents now push the same refs. Three review rounds are done, the cap for this lane.
+
+## [SK-0a] Owner decisions in the skeletal animation contract
+
+Plan: record the owner's three calls of 2026-12-17 in the contract and plan: no written confirmation from Esoteric is needed (the importer is an independent reader of Spine's exported JSON and never copies or ports Spine or DragonBones runtime code), fixtures come from free tools where they run headlessly and are otherwise hand-written and labeled, and `skel` is default-on in the facade. The contract's "Open decisions for the owner" section becomes "Owner decisions".
+
+No test: docs only.
+
+Results: no em dashes, emojis or hard-wrapped paragraphs in the changed lines.
