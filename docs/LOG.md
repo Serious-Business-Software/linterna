@@ -9566,3 +9566,11 @@ Plan: second part of RN-11. Implement `Peer<G>` in `crates/netplay/src/peer.rs` 
 First failing test: `crates/netplay/tests/peer_handshake_basic.rs` failed to compile on `RN-11-1` (`E0432`: unresolved import `netplay::peer::Peer`).
 
 Results: `cargo test -p netplay --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 291 lines (+289/-2).
+
+## [RN-11-3] Implement Peer receive, rule 36 role checks, and Hello/Welcome/Refused handshake
+
+Plan: third part of RN-11. Add `crates/netplay/src/peer/handshake.rs` and wire `Peer::receive` (validating datagram header, `match_id_low`, and authenticated transport sender `hdr.sender == from` per rules 25, 36, 36a), `Segment` demux through per-peer `ReliableChannel`, rule 36 sender-role checks (`ControlKind::allowed_senders`), `Hello` protocol/game checks with `Refused`, `Welcome` with agreed config and fingerprint computation, and `Ping` -> `Pong` replies.
+
+First failing test: `crates/netplay/tests/peer_handshake_flow.rs` (and `peer_hello_welcome.rs`) failed to compile on `RN-11-2` (`E0599`: no method `receive` on `Peer<G>`).
+
+Results: `cargo test -p netplay --test peer_hello_welcome --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 215 lines (+212/-3).

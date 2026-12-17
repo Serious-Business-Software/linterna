@@ -1,5 +1,6 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
+mod handshake;
 pub mod types;
 
 pub use types::{
@@ -11,6 +12,7 @@ pub use types::{
 };
 
 use crate::control::{ControlMessage, encode_control};
+use crate::peer::handshake::{HostHandshake, JoinHandshake};
 use crate::reliable::ReliableChannel;
 use crate::start::{
     DelayPolicy, MAX_CHECKSUM_EVERY, MAX_INPUT_DELAY, MAX_PREDICTION, MIN_CHECKSUM_EVERY,
@@ -22,7 +24,7 @@ use crate::{
     fingerprint,
 };
 use game::Game;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Sans-IO protocol state machine for one member of a match.
 pub struct Peer<G: Game> {
@@ -30,6 +32,8 @@ pub struct Peer<G: Game> {
     pub(crate) host_id: PeerId,
     pub(crate) me: PeerId,
     pub(crate) is_host: bool,
+    pub(crate) host_hs: Option<HostHandshake>,
+    pub(crate) join_hs: Option<JoinHandshake>,
     pub(crate) engine_version: String,
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
     pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
@@ -53,7 +57,7 @@ impl<G: Game> Peer<G> {
             .map_err(|e| NetError::Config(format!("invalid game config: {e}")))?;
         setup.config = serde_json::to_value(G::online_config(parsed))
             .map_err(|e| NetError::Config(format!("failed to serialize online_config: {e}")))?;
-        let _fp = fingerprint::<G>(setup.config.clone(), setup.seed, setup.launch.clone())?;
+        let fp = fingerprint::<G>(setup.config.clone(), setup.seed, setup.launch.clone())?;
         let players: Vec<(PeerId, u8)> = members.iter().copied().filter(|&(_, s)| s > 0).collect();
         let total: usize = players.iter().map(|&(_, s)| usize::from(s)).sum();
         if total < usize::from(setup.netplay.min_players())
@@ -65,7 +69,7 @@ impl<G: Game> Peer<G> {
                 setup.netplay.max_players()
             )));
         }
-        let _roster = Roster::start(me, &players)?;
+        let roster = Roster::start(me, &players)?;
         let mut peer = Self::base(match_id, me, me, true);
         for &(pid, slots) in members {
             if pid != me && !pid.is_reserved() {
@@ -77,6 +81,12 @@ impl<G: Game> Peer<G> {
                 peer.ensure_link(pid, role);
             }
         }
+        peer.host_hs = Some(HostHandshake {
+            setup,
+            fingerprint: fp,
+            initial_roster: roster,
+            welcomed: BTreeSet::new(),
+        });
         Ok(peer)
     }
 
@@ -90,6 +100,7 @@ impl<G: Game> Peer<G> {
     ) -> Self {
         let mut peer = Self::base(match_id, host, me, false);
         peer.room_members = members.to_vec();
+        peer.join_hs = Some(JoinHandshake { welcome_fp: None });
         peer.ensure_link(host, Role::Player);
         for m in members {
             if m.peer != me && !m.peer.is_reserved() {
@@ -121,6 +132,8 @@ impl<G: Game> Peer<G> {
             host_id,
             me,
             is_host,
+            host_hs: None,
+            join_hs: None,
             engine_version: ENGINE_VERSION.to_string(),
             channels: BTreeMap::new(),
             outbox: Vec::new(),

@@ -16,6 +16,8 @@ mod match_start;
 mod merge;
 #[path = "../peer_handshake_basic.rs"]
 mod peer_handshake_basic;
+#[path = "../peer_hello_welcome.rs"]
+mod peer_hello_welcome;
 #[path = "../peer_types.rs"]
 mod peer_types;
 #[path = "../reliable.rs"]

@@ -1,0 +1,196 @@
+//! Inbound datagram framing, rule 36 role checks, and `Hello`/`Welcome`/`Refused` handshake (rules 18, 25, 36).
+
+use crate::control::{ControlMessage, SenderKind, decode_control};
+use crate::peer::{Dest, MatchEnd, Peer, Role};
+use crate::start::PROTOCOL_VERSION;
+use crate::wire::{Datagram, decode_datagram};
+use crate::{Fingerprint, HostSetup, PeerId, Roster, fingerprint};
+use game::Game;
+use std::collections::BTreeSet;
+
+pub(crate) struct HostHandshake {
+    pub(crate) setup: HostSetup,
+    pub(crate) fingerprint: Fingerprint,
+    pub(crate) initial_roster: Roster,
+    pub(crate) welcomed: BTreeSet<PeerId>,
+}
+
+pub(crate) struct JoinHandshake {
+    pub(crate) welcome_fp: Option<Fingerprint>,
+}
+
+pub(crate) fn fingerprint_mismatch_reason<G: Game>() -> String {
+    format!(
+        "this copy of {} plays differently from the host's: update both to the same version",
+        G::NAME
+    )
+}
+
+impl<G: Game> Peer<G> {
+    pub(crate) fn count_hostile(&mut self, from: PeerId) {
+        self.ensure_link(from, Role::Watcher);
+        if let Some(link) = self.status.links.get_mut(&from) {
+            link.hostile_dropped = link.hostile_dropped.saturating_add(1);
+        }
+    }
+
+    pub(crate) fn sender_kind(&self, from: PeerId) -> SenderKind {
+        if from == self.host_id {
+            return SenderKind::Host;
+        }
+        if let Some(ms) = &self.match_start {
+            return if ms.roster.owned_mask(from) != 0 {
+                SenderKind::SlotOwner
+            } else {
+                SenderKind::Watcher
+            };
+        }
+        match self.status.links.get(&from).map(|l| l.role) {
+            Some(Role::Player) => SenderKind::SlotOwner,
+            _ => SenderKind::Watcher,
+        }
+    }
+
+    /// Processes an incoming datagram from authenticated transport sender `from` (rules 25, 36, 36a).
+    pub fn receive(&mut self, from: PeerId, bytes: &[u8], now_ms: u64) {
+        let Ok((hdr, dg)) = decode_datagram(bytes) else {
+            self.count_hostile(from);
+            return;
+        };
+        if hdr.match_id_low != (self.match_id as u32) || hdr.sender != from {
+            self.count_hostile(from);
+            return;
+        }
+        match dg {
+            Datagram::Segment(seg) => {
+                self.ensure_link(from, Role::Watcher);
+                let mut delivered = Vec::new();
+                if self
+                    .channels
+                    .entry(from)
+                    .or_default()
+                    .receive(seg, now_ms, &mut delivered)
+                    .is_err()
+                {
+                    self.count_hostile(from);
+                }
+                for raw in delivered {
+                    self.handle_control_bytes(from, &raw);
+                }
+            }
+            Datagram::Ping { stamp } => {
+                self.queue_datagram(Dest::Peer(from), Datagram::Pong { stamp });
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_control_bytes(&mut self, from: PeerId, raw: &[u8]) {
+        let Ok(msg) = decode_control(raw) else {
+            self.count_hostile(from);
+            return;
+        };
+        if !msg
+            .kind()
+            .allowed_senders()
+            .permits(self.sender_kind(from), self.is_host)
+        {
+            self.count_hostile(from);
+            return;
+        }
+        match msg {
+            ControlMessage::Hello { protocol, game, .. } if self.is_host => {
+                self.on_hello(from, protocol, &game);
+            }
+            ControlMessage::Welcome {
+                config,
+                seed,
+                launch,
+                start,
+                ..
+            } if !self.is_host => {
+                self.on_welcome(config, seed, launch, start.map(|b| *b));
+            }
+            ControlMessage::Refused { reason } if !self.is_host => {
+                self.outcome = Some(MatchEnd::Abandoned { reason });
+            }
+            _ => {}
+        }
+    }
+
+    fn on_hello(&mut self, from: PeerId, protocol: u16, game: &str) {
+        if protocol != PROTOCOL_VERSION {
+            self.send_control(
+                from,
+                &ControlMessage::Refused {
+                    reason: format!(
+                        "protocol version mismatch: got {protocol}, expected {PROTOCOL_VERSION}"
+                    ),
+                },
+            );
+            return;
+        }
+        if game != G::NAME {
+            self.send_control(
+                from,
+                &ControlMessage::Refused {
+                    reason: format!("game mismatch: got {game}, expected {}", G::NAME),
+                },
+            );
+            return;
+        }
+        let Some(hs) = &mut self.host_hs else {
+            return;
+        };
+        hs.welcomed.insert(from);
+        let roster = self
+            .match_start
+            .as_ref()
+            .map_or_else(|| hs.initial_roster.clone(), |ms| ms.roster.clone());
+        let welcome = ControlMessage::Welcome {
+            config: hs.setup.config.clone(),
+            seed: hs.setup.seed,
+            launch: hs.setup.launch.clone(),
+            roster,
+            start: self.match_start.clone().map(Box::new),
+        };
+        self.send_control(from, &welcome);
+    }
+
+    fn on_welcome(
+        &mut self,
+        config: serde_json::Value,
+        seed: u32,
+        launch: Option<game::launch::LaunchContext>,
+        start: Option<crate::MatchStart>,
+    ) {
+        match fingerprint::<G>(config, seed, launch) {
+            Ok(fp) => {
+                if let Some(js) = &mut self.join_hs {
+                    js.welcome_fp = Some(fp);
+                }
+                if let Some(ms) = start
+                    && ms.fingerprint != fp
+                {
+                    self.outcome = Some(MatchEnd::Abandoned {
+                        reason: fingerprint_mismatch_reason::<G>(),
+                    });
+                }
+            }
+            Err(e) => {
+                self.outcome = Some(MatchEnd::Abandoned {
+                    reason: e.to_string(),
+                });
+            }
+        }
+    }
+
+    /// Returns the rules fingerprint computed from `Welcome` (joiner) or `HostSetup` (host).
+    pub fn local_fingerprint(&self) -> Option<Fingerprint> {
+        if let Some(hs) = &self.host_hs {
+            Some(hs.fingerprint)
+        } else {
+            self.join_hs.as_ref().and_then(|j| j.welcome_fp)
+        }
+    }
+}
