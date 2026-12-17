@@ -43,7 +43,7 @@ This first milestone is the **horde benchmark**: a program that simulates and re
 - **Toolchain:** stable Rust only (1.95.0 is installed). No nightly features, so every build is reproducible. Edition 2024.
 - **GPU:** `wgpu` 30.x (30.0.2 is current), pinned exactly in `Cargo.lock`. WGSL shaders only. Use only features `wgpu` marks stable and supported on Metal. No subgroup operations in this milestone (Safari on the web does not have them, and every kernel would need a fallback anyway); this can be revisited as a measured optimization later.
 - **Windowing:** `winit`, latest stable 0.30.x line (0.31 is in beta; do not use a beta).
-- **Repository:** `$HOME/code/game-engine`, git, with `main` and `develop`. Work branches come off `develop`; integration back into `develop` is by pull request. Never work on `main`. Worktrees go under `.worktrees/`.
+- **Repository:** `~/code/game-engine`, git, with `main` and `develop`. Work branches come off `develop`; integration back into `develop` is by pull request. Never work on `main`. Worktrees go under `.worktrees/`.
 - **Writing style everywhere** (code comments, commit messages, docs, LOG): no em dashes, no emojis, no hard-wrapped paragraphs.
 - **Safety rules from the owner's global instructions apply to every agent:** never kill the terminal, never use `pkill`/`killall` or pattern-matched PIDs, stop only PIDs recorded from `$!`, never send keystrokes or quit apps you did not launch.
 

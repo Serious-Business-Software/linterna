@@ -4931,15 +4931,15 @@ Results: `docs/ios.md` updated; the new screenshots it names are in the worktree
 
 ## [F-150] iOS bundle ids under the owner's team
 
-Plan: the owner registered `dev.seriousbusiness.Wickwood` under team $(DEVELOPMENT_TEAM) with a development profile for their iPhone, so iOS builds use the owner's prefix instead of `dev.linterna.<name>`. A new `xtask::ios::ios_bundle_identifier` runs the display name's words together in their own case after `dev.seriousbusiness.`, and `cargo xtask ios` writes it into the Info.plist and launches by it. The macOS bundle id is unchanged. A device build's message now points at the Xcode project for signing. The first failing test is `xtask/tests/ios_bundle_id.rs`, which does not compile on the parent because `ios_bundle_identifier` is missing.
+Plan: the owner registered `dev.seriousbusiness.Wickwood` under team <team id> with a development profile for their iPhone, so iOS builds use the owner's prefix instead of `dev.linterna.<name>`. A new `xtask::ios::ios_bundle_identifier` runs the display name's words together in their own case after `dev.seriousbusiness.`, and `cargo xtask ios` writes it into the Info.plist and launches by it. The macOS bundle id is unchanged. A device build's message now points at the Xcode project for signing. The first failing test is `xtask/tests/ios_bundle_id.rs`, which does not compile on the parent because `ios_bundle_identifier` is missing.
 
 Results: `wickwood` is `dev.seriousbusiness.Wickwood`, `coin_rush` is `dev.seriousbusiness.CoinRush` and `pong-2` is `dev.seriousbusiness.Pong2`; the existing iOS bundle tests still pass.
 
 ## [F-151] An Xcode project to run Wickwood on a phone
 
-Plan: the owner wants to open the game in Xcode and press Run on their iPhone. `ios/Wickwood/project.yml` is an XcodeGen spec for one iOS app target (iPhone and iPad, landscape, iOS 16 or later as the Rust build targets, team $(DEVELOPMENT_TEAM) with automatic signing, bundle id `dev.seriousbusiness.Wickwood`) with no Swift or Objective-C sources. A Run Script phase runs `ios/Wickwood/build-rust.sh`, which picks `aarch64-apple-ios` or `aarch64-apple-ios-sim` from `PLATFORM_NAME` and debug or release from `CONFIGURATION`, runs cargo with the pinned toolchain from the repository root in a clean environment (only `HOME`, `USER`, a `PATH` with `~/.cargo/bin`, `DEVELOPER_DIR` and `IPHONEOS_DEPLOYMENT_TARGET`, because Xcode's iOS SDK settings break the Mac-side build scripts and proc macros cargo also builds), and copies the binary in as the app's executable; Xcode then writes the Info.plist, signs, installs and launches. `ENABLE_USER_SCRIPT_SANDBOXING` is off for the target because the script writes to the shared cargo `target` folder at the repository root, outside what the sandbox allows, and `DEBUG_INFORMATION_FORMAT` is `dwarf` because Xcode links nothing and has no dSYM to make. The generated `Wickwood.xcodeproj` and `Info.plist` are committed (454 generated lines; 84 written by hand), and `ios/.gitignore` leaves out `xcuserdata`. Build configuration, so there is no failing test.
+Plan: the owner wants to open the game in Xcode and press Run on their iPhone. `ios/Wickwood/project.yml` is an XcodeGen spec for one iOS app target (iPhone and iPad, landscape, iOS 16 or later as the Rust build targets, team <team id> with automatic signing, bundle id `dev.seriousbusiness.Wickwood`) with no Swift or Objective-C sources. A Run Script phase runs `ios/Wickwood/build-rust.sh`, which picks `aarch64-apple-ios` or `aarch64-apple-ios-sim` from `PLATFORM_NAME` and debug or release from `CONFIGURATION`, runs cargo with the pinned toolchain from the repository root in a clean environment (only `HOME`, `USER`, a `PATH` with `~/.cargo/bin`, `DEVELOPER_DIR` and `IPHONEOS_DEPLOYMENT_TARGET`, because Xcode's iOS SDK settings break the Mac-side build scripts and proc macros cargo also builds), and copies the binary in as the app's executable; Xcode then writes the Info.plist, signs, installs and launches. `ENABLE_USER_SCRIPT_SANDBOXING` is off for the target because the script writes to the shared cargo `target` folder at the repository root, outside what the sandbox allows, and `DEBUG_INFORMATION_FORMAT` is `dwarf` because Xcode links nothing and has no dSYM to make. The generated `Wickwood.xcodeproj` and `Info.plist` are committed (454 generated lines; 84 written by hand), and `ios/.gitignore` leaves out `xcuserdata`. Build configuration, so there is no failing test.
 
-Results: `xcodebuild -scheme Wickwood -destination 'generic/platform=iOS Simulator' build` and `-destination 'generic/platform=iOS' -allowProvisioningUpdates build` both succeed, in Debug and (device) Release. `codesign -dvv` on the device app shows `Identifier=dev.seriousbusiness.Wickwood`, `TeamIdentifier=$(DEVELOPMENT_TEAM)` and `Apple Development: Aaron Hampton`; automatic signing chose the team's wildcard development profile, which lists the owner's iPhone. Both binaries carry minimum OS 16.0. The simulator app from Xcode installed and ran to Wickwood's title screen on an iPhone 17 Pro simulator.
+Results: `xcodebuild -scheme Wickwood -destination 'generic/platform=iOS Simulator' build` and `-destination 'generic/platform=iOS' -allowProvisioningUpdates build` both succeed, in Debug and (device) Release. `codesign -dvv` on the device app shows `Identifier=dev.seriousbusiness.Wickwood`, `TeamIdentifier=<team id>` and `Apple Development: <owner>`; automatic signing chose the team's wildcard development profile, which lists the owner's iPhone. Both binaries carry minimum OS 16.0. The simulator app from Xcode installed and ran to Wickwood's title screen on an iPhone 17 Pro simulator.
 
 ## [F-152] How to run on a phone, written up
 
@@ -4997,7 +4997,7 @@ Results: the new tests and all of Wickwood's earlier tests pass, and clippy is c
 
 ## [F-162] An Xcode project for any game, from one command
 
-Plan: `cargo xtask ios <package> --xcode` writes the XcodeGen spec (`project.yml`) and the cargo Run Script (`build-rust.sh`) for any game crate with a binary of the same name, then runs `xcodegen` there, which makes the `.xcodeproj` and `Info.plist`. Names come from the package: `coin_rush` becomes the project, target and app `CoinRush`, shown as "Coin Rush", with bundle id `dev.seriousbusiness.CoinRush`, team $(DEVELOPMENT_TEAM), the workspace version as the marketing version, iOS 16, landscape, the UIKit scene manifest and the user script sandbox off. The default folder is `ios/<Name>/`, committed so a game's project opens from a known place with its signing settings shared; `--out <dir>` (inside the repository) writes it elsewhere, and the build script finds the repository root by the relative path from there. The templates are Wickwood's hand-made files with the names taken out. The first failing test is `xtask/tests/ios_xcode.rs` (no `xtask::ios_xcode` on the parent); it also holds that the committed `ios/Wickwood/project.yml` and `build-rust.sh` equal the generator's output, so the generator is the only writer of that folder from now on.
+Plan: `cargo xtask ios <package> --xcode` writes the XcodeGen spec (`project.yml`) and the cargo Run Script (`build-rust.sh`) for any game crate with a binary of the same name, then runs `xcodegen` there, which makes the `.xcodeproj` and `Info.plist`. Names come from the package: `coin_rush` becomes the project, target and app `CoinRush`, shown as "Coin Rush", with bundle id `dev.seriousbusiness.CoinRush`, team <team id>, the workspace version as the marketing version, iOS 16, landscape, the UIKit scene manifest and the user script sandbox off. The default folder is `ios/<Name>/`, committed so a game's project opens from a known place with its signing settings shared; `--out <dir>` (inside the repository) writes it elsewhere, and the build script finds the repository root by the relative path from there. The templates are Wickwood's hand-made files with the names taken out. The first failing test is `xtask/tests/ios_xcode.rs` (no `xtask::ios_xcode` on the parent); it also holds that the committed `ios/Wickwood/project.yml` and `build-rust.sh` equal the generator's output, so the generator is the only writer of that folder from now on.
 
 Results: regenerating Wickwood changed only the header comments of its two files (they now name the command); `xcodegen` left the `.xcodeproj` and `Info.plist` byte for byte as they were, so no hand edit was lost. For the second game, `cargo xtask ios warren --xcode --out .scratch/xcode/Warren` (not committed) built with `xcodebuild` for the iOS simulator, and on an iPhone 17 Pro simulator with iOS 27.0, launched with sound off, Warren attached to its window scene, read the safe area, and showed its first screen with the touch controls. The simulator was deleted afterwards. Clippy is clean.
 
@@ -7340,12 +7340,12 @@ error[E0080]: evaluation panicked: Netplay::players requires min >= 1 (bounds 1.
    |                              ^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<BadNetplay as game::Game>::NETPLAY` failed inside this call
    |
 note: inside `Netplay::players`
-  --> $HOME/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/src/rust/library/core/src/panic.rs:62:9
+  --> ~/.rustup/toolchains/stable-aarch64-apple-darwin/lib/rustlib/src/rust/library/core/src/panic.rs:62:9
    |
 62 |           $crate::panicking::panic_fmt($crate::const_format_args!($($t)+));
    |           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the failure occurred here
    |
-  ::: $HOME/code/game-engine/.worktrees/rn-lane-1/crates/game/src/net.rs:34:9
+  ::: ~/code/game-engine/.worktrees/rn-lane-1/crates/game/src/net.rs:34:9
    |
 34 | /         assert!(
 35 | |             min >= 1,
@@ -7371,8 +7371,8 @@ The first failing test is `crates/netplay/tests/merge.rs`, which fails on RN-2 b
 Results: all three tests in `crates/netplay/tests/merge.rs` pass (`merge_follows_rule_9` including running candidates through `game::session::prepare_inputs` on a test tree, `prediction_repeats_and_never_repeats_ui` including non-canonical axis and aim clamping, and `local_slots_maps_peer_owning_slots_1_and_2`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), `cargo test --offline -p netplay -p game` (all passing) and `cargo check --offline -p netplay --target wasm32-unknown-unknown` (pass):
 
 ```text
-    Checking game v0.1.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/game)
-    Checking netplay v0.7.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
+    Checking game v0.1.0 (~/code/game-engine/.worktrees/rn-lane-1/crates/game)
+    Checking netplay v0.7.0 (~/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.58s
 ```
 
@@ -7385,7 +7385,7 @@ The first failing test is `crates/netplay/tests/roster.rs`, which fails to compi
 Results: both tests in `crates/netplay/tests/roster.rs` pass (`roster_tracks_presence_across_drop_and_rejoin` and `roster_deserialization_validates_invariants`). Checked `cargo fmt --all --check` (pass), `cargo clippy --offline --workspace --all-targets -- -D warnings` (pass), `cargo test --offline -p netplay -p game` (all passing) and `cargo check --offline -p netplay --target wasm32-unknown-unknown` (pass):
 
 ```text
-    Checking netplay v0.7.0 ($HOME/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
+    Checking netplay v0.7.0 (~/code/game-engine/.worktrees/rn-lane-1/crates/netplay)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.61s
 ```
 
@@ -8207,3 +8207,11 @@ Plan: fix the third review's unbounded game name: a run's `game` string passed e
 First failing test: `crates/game/tests/moment_round3.rs`; fails to compile on the parent (`E0432` unresolved import `game::moment::MAX_GAME_CHARS`).
 
 Results: `cargo test -p game --test moment_round3` (2 passed), `--test moment_bounds` (4), `--test moment_replay_fallback` (3), `--test moment_link` (11), `--test moment_open` (6), `--test moment_pack` (5); `cargo test -p web --test moment_review2_web --test moment_web --test moment_playback_link` (all pass). Checked `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [OS-1] Open-source audit, and private strings out of tracked docs
+
+Plan: before the repository goes public, audit it read-only and fix what tracked files still carry. Scan the whole history and the tree with gitleaks (default rules, then with the private-literal config kept outside the repository), check commit messages and identities, list where personal data and internal infrastructure appear, run `cargo deny check licenses`, and write `docs/open-source-audit.md` with file:line and kind only, never a private value. Replace the Apple team id, home-directory paths and the quoted signing identity name in `docs/LOG.md` and three `docs/superpowers` files with neutral words. History is not rewritten; the audit gives the owner the exact `git filter-repo` command and its consequences.
+
+No test: docs only.
+
+Results: gitleaks with default rules finds no leaks in 1494 commits or in the tree. With the private literals it finds 80 history hits and 20 tree hits, all private strings and none a credential; after this step the tree has only the retired Modal gate's app name in `xtask/modal/gate.py` and `xtask/src/gate/remote.rs`, left for its own step. `cargo deny check licenses`: `licenses ok`; all 387 third-party packages are permissive. The owner's personal email is on 1499 of 1512 commits, which needs the owner's decision (`docs/open-source-audit.md`, "Git history").
