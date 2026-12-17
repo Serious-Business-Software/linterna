@@ -8,7 +8,7 @@ use super::spine::{ONE, Reader};
 use super::{ImportError, Obj, Read, length, number};
 use serde_json::value::RawValue;
 use skel::{Animation, Bezier, BoneChannel, Curve, Key, Timeline};
-use skel::{EventData, EventValues, Skin};
+use skel::{EventData, EventValues, IkData, Skin};
 
 /// How one channel's numbers turn into `.skel.json` values.
 #[derive(Clone, Copy)]
@@ -108,14 +108,8 @@ impl Reader<'_, '_, '_> {
                 let a = Obj::parse(a.get(), format!("animation {name:?}"))?;
                 let mut timelines = self.bone_timelines(&a)?;
                 timelines.extend(self.slot_timelines(&a, ctx.skins)?);
-                for key in ["drawOrder", "ik"] {
-                    if a.raw(key).is_some() {
-                        return Err(ImportError::one(format!(
-                            "{}: {key} timelines are not read yet",
-                            a.what
-                        )));
-                    }
-                }
+                timelines.extend(self.draw_order(&a)?);
+                timelines.extend(self.ik_timelines(&a, ctx.ik)?);
                 timelines.extend(event_timeline(&a, ctx.events)?);
                 for key in ["transform", "path", "physics"] {
                     if a.raw(key).is_some() {
@@ -196,6 +190,7 @@ impl Reader<'_, '_, '_> {
 /// What the animation reader needs from the rest of the export.
 pub(super) struct Context<'a> {
     pub(super) skins: &'a [Skin],
+    pub(super) ik: &'a [IkData],
     pub(super) events: &'a [EventData],
 }
 

@@ -60,6 +60,7 @@ pub fn import(
     }
     let ctx = Context {
         skins: &skins,
+        ik: &ik,
         events: &events,
     };
     let animations = r.animations(&file, &ctx)?;

@@ -1,0 +1,82 @@
+{
+"skeleton": { "hash": "hand-written", "spine": "4.2.11", "x": -30, "y": 0, "width": 60, "height": 100, "images": "./images/", "audio": "" },
+"bones": [
+	{ "name": "root" },
+	{ "name": "hip", "parent": "root", "y": 50 },
+	{ "name": "thigh", "parent": "hip", "length": 25, "rotation": -90 },
+	{ "name": "shin", "parent": "thigh", "x": 25, "length": 25 },
+	{ "name": "aim", "parent": "root", "x": 10, "y": 5 }
+],
+"slots": [
+	{ "name": "back", "bone": "hip", "attachment": "cape" },
+	{ "name": "leg", "bone": "thigh", "color": "ff8000c0", "attachment": "leg" },
+	{ "name": "front", "bone": "shin", "attachment": "boot" }
+],
+"ik": [
+	{ "name": "foot", "bones": [ "thigh", "shin" ], "target": "aim", "mix": 0.5 }
+],
+"skins": [
+	{
+		"name": "default",
+		"attachments": {
+			"back": {
+				"cape": {
+					"type": "mesh",
+					"uvs": [ 0, 0, 1, 0, 0.5, 1 ],
+					"triangles": [ 0, 1, 2 ],
+					"vertices": [ -5, 0, 5, 0, 0, -20 ],
+					"hull": 3
+				}
+			},
+			"leg": {
+				"leg": { "x": 12.5, "rotation": 90, "width": 8, "height": 25 },
+				"leg_bent": { "x": 12.5, "rotation": 80, "width": 8, "height": 25 }
+			},
+			"front": {
+				"boot": { "width": 6, "height": 4 }
+			}
+		}
+	}
+],
+"animations": {
+	"swish": {
+		"slots": {
+			"leg": {
+				"attachment": [ { "time": 0.25, "name": "leg_bent" }, { "time": 0.5, "name": null } ],
+				"rgba": [
+					{ "color": "ff8000c0", "curve": [ 0.25, 1, 0.5, 0.5, 0.25, 0.5, 0.5, 0.25, 0.25, 0, 0.5, 0, 0.25, 0.75, 0.5, 0.5 ] },
+					{ "time": 0.75, "color": "80400060" }
+				]
+			},
+			"front": {
+				"alpha": [ { "value": 1, "curve": "stepped" }, { "time": 0.5, "value": 0.5 } ],
+				"rgb": [ { "color": "ff0000" } ]
+			}
+		},
+		"attachments": {
+			"default": {
+				"back": {
+					"cape": {
+						"deform": [
+							{ "curve": [ 0.1, 0, 0.4, 1 ] },
+							{ "time": 0.5, "offset": 2, "vertices": [ 1.5, -0.5, 2 ] },
+							{ "time": 1 }
+						]
+					}
+				}
+			}
+		},
+		"drawOrder": [
+			{ "time": 0.25, "offsets": [ { "slot": "front", "offset": -2 } ] },
+			{ "time": 0.75 }
+		],
+		"ik": {
+			"foot": [
+				{ "mix": 0.25, "curve": [ 0.2, 0.25, 0.3, 1 ] },
+				{ "time": 0.5, "bendPositive": false },
+				{ "time": 0.6, "mix": 0 }
+			]
+		}
+	}
+}
+}

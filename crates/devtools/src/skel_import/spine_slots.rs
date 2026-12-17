@@ -39,7 +39,7 @@ impl Reader<'_, '_, '_> {
         Ok(out)
     }
 
-    fn slot(&self, name: &str) -> Read<u16> {
+    pub(super) fn slot(&self, name: &str) -> Read<u16> {
         let i = self.slots.iter().position(|s| s.name == name);
         let i = i.ok_or_else(|| ImportError::one(format!("unknown slot {name:?}")))?;
         Ok(i as u16)
