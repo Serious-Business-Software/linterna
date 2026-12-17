@@ -67,7 +67,7 @@ pub enum Subcommands {
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
     Mcp(RootArgs),
-    /// Design by goals: evaluate a goals file with a game's bots, or reproduce a report.
+    /// Design by goals: evaluate or tune a goals file with a game's bots, reproduce a report or query its replays.
     Goals(GoalsArgs),
 }
 
@@ -75,6 +75,10 @@ pub enum Subcommands {
 pub struct GoalsArgs {
     #[command(subcommand)]
     pub command: GoalsCommand,
+    /// With `evaluate`: time the evaluation on one job and on `--jobs`, and print runs and ticks per second and the
+    /// parallel efficiency.
+    #[arg(long, global = true)]
+    pub bench: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -83,6 +87,30 @@ pub enum GoalsCommand {
     Evaluate(EvaluateArgs),
     /// Re-run a report's evaluations and check their records and digests.
     Reproduce(ReproduceArgs),
+    /// Tune a goals file's parameters toward its goals and write a report; prints the report's path last.
+    Tune(TuneArgs),
+    /// Run a condition over a report's kept replays: per replay, the first tick it holds and how many ticks it holds.
+    Query(QueryArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct TuneArgs {
+    /// The goals file (`<name>.goals.json`), with `params` and `budget.max_runs`.
+    pub file: PathBuf,
+    /// The output folder; `.linterna/goals/<name>-<digest>/` when omitted.
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Runs in parallel; all cores but one when omitted.
+    #[arg(long)]
+    pub jobs: Option<u32>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct QueryArgs {
+    /// A report's `report.json`.
+    pub report: PathBuf,
+    /// `<pointer> <op> <json>`, such as `/score/0 >= 3`.
+    pub condition: String,
 }
 
 #[derive(Args, Debug, Clone)]

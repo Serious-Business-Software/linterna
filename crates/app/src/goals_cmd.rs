@@ -5,7 +5,7 @@ use crate::Catalog;
 use crate::cli::{EvaluateArgs, GoalsArgs, GoalsCommand, ReproduceArgs};
 use anyhow::{Context, anyhow, bail};
 use game::StateHasher;
-use goals::evaluate::evaluate as run_evaluation;
+use goals::evaluate::{Evaluation, evaluate as run_evaluation};
 use goals::exec::LocalPool;
 use goals::heat::HeatMap;
 use goals::report::{Report, Source, Timing, Tree};
@@ -21,17 +21,25 @@ pub fn run(catalog: &Catalog, args: GoalsArgs) -> anyhow::Result<()> {
     let root = std::env::current_dir()?;
     let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
     match args.command {
+        GoalsCommand::Evaluate(a) if args.bench => {
+            crate::goals_tune::bench(catalog, &a, &root, &mut out, &mut err).map(|_| ())
+        }
+        _ if args.bench => bail!("--bench goes with goals evaluate"),
         GoalsCommand::Evaluate(a) => evaluate(catalog, &a, &root, &mut out, &mut err).map(|_| ()),
+        GoalsCommand::Tune(a) => {
+            crate::goals_tune::tune(catalog, &a, &root, &mut out, &mut err).map(|_| ())
+        }
+        GoalsCommand::Query(a) => crate::goals_tune::query(catalog, &a, &mut out, &mut err),
         GoalsCommand::Reproduce(a) => reproduce(catalog, &a, &mut out, &mut err),
     }
 }
 
-fn read(path: &Path) -> anyhow::Result<String> {
+pub(crate) fn read(path: &Path) -> anyhow::Result<String> {
     std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))
 }
 
 /// The goal bot `bot` of `game`, or an error listing the game's bots.
-fn runner_for(catalog: &Catalog, game: &str, bot: &str) -> anyhow::Result<GoalRunner> {
+pub(crate) fn runner_for(catalog: &Catalog, game: &str, bot: &str) -> anyhow::Result<GoalRunner> {
     if let Some(runner) = catalog.goal_runner(game, bot) {
         return Ok(runner);
     }
@@ -281,10 +289,26 @@ pub fn evaluate(
         0..n,
     )?;
     let timing = timing(start, started, e.records.len() as u64);
+    report_evaluation(catalog, args, root, (&runner, &file), &e, timing, out, err)
+}
+
+/// Writes the report of evaluation `e` on runs `0..n` and prints its path last.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn report_evaluation(
+    catalog: &Catalog,
+    args: &EvaluateArgs,
+    root: &Path,
+    (runner, file): (&GoalRunner, &ResolvedFile),
+    e: &Evaluation,
+    timing: Timing,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> anyhow::Result<PathBuf> {
+    let n = e.records.iter().map(|r| r.run + 1).max().unwrap_or(0);
     let source = source(catalog, runner.game, root);
-    let mut report = Report::evaluation(&file, &runner, source, &e, [0, n], Some(timing))?;
+    let mut report = Report::evaluation(file, runner, source, e, [0, n], Some(timing))?;
     let folder = folder(root, &stem(&args.file), &report, args.out.as_deref())?;
-    let path = write(&mut report, &runner, &folder, err)?;
+    let path = write(&mut report, runner, &folder, err)?;
     writeln!(out, "{}", path.display())?;
     Ok(path)
 }
