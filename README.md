@@ -2,7 +2,7 @@
 
 A 2D game engine in Rust where every game replays exactly, so tests and AI agents can play it.
 
-The same config, seed and inputs always produce the same game, tick for tick, on every machine: the simulation is integer and fixed-point only, with no floats and no unordered iteration. A game is a plain Rust type you can run in a window, in a test without a window, in the browser or on a phone, and drive from an AI agent over MCP. Linterna is dual-licensed under MIT or Apache-2.0.
+The same config, seed and inputs produce the same game, tick for tick, on every machine, as long as the game follows the [determinism rules](docs/GUIDE.md#the-determinism-rules): game state and logic are integer and fixed-point only, with no floats, no unordered iteration and no clocks inside a tick. The engine's own systems (physics, navigation, AI, tile worlds) follow them. A game is a plain Rust type you can run in a window, in a test without a window, in the browser or on a phone, and drive from an AI agent over MCP. Linterna is dual-licensed under MIT or Apache-2.0.
 
 ## What determinism gives you
 
@@ -41,7 +41,7 @@ cargo run -p app --bin linterna -- game-verify run.json
 
 **An interface for AI agents.** `linterna mcp` serves every registered game to an MCP client such as Claude Code, and `linterna repl` takes the same commands as JSON lines. An agent can open a game, step it with inputs, read its state by JSON pointer, fork it, rewind it, capture a PNG and verify a replay. From [docs/AGENT-INTERFACE.md](docs/AGENT-INTERFACE.md):
 
-```json
+```text
 {"command": "open", "game": "pong", "seed": 1}
 {"response": "opened", "session": "s1", "tick": 0, "hash": "cf84ae67a9c9bf2a"}
 
@@ -86,9 +86,9 @@ A game outside the repository depends on your checkout's `crates/linterna` by pa
 
 | Platform | Status |
 |---|---|
-| macOS | Supported: window, audio, gamepads. `cargo xtask bundle <game> --target mac` makes an app |
+| macOS | Supported: window, audio, gamepads. `cargo xtask bundle pong --target mac` makes an app of a demo game |
 | Linux | Supported: window on X11 or Wayland, audio through ALSA, gamepads through udev. The test suite runs on Linux for every change |
-| Web | Supported: WebGPU, or WebGL2 as the fallback. `cargo xtask web <game>` builds a page |
+| Web | Supported: WebGPU, or WebGL2 as the fallback. `cargo xtask web pong` builds a demo game's page; your own game gets a small web crate (see [docs/GUIDE.md](docs/GUIDE.md#a-game-in-its-own-repository)) |
 | iPhone and iPad | Supported: runs from Xcode, with game controllers, haptics and the safe area. See [docs/ios.md](docs/ios.md) |
 | Android | Supported: builds and Google Play bundles. See [docs/android.md](docs/android.md) |
 | Windows | Not supported yet |
@@ -96,11 +96,13 @@ A game outside the repository depends on your checkout's `crates/linterna` by pa
 ## Build requirements
 
 - Rust 1.95.0, installed automatically from `rust-toolchain.toml`. Edition 2024.
-- For browser builds: `rustup target add wasm32-unknown-unknown`. `cargo xtask web` installs the `wasm-bindgen-cli` version pinned in `Cargo.lock` when it is missing.
-- On Debian or Ubuntu, the audio and gamepad headers:
+- The browser target, which browser builds and the workspace's tests use: `rustup target add wasm32-unknown-unknown`. `cargo xtask web` installs the `wasm-bindgen-cli` version pinned in `Cargo.lock` when it is missing.
+- A GPU, or a software Vulkan driver, for the tests that render screenshots.
+- `cargo install cargo-deny` for the dependency check.
+- On Debian or Ubuntu, the audio and gamepad headers and the software Vulkan driver (lavapipe):
 
 ```sh
-sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config
+sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev pkg-config mesa-vulkan-drivers
 ```
 
 macOS needs only the Xcode Command Line Tools.

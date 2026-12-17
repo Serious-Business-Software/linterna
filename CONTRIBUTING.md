@@ -6,7 +6,7 @@ Thank you for wanting to help. Bug reports, small fixes, tests, docs and new exa
 
 Open an issue with what you did, what you expected and what happened. If you hit the bug while playing, press F9: Linterna saves a folder in `bug-reports/` with the run's replay, the state and a screenshot. Attach that folder (or its `replay.json`), and we can replay exactly what you saw.
 
-Security problems go through the repository's *Security* tab (*Report a vulnerability*), not a public issue.
+Security problems go through the repository's *Security* tab (*Report a vulnerability*), not a public issue; see [SECURITY.md](SECURITY.md).
 
 ## How changes are made
 
@@ -30,7 +30,7 @@ LINTERNA_NO_DEVICES=1 cargo test --workspace
 cargo deny check
 ```
 
-On Linux, install the audio and gamepad headers first (see the README).
+These need the browser target, a GPU or software Vulkan driver, cargo-deny and, on Linux, the audio and gamepad headers; the README's "Build requirements" lists them.
 
 ## How pull requests are gated
 

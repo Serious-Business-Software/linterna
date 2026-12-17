@@ -48,8 +48,8 @@ Tensions can occur between community members even when they are trying their bes
 
 When an incident does occur, it is important to report it promptly. Possible violations can be reported in the following ways, in order of preference:
 
-1. **GitHub's built-in reporting tools.** Use the *Report content* option available on issues, pull requests, comments, and user profiles directly on GitHub. This routes the report through GitHub's Trust & Safety process and is the most reliable channel.
-2. **Contact a maintainer directly.** If you are unable or unwilling to use GitHub's reporting tools, open a private report to the maintainers through the repository's *Security* tab (*Report a vulnerability*), which only maintainers can read.
+1. **Contact the maintainers privately.** Open a private report through the repository's *Security* tab (*Report a vulnerability*), which only maintainers can read. Say that it is a conduct report.
+2. **GitHub's built-in reporting tools.** Use the *Report content* option available on issues, pull requests, comments, and user profiles directly on GitHub. This routes the report to GitHub's Trust & Safety team rather than to the maintainers.
 
 Maintainers take reports of violations seriously and will investigate all reports, reviewing messages, logs, and recordings, or interviewing witnesses and other participants as needed.
 

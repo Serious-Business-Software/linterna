@@ -8239,3 +8239,11 @@ Plan: write `docs/open-source-launch.md`, the ordered launch-day steps with thei
 No test: docs only.
 
 Results: the publish tiers follow the workspace's normal dependencies from `cargo metadata`; every `linterna` and `linterna-*` name was free on crates.io on 2026-12-17 (`cargo search`).
+
+## [OS-5] Review round 1: launch order, history option, honest requirements
+
+Plan: apply the first adversarial review of the open-source docs. In the launch checklist and the audit: a force push to the current repository would leave the old commits public through GitHub's read-only pull request refs, so option A now pushes the rewritten history to a new repository, drops `refs/pull/*` and `refs/replace/*` first and pushes by URL; the scans and the publish run from a fresh non-bare clone of the repository that goes public; merged origin branches that still carry the team id at their tip are deleted first (new audit findings 11 and 12, tags and taggers); `develop` becomes the default branch; private vulnerability reporting is switched on after the flip, where GitHub offers it; and step 8 adds the publish blockers the review found (license and OFL texts inside each crate, the `dev.seriousbusiness` id prefix in `devtools`, the root README's relative links, `registry.rs:89`, the `app` alias binary, the crates.io rate limit). In the README: determinism holds when the game follows the rules, `bundle` and `web` are shown for the demo games, and the requirements name the wasm target, a GPU or lavapipe and cargo-deny, which the test suite needs. Add `SECURITY.md`; the code of conduct lists the maintainers' private channel first. The OS-2 commit was also amended before merging: `starter` no longer inherits `license`, because `cargo xtask new --path` copies it outside the workspace (`xtask/tests/new_game.rs`).
+
+No test: docs only.
+
+Results: no em dashes, emojis or hard-wrapped paragraphs in the changed files.
