@@ -120,7 +120,7 @@ fn multiline_and_huge_output_are_split_and_capped() {
     let mut overlay = DebugOverlay::new(false, true);
     let profiler = Profiler::new();
     console.execute(
-        "state \"\"",
+        "state /blob",
         &session,
         &mut overlay,
         &profiler,
