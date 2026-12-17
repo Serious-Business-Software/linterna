@@ -7637,3 +7637,11 @@ Plan: implement rule 26's hand-written little-endian `SlotInput` codec in `crate
 First failing test: `crates/netplay/tests/wire_slot.rs`; failed to compile on RN-8a (`E0432` unresolved imports `encode_slot_input`, `decode_slot_input`).
 
 Results: all three tests in `crates/netplay/tests/wire_slot.rs` pass (`slot_input_round_trips_within_58_bytes`, `random_bytes_never_panic_slot_decoder`, `slot_input_rejects_non_canonical_and_hostile_bytes`). Checked `cargo test -p netplay` (all passing), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-8c] Add RLE runs and merged Inputs wire encoding
+
+Plan: implement rule 26's run-length encoding for `SlotInput` runs and merged recorded `Inputs` (and merged runs, shared by `Confirmed` and `HistoryChunk`) in `crates/netplay/src/wire/runs.rs`, plus `Reader::read_len_u32` in `crates/netplay/src/wire.rs` so length fields past remaining bytes fail with `WireError::TooLong` before any allocation.
+
+First failing test: `crates/netplay/tests/wire_runs.rs`; failed to compile on RN-8b (`E0432` unresolved imports `encode_slot_run`, `decode_slot_run`, `encode_merged_inputs`, `decode_merged_inputs`, `encode_merged_run`, `decode_merged_run`).
+
+Results: all three tests in `crates/netplay/tests/wire_runs.rs` pass (`slot_and_merged_runs_round_trip`, `random_bytes_never_panic_run_or_merged_decoders`, `sixty_four_identical_ticks_and_u32_max_length_bounds`, verifying 64 identical ticks without UI fit in `<= 40` bytes and `u32::MAX` length fields return `WireError::TooLong` without allocating). Checked `cargo test -p netplay --test wire_runs`, `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

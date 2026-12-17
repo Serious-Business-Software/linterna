@@ -1,11 +1,16 @@
 //! Hand-written little-endian wire codec for rollback netcode datagrams (rules 25, 26, 36).
 
 pub mod input;
+pub mod runs;
 
 use crate::PeerId;
 use crate::start::PROTOCOL_VERSION;
 
 pub use input::{decode_slot_input, encode_slot_input};
+pub use runs::{
+    decode_merged_inputs, decode_merged_run, decode_slot_run, encode_merged_inputs,
+    encode_merged_run, encode_slot_run,
+};
 
 /// Two-byte magic prefix on every netplay datagram (rule 25).
 pub const MAGIC: [u8; 2] = *b"LN";
@@ -191,6 +196,28 @@ impl<'a> Reader<'a> {
     pub(crate) fn read_i32(&mut self) -> Result<i32, WireError> {
         let b = self.read_bytes(4)?;
         Ok(i32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+
+    /// Reads a `u32` count and rejects values exceeding `self.remaining()` before allocating.
+    pub(crate) fn read_len_u32(&mut self) -> Result<usize, WireError> {
+        let offset = self.pos;
+        let raw = self.read_u32()?;
+        let remaining = self.remaining();
+        let Ok(claimed) = usize::try_from(raw) else {
+            return Err(WireError::TooLong {
+                offset,
+                claimed: usize::MAX,
+                remaining,
+            });
+        };
+        if claimed > remaining {
+            return Err(WireError::TooLong {
+                offset,
+                claimed,
+                remaining,
+            });
+        }
+        Ok(claimed)
     }
 
     pub(crate) fn read_bool_byte(&mut self, what: &'static str) -> Result<bool, WireError> {
