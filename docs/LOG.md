@@ -8079,3 +8079,11 @@ Results: a symlinked marker is refused without quoting its target, and a long ma
 Plan: a second automated security review of BR-13 found two ways past its symlink check. The marker could be swapped for a symlink between the check and the open. A hard link to a file elsewhere in the same file system also looks like a plain file. In both cases `repro` would quote a file from outside the agent's root. On Unix, `file_in` now opens the marker and checks the open handle: it must be the same device and inode that `symlink_metadata` found, a plain file, and the file's only hard link. Only then does it quote the first line, from at most 300 bytes. Otherwise the error says to see the marker and quotes nothing. Elsewhere than Unix, where this cannot be checked with std alone, the marker is never quoted. No dependency was added. The first failing test is `crates/game/tests/repro_marker_links.rs`, which fails on the parent because the error quotes the hard-linked file's text.
 
 Results: a hard-linked marker is refused without quoting it. A symlinked marker is still refused without quoting it. A marker F9 wrote is still quoted. `cargo test -p game --test repro_marker_links --test repro_marker_symlink --test repro_review_fixes_r3` (1, 2 and 3 passed), `cargo test -p runtime --test bug_report_no_bundle` (1 passed), `cargo clippy -p game --all-targets -- -D warnings` (clean), `cargo check -p game --target wasm32-unknown-unknown` (clean), `cargo fmt --all --check` (clean).
+
+## [ML-1] Design moment links and in-window rewind
+
+Plan: write `docs/superpowers/specs/2026-12-17-moment-links-and-rewind-design.md` before any code: the moment link format (`#moment=1&tick=..&end=..&run=..` or `&file=..`, DEFLATE plus base64url, the per-tick hashes and events left out), the size limits (8000-character links, 4 MiB inflated runs, 16 MiB files), the personal data rule (no profile inline, content-addressed references), the `ReplayStore` trait with a same-origin adapter, verification (`Valid` when the inputs reach the claimed final hash), the web player's entry points, and the development-only rewind controller with its determinism argument.
+
+No new test: design document only.
+
+Results: documentation only; no code changed.
