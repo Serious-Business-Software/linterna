@@ -98,6 +98,18 @@ pub fn play<G: Game, B: Bot<G>>(
     recorded: bool,
     hook: &mut TickHook<'_, G>,
 ) -> Result<RunOutcome, GoalsError> {
+    play_session::<G, B>(file, config, profile, run, recorded, hook).map(|(outcome, _)| outcome)
+}
+
+/// [`play`], also returning the session at the stop, for values read when the run ends.
+pub(crate) fn play_session<G: Game, B: Bot<G>>(
+    file: &ResolvedFile,
+    config: &Value,
+    profile: u16,
+    run: u32,
+    recorded: bool,
+    hook: &mut TickHook<'_, G>,
+) -> Result<(RunOutcome, Session<G>), GoalsError> {
     let parse = || {
         serde_json::from_value::<G::Config>(config.clone())
             .map_err(|e| GoalsError::invalid("config", e.to_string()))
@@ -166,12 +178,13 @@ pub fn play<G: Game, B: Bot<G>>(
             None => {}
         }
     };
-    Ok(RunOutcome {
+    let outcome = RunOutcome {
         game_seed: seed,
         bot_seeds: players.iter().map(|p| p.1).collect(),
         stopped_by: stopped_by as u16,
         ticks: session.tick_index(),
         final_hash: session.hash(),
         replay: recorded.then(|| session.record()),
-    })
+    };
+    Ok((outcome, session))
 }

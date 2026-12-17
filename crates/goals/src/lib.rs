@@ -10,6 +10,7 @@ pub mod conformance;
 pub mod error;
 pub mod file;
 pub mod goal_check;
+pub mod metrics;
 pub mod param;
 pub mod presets;
 pub mod profile;
