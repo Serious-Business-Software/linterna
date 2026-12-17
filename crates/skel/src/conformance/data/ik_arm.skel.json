@@ -1,0 +1,210 @@
+{
+ "version": 1,
+ "name": "ik_arm",
+ "bones": [
+  {
+   "name": "root",
+   "length": 0,
+   "setup": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "shoulder",
+   "parent": 0,
+   "length": 0,
+   "setup": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "upper",
+   "parent": 1,
+   "length": 131072,
+   "setup": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "lower",
+   "parent": 2,
+   "length": 131072,
+   "setup": {
+    "x": 131072,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "target",
+   "parent": 0,
+   "length": 0,
+   "setup": {
+    "x": 196608,
+    "y": 65536,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "pointer",
+   "parent": 0,
+   "length": 65536,
+   "setup": {
+    "x": -196608,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "aim",
+   "parent": 0,
+   "length": 0,
+   "setup": {
+    "x": -196608,
+    "y": 131072,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  }
+ ],
+ "slots": [],
+ "skins": [],
+ "animations": [
+  {
+   "name": "move",
+   "duration_us": 1000000,
+   "timelines": [
+    {
+     "bone": {
+      "bone": 4,
+      "channel": "x",
+      "keys": [
+       {
+        "time_us": 0,
+        "value": 0
+       },
+       {
+        "time_us": 1000000,
+        "value": -131072
+       }
+      ]
+     }
+    },
+    {
+     "bone": {
+      "bone": 4,
+      "channel": "y",
+      "keys": [
+       {
+        "time_us": 0,
+        "value": 0
+       },
+       {
+        "time_us": 1000000,
+        "value": 262144
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "relax",
+   "duration_us": 1000000,
+   "timelines": [
+    {
+     "ik_mix": {
+      "constraint": 0,
+      "keys": [
+       {
+        "time_us": 0,
+        "value": 65536
+       },
+       {
+        "time_us": 1000000,
+        "value": 0
+       }
+      ]
+     }
+    },
+    {
+     "ik_bend": {
+      "constraint": 0,
+      "keys": [
+       [
+        0,
+        true
+       ],
+       [
+        500000,
+        false
+       ]
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "ik": [
+  {
+   "name": "reach",
+   "bones": [
+    2,
+    3
+   ],
+   "target": 4,
+   "mix": 65536,
+   "bend_positive": true
+  },
+  {
+   "name": "point",
+   "bones": [
+    5
+   ],
+   "target": 6,
+   "mix": 65536,
+   "bend_positive": true
+  }
+ ],
+ "events": []
+}

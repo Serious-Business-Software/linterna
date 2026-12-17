@@ -1,0 +1,175 @@
+{
+ "version": 1,
+ "name": "chain",
+ "bones": [
+  {
+   "name": "root",
+   "length": 131072,
+   "setup": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "torso",
+   "parent": 0,
+   "length": 131072,
+   "setup": {
+    "x": 327680,
+    "y": 458752,
+    "rotation": 5898240,
+    "scale_x": 131072,
+    "scale_y": 196608,
+    "shear_x": 0,
+    "shear_y": 11796480
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "torso_normal",
+   "parent": 1,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "torso_only_translation",
+   "parent": 1,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "only_translation"
+  },
+  {
+   "name": "torso_no_rotation",
+   "parent": 1,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "no_rotation"
+  },
+  {
+   "name": "torso_no_scale",
+   "parent": 1,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "no_scale"
+  },
+  {
+   "name": "lean",
+   "parent": 0,
+   "length": 131072,
+   "setup": {
+    "x": -327680,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 131072,
+    "scale_y": 65536,
+    "shear_x": 11796480,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "lean_normal",
+   "parent": 6,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "lean_only_translation",
+   "parent": 6,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "only_translation"
+  },
+  {
+   "name": "lean_no_rotation",
+   "parent": 6,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "no_rotation"
+  },
+  {
+   "name": "lean_no_scale",
+   "parent": 6,
+   "length": 131072,
+   "setup": {
+    "x": 65536,
+    "y": 0,
+    "rotation": 5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "no_scale"
+  }
+ ],
+ "slots": [],
+ "skins": [],
+ "animations": [],
+ "ik": [],
+ "events": []
+}

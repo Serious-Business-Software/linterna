@@ -1,0 +1,449 @@
+{
+ "version": 1,
+ "name": "weighted",
+ "bones": [
+  {
+   "name": "root",
+   "length": 0,
+   "setup": {
+    "x": 0,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "hip",
+   "parent": 0,
+   "length": 0,
+   "setup": {
+    "x": 0,
+    "y": 262144,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "thigh",
+   "parent": 1,
+   "length": 131072,
+   "setup": {
+    "x": 0,
+    "y": 0,
+    "rotation": -5898240,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  },
+  {
+   "name": "shin",
+   "parent": 2,
+   "length": 131072,
+   "setup": {
+    "x": 131072,
+    "y": 0,
+    "rotation": 0,
+    "scale_x": 65536,
+    "scale_y": 65536,
+    "shear_x": 0,
+    "shear_y": 0
+   },
+   "inherit": "normal"
+  }
+ ],
+ "slots": [
+  {
+   "name": "leg",
+   "bone": 2,
+   "color": {
+    "r": 255,
+    "g": 255,
+    "b": 255,
+    "a": 255
+   },
+   "attachment": "leg"
+  },
+  {
+   "name": "patch",
+   "bone": 1,
+   "color": {
+    "r": 255,
+    "g": 255,
+    "b": 255,
+    "a": 255
+   },
+   "attachment": "patch"
+  },
+  {
+   "name": "hat",
+   "bone": 1,
+   "color": {
+    "r": 255,
+    "g": 255,
+    "b": 255,
+    "a": 255
+   },
+   "attachment": "hat"
+  },
+  {
+   "name": "shin_box",
+   "bone": 3,
+   "color": {
+    "r": 255,
+    "g": 255,
+    "b": 255,
+    "a": 255
+   },
+   "attachment": "shin_box"
+  },
+  {
+   "name": "toe",
+   "bone": 3,
+   "color": {
+    "r": 255,
+    "g": 255,
+    "b": 255,
+    "a": 255
+   },
+   "attachment": "toe"
+  }
+ ],
+ "skins": [
+  {
+   "name": "default",
+   "attachments": [
+    {
+     "slot": 0,
+     "name": "leg",
+     "attachment": {
+      "mesh": {
+       "sprite": "leg",
+       "frame": 0,
+       "uvs": [
+        [
+         0,
+         0
+        ],
+        [
+         0,
+         65535
+        ],
+        [
+         32768,
+         0
+        ],
+        [
+         32768,
+         65535
+        ],
+        [
+         65535,
+         0
+        ],
+        [
+         65535,
+         65535
+        ]
+       ],
+       "triangles": [
+        [
+         0,
+         1,
+         2
+        ],
+        [
+         1,
+         3,
+         2
+        ],
+        [
+         2,
+         3,
+         4
+        ],
+        [
+         3,
+         5,
+         4
+        ]
+       ],
+       "vertices": {
+        "weighted": [
+         [
+          [
+           2,
+           0,
+           32768,
+           65536
+          ]
+         ],
+         [
+          [
+           2,
+           0,
+           -32768,
+           65536
+          ]
+         ],
+         [
+          [
+           2,
+           131072,
+           32768,
+           32768
+          ],
+          [
+           3,
+           0,
+           32768,
+           32768
+          ]
+         ],
+         [
+          [
+           2,
+           131072,
+           -32768,
+           49152
+          ],
+          [
+           3,
+           0,
+           -32768,
+           16384
+          ]
+         ],
+         [
+          [
+           3,
+           131072,
+           32768,
+           65536
+          ]
+         ],
+         [
+          [
+           3,
+           131072,
+           -32768,
+           65536
+          ]
+         ]
+        ]
+       },
+       "hull": 6,
+       "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+       }
+      }
+     }
+    },
+    {
+     "slot": 1,
+     "name": "patch",
+     "attachment": {
+      "mesh": {
+       "sprite": "patch",
+       "frame": 0,
+       "uvs": [
+        [
+         0,
+         0
+        ],
+        [
+         65535,
+         0
+        ],
+        [
+         0,
+         65535
+        ]
+       ],
+       "triangles": [
+        [
+         0,
+         1,
+         2
+        ]
+       ],
+       "vertices": {
+        "plain": [
+         [
+          -65536,
+          65536
+         ],
+         [
+          65536,
+          65536
+         ],
+         [
+          -65536,
+          -65536
+         ]
+        ]
+       },
+       "hull": 3,
+       "color": {
+        "r": 255,
+        "g": 128,
+        "b": 0,
+        "a": 255
+       }
+      }
+     }
+    },
+    {
+     "slot": 2,
+     "name": "hat",
+     "attachment": {
+      "region": {
+       "sprite": "hat",
+       "frame": 0,
+       "local": {
+        "x": 0,
+        "y": 98304,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+       },
+       "half": [
+        65536,
+        32768
+       ],
+       "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+       }
+      }
+     }
+    },
+    {
+     "slot": 3,
+     "name": "shin_box",
+     "attachment": {
+      "bounding_box": {
+       "vertices": {
+        "plain": [
+         [
+          0,
+          -32768
+         ],
+         [
+          131072,
+          -32768
+         ],
+         [
+          131072,
+          32768
+         ],
+         [
+          0,
+          32768
+         ]
+        ]
+       }
+      }
+     }
+    },
+    {
+     "slot": 4,
+     "name": "toe",
+     "attachment": {
+      "point": {
+       "x": 131072,
+       "y": 0,
+       "rotation": -5898240
+      }
+     }
+    }
+   ]
+  }
+ ],
+ "animations": [
+  {
+   "name": "bend",
+   "duration_us": 1000000,
+   "timelines": [
+    {
+     "bone": {
+      "bone": 3,
+      "channel": "rotate",
+      "keys": [
+       {
+        "time_us": 0,
+        "value": 0
+       },
+       {
+        "time_us": 1000000,
+        "value": 5898240
+       }
+      ]
+     }
+    },
+    {
+     "deform": {
+      "slot": 1,
+      "skin": 0,
+      "attachment": "patch",
+      "keys": [
+       {
+        "time_us": 0,
+        "offsets": [
+         [
+          0,
+          0
+         ],
+         [
+          0,
+          0
+         ],
+         [
+          0,
+          0
+         ]
+        ]
+       },
+       {
+        "time_us": 1000000,
+        "offsets": [
+         [
+          0,
+          65536
+         ],
+         [
+          0,
+          65536
+         ],
+         [
+          0,
+          0
+         ]
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "ik": [],
+ "events": []
+}

@@ -1,0 +1,106 @@
+# The `.skel.json` skeleton format
+
+A `.skel.json` file holds one skeleton for Linterna's `skel` crate: its bones, slots, skins with their attachments, animations, IK constraints and events. It is the only skeleton format the runtime reads. The Spine and DragonBones importers write it, and an agent or a person can write it by hand. This page is the reference for version 1; the rules it cites are those of the skeletal animation contract (`docs/superpowers/specs/2026-12-17-skeletal-animation-contract.md`).
+
+## Numbers and units
+
+Every number in the file is a JSON integer. A fraction (`1.5`) or an exponent (`1e3`) is an error, so the file means the same thing on every machine.
+
+| Kind | Unit | Example |
+| --- | --- | --- |
+| Length, position, offset | raw Q16.16: 65536 is one world unit | `"x": 98304` is 1.5 units |
+| Angle | degrees as raw Q16.16: 65536 is one degree; counterclockwise, x axis is 0 | `"rotation": 5898240` is 90 degrees |
+| Scale | raw Q16.16 factor: 65536 is 1 | `"scale_x": 131072` doubles |
+| Time | integer microseconds | `"time_us": 500000` is half a second |
+| Colour channel | 0 to 255 | `{"r": 255, "g": 128, "b": 0, "a": 255}` |
+| Texture coordinate | 0 (left or top edge of the frame) to 65535 (right or bottom edge) | `[32768, 65535]` |
+| Weight | raw Q16.16; a vertex's weights sum to exactly 65536 | `[2, 0, 32768, 65536]` |
+| Index | a position in the file's own lists (bones, slots, skins, IK constraints, events) | `"bone": 3` |
+
+The world is y-up: positive y is up, positive rotation is counterclockwise.
+
+## Canonical text
+
+The engine writes the file canonically: fields in the order listed below, no whitespace, optional fields and linear curves left out, and every other field written, defaults included. Reading the canonical text and writing it again gives the same bytes. Files may be pretty-printed and may leave out the fields marked "default" below; the engine reads them the same. Any field not listed here is an error.
+
+The skeleton's fingerprint (rule 4) is a 64-bit hash of the canonical text, followed by the sprite binding once the game binds the skeleton to its atlas. It is not written to the file. Two skeletons whose canonical texts differ in any value have different fingerprints; whitespace and field omissions that read the same do not change it.
+
+## Top level
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `version` | integer | `1` |
+| `name` | string | the skeleton's name, used by saves and the agent tools |
+| `source` | string, optional | the importer and source format version, such as `"spine 4.2.40"`; absent for files written directly |
+| `bones` | list of bones | default empty; parent before child, the root first |
+| `slots` | list of slots | default empty; the setup draw order, back to front |
+| `skins` | list of skins | default empty; the first is the default skin and is named `default` |
+| `animations` | list of animations | default empty; sorted by name when read |
+| `ik` | list of IK constraints | default empty; applied in this order |
+| `events` | list of event definitions | default empty |
+
+## Bones
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | string | unique among bones |
+| `parent` | index, optional | a lower bone index; absent only for bone 0, the root |
+| `length` | length | the bone's length along its x axis (for IK and debug drawing) |
+| `setup` | local transform | default the identity |
+| `inherit` | string | default `"normal"`; one of `normal`, `only_translation`, `no_rotation`, `no_scale` (rule 6) |
+
+A local transform is an object with `x`, `y` (lengths), `rotation` (angle), `scale_x`, `scale_y` (scales), `shear_x`, `shear_y` (angles). Any field left out takes the identity's value (0, or 65536 for the scales). It applies, in order: scale, then shear (the x axis turned by `shear_x` and the y axis by `shear_y`), then rotation, then translation.
+
+The inherit modes decide what a bone takes from its parent's world transform. The bone's world translation is always the parent's transform applied to `(x, y)`. Its linear part is: `normal`, the parent's linear part times the local one; `only_translation`, the local one alone; `no_rotation`, the parent's scale only (the length of its first column, and its determinant's magnitude divided by that), times the local one; `no_scale`, the parent's rotation (the angle of its first column, with a reflection when its determinant is negative), times the local one.
+
+## Slots
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `name` | string | unique among slots |
+| `bone` | index | the bone the slot follows |
+| `color` | colour | the slot's tint, as `{"r", "g", "b", "a"}` |
+| `attachment` | string, optional | the setup pose's attachment name, looked up in the skins (rule 9); absent shows nothing |
+
+## Skins and attachments
+
+A skin is `{"name": string, "attachments": [entry, ...]}`. Each entry is `{"slot": index, "name": string, "attachment": attachment}`; the engine writes entries in (slot, name) order, and a repeated (slot, name) pair in one skin is an error. A slot's attachment named `n` is looked up from the last skin of the skeleton's skin set back to `default` (rule 9).
+
+An attachment is an object with exactly one of these keys:
+
+- `region`: one image as a quad. `sprite` (the image's name in the game's atlas), `frame` (integer), `local` (a local transform in the slot bone's space; the quad's centre and turn), `half` (`[w, h]`, the half extents in lengths), `color`.
+- `mesh`: a textured triangle list. `sprite`, `frame`, `uvs` (one `[u, v]` per vertex), `triangles` (`[[i, j, k], ...]`, vertex indices), `vertices` (below), `hull` (the number of vertices on the outline, first in the list), `color`.
+- `point`: a position and angle in the slot bone's space, such as a muzzle. `x`, `y` (lengths), `rotation` (angle).
+- `bounding_box`: a polygon for hit tests. `vertices` (below).
+
+Mesh and bounding box vertices are one of:
+
+- `{"plain": [[x, y], ...]}`: positions in the slot bone's space.
+- `{"weighted": [[[bone, x, y, weight], ...], ...]}`: per vertex, one to four influences, each a bone index, a position in that bone's space and a weight. Each vertex's weights are positive and sum to exactly 65536.
+
+## Animations
+
+An animation is `{"name": string, "duration_us": integer, "timelines": [timeline, ...]}`. A timeline is an object with exactly one of these keys; every numeric timeline holds one channel, so each channel has its own keys and curves.
+
+| Key | Fields | Values |
+| --- | --- | --- |
+| `bone` | `bone` (index), `channel`, `keys` | `channel` is `rotate`, `x`, `y`, `scale_x`, `scale_y`, `shear_x` or `shear_y`. Rotation, translation and shear values are added to the setup value; scale values multiply it (65536 keeps it). Rotation interpolates numerically, so 0 to 350 degrees turns 350 degrees. |
+| `color` | `slot`, `channel`, `keys` | `channel` is `r`, `g`, `b` or `a`; values 0 to 255 multiply the slot's setup colour (`setup * value / 255`). |
+| `attachment` | `slot`, `keys` | keys are `[time_us, name or null]`; stepped. |
+| `deform` | `slot`, `skin` (index), `attachment` (name), `keys` | each key is `{"time_us", "offsets": [[x, y], ...], "curve"}` with one offset per mesh vertex, in the slot bone's space for a plain mesh and in skeleton space for a weighted one. |
+| `draw_order` | `keys` | keys are `[time_us, [slot, ...] or null]`: the full order, back to front, or `null` for the setup order; stepped. |
+| `ik_mix` | `constraint` (index), `keys` | values are raw Q16.16 mixes, 0 to 65536. |
+| `ik_bend` | `constraint`, `keys` | keys are `[time_us, bend_positive]`; stepped. |
+| `event` | `keys` | keys are `[time_us, event (index), {"int", "string"}]`; `int` defaults to 0 and `string` may be left out. |
+
+A numeric key is `{"time_us": integer, "value": integer, "curve": curve}`, and `curve` describes the change from this key to the next of the same channel. It is `"linear"` (the default, left out when written), `"stepped"` (hold the value until the next key) or `{"bezier": {"control": [[time_us, value], [time_us, value]]}}`, a cubic Bezier through the two absolute control points between this key and the next, in the channel's own units. A deform key's Bezier values run from 0 to 65536, the fraction of the way to the next key.
+
+## Events and IK
+
+An event definition is `{"name": string, "int": integer, "string": string}`; `int` defaults to 0 and `string` is optional. Event keys carry their own values, which the game receives when the event fires.
+
+An IK constraint is `{"name": string, "bones": [index] or [parent, child], "target": index, "mix": raw Q16.16, "bend_positive": bool}`. Two bones must be a parent and its child, and the target bone must not be one of them or descend from them.
+
+## Importing
+
+The Spine and DragonBones importers (`cargo xtask assets`, contract rules 29 and 31) convert at build time into this format. Their conventions, including the axis conversion of each source format and how they round weights so each vertex sums to exactly 65536, are added to this section with the importers.

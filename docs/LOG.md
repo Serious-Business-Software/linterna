@@ -8337,3 +8337,11 @@ Plan: the second part of SK-3a. `SkeletonData::from_json(text, known_sprite)` re
 First failing test: `crates/skel/tests/format_basics.rs`; fails to compile on the parent (`E0599` no function or associated item named `from_json`; no method named `to_json`, `bind`).
 
 Results: `cargo test -p skel --test format_basics` (4 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-3a3] The conformance fixtures as data, and the format document
+
+Plan: the last part of SK-3a. The four fixtures of rule 30 become `.skel.json` files under `crates/skel/src/conformance/data/`, loaded unbound by `skel::conformance::{chain, weighted, ik_arm, layered}` with `include_str!`: `chain` (as SK-2b built it in code), `weighted` (a two-bone leg with a weighted mesh across both bones, a plain mesh with a deform, a region, a bounding box and a point, and a `bend` animation), `ik_arm` (a two-bone `reach` and a one-bone `point` constraint, `move` and `relax` animations) and `layered` (a small character with `walk`, `aim`, `hurt` and `idle`: Bezier and stepped curves, events, an attachment swap, colour keys, a draw-order key and an `armor` skin). They are hand-designed for this project and written pretty-printed by a script, not committed, that builds each skeleton as Python data and dumps it with one-space indentation. `docs/skeleton-format.md` documents every field with its unit, the canonical text, the inherit modes and the timeline kinds.
+
+First failing test: `crates/skel/tests/format.rs` (contract test 5); fails to compile on the parent (`E0432` unresolved imports `skel::conformance::weighted`, `ik_arm`, `layered`).
+
+Results: `cargo test -p skel` (data_model 1, data_serde 4, format 3, format_basics 4, setup_pose 3 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
