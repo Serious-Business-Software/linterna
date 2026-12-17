@@ -7677,3 +7677,11 @@ Plan: implement `SimNet` in `crates/netplay/src/sim.rs` and its seeded xorshift6
 First failing test: `crates/netplay/tests/simnet.rs` (contract tests 16 and 17); failed to compile on RN-9a (`E0432` unresolved import `netplay::sim::SimNet`).
 
 Results: both contract tests in `crates/netplay/tests/simnet.rs` pass (`simnet_is_deterministic` verifies identical schedules across two runs, different schedules for different seeds, and pins the digest `0x35FD_83DB_54BB_4067`; `simnet_models_each_impairment` verifies loss, duplication, and reordering within 1 percentage point over 10,000 datagrams, 60 Hz / 16,667 us reordering, latency within the jitter range, bandwidth serialization queueing, and `LinkDown`, `Partition`, `FreezePeer`, and `mtu` enforcement). Checked `cargo test --locked -p netplay --test simnet`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-9c] Add Transport trait, LinkEvent, Group and Loopback
+
+Plan: split the transport half of RN-9 into RN-9c (`Transport`, `LinkEvent`, `Group`, `Loopback` in `crates/netplay/src/transport.rs`) and RN-9d (`netplay::conformance::transport` in `crates/netplay/src/conformance/transport.rs`) so each commit stays cleanly under 300 changed lines of engine source without compression.
+
+First failing test: `crates/netplay/tests/transport_basic.rs`; failed to compile on RN-9b (`E0432` unresolved import `netplay::transport`).
+
+Results: `loopback_transport_sends_receives_and_tracks_links` in `crates/netplay/tests/transport_basic.rs` passes. Checked `cargo test --locked -p netplay --test transport_basic`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

@@ -16,6 +16,7 @@ pub mod sim;
 pub mod start;
 pub mod sync_test;
 pub mod timeline;
+pub mod transport;
 pub mod wire;
 
 pub use error::NetError;
@@ -27,3 +28,4 @@ pub use script::InputScript;
 pub use start::{DelayPolicy, Fingerprint, HostSetup, MatchStart};
 pub use sync_test::{SyncFailure, sync_test};
 pub use timeline::{Advance, TickEventsAt, Timeline, TimelineStats};
+pub use transport::{Group, LinkEvent, Loopback, Transport};
