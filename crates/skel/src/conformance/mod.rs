@@ -3,6 +3,11 @@
 
 use crate::data::SkeletonData;
 
+pub mod goldens;
+mod puppet;
+
+pub use puppet::{AIM, FLIP, HURT, IDLE, Puppet, PuppetState, WALK, hero};
+
 /// Reads a fixture; the files are part of this crate, so a failure is a bug in them.
 fn load(text: &str) -> SkeletonData {
     match SkeletonData::from_json(text, &|_| true) {

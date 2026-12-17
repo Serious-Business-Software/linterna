@@ -5,11 +5,11 @@ use crate::skeleton::Skeleton;
 use crate::state::{Blend, Entry, Track};
 use game::{HashState, StateHasher};
 
-fn write_len(h: &mut StateHasher, n: usize) {
+pub(crate) fn write_len(h: &mut StateHasher, n: usize) {
     h.write_u32(n as u32);
 }
 
-fn write_str(h: &mut StateHasher, s: &str) {
+pub(crate) fn write_str(h: &mut StateHasher, s: &str) {
     write_len(h, s.len());
     for chunk in s.as_bytes().chunks(4) {
         let mut word = [0u8; 4];

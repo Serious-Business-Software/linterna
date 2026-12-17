@@ -2993,6 +2993,7 @@ version = "0.7.0"
 dependencies = [
  "fixed",
  "game",
+ "netplay",
  "png",
  "proptest",
  "render",
