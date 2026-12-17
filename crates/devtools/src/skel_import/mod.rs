@@ -7,6 +7,7 @@
 pub mod spine;
 mod spine_anim;
 mod spine_mesh;
+mod spine_slots;
 
 use fixed::{decimal_product_scaled, decimal_scaled};
 use serde::Deserialize;

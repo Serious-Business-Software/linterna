@@ -8,7 +8,7 @@ use super::spine::{ONE, Reader};
 use super::{ImportError, Obj, Read, length, number};
 use serde_json::value::RawValue;
 use skel::{Animation, Bezier, BoneChannel, Curve, Key, Timeline};
-use skel::{EventData, EventValues};
+use skel::{EventData, EventValues, Skin};
 
 /// How one channel's numbers turn into `.skel.json` values.
 #[derive(Clone, Copy)]
@@ -19,12 +19,27 @@ pub(super) enum Unit {
     Len,
     /// Factors and mixes, as raw `Fx`.
     Factor,
+    /// A 0 to 1 colour fraction over this setup channel.
+    Color(u8),
+    /// A 0 to 1 deform fraction, as 0 to 65536.
+    Fraction,
+}
+
+/// Colour channel `c` (0 to 255) over setup channel `setup`, as the 0 to 255 factor Linterna multiplies it by.
+pub(super) fn over_setup(c: i64, setup: u8) -> i64 {
+    let s = i64::from(setup);
+    if s == 0 {
+        255
+    } else {
+        (c * 255 * 2 + s) / (2 * s)
+    }
 }
 
 impl Reader<'_, '_, '_> {
     pub(super) fn value(&self, v: &RawValue, unit: Unit, what: &str) -> Read<i64> {
         Ok(match unit {
-            Unit::Deg | Unit::Factor => i64::from(number(v, ONE, what)?),
+            Unit::Deg | Unit::Factor | Unit::Fraction => i64::from(number(v, ONE, what)?),
+            Unit::Color(setup) => over_setup(i64::from(number(v, 255, what)?), setup),
             Unit::Len => i64::from(length(v, self.scale, ONE, what)?),
         })
     }
@@ -92,7 +107,8 @@ impl Reader<'_, '_, '_> {
             for (name, a) in &all.fields {
                 let a = Obj::parse(a.get(), format!("animation {name:?}"))?;
                 let mut timelines = self.bone_timelines(&a)?;
-                for key in ["slots", "attachments", "drawOrder", "ik"] {
+                timelines.extend(self.slot_timelines(&a, ctx.skins)?);
+                for key in ["drawOrder", "ik"] {
                     if a.raw(key).is_some() {
                         return Err(ImportError::one(format!(
                             "{}: {key} timelines are not read yet",
@@ -179,6 +195,7 @@ impl Reader<'_, '_, '_> {
 
 /// What the animation reader needs from the rest of the export.
 pub(super) struct Context<'a> {
+    pub(super) skins: &'a [Skin],
     pub(super) events: &'a [EventData],
 }
 

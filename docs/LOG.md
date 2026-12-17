@@ -8601,3 +8601,11 @@ Plan: SK-14c is split into lettered parts to keep each commit under 300 engine l
 First failing test: `crates/devtools/tests/spine_import_anim_bones.rs` (the hand-written `anim_bones.json` at asset scale 2 imports to the committed `anim_bones.skel.json`; per-channel keys, values, defaults and curves; durations; event values; unsupported and broken timelines refused by reason); on the parent the import fails with `animations are not read yet`.
 
 Results: `cargo test -p devtools` (all pass: spine_import_anim_bones 2, spine_import_mesh 2, spine_import_skins 2, spine_import 4, skel_import_reader 4). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-14c2] The Spine reader: slot and deform timelines
+
+Plan: `crates/devtools/src/skel_import/spine_slots.rs`: attachment keys (a null name hides), colour keys (`rgba`, `rgb`, `alpha`) split per channel and made relative to the slot's setup colour (`.skel.json` colour keys multiply the setup colour, Spine's are absolute: each channel becomes `c * 255 / setup`, rounded, 255 over a setup of 0; a key brighter than its setup is refused), colour curve values on the same scale, and deform timelines for plain meshes (offsets in the bone's space times the asset scale, starting at the key's `offset`, zero elsewhere; curve values as 0 to 65536 fractions). Dark colours, sequences and weighted-mesh deforms (Spine stores one offset per bone influence, not per vertex) are unsupported features. Draw-order and IK timelines still give "not read yet" until SK-14c3.
+
+First failing test: `crates/devtools/tests/spine_import_anim_slots.rs` (the hand-written `anim_slots.json` imports to the committed `anim_slots.skel.json`; colour keys and curves over a setup colour of ff8000c0; attachment and deform keys; unsupported and broken timelines refused by reason); on the parent the import fails with `slots timelines are not read yet`.
+
+Results: `cargo test -p devtools` (all pass, spine_import_anim_slots 2). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

@@ -58,7 +58,10 @@ pub fn import(
                 .unsupported(feature, &c.str("name")?.unwrap_or_default());
         }
     }
-    let ctx = Context { events: &events };
+    let ctx = Context {
+        skins: &skins,
+        events: &events,
+    };
     let animations = r.animations(&file, &ctx)?;
     let data = SkeletonData {
         name: name.to_string(),
