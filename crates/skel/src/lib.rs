@@ -8,6 +8,7 @@ pub mod blend;
 pub mod conformance;
 pub mod curve;
 pub mod data;
+mod draw;
 pub mod error;
 pub mod events;
 pub mod format;

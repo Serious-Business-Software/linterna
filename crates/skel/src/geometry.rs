@@ -28,7 +28,7 @@ pub struct Geometry {
 }
 
 /// `a * b / 255` per channel, rounded to nearest, ties to even.
-fn tint(a: Rgba, b: Rgba) -> Rgba {
+pub(crate) fn tint(a: Rgba, b: Rgba) -> Rgba {
     let m = |x: u8, y: u8| round_div(i128::from(x) * i128::from(y), 255) as u8;
     Rgba::new(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), m(a.a, b.a))
 }

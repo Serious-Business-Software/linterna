@@ -2993,7 +2993,9 @@ version = "0.7.0"
 dependencies = [
  "fixed",
  "game",
+ "png",
  "proptest",
+ "render",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
