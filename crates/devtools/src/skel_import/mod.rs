@@ -5,6 +5,7 @@
 //! with a warning; every such feature in a file is reported in one error.
 
 pub mod dragonbones;
+mod dragonbones_mesh;
 mod dragonbones_skins;
 pub mod spine;
 mod spine_anim;

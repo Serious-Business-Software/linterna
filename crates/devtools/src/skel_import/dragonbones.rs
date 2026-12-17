@@ -66,7 +66,7 @@ pub fn import(
     r.bones(&arm)?;
     r.slots(&arm)?;
     let (skins, names) = r.skins(&arm)?;
-    r.attach(&names)?;
+    r.attach(&names, &skins[0])?;
     let ik = r.ik(&arm)?;
     let data = SkeletonData {
         name: name.to_string(),

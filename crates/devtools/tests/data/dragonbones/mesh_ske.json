@@ -1,0 +1,44 @@
+{
+"name": "hand-written", "version": "5.5", "compatibleVersion": "5.5", "frameRate": 24,
+"armature": [
+ {
+  "type": "Armature", "name": "worm",
+  "bone": [
+   { "name": "root" },
+   { "name": "body", "parent": "root", "length": 20, "transform": { "y": -10, "skX": -90, "skY": -90 } },
+   { "name": "tip", "parent": "body", "length": 10, "transform": { "x": 20 } }
+  ],
+  "slot": [
+   { "name": "skin", "parent": "body" },
+   { "name": "flag", "parent": "tip" },
+   { "name": "hitbox", "parent": "root" }
+  ],
+  "skin": [
+   {
+    "slot": [
+     { "name": "skin", "display": [ {
+      "type": "mesh", "name": "skin", "path": "worm/skin",
+      "vertices": [0, -2, 0, 2, 20, -2, 20, 2],
+      "uvs": [0, 0, 0, 1, 1, 0, 1, 1],
+      "triangles": [0, 1, 2, 1, 3, 2],
+      "weights": [1, 1, 1, 1, 1, 1, 2, 1, 0.3, 2, 0.6, 1, 2, 1],
+      "slotPose": [0, -1, 1, 0, 0, -10],
+      "bonePose": [1, 0, -1, 1, 0, 0, -10, 2, 0, -1, 1, 0, 0, -30],
+      "edges": [0, 1, 1, 3, 3, 2, 2, 0], "userEdges": [], "width": 20, "height": 4
+     } ] },
+     { "name": "flag", "display": [ {
+      "type": "mesh", "name": "flag", "transform": { "x": 5, "skX": 90, "skY": 90 },
+      "vertices": [0, 0, 4, 0, 0, -3],
+      "uvs": [0, 0, 1, 0, 0, 0.5],
+      "triangles": [0, 1, 2]
+     } ] },
+     { "name": "hitbox", "display": [ {
+      "type": "boundingBox", "subType": "polygon", "name": "hitbox",
+      "vertices": [0, 0, 10, 0, 0, -10]
+     } ] }
+    ]
+   }
+  ]
+ }
+]
+}

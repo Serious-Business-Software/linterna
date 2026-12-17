@@ -83,14 +83,16 @@ impl Reader<'_, '_, '_> {
         let refused = match kind.as_str() {
             "image" => return self.image(d).map(Some),
             "mesh" if d.raw("share").is_some() => "linked meshes",
-            "boundingBox" if d.str("subType")?.is_none_or(|t| t != "polygon") => {
-                "rectangle and ellipse bounding boxes"
+            "mesh" => return self.mesh(d),
+            "boundingBox" if d.str("subType")?.is_some_and(|t| t == "polygon") => {
+                return self.polygon(d).map(Some);
             }
+            "boundingBox" => "rectangle and ellipse bounding boxes",
             "armature" => "armature displays",
             "path" => "path displays",
             other => {
                 return Err(ImportError::one(format!(
-                    "{}: type {other:?} is not read yet",
+                    "{}: unknown type {other:?}",
                     d.what
                 )));
             }
@@ -169,8 +171,9 @@ impl Reader<'_, '_, '_> {
         Ok(out)
     }
 
-    /// Sets each slot's setup attachment from its display index (-1 shows nothing).
-    pub(super) fn attach(&mut self, names: &Names) -> Read<()> {
+    /// Sets each slot's setup attachment from its display index (-1 shows nothing, as does a display dropped
+    /// because its feature is ignored).
+    pub(super) fn attach(&mut self, names: &Names, default: &Skin) -> Read<()> {
         for (slot, index) in std::mem::take(&mut self.shown).into_iter().enumerate() {
             if index == -1 {
                 continue;
@@ -182,7 +185,11 @@ impl Reader<'_, '_, '_> {
                     self.slots[slot].name
                 )
             };
-            self.slots[slot].attachment = Some(name.ok_or_else(|| ImportError::one(what()))?);
+            let name = name.ok_or_else(|| ImportError::one(what()))?;
+            let kept = default
+                .attachments
+                .contains_key(&(slot as u16, name.clone()));
+            self.slots[slot].attachment = kept.then_some(name);
         }
         Ok(())
     }
