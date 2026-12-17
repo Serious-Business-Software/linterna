@@ -57,8 +57,10 @@ fn medians<'a>(file: &ResolvedFile, records: &[&'a RunRecord]) -> Vec<Group<'a>>
     out
 }
 
-/// The three lowest-index runs of each value of each `Category` metric, of each stop and of the tick limit.
-fn firsts<'a>(file: &ResolvedFile, records: &[&'a RunRecord]) -> Vec<Group<'a>> {
+/// The three lowest-index runs of each value of each `Category` metric, of each stop and of the tick limit. The values
+/// come from `all`, every record of the evaluation, so each profile has the same groups in the same order (a value a
+/// profile never saw is an empty group).
+fn firsts<'a>(file: &ResolvedFile, records: &[&'a RunRecord], all: &[RunRecord]) -> Vec<Group<'a>> {
     let mut out = Vec::new();
     let three = |keep: &dyn Fn(&RunRecord) -> bool| {
         records
@@ -72,7 +74,7 @@ fn firsts<'a>(file: &ResolvedFile, records: &[&'a RunRecord]) -> Vec<Group<'a>> 
         let MetricSpec::Category { names, .. } = spec else {
             continue;
         };
-        let mut values: Vec<i64> = records.iter().filter_map(|r| r.metrics[m]).collect();
+        let mut values: Vec<i64> = all.iter().filter_map(|r| r.metrics[m]).collect();
         values.sort_unstable();
         values.dedup();
         for v in values {
@@ -99,7 +101,7 @@ pub fn select(file: &ResolvedFile, e: &Evaluation) -> Vec<Kept> {
     for &p in &file.run_profiles {
         let records: Vec<&RunRecord> = e.records.iter().filter(|r| r.profile == p).collect();
         let mut all = medians(file, &records);
-        all.extend(firsts(file, &records));
+        all.extend(firsts(file, &records, &e.records));
         groups.push(all);
     }
     let mut kept: Vec<Kept> = Vec::new();

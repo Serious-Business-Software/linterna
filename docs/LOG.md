@@ -9189,3 +9189,13 @@ Results, on this Mac (14 threads, so 13 jobs), with `cargo build --release -p ap
 - `cargo test -p app --test goals_files_validate` (2 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R1a] Kept replays when profiles saw different categories
+
+Plan: the first fix of the adversarial review. `keep::select` built each profile's groups from the category values that profile's records saw and then walked the first profile's group count, indexing every other profile by position. Profiles that saw different values (Pong's expert both winning and losing while the novice only loses) made the lists differ in length: a panic after the whole tune when the first profile had more groups, or other profiles' last groups (the stop reasons) silently dropped and misaligned when it had fewer. Category values now come from every record of the evaluation, so every profile has the same groups in the same order, with an empty group for a value it never saw (rule 19's order is unchanged where profiles agree).
+
+First failing test: `crates/goals/tests/kept_uneven_profiles.rs` (two profiles whose records are rewritten so one sees pit and spike deaths and the other only pits, both ways round: no panic, the profile with spikes keeps its three "cause is spike" runs, and both keep their stop groups); failed on the parent with `index out of bounds: the len is 5 but the index is 5` at `crates/goals/src/keep.rs:108`.
+
+Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
