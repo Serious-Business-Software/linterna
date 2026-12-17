@@ -93,6 +93,10 @@ impl InputBackend for WebGamepads {
         out.extend(self.pads.update(&self.snapshots()));
     }
 
+    fn resync_pads(&mut self) {
+        self.pads.resync();
+    }
+
     fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
         let actuator = self.actuator(pad)?;
         let (intensity, duration) =

@@ -77,6 +77,13 @@ impl FrameAdapters {
         }
     }
 
+    /// Asks every adapter to report its pads' axis positions on the next drain.
+    pub fn resync_pads(&mut self) {
+        for adapter in &mut self.adapters {
+            adapter.resync_pads();
+        }
+    }
+
     pub fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
         let mut last = Err(RumbleError::Unsupported);
         for adapter in &mut self.adapters {
@@ -154,9 +161,11 @@ impl RunnerInput {
     }
 
     /// Releases held and tapped keyboard keys, pointer buttons/wheel, gamepad buttons/axes, and
-    /// touch gestures without altering capture mode, cursor position, or pad slot assignments.
+    /// touch gestures without altering capture mode, cursor position, or pad slot assignments. The pads report
+    /// their axis positions again on the next frame, so a stick still held then reads where it is.
     pub fn clear_controls(&mut self) {
         self.live.clear_controls();
+        self.adapters.resync_pads();
     }
 
     /// The events this frame's adapters delivered (desktop keys, mouse and pads), not those queued with `push`.

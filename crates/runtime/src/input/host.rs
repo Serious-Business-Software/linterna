@@ -183,4 +183,9 @@ pub trait InputBackend {
 
     /// Submit a best-effort effect. A zero duration requests a stop.
     fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError>;
+
+    /// Queue every connected pad's current axis positions for the next drain. Pads report axes only when they
+    /// change, so after the runner clears its controls (the console was open) a stick held all along reads its
+    /// real position again on the next frame. Adapters without pads ignore it.
+    fn resync_pads(&mut self) {}
 }

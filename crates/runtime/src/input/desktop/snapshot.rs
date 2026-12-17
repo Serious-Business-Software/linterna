@@ -221,4 +221,12 @@ impl PadReports for SnapshotPads {
     fn connected(&self) -> Vec<PadId> {
         self.last.keys().copied().collect()
     }
+
+    fn axes(&self) -> Vec<(PadId, PadAxis, f32)> {
+        let mut axes = Vec::new();
+        for (&id, snap) in &self.last {
+            axes.extend(AXES.into_iter().map(|axis| (id, axis, snap.axis(axis))));
+        }
+        axes
+    }
 }

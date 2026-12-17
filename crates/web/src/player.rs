@@ -355,6 +355,10 @@ impl<G: Game> Player<G> {
         self.input.ingest(&events);
         if clear_inputs {
             self.input.clear_controls();
+            // Pads report axes only when they change: re-read them so a stick held through the console counts.
+            if let Some(gamepads) = self.gamepads.as_mut() {
+                gamepads.resync_pads();
+            }
         }
         let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         self.place_screen(size);

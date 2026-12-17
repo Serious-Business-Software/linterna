@@ -65,7 +65,8 @@ impl PadSnapshot {
         ]
     }
 
-    fn report(&self, previous: &PadSnapshot, out: &mut Vec<HostEvent>) {
+    /// Reports what changed since `previous`, and every axis when `all_axes` is set.
+    fn report(&self, previous: &PadSnapshot, all_axes: bool, out: &mut Vec<HostEvent>) {
         for (index, &down) in self.buttons.iter().enumerate() {
             if down != previous.buttons[index]
                 && let Some(button) = PadSnapshot::button(index)
@@ -79,7 +80,7 @@ impl PadSnapshot {
                 .into_iter()
                 .find(|(candidate, _)| *candidate == axis)
                 .map_or(0.0, |(_, value)| value);
-            if value != was {
+            if all_axes || value != was {
                 out.push(device(DeviceEvent::PadAxis(self.id, axis, value)));
             }
         }
@@ -110,6 +111,8 @@ fn device(event: DeviceEvent) -> HostEvent {
 #[derive(Clone, Debug, Default)]
 pub struct PadSnapshots {
     pads: BTreeMap<PadId, PadSnapshot>,
+    /// Set by `resync`: the next update reports every axis of the pads that stay connected.
+    resync: bool,
 }
 
 impl PadSnapshots {
@@ -125,21 +128,28 @@ impl PadSnapshots {
             .iter()
             .map(|snapshot| (snapshot.id, *snapshot))
             .collect();
+        let resync = std::mem::take(&mut self.resync);
         let mut out = Vec::new();
         for id in self.pads.keys().filter(|id| !current.contains_key(id)) {
             out.push(device(DeviceEvent::PadDisconnected(*id)));
         }
         for (id, snapshot) in &current {
             match self.pads.get(id) {
-                Some(previous) => snapshot.report(previous, &mut out),
+                Some(previous) => snapshot.report(previous, resync, &mut out),
                 None => {
                     out.push(device(DeviceEvent::PadConnected(*id)));
-                    snapshot.report(&PadSnapshot::new(*id), &mut out);
+                    snapshot.report(&PadSnapshot::new(*id), false, &mut out);
                 }
             }
         }
         self.pads = current;
         out
+    }
+
+    /// Makes the next update report every axis of each pad that stays connected, whether it changed or not, so a
+    /// stick held while the runner's controls were cleared (the console was open) reads its real position again.
+    pub fn resync(&mut self) {
+        self.resync = true;
     }
 
     /// Whether the last poll still reported `id`.

@@ -120,6 +120,10 @@ impl InputBackend for SharedDesktop {
     fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
         self.0.borrow_mut().rumble(pad, effect)
     }
+
+    fn resync_pads(&mut self) {
+        self.0.borrow_mut().resync_pads();
+    }
 }
 
 impl InputBackend for DesktopBackend {
@@ -146,5 +150,11 @@ impl InputBackend for DesktopBackend {
 
     fn rumble(&mut self, pad: PadId, effect: Rumble) -> Result<(), RumbleError> {
         self.rumble.submit(pad, effect)
+    }
+
+    fn resync_pads(&mut self) {
+        if let Some(pads) = self.pads.as_mut() {
+            pads.resync();
+        }
     }
 }

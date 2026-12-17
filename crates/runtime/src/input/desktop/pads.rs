@@ -52,6 +52,11 @@ pub trait PadReports {
     fn supports_force_feedback(&self, _pad: PadId) -> bool {
         false
     }
+
+    /// Every connected pad's current axis positions, in any order. Sources that cannot read them report none.
+    fn axes(&self) -> Vec<(PadId, PadAxis, f32)> {
+        Vec::new()
+    }
 }
 
 impl<T: PadReports + ?Sized> PadReports for Box<T> {
@@ -65,6 +70,10 @@ impl<T: PadReports + ?Sized> PadReports for Box<T> {
 
     fn supports_force_feedback(&self, pad: PadId) -> bool {
         (**self).supports_force_feedback(pad)
+    }
+
+    fn axes(&self) -> Vec<(PadId, PadAxis, f32)> {
+        (**self).axes()
     }
 }
 
@@ -109,11 +118,35 @@ impl<S: PadReports> DesktopPads<S> {
         }
     }
 
+    /// Queues each connected pad's current axis positions, ordered by pad (each pad's in the source's order), ahead of the next drain's
+    /// reports, so a report that arrives later still wins.
+    pub fn resync(&mut self) {
+        let mut axes = self.source.axes();
+        axes.retain(|(id, ..)| self.connected.contains(id));
+        axes.sort_by_key(|&(id, ..)| id);
+        for (id, axis, value) in axes {
+            if let Some(event) = translate_pad(PadInput::Axis(id, axis, value)) {
+                self.pending.push(HostEvent::Device(event));
+            }
+        }
+    }
+
     /// Whether the pad is connected and advertises force feedback.
     pub fn supports_force_feedback(&self, pad: PadId) -> bool {
         self.connected.contains(&pad) && self.source.supports_force_feedback(pad)
     }
 }
+
+/// The gilrs axes the contract carries, read back by `GilrsPads::axes`.
+#[cfg(feature = "gamepad")]
+const GILRS_AXES: [gilrs::Axis; 6] = [
+    gilrs::Axis::LeftStickX,
+    gilrs::Axis::LeftStickY,
+    gilrs::Axis::RightStickX,
+    gilrs::Axis::RightStickY,
+    gilrs::Axis::LeftZ,
+    gilrs::Axis::RightZ,
+];
 
 /// The contract pad axis for a gilrs axis, or `None` for axes the contract does not carry.
 #[cfg(feature = "gamepad")]
@@ -263,6 +296,21 @@ impl PadReports for GilrsPads {
             .gamepads()
             .any(|(id, gamepad)| usize::from(id) as u64 == pad && gamepad.is_ff_supported())
     }
+
+    fn axes(&self) -> Vec<(PadId, PadAxis, f32)> {
+        let Some(gilrs) = &self.gilrs else {
+            return Vec::new();
+        };
+        let mut axes = Vec::new();
+        for (id, gamepad) in gilrs.gamepads().filter(|(_, pad)| pad.is_connected()) {
+            for axis in GILRS_AXES {
+                if let Some(ours) = gilrs_axis(axis) {
+                    axes.push((usize::from(id) as u64, ours, gamepad.value(axis)));
+                }
+            }
+        }
+        axes
+    }
 }
 
 /// One gilrs instance shared by the polled pad source and the effect sink.
@@ -293,6 +341,10 @@ impl PadReports for SharedGilrs {
 
     fn supports_force_feedback(&self, pad: PadId) -> bool {
         self.0.borrow().supports_force_feedback(pad)
+    }
+
+    fn axes(&self) -> Vec<(PadId, PadAxis, f32)> {
+        self.0.borrow().axes()
     }
 }
 
