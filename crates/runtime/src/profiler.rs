@@ -4,7 +4,7 @@
 use crate::overlay::{draw_panel, ms};
 use crate::stats::WINDOW;
 use game::DrawList;
-use game::profile::{ProfileClock, TickProfile};
+use game::profile::{ProfileClock, ScopeRecorder, TickProfile};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, VecDeque};
 use web_time::Instant;
@@ -15,6 +15,8 @@ pub const DEFAULT_WINDOW: usize = WINDOW;
 pub const PROFILER_DRAW_ID: u32 = 0x7f10_0000;
 /// Maximum scope rows shown in the on-screen profiler panel before truncating.
 pub const MAX_PANEL_SCOPES: usize = 20;
+/// Minimum rendered frames between on-screen profiler summary recomputations.
+pub const SUMMARY_REFRESH_FRAMES: u32 = 10;
 const MARGIN: i32 = 8;
 
 /// Monotonic wall-clock source backed by `web_time::Instant` (desktop and wasm32).
@@ -123,6 +125,10 @@ pub struct RecordedTick {
 pub struct Profiler {
     window: usize,
     ticks: VecDeque<RecordedTick>,
+    spare: Option<TickProfile>,
+    revision: u64,
+    cached_summary: Option<(u64, ProfilerSummary)>,
+    summary_frames: u32,
 }
 
 impl Default for Profiler {
@@ -141,6 +147,10 @@ impl Profiler {
         Profiler {
             window: window.max(1),
             ticks: VecDeque::new(),
+            spare: None,
+            revision: 0,
+            cached_summary: None,
+            summary_frames: 0,
         }
     }
 
@@ -153,10 +163,63 @@ impl Profiler {
             total_ns,
             profile,
         });
+        self.revision = self.revision.wrapping_add(1);
+    }
+
+    /// Records the scopes currently held in `recorder` and swaps the evicted tick's `Vec` buffer
+    /// back into `recorder` so steady-state profiling performs zero per-tick heap allocations.
+    pub fn record_from(&mut self, tick: u32, total_ns: u64, recorder: &mut ScopeRecorder) {
+        let recycle = if self.ticks.len() == self.window {
+            self.ticks
+                .pop_front()
+                .map(|old| old.profile)
+                .unwrap_or_default()
+        } else {
+            self.spare.take().unwrap_or_default()
+        };
+        let profile = recorder.take_profile_with(recycle);
+        self.ticks.push_back(RecordedTick {
+            tick,
+            total_ns,
+            profile,
+        });
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn clear(&mut self) {
+        if self.spare.is_none()
+            && let Some(mut old) = self.ticks.pop_front().map(|r| r.profile)
+        {
+            old.scopes.clear();
+            old.dropped = 0;
+            self.spare = Some(old);
+        }
         self.ticks.clear();
+        self.revision = self.revision.wrapping_add(1);
+        self.cached_summary = None;
+        self.summary_frames = 0;
+    }
+
+    /// Returns a cached [`ProfilerSummary`] for on-screen rendering, recomputing at most once
+    /// every [`SUMMARY_REFRESH_FRAMES`] calls and skipping recomputation when no new ticks arrived.
+    pub fn cached_summary(&mut self) -> &ProfilerSummary {
+        let recompute = match &self.cached_summary {
+            None => true,
+            Some((rev, _)) => {
+                self.summary_frames = self.summary_frames.saturating_add(1);
+                self.summary_frames >= SUMMARY_REFRESH_FRAMES && *rev != self.revision
+            }
+        };
+        if recompute {
+            let summary = self.summary();
+            self.cached_summary = Some((self.revision, summary));
+            self.summary_frames = 0;
+        }
+        &self
+            .cached_summary
+            .as_ref()
+            .expect("cached summary populated")
+            .1
     }
 
     pub fn recorded_ticks(&self) -> usize {

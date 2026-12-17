@@ -7794,3 +7794,14 @@ Plan: keep the single shared `ScopeRecorder` and unified per-tick `TickProfile` 
 No new test: documentation clarification only; `crates/game/tests/profile_scopes.rs` already covers the `MAX_SCOPES_PER_TICK` cap and `dropped` counter.
 
 Results: `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), and `cargo clippy --offline -p game --all-targets -- -D warnings` (pass).
+
+
+## [DT-10f] Recycle evicted profiler scope Vecs and cache on-screen profiler summaries
+
+Plan: eliminate per-tick scope `Vec` heap allocations in `ScopeRecorder` and per-frame 600-entry `Profiler::summary()` rebuilds while the profiler overlay panel is visible. Add `ScopeRecorder::take_profile_with` (`crates/game/src/profile.rs`) to swap in a cleared `TickProfile` while retaining its `Vec` capacity, add `Profiler::record_from` (`crates/runtime/src/profiler.rs`) to recycle the evicted tick's `TickProfile` (or a `spare` buffer preserved across `clear()`) back into the recorder, add `SUMMARY_REFRESH_FRAMES = 10` and `Profiler::cached_summary` (invalidated immediately on `clear()`, skipping recomputation when no new ticks arrived, and otherwise recomputing at most once every 10 rendered frames), and wire both into desktop `GameRunner` (`crates/runtime/src/game_runner.rs`) and web `WebDevTools`/`Player` (`crates/web/src/dev_tools.rs`, `crates/web/src/player.rs`).
+
+Hypothesis: `ScopeRecorder::take_profile` previously allocated a fresh `Vec<ScopeSample>` every tick (60 allocs/s at 60 Hz) and `Profiler::summary()` rebuilt per-scope 600-entry arrays every rendered frame while F4 was active; swapping the evicted tick's buffer back into `ScopeRecorder` eliminates steady-state per-tick heap allocations (0 new `Vec` allocations after window warmup), and caching `summary()` for 10 frames cuts profiler-view summary rebuild work by ~10x (and to 0 when no new ticks arrived).
+
+The first failing test is `crates/runtime/tests/profiler_allocation_and_cache.rs`, which fails to compile on DT-10e (`E0432` unresolved `SUMMARY_REFRESH_FRAMES`, `E0599` missing `Profiler::record_from` and `Profiler::cached_summary`).
+
+Results: both tests in `crates/runtime/tests/profiler_allocation_and_cache.rs` pass (`record_from_reuses_evicted_tick_scope_vec_without_reallocating` verifies steady-state pointer reuse across 25 ticks with zero new heap allocations; `cached_summary_recomputes_at_most_every_ten_frames_and_invalidates_on_clear` verifies 10-frame throttling and immediate invalidation on `clear()`). Checked `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p game --all-targets -- -D warnings` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).

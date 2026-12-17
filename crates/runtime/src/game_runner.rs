@@ -450,10 +450,10 @@ impl<G: Game> GameRunner<G> {
             self.recorder.exit(draw_tok);
             let draw_ns = nanos_since(started);
             self.meter.draw(draw_ns);
-            self.profiler.record_tick(
+            self.profiler.record_from(
                 self.live.session().tick_index(),
                 tick_ns.saturating_add(draw_ns),
-                self.recorder.take_profile(),
+                &mut self.recorder,
             );
             if self.replay.is_none() {
                 let events = self.live.session().events().to_vec();
@@ -645,7 +645,7 @@ impl<G: Game> GameRunner<G> {
             }
             if self.debug.is_shown() {
                 if self.debug.is_profiler() {
-                    self.profiler.summary().draw(&mut self.overlay);
+                    self.profiler.cached_summary().draw(&mut self.overlay);
                 } else {
                     let items = self.curr.items().len();
                     let stats = self.meter.stats(tick, self.live.session().hash(), items);

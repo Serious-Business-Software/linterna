@@ -103,7 +103,7 @@ impl WebDevTools {
 
     /// Draws the active overlay view (stats or profiler) and open console into `out`.
     pub fn draw_into(
-        &self,
+        &mut self,
         out: &mut DrawList,
         stats: OverlayStats,
         times: FrameTimes,
@@ -111,7 +111,7 @@ impl WebDevTools {
     ) {
         if self.overlay.is_shown() {
             if self.overlay.is_profiler() {
-                self.profiler.summary().draw(out);
+                self.profiler.cached_summary().draw(out);
             } else {
                 stats.draw(out);
                 times.draw(out);

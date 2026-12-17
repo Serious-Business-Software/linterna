@@ -134,11 +134,20 @@ impl ScopeRecorder {
 
     /// Takes the recorded profile and leaves the recorder empty for the next tick.
     pub fn take_profile(&mut self) -> TickProfile {
+        self.take_profile_with(TickProfile::default())
+    }
+
+    /// Takes the recorded profile and installs `recycle` (cleared while preserving its `Vec`
+    /// capacity) as the recorder's next buffer so steady-state profiling avoids per-tick heap
+    /// allocations.
+    pub fn take_profile_with(&mut self, mut recycle: TickProfile) -> TickProfile {
+        recycle.scopes.clear();
+        recycle.dropped = 0;
         self.inner
             .as_deref_mut()
             .map_or_else(TickProfile::default, |inner| {
                 inner.stack.clear();
-                std::mem::take(&mut inner.profile)
+                std::mem::replace(&mut inner.profile, recycle)
             })
     }
 }

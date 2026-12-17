@@ -452,10 +452,10 @@ impl<G: Game> Player<G> {
             self.plans.advance::<G>(self.live.session().state());
             let draw_ns = nanos_since(started);
             self.meter.draw(draw_ns);
-            self.dev.profiler.record_tick(
+            self.dev.profiler.record_from(
                 self.live.session().tick_index(),
                 tick_ns.saturating_add(draw_ns),
-                self.dev.recorder.take_profile(),
+                &mut self.dev.recorder,
             );
             if self.live.session().tick_index() == self.checkpoint {
                 let hash = self.live.session().hash().to_hex();
