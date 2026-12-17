@@ -2,7 +2,7 @@
 
 use crate::control::ControlMessage;
 use crate::peer::handshake::fingerprint_mismatch_reason;
-use crate::peer::{MatchEnd, Peer, START_READY_TIMEOUT_MS};
+use crate::peer::{MatchEnd, Peer, READY_DEFAULT_RTT_MS, Role, START_READY_TIMEOUT_MS};
 use crate::start::{DelayPolicy, PROTOCOL_VERSION};
 use crate::{Fingerprint, MatchStart, PeerId, Roster, Timeline, fingerprint};
 use game::Game;
@@ -24,6 +24,9 @@ impl<G: Game> Peer<G> {
         let Some(hs) = &mut self.host_hs else {
             return;
         };
+        if !hs.welcomed.contains(&from) {
+            return;
+        }
         let wants_slots = hs
             .initial_members
             .iter()
@@ -49,6 +52,15 @@ impl<G: Game> Peer<G> {
             self.count_hostile(self.host_id, now_ms);
             return;
         }
+        if let Some((cfg, seed, launch)) = self
+            .join_hs
+            .as_ref()
+            .and_then(|j| j.welcome_params.as_ref())
+            && (*cfg != ms.config || *seed != ms.seed || *launch != ms.launch)
+        {
+            self.count_hostile(self.host_id, now_ms);
+            return;
+        }
         let local_fp = match self.join_hs.as_ref().and_then(|j| j.welcome_fp) {
             Some(fp) => fp,
             None => match fingerprint::<G>(ms.config.clone(), ms.seed, ms.launch.clone()) {
@@ -70,6 +82,7 @@ impl<G: Game> Peer<G> {
         let local_mask = ms.roster.owned_mask(self.me);
         match Timeline::<G>::new(&ms, local_mask) {
             Ok(tl) => {
+                self.sync_links_to_roster(&ms.roster);
                 self.status.input_delay = Some(ms.input_delay);
                 self.match_start = Some(ms);
                 self.timeline = Some(tl);
@@ -126,21 +139,34 @@ impl<G: Game> Peer<G> {
             });
             return;
         };
-        let ready_set: BTreeSet<PeerId> = ready_players.iter().map(|&(p, _)| p).collect();
+        let ready_vec: Vec<PeerId> = ready_players
+            .iter()
+            .map(|&(p, _)| p)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
         let delay = match hs.setup.delay {
             DelayPolicy::Fixed(d) => d,
             DelayPolicy::Auto => {
                 let mut max_rtt = 0u32;
-                for &p in &ready_set {
-                    if let Some(rtt) = self.status.links.get(&p).and_then(|l| l.rtt_ms) {
-                        max_rtt = max_rtt.max(rtt);
+                let pair_rtt = |src: PeerId, dst: PeerId| -> Option<u32> {
+                    if src == self.me {
+                        self.status.links.get(&dst).and_then(|l| l.rtt_ms)
+                    } else {
+                        hs.ready
+                            .get(&src)
+                            .and_then(|v| v.iter().find(|&&(p, _)| p == dst).map(|&(_, r)| r))
                     }
-                    if let Some(rtts) = hs.ready.get(&p) {
-                        for &(other, rtt) in rtts {
-                            if ready_set.contains(&other) {
-                                max_rtt = max_rtt.max(rtt);
-                            }
-                        }
+                };
+                for i in 0..ready_vec.len() {
+                    for j in (i + 1)..ready_vec.len() {
+                        let (a, b) = (ready_vec[i], ready_vec[j]);
+                        let pair_max = match (pair_rtt(a, b), pair_rtt(b, a)) {
+                            (Some(x), Some(y)) => x.max(y),
+                            (Some(x), None) | (None, Some(x)) => x,
+                            (None, None) => READY_DEFAULT_RTT_MS,
+                        };
+                        max_rtt = max_rtt.max(pair_max);
                     }
                 }
                 Self::auto_input_delay(max_rtt, G::TICK_RATE, hs.setup.prediction)
@@ -176,6 +202,7 @@ impl<G: Game> Peer<G> {
             }
         }
         let welcomed: Vec<PeerId> = hs.welcomed.iter().copied().collect();
+        self.sync_links_to_roster(&roster);
         self.status.input_delay = Some(delay);
         self.match_start = Some(ms.clone());
         self.timeline = Some(tl);
@@ -192,6 +219,31 @@ impl<G: Game> Peer<G> {
                     roster: roster.clone(),
                 },
             );
+        }
+    }
+
+    fn sync_links_to_roster(&mut self, roster: &Roster) {
+        let owners: BTreeSet<PeerId> = roster
+            .slots
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&p| p != self.me)
+            .collect();
+        for &owner in &owners {
+            self.ensure_link(owner, Role::Player);
+            if let Some(link) = self.status.links.get_mut(&owner)
+                && link.role != Role::Player
+            {
+                link.role = Role::Player;
+                self.pending_roles.push((owner, Role::Player));
+            }
+        }
+        for (&peer, link) in &mut self.status.links {
+            if peer != self.me && !owners.contains(&peer) && link.role == Role::Player {
+                link.role = Role::Watcher;
+                self.pending_roles.push((peer, Role::Watcher));
+            }
         }
     }
 }

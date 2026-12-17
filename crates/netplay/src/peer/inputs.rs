@@ -207,7 +207,7 @@ impl<G: Game> Peer<G> {
         for (slot, sched, inp) in captured {
             self.inputs.local_sent[slot].entry(sched).or_insert(inp);
         }
-        self.update_waiting_and_reruns(&ms, stalled, reran, now_ms);
+        self.update_waiting_and_reruns(&ms, effective_due, ran, stalled, reran, now_ms);
         if local_mask != 0 {
             self.maybe_send_inputs(&ms, local_mask, current_tick, now_ms);
         }

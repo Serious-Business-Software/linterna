@@ -45,7 +45,7 @@ pub(crate) fn median_rtt(samples: &VecDeque<u32>) -> Option<u32> {
     if sorted.len() % 2 == 1 {
         Some(sorted[mid])
     } else {
-        Some((u64::from(sorted[mid - 1]) + u64::from(sorted[mid])) as u32 / 2)
+        Some(((u64::from(sorted[mid - 1]) + u64::from(sorted[mid])) / 2) as u32)
     }
 }
 

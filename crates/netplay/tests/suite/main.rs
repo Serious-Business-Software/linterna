@@ -58,6 +58,8 @@ mod rn10c_reliable;
 mod rn10c_sync_detail;
 #[path = "../rn14_review_r1a_guard_budget.rs"]
 mod rn14_review_r1a_guard_budget;
+#[path = "../rn14_review_r1b_handshake_sync.rs"]
+mod rn14_review_r1b_handshake_sync;
 #[path = "../roster.rs"]
 mod roster;
 #[path = "../sim_link.rs"]

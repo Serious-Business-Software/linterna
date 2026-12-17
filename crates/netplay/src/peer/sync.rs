@@ -16,6 +16,7 @@ const MAX_TRACKED_STAMPS: usize = 64;
 pub(crate) struct TimeSync {
     next_stamp: u32,
     sent_stamps: BTreeMap<u32, u64>,
+    last_echoed_stamp: BTreeMap<PeerId, u32>,
     last_recv_stamp: BTreeMap<PeerId, (u32, u64)>,
     adv_samples: BTreeMap<PeerId, VecDeque<i32>>,
     remote_adv: BTreeMap<PeerId, i16>,
@@ -34,8 +35,13 @@ impl<G: Game> Peer<G> {
         }
         for echo in &msg.echoes {
             if echo.peer == self.me
+                && echo.stamp != 0
+                && self.sync.last_echoed_stamp.get(&from).is_none_or(|&prev| {
+                    echo.stamp != prev && echo.stamp.wrapping_sub(prev) < (u32::MAX / 2)
+                })
                 && let Some(&sent_ms) = self.sync.sent_stamps.get(&echo.stamp)
             {
+                self.sync.last_echoed_stamp.insert(from, echo.stamp);
                 let rtt = now_ms
                     .saturating_sub(sent_ms)
                     .saturating_sub(u64::from(echo.age_ms))
@@ -102,17 +108,15 @@ impl<G: Game> Peer<G> {
                 });
             }
         }
-        let mut sum = 0i64;
-        let mut count = 0i64;
+        let mut max_adv: Option<i16> = None;
         for &peer in other_players {
             if self.sync.adv_samples.contains_key(&peer)
                 && let Some(link) = self.status.links.get(&peer)
             {
-                sum += i64::from(link.advantage);
-                count += 1;
+                max_adv = Some(max_adv.map_or(link.advantage, |m| m.max(link.advantage)));
             }
         }
-        let advantage = if count > 0 { (sum / count) as i16 } else { 0 };
+        let advantage = max_adv.unwrap_or(0);
         (stamp, advantage, echoes)
     }
 
@@ -159,6 +163,8 @@ impl<G: Game> Peer<G> {
     pub(crate) fn update_waiting_and_reruns(
         &mut self,
         ms: &MatchStart,
+        effective_due: u32,
+        ran: u32,
         stalled: bool,
         reran: u32,
         now_ms: u64,
@@ -176,15 +182,28 @@ impl<G: Game> Peer<G> {
         }
         self.status.rerun_ticks_per_sec = self.sync.rerun_window.iter().map(|&(_, r)| r).sum();
 
-        if !stalled {
+        let since = if stalled {
+            if ran > 0 {
+                self.sync.stall_since_ms = Some(now_ms);
+                self.status.waiting_for.clear();
+                for link in self.status.links.values_mut() {
+                    link.waiting = false;
+                }
+            }
+            *self.sync.stall_since_ms.get_or_insert(now_ms)
+        } else if ran > 0 || effective_due > 0 {
             self.sync.stall_since_ms = None;
             self.status.waiting_for.clear();
             for link in self.status.links.values_mut() {
                 link.waiting = false;
             }
             return;
-        }
-        let since = *self.sync.stall_since_ms.get_or_insert(now_ms);
+        } else {
+            let Some(s) = self.sync.stall_since_ms else {
+                return;
+            };
+            s
+        };
         let stalled_ms = now_ms.saturating_sub(since);
         let threshold_reached = stalled_ms.saturating_mul(u64::from(G::TICK_RATE))
             >= u64::from(STALL_WAITING_TICKS) * 1000;

@@ -20,6 +20,8 @@ pub(crate) struct HostHandshake {
 
 pub(crate) struct JoinHandshake {
     pub(crate) welcome_fp: Option<Fingerprint>,
+    pub(crate) welcome_params:
+        Option<(serde_json::Value, u32, Option<game::launch::LaunchContext>)>,
 }
 
 pub(crate) fn fingerprint_mismatch_reason<G: Game>() -> String {
@@ -131,7 +133,9 @@ impl<G: Game> Peer<G> {
             } if !self.is_host => {
                 self.on_welcome(config, seed, launch, start.map(|b| *b), now_ms);
             }
-            ControlMessage::Refused { reason } if !self.is_host => {
+            ControlMessage::Refused { reason }
+                if !self.is_host && self.match_start.is_none() && self.outcome.is_none() =>
+            {
                 self.outcome = Some(MatchEnd::Abandoned { reason });
             }
             ControlMessage::Ready {
@@ -163,6 +167,9 @@ impl<G: Game> Peer<G> {
     }
 
     fn on_hello(&mut self, from: PeerId, protocol: u16, game: &str) {
+        if self.outcome.is_some() {
+            return;
+        }
         if protocol != PROTOCOL_VERSION {
             self.send_control(
                 from,
@@ -209,12 +216,20 @@ impl<G: Game> Peer<G> {
         start: Option<crate::MatchStart>,
         now_ms: u64,
     ) {
-        match fingerprint::<G>(config, seed, launch) {
+        if self.match_start.is_some() || self.outcome.is_some() {
+            return;
+        }
+        match fingerprint::<G>(config.clone(), seed, launch.clone()) {
             Ok(fp) => {
                 if let Some(js) = &mut self.join_hs {
                     js.welcome_fp = Some(fp);
+                    js.welcome_params = Some((config.clone(), seed, launch.clone()));
                 }
                 if let Some(ms) = start {
+                    if ms.config != config || ms.seed != seed || ms.launch != launch {
+                        self.count_hostile(self.host_id, now_ms);
+                        return;
+                    }
                     if ms.fingerprint != fp {
                         self.outcome = Some(MatchEnd::Abandoned {
                             reason: fingerprint_mismatch_reason::<G>(),

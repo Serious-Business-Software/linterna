@@ -58,6 +58,7 @@ pub struct Peer<G: Game> {
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
     pub(crate) pending_bulk: BTreeMap<PeerId, VecDeque<Vec<u8>>>,
     pub(crate) pending_pongs: BTreeMap<PeerId, u32>,
+    pub(crate) pending_roles: Vec<(PeerId, Role)>,
     pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
     pub(crate) match_start: Option<MatchStart>,
     pub(crate) timeline: Option<Timeline<G>>,
@@ -125,7 +126,10 @@ impl<G: Game> Peer<G> {
     ) -> Self {
         let mut peer = Self::base(match_id, host, me, false);
         peer.room_members = members.to_vec();
-        peer.join_hs = Some(JoinHandshake { welcome_fp: None });
+        peer.join_hs = Some(JoinHandshake {
+            welcome_fp: None,
+            welcome_params: None,
+        });
         peer.pings = PingState::new(Some(role));
         peer.ensure_link(host, Role::Player);
         for m in members {
@@ -200,6 +204,7 @@ impl<G: Game> Peer<G> {
             channels: BTreeMap::new(),
             pending_bulk: BTreeMap::new(),
             pending_pongs: BTreeMap::new(),
+            pending_roles: Vec::new(),
             outbox: Vec::new(),
             match_start: None,
             timeline: None,
@@ -323,6 +328,7 @@ impl<G: Game> Peer<G> {
             reran,
             slowed,
             stalled,
+            roles: std::mem::take(&mut self.pending_roles),
             ended: self.outcome.clone(),
             ..Update::default()
         }
