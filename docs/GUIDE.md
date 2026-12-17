@@ -874,6 +874,51 @@ out.push(
 
 Save the file in Aseprite and run `cargo xtask assets <game>` again to pick up the change. Like PNGs, Aseprite art is built into the game; a debug build started with `.asset_dir("crates/mygame")` draws the repacked pages without restarting, unless a frame changed size.
 
+## Skeletal animation
+
+A skeleton is a tree of bones with images hung on them, animated by turning and moving the bones. It suits characters with many moves made from few images. Linterna plays skeletons deterministically in fixed point, so they replay, roll back and hash like everything else; `crates/samples/src/skel_demo.rs` is a working example, which agents reach as the preview game `skel_demo` (`linterna repl --previews` or `linterna mcp --previews`).
+
+**Import.** Animate in Spine (4.1 to 4.3, export JSON) or DragonBones (5.5, export JSON), or write a `.skel.json` by hand (`docs/skeleton-format.md`). List it in `assets.json` with the folder of its images, and run `cargo xtask assets <game>`:
+
+```json
+{
+  "images": {},
+  "skeletons": {
+    "hero": { "spine": "art/hero.json", "images": "art/hero", "scale": "0.0625" }
+  }
+}
+```
+
+`scale` turns the export's pixels into world units (`0.0625` makes 16 pixels one unit). Each image an attachment names is read from `<images>/<name>.png` and packed into the game's atlas; a missing one is an error naming the attachment and the path it expected. A feature Linterna does not play (clipping, path or physics constraints, and the others listed in the format page) is an error naming it, unless you list it under `"ignore"` for that skeleton, which drops it with a warning. The command writes `src/skeletons/hero.skel.json` and `src/skeletons.rs` (add `pub mod skeletons;` beside `pub mod sprites;`), with a `HERO` skeleton, a `register()` and id constants such as `skeletons::hero::anim::WALK` (deref them: `*skeletons::hero::anim::WALK`). `cargo xtask assets --check` reports a changed export.
+
+**Play.** A `Skeleton` is a plain value in your state. Make it in `init`, set animations on tracks, and call `update` once per `tick`:
+
+```rust
+use skeletons::hero;
+
+let mut body = Skeleton::new(*skeletons::HERO, 0, Self::TICK_RATE, 0);
+body.set(0, *hero::anim::WALK, TrackPlay { looping: true, ..TrackPlay::default() });
+
+// In tick: change animation with a mix of 6 ticks, then go back to walking when it ends.
+body.set(0, *hero::anim::HURT, TrackPlay { mix_ticks: 6, ..TrackPlay::default() });
+body.queue(0, *hero::anim::WALK, TrackPlay { looping: true, mix_ticks: 8, ..TrackPlay::default() });
+body.update(ctx);
+```
+
+Tracks apply in order, each on top of the ones below; a higher track with `blend: Blend::Add` adds its movement (an aim layer over a walk) and `weight` scales it. `clear(track, mix_ticks)` fades a track out. `set_flip(x, y)` mirrors the whole skeleton, `set_skins` swaps outfits, and `set_attachment` overrides what a slot shows.
+
+**IK.** An IK constraint turns one or two bones to reach a target. By default the target is its target bone; `set_ik_target(*hero::ik::REACH, Some(point))` aims it at a point in skeleton space instead, and `None` returns it to the bone.
+
+**Events.** Event keys in an animation fire as the playhead passes them; `update` emits each as `ctx.emit(name, instance, int)`, so a footstep sound or a hitbox reads them from `ctx.events()` like any other event. The `instance` you gave `Skeleton::new` tells two skeletons apart.
+
+**Reading bones in `tick`.** `body.pose()` gives every bone's world transform in skeleton space (`pose.bones[bone.index()]`, with `tx` and `ty` its position), so game logic can put a hitbox on a sword tip or spawn dust at a foot. The pose is computed from the skeleton, never stored, so it is always in step. With the scene graph, `scene.follow_bone(node, &pose, bone, at)` keeps a node (a held item, a particle emitter) on a bone.
+
+**Drawing.** In `draw`, `body.draw(&body.pose(), at, Space::World, false, layer, Rgba::new(255, 255, 255, 255), &mut ids, out)` draws one mesh per visible slot, with ids that stay the same from tick to tick; `draw_bones` draws the bones and bounding boxes as lines for debugging. Between ticks the renderer moves each vertex in a straight line from one tick's pose to the next, rather than posing the skeleton again at the in-between time: at 60 ticks a second this cannot be seen, but at a low tick rate a fast swing is drawn along chords, so give games with quick limb swings a normal tick rate.
+
+**Saves and replays.** A `Skeleton` serializes by the skeleton's name and fingerprint, so call `skeletons::register()` in your `SaveGame::prepare` (and anywhere a state is loaded before your game first runs `init`); loading a save whose skeleton data has changed is an error rather than a wrong pose. Agents see a skeleton in `state` as its tracks and every bone's position by name.
+
+`linterna skel-bench` times a character of about 40 bones with two tracks and four 200-vertex meshes and prints the figures.
+
 ## Colour and see-through shapes
 
 `Color` names the engine's thirteen palette colours. For any other colour, or one you can see through, use `Rgba` (sRGB bytes and alpha, 255 opaque): `Rgba::new(20, 30, 60, 160)`, or `Color::Black.with_alpha(128)` from a palette colour. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:

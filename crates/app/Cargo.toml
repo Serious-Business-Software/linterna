@@ -45,6 +45,7 @@ physics = { path = "../physics" }
 samples = { path = "../samples", optional = true }
 audio = { path = "../audio" }
 runtime = { path = "../runtime" }
+skel = { path = "../skel" }
 wgpu = "30.0"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 pollster = "0.4"

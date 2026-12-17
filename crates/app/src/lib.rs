@@ -17,6 +17,7 @@ pub mod registry;
 pub mod repl;
 pub mod runner;
 pub mod sim_thread;
+pub mod skel_bench;
 pub mod tool;
 
 /// The shared entry point of the `linterna` binary and its `app` alias.
@@ -50,6 +51,7 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::Run(args) => runner::run(args),
         cli::Subcommands::Capture(args) => capture::run_capture(args),
         cli::Subcommands::BenchFrames(args) => bench_frames::run_bench(args),
+        cli::Subcommands::SkelBench(args) => skel_bench::run(args),
         cli::Subcommands::GameRun(a) => catalog.dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameState(a) => catalog.dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::Play(a) => catalog.dispatch(&a.game.clone(), a.into()),

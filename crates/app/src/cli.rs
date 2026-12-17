@@ -51,6 +51,8 @@ pub enum Subcommands {
     Capture(CaptureArgs),
     /// Run full screen with uncapped present for a fixed number of frames and print JSON timings.
     BenchFrames(BenchArgs),
+    /// Time skeletal animation on rule 33's bench character and print the figures.
+    SkelBench(crate::skel_bench::SkelBenchArgs),
     /// Play a game with W/S and Space for player 1, or Up/Down and Enter for player 2.
     Play(PlayArgs),
     /// Run a game headlessly for a number of ticks and print its hash (optionally recording a replay).

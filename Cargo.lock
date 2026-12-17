@@ -200,6 +200,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim",
+ "skel",
  "thiserror 2.0.21",
  "tokio",
  "tracing",
