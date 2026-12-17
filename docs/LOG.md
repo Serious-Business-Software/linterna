@@ -7741,3 +7741,11 @@ Plan: extract control-message validation into `crates/netplay/src/control/valida
 First failing test: `crates/netplay/tests/control_validate.rs`; failed on RN-10b-2 (`encode_control` accepted `Welcome` with invalid `Roster`).
 
 Results: `control_validation_enforces_protocol_invariants` in `crates/netplay/tests/control_validate.rs` and both tests in `crates/netplay/tests/control_json.rs` pass. Checked `cargo test --locked -p netplay --test control_validate`, `cargo test --locked -p netplay --test control_json`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10b-4] Add binary bulk control codecs and full 28-kind test suite
+
+Plan: complete RN-10b by adding `crates/netplay/src/control/binary.rs` (`ReplayChunk`, `HistoryChunk`, `StateChunk`, rules 26, 27, 27a, 36) and wiring the three `#[serde(skip)]` binary variants into `ControlMessage`, `encode_control`, and `decode_control`. Enforce pre-allocation length checks (`WireError::TooLong`), tick-range `u32` overflow rejection, `cs_count <= inputs.len()` (`ControlError::Invalid`), non-empty `StateChunk` bounds (`total_bytes > 0`, `!data.is_empty()`, `offset + data.len() <= total_bytes <= MAX_MESSAGE_BYTES`), and exhaustive 28-kind round-trip, truncation, trailing-byte, role-table, and random-byte tests in `crates/netplay/tests/control.rs`.
+
+First failing test: `crates/netplay/tests/control.rs`; failed to compile on RN-10b-3 (`E0599` missing `ControlMessage::{ReplayChunk, HistoryChunk, StateChunk}`).
+
+Results: all 25 test binaries in `crates/netplay` pass under `cargo test --locked -p netplay`, including `all_28_control_messages_round_trip_and_role_table_matches_rule_36` and `random_bytes_never_decode_without_error_or_panic` in `crates/netplay/tests/control.rs`. Checked `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), and `cargo check --locked -p netplay --target wasm32-unknown-unknown` (pass).

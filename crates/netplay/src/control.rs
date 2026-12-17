@@ -1,14 +1,17 @@
 //! Reliable control messages, tag framing, binary bulk codecs, and rule 36 role table (rules 27, 27a, 36).
 
+pub mod binary;
 pub mod roles;
 mod validate;
 
+pub use binary::{MAX_HISTORY_CHUNK_TICKS, MAX_REPLAY_CHUNK_HASHES};
 pub use roles::{AllowedSenders, CONTROL_ROLES, ControlError, ControlKind, SenderKind};
 use validate::validate_control;
 
 use crate::reliable::MAX_MESSAGE_BYTES;
 use crate::{Fingerprint, MatchStart, PeerId, Roster, SlotInput};
 use fixed::StateHash;
+use game::Inputs;
 use game::launch::LaunchContext;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -51,6 +54,11 @@ pub enum ControlMessage {
     Desync {
         tick: u32,
         reason: String,
+    },
+    #[serde(skip)]
+    ReplayChunk {
+        start_tick: u32,
+        hashes: Vec<StateHash>,
     },
     RecordDigest {
         blocks: Vec<(u32, u64)>,
@@ -104,6 +112,12 @@ pub enum ControlMessage {
     HistoryRequest {
         from_tick: u32,
     },
+    #[serde(skip)]
+    HistoryChunk {
+        first_tick: u32,
+        inputs: Vec<Inputs>,
+        checksums: Vec<(u32, StateHash)>,
+    },
     JoinRequest {
         slots: u8,
         token: Option<u64>,
@@ -116,6 +130,13 @@ pub enum ControlMessage {
         slots: u8,
         peer: PeerId,
         tick: u32,
+    },
+    #[serde(skip)]
+    StateChunk {
+        tick: u32,
+        total_bytes: u32,
+        offset: u32,
+        data: Vec<u8>,
     },
 }
 
@@ -131,6 +152,7 @@ impl ControlMessage {
             Self::Seat { .. } => ControlKind::Seat,
             Self::Checksum { .. } => ControlKind::Checksum,
             Self::Desync { .. } => ControlKind::Desync,
+            Self::ReplayChunk { .. } => ControlKind::ReplayChunk,
             Self::RecordDigest { .. } => ControlKind::RecordDigest,
             Self::DropSuspect { .. } => ControlKind::DropSuspect,
             Self::DropQuery { .. } => ControlKind::DropQuery,
@@ -145,9 +167,11 @@ impl ControlMessage {
             Self::SpectateRequest { .. } => ControlKind::SpectateRequest,
             Self::SpectateAccept { .. } => ControlKind::SpectateAccept,
             Self::HistoryRequest { .. } => ControlKind::HistoryRequest,
+            Self::HistoryChunk { .. } => ControlKind::HistoryChunk,
             Self::JoinRequest { .. } => ControlKind::JoinRequest,
             Self::JoinRefused { .. } => ControlKind::JoinRefused,
             Self::JoinAt { .. } => ControlKind::JoinAt,
+            Self::StateChunk { .. } => ControlKind::StateChunk,
         }
     }
 }
@@ -156,7 +180,29 @@ impl ControlMessage {
 pub fn encode_control(msg: &ControlMessage) -> Result<Vec<u8>, ControlError> {
     validate_control(msg)?;
     let mut out = vec![msg.kind() as u8];
-    serde_json::to_writer(&mut out, msg).map_err(|e| ControlError::Json(e.to_string()))?;
+    match msg {
+        ControlMessage::ReplayChunk { start_tick, hashes } => {
+            binary::encode_replay_chunk(*start_tick, hashes, &mut out)?;
+        }
+        ControlMessage::HistoryChunk {
+            first_tick,
+            inputs,
+            checksums,
+        } => {
+            binary::encode_history_chunk(*first_tick, inputs, checksums, &mut out)?;
+        }
+        ControlMessage::StateChunk {
+            tick,
+            total_bytes,
+            offset,
+            data,
+        } => {
+            binary::encode_state_chunk(*tick, *total_bytes, *offset, data, &mut out)?;
+        }
+        _ => {
+            serde_json::to_writer(&mut out, msg).map_err(|e| ControlError::Json(e.to_string()))?;
+        }
+    }
     if out.len() > MAX_MESSAGE_BYTES {
         return Err(ControlError::TooLarge {
             len: out.len(),
@@ -178,8 +224,15 @@ pub fn decode_control(bytes: &[u8]) -> Result<ControlMessage, ControlError> {
         });
     }
     let kind = ControlKind::from_tag(bytes[0])?;
+    let body = &bytes[1..];
+    match kind {
+        ControlKind::ReplayChunk => return binary::decode_replay_chunk(body),
+        ControlKind::HistoryChunk => return binary::decode_history_chunk(body),
+        ControlKind::StateChunk => return binary::decode_state_chunk(body),
+        _ => {}
+    }
     let msg: ControlMessage =
-        serde_json::from_slice(&bytes[1..]).map_err(|e| ControlError::Json(e.to_string()))?;
+        serde_json::from_slice(body).map_err(|e| ControlError::Json(e.to_string()))?;
     if msg.kind() != kind {
         return Err(ControlError::TagMismatch {
             tag: kind,
