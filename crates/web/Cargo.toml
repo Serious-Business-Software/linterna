@@ -16,6 +16,8 @@ pong = ["dep:pong"]
 lantern = ["dep:lantern"]
 playground = ["dep:playground"]
 teatime = ["dep:teatime"]
+# F6 rewind and branch in this (always optimized) build, for a development page.
+rewind = ["runtime/rewind"]
 
 [dependencies]
 runtime = { path = "../runtime", default-features = false, features = ["audio"] }

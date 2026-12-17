@@ -216,6 +216,8 @@ struct Player<G: Game> {
     ui: RunnerUi,
     /// Live input, or a moment's recording played back.
     moment: crate::moment::MomentPlay,
+    /// F6 rewind and branch, in development builds only (`rewind::AVAILABLE`, the `rewind` feature here).
+    rewind: Option<runtime::rewind::Rewind<G>>,
     /// The page's safe-area insets in drawable pixels (left, top, right, bottom) and whether it is a phone, read
     /// again after every resize (E5 rule 9).
     insets: Option<([u32; 4], bool)>,
@@ -335,6 +337,23 @@ impl<G: Game> Player<G> {
         });
     }
 
+    /// Draws the session where a rewind key left it into both draw lists (no interpolation from the tick before) and
+    /// reports its tick and hash.
+    fn show_rewound(&mut self) {
+        let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
+        let state = self.live.session().state();
+        for out in [&mut self.prev, &mut self.curr] {
+            out.clear();
+            draw::<G>(state, record, on, out);
+        }
+        self.plans = Plans::new::<G>(state);
+        let (tick, hash) = (self.live.session().tick_index(), self.live.session().hash());
+        STATUS.with(|s| {
+            let mut s = s.borrow_mut();
+            (s.tick, s.hash) = (tick, hash.to_hex());
+        });
+    }
+
     /// Starts the pending new session, if any, before a tick's inputs are built.
     fn begin_tick(&mut self) {
         self.live.begin_tick();
@@ -373,7 +392,8 @@ impl<G: Game> Player<G> {
         if crate::take_link_request() {
             crate::offer_moment_link(crate::moment::link_of(self.live.session()));
         }
-        let clear_inputs = self.dev.take_clear_keys();
+        let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
+        let clear_inputs = self.dev.take_clear_keys() || scrubbing;
         self.collect_devices(clear_inputs);
         let mut events = Vec::new();
         self.host.drain(&mut events);
@@ -409,6 +429,7 @@ impl<G: Game> Player<G> {
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
         let scale = G::tick_scale(self.live.session().state()).max(1);
+        let ticks = self.rewind.as_ref().map_or(ticks, |r| r.frame_ticks(ticks));
         let mut ran = 0u32;
         for _ in 0..frame_tick_budget(ticks, scale) {
             self.begin_tick();
@@ -437,6 +458,9 @@ impl<G: Game> Player<G> {
             let started = Instant::now();
             let tick_tok = self.dev.recorder.enter("tick");
             self.live.step_profiled(&inputs, &mut self.dev.recorder);
+            if let Some(rewind) = self.rewind.as_mut() {
+                rewind.after_step();
+            }
             self.dev.recorder.exit(tick_tok);
             let tick_ns = nanos_since(started);
             self.meter.tick(tick_ns);
@@ -543,7 +567,11 @@ impl<G: Game> Player<G> {
             if !self.dev.overlay.is_shown() || !self.dev.overlay.is_profiler() {
                 self.dev.profiler.invalidate_cache();
             }
-            let shown = self.dev.is_drawn() || self.toasts.is_shown() || !captions.is_empty();
+            let rewind_shows = self.rewind.as_ref().is_some_and(|r| r.shows());
+            let shown = self.dev.is_drawn()
+                || self.toasts.is_shown()
+                || !captions.is_empty()
+                || rewind_shows;
             let curr = if shown || self.ui.shows() {
                 self.overlay.clear();
                 for (i, (id, snap, item)) in self.curr.items().iter().enumerate() {
@@ -557,6 +585,9 @@ impl<G: Game> Player<G> {
                 let stats = self.meter.stats(tick, self.live.session().hash(), items);
                 self.dev
                     .draw_into(&mut self.overlay, stats, self.meter.times(), G::SCREEN.size);
+                if let Some(rewind) = self.rewind.as_ref() {
+                    rewind.draw_on(&mut self.overlay, G::SCREEN.size);
+                }
                 self.toasts.draw_on(&mut self.overlay, G::SCREEN.size);
                 let env = &self.ui.host().env;
                 runtime::captions::draw_on(
@@ -713,6 +744,12 @@ impl<G: Game> ApplicationHandler for Player<G> {
                     ) {
                         return;
                     }
+                    if let (Some(rewind), Some(code)) = (self.rewind.as_mut(), code)
+                        && rewind.handle_key(&mut self.live, code, down)
+                    {
+                        self.show_rewound();
+                        return;
+                    }
                     if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
                         self.host.device(event);
                     }
@@ -853,6 +890,7 @@ pub(crate) fn run<G: Game + 'static>(
             [1280, 720],
         ),
         moment,
+        rewind: runtime::rewind::AVAILABLE.then(runtime::rewind::Rewind::new),
         insets: None,
         placed_for: None,
         platform: Platform::default(),

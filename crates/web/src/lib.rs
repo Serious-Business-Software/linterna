@@ -475,3 +475,9 @@ pub fn moment_report(game_name: &str, fragment: &str, file_text: &str) -> String
         Err(e) => format!("error: {e}"),
     }
 }
+
+/// Whether F6 rewind and branch is in this build (a debug build, or the `rewind` feature), so a page can say so.
+#[wasm_bindgen]
+pub fn rewind_available() -> bool {
+    runtime::rewind::AVAILABLE
+}
