@@ -149,6 +149,13 @@ impl Condition {
         Ok(())
     }
 
+    /// Whether the condition holds on `state`, a game's JSON state. A missing pointer does not hold; an ordered
+    /// comparison on a value that is not an integer is an error.
+    pub fn holds(&self, state: &Value) -> Result<bool, QueryError> {
+        self.validate_for_eval()?;
+        self.matches(state)
+    }
+
     fn matches(&self, state: &Value) -> Result<bool, QueryError> {
         let Some(actual) = state.pointer(&self.pointer) else {
             return Ok(false);

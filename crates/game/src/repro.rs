@@ -3,10 +3,12 @@
 //! A tick here is a state index, as [`Session::tick_index`] counts: tick N is the state after N ticks.
 
 use crate::Game;
+use crate::query::{Condition, QueryError};
 use crate::replay::GameReplay;
 use crate::session::{Session, SessionError};
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// The bundle format's version; any other is refused.
 pub const BUNDLE_VERSION: u32 = 1;
@@ -163,4 +165,57 @@ pub fn session_at<G: Game>(bundle: &BugBundle) -> Result<Session<G>, SessionErro
         session.step(inputs);
     }
     Ok(session)
+}
+
+/// Why a check on a bug report failed.
+#[derive(thiserror::Error, Debug)]
+pub enum ReproError {
+    #[error("bug report: {0}")]
+    Bundle(#[from] SessionError),
+    #[error(transparent)]
+    Query(#[from] QueryError),
+    #[error("{game} bug report at tick {tick}: expected {condition}, but {found}")]
+    Unmet {
+        game: String,
+        tick: u32,
+        condition: String,
+        found: String,
+    },
+}
+
+/// The state hash at the report tick of the bundle `json`, reached without comparing recorded hashes.
+pub fn hash_at<G: Game>(json: &str) -> Result<String, ReproError> {
+    let bundle = BugBundle::from_json(json)?;
+    Ok(session_at::<G>(&bundle)?.hash().to_hex())
+}
+
+/// The state as JSON at the report tick of the bundle `json`, reached without comparing recorded hashes.
+pub fn state_at<G: Game>(json: &str) -> Result<Value, ReproError> {
+    let bundle = BugBundle::from_json(json)?;
+    Ok(session_at::<G>(&bundle)?.state_json()?)
+}
+
+/// Checks that `condition` (a replay query such as `/alive == true`) holds at the report tick of the bundle
+/// `json`. A generated regression test calls this: it fails while the bug is there and passes once it is fixed.
+pub fn expect<G: Game>(json: &str, condition: &str) -> Result<(), ReproError> {
+    let bundle = BugBundle::from_json(json)?;
+    expect_in::<G>(&bundle, &Condition::parse(condition)?)
+}
+
+/// [`expect`] on a bundle already read and a condition already parsed.
+pub fn expect_in<G: Game>(bundle: &BugBundle, condition: &Condition) -> Result<(), ReproError> {
+    let state = session_at::<G>(bundle)?.state_json()?;
+    if condition.holds(&state)? {
+        return Ok(());
+    }
+    let found = match state.pointer(&condition.pointer) {
+        Some(actual) => format!("{} is {actual}", condition.pointer),
+        None => format!("{} is missing", condition.pointer),
+    };
+    Err(ReproError::Unmet {
+        game: bundle.game.clone(),
+        tick: bundle.tick,
+        condition: format!("{} {} {}", condition.pointer, condition.op, condition.value),
+        found,
+    })
 }
