@@ -8393,3 +8393,11 @@ Plan: the rest of rule 10 and rule 9. `skel::Channels` holds every animated valu
 First failing test: `crates/skel/tests/slot_channels.rs` (test 8's parts after bones); fails to compile on the parent (`E0599` no method named `setup_channels`, `apply` and `resolve`).
 
 Results: `cargo test -p skel` (every file passes; slot_channels 5). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-6a1] The playhead
+
+Plan: the first part of SK-6a (split for size: the playhead, then tracks and `Skeleton`, then the pose). `skel::state` gains `TrackPlay` (defaulting to once, authored speed, full weight, Replace, no mix, no delay), `Blend`, `MAX_TRACKS = 16`, and `Entry` with every seam field. `Entry::new` clamps a negative speed to 0 and the weight to 0..=1. Rule 12 in closed form: `elapsed_us` is `floor((n - start) * 1_000_000 * speed_raw / (65536 * tick_rate))` in `i128` from the tick count, never accumulated; `time_us` wraps a looping entry (0 for a duration of 0) and holds a non-looping one at its duration; `end_tick` is the first tick whose elapsed time reaches the duration, `ceil(duration * 65536 * tick_rate / (1_000_000 * speed_raw))` ticks after the start, and `None` for a looping entry or speed 0.
+
+First failing test: `crates/skel/tests/playhead.rs` (contract test 9); fails to compile on the parent (`E0432` unresolved imports `skel::Entry`, `skel::TrackPlay`).
+
+Results: `cargo test -p skel --test playhead` (2 passed; the drift check runs 10 million ticks at 60 and 50 ticks per second and speeds 1, 0.5 and 1.3, looping and not). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
