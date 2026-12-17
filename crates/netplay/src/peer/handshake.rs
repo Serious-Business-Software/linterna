@@ -87,6 +87,9 @@ impl<G: Game> Peer<G> {
             Datagram::Pong { stamp } => {
                 self.on_pong(from, stamp, now_ms);
             }
+            Datagram::Inputs(dg) => {
+                self.on_inputs(from, dg, now_ms);
+            }
             _ => {}
         }
     }

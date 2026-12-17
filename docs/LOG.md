@@ -9606,3 +9606,11 @@ Plan: first part of RN-12a (split into `RN-12a-1` `Links`, `RN-12a-2` `Peer` inp
 First failing test: `crates/netplay/tests/links.rs` failed to compile on `RN-11-6` (`E0432`: unresolved imports `netplay::LinkVia`, `netplay::Links`).
 
 Results: `cargo test -p netplay --test links` (1 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 130 lines (+130/-0).
+
+## [RN-12a-2] Implement Peer input exchange, trimming, acks, keep-alive, and conflict desync
+
+Plan: second part of RN-12a. Add `crates/netplay/src/peer/inputs.rs` and wire `Peer::update` / `Peer::receive` to schedule local inputs per new tick (`t + D`, never sending ticks before `D`, rules 4 and 11), emit at most one `Inputs` datagram per frame and at most `MAX_INPUT_DATAGRAMS_PER_SEC` (60/s) to `Dest::Group(Group::Players)` starting at each owned slot's oldest unacknowledged tick (trimmed from the newest end via `encode_inputs_trimmed`, rule 17), emit `KEEPALIVE_INTERVAL_MS` (100 ms) keep-alive `Inputs` datagrams when idle, ignore `Inputs` without counting for slotless watchers (rule 36), validate slot ownership, and end the match as `MatchEnd::Desync` on conflicting inputs for a present tick.
+
+First failing test: `crates/netplay/tests/peer_inputs.rs` failed at runtime on `RN-12a-1` (`must emit Inputs to Group::Players`).
+
+Results: `cargo test -p netplay --test peer_inputs --test peer_handshake` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 292 lines (+290/-2).

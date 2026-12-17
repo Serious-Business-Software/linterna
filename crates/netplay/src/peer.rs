@@ -1,6 +1,7 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
 mod handshake;
+mod inputs;
 mod ping;
 mod start_match;
 pub mod types;
@@ -15,6 +16,7 @@ pub use types::{
 
 use crate::control::{ControlMessage, encode_control};
 use crate::peer::handshake::{HostHandshake, JoinHandshake};
+use crate::peer::inputs::InputExchange;
 use crate::peer::ping::PingState;
 use crate::reliable::ReliableChannel;
 use crate::start::{
@@ -38,6 +40,7 @@ pub struct Peer<G: Game> {
     pub(crate) host_hs: Option<HostHandshake>,
     pub(crate) join_hs: Option<JoinHandshake>,
     pub(crate) pings: PingState,
+    pub(crate) inputs: InputExchange,
     pub(crate) engine_version: String,
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
     pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
@@ -143,6 +146,7 @@ impl<G: Game> Peer<G> {
             host_hs: None,
             join_hs: None,
             pings: PingState::new(None),
+            inputs: InputExchange::default(),
             engine_version: ENGINE_VERSION.to_string(),
             channels: BTreeMap::new(),
             outbox: Vec::new(),
@@ -236,14 +240,17 @@ impl<G: Game> Peer<G> {
     /// Advances protocol timers and queues outgoing datagrams.
     pub fn update(
         &mut self,
-        _due_ticks: u32,
+        due_ticks: u32,
         now_ms: u64,
-        _sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
+        sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Update {
         self.step_prestart_pings(now_ms);
         self.step_host_handshake(now_ms);
+        let (ticks_run, reran) = self.step_match_inputs(due_ticks, now_ms, sample);
         self.flush_reliable(now_ms);
         Update {
+            ticks_run,
+            reran,
             ended: self.outcome.clone(),
             ..Update::default()
         }

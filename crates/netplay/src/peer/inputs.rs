@@ -1,0 +1,278 @@
+//! Per-tick input scheduling, player-group input exchange, acks, keep-alive, and conflict handling (rules 4, 11, 17, 36).
+
+use crate::peer::{Dest, KEEPALIVE_INTERVAL_MS, MAX_INPUT_DATAGRAMS_PER_SEC, MatchEnd, Peer, Role};
+use crate::start::PROTOCOL_VERSION;
+use crate::wire::{
+    DatagramKind, Header, InputsDatagram, MAX_RUN_TICKS, SlotAck, SlotRun, encode_inputs_trimmed,
+};
+use crate::{Group, NetError, PeerId, SlotInput};
+use game::Game;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+#[derive(Default)]
+pub(crate) struct InputExchange {
+    initialized: bool,
+    local_sent: [BTreeMap<u32, SlotInput>; 4],
+    peer_acked: BTreeMap<(PeerId, u8), u32>,
+    recv_contiguous: [Option<u32>; 4],
+    recv_seen: [BTreeSet<u32>; 4],
+    acks_dirty: bool,
+    last_sent_ms: Option<u64>,
+    sent_times: VecDeque<u64>,
+}
+
+impl InputExchange {
+    fn ensure_init(&mut self, delay: u8) {
+        if !self.initialized {
+            let base = u32::from(delay).checked_sub(1);
+            self.recv_contiguous = [base; 4];
+            self.initialized = true;
+        }
+    }
+
+    fn note_received(&mut self, slot: usize, tick: u32) {
+        if self.recv_contiguous[slot].is_some_and(|c| tick <= c) {
+            return;
+        }
+        self.recv_seen[slot].insert(tick);
+        let mut next = self.recv_contiguous[slot].map_or(0, |c| c.saturating_add(1));
+        while self.recv_seen[slot].remove(&next) {
+            self.recv_contiguous[slot] = Some(next);
+            self.acks_dirty = true;
+            let Some(n) = next.checked_add(1) else {
+                break;
+            };
+            next = n;
+        }
+    }
+}
+
+impl<G: Game> Peer<G> {
+    pub(crate) fn on_inputs(&mut self, from: PeerId, msg: InputsDatagram, _now_ms: u64) {
+        if self.outcome.is_some() {
+            return;
+        }
+        let Some(ms) = self.match_start.clone() else {
+            return;
+        };
+        let local_mask = ms.roster.owned_mask(self.me);
+        // Rule 36: a peer owning no slots ignores Inputs without counting them.
+        if local_mask == 0 {
+            return;
+        }
+        self.inputs.ensure_init(ms.input_delay);
+        self.ensure_link(from, Role::Player);
+        if let Some(link) = self.status.links.get_mut(&from) {
+            link.last_tick_heard = Some(
+                link.last_tick_heard
+                    .map_or(msg.current_tick, |prev| prev.max(msg.current_tick)),
+            );
+        }
+        for ack in &msg.acks {
+            if ack.peer == self.me && (local_mask & (1 << ack.slot)) != 0 {
+                self.inputs
+                    .peer_acked
+                    .entry((from, ack.slot))
+                    .and_modify(|prev| *prev = (*prev).max(ack.tick))
+                    .or_insert(ack.tick);
+            }
+        }
+        for run in msg.runs {
+            let slot = usize::from(run.slot);
+            if ms.roster.slots.get(slot).copied().flatten() != Some(from) {
+                self.count_hostile(from);
+                continue;
+            }
+            for (i, inp) in run.inputs.into_iter().enumerate() {
+                let tick = run.first_tick + i as u32;
+                let res = self
+                    .timeline
+                    .as_mut()
+                    .expect("timeline exists when match_start exists")
+                    .add_input(slot, tick, inp);
+                match res {
+                    Ok(()) => self.inputs.note_received(slot, tick),
+                    Err(NetError::Conflict { slot, tick }) => {
+                        self.outcome = Some(MatchEnd::Desync {
+                            tick,
+                            reason: format!("conflicting input for slot {slot} at tick {tick}"),
+                        });
+                        return;
+                    }
+                    Err(_) => {
+                        self.count_hostile(from);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn step_match_inputs(
+        &mut self,
+        due_ticks: u32,
+        now_ms: u64,
+        sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
+    ) -> (u32, u32) {
+        if self.outcome.is_some() {
+            return (0, 0);
+        }
+        let Some(ms) = self.match_start.clone() else {
+            return (0, 0);
+        };
+        let local_mask = ms.roster.owned_mask(self.me);
+        let delay = u32::from(ms.input_delay);
+        self.inputs.ensure_init(ms.input_delay);
+
+        let mut captured: Vec<(usize, u32, SlotInput)> = Vec::new();
+        let (ran, reran, current_tick) = {
+            let Some(tl) = &mut self.timeline else {
+                return (0, 0);
+            };
+            let target = tl.current_tick().saturating_add(due_ticks);
+            let mut next_sample_tick = tl.current_tick();
+            let mut wrapped = |state: &G::State| {
+                let sampled = sample(state);
+                let tick = next_sample_tick;
+                next_sample_tick = next_sample_tick.saturating_add(1);
+                if let Some(sched) = tick.checked_add(delay) {
+                    let mut idx = 0usize;
+                    for slot in 0..4 {
+                        if (local_mask & (1 << slot)) != 0 {
+                            let inp = sampled.get(idx).copied().unwrap_or_default().clamped();
+                            captured.push((slot, sched, inp));
+                            idx += 1;
+                        }
+                    }
+                }
+                sampled
+            };
+            let adv = tl.advance_to(target, &mut wrapped);
+            self.status.stalls = tl.stats().stalls;
+            if let Some(from_t) = adv.rolled_back_from {
+                self.status.last_rollback_depth = tl.current_tick().saturating_sub(from_t);
+            }
+            (adv.ran, adv.reran, tl.current_tick())
+        };
+        for (slot, sched, inp) in captured {
+            self.inputs.local_sent[slot].entry(sched).or_insert(inp);
+        }
+        if local_mask != 0 {
+            self.maybe_send_inputs(&ms, local_mask, current_tick, now_ms);
+        }
+        (ran, reran)
+    }
+
+    fn maybe_send_inputs(
+        &mut self,
+        ms: &crate::MatchStart,
+        local_mask: u8,
+        current_tick: u32,
+        now_ms: u64,
+    ) {
+        let other_players: Vec<PeerId> = ms
+            .roster
+            .slots
+            .iter()
+            .flatten()
+            .copied()
+            .filter(|&p| p != self.me)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        if other_players.is_empty() {
+            return;
+        }
+        while self
+            .inputs
+            .sent_times
+            .front()
+            .is_some_and(|&t| now_ms.saturating_sub(t) >= 1000)
+        {
+            self.inputs.sent_times.pop_front();
+        }
+        if self.inputs.sent_times.len() >= MAX_INPUT_DATAGRAMS_PER_SEC {
+            return;
+        }
+        let delay = u32::from(ms.input_delay);
+        let mut runs = Vec::new();
+        for slot in 0..4usize {
+            if (local_mask & (1 << slot)) == 0 {
+                continue;
+            }
+            let min_needed = other_players
+                .iter()
+                .map(|&p| {
+                    self.inputs
+                        .peer_acked
+                        .get(&(p, slot as u8))
+                        .map_or(delay, |&a| a.saturating_add(1).max(delay))
+                })
+                .min()
+                .unwrap_or(delay);
+            let prune_floor = min_needed.saturating_sub(64);
+            self.inputs.local_sent[slot].retain(|&k, _| k >= prune_floor);
+            let mut batch = Vec::new();
+            let mut t = min_needed;
+            while batch.len() < MAX_RUN_TICKS {
+                let Some(&inp) = self.inputs.local_sent[slot].get(&t) else {
+                    break;
+                };
+                batch.push(inp);
+                let Some(next) = t.checked_add(1) else {
+                    break;
+                };
+                t = next;
+            }
+            if !batch.is_empty() {
+                runs.push(SlotRun {
+                    slot: slot as u8,
+                    first_tick: min_needed,
+                    inputs: batch,
+                });
+            }
+        }
+        let keepalive_due = self
+            .inputs
+            .last_sent_ms
+            .is_none_or(|t| now_ms.saturating_sub(t) >= KEEPALIVE_INTERVAL_MS);
+        if runs.is_empty() && !self.inputs.acks_dirty && !keepalive_due {
+            return;
+        }
+        let mut acks = Vec::new();
+        for (slot, owner) in ms.roster.slots.iter().enumerate() {
+            if let Some(peer) = *owner
+                && peer != self.me
+                && let Some(tick) = self.inputs.recv_contiguous[slot]
+            {
+                acks.push(SlotAck {
+                    peer,
+                    slot: slot as u8,
+                    tick,
+                });
+            }
+        }
+        let dg = InputsDatagram {
+            roster_epoch: ms.roster.epoch,
+            current_tick,
+            ping_stamp: 0,
+            advantage: 0,
+            acks,
+            echoes: Vec::new(),
+            runs,
+        };
+        let hdr = Header {
+            protocol: PROTOCOL_VERSION,
+            kind: DatagramKind::Inputs,
+            flags: 0,
+            match_id_low: self.match_id as u32,
+            sender: self.me,
+        };
+        if let Ok((bytes, _)) = encode_inputs_trimmed(&hdr, &dg) {
+            self.outbox.push((Dest::Group(Group::Players), bytes));
+            self.inputs.last_sent_ms = Some(now_ms);
+            self.inputs.sent_times.push_back(now_ms);
+            self.inputs.acks_dirty = false;
+        }
+    }
+}
