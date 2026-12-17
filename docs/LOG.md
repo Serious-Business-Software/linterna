@@ -8760,3 +8760,13 @@ First failing test: `crates/game/tests/unrecorded_session.rs` (conformance test 
 Results: `cargo test -p game --test unrecorded_session` (3 passed); `cargo test -p game` (every test passes); `cargo clippy -p game -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-1a1] The `goals` crate: errors, run records and skill profile references
+
+Plan: start the design-by-goals crate (contract `docs/superpowers/specs/2026-12-17-design-by-goals-contract.md`, plan `docs/superpowers/plans/2026-12-17-design-by-goals.md`). The plan's DG-1a is about 570 source lines once formatted, so it is split up front into DG-1a1 (this step: the crate skeleton with `forbid(unsafe_code)` and workspace lints, `GoalsError`, `RunRecord` and the profile references `ProfileRef`, `ProfileSpec` and `Hands`), DG-1a2 (the rest of the file types) and DG-1a3 (parameter grids and candidates). DG-G (the float-free entry) follows this step, before any other `goals` step. The manifest lists every dependency the crate will need (`game`, `fixed`, `serde`, `serde_json`, `schemars`, `thiserror`, `png`, and `proptest` for tests), all already approved, so no later step edits it. `RunRecord` holds only integers and text; its `StateHash` is written as its 16 hex digits. A profile is a preset's name or an object of fields; unknown fields are refused. The root manifest needs no edit (`members = ["crates/*", "xtask"]`).
+
+First failing test: `crates/goals/tests/run_record.rs`; on the parent the `goals` package does not exist, so the test cannot build (`E0432`/`E0433` unresolved crate `goals`).
+
+Results: `cargo test -p goals --test run_record` (2 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-new-member goals`.

@@ -1,0 +1,13 @@
+#![forbid(unsafe_code)]
+//! Design by goals: state what play should feel like as numbers, have bots with human skill profiles play the game
+//! headlessly, and let a tuner find config values that meet the targets (contract
+//! `docs/superpowers/specs/2026-12-17-design-by-goals-contract.md`). Everything that decides a number is integer
+//! arithmetic, so every report reproduces exactly.
+
+pub mod error;
+pub mod profile;
+pub mod record;
+
+pub use error::GoalsError;
+pub use profile::{Hands, ProfileRef, ProfileSpec};
+pub use record::RunRecord;
