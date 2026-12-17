@@ -15,6 +15,47 @@ const ONE: i64 = 65536;
 /// The default skin's display names by (slot, display index).
 pub(super) type Names = BTreeMap<(u16, i32), String>;
 
+/// The display keys this reader reads or knows to be the editor's own (`edges`, `userEdges`, `width` and `height`
+/// of a mesh, a bounding box's `color`, `userData`); any other is named as a feature.
+const DISPLAY_KEYS: [&str; 20] = [
+    "name",
+    "type",
+    "path",
+    "transform",
+    "pivot",
+    "vertices",
+    "uvs",
+    "triangles",
+    "weights",
+    "slotPose",
+    "bonePose",
+    "edges",
+    "userEdges",
+    "width",
+    "height",
+    "share",
+    "inheritFFD",
+    "subType",
+    "color",
+    "userData",
+];
+
+/// The name of display `at` (slot, index): the first skin, default first, that fills an index names it, with
+/// `#index` added when another index of the slot already has that name (the same image shown at two indexes).
+fn unique_name(names: &mut Names, at: (u16, i32), own: &str) -> String {
+    if let Some(name) = names.get(&at) {
+        return name.clone();
+    }
+    let taken = names.iter().any(|(k, v)| k.0 == at.0 && v == own);
+    let name = if taken {
+        format!("{own}#{}", at.1)
+    } else {
+        own.to_string()
+    };
+    names.insert(at, name.clone());
+    name
+}
+
 impl Reader<'_, '_, '_> {
     /// The skins, and the default skin's display names by (slot, display index). A display of another skin is
     /// keyed by the default skin's name at the same index, so switching skins swaps what each index shows.
@@ -55,12 +96,9 @@ impl Reader<'_, '_, '_> {
                         d.get(),
                         format!("display {index} of slot {slot_name:?} in {}", s.what),
                     )?;
+                    self.known(&d, "display", &DISPLAY_KEYS);
                     let own = d.str("name")?.unwrap_or_default();
-                    let key = (slot, index as i32);
-                    if i == 0 {
-                        names.insert(key, own.clone());
-                    }
-                    let key = names.get(&key).cloned().unwrap_or(own.clone());
+                    let key = unique_name(&mut names, (slot, index as i32), &own);
                     let place = self.display_matrix(&d)?.0;
                     self.displays
                         .insert((i as u16, slot, own), (key.clone(), place));
@@ -157,6 +195,7 @@ impl Reader<'_, '_, '_> {
                 _ => {
                     self.features
                         .unsupported("IK chains of more than two bones", &k.what);
+                    self.dropped_ik.push(name);
                     continue;
                 }
             };
@@ -181,14 +220,10 @@ impl Reader<'_, '_, '_> {
             if index == -1 {
                 continue;
             }
-            let name = names.get(&(slot as u16, index)).cloned();
-            let what = || {
-                format!(
-                    "slot {:?}: display index {index} has no display",
-                    self.slots[slot].name
-                )
+            // An index past every skin's displays shows nothing, as in DragonBones.
+            let Some(name) = names.get(&(slot as u16, index)).cloned() else {
+                continue;
             };
-            let name = name.ok_or_else(|| ImportError::one(what()))?;
             let kept = default
                 .attachments
                 .contains_key(&(slot as u16, name.clone()));

@@ -247,11 +247,8 @@ fn last_time(t: &Timeline) -> Option<u32> {
     }
 }
 
-fn event_timeline(a: &Obj, events: &[EventData]) -> Read<Option<Timeline>> {
+fn event_timeline(a: &Obj, events: &[EventData]) -> Read<Vec<Timeline>> {
     let list = a.items("events")?;
-    if list.is_empty() {
-        return Ok(None);
-    }
     let mut keys = Vec::new();
     for raw in list {
         let k = Obj::parse(raw.get(), format!("{} event", a.what))?;
@@ -270,5 +267,5 @@ fn event_timeline(a: &Obj, events: &[EventData]) -> Read<Option<Timeline>> {
         };
         keys.push((key_time(&k)?, i as u16, EventValues { int, string }));
     }
-    Ok(Some(Timeline::Event { keys }))
+    Ok(super::event_lines(keys))
 }

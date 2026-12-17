@@ -6,6 +6,7 @@
 
 use super::dragonbones::{Reader, boolish};
 use super::dragonbones_anim::{Clock, Unit};
+use super::event_lines;
 use super::{ImportError, Obj, Read};
 use skel::{EventData, EventValues, IkData, Timeline};
 
@@ -26,6 +27,9 @@ impl Reader<'_, '_, '_> {
                 what: format!("{} IK {name:?}", a.what),
                 ..t
             };
+            if self.dropped_ik.contains(&name) {
+                continue;
+            }
             let Some(constraint) = ik.iter().position(|k| k.name == name) else {
                 return Err(ImportError::one(format!(
                     "{}: unknown IK constraint",
@@ -55,20 +59,13 @@ impl Reader<'_, '_, '_> {
     pub(super) fn event_timelines(&mut self, a: &Obj, clock: Clock) -> Read<Vec<Timeline>> {
         let mut keys = Vec::new();
         for (time, f) in self.frames(&a.items("frame")?, clock, &a.what)? {
+            // The older single form, an event's name alone, fires before the frame's list.
+            if let Some(name) = f.str("event")? {
+                keys.push((time, self.event_index(name), EventValues::default()));
+            }
             for raw in f.items("events")? {
                 let e = Obj::parse(raw.get(), format!("an event at {time} us in {}", a.what))?;
-                let name = e.str("name")?.unwrap_or_default();
-                let i = match self.events.iter().position(|d| d.name == name) {
-                    Some(i) => i,
-                    None => {
-                        self.events.push(EventData {
-                            name,
-                            int: 0,
-                            string: None,
-                        });
-                        self.events.len() - 1
-                    }
-                };
+                let i = self.event_index(e.str("name")?.unwrap_or_default());
                 let ints: Vec<i32> = e.de("ints")?.unwrap_or_default();
                 let strings: Vec<String> = e.de("strings")?.unwrap_or_default();
                 if ints.len() > 1 || strings.len() > 1 || !e.list("floats")?.is_empty() {
@@ -79,7 +76,7 @@ impl Reader<'_, '_, '_> {
                     int: ints.first().copied().unwrap_or(0),
                     string: strings.into_iter().next(),
                 };
-                keys.push((time, i as u16, values));
+                keys.push((time, i, values));
             }
             for (key, feature) in [
                 ("sound", "sound events"),
@@ -91,19 +88,21 @@ impl Reader<'_, '_, '_> {
                 }
             }
         }
-        let mut lines: Vec<Vec<(u32, u16, EventValues)>> = Vec::new();
-        for k in keys {
-            match lines
-                .iter_mut()
-                .find(|l| l.last().is_none_or(|last| last.0 < k.0))
-            {
-                Some(line) => line.push(k),
-                None => lines.push(vec![k]),
+        Ok(event_lines(keys))
+    }
+
+    /// The index of the event `name`, added to the skeleton's events when first met.
+    fn event_index(&mut self, name: String) -> u16 {
+        match self.events.iter().position(|d| d.name == name) {
+            Some(i) => i as u16,
+            None => {
+                self.events.push(EventData {
+                    name,
+                    int: 0,
+                    string: None,
+                });
+                (self.events.len() - 1) as u16
             }
         }
-        Ok(lines
-            .into_iter()
-            .map(|keys| Timeline::Event { keys })
-            .collect())
     }
 }

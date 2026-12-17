@@ -12,6 +12,17 @@ use skel::{BoneData, EventData, Inherit, Local, SkeletonData, SlotData};
 use std::collections::BTreeMap;
 
 const ONE: i64 = 65536;
+const BONE_KEYS: [&str; 9] = [
+    "name",
+    "parent",
+    "length",
+    "transform",
+    "inheritTranslation",
+    "inheritRotation",
+    "inheritScale",
+    "inheritReflection",
+    "userData",
+];
 const TOP_LEVEL: [&str; 7] = [
     "name",
     "version",
@@ -45,6 +56,15 @@ pub fn import(
             file.what
         )));
     }
+    // DragonBones writes 0 here; anything else means global transforms.
+    if file
+        .raw("isGlobal")
+        .is_some_and(|v| !matches!(v.get(), "0" | "false"))
+    {
+        return Err(ImportError::one(
+            "the DragonBones export: global transforms (isGlobal), so export with local transforms",
+        ));
+    }
     let version = file.str("version")?.unwrap_or_default();
     if version != "5.5" {
         return Err(ImportError::one(format!(
@@ -66,6 +86,7 @@ pub fn import(
         features: &mut features,
         shown: Vec::new(),
         events: Vec::new(),
+        dropped_ik: Vec::new(),
         displays: BTreeMap::new(),
         bones: Vec::new(),
         slots: Vec::new(),
@@ -140,6 +161,8 @@ pub(super) struct Reader<'s, 'f, 'i> {
     pub(super) shown: Vec<i32>,
     /// The events met so far in the animations, in that order.
     pub(super) events: Vec<EventData>,
+    /// IK constraints dropped because their feature is ignored; their timelines are dropped too.
+    pub(super) dropped_ik: Vec<String>,
     /// Every display by (skin, slot, its own name): its attachment key and its transform, for deform timelines.
     pub(super) displays: BTreeMap<(u16, u16, String), (String, Affine)>,
 }
@@ -197,6 +220,7 @@ impl Reader<'_, '_, '_> {
                 what: format!("bone {name:?}"),
                 ..b
             };
+            self.known(&b, "bone", &BONE_KEYS);
             let parent = b.str("parent")?.map(|p| self.bone(&p)).transpose()?;
             for key in ["inheritTranslation", "inheritReflection"] {
                 if !boolish(&b, key, true)? {
@@ -228,6 +252,16 @@ impl Reader<'_, '_, '_> {
         Ok(())
     }
 
+    /// Names each key of `o` outside `keys` as a feature, so a key this reader does not know is never lost unseen.
+    pub(super) fn known(&mut self, o: &Obj, kind: &str, keys: &[&str]) {
+        for (key, _) in &o.fields {
+            if !keys.contains(&key.as_str()) {
+                self.features
+                    .unsupported(&format!("the {kind} key {key:?}"), &o.what);
+            }
+        }
+    }
+
     fn slots(&mut self, arm: &Obj) -> Read<()> {
         for raw in arm.items("slot")? {
             let s = Obj::parse(raw.get(), "a slot")?;
@@ -236,6 +270,18 @@ impl Reader<'_, '_, '_> {
                 what: format!("slot {name:?}"),
                 ..s
             };
+            self.known(
+                &s,
+                "slot",
+                &[
+                    "name",
+                    "parent",
+                    "displayIndex",
+                    "color",
+                    "blendMode",
+                    "userData",
+                ],
+            );
             let bone = self.bone(&s.str("parent")?.unwrap_or_default())?;
             if s.str("blendMode")?.is_some_and(|m| m != "normal") {
                 self.features.unsupported("blend modes", &s.what);

@@ -1,10 +1,10 @@
 //! DragonBones slot, deform and draw-order timelines (rules 10 and 31). A `displayFrame` shows a display by index,
-//! named through the default skin like the setup's. A `colorFrame`'s multipliers are absolute, while Linterna's
-//! colour keys multiply the setup colour, so each channel is divided by the setup's (a key brighter than its setup
-//! is refused, as in the Spine reader). A deform (`ffd`) frame lists offsets from the setup vertices, flat and
-//! starting `offset` numbers in, in the display's y-down space, so each is mirrored, scaled and turned by the
-//! display's transform; deforms of weighted meshes are a feature. A `zOrder` frame moves slots by offsets from their
-//! setup places, as a Spine draw-order key does.
+//! named like the setup's (an index no skin fills shows nothing). A `colorFrame`'s multipliers are absolute, while
+//! Linterna's colour keys multiply the setup colour, so each channel is divided by the setup's (a key brighter than its
+//! setup is refused, as in the Spine reader). A deform (`ffd`) frame lists offsets from the setup vertices, flat and
+//! starting `offset` numbers in, in the display's y-down space, so each is mirrored, scaled and turned by the display's
+//! transform; deforms of weighted meshes are a feature. A `zOrder` frame moves slots by offsets from their setup
+//! places, as a Spine draw-order key does.
 
 use super::dragonbones::Reader;
 use super::dragonbones_anim::{Clock, Setup};
@@ -65,13 +65,8 @@ impl Reader<'_, '_, '_> {
                     self.features.unsupported("actions", &f.what);
                 }
                 let index = f.int("value", 0)?;
+                // -1, or an index past every skin's displays, shows nothing.
                 let name = setup.names.get(&(slot, index)).cloned();
-                if index != -1 && name.is_none() {
-                    return Err(ImportError::one(format!(
-                        "{}: display index {index} has no display",
-                        t.what
-                    )));
-                }
                 keys.push((*time, name));
             }
             if !keys.is_empty() {
