@@ -5,6 +5,8 @@
 //! arithmetic, so every report reproduces exactly.
 
 pub mod accuracy;
+pub mod bot;
+pub mod conformance;
 pub mod error;
 pub mod file;
 pub mod goal_check;
@@ -15,6 +17,7 @@ pub mod record;
 pub mod resolve;
 pub mod skill;
 
+pub use bot::{Bot, STREAM_BOT, STREAM_GAME, STREAM_SAMPLE, bot_seed, game_seed};
 pub use error::GoalsError;
 pub use file::{
     BotSlot, Budget, EventMatch, Field, GoalSpec, GoalsFile, HeatMapSpec, MetricSpec, Predicate,

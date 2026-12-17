@@ -8855,3 +8855,13 @@ First failing test: `crates/goals/tests/goals_file_goals.rs` (tests 1 and 2 for 
 Results: `cargo test -p goals --test goals_file_goals` (4 passed) and `--test goals_file` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-3a1] Bots, seeds and the Corridor test game
+
+Plan: the plan's DG-3a (rules 4, 5, 8 and 9) is about 400 source lines, so it is split up front into DG-3a1 (this step: the `Bot` trait, the seed streams and `goals::conformance::Corridor` with `CorridorBot`) and DG-3a2 (the run loop). `Bot<G>` is `start(config, state, slot)` and `intent(state, tick, rng)`; `Intent` is re-exported from the skill layer. `game_seed(file_seed, run) = rand(file_seed, run, 0, STREAM_GAME)` and `bot_seed(file_seed, run, slot) = rand(file_seed, run, slot, STREAM_BOT)` with the fixed constants `0x474F_0001`, `0x474F_0002` and `STREAM_SAMPLE = 0x474F_0003`, independent of candidate and profile (rule 23). Corridor walks 2 units a tick right while the axis is held; hazards (a pit, value 1, or a spike, value 2) lie at seeded places 80 to 200 units apart; Action held while the next hazard is within `window` ticks (`2 * window` units) arms the jump, else reaching it emits `died` (with the hazard's position) and ends the run; reaching `length` emits `cleared`; each jump emits `jumped`; `run_end` is `Some` once dead or cleared; `/x` is the position and `/pos` the `[x, 0]` pair. `CorridorBot` holds Action whenever the next hazard is in the window, so the perfect profile always clears and a delayed or missed press dies, more often for a narrow window. `panic_seeds` makes runs with those game seeds panic at tick 5, for DG-5a's panic test.
+
+First failing test: `crates/goals/tests/corridor.rs`; fails to compile on the parent (`E0432` unresolved imports `goals::conformance`, `goals::Bot`, `goals::bot_seed` and the stream constants).
+
+Results: `cargo test -p goals --test corridor` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
