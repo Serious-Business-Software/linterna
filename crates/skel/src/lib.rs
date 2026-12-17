@@ -15,6 +15,7 @@ pub mod geometry;
 pub mod ids;
 mod ik;
 pub mod pose;
+pub mod query;
 pub mod serde_parts;
 pub mod setup;
 pub mod skeleton;

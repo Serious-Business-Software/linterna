@@ -8449,3 +8449,11 @@ Plan: rule 18 and the rest of rule 15's order. `pose()` now applies the game's s
 First failing test: `crates/skel/tests/skinning.rs` (contract test 14, and test 13's flip case); fails to compile on the parent (`E0432` unresolved imports `skel::Geometry`, `skel::GeometryItem`).
 
 Results: `cargo test -p skel` (every file passes; skinning 5: the weighted fixture's vertices at ticks 0, 30 and 60 against hand-computed values, within 8 raw units where sines enter, a plain mesh's deform, a region quad, colours, flips on bones and geometry at three ticks, a hat on a `NoRotation` bone under a turned root, IK under a flip with the bone's and a game target, skins and overrides). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-8b] Bounds, points and purity
+
+Plan: rule 19. `Pose::bone` reads a bone's (flipped) world transform; `Pose::bounds` gives the polygon of the bounding box a slot shows, through the skin set, skinned by the same `geometry::skin_points` as meshes; `Pose::contains` tests boxes from the top of the draw order down and returns the first containing the point, by the even-odd rule with integer cross products in `i128`, a point on an edge or corner counting as inside (`query::polygon_contains`); `Pose::point` gives a point attachment's position and its world angle (the attachment's direction through the bone's transform, so a flip mirrors it).
+
+First failing test: `crates/skel/tests/queries.rs` (contract tests 15 and 16: bounds at four ticks equal the shin's transform applied to the box, edges, corners and an overlapping box drawn above, a point's position and angle with and without a flip, the pose twice and on a clone, a fixture scaled past `Fx`'s range reporting saturations, and a 128-case proptest of random `set`, `queue`, `clear`, skin, IK target and `advance` calls on two fixtures that never panics and never saturates); fails to compile on the parent (`E0599` no method named `bone`, `bounds`, `contains` and `point` on `Pose`).
+
+Results: `cargo test -p skel` (every file passes; queries 5). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
