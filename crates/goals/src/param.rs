@@ -157,6 +157,32 @@ impl Grid {
             (ParamKind::Fx, _) => Value::from(print_decimal(v, self.places)),
         }
     }
+
+    /// The position whose value is nearest `base` (the base config's value, written as the grid writes values), ties
+    /// to the lower, and whether it equals `base` exactly; `None` if `base` is not a value the grid can place. The
+    /// tuner starts a parameter at its base value from this position (rule 22).
+    pub fn nearest(&self, base: &Value) -> Option<(u32, bool)> {
+        // A value as an integer in units of 10^-9, so integers and decimal text compare alike.
+        let key = |v: &Value| -> Option<i128> {
+            match v {
+                Value::Number(n) => n.as_i64().map(|n| i128::from(n) * 1_000_000_000),
+                Value::String(s) => {
+                    let (m, places) = decimal(s).ok()?;
+                    Some(i128::from(m) * 10i128.pow(9u32.checked_sub(places)?))
+                }
+                _ => None,
+            }
+        };
+        let at = key(base)?;
+        let mut best = (0u32, i128::MAX);
+        for p in 0..self.len {
+            let distance = key(&self.value(p)).map_or(i128::MAX, |k| (k - at).abs());
+            if distance < best.1 {
+                best = (p, distance);
+            }
+        }
+        Some((best.0, best.1 == 0))
+    }
 }
 
 /// `-?[0-9]+(\.[0-9]+)?` read exactly as an integer and its decimal places (at most 9, at most 18 digits).

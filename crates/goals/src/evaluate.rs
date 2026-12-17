@@ -114,3 +114,25 @@ fn recheck(
     }
     Ok(())
 }
+
+/// An evaluation from records already run (a prefix of a cached evaluation, or two ranges merged): the records sorted
+/// by profile, then run index, with their goal results, loss and digest.
+pub fn assemble(
+    file: &ResolvedFile,
+    candidate: &Candidate,
+    mut records: Vec<RunRecord>,
+) -> Result<Evaluation, GoalsError> {
+    records.sort_by_key(|r| (r.profile, r.run));
+    let goals: Vec<GoalResult> = file
+        .goals
+        .iter()
+        .map(|g| goal_result(file, g, &records))
+        .collect();
+    Ok(Evaluation {
+        candidate: candidate.clone(),
+        loss: loss(file, &goals),
+        goals,
+        digest: digest(&records)?,
+        records,
+    })
+}

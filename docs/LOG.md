@@ -8949,3 +8949,13 @@ First failing test: `crates/goals/tests/executor_conformance.rs` (contract test 
 Results: `cargo test -p goals --test executor_conformance` (2 passed); `cargo test -p goals` (all passed; the crate's whole test run takes 2.4 s wall time here once built, so its share of the gate is small); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-6a1] Assembled evaluations and the base value's grid position
+
+Plan: the plan's DG-6a (rule 22's search) is about 315 source lines, so it is split into DG-6a1 (this step: the two pieces the search builds on) and DG-6a2 (the search). `goals::evaluate::assemble(file, candidate, records)` builds an `Evaluation` from records already run (sorted by profile, then run index, with goal results, loss and digest recomputed), which is how the tuner reads a candidate's loss on `0..q` from the first `q` records of its `0..n` evaluation at no cost, and extends a `0..q` screening to `0..n` by running only `q..n` (rule 22a's prefix reuse). `Grid::nearest(base)` gives the grid position whose value is nearest the base config's value (written as the grid writes values: an integer, a decimal string or a raw `Fx`), ties to the lower, and whether it is exact; `None` for a value the grid cannot place (a float, text that is not a decimal). Ruling: rule 22 moves a parameter by `s` grid positions from the current point, but a parameter still at its base value has no grid position when the base value is off the grid; it moves from the nearest position, and a parameter at the position equal to its base value is written as the base (so one config is one candidate).
+
+First failing test: `crates/goals/tests/tune_parts.rs` (an evaluation on 0..64 cut to its first 16 runs equals a direct evaluation on 0..16, digest included, and 0..16 merged with 16..64 equals 0..64, with two profiles; nearest positions for an int grid inside, below and above, a tie, decimal and raw `Fx` grids exact and between, and four unplaceable values); fails to compile on the parent (`E0432` unresolved import `goals::evaluate::assemble`, `E0599` no method `nearest` on `Grid`).
+
+Results: `cargo test -p goals --test tune_parts` (2 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
