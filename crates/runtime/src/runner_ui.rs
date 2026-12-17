@@ -14,6 +14,8 @@ pub struct RunnerUi {
     tree: UiTree,
     /// Whether the input is captured for a text field being edited.
     capture: bool,
+    /// True after `clear_pointer` until the next frame's `ingest` so ticks do not re-hover widgets.
+    pointer_suppressed: bool,
 }
 
 impl RunnerUi {
@@ -23,6 +25,7 @@ impl RunnerUi {
             host,
             tree: UiTree::default(),
             capture: false,
+            pointer_suppressed: false,
         }
     }
 
@@ -42,6 +45,7 @@ impl RunnerUi {
 
     /// Reads one frame's host events for a drawable of `viewport` pixels.
     pub fn ingest(&mut self, events: &[HostEvent], viewport: [u32; 2]) {
+        self.pointer_suppressed = false;
         self.feed.set_viewport(viewport);
         self.feed.ingest(events, self.host.editing());
         if self.feed.take_blur() {
@@ -49,9 +53,11 @@ impl RunnerUi {
         }
     }
 
-    /// Cancels active UI presses, drags, touches, and pointer buttons/wheel without firing release
-    /// actions (for example while the developer console is open).
+    /// Cancels active UI presses, drags, hover, touches, queued text, text editing, and pointer
+    /// buttons/wheel without firing release actions, and suppresses pointer hover until the next
+    /// frame's `ingest` (for example while the developer console is open).
     pub fn clear_pointer(&mut self) {
+        self.pointer_suppressed = true;
         self.feed.clear_pointer();
         self.host.blur();
     }
@@ -62,8 +68,13 @@ impl RunnerUi {
         let fed = self.feed.take_tick();
         let tree = UiTree::of::<G>(state);
         let view = G::view(state);
+        let pointer = if self.pointer_suppressed {
+            ui::UiPointer::default()
+        } else {
+            fed.pointer
+        };
         self.host
-            .resolve(&tree, &view, fed.pointer, &fed.touches, &fed.text, inputs)
+            .resolve(&tree, &view, pointer, &fed.touches, &fed.text, inputs)
     }
 
     /// Moves presentation on by `dt_ms` for the state about to be drawn, and returns the capture to send to the
@@ -84,6 +95,7 @@ impl RunnerUi {
     /// A new session started (E4 rule 16): presses, drags, the tooltip, focus state and text editing end, and the
     /// last tree is dropped. Returns the capture to send to the input when a text field was being edited.
     pub fn new_session(&mut self) -> Option<Capture> {
+        self.pointer_suppressed = false;
         self.host.blur();
         self.tree = UiTree::default();
         std::mem::take(&mut self.capture).then_some(Capture::Play)

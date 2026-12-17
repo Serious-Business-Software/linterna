@@ -153,8 +153,8 @@ impl RunnerInput {
         self.live.clear_keys();
     }
 
-    /// Releases held and tapped keyboard keys, pointer buttons/wheel, and gamepad buttons/axes
-    /// without altering capture mode, cursor position, or pad slot assignments.
+    /// Releases held and tapped keyboard keys, pointer buttons/wheel, gamepad buttons/axes, and
+    /// touch gestures without altering capture mode, cursor position, or pad slot assignments.
     pub fn clear_controls(&mut self) {
         self.live.clear_controls();
     }

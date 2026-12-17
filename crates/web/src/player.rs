@@ -207,7 +207,7 @@ struct Player<G: Game> {
 
 impl<G: Game> Player<G> {
     /// Moves polled pads, canvas touches, and text field reports into the ordered host queue.
-    fn collect_devices(&mut self) {
+    fn collect_devices(&mut self, suppress_controls: bool) {
         if let Some(gamepads) = self.gamepads.as_mut() {
             let mut events = Vec::new();
             gamepads.drain(&mut events);
@@ -216,12 +216,12 @@ impl<G: Game> Player<G> {
             }
         }
         if let Some(touch) = self.touch.as_ref() {
-            if self.dev.console.is_open() {
+            if suppress_controls {
                 touch.cancel();
             }
             let mut events = Vec::new();
             touch.drain(&mut events);
-            if !self.dev.console.is_open() {
+            if !suppress_controls {
                 for event in events {
                     self.host.push(event);
                 }
@@ -229,7 +229,7 @@ impl<G: Game> Player<G> {
         }
         let mut text = self.text_queue.borrow_mut();
         for event in text.drain(..) {
-            if self.dev.console.is_open() && matches!(event, runtime::input::HostEvent::Text(_)) {
+            if suppress_controls && matches!(event, runtime::input::HostEvent::Text(_)) {
                 continue;
             }
             self.host.push(event);
@@ -348,11 +348,11 @@ impl<G: Game> Player<G> {
                 self.bindings_rev = slot.0;
             }
         });
-        self.collect_devices();
+        let clear_inputs = self.dev.take_clear_keys();
+        self.collect_devices(clear_inputs);
         let mut events = Vec::new();
         self.host.drain(&mut events);
         self.input.ingest(&events);
-        let clear_inputs = self.dev.take_clear_keys();
         if clear_inputs {
             self.input.clear_controls();
         }
