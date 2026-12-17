@@ -9,6 +9,7 @@ pub mod file;
 pub mod param;
 pub mod profile;
 pub mod record;
+pub mod skill;
 
 pub use error::GoalsError;
 pub use file::{
@@ -18,3 +19,4 @@ pub use file::{
 pub use param::{Candidate, Encoding, Grid, MAX_GRID, ParamKind, ParamSpec};
 pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
+pub use skill::{Intent, SkillProfile, Skilled, TickProfile, ms_to_ticks};

@@ -8800,3 +8800,13 @@ First failing test: `crates/goals/tests/param_grid.rs`; fails to compile on the 
 Results: `cargo test -p goals --test param_grid` (1 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-2a] The skill layer: reaction, hesitation, hold, missed presses and hands
+
+Plan: rule 6 without its accuracy stage, which is DG-2b. This step comes before DG-1b (plan order allows it: DG-2a needs only DG-G), because DG-1b resolves a file's profiles through the presets DG-2b adds. `Intent` (a `PlayerInput` and an optional aim), `SkillProfile` in milliseconds with `perfect()`, `TickProfile` (milliseconds to ticks as `ceil(ms * TICK_RATE / 1000)`, rule 1) and `Skilled`, which keeps the last accepted candidate apart from the degraded output so the degradation never reads as a change. Per tick: the candidate is the intent from `R` ticks ago (idle before); a candidate equal to `accepted` cancels a pending change; otherwise a change becomes pending, ready at `max(t + h, held_since + min_hold)`, and a pending change whose candidate changes again keeps its ready tick; at the ready tick the candidate is accepted and the output rebuilt: accuracy (identity hooks here, only on parts that changed, through `turned`), then missed presses (one draw per newly pressed bit, lowest first, into a `suppressed` mask that clears when the candidate releases the button), then hands (reachable buttons, no axis or aim without the stick hand, and `one_at_a_time` keeping the part that changed, buttons when both or neither did). Draws happen only for non-zero ranges, in the order `R`, `h`, then presses, so `perfect` makes none.
+
+First failing test: `crates/goals/tests/skill.rs` (contract tests 3, 4 and 6, and test 5's missed-press and hands cases); fails to compile on the parent (`E0432` unresolved imports `goals::Intent`, `goals::SkillProfile`, `goals::Skilled`, `goals::ms_to_ticks`).
+
+Results: `cargo test -p goals --test skill` (8 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
