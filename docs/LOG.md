@@ -8635,3 +8635,11 @@ Deferred: colour curve values are rounded to 0..255 and then divided by a non-25
 First failing test: `crates/devtools/tests/review_spine.rs` (five tests); on the parent all five fail (alpha read as opaque, sequence refused as "no such mesh", the definition's string kept, 1025 keys and 70 levels of nesting accepted, `softness` 0.000001 and offset -1.4 accepted).
 
 Results: `cargo test -p devtools` (all pass, review_spine 5). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-15b] Skeletons in assets.json: the generated skeletons.rs
+
+Plan: `skel_assets::skeleton_table` writes `src/skeletons.rs` beside `sprites.rs` for a game with skeletons: one `pub static <NAME>: LazyLock<SkeletonId>` per skeleton, which parses the embedded `skeletons/<name>.skel.json` with `include_str!`, binds its images to `super::sprites::ATLAS` under `<name>/`, and leaks it; a `register()` that registers them all (rule 26); and a module per skeleton with one `LazyLock` id per bone, slot, animation, skin, IK constraint and event (`hero::anim::WALK`, deref for the id; empty kinds get no module). Ids carry the data's fingerprint, known only once the data is bound, which is why they are lazily resolved statics rather than `const`s. Constant names are the item names uppercased with other characters as `_`, a `_` before a leading digit, and the index (then underscores) appended on a collision. The table uses `linterna::skel` in a game on the facade and `skel` otherwise, writes no glob imports (no unused-import warnings in games), and is checked by `--check`; a generated table left by a game that no longer has skeletons is reported and removed.
+
+First failing test: `crates/devtools/tests/skel_assets_table.rs` (a scratch game with two Spine skeletons gets the expected table text; `--check` catches an edited table and a leftover one; a game without the facade uses `skel`; constant naming); on the parent it does not compile (`skel_assets::constant_names` does not exist).
+
+Results: `cargo test -p devtools` (all pass, skel_assets_table 3). Checked `cargo clippy -p devtools --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass). The generated code is compiled for real in SK-15c by the samples crate.
