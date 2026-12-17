@@ -29,7 +29,12 @@ pub struct GameEntry {
     pub(crate) validate_restart: fn(&str, &[String]) -> Result<(), String>,
     pub(crate) replay_hash: fn(&str) -> Result<String, String>,
     pub(crate) save_hash: fn(&str) -> Result<String, String>,
+    pub(crate) open_moment: OpenMomentFn,
 }
+
+/// Opens a moment link (with the fetched file's text for a `file` link) for one game type.
+pub(crate) type OpenMomentFn =
+    fn(&str, Option<&str>) -> Result<crate::moment::MomentReport, String>;
 
 impl GameEntry {
     /// `G` played as is, under `name`, with `config` as its default config: no sounds, the default bindings, and the
@@ -48,6 +53,7 @@ impl GameEntry {
             validate_restart: crate::validate_restart::<G>,
             replay_hash: crate::replay_hash::<G>,
             save_hash: crate::shell_save_hash::<G>,
+            open_moment: crate::moment::moment_report::<G>,
         }
     }
 
@@ -59,6 +65,7 @@ impl GameEntry {
             #[cfg(target_arch = "wasm32")]
             run: crate::player::run::<game::Shell<G>>,
             validate_restart: crate::validate_restart::<game::Shell<G>>,
+            open_moment: crate::moment::moment_report::<game::Shell<G>>,
             ..GameEntry::new::<G>(name, config)
         }
     }

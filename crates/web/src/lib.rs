@@ -7,6 +7,7 @@ pub mod dev_tools;
 mod gfx;
 pub mod input;
 pub mod launch;
+pub mod moment;
 #[cfg(target_arch = "wasm32")]
 mod player;
 pub mod progress;
@@ -23,6 +24,7 @@ use runtime::bindings::ActionMap;
 use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
 
+pub use moment::{MomentReport, open_moment};
 pub use registry::{GameEntry, SoundsFn, game_names, register, registered_audio_player};
 
 /// Parses a JSON bindings config into an `ActionMap`.
@@ -388,4 +390,27 @@ pub fn game_replay_hash(game_name: &str, replay_json: &str) -> String {
 #[wasm_bindgen]
 pub fn game_save_hash(game_name: &str, save_json: &str) -> String {
     verify_game_save(game_name, save_json).unwrap_or_else(|error| format!("error: {error}"))
+}
+
+/// The path a `file` moment link's run is fetched from, `""` for a link that carries its run, or `error: ...`.
+#[wasm_bindgen]
+pub fn moment_file(fragment: &str) -> String {
+    match moment::moment_file(fragment) {
+        Ok(path) => path.unwrap_or_default(),
+        Err(e) => format!("error: {e}"),
+    }
+}
+
+/// Opens and verifies a moment of the named game without playing it: `{"tick": n, "hash": "<16 hex>", "verdict":
+/// "valid" or "invalid"}`, or `error: ...`. `file_text` is the fetched run of a `file` link, else empty.
+#[wasm_bindgen]
+pub fn moment_report(game_name: &str, fragment: &str, file_text: &str) -> String {
+    let file = Some(file_text).filter(|t| !t.is_empty());
+    match open_moment(game_name, fragment, file) {
+        Ok(r) => format!(
+            "{{\"tick\":{},\"hash\":\"{}\",\"verdict\":\"{}\"}}",
+            r.tick, r.hash, r.verdict
+        ),
+        Err(e) => format!("error: {e}"),
+    }
 }

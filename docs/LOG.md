@@ -8111,3 +8111,11 @@ Plan: add `game::moment::open` (`moment/open.rs`): the `ReplayStore` trait (`loc
 First failing test: `crates/game/tests/moment_open.rs`; fails to compile on the parent (`E0432` unresolved imports `game::moment::{ReplayStore, SameOrigin, Verdict, link, open, reference_for, run_of}`).
 
 Results: all 6 tests in `crates/game/tests/moment_open.rs` pass (`a_link_opens_at_the_exact_tick_and_state` with and without verification against a fresh 120-tick session, `a_run_that_misses_its_claimed_hash_is_invalid`, `moments_from_elsewhere_are_refused`, `edited_sessions_have_no_moment_and_empty_ones_do`, `runs_too_large_for_a_link_go_to_the_store`, `a_run_with_a_profile_is_never_linked_or_kept`). Checked `cargo test -p game --test moment_open --test moment_link --test moment_pack`, `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [ML-4] Open moment links in the web crate
+
+Plan: add `web::moment` (`crates/web/src/moment.rs`): `moment_file` (the path a `file` link's run is fetched from, through `SameOrigin { prefix: "replays/" }`), `moment_session::<G>` (parse, read the inline run or the fetched file, then `game::moment::open` with verification: the session the browser player will start from), `link_of` (the link of a session at its current tick), and `open_moment(game, fragment, file_text)`, which dispatches to the built-in games and to registered games through a new `GameEntry::open_moment` (`Shell<G>` for shell entries, the type the player runs). Browser exports `moment_file` and `moment_report` return the path and a `{"tick","hash","verdict"}` report.
+
+First failing test: `crates/web/tests/moment_web.rs`; fails to compile on the parent (`E0425`/`E0432` unresolved `web::moment`, `web::open_moment`, `web::moment_report`, `web::moment_file`).
+
+Results: all 5 tests in `crates/web/tests/moment_web.rs` pass (`a_link_lands_on_the_exact_tick_with_the_desktop_hash`: a bot match recorded to 600 ticks and linked at 240 opens at tick 240 with `pong_bot_hash(240)` and verdict `valid`; `a_played_run_opens_mid_way_with_its_state`; `a_run_that_misses_its_hash_is_reported_invalid`; `file_links_are_fetched_from_next_to_the_page`; `bad_links_and_games_are_errors`). Checked `cargo test -p web --test moment_web`, `cargo clippy -p web --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
