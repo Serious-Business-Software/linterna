@@ -142,6 +142,12 @@ impl<G: Game> Peer<G> {
             ControlMessage::Seat { slots, token, .. } if !self.is_host => {
                 self.status.seat = Some((slots, token));
             }
+            ControlMessage::Checksum { tick, hash } => {
+                self.on_checksum(from, tick, hash, now_ms);
+            }
+            ControlMessage::RecordDigest { blocks } => {
+                self.on_record_digest(from, &blocks, now_ms);
+            }
             _ => {}
         }
     }

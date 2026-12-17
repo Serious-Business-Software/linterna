@@ -21,9 +21,9 @@ pub(crate) struct InputExchange {
 }
 
 impl InputExchange {
-    fn ensure_init(&mut self, delay: u8) {
+    fn ensure_init(&mut self, start_tick: u32, delay: u8) {
         if !self.initialized {
-            let base = u32::from(delay).checked_sub(1);
+            let base = start_tick.saturating_add(u32::from(delay)).checked_sub(1);
             self.recv_contiguous = [base; 4];
             self.initialized = true;
         }
@@ -65,7 +65,8 @@ impl<G: Game> Peer<G> {
             self.count_hostile(from, now_ms);
             return;
         }
-        self.inputs.ensure_init(ms.input_delay);
+        let start_tick = self.timeline.as_ref().map_or(0, |tl| tl.history().0);
+        self.inputs.ensure_init(start_tick, ms.input_delay);
         self.ensure_link(from, Role::Player);
         self.on_inputs_sync(from, &msg, now_ms);
         if let Some(link) = self.status.links.get_mut(&from) {
@@ -134,8 +135,9 @@ impl<G: Game> Peer<G> {
             return (0, 0, false, false);
         };
         let local_mask = ms.roster.owned_mask(self.me);
+        let start_tick = self.timeline.as_ref().map_or(0, |tl| tl.history().0);
         let delay = u32::from(ms.input_delay);
-        self.inputs.ensure_init(ms.input_delay);
+        self.inputs.ensure_init(start_tick, ms.input_delay);
 
         let cur_before = self.timeline.as_ref().map_or(0, |tl| tl.current_tick());
         let slowed = self.check_slowdown(&ms, cur_before, due_ticks);
@@ -201,7 +203,8 @@ impl<G: Game> Peer<G> {
         if other_players.is_empty() || !self.budget.can_send_inputs(now_ms) {
             return;
         }
-        let delay = u32::from(ms.input_delay);
+        let start_tick = self.timeline.as_ref().map_or(0, |tl| tl.history().0);
+        let min_floor = start_tick.saturating_add(u32::from(ms.input_delay));
         let mut runs = Vec::new();
         for slot in 0..4usize {
             if (local_mask & (1 << slot)) == 0 {
@@ -213,10 +216,10 @@ impl<G: Game> Peer<G> {
                     self.inputs
                         .peer_acked
                         .get(&(p, slot as u8))
-                        .map_or(delay, |&a| a.saturating_add(1).max(delay))
+                        .map_or(min_floor, |&a| a.saturating_add(1).max(min_floor))
                 })
                 .min()
-                .unwrap_or(delay);
+                .unwrap_or(min_floor);
             let prune_floor = min_needed.saturating_sub(64);
             self.inputs.local_sent[slot].retain(|&k, _| k >= prune_floor);
             let mut batch = Vec::new();

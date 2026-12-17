@@ -1,5 +1,6 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
+mod checksum;
 mod guard;
 mod handshake;
 mod inputs;
@@ -17,6 +18,7 @@ pub use types::{
 };
 
 use crate::control::{ControlMessage, encode_control};
+use crate::peer::checksum::ChecksumState;
 use crate::peer::guard::{HostileTracker, SendBudget};
 use crate::peer::handshake::{HostHandshake, JoinHandshake};
 use crate::peer::inputs::InputExchange;
@@ -46,6 +48,7 @@ pub struct Peer<G: Game> {
     pub(crate) pings: PingState,
     pub(crate) inputs: InputExchange,
     pub(crate) sync: TimeSync,
+    pub(crate) checksums: ChecksumState,
     pub(crate) hostile: HostileTracker,
     pub(crate) budget: SendBudget,
     pub(crate) engine_version: String,
@@ -144,6 +147,36 @@ impl<G: Game> Peer<G> {
         self
     }
 
+    /// Builds an already-started peer resumed from a confirmed `state` at `tick` (rules 24, 39).
+    pub fn resumed(
+        ms: MatchStart,
+        me: PeerId,
+        tick: u32,
+        state: G::State,
+    ) -> Result<Self, NetError> {
+        let local_mask = ms.roster.owned_mask(me);
+        let mut tl = Timeline::<G>::resumed(&ms, local_mask, tick, state)?;
+        let delay = u32::from(ms.input_delay);
+        for t in tick..tick.saturating_add(delay) {
+            let present = ms.roster.present_at(t);
+            for s in 0..4 {
+                if (present & (1 << s)) != 0 {
+                    tl.add_input(s, t, SlotInput::default())?;
+                }
+            }
+        }
+        let mut peer = Self::base(ms.match_id, ms.roster.host, me, ms.roster.host == me);
+        for owner in ms.roster.slots.iter().flatten().copied() {
+            if owner != me {
+                peer.ensure_link(owner, Role::Player);
+            }
+        }
+        peer.status.input_delay = Some(ms.input_delay);
+        peer.match_start = Some(ms);
+        peer.timeline = Some(tl);
+        Ok(peer)
+    }
+
     fn base(match_id: u64, host_id: PeerId, me: PeerId, is_host: bool) -> Self {
         Self {
             match_id,
@@ -155,6 +188,7 @@ impl<G: Game> Peer<G> {
             pings: PingState::new(None),
             inputs: InputExchange::default(),
             sync: TimeSync::default(),
+            checksums: ChecksumState::default(),
             hostile: HostileTracker::default(),
             budget: SendBudget::default(),
             engine_version: ENGINE_VERSION.to_string(),
@@ -262,8 +296,9 @@ impl<G: Game> Peer<G> {
     ) -> Update {
         // Priority 1: match Inputs (<= 60/s, within 200/s total).
         let (ticks_run, reran, slowed, stalled) = self.step_match_inputs(due_ticks, now_ms, sample);
-        // Priority 2: handshake & reliable control segments.
+        // Priority 2: handshake, checksums/desync, and reliable control segments.
         self.step_host_handshake(now_ms);
+        self.step_checksums(now_ms);
         self.flush_reliable(now_ms);
         // Priority 3: pre-start pings (within remaining 200/s total).
         self.step_prestart_pings(now_ms);

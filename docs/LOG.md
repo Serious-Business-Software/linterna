@@ -9654,3 +9654,11 @@ Plan: first part of RN-14 (split into `RN-14-1` `desync.rs` data model and diges
 First failing test: `crates/netplay/tests/desync_report.rs` failed to compile on `RN-13-2` (`E0432`: unresolved import `netplay::desync`).
 
 Results: `cargo test -p netplay --test desync_report` (2 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 206 lines (+206/-0).
+
+## [RN-14-2] Implement periodic confirmed Checksum exchange, RecordDigest checking, and Peer::resumed
+
+Plan: second part of RN-14 (split into `RN-14-1` data model, `RN-14-2` periodic checksums + `RecordDigest` + `Peer::resumed`, and `RN-14-3` `Desync`/`ReplayChunk` report exchange). Add `crates/netplay/src/peer/checksum.rs` sending `Checksum` every `checksum_every` confirmed ticks for slot owners only, holding remote checksums until the local tick confirms, tracking `last_agreed_checksum_tick`, comparing `RecordDigest` blocks on receipt, and adding `Peer::resumed` (supporting resumed timelines from any tick `start_tick`).
+
+First failing test: `crates/netplay/tests/peer_checksums.rs` failed to compile on `RN-14-1` (`E0599`: no associated item `resumed` on `Peer<Counter>`).
+
+Results: `cargo test -p netplay --test peer_checksums --test desync_report` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 244 lines (+236/-8).
