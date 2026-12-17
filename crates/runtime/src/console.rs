@@ -610,13 +610,12 @@ impl DevConsole {
             self.push_output(err);
             return;
         }
-        let summary = || crate::state_summary::summarize(session.state(), MAX_OUTPUT_LINE_CHARS);
-        if let Some(line) = ptr.is_empty().then(summary).flatten() {
+        if ptr.is_empty() {
+            let line = crate::state_summary::summarize(session.state(), MAX_OUTPUT_LINE_CHARS);
             return self.push_output(line);
         }
         match session.state_json() {
             Ok(root) => match root.pointer(ptr) {
-                Some(val) if ptr.is_empty() => self.push_output(format_state_root(val)),
                 Some(val) => self.push_output(val.to_string()),
                 None => self.push_output(format!("no value at {ptr:?}")),
             },
@@ -687,39 +686,6 @@ impl DevConsole {
             )),
             Err(e) => self.push_output(format!("save-replay failed: {e}")),
         }
-    }
-}
-
-fn format_state_root(val: &serde_json::Value) -> String {
-    match val {
-        serde_json::Value::Object(map) => {
-            let n = map.len();
-            let noun = if n == 1 { "key" } else { "keys" };
-            if n == 0 {
-                return "object (0 keys)".to_string();
-            }
-            let mut out = format!("object ({n} {noun}): ");
-            let mut chars = out.chars().count();
-            for (i, key) in map.keys().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                    chars += 2;
-                }
-                let quoted = serde_json::to_string(key).unwrap_or_else(|_| format!("{key:?}"));
-                chars += quoted.chars().count();
-                out.push_str(&quoted);
-                if chars > MAX_OUTPUT_LINE_CHARS {
-                    break;
-                }
-            }
-            out
-        }
-        serde_json::Value::Array(items) => {
-            let n = items.len();
-            let noun = if n == 1 { "item" } else { "items" };
-            format!("array ({n} {noun})")
-        }
-        other => other.to_string(),
     }
 }
 

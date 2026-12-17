@@ -7955,3 +7955,11 @@ Plan: the dev console follow-up. `state ""` built the whole state as a `serde_js
 The first failing test is `crates/runtime/tests/dev_console_state_root_streams.rs`, which fails on QW2-4b by assertion in both tests (`left: "object (3 keys): \"alpha\", \"many\", \"zeta\""` against field order, and `left: 4 right: 0` values serialized for an array root).
 
 Results: `cargo test -p runtime --test dev_console_state_root_streams --test dev_console_state_root --test dev_console_commands --test dev_console_input_hardening`: all passed (the 10000-key map line stays within 512 characters and serializes no value). `cargo test -p runtime`: all passed. `cargo clippy -p runtime --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-5b] `state ""` summarizes tuple and variant roots too, and the console no longer builds the root's JSON
+
+Plan: finish QW2-5a. `state_summary::summarize` (`crates/runtime/src/state_summary.rs`) now counts a tuple or tuple struct root's items like an array, and summarizes an enum variant with data (newtype, tuple or struct variant) as an object of one key, its name, without serializing what the variant holds, the same lines `serde_json` would give. With every root covered it returns the line directly, and the console's fallback to the whole value and `format_state_root` are removed (`crates/runtime/src/console.rs`), so `state ""` never builds a `serde_json::Value`. Sub-pointers still build the value they name.
+
+The first failing test is `crates/runtime/tests/dev_console_state_root_variants.rs`, which fails on QW2-5a by assertion in both tests (`left: 1 right: 0` for a newtype variant root and `left: 4 right: 0` for a tuple root: the fallback serialized their values).
+
+Results: `cargo test -p runtime --test dev_console_state_root_variants --test dev_console_state_root_streams --test dev_console_state_root`: all passed. `cargo test -p runtime`: all passed. `cargo clippy -p runtime --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
