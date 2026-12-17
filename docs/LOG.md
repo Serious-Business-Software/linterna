@@ -9161,3 +9161,13 @@ First failing test: `crates/goals_remote/tests/ssh_executor.rs` (test 17: two ho
 Results: `cargo test -p goals_remote` (11 passed); `cargo clippy -p goals_remote --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/goals_remote/Cargo.toml` (adds the workspace's `fixed` as a dependency).
+
+## [DG-13b3] The command line: worker and --remote
+
+Plan: the rest of the plan's DG-13b. `linterna goals worker [--jobs N]` (`app::goals_remote_cmd::worker`) reads a shard from stdin, finds the bot it names in the catalog (an unknown one lists the game's bots) and serves it with `goals_remote::worker::serve`, framed records on stdout. `--remote hosts.json` is a global flag of `linterna goals` (written `linterna goals --remote hosts.json evaluate x` or after the subcommand), refused with any command but `evaluate` and `tune` and with `--bench`; `evaluate_on` and `tune_on` take it (`evaluate` and `tune` call them with none, so the committed tests' struct literals stand, as for `--bench` in DG-10b), build an `SshExecutor` from the hosts file (a file that does not parse is named) with the game checkout's commit and tree from the same `git` provenance as the report, and print its warnings on stderr after the work. `docs/goals-format.md` gains a "Remote hosts" section with a hosts file example (generic host names; the shared gate server's entry is left out pending open decision 2) and the file-name rule for profile, metric and heat map names from DG-11c. No test reaches a host: the remote evaluation runs in a folder outside any checkout (checked first; the test skips that part rather than contact a host if the folder is in one), where the coordinator's commit is unknown and no host is used.
+
+First failing test: `crates/app/tests/goals_remote_cli.rs` (the worker serves a shard for its bot and refuses an unknown bot naming the valid one; `--remote` outside a checkout warns that remote hosts are not used and gives the local digest; a hosts file that does not parse is named; the command line parses `--remote` and `worker --jobs`); fails to compile on the parent (`E0432` unresolved `app::cli::WorkerArgs`, `app::goals_cmd::evaluate_on` and `app::goals_remote_cmd`, `E0433` no `goals_remote` in the app's dependencies, `E0599` no `GoalsCommand::Worker`, `E0609` no field `remote`).
+
+Results: `cargo test -p app --test goals_remote_cli` (3 passed, the remote case not skipped); `cargo test -p app` (all passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/app/Cargo.toml` (adds the `goals_remote` dependency).

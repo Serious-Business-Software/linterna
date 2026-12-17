@@ -41,6 +41,7 @@ game = { path = "../game" }
 pong = { path = "../pong", features = ["audio", "goals"], optional = true }
 agent = { path = "../agent" }
 goals = { path = "../goals" }
+goals_remote = { path = "../goals_remote" }
 lantern = { path = "../lantern", features = ["goals"], optional = true }
 physics = { path = "../physics" }
 samples = { path = "../samples", optional = true }

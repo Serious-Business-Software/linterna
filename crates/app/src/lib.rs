@@ -11,6 +11,7 @@ pub mod cli;
 pub mod game_cmd;
 pub mod goals_cmd;
 pub mod goals_overlay;
+pub mod goals_remote_cmd;
 pub mod goals_tune;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;

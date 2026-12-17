@@ -42,6 +42,18 @@ pub fn tune(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> anyhow::Result<PathBuf> {
+    tune_on(catalog, args, root, None, out, err)
+}
+
+/// [`tune`], on the hosts `remote` lists when given (`--remote`).
+pub fn tune_on(
+    catalog: &Catalog,
+    args: &TuneArgs,
+    root: &Path,
+    remote: Option<&Path>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> anyhow::Result<PathBuf> {
     let (runner, file) = load(catalog, &args.file, &[])?;
     let params = file.file.params.len();
     writeln!(
@@ -51,11 +63,13 @@ pub fn tune(
     )?;
     let (start, started) = (Instant::now(), SystemTime::now());
     let mut log = SearchLog::default();
-    let mut pool = LocalPool::new(args.jobs);
-    let result = goals::tune::tune(&file, &runner, &mut pool, &mut |s| {
+    let mut exec =
+        crate::goals_remote_cmd::executor(catalog, runner.game, root, remote, args.jobs)?;
+    let result = goals::tune::tune(&file, &runner, &mut exec, &mut |s| {
         let _ = writeln!(err, "{}", step_line(log.steps.len(), s));
         log.push(s);
     });
+    exec.warn(err)?;
     let result = match result {
         Ok(result) => result,
         Err(e) => {

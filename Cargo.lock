@@ -188,6 +188,7 @@ dependencies = [
  "game",
  "gilrs",
  "goals",
+ "goals_remote",
  "lantern",
  "physics",
  "png",

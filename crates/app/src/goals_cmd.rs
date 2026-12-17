@@ -20,14 +20,29 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 pub fn run(catalog: &Catalog, args: GoalsArgs) -> anyhow::Result<()> {
     let root = std::env::current_dir()?;
     let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
+    let remote = args.remote.as_deref();
+    let remote_ok = !args.bench
+        && matches!(
+            args.command,
+            GoalsCommand::Evaluate(_) | GoalsCommand::Tune(_)
+        );
+    if remote.is_some() && !remote_ok {
+        bail!("--remote goes with goals evaluate and goals tune");
+    }
     match args.command {
         GoalsCommand::Evaluate(a) if args.bench => {
             crate::goals_tune::bench(catalog, &a, &root, &mut out, &mut err).map(|_| ())
         }
         _ if args.bench => bail!("--bench goes with goals evaluate"),
-        GoalsCommand::Evaluate(a) => evaluate(catalog, &a, &root, &mut out, &mut err).map(|_| ()),
+        GoalsCommand::Evaluate(a) => {
+            evaluate_on(catalog, &a, &root, remote, &mut out, &mut err).map(|_| ())
+        }
         GoalsCommand::Tune(a) => {
-            crate::goals_tune::tune(catalog, &a, &root, &mut out, &mut err).map(|_| ())
+            crate::goals_tune::tune_on(catalog, &a, &root, remote, &mut out, &mut err).map(|_| ())
+        }
+        GoalsCommand::Worker(a) => {
+            let input = std::io::stdin().lock();
+            crate::goals_remote_cmd::worker(catalog, &a, input, &mut out).map(|_| ())
         }
         GoalsCommand::Query(a) => crate::goals_tune::query(catalog, &a, &mut out, &mut err),
         GoalsCommand::Reproduce(a) => reproduce(catalog, &a, &mut out, &mut err),
@@ -214,6 +229,18 @@ pub fn evaluate(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> anyhow::Result<PathBuf> {
+    evaluate_on(catalog, args, root, None, out, err)
+}
+
+/// [`evaluate`], on the hosts `remote` lists when given (`--remote`).
+pub fn evaluate_on(
+    catalog: &Catalog,
+    args: &EvaluateArgs,
+    root: &Path,
+    remote: Option<&Path>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> anyhow::Result<PathBuf> {
     let (runner, file) = load(catalog, &args.file, &args.set)?;
     let n = args.runs.unwrap_or(file.file.budget.runs_per_eval);
     let profiles = file.run_profiles.len();
@@ -224,13 +251,11 @@ pub fn evaluate(
     )?;
     let (start, started) = (Instant::now(), SystemTime::now());
     let candidate = Candidate::base(file.file.params.len());
-    let e = run_evaluation(
-        &file,
-        &runner,
-        &mut LocalPool::new(args.jobs),
-        &candidate,
-        0..n,
-    )?;
+    let mut exec =
+        crate::goals_remote_cmd::executor(catalog, runner.game, root, remote, args.jobs)?;
+    let e = run_evaluation(&file, &runner, &mut exec, &candidate, 0..n);
+    exec.warn(err)?;
+    let e = e?;
     let timing = timing(start, started, e.records.len() as u64);
     report_evaluation(catalog, args, root, (&runner, &file), &e, timing, out, err)
 }

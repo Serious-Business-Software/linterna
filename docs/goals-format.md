@@ -137,3 +137,20 @@ A parameter is `{ "pointer": "/window", "kind": "int" or "fx", "encoding": "raw"
 ## Report
 
 `report` is `{ "heat_maps": [...] }`. A heat map is `{ "name", "event": <event match>, "pointer": "/pos", "cell": "25", "bounds": [["0", "0"], ["1000", "20"]], "over_capture": false }`: the positions of matching events binned into square cells of `cell` world units (an exact decimal), over `bounds` or the positions' bounding box. Positions come from the event's own position (`TickCtx::emit_at`) or, for an event without one, from `pointer` in the state at that tick (a `serde_pos` position or an `[x, y]` integer pair in whole units). With `over_capture`, the command line draws the grid over a capture of the base config.
+
+Profile, metric and heat map names become file names in the report folder (`replays/<profile>-<run>.json`, `curve-<metric>.csv`, `heat-<name>.png`), so each must be 1 to 64 characters with no `/`, `\` or control character and must not start with `.`.
+
+## Remote hosts
+
+`linterna goals --remote hosts.json evaluate <file>` (or `tune`) runs the work on the owner's machines over `ssh`. The hosts file is JSON:
+
+```text
+{ "hosts": [
+  { "name": "builder", "destination": "me@builder.local", "jobs": 14, "timeout_seconds": 1800,
+    "dir": "~/code/game-engine", "command": "cargo run --release --locked -p app --bin linterna --" }
+] }
+```
+
+An entry for the shared gate server (its command under that machine's `heavy` wrapper, so gate jobs keep their priority) is left out until open decision 2 settles whether goal runs may share it.
+
+The work is split into contiguous shards weighted by `jobs`. Before sending a shard the coordinator runs `git -C <dir> rev-parse HEAD` and `git -C <dir> status --porcelain` on the host and refuses it unless it is at this checkout's commit with a clean tree; this checkout must itself be at a known commit with a clean tree, or no host is used. Each host runs `cd <dir> && <command> goals worker --jobs <jobs>`, so cargo builds exactly that commit there; for a game in its own repository `command` is its xtask. A host that is refused, fails or passes its `timeout_seconds` has its shard run locally, with a warning on stderr. A sample of every returned shard is re-run locally, and a difference stops the work with an error naming the host, so a report made with hosts has the same digest as one made without.

@@ -79,6 +79,16 @@ pub struct GoalsArgs {
     /// parallel efficiency.
     #[arg(long, global = true)]
     pub bench: bool,
+    /// With `evaluate` or `tune`: run on the hosts this file lists (rule 21), each at this checkout's commit.
+    #[arg(long, global = true)]
+    pub remote: Option<PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct WorkerArgs {
+    /// Runs in parallel; all cores but one when omitted.
+    #[arg(long)]
+    pub jobs: Option<u32>,
 }
 
 #[derive(Subcommand, Debug)]
@@ -91,6 +101,8 @@ pub enum GoalsCommand {
     Tune(TuneArgs),
     /// Run a condition over a report's kept replays: per replay, the first tick it holds and how many ticks it holds.
     Query(QueryArgs),
+    /// Run one shard of goal runs for a coordinator: the shard on stdin, `LGW1` lines on stdout (rule 21).
+    Worker(WorkerArgs),
 }
 
 #[derive(Args, Debug, Clone)]
