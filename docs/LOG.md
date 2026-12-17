@@ -7847,3 +7847,23 @@ Plan: fix all three findings from adversarial review Round 3: (1) track `pointer
 The first failing test is `crates/runtime/tests/dev_tools_review_fixes_r3.rs`, which fails on DT-10k (`frame 0 emitted hover cues while pointer was suppressed: [Hover(WidgetId(...))]`).
 
 Results: `runner_ui_clear_pointer_does_not_spam_hover_cues_while_console_open` in `crates/runtime/tests/dev_tools_review_fixes_r3.rs` passes. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), `cargo clippy --offline -p web --all-targets -- -D warnings` (pass), `cargo check --offline -p runtime --no-default-features` (pass), `cargo check --offline -p web --no-default-features` (pass), and `cargo check --offline -p web --target wasm32-unknown-unknown` (pass).
+
+## [RN-22] Approve tungstenite and rustls for native netplay WebSockets
+
+Plan: add `tungstenite` (MIT OR Apache-2.0) and `rustls` (Apache-2.0 OR ISC OR MIT) to `APPROVED` in `xtask/src/gate/checks/static_checks.rs` before `netplay_native` uses them (RN-25 and RN-26). Testing a scratch workspace dependent on `tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }` showed that `tungstenite` enables only `rustls` feature `std` with no crypto provider on a standalone crate build, so `wss://` would panic at runtime without an explicit provider feature. Following RN-22's plan rule, `rustls` is approved alongside `tungstenite` so RN-25 can name it. Note that `ureq 3.6.0` in the workspace uses `rustls`'s `aws-lc-rs` provider rather than `ring`, so RN-25 should enable `rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }` to share the workspace's single crypto provider without ambiguity (both `aws-lc-rs` and `ring` pass `cargo deny check` with zero extra crates).
+
+First failing test: `xtask/tests/gate_approves_tungstenite.rs` (`tungstenite_and_rustls_are_approved_dependencies`); failed on the parent with `["netplay_native depends on `rustls` (normal): not approved", "netplay_native depends on `tungstenite` (normal): not approved"]`.
+
+Results:
+- Scratch dependent verification (`tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }` + `rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }`, scratch crate removed and `Cargo.lock` restored afterward):
+  - `cargo deny check`: exit 0 (`advisories ok, bans ok, licenses ok, sources ok`). No `deny.toml` edit needed; `webpki-roots` is covered by SV-12's `CDLA-Permissive-2.0` exception.
+  - Lock check: single `rustls` version (`rustls 0.23.49`, no second `rustls`).
+  - `cargo tree -p rn22_scratch -e features -i rustls`: confirms `rustls v0.23.49` has `aws-lc-rs` and `std` enabled (`tungstenite`-only had only `std`).
+  - New transitive crates and licenses (all 4):
+    - `data-encoding 2.11.1`: `MIT`
+    - `sha1 0.11.0`: `MIT OR Apache-2.0`
+    - `tungstenite 0.30.0`: `MIT OR Apache-2.0`
+    - `webpki-roots 0.26.11`: `CDLA-Permissive-2.0` (existing `deny.toml` exception for `webpki-roots`)
+- `cargo test -p xtask --test gate_approves_tungstenite`: 1 passed, 0 failed.
+- `cargo clippy -p xtask --all-targets -- -D warnings`: pass.
+- `cargo fmt --all --check`: pass.
