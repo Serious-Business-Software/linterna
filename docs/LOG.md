@@ -8329,3 +8329,11 @@ Plan: the first part of the contract's SK-3a (split because SK-3a came to 377 li
 First failing test: `crates/skel/tests/data_serde.rs`; fails to compile on the parent (`E0277` the trait bound `BoneData: Deserialize` is not satisfied, and the same for `Local`, `Skin`, `Timeline`).
 
 Results: `cargo test -p skel` (data_model 1, data_serde 4, setup_pose 3 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-3a2] `.skel.json`: read, write, fingerprint and bind
+
+Plan: the second part of SK-3a. `SkeletonData::from_json(text, known_sprite)` reads the file's top level (`version` 1, `name`, optional `source`, then bones, slots, skins, animations, IK and events, each defaulting to empty), refuses another version, sorts the animations by name and computes the fingerprint; JSON errors become `SkelError::Format` with the line and column. `to_json` writes the canonical text with `serde_json::to_string` (fixed field order, no whitespace), so `to_json(from_json(to_json(d)))` is byte-identical. Rule 4's fingerprint is a `StateHasher` over the canonical bytes (length, then little-endian words), followed, for each bound sprite reference in skin and attachment order, by its frame count and every frame's atlas rectangle (page, x, y, w, h): `SpriteId` holds a pointer, so the rectangles are what identify a binding across processes. `bind` resolves every region and mesh sprite through the game's resolver, all or nothing, and recomputes the fingerprint; an unknown name is `SkelError::Sprite` naming the skin, slot and attachment. `known_sprite` is accepted and checked by SK-3b's validation.
+
+First failing test: `crates/skel/tests/format_basics.rs`; fails to compile on the parent (`E0599` no function or associated item named `from_json`; no method named `to_json`, `bind`).
+
+Results: `cargo test -p skel --test format_basics` (4 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

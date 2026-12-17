@@ -7,6 +7,7 @@ pub mod anim;
 pub mod conformance;
 pub mod data;
 pub mod error;
+pub mod format;
 pub mod ids;
 pub mod serde_parts;
 pub mod setup;
