@@ -356,6 +356,40 @@ cargo run -p app --bin linterna -- play pong --replay run.json --speed 2
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
 
+## From bug report to failing test
+
+A bug report folder also holds `bundle.json`: the replay, the tick F9 was pressed at, the state hash there, the game's name and version (`Game::VERSION`; set it to `env!("CARGO_PKG_VERSION")`), the engine version and an optional `note` you can fill in by hand. One command checks that it reproduces bit for bit on your current build and writes a regression test from it:
+
+```sh
+cargo xtask repro bug-reports/dodge-t812 --package samples
+```
+
+The bundle path is the report folder or its `bundle.json`, relative to the repository root unless absolute. A report folder from before bundles (only `replay.json`) or any saved replay works too, as a report at its last tick. The command runs the package's binary (the one named like the game, else like the package; pick another with `--bin`) without opening a window, and writes `crates/samples/tests/bug_dodge_t812.rs` and `crates/samples/tests/data/bug_dodge_t812.json`, never overwriting a file (a taken name gets `_2`, `_3`, ...). If the report no longer reproduces, it names the first tick whose state differs and writes nothing.
+
+That test has two parts. `dodge_t812_reproduces` pins the state hash the report recorded; it changes when the game's behavior does, so delete or re-pin it with the fix. `dodge_t812_expected_behavior` fails until you replace its failure with what should have happened at that tick.
+
+Better, say what should have happened up front, as a replay query (a JSON pointer into the state, an operator `==`, `!=`, `<`, `<=`, `>` or `>=`, and a JSON value; ordered comparisons take integers):
+
+```sh
+cargo xtask repro bug-reports/dodge-t812 --package samples --expect "/alive == true"
+```
+
+The test then asserts the query at the report tick, so it fails now with the reason (`dodge bug report at tick 812: expected /alive == true, but /alive is false`) and passes once the bug is fixed. The command says whether it fails now and warns when the query already holds. Run it like any test:
+
+```sh
+cargo test -p samples --test bug_dodge_t812
+```
+
+The test loads the bundle and steps its recorded inputs without comparing the recorded hashes, so it still runs after your fix changes the game. `crates/samples/tests/bug_dodge_t120.rs` is a committed example. A crate whose tests are merged into `tests/suite/main.rs` gets the new module added there. The generated test uses the `linterna` facade (`linterna::repro`), so a crate that does not depend on it needs `linterna` as a dev-dependency.
+
+An agent does the same in one call: the `repro` command of `linterna repl` and `linterna mcp` takes `path` (the report folder or bundle), optional `tests` (the folder to write into, default `tests`, inside the server's root) and optional `expect`, and answers with whether the report reproduced, the files it wrote and whether the test fails now:
+
+```json
+{"command": "repro", "path": "bug-reports/dodge-t812", "tests": "crates/samples/tests", "expect": "/alive == true"}
+```
+
+In code, `linterna::repro` has the same pieces: `BugBundle`, `reproduce` and `check`, and `state_at`, `hash_at` and `expect`, which generated tests call.
+
 ## The debug overlay
 
 Every game gets a debug overlay for free. Press F3 in the window or the web player to show a small panel in the top-left corner with the frame time (median and 99th percentile), the time one sim tick takes, ticks run per second, the number of items the game drew, the current tick and the first eight hex digits of the state hash. Press F3 again to hide it. `linterna::play(config).debug_overlay(true)` starts it shown.
