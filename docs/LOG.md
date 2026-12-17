@@ -9622,3 +9622,11 @@ Plan: final part of RN-12a. Extend `crates/netplay/src/conformance/harness.rs` (
 First failing test: `crates/netplay/tests/peer_match.rs` failed to compile on `RN-12a-2` (`E0599`: no methods `set_script`, `run_until_confirmed`, `record`, `sent_datagrams`, `sample_count` on `MatchHarness`).
 
 Results: `cargo test -p netplay --test peer_match --test peer_inputs --test peer_handshake` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 128 lines (+118/-10).
+
+## [RN-12b] Enforce hostile-traffic limits, priority sending budget, and oversize trimming
+
+Plan: implement rules 17, 36, and 36a in `crates/netplay/src/peer/guard.rs` (`HostileTracker` bounded sliding 10-second `HOSTILE_WINDOW_MS` window marking a peer `silent` after `HOSTILE_LIMIT` = 100 hostile datagrams, and `SendBudget` enforcing `MAX_INPUT_DATAGRAMS_PER_SEC` = 60/s and `MAX_DATAGRAMS_PER_SEC` = 200/s in rule 17 priority order: `Inputs` > reliable segments > pre-start pings/pongs). Wire `guard` into `crates/netplay/src/peer.rs`, `peer/handshake.rs`, `peer/inputs.rs`, `peer/ping.rs`, and `peer/start_match.rs`; count unexpected pre-start `Inputs`, non-owner `Inputs`, and non-host `Confirmed` datagrams once per bad datagram against the authenticated transport sender `from`.
+
+First failing test: `crates/netplay/tests/peer_hostile.rs` failed at runtime on `RN-12a-3` (`101st hostile datagram in 10s must mark sender silent` and `h.status(p1).links[&flooder].silent`).
+
+Results: `cargo test -p netplay --test peer_hostile` (3 passed: tests 25, 32, and test 20 oversize trimming, asserting <= 60 `Inputs`/s and <= 200 total datagrams/s per peer), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 189 lines (+150/-39).

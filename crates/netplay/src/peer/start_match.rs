@@ -41,12 +41,12 @@ impl<G: Game> Peer<G> {
         hs.ready.insert(from, rtt_ms);
     }
 
-    pub(crate) fn on_match_start(&mut self, ms: MatchStart) {
+    pub(crate) fn on_match_start(&mut self, ms: MatchStart, now_ms: u64) {
         if self.match_start.is_some() || self.outcome.is_some() {
             return;
         }
         if ms.match_id != self.match_id || ms.protocol != PROTOCOL_VERSION || ms.game != G::NAME {
-            self.count_hostile(self.host_id);
+            self.count_hostile(self.host_id, now_ms);
             return;
         }
         let local_fp = match self.join_hs.as_ref().and_then(|j| j.welcome_fp) {

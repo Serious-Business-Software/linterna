@@ -1,5 +1,6 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
+mod guard;
 mod handshake;
 mod inputs;
 mod ping;
@@ -15,6 +16,7 @@ pub use types::{
 };
 
 use crate::control::{ControlMessage, encode_control};
+use crate::peer::guard::{HostileTracker, SendBudget};
 use crate::peer::handshake::{HostHandshake, JoinHandshake};
 use crate::peer::inputs::InputExchange;
 use crate::peer::ping::PingState;
@@ -41,6 +43,8 @@ pub struct Peer<G: Game> {
     pub(crate) join_hs: Option<JoinHandshake>,
     pub(crate) pings: PingState,
     pub(crate) inputs: InputExchange,
+    pub(crate) hostile: HostileTracker,
+    pub(crate) budget: SendBudget,
     pub(crate) engine_version: String,
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
     pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
@@ -147,6 +151,8 @@ impl<G: Game> Peer<G> {
             join_hs: None,
             pings: PingState::new(None),
             inputs: InputExchange::default(),
+            hostile: HostileTracker::default(),
+            budget: SendBudget::default(),
             engine_version: ENGINE_VERSION.to_string(),
             channels: BTreeMap::new(),
             outbox: Vec::new(),
@@ -194,7 +200,10 @@ impl<G: Game> Peer<G> {
         }
     }
 
-    pub(crate) fn queue_datagram(&mut self, dest: Dest, dg: Datagram) {
+    pub(crate) fn queue_datagram(&mut self, dest: Dest, dg: Datagram, now_ms: u64) -> bool {
+        if !self.budget.try_take_total(now_ms) {
+            return false;
+        }
         let hdr = Header {
             protocol: PROTOCOL_VERSION,
             kind: dg.kind(),
@@ -204,6 +213,9 @@ impl<G: Game> Peer<G> {
         };
         if let Ok(bytes) = encode_datagram(&hdr, &dg) {
             self.outbox.push((dest, bytes));
+            true
+        } else {
+            false
         }
     }
 
@@ -237,17 +249,20 @@ impl<G: Game> Peer<G> {
         self.status.lobby_lost = true;
     }
 
-    /// Advances protocol timers and queues outgoing datagrams.
+    /// Advances protocol timers and queues outgoing datagrams in rule 17 priority order.
     pub fn update(
         &mut self,
         due_ticks: u32,
         now_ms: u64,
         sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Update {
-        self.step_prestart_pings(now_ms);
-        self.step_host_handshake(now_ms);
+        // Priority 1: match Inputs (<= 60/s, within 200/s total).
         let (ticks_run, reran) = self.step_match_inputs(due_ticks, now_ms, sample);
+        // Priority 2: handshake & reliable control segments.
+        self.step_host_handshake(now_ms);
         self.flush_reliable(now_ms);
+        // Priority 3: pre-start pings (within remaining 200/s total).
+        self.step_prestart_pings(now_ms);
         Update {
             ticks_run,
             reran,
@@ -259,6 +274,9 @@ impl<G: Game> Peer<G> {
     pub(crate) fn flush_reliable(&mut self, now_ms: u64) {
         let peers: Vec<PeerId> = self.channels.keys().copied().collect();
         for peer in peers {
+            if self.budget.remaining_total(now_ms) == 0 {
+                break;
+            }
             let rtt = self
                 .status
                 .links
@@ -270,7 +288,9 @@ impl<G: Game> Peer<G> {
                 ch.poll_outgoing(now_ms, rtt, &mut segs);
             }
             for seg in segs {
-                self.queue_datagram(Dest::Peer(peer), Datagram::Segment(seg));
+                if !self.queue_datagram(Dest::Peer(peer), Datagram::Segment(seg), now_ms) {
+                    break;
+                }
             }
         }
     }

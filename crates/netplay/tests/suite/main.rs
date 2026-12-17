@@ -24,6 +24,8 @@ mod peer_handshake_basic;
 mod peer_handshake_flow;
 #[path = "../peer_hello_welcome.rs"]
 mod peer_hello_welcome;
+#[path = "../peer_hostile.rs"]
+mod peer_hostile;
 #[path = "../peer_inputs.rs"]
 mod peer_inputs;
 #[path = "../peer_match.rs"]

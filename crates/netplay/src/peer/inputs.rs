@@ -1,13 +1,13 @@
 //! Per-tick input scheduling, player-group input exchange, acks, keep-alive, and conflict handling (rules 4, 11, 17, 36).
 
-use crate::peer::{Dest, KEEPALIVE_INTERVAL_MS, MAX_INPUT_DATAGRAMS_PER_SEC, MatchEnd, Peer, Role};
+use crate::peer::{Dest, KEEPALIVE_INTERVAL_MS, MatchEnd, Peer, Role};
 use crate::start::PROTOCOL_VERSION;
 use crate::wire::{
     DatagramKind, Header, InputsDatagram, MAX_RUN_TICKS, SlotAck, SlotRun, encode_inputs_trimmed,
 };
 use crate::{Group, NetError, PeerId, SlotInput};
 use game::Game;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(crate) struct InputExchange {
@@ -18,7 +18,6 @@ pub(crate) struct InputExchange {
     recv_seen: [BTreeSet<u32>; 4],
     acks_dirty: bool,
     last_sent_ms: Option<u64>,
-    sent_times: VecDeque<u64>,
 }
 
 impl InputExchange {
@@ -48,16 +47,22 @@ impl InputExchange {
 }
 
 impl<G: Game> Peer<G> {
-    pub(crate) fn on_inputs(&mut self, from: PeerId, msg: InputsDatagram, _now_ms: u64) {
+    pub(crate) fn on_inputs(&mut self, from: PeerId, msg: InputsDatagram, now_ms: u64) {
         if self.outcome.is_some() {
             return;
         }
         let Some(ms) = self.match_start.clone() else {
+            self.count_hostile(from, now_ms);
             return;
         };
         let local_mask = ms.roster.owned_mask(self.me);
         // Rule 36: a peer owning no slots ignores Inputs without counting them.
         if local_mask == 0 {
+            return;
+        }
+        // Rule 36: only a current slot owner may send Inputs.
+        if ms.roster.owned_mask(from) == 0 {
+            self.count_hostile(from, now_ms);
             return;
         }
         self.inputs.ensure_init(ms.input_delay);
@@ -77,10 +82,14 @@ impl<G: Game> Peer<G> {
                     .or_insert(ack.tick);
             }
         }
+        let mut counted_hostile = false;
         for run in msg.runs {
             let slot = usize::from(run.slot);
             if ms.roster.slots.get(slot).copied().flatten() != Some(from) {
-                self.count_hostile(from);
+                if !counted_hostile {
+                    self.count_hostile(from, now_ms);
+                    counted_hostile = true;
+                }
                 continue;
             }
             for (i, inp) in run.inputs.into_iter().enumerate() {
@@ -100,7 +109,10 @@ impl<G: Game> Peer<G> {
                         return;
                     }
                     Err(_) => {
-                        self.count_hostile(from);
+                        if !counted_hostile {
+                            self.count_hostile(from, now_ms);
+                            counted_hostile = true;
+                        }
                         break;
                     }
                 }
@@ -180,18 +192,7 @@ impl<G: Game> Peer<G> {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        if other_players.is_empty() {
-            return;
-        }
-        while self
-            .inputs
-            .sent_times
-            .front()
-            .is_some_and(|&t| now_ms.saturating_sub(t) >= 1000)
-        {
-            self.inputs.sent_times.pop_front();
-        }
-        if self.inputs.sent_times.len() >= MAX_INPUT_DATAGRAMS_PER_SEC {
+        if other_players.is_empty() || !self.budget.can_send_inputs(now_ms) {
             return;
         }
         let delay = u32::from(ms.input_delay);
@@ -271,7 +272,7 @@ impl<G: Game> Peer<G> {
         if let Ok((bytes, _)) = encode_inputs_trimmed(&hdr, &dg) {
             self.outbox.push((Dest::Group(Group::Players), bytes));
             self.inputs.last_sent_ms = Some(now_ms);
-            self.inputs.sent_times.push_back(now_ms);
+            self.budget.note_inputs(now_ms);
             self.inputs.acks_dirty = false;
         }
     }

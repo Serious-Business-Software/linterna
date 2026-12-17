@@ -30,10 +30,14 @@ pub(crate) fn fingerprint_mismatch_reason<G: Game>() -> String {
 }
 
 impl<G: Game> Peer<G> {
-    pub(crate) fn count_hostile(&mut self, from: PeerId) {
+    pub(crate) fn count_hostile(&mut self, from: PeerId, now_ms: u64) {
         self.ensure_link(from, Role::Watcher);
+        let silent = self.hostile.record(from, now_ms);
         if let Some(link) = self.status.links.get_mut(&from) {
             link.hostile_dropped = link.hostile_dropped.saturating_add(1);
+            if silent {
+                link.silent = true;
+            }
         }
     }
 
@@ -57,11 +61,11 @@ impl<G: Game> Peer<G> {
     /// Processes an incoming datagram from authenticated transport sender `from` (rules 25, 36, 36a).
     pub fn receive(&mut self, from: PeerId, bytes: &[u8], now_ms: u64) {
         let Ok((hdr, dg)) = decode_datagram(bytes) else {
-            self.count_hostile(from);
+            self.count_hostile(from, now_ms);
             return;
         };
         if hdr.match_id_low != (self.match_id as u32) || hdr.sender != from {
-            self.count_hostile(from);
+            self.count_hostile(from, now_ms);
             return;
         }
         match dg {
@@ -75,14 +79,14 @@ impl<G: Game> Peer<G> {
                     .receive(seg, now_ms, &mut delivered)
                     .is_err()
                 {
-                    self.count_hostile(from);
+                    self.count_hostile(from, now_ms);
                 }
                 for raw in delivered {
-                    self.handle_control_bytes(from, &raw);
+                    self.handle_control_bytes(from, &raw, now_ms);
                 }
             }
             Datagram::Ping { stamp } => {
-                self.queue_datagram(Dest::Peer(from), Datagram::Pong { stamp });
+                let _ = self.queue_datagram(Dest::Peer(from), Datagram::Pong { stamp }, now_ms);
             }
             Datagram::Pong { stamp } => {
                 self.on_pong(from, stamp, now_ms);
@@ -90,13 +94,16 @@ impl<G: Game> Peer<G> {
             Datagram::Inputs(dg) => {
                 self.on_inputs(from, dg, now_ms);
             }
+            Datagram::Confirmed(_) if from != self.host_id => {
+                self.count_hostile(from, now_ms);
+            }
             _ => {}
         }
     }
 
-    fn handle_control_bytes(&mut self, from: PeerId, raw: &[u8]) {
+    fn handle_control_bytes(&mut self, from: PeerId, raw: &[u8], now_ms: u64) {
         let Ok(msg) = decode_control(raw) else {
-            self.count_hostile(from);
+            self.count_hostile(from, now_ms);
             return;
         };
         if !msg
@@ -104,7 +111,7 @@ impl<G: Game> Peer<G> {
             .allowed_senders()
             .permits(self.sender_kind(from), self.is_host)
         {
-            self.count_hostile(from);
+            self.count_hostile(from, now_ms);
             return;
         }
         match msg {
@@ -118,7 +125,7 @@ impl<G: Game> Peer<G> {
                 start,
                 ..
             } if !self.is_host => {
-                self.on_welcome(config, seed, launch, start.map(|b| *b));
+                self.on_welcome(config, seed, launch, start.map(|b| *b), now_ms);
             }
             ControlMessage::Refused { reason } if !self.is_host => {
                 self.outcome = Some(MatchEnd::Abandoned { reason });
@@ -130,7 +137,7 @@ impl<G: Game> Peer<G> {
                 self.on_ready(from, fp, rtt_ms);
             }
             ControlMessage::MatchStart(ms) if !self.is_host => {
-                self.on_match_start(*ms);
+                self.on_match_start(*ms, now_ms);
             }
             ControlMessage::Seat { slots, token, .. } if !self.is_host => {
                 self.status.seat = Some((slots, token));
@@ -184,6 +191,7 @@ impl<G: Game> Peer<G> {
         seed: u32,
         launch: Option<game::launch::LaunchContext>,
         start: Option<crate::MatchStart>,
+        now_ms: u64,
     ) {
         match fingerprint::<G>(config, seed, launch) {
             Ok(fp) => {
@@ -196,7 +204,7 @@ impl<G: Game> Peer<G> {
                             reason: fingerprint_mismatch_reason::<G>(),
                         });
                     } else {
-                        self.on_match_start(ms);
+                        self.on_match_start(ms, now_ms);
                     }
                 }
             }

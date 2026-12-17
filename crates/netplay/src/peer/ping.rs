@@ -115,7 +115,7 @@ impl<G: Game> Peer<G> {
                 let stamp = self.pings.next_stamp;
                 self.pings.next_stamp = self.pings.next_stamp.wrapping_add(1).max(1);
                 self.pings.sent.insert((peer, stamp), now_ms);
-                self.queue_datagram(Dest::Peer(peer), Datagram::Ping { stamp });
+                let _ = self.queue_datagram(Dest::Peer(peer), Datagram::Ping { stamp }, now_ms);
             }
         }
         if !self.is_host
