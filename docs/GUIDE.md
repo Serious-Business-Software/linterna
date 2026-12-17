@@ -356,6 +356,14 @@ cargo run -p app --bin linterna -- play pong --replay run.json --speed 2
 
 Press F9 while playing to save a bug report: a folder in `bug-reports/` with the run's replay, the state, a screenshot and a README. Anyone can watch the replay to see exactly what happened, and a test can load it to check a fix. `linterna::play(config).bug_reports(None)` turns the key off.
 
+### Moment links
+
+A moment link opens the web build at an exact tick of a recorded run, paused there: `index.html#moment=1&tick=1800&end=<hash>&run=<data>`. The link carries the run's config, seed and inputs (deflated, base64url, in the fragment, which browsers never send to a server) and the state hash the run ends on. The Pong page's "Copy link to this moment" button copies a link to whatever tick it shows, in play or in playback, and Play and Pause resume and stop it. Opening a link re-runs the whole run and says whether it reaches its claimed end hash (`valid`), the base for checked speedrun boards. A run too large for 8000 characters is linked by a file name instead (`&file=pong-<hash>-<ticks>.json`, fetched from `replays/` next to the page); hosting those files is a `game::moment::ReplayStore` adapter's job. A run whose launch context holds a saved profile is never linked. In code: `web::moment::link_of(&session)`, `web::open_moment(game, fragment, file_text)` and, for any host, `game::moment::{link, open, run_of}`. The format is in `docs/superpowers/specs/2026-12-17-moment-links-and-rewind-design.md`.
+
+### Rewind and branch
+
+In a debug build (and a web build with the `web` crate's `rewind` feature), F6 pauses the game and opens a scrub bar over the last 30 seconds. Left and Right move a tick (a second with Shift held); F6 or Enter plays on from there, and the input from then on replaces the old future: a new branch, exactly as a fresh run with the same inputs would play. The old future goes on as a ghost; a game shows it by returning one world position (the player, the ball) from `Game::ghost`. Release builds create no rewind at all.
+
 ## From bug report to failing test
 
 A bug report folder also holds `bundle.json`: the replay, the tick F9 was pressed at, the state hash there, the game's name and version (`Game::VERSION`; set it to `env!("CARGO_PKG_VERSION")`), the engine version and an optional `note` you can fill in by hand. One command checks that it reproduces bit for bit on your current build and writes a regression test from it:

@@ -8151,3 +8151,11 @@ Plan: wire `runtime::rewind` into the browser player as ML-7 did the desktop win
 First failing test: `crates/web/tests/rewind_web.rs`; fails to compile on the parent (`E0425` cannot find function `rewind_available` in crate `web`).
 
 Results: both tests in `crates/web/tests/rewind_web.rs` pass (`development_builds_have_rewind`; `a_rewound_moment_plays_back_to_its_recorded_end`: a moment at tick 240 of a 600-tick bot match plays back to 400, is rewound to 300 (`pong_bot_hash(300)`) and plays on to 600 with `pong_bot_hash(600)`). `moment_play_web.rs` and `moment_web.rs` still pass. Checked `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check -p web --target wasm32-unknown-unknown` with and without `--features rewind` (pass), `cargo check -p web --no-default-features` (pass) and `cargo fmt --all --check` (pass).
+
+## [ML-9] Document moment links and rewind in the guide
+
+Plan: add "Moment links" and "Rewind and branch" to `docs/GUIDE.md` under "Watch a run": the link's form, the Pong page's copy and pause buttons, verification, `file` links and the `ReplayStore` trait, the profile rule, the entry points, F6 and its keys, `Game::ghost`, and that release builds have no rewind.
+
+No new test: documentation only.
+
+Results: documentation only; no code changed.
