@@ -63,6 +63,7 @@ impl SkeletonData {
             fingerprint: 0,
         };
         data.animations.sort_by(|a, b| a.name.cmp(&b.name));
+        data.bake_curves();
         data.validate(known_sprite)?;
         data.fingerprint = data.compute_fingerprint();
         Ok(data)

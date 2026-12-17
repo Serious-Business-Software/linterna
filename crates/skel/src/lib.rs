@@ -5,12 +5,14 @@
 
 pub mod anim;
 pub mod conformance;
+pub mod curve;
 pub mod data;
 pub mod error;
 pub mod format;
 pub mod ids;
 pub mod serde_parts;
 pub mod setup;
+pub mod timeline;
 pub mod validate;
 mod validate_anim;
 
