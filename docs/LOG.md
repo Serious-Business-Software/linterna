@@ -8939,3 +8939,13 @@ First failing test: `crates/goals/tests/evaluate.rs` (contract tests 10 and 14's
 Results: `cargo test -p goals --test evaluate` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-5b2] The executor conformance suite
+
+Plan: the second part of the plan's DG-5b. `goals::conformance::executor` is library code every executor's tests call (DG-13's SSH executor will too): `RUNNER` (Corridor and its bot as `corridor-runner`), `file(panic_runs)` (Corridor with a tunable `window`, an `average` and a `slow` profile, and the game seeds of `panic_runs` panicking at tick 5), `batch()` (three candidates, two profiles, runs 0..12, interleaved so the item order is not a natural one) and `check(exec)`, which requires the executor to return exactly the records of running each item alone with `run_one`, in item order (the error names the first differing item), the same digest, an empty result for an empty batch, and `RunPanicked` naming the lowest-index panicking item (candidate 2, profile 1, run 3) for a batch where runs 3 and 7 panic.
+
+First failing test: `crates/goals/tests/executor_conformance.rs` (contract test 16: the suite passes against `LocalPool` with 1 and 4 jobs, and fails an executor that drops a record and one that swaps two); fails to compile on the parent (`E0432` unresolved import `goals::conformance::executor`).
+
+Results: `cargo test -p goals --test executor_conformance` (2 passed); `cargo test -p goals` (all passed; the crate's whole test run takes 2.4 s wall time here once built, so its share of the gate is small); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
