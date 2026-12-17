@@ -38,11 +38,18 @@ pub fn write<G: Game>(
     std::fs::write(folder.join("replay.json"), serde_json::to_string(&replay)?)?;
     let state = serde_json::to_string_pretty(&session.state_json()?)?;
     std::fs::write(folder.join("state.json"), state + "\n")?;
-    let bundle = game::repro::BugBundle::of(session, None)?;
-    std::fs::write(
-        folder.join(game::repro::BUNDLE_FILE),
-        bundle.to_compact_json(),
-    )?;
+    // An edited session has no replay that reaches the reported state, so its report goes without a bundle.
+    let no_bundle = match game::repro::BugBundle::of(session, None) {
+        Ok(bundle) => {
+            std::fs::write(
+                folder.join(game::repro::BUNDLE_FILE),
+                bundle.to_compact_json(),
+            )?;
+            String::new()
+        }
+        Err(game::session::SessionError::Parse(why)) => format!("\nNo bundle.json: {why}.\n"),
+        Err(e) => format!("\nNo bundle.json: {e}.\n"),
+    };
     if let Some(image) = screenshot {
         image.write_png(&folder.join("screenshot.png"))?;
     }
@@ -51,7 +58,7 @@ pub fn write<G: Game>(
          Watch it:   linterna play {game} --replay replay.json\n\
          Check it:   linterna game-verify replay.json\n\
          Test it:    cargo xtask repro <this folder> --package <the game's package> [--expect \"<query>\"]\n\n\
-         state.json is the game state at the moment of the report{shot}.\n",
+         state.json is the game state at the moment of the report{shot}.\n{no_bundle}",
         game = G::NAME,
         seed = replay.seed,
         shot = if screenshot.is_some() {

@@ -196,11 +196,13 @@ pub fn write(tests_dir: &Path, spec: &TestSpec) -> std::io::Result<Written> {
         .find(|stem| free(stem))
         .unwrap_or(base);
     let new_file = |path: &Path, text: &str| {
-        std::fs::OpenOptions::new()
+        let mut file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(path)?
-            .write_all(text.as_bytes())
+            .open(path)?;
+        file.write_all(text.as_bytes()).inspect_err(|_| {
+            let _ = std::fs::remove_file(path);
+        })
     };
     let data = data_dir.join(format!("{stem}.json"));
     new_file(&data, &spec.bundle.to_json())?;
@@ -212,16 +214,23 @@ pub fn write(tests_dir: &Path, spec: &TestSpec) -> std::io::Result<Written> {
     let harness = tests_dir.join("suite/main.rs");
     let harness = match harness.is_file() {
         true => {
-            let mut text = std::fs::read_to_string(&harness)?;
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
+            let added = format!("#[path = \"../{stem}.rs\"]\nmod {stem};\n");
+            let temp = harness.with_file_name(format!(".main.rs.{stem}.tmp"));
+            let updated = std::fs::read_to_string(&harness).and_then(|mut text| {
+                if !text.is_empty() && !text.ends_with('\n') {
+                    text.push('\n');
+                }
+                text.push_str(&added);
+                new_file(&temp, &text)?;
+                std::fs::rename(&temp, &harness).inspect_err(|_| {
+                    let _ = std::fs::remove_file(&temp);
+                })
+            });
+            if let Err(e) = updated {
+                let _ = std::fs::remove_file(&test);
+                let _ = std::fs::remove_file(&data);
+                return Err(e);
             }
-            text.push_str(&format!("#[path = \"../{stem}.rs\"]\nmod {stem};\n"));
-            let temp = harness.with_file_name(format!(".main.rs.{}.tmp", std::process::id()));
-            new_file(&temp, &text)?;
-            std::fs::rename(&temp, &harness).inspect_err(|_| {
-                let _ = std::fs::remove_file(&temp);
-            })?;
             Some(harness)
         }
         false => None,

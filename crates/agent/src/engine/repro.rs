@@ -21,31 +21,51 @@ fn repro_error(e: ReproError) -> AgentError {
 fn package_warning(tests: &Path) -> Option<String> {
     let manifest = tests.parent().map(|p| p.join("Cargo.toml"));
     let text = manifest.and_then(|m| std::fs::read_to_string(m).ok());
-    let lines = |t: &str| {
-        t.lines()
-            .map(str::trim)
-            .map(String::from)
-            .collect::<Vec<_>>()
-    };
-    let lines = text.as_deref().map(lines).unwrap_or_default();
-    if !lines.iter().any(|l| l == "[package]") {
-        return Some(
+    let (mut package, mut facade, mut table) = (false, false, String::new());
+    for line in text.as_deref().unwrap_or_default().lines() {
+        let line = line.split('#').next().unwrap_or_default().trim();
+        if let Some(header) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            table = header.trim().replace([' ', '"'], "");
+            package |= table == "package";
+            facade |= table
+                .strip_suffix(".linterna")
+                .is_some_and(dependency_table);
+            continue;
+        }
+        let key = |name: &str| {
+            [name.to_string(), format!("\"{name}\"")].iter().any(|k| {
+                line.strip_prefix(k.as_str())
+                    .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
+            })
+        };
+        let named_linterna = line
+            .split_once('=')
+            .is_some_and(|(_, v)| v.trim() == "\"linterna\"");
+        facade |= (dependency_table(&table) && key("linterna"))
+            || (table == "package" && key("name") && named_linterna);
+    }
+    match (package, facade) {
+        (false, _) => Some(
             "the tests folder is not the tests/ folder of a package, so cargo will not build the test there"
                 .to_string(),
-        );
-    }
-    let facade = |l: &String| {
-        l.strip_prefix("linterna")
-            .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
-    };
-    match lines.iter().any(facade) {
-        true => None,
-        false => Some(
+        ),
+        (true, true) => None,
+        (true, false) => Some(
             "the package of the tests folder does not depend on the linterna facade, which the test calls; add \
              linterna as a dev-dependency"
                 .to_string(),
         ),
     }
+}
+
+/// Whether `table` (a header with spaces and quotes removed) lists dependencies.
+fn dependency_table(table: &str) -> bool {
+    let kind = |t: &str| t == "dependencies" || t == "dev-dependencies";
+    kind(table)
+        || table
+            .strip_prefix("target.")
+            .and_then(|t| t.rsplit_once('.'))
+            .is_some_and(|(_, k)| kind(k))
 }
 
 /// `path` relative to `folder`, so the message reads the same whatever the root is.

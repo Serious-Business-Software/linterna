@@ -45,7 +45,7 @@ impl BugBundle {
         session: &Session<G>,
         note: Option<String>,
     ) -> Result<BugBundle, SessionError> {
-        if let Some(at) = session.edited_at() {
+        if let Some(at) = session.edited_at().filter(|&at| at <= session.tick_index()) {
             return Err(SessionError::Parse(format!(
                 "the state was edited at tick {at}, so its replay cannot reach the reported state"
             )));
