@@ -94,6 +94,7 @@ impl Game for Dodge {
     type Config = DodgeConfig;
     type State = DodgeState;
     const NAME: &'static str = "dodge";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
     const TICK_RATE: u32 = 60;
 
     fn init(config: &DodgeConfig, _seed: u32) -> Result<DodgeState, ConfigError> {

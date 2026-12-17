@@ -88,6 +88,7 @@ impl Game for Platformer {
     type Config = PlatformerConfig;
     type State = PlatformerState;
     const NAME: &'static str = "platformer";
+    const VERSION: &'static str = env!("CARGO_PKG_VERSION");
     const TICK_RATE: u32 = 60;
 
     fn init(config: &PlatformerConfig, _seed: u32) -> Result<PlatformerState, ConfigError> {

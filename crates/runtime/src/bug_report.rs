@@ -1,7 +1,8 @@
 //! Bug reports: one key press while playing saves everything needed to see the problem again (F-94).
 //!
 //! A report is a folder `<game>-t<tick>` (with `-2`, `-3`, ... if that name is taken) holding the run's replay,
-//! the state at that tick as JSON, a screenshot when one could be taken, and a README saying how to replay it.
+//! the state at that tick as JSON, a screenshot when one could be taken, a README saying how to replay it, and
+//! `bundle.json` (BR-4), which `cargo xtask repro` turns into a failing regression test.
 //! Because a run is a pure function of its config, seed and inputs, the replay reproduces the bug exactly.
 
 use anyhow::Context;
@@ -37,13 +38,16 @@ pub fn write<G: Game>(
     std::fs::write(folder.join("replay.json"), serde_json::to_string(&replay)?)?;
     let state = serde_json::to_string_pretty(&session.state_json()?)?;
     std::fs::write(folder.join("state.json"), state + "\n")?;
+    let bundle = game::repro::BugBundle::of(session, None)?;
+    std::fs::write(folder.join(game::repro::BUNDLE_FILE), bundle.to_json())?;
     if let Some(image) = screenshot {
         image.write_png(&folder.join("screenshot.png"))?;
     }
     let readme = format!(
         "A bug report from {game} at tick {tick} (seed {seed}).\n\n\
          Watch it:   linterna play {game} --replay replay.json\n\
-         Check it:   linterna game-verify replay.json\n\n\
+         Check it:   linterna game-verify replay.json\n\
+         Test it:    cargo xtask repro <this folder> --package <the game's package> [--expect \"<query>\"]\n\n\
          state.json is the game state at the moment of the report{shot}.\n",
         game = G::NAME,
         seed = replay.seed,
