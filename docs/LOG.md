@@ -8313,3 +8313,11 @@ Plan: the first half of the contract's SK-2, split because SK-2's files come to 
 First failing test: `crates/skel/tests/data_model.rs`, a skeleton with every attachment and timeline kind; fails to compile on the parent (`E0433` unresolved crate `skel`). Needs `--allow-new-member skel`.
 
 Results: `cargo test -p skel --test data_model` (1 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-2b] Typed ids, errors and the setup pose
+
+Plan: the second half of SK-2. `SkelError` (`Format`, `Invalid`, `Sprite`); typed ids as one generic `Id<K>` (index and the low 32 bits of the fingerprint, with `index`, `tag` and `belongs_to`) and the aliases `BoneId`, `SlotId`, `AnimId`, `SkinId`, `IkId`, `EventId`, found by name through `SkeletonData::bone`, `slot`, `animation` (binary search, since animations are sorted), `skin`, `ik_constraint` and `event`; rule 6's bone transforms: `Local::to_affine_c` (scale, shear, rotate, translate), `skel::compose` with the four inherit formulas (translation always `P*l + t`; linear part `P*L`, `L`, `D*L` or `R*L`), and `SkeletonData::setup_world`, the unflipped setup pose with its saturation count. `skel::conformance::chain()` builds the chain fixture in code (two parents, one child per inherit mode); SK-3a moves it to `.skel.json` data. The generic id replaces six hand-written structs without a macro (a new `macro_rules!` needs a reviewer flag).
+
+First failing test: `crates/skel/tests/setup_pose.rs` (contract test 4): the parents are a quarter turn scaled (2, 3) with the y axis sheared half a turn (`[[0, 3], [2, 0]]`, a reflection) and a shear of the x axis by half a turn scaled 2 (`[[-2, 0], [0, 1]]`), so every expected matrix is exact; fails to compile on the parent (`E0432` unresolved import `skel::conformance`; `E0599` no method named `setup_world`, `bone`).
+
+Results: `cargo test -p skel --test setup_pose` (3 passed), `--test data_model` (1). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
