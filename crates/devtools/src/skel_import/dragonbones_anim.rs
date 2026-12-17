@@ -38,9 +38,9 @@ pub(super) struct Setup<'a> {
     pub(super) names: &'a Names,
 }
 
-/// Frames to microseconds at one frame rate.
+/// Frames to microseconds at one frame rate (`.0`), in an animation of `.1` frames.
 #[derive(Clone, Copy)]
-pub(super) struct Clock(pub(super) i64);
+pub(super) struct Clock(pub(super) i64, pub(super) i64);
 
 impl Clock {
     pub(super) fn us(self, frames: i64, what: &str) -> Read<u32> {
@@ -73,9 +73,11 @@ pub(super) enum Unit {
 }
 
 impl Reader<'_, '_, '_> {
-    /// A timeline's frames with their times.
+    /// A timeline's frames with their times. A frame of no duration before the last, or one starting after the
+    /// animation ends, is refused; a last frame that tweens (DragonBones tweens it back to the first frame while the
+    /// animation loops) is a feature, and holds its value when ignored.
     pub(super) fn frames<'a>(
-        &self,
+        &mut self,
         list: &[&'a RawValue],
         clock: Clock,
         what: &str,
@@ -86,6 +88,23 @@ impl Reader<'_, '_, '_> {
             let duration = f.int("duration", 1)?;
             if duration < 0 {
                 return Err(ImportError::one(format!("{what}: a negative duration")));
+            }
+            let last = out.len() + 1 == list.len();
+            if duration == 0 && !last {
+                return Err(ImportError::one(format!(
+                    "{what}: a frame of no duration before the last"
+                )));
+            }
+            if at > clock.1 {
+                return Err(ImportError::one(format!(
+                    "{what}: a frame starts after the animation ends"
+                )));
+            }
+            let tweens = !f.list("curve")?.is_empty()
+                || f.raw("tweenEasing").is_some_and(|e| e.get() != "null");
+            if last && duration > 0 && tweens && list.len() > 1 {
+                self.features
+                    .unsupported("tweens from the last frame to the first", what);
             }
             out.push((clock.us(at, what)?, f));
             at += i64::from(duration);
@@ -256,13 +275,15 @@ impl Reader<'_, '_, '_> {
             if a.num("scale", ONE, ONE as i32)? != ONE as i32 {
                 self.features.unsupported("animation time scales", &a.what);
             }
+            let length = i64::from(a.int("duration", 1)?.max(0));
+            let clock = Clock(clock.0, length);
             let mut timelines = self.bone_timelines(&a, clock)?;
             timelines.extend(self.ik_timelines(&a, setup.ik, clock)?);
             timelines.extend(self.slot_timelines(&a, setup, clock)?);
             timelines.extend(self.deform_timelines(&a, setup, clock)?);
             timelines.extend(self.draw_order(&a, clock)?);
             timelines.extend(self.event_timelines(&a, clock)?);
-            let duration_us = clock.us(i64::from(a.int("duration", 1)?.max(0)), &a.what)?;
+            let duration_us = clock.us(length, &a.what)?;
             out.push(Animation {
                 name,
                 duration_us,

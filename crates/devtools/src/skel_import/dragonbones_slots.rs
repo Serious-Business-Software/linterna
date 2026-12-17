@@ -1,7 +1,7 @@
 //! DragonBones slot, deform and draw-order timelines (rules 10 and 31). A `displayFrame` shows a display by index,
 //! named like the setup's (an index no skin fills shows nothing). A `colorFrame`'s multipliers are absolute, while
 //! Linterna's colour keys multiply the setup colour, so each channel is divided by the setup's (a key brighter than its
-//! setup is refused, as in the Spine reader). A deform (`ffd`) frame lists offsets from the setup vertices, flat and
+//! setup is a feature, held at the setup colour when ignored). A deform (`ffd`) frame lists offsets from the setup vertices, flat and
 //! starting `offset` numbers in, in the display's y-down space, so each is mirrored, scaled and turned by the display's
 //! transform; deforms of weighted meshes are a feature. A `zOrder` frame moves slots by offsets from their setup
 //! places, as a Spine draw-order key does.
@@ -84,12 +84,10 @@ impl Reader<'_, '_, '_> {
                 let c = self.color(c.as_ref())?;
                 for (i, byte) in [c.r, c.g, c.b, c.a].into_iter().enumerate() {
                     if byte > base[i] {
-                        return Err(ImportError::one(format!(
-                            "{}: a colour key brighter than the setup colour",
-                            f.what
-                        )));
+                        self.features
+                            .unsupported("colour keys brighter than the setup colour", &f.what);
                     }
-                    values[i].push(over_setup(i64::from(byte), base[i]));
+                    values[i].push(over_setup(i64::from(byte.min(base[i])), base[i]));
                 }
             }
             let channels = [

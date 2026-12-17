@@ -107,7 +107,7 @@ pub fn import(
             skins: &skins,
             names: &names,
         },
-        Clock(i64::from(rate)),
+        Clock(i64::from(rate), i64::MAX),
     )?;
     let data = SkeletonData {
         name: name.to_string(),

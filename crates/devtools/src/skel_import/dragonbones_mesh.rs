@@ -30,6 +30,18 @@ fn matrix(l: &Local) -> Affine {
     )
 }
 
+/// Keeps a vertex's four heaviest bones (ties to the lower index) and scales their weights back to a whole.
+fn keep_heaviest(influences: &mut Vec<(u16, Vec2Fx, Fx)>) {
+    influences.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(&b.0)));
+    influences.truncate(MAX_INFLUENCES);
+    let sum: i64 = influences.iter().map(|(_, _, w)| i64::from(w.raw())).sum();
+    if sum > 0 {
+        for (_, _, w) in influences.iter_mut() {
+            *w = Fx(i32::try_from(i64::from(w.raw()) * ONE / sum).unwrap_or(i32::MAX));
+        }
+    }
+}
+
 impl Reader<'_, '_, '_> {
     /// `[x0, y0, ...]` in y-down slot space as y-up points times the asset scale; `count` of them when given.
     fn points(&self, d: &Obj, count: Option<usize>) -> Read<Vec<Vec2Fx>> {
@@ -129,7 +141,7 @@ impl Reader<'_, '_, '_> {
         })
     }
 
-    fn weighted(&self, d: &Obj, points: &[Vec2Fx]) -> Read<Vec<Vec<(u16, Vec2Fx, Fx)>>> {
+    fn weighted(&mut self, d: &Obj, points: &[Vec2Fx]) -> Read<Vec<Vec<(u16, Vec2Fx, Fx)>>> {
         let what = format!("{} weights", d.what);
         let slot_pose = d.list("slotPose")?;
         let slot = match slot_pose.len() {
@@ -166,12 +178,10 @@ impl Reader<'_, '_, '_> {
                 .get(out.len())
                 .ok_or_else(|| ImportError::one(format!("{what}: more vertices than positions")))?;
             let n = usize::try_from(whole(n, &what)?).unwrap_or(0);
-            let Some((group, tail)) = tail
-                .split_at_checked(n.saturating_mul(2))
-                .filter(|_| (1..=MAX_INFLUENCES).contains(&n))
+            let Some((group, tail)) = tail.split_at_checked(n.saturating_mul(2)).filter(|_| n > 0)
             else {
                 return Err(ImportError::one(format!(
-                    "{what}: vertex {} has {n} bones; 1 to 4 are read",
+                    "{what}: vertex {} has {n} bones",
                     out.len()
                 )));
             };
@@ -184,6 +194,11 @@ impl Reader<'_, '_, '_> {
                     ImportError::one(format!("{what}: bone {bone} has no bonePose"))
                 })?;
                 influences.push((bone, inverse.apply(at), Fx(number(pair[1], ONE, &what)?)));
+            }
+            if n > MAX_INFLUENCES {
+                self.features
+                    .unsupported("vertices with more than four bones", &what);
+                keep_heaviest(&mut influences);
             }
             settle(&mut influences);
             out.push(influences);
