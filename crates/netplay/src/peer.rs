@@ -5,6 +5,7 @@ mod handshake;
 mod inputs;
 mod ping;
 mod start_match;
+mod sync;
 pub mod types;
 
 pub use types::{
@@ -20,6 +21,7 @@ use crate::peer::guard::{HostileTracker, SendBudget};
 use crate::peer::handshake::{HostHandshake, JoinHandshake};
 use crate::peer::inputs::InputExchange;
 use crate::peer::ping::PingState;
+use crate::peer::sync::TimeSync;
 use crate::reliable::ReliableChannel;
 use crate::start::{
     DelayPolicy, MAX_CHECKSUM_EVERY, MAX_INPUT_DELAY, MAX_PREDICTION, MIN_CHECKSUM_EVERY,
@@ -43,6 +45,7 @@ pub struct Peer<G: Game> {
     pub(crate) join_hs: Option<JoinHandshake>,
     pub(crate) pings: PingState,
     pub(crate) inputs: InputExchange,
+    pub(crate) sync: TimeSync,
     pub(crate) hostile: HostileTracker,
     pub(crate) budget: SendBudget,
     pub(crate) engine_version: String,
@@ -151,6 +154,7 @@ impl<G: Game> Peer<G> {
             join_hs: None,
             pings: PingState::new(None),
             inputs: InputExchange::default(),
+            sync: TimeSync::default(),
             hostile: HostileTracker::default(),
             budget: SendBudget::default(),
             engine_version: ENGINE_VERSION.to_string(),
@@ -257,7 +261,7 @@ impl<G: Game> Peer<G> {
         sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Update {
         // Priority 1: match Inputs (<= 60/s, within 200/s total).
-        let (ticks_run, reran) = self.step_match_inputs(due_ticks, now_ms, sample);
+        let (ticks_run, reran, slowed, stalled) = self.step_match_inputs(due_ticks, now_ms, sample);
         // Priority 2: handshake & reliable control segments.
         self.step_host_handshake(now_ms);
         self.flush_reliable(now_ms);
@@ -266,6 +270,8 @@ impl<G: Game> Peer<G> {
         Update {
             ticks_run,
             reran,
+            slowed,
+            stalled,
             ended: self.outcome.clone(),
             ..Update::default()
         }

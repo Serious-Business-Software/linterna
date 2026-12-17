@@ -34,6 +34,8 @@ mod peer_inputs;
 mod peer_match;
 #[path = "../peer_pings.rs"]
 mod peer_pings;
+#[path = "../peer_time_sync.rs"]
+mod peer_time_sync;
 #[path = "../peer_types.rs"]
 mod peer_types;
 #[path = "../reliable.rs"]

@@ -9638,3 +9638,11 @@ Plan: first part of RN-13 (split into `RN-13-1` `OwedTicks` and `RN-13-2` in-mat
 First failing test: `crates/netplay/tests/clock_owed.rs` failed to compile on `RN-12b` (`E0432`: unresolved import `netplay::clock`).
 
 Results: `cargo test -p netplay --test clock_owed` (1 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 115 lines (+115/-0).
+
+## [RN-13-2] Implement in-match time sync, RTT echoes, slowdowns, and 30-tick waiting status
+
+Plan: second part of RN-13. Add `crates/netplay/src/peer/sync.rs` and wire it into `peer.rs`, `peer/types.rs` (`Update::slowed`, `Update::stalled`), and `peer/inputs.rs`: carry monotonic `ping_stamp`, per-peer `PingEcho`s (`age_ms`), and reported `advantage` in `Inputs` datagrams; update RTT medians (last 16 samples) from echoes; estimate integer advantage `local_tick - (remote_tick + rtt_ms * TICK_RATE / 2000)` averaged over the last 32 samples; trigger one-tick slowdowns (`due - 1`, skipped tick discarded) at most once every 20 ticks when `max(my_adv - remote_adv) > 1` (rule 19); track `rerun_ticks_per_sec`; and report `NetStatus::waiting_for` and per-link `waiting` flags once a stall has lasted `STALL_WAITING_TICKS` (30) ticks of wall time (rule 6).
+
+First failing test: `crates/netplay/tests/peer_time_sync.rs` failed to compile on `RN-13-1` (`E0609`: no fields `stalled`, `slowed` on `Update`).
+
+Results: `cargo test -p netplay --test peer_time_sync --test clock_owed` (all passed: tests 23 for 4-tick and 20-tick leads and test 33 for 30-tick waiting status), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 256 lines (+243/-13).

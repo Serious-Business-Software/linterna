@@ -106,6 +106,8 @@ pub enum MatchEnd {
 pub struct Update {
     pub ticks_run: u32,
     pub reran: u32,
+    pub slowed: bool,
+    pub stalled: bool,
     pub remove_members: Vec<PeerId>,
     pub roles: Vec<(PeerId, Role)>,
     pub ended: Option<MatchEnd>,

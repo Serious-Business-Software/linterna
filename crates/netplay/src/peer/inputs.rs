@@ -14,7 +14,7 @@ pub(crate) struct InputExchange {
     initialized: bool,
     local_sent: [BTreeMap<u32, SlotInput>; 4],
     peer_acked: BTreeMap<(PeerId, u8), u32>,
-    recv_contiguous: [Option<u32>; 4],
+    pub(crate) recv_contiguous: [Option<u32>; 4],
     recv_seen: [BTreeSet<u32>; 4],
     acks_dirty: bool,
     last_sent_ms: Option<u64>,
@@ -67,6 +67,7 @@ impl<G: Game> Peer<G> {
         }
         self.inputs.ensure_init(ms.input_delay);
         self.ensure_link(from, Role::Player);
+        self.on_inputs_sync(from, &msg, now_ms);
         if let Some(link) = self.status.links.get_mut(&from) {
             link.last_tick_heard = Some(
                 link.last_tick_heard
@@ -125,23 +126,27 @@ impl<G: Game> Peer<G> {
         due_ticks: u32,
         now_ms: u64,
         sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
-    ) -> (u32, u32) {
+    ) -> (u32, u32, bool, bool) {
         if self.outcome.is_some() {
-            return (0, 0);
+            return (0, 0, false, false);
         }
         let Some(ms) = self.match_start.clone() else {
-            return (0, 0);
+            return (0, 0, false, false);
         };
         let local_mask = ms.roster.owned_mask(self.me);
         let delay = u32::from(ms.input_delay);
         self.inputs.ensure_init(ms.input_delay);
 
+        let cur_before = self.timeline.as_ref().map_or(0, |tl| tl.current_tick());
+        let slowed = self.check_slowdown(&ms, cur_before, due_ticks);
+        let effective_due = due_ticks.saturating_sub(u32::from(slowed));
+
         let mut captured: Vec<(usize, u32, SlotInput)> = Vec::new();
-        let (ran, reran, current_tick) = {
+        let (ran, reran, stalled, current_tick) = {
             let Some(tl) = &mut self.timeline else {
-                return (0, 0);
+                return (0, 0, false, false);
             };
-            let target = tl.current_tick().saturating_add(due_ticks);
+            let target = tl.current_tick().saturating_add(effective_due);
             let mut next_sample_tick = tl.current_tick();
             let mut wrapped = |state: &G::State| {
                 let sampled = sample(state);
@@ -164,15 +169,16 @@ impl<G: Game> Peer<G> {
             if let Some(from_t) = adv.rolled_back_from {
                 self.status.last_rollback_depth = tl.current_tick().saturating_sub(from_t);
             }
-            (adv.ran, adv.reran, tl.current_tick())
+            (adv.ran, adv.reran, adv.stalled, tl.current_tick())
         };
         for (slot, sched, inp) in captured {
             self.inputs.local_sent[slot].entry(sched).or_insert(inp);
         }
+        self.update_waiting_and_reruns(&ms, stalled, reran, now_ms);
         if local_mask != 0 {
             self.maybe_send_inputs(&ms, local_mask, current_tick, now_ms);
         }
-        (ran, reran)
+        (ran, reran, slowed, stalled)
     }
 
     fn maybe_send_inputs(
@@ -253,13 +259,14 @@ impl<G: Game> Peer<G> {
                 });
             }
         }
+        let (ping_stamp, advantage, echoes) = self.make_sync_fields(&other_players, now_ms);
         let dg = InputsDatagram {
             roster_epoch: ms.roster.epoch,
             current_tick,
-            ping_stamp: 0,
-            advantage: 0,
+            ping_stamp,
+            advantage,
             acks,
-            echoes: Vec::new(),
+            echoes,
             runs,
         };
         let hdr = Header {
