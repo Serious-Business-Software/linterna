@@ -12,7 +12,7 @@ workspace = true
 fixed = { path = "../fixed" }
 serde = { version = "1", features = ["derive"] }
 # Exact decimal parsing, so a launch context reads back from a replay exactly as the live session saw it (E4).
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 schemars = "1"
 thiserror = "2"
 miniz_oxide = "0.8"

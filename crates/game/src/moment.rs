@@ -15,6 +15,7 @@ use crate::launch::LaunchContext;
 use crate::replay::{GameReplay, supported_version};
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
 
 /// The longest link fragment written or read.
 pub const MAX_LINK_CHARS: usize = 8000;
@@ -26,6 +27,8 @@ pub const MAX_FILE_BYTES: usize = 16 << 20;
 pub const MAX_RUN_TICKS: u32 = 216_000;
 /// The longest file reference.
 pub const MAX_REFERENCE_CHARS: usize = 160;
+/// The most JSON a run's config and launch context may take together, checked before either is parsed.
+pub const MAX_CONFIG_BYTES: usize = 64 << 10;
 
 /// Why a link, run or reference was refused.
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
@@ -68,7 +71,7 @@ pub struct MomentRun {
 struct ReplayRun {
     version: u32,
     game: String,
-    config: serde_json::Value,
+    config: Box<RawValue>,
     seed: u32,
     #[serde(deserialize_with = "at_most_max_ticks")]
     inputs: Vec<Inputs>,
@@ -79,21 +82,22 @@ struct ReplayRun {
     #[serde(default, rename = "event_positions")]
     _event_positions: Option<serde::de::IgnoredAny>,
     #[serde(default)]
-    launch: Option<LaunchContext>,
+    launch: Option<Box<RawValue>>,
 }
 
 impl ReplayRun {
     fn into_run(self) -> Result<MomentRun, MomentError> {
+        let (config, launch) = settings(&self.config, self.launch.as_deref())?;
         let replay = GameReplay {
             version: self.version,
             game: self.game,
-            config: self.config,
+            config,
             seed: self.seed,
             inputs: self.inputs,
             hashes: Vec::new(),
             events: Vec::new(),
             event_positions: Default::default(),
-            launch: self.launch,
+            launch,
         };
         supported_version(&replay).map_err(|e| malformed(e.to_string()))?;
         Ok(MomentRun::from_replay(&replay))
@@ -105,38 +109,86 @@ const TOO_MANY_TICKS: &str = "more than MAX_RUN_TICKS inputs";
 
 /// A replay's inputs, refused as soon as they pass `MAX_RUN_TICKS`.
 fn at_most_max_ticks<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Inputs>, D::Error> {
-    struct Bounded;
-    impl<'de> serde::de::Visitor<'de> for Bounded {
-        type Value = Vec<Inputs>;
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("an array of inputs")
-        }
-        fn visit_seq<A: serde::de::SeqAccess<'de>>(
-            self,
-            mut seq: A,
-        ) -> Result<Vec<Inputs>, A::Error> {
-            let mut inputs = Vec::new();
-            while let Some(input) = seq.next_element()? {
-                if inputs.len() == MAX_RUN_TICKS as usize {
-                    return Err(serde::de::Error::custom(TOO_MANY_TICKS));
-                }
-                inputs.push(input);
-            }
-            Ok(inputs)
-        }
+    d.deserialize_seq(Bounded(|_: &Inputs| Ok(1)))
+}
+
+/// A run's `[count, input]` entries, refused as soon as their ticks pass `MAX_RUN_TICKS` or one counts zero.
+fn runs_of_at_most_max_ticks<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Vec<(u32, Inputs)>, D::Error> {
+    d.deserialize_seq(Bounded(|(count, _): &(u32, Inputs)| match count {
+        0 => Err("an input run of zero ticks"),
+        n => Ok(*n),
+    }))
+}
+
+/// Reads a sequence whose items stand for the ticks `ticks` gives, stopping past `MAX_RUN_TICKS`.
+struct Bounded<T>(fn(&T) -> Result<u32, &'static str>);
+
+impl<'de, T: Deserialize<'de>> serde::de::Visitor<'de> for Bounded<T> {
+    type Value = Vec<T>;
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an array of inputs")
     }
-    d.deserialize_seq(Bounded)
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Vec<T>, A::Error> {
+        let (mut items, mut total) = (Vec::new(), 0u32);
+        while let Some(item) = seq.next_element()? {
+            let ticks = (self.0)(&item).map_err(serde::de::Error::custom)?;
+            total = total.saturating_add(ticks);
+            if total > MAX_RUN_TICKS {
+                return Err(serde::de::Error::custom(TOO_MANY_TICKS));
+            }
+            items.push(item);
+        }
+        Ok(items)
+    }
+}
+
+/// A run's config and launch context, parsed only if their JSON is within `MAX_CONFIG_BYTES`.
+fn settings(
+    config: &RawValue,
+    launch: Option<&RawValue>,
+) -> Result<(serde_json::Value, Option<LaunchContext>), MomentError> {
+    let bytes = config.get().len() + launch.map_or(0, |l| l.get().len());
+    if bytes > MAX_CONFIG_BYTES {
+        return Err(config_too_large());
+    }
+    let config = serde_json::from_str(config.get()).map_err(|e| malformed(e.to_string()))?;
+    let launch = match launch {
+        Some(raw) => serde_json::from_str(raw.get()).map_err(|e| malformed(e.to_string()))?,
+        None => None,
+    };
+    Ok((config, launch))
+}
+
+fn config_too_large() -> MomentError {
+    MomentError::TooLarge {
+        what: "config",
+        limit: MAX_CONFIG_BYTES,
+    }
 }
 
 /// The JSON form of a run: its inputs as `[count, input]` runs of equal ticks, so held keys cost one entry.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Serialize)]
 struct Wire {
     game: String,
     config: serde_json::Value,
     seed: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     launch: Option<LaunchContext>,
+    inputs: Vec<(u32, Inputs)>,
+}
+
+/// [`Wire`] as read: config and launch context held as raw JSON until their size is checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireIn {
+    game: String,
+    config: Box<RawValue>,
+    seed: u32,
+    #[serde(default)]
+    launch: Option<Box<RawValue>>,
+    #[serde(deserialize_with = "runs_of_at_most_max_ticks")]
     inputs: Vec<(u32, Inputs)>,
 }
 
@@ -170,6 +222,26 @@ impl MomentRun {
         serde_json::to_string(&wire).unwrap_or_default()
     }
 
+    /// The run's JSON, if its reader would take it back: its config within `MAX_CONFIG_BYTES` and the whole within
+    /// `limit` bytes (else `TooLarge { what, limit: shown }`).
+    pub(crate) fn checked_json(
+        &self,
+        limit: usize,
+        what: &'static str,
+        shown: usize,
+    ) -> Result<String, MomentError> {
+        let launch = self.launch.as_ref().map(serde_json::to_string);
+        let launch = launch.transpose().map_err(|e| malformed(e.to_string()))?;
+        if self.config.to_string().len() + launch.map_or(0, |l| l.len()) > MAX_CONFIG_BYTES {
+            return Err(config_too_large());
+        }
+        let json = self.to_json();
+        if json.len() > limit {
+            return Err(MomentError::TooLarge { what, limit: shown });
+        }
+        Ok(json)
+    }
+
     /// Reads a run's JSON, or a full game replay's, refusing more than [`MAX_FILE_BYTES`] or [`MAX_RUN_TICKS`].
     pub fn from_json(text: &str) -> Result<MomentRun, MomentError> {
         if text.len() > MAX_FILE_BYTES {
@@ -182,8 +254,9 @@ impl MomentRun {
             what: "run",
             limit: MAX_RUN_TICKS as usize,
         };
-        let wire = match serde_json::from_str::<Wire>(text) {
+        let wire = match serde_json::from_str::<WireIn>(text) {
             Ok(wire) => wire,
+            Err(e) if e.to_string().starts_with(TOO_MANY_TICKS) => return Err(too_long),
             Err(e) => {
                 return match serde_json::from_str::<ReplayRun>(text) {
                     Ok(replay) => replay.into_run(),
@@ -192,25 +265,17 @@ impl MomentRun {
                 };
             }
         };
-        let mut total = 0u32;
-        for (count, _) in &wire.inputs {
-            if *count == 0 {
-                return Err(malformed("an input run of zero ticks"));
-            }
-            total = total.saturating_add(*count);
-            if total > MAX_RUN_TICKS {
-                return Err(too_long);
-            }
-        }
+        let total: u32 = wire.inputs.iter().map(|(count, _)| count).sum();
         let mut inputs = Vec::with_capacity(total as usize);
         for (count, input) in wire.inputs {
             inputs.extend(std::iter::repeat_n(input, count as usize));
         }
+        let (config, launch) = settings(&wire.config, wire.launch.as_deref())?;
         Ok(MomentRun {
             game: wire.game,
-            config: wire.config,
+            config,
             seed: wire.seed,
-            launch: wire.launch,
+            launch,
             inputs,
         })
     }
@@ -275,7 +340,8 @@ impl MomentLink {
                     });
                 }
                 check_tick(self.tick, run)?;
-                format!("{head}&run={}", pack(run.to_json().as_bytes()))
+                let json = run.checked_json(MAX_RUN_BYTES, "link", MAX_LINK_CHARS)?;
+                format!("{head}&run={}", pack(json.as_bytes()))
             }
         };
         if text.len() > MAX_LINK_CHARS {

@@ -1,6 +1,8 @@
 //! Replay stores, the link of a session's moment, and opening a moment as a paused, optionally verified session.
 
-use super::{MomentError, MomentLink, MomentRun, MomentSource, check_reference, check_tick};
+use super::{
+    MAX_FILE_BYTES, MomentError, MomentLink, MomentRun, MomentSource, check_reference, check_tick,
+};
 use crate::Game;
 use crate::session::Session;
 use fixed::StateHash;
@@ -75,8 +77,9 @@ pub fn link(
     match inline.to_fragment() {
         Err(MomentError::TooLarge { what: "link", .. }) => {
             check_tick(tick, run)?;
+            let json = run.checked_json(MAX_FILE_BYTES, "replay file", MAX_FILE_BYTES)?;
             let reference = reference_for(run, end);
-            store.keep(&reference, &run.to_json())?;
+            store.keep(&reference, &json)?;
             MomentLink {
                 tick,
                 end,
