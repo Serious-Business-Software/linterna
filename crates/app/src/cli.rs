@@ -135,8 +135,8 @@ pub struct EvaluateArgs {
     /// Runs in parallel; all cores but one when omitted.
     #[arg(long)]
     pub jobs: Option<u32>,
-    /// Runs per profile; the file's `budget.runs_per_eval` when omitted.
-    #[arg(long)]
+    /// Runs per profile, 1 to 1000000; the file's `budget.runs_per_eval` when omitted.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1_000_000))]
     pub runs: Option<u32>,
     /// Override one value of the base config: `<json-pointer>=<json>`.
     #[arg(long = "set")]

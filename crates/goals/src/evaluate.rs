@@ -53,6 +53,13 @@ pub fn evaluate_many(
             "an evaluation needs runs and a candidate",
         ));
     }
+    // The statistics' integer headroom assumes at most this many values per profile.
+    if runs.len() > crate::MAX_RUNS as usize {
+        return Err(GoalsError::invalid(
+            "runs",
+            "an evaluation runs at most 1000000 runs per profile",
+        ));
+    }
     let mut items = Vec::new();
     for c in 0..candidates.len() as u32 {
         for profile in &file.run_profiles {

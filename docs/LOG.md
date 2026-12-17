@@ -9199,3 +9199,13 @@ First failing test: `crates/goals/tests/kept_uneven_profiles.rs` (two profiles w
 Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R1b] Bounded run counts
+
+Plan: the review found that rule 2's limit on an evaluation's run count was not enforced: `goals evaluate --runs 20000000` was accepted and would run, although the statistics' integer headroom (`stats::mean`, `rates::wilson`) assumes at most a million values per profile; `--runs 0` gave the unhelpful "an evaluation needs runs and a candidate". `goals::evaluate` now refuses more than `MAX_RUNS` (1,000,000) runs per profile with `GoalsError::Invalid` before running anything, for every caller, and the command line's `--runs` takes 1 to 1,000,000 (clap names the flag and the range).
+
+First failing tests: `crates/goals/tests/run_count_limit.rs` (an evaluation of `MAX_RUNS + 1` runs is `Invalid` naming 1000000, before any run); on the parent it started running the 1,000,001 runs instead and was stopped after 10 minutes, which is the defect. `crates/app/tests/goals_runs_limit.rs` (`--runs 0` and `--runs 1000001` are refused naming `--runs`; 1000000 parses); failed on the parent with `--runs 0 was accepted`.
+
+Results: `cargo test -p goals --test run_count_limit` (1 passed); `cargo test -p app --test goals_runs_limit` (1 passed); `cargo clippy -p goals -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
