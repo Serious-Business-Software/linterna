@@ -1,16 +1,19 @@
-//! `linterna goals` (design by goals, rule 26): evaluate a goals file, writing the report and its kept replays into
-//! an output folder.
+//! `linterna goals` (design by goals, rule 26): evaluate a goals file and reproduce a report, writing the report, its
+//! kept replays, heat maps and difficulty curves into an output folder.
 
 use crate::Catalog;
-use crate::cli::{EvaluateArgs, GoalsArgs, GoalsCommand};
+use crate::cli::{EvaluateArgs, GoalsArgs, GoalsCommand, ReproduceArgs};
 use anyhow::{Context, anyhow, bail};
+use game::StateHasher;
 use goals::evaluate::evaluate as run_evaluation;
 use goals::exec::LocalPool;
+use goals::heat::HeatMap;
 use goals::report::{Report, Source, Timing, Tree};
-use goals::{Candidate, GoalRunner, GoalsFile, ResolvedFile, report_md};
+use goals::{Candidate, GoalRunner, GoalsFile, ResolvedFile, curve, report_md, svg};
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 /// Runs a `goals` command in the current directory, with progress on stderr and results on stdout.
@@ -19,6 +22,7 @@ pub fn run(catalog: &Catalog, args: GoalsArgs) -> anyhow::Result<()> {
     let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
     match args.command {
         GoalsCommand::Evaluate(a) => evaluate(catalog, &a, &root, &mut out, &mut err).map(|_| ()),
+        GoalsCommand::Reproduce(a) => reproduce(catalog, &a, &mut out, &mut err),
     }
 }
 
@@ -78,29 +82,62 @@ pub(crate) fn load(
         .map(|resolved| (runner, resolved))
 }
 
-/// The code a report was made with (rule 20). The game's crate comes from its type path; commits, trees, the
-/// `Cargo.lock` hash and the compiler are `"unknown"` here (read from `git` in DG-10a2), which `reproduce` treats
-/// like a dirty tree.
-pub(crate) fn source(catalog: &Catalog, game: &str, _root: &Path) -> Source {
+fn git(dir: &Path, args: &[&str]) -> Option<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).trim().to_string())
+}
+
+fn tree(dir: &Path) -> Tree {
+    match git(dir, &["status", "--porcelain"]) {
+        Some(s) if s.is_empty() => Tree::Clean,
+        Some(_) => Tree::Dirty,
+        None => Tree::Unknown,
+    }
+}
+
+/// The code a report was made with (rule 20): the engine checkout this binary was built from, and the game's checkout,
+/// taken to be `root`; `"unknown"` where `git` or a checkout is unavailable.
+pub(crate) fn source(catalog: &Catalog, game: &str, root: &Path) -> Source {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let registry = catalog.agent_registry(true);
     let type_path = registry
         .entries
         .iter()
         .find(|e| e.name == game)
         .map_or("unknown", |e| e.type_path);
+    let lock = std::fs::read(engine.join("Cargo.lock")).ok().map(|bytes| {
+        let mut h = StateHasher::new();
+        bytes.iter().for_each(|b| h.write_u32(u32::from(*b)));
+        h.finish().to_hex()
+    });
+    let rustc = Command::new("rustc")
+        .arg("--version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success());
     let unknown = || "unknown".to_string();
     Source {
-        engine_commit: unknown(),
-        engine_tree: Tree::Unknown,
+        engine_commit: git(&engine, &["rev-parse", "HEAD"]).unwrap_or_else(unknown),
+        engine_tree: tree(&engine),
         game_crate: type_path
             .split("::")
             .next()
             .unwrap_or("unknown")
             .to_string(),
-        game_commit: unknown(),
-        game_tree: Tree::Unknown,
-        cargo_lock: unknown(),
-        rustc: unknown(),
+        game_commit: git(root, &["rev-parse", "HEAD"]).unwrap_or_else(unknown),
+        game_tree: tree(root),
+        cargo_lock: lock.unwrap_or_else(unknown),
+        rustc: rustc.map_or_else(unknown, |o| {
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        }),
     }
 }
 
@@ -165,8 +202,8 @@ pub(crate) fn folder(
     Ok(folder)
 }
 
-/// Writes the report and everything it points to into `folder`: kept replays, `report.md` and `report.json` (last);
-/// returns `report.json`'s path.
+/// Writes the report and everything it points to into `folder`: kept replays, heat maps, curves, `report.md` and
+/// `report.json` (last); returns `report.json`'s path.
 pub(crate) fn write(
     report: &mut Report,
     runner: &GoalRunner,
@@ -176,6 +213,43 @@ pub(crate) fn write(
     std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     writeln!(err, "re-running kept runs with recording")?;
     report.keep_replays(runner, folder)?;
+    let file = report.provenance.file.clone();
+    let records = report
+        .evaluations
+        .last()
+        .map_or(&[][..], |r| &r.evaluation.records[..]);
+    for (i, spec) in file.file.report.heat_maps.iter().enumerate() {
+        HeatMap::build(spec, i as u16, records)?.write(folder)?;
+        if spec.over_capture {
+            writeln!(
+                err,
+                "heat map {}: drawing over a capture is not supported yet; wrote the plain map",
+                spec.name
+            )?;
+        }
+    }
+    let curves = curve::curves(&file, records);
+    if let Some(metric) = curves.first().map(|c| c.metric.clone()) {
+        let series: Vec<(String, Vec<(i64, u32)>)> = curves
+            .iter()
+            .map(|c| (c.profile.clone(), c.points.clone()))
+            .collect();
+        let chart = svg::line_chart(
+            &format!("Runs reaching each {metric}"),
+            &metric,
+            "runs reaching it, per mille",
+            &series,
+        );
+        std::fs::write(
+            folder.join(format!("curve-{metric}.csv")),
+            curve::csv(&curves),
+        )?;
+        std::fs::write(
+            folder.join(format!("curve-{metric}-stops.csv")),
+            curve::stops_csv(&curves),
+        )?;
+        std::fs::write(folder.join(format!("curve-{metric}.svg")), chart)?;
+    }
     report_md::write_markdown(report, folder)?;
     Ok(report.write_json(folder)?)
 }
@@ -213,4 +287,38 @@ pub fn evaluate(
     let path = write(&mut report, &runner, &folder, err)?;
     writeln!(out, "{}", path.display())?;
     Ok(path)
+}
+
+/// `linterna goals reproduce`: re-runs a report's evaluations and checks their records and digests (rule 20).
+pub fn reproduce(
+    catalog: &Catalog,
+    args: &ReproduceArgs,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> anyhow::Result<()> {
+    let report = Report::from_json(&read(&args.report)?)
+        .with_context(|| format!("reading {}", args.report.display()))?;
+    let runner = runner_for(catalog, &report.game, &report.bot)?;
+    let n = report.evaluations.len();
+    writeln!(err, "re-running {n} evaluations")?;
+    let found = goals::reproduce::reproduce(&report, &runner, &mut LocalPool::new(args.jobs))?;
+    for w in &found.warnings {
+        writeln!(err, "warning: {w}")?;
+    }
+    if let Some(m) = found.mismatch {
+        let profiles: Vec<&String> = report.provenance.file.file.profiles.keys().collect();
+        let profile = profiles
+            .get(usize::from(m.profile))
+            .map_or("?", |p| p.as_str());
+        bail!(
+            "evaluation {} does not reproduce: run {} of profile {profile} differs from the report",
+            m.evaluation,
+            m.run
+        );
+    }
+    writeln!(
+        out,
+        "reproduced: {n} evaluations match their records and digests"
+    )?;
+    Ok(())
 }

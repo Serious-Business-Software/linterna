@@ -67,7 +67,7 @@ pub enum Subcommands {
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
     Mcp(RootArgs),
-    /// Design by goals: evaluate a goals file with a game's bots.
+    /// Design by goals: evaluate a goals file with a game's bots, or reproduce a report.
     Goals(GoalsArgs),
 }
 
@@ -81,6 +81,8 @@ pub struct GoalsArgs {
 pub enum GoalsCommand {
     /// Evaluate the base config of a goals file and write a report; prints the report's path last.
     Evaluate(EvaluateArgs),
+    /// Re-run a report's evaluations and check their records and digests.
+    Reproduce(ReproduceArgs),
 }
 
 #[derive(Args, Debug, Clone)]
@@ -99,6 +101,15 @@ pub struct EvaluateArgs {
     /// Override one value of the base config: `<json-pointer>=<json>`.
     #[arg(long = "set")]
     pub set: Vec<String>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct ReproduceArgs {
+    /// A report's `report.json`.
+    pub report: PathBuf,
+    /// Runs in parallel; all cores but one when omitted.
+    #[arg(long)]
+    pub jobs: Option<u32>,
 }
 
 /// Where the agent front ends may read and write files.

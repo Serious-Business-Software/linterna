@@ -9069,3 +9069,13 @@ First failing test: `crates/app/tests/goals_cli.rs` (test 24's `evaluate` cases 
 Results: `cargo test -p app --test goals_cli` (3 passed); `cargo test -p app` (all passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-10a2] The command line: provenance, figures and reproduce
+
+Plan: the second part of the plan's DG-10a. Provenance comes from the machine (rule 20): the engine's commit and tree from `git rev-parse HEAD` and `git status --porcelain` in the checkout the binary was built from, the game's from the current directory, the `Cargo.lock` hash through the engine's `StateHasher`, and `rustc --version`, each `"unknown"` where `git`, the checkout or the compiler is unavailable. The output folder gains the heat maps (`heat-<name>.json` and `.png`; a map asking for `over_capture` is written plain with a note on stderr, see below) and, for a `Progress` metric, `curve-<metric>.csv`, `curve-<metric>-stops.csv` and `curve-<metric>.svg` (rule 18). `linterna goals reproduce <report.json> [--jobs N]` finds the report's bot, re-runs its evaluations through `goals::reproduce`, prints its warnings to stderr, and fails naming the evaluation, the run and the profile of the first record that differs. Ruling: compositing a heat map over `linterna game-capture` (`over_capture`) is left for later, as it needs the renderer in the goals path; the plain map is written and stderr says so. Cost if wrong: one more step. Also: DG-10a1's test asserted that the engine commit was `"unknown"`, which this step makes false; since DG-10a1 was still the branch tip and not yet gated, that one assertion was removed from DG-10a1 by amending it (force-pushed with a lease on the step branch), so no committed test changes here.
+
+First failing test: `crates/app/tests/goals_cli_reproduce.rs` (test 24's `reproduce` cases: the folder has the heat map and curve files with the expected CSV header, the engine's provenance is a 40-digit commit with a known tree, a 16-digit lock hash and a `rustc` version, and a folder outside any checkout has an unknown game commit; `reproduce` passes on a fresh report and, with one record edited, names its run and profile; the command line parses `reproduce`); fails to compile on the parent (`E0432` unresolved `app::cli::ReproduceArgs` and `app::goals_cmd::reproduce`, `E0599` no `GoalsCommand::Reproduce`).
+
+Results: `cargo test -p app --test goals_cli --test goals_cli_reproduce` (6 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
