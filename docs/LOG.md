@@ -9089,3 +9089,13 @@ First failing test: `crates/app/tests/goals_cli_tune.rs` (test 24's `tune` and `
 Results: `cargo test -p app --test goals_cli_tune` (4 passed); `cargo test -p app --test goals_cli --test goals_cli_reproduce --test goal_bot_registry --test goal_bots_registered` (all passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-11a] The output folder moves into goals
+
+Plan: the plan's DG-11 (the agent's `goals` command) needs the output folder the command line writes, and the agent cannot depend on `app`, so DG-11 is split: DG-11a (this step) moves the folder's naming, the other-report check and the writing (kept replays, heat maps, curves, `report.md`, `report.json`) from `app::goals_cmd` into a new `goals::output` (`stem`, `default_folder`, `holds_other_report`, `write_all` with a note callback), and the command line now calls it, keeping its own `--out` handling and its refusal naming `--out`; DG-11b adds the agent command on top. No behavior changes: the DG-10 command-line tests pass unchanged.
+
+First failing test: `crates/goals/tests/output_folder.rs` (the stem rule; the folder is `.linterna/goals/<stem>-<digest>` under the root; an empty folder holds no other report; `write_all` writes `report.json` last with `report.md`, the heat map, the curve files and the kept replays and reports notes; a report differing only in provenance is not another report, one from another config is); fails to compile on the parent (`E0432` unresolved import `goals::output`).
+
+Results: `cargo test -p goals --test output_folder` (2 passed); `cargo test -p goals` (all passed); `cargo test -p app --test goals_cli --test goals_cli_reproduce --test goals_cli_tune` (10 passed); `cargo clippy -p app -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

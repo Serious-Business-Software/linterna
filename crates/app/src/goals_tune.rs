@@ -2,13 +2,12 @@
 
 use crate::Catalog;
 use crate::cli::{EvaluateArgs, QueryArgs, TuneArgs};
-use crate::goals_cmd::{
-    folder, load, read, report_evaluation, runner_for, source, stem, timing, write,
-};
+use crate::goals_cmd::{folder, load, read, report_evaluation, runner_for, source, timing, write};
 use anyhow::{Context, bail};
 use goals::Candidate;
 use goals::evaluate::evaluate as run_evaluation;
 use goals::exec::LocalPool;
+use goals::output::stem;
 use goals::report::Report;
 use goals::search_log::SearchLog;
 use goals::tune::{Phase, TuneStep};

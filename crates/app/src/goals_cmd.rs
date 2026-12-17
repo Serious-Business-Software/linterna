@@ -7,9 +7,9 @@ use anyhow::{Context, anyhow, bail};
 use game::StateHasher;
 use goals::evaluate::{Evaluation, evaluate as run_evaluation};
 use goals::exec::LocalPool;
-use goals::heat::HeatMap;
+use goals::output::{self, stem};
 use goals::report::{Report, Source, Timing, Tree};
-use goals::{Candidate, GoalRunner, GoalsFile, ResolvedFile, curve, report_md, svg};
+use goals::{Candidate, GoalRunner, GoalsFile, ResolvedFile};
 use serde_json::Value;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -161,23 +161,6 @@ pub(crate) fn timing(start: Instant, started: SystemTime, runs: u64) -> Timing {
     }
 }
 
-/// `pong` for `pong.goals.json`.
-pub(crate) fn stem(path: &Path) -> String {
-    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("goals");
-    let name = name.strip_suffix(".json").unwrap_or(name);
-    name.strip_suffix(".goals").unwrap_or(name).to_string()
-}
-
-fn comparable(v: &Value) -> Value {
-    let mut v = v.clone();
-    if let Some(o) = v.as_object_mut() {
-        for key in ["timing", "provenance", "kept"] {
-            o.remove(key);
-        }
-    }
-    v
-}
-
 /// The output folder: `out`, or `<root>/.linterna/goals/<stem>-<digest>/`, which may be overwritten only by the same
 /// report (differing under `timing` and `provenance` at most).
 pub(crate) fn folder(
@@ -189,77 +172,28 @@ pub(crate) fn folder(
     if let Some(out) = out {
         return Ok(out.to_path_buf());
     }
-    let digest = report
-        .evaluations
-        .last()
-        .map_or_else(String::new, |r| r.evaluation.digest.to_hex());
-    let folder = root
-        .join(".linterna/goals")
-        .join(format!("{stem}-{digest}"));
-    let existing = folder.join("report.json");
-    if existing.exists() {
-        let old: Option<Value> = serde_json::from_str(&read(&existing)?).ok();
-        if old.as_ref().map(comparable) != Some(comparable(&serde_json::to_value(report)?)) {
-            bail!(
-                "{} holds a different report; pass --out {} to overwrite it",
-                folder.display(),
-                folder.display()
-            );
-        }
+    let folder = output::default_folder(root, stem, report);
+    if output::holds_other_report(&folder, report)? {
+        let shown = folder.display();
+        bail!("{shown} holds a different report; pass --out {shown} to overwrite it");
     }
     Ok(folder)
 }
 
-/// Writes the report and everything it points to into `folder`: kept replays, heat maps, curves, `report.md` and
-/// `report.json` (last); returns `report.json`'s path.
+/// Writes the report and everything it points to into `folder` (see `goals::output::write_all`), with its notes on
+/// stderr; returns `report.json`'s path.
 pub(crate) fn write(
     report: &mut Report,
     runner: &GoalRunner,
     folder: &Path,
     err: &mut dyn Write,
 ) -> anyhow::Result<PathBuf> {
-    std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-    writeln!(err, "re-running kept runs with recording")?;
-    report.keep_replays(runner, folder)?;
-    let file = report.provenance.file.clone();
-    let records = report
-        .evaluations
-        .last()
-        .map_or(&[][..], |r| &r.evaluation.records[..]);
-    for (i, spec) in file.file.report.heat_maps.iter().enumerate() {
-        HeatMap::build(spec, i as u16, records)?.write(folder)?;
-        if spec.over_capture {
-            writeln!(
-                err,
-                "heat map {}: drawing over a capture is not supported yet; wrote the plain map",
-                spec.name
-            )?;
-        }
+    let mut notes = Vec::new();
+    let path = output::write_all(report, runner, folder, &mut |n| notes.push(n));
+    for n in notes {
+        writeln!(err, "{n}")?;
     }
-    let curves = curve::curves(&file, records);
-    if let Some(metric) = curves.first().map(|c| c.metric.clone()) {
-        let series: Vec<(String, Vec<(i64, u32)>)> = curves
-            .iter()
-            .map(|c| (c.profile.clone(), c.points.clone()))
-            .collect();
-        let chart = svg::line_chart(
-            &format!("Runs reaching each {metric}"),
-            &metric,
-            "runs reaching it, per mille",
-            &series,
-        );
-        std::fs::write(
-            folder.join(format!("curve-{metric}.csv")),
-            curve::csv(&curves),
-        )?;
-        std::fs::write(
-            folder.join(format!("curve-{metric}-stops.csv")),
-            curve::stops_csv(&curves),
-        )?;
-        std::fs::write(folder.join(format!("curve-{metric}.svg")), chart)?;
-    }
-    report_md::write_markdown(report, folder)?;
-    Ok(report.write_json(folder)?)
+    Ok(path?)
 }
 
 /// `linterna goals evaluate`: evaluates the base config (with `--set` overrides) and writes a report; prints the

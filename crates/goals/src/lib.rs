@@ -18,6 +18,7 @@ pub mod goal_check;
 pub mod heat;
 pub mod keep;
 pub mod metrics;
+pub mod output;
 pub mod param;
 pub mod presets;
 pub mod profile;
