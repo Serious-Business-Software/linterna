@@ -208,7 +208,7 @@ struct GameRunner<G: Game> {
     recorder: ScopeRecorder,
     /// Runner-side developer console toggled with Backquote.
     console: DevConsole,
-    /// Set whenever the console opens so held game keys are cleared on the next frame.
+    /// Set whenever the console opens so held game controls are cleared on the next frame.
     console_opened: bool,
     /// Sound captions, when they are on and there is an audio player.
     #[cfg(feature = "audio")]
@@ -320,6 +320,7 @@ impl<G: Game> GameRunner<G> {
         {
             self.touch.hide();
         }
+        let suppress_controls = self.console.is_open() || self.console_opened;
         let mut touched = Vec::new();
         #[cfg(target_os = "ios")]
         {
@@ -328,17 +329,34 @@ impl<G: Game> GameRunner<G> {
             self.keyboard.update(&held, &mut touched);
         }
         // Keys from a hardware keyboard on iOS come first; the touch controls' keys mean the player touched.
-        if let Some(kind) = touched.iter().rev().find_map(crate::platform::input_kind) {
+        if !suppress_controls
+            && let Some(kind) = touched.iter().rev().find_map(crate::platform::input_kind)
+        {
             self.platform.last_input = kind;
         }
-        let before = touched.len();
-        self.touch.drain(&mut touched);
-        self.pointer.drain(&mut touched);
-        if touched.len() > before {
-            self.platform.last_input = InputKind::Touch;
-        }
-        for event in touched {
-            self.input.push_device(event);
+        if suppress_controls {
+            self.touch.release_all();
+            self.pointer.release_all();
+            self.touch.drain(&mut touched);
+            // Drain any split release tail queued by TouchPointer without forwarding to game input.
+            let mut discarded = Vec::new();
+            loop {
+                let len = discarded.len();
+                self.pointer.drain(&mut discarded);
+                if discarded.len() == len {
+                    break;
+                }
+            }
+        } else {
+            let before = touched.len();
+            self.touch.drain(&mut touched);
+            self.pointer.drain(&mut touched);
+            if touched.len() > before {
+                self.platform.last_input = InputKind::Touch;
+            }
+            for event in touched {
+                self.input.push_device(event);
+            }
         }
         #[cfg(all(target_os = "ios", feature = "audio"))]
         self.audio_session(None);
@@ -355,17 +373,19 @@ impl<G: Game> GameRunner<G> {
         }
         // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
         self.input.take_text(&mut Vec::new());
-        let used = self
-            .input
-            .adapter_events()
-            .iter()
-            .rev()
-            .find_map(|e| match e {
-                input::HostEvent::Device(d) => crate::platform::input_kind(d),
-                _ => None,
-            });
-        if let Some(kind) = used {
-            self.platform.last_input = kind;
+        if !clear_inputs {
+            let used = self
+                .input
+                .adapter_events()
+                .iter()
+                .rev()
+                .find_map(|e| match e {
+                    input::HostEvent::Device(d) => crate::platform::input_kind(d),
+                    _ => None,
+                });
+            if let Some(kind) = used {
+                self.platform.last_input = kind;
+            }
         }
         #[cfg(feature = "audio")]
         if let Some(captions) = self.captions.as_mut() {
@@ -906,7 +926,7 @@ impl<G: Game> GameRunner<G> {
                     }
                     _ => None,
                 };
-                if route_dev_key(
+                let consumed = route_dev_key(
                     &mut self.console,
                     &mut self.debug,
                     &self.profiler,
@@ -920,7 +940,11 @@ impl<G: Game> GameRunner<G> {
                     },
                     ConsoleTarget::Desktop,
                     self.live.session(),
-                ) {
+                );
+                if !self.debug.is_shown() || !self.debug.is_profiler() {
+                    self.profiler.invalidate_cache();
+                }
+                if consumed {
                     return;
                 }
             }
@@ -1162,6 +1186,9 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         match &event {
             WindowEvent::Touch(t) => {
+                if self.console.is_open() {
+                    return;
+                }
                 let phase = match t.phase {
                     winit::event::TouchPhase::Started => TouchPhase::Start,
                     winit::event::TouchPhase::Moved => TouchPhase::Move,

@@ -81,7 +81,7 @@ pub struct DevKeyEvent<'a> {
 /// Precedence:
 /// 1. Open console consumes all keys (and executes submitted commands).
 /// 2. Closed console toggles on plain `Backquote` only when `!event.ui_editing`; while editing UI
-///    text, modifiers and deferred close-key releases stay synced passively.
+///    text, modifiers and deferred close-key repeats and releases stay synced passively.
 /// 3. Debug overlay (`F3` / `F4`) consumes its keys when enabled.
 /// 4. Everything else returns `false` and continues to UI and game input.
 ///

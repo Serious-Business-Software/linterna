@@ -216,10 +216,15 @@ impl<G: Game> Player<G> {
             }
         }
         if let Some(touch) = self.touch.as_ref() {
+            if self.dev.console.is_open() {
+                touch.cancel();
+            }
             let mut events = Vec::new();
             touch.drain(&mut events);
-            for event in events {
-                self.host.push(event);
+            if !self.dev.console.is_open() {
+                for event in events {
+                    self.host.push(event);
+                }
             }
         }
         let mut text = self.text_queue.borrow_mut();

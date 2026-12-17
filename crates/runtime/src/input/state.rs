@@ -28,6 +28,7 @@ pub struct LiveState {
     pad_tapped: [HashSet<DigitalSource>; 4],
     mouse: InputState,
     gestures: Gestures,
+    viewport: [u32; 2],
     capture: Capture,
     focused: bool,
     text: Vec<TextEvent>,
@@ -52,6 +53,7 @@ impl LiveState {
             pad_tapped: Default::default(),
             mouse: InputState::new(Default::default()),
             gestures,
+            viewport,
             capture: Capture::Play,
             focused: true,
             text: Vec::new(),
@@ -188,12 +190,16 @@ impl LiveInputState for LiveState {
         for axes in &mut self.pad_axes {
             axes.clear();
         }
+        self.gestures.reset(self.viewport);
     }
 
     fn ingest(&mut self, event: &HostEvent, viewport: [u32; 2]) {
         use DeviceEvent as D;
         match event {
-            HostEvent::Viewport(_) => self.gestures.reset(viewport),
+            HostEvent::Viewport(_) => {
+                self.viewport = viewport;
+                self.gestures.reset(viewport);
+            }
             HostEvent::Capture(capture) if *capture != self.capture => {
                 self.keys.clear();
                 self.tapped.retain(|s| !matches!(s, DigitalSource::Key(_)));
