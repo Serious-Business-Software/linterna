@@ -3,6 +3,7 @@
 
 use crate::query::Condition;
 use crate::repro::BugBundle;
+use fixed::StateHash;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -99,7 +100,7 @@ pub fn source(spec: &TestSpec, stem: &str) -> String {
     let b = spec.bundle;
     let one_line = |s: &str| {
         s.chars()
-            .map(|c| if c.is_control() { ' ' } else { c })
+            .map(|c| if shown(c) { c } else { ' ' })
             .collect::<String>()
     };
     let note = match &b.note {
@@ -121,10 +122,19 @@ pub fn source(spec: &TestSpec, stem: &str) -> String {
         ("NOTE", note),
         ("VERSION", version),
         ("GAME", one_line(&b.game)),
-        ("ENGINE", one_line(&b.engine_version)),
+        (
+            "ENGINE",
+            match b.engine_version.as_str() {
+                "" => "version unknown".to_string(),
+                v => one_line(v),
+            },
+        ),
         ("NAME", format!("{}_t{}", ident(&b.game), b.tick)),
         ("TICK", b.tick.to_string()),
-        ("HASH", one_line(&b.hash)),
+        (
+            "HASH",
+            StateHash::from_hex(&b.hash).map_or_else(|| one_line(&b.hash), |h| h.to_hex()),
+        ),
         ("TYPE", spec.game_type.to_string()),
         ("API", spec.api.to_string()),
         ("STEM", stem.to_string()),
@@ -132,6 +142,13 @@ pub fn source(spec: &TestSpec, stem: &str) -> String {
         ("QUERY", one_line(&query)),
     ];
     fill(&text, &values)
+}
+
+/// Whether `c` may appear in a generated comment: not a control character, and not one of the Unicode marks
+/// that reorder text (rustc refuses those in comments).
+fn shown(c: char) -> bool {
+    !c.is_control()
+        && !matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
 /// Replaces each `@KEY@` in `template` with its value in one pass, so a value is never read as a marker.
@@ -188,7 +205,10 @@ pub fn write(tests_dir: &Path, spec: &TestSpec) -> std::io::Result<Written> {
     let data = data_dir.join(format!("{stem}.json"));
     new_file(&data, &spec.bundle.to_json())?;
     let test = tests_dir.join(format!("{stem}.rs"));
-    new_file(&test, &source(spec, &stem))?;
+    if let Err(e) = new_file(&test, &source(spec, &stem)) {
+        let _ = std::fs::remove_file(&data);
+        return Err(e);
+    }
     let harness = tests_dir.join("suite/main.rs");
     let harness = match harness.is_file() {
         true => {
@@ -197,7 +217,11 @@ pub fn write(tests_dir: &Path, spec: &TestSpec) -> std::io::Result<Written> {
                 text.push('\n');
             }
             text.push_str(&format!("#[path = \"../{stem}.rs\"]\nmod {stem};\n"));
-            std::fs::write(&harness, text)?;
+            let temp = harness.with_file_name(format!(".main.rs.{}.tmp", std::process::id()));
+            new_file(&temp, &text)?;
+            std::fs::rename(&temp, &harness).inspect_err(|_| {
+                let _ = std::fs::remove_file(&temp);
+            })?;
             Some(harness)
         }
         false => None,

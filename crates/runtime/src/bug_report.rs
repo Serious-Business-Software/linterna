@@ -39,7 +39,10 @@ pub fn write<G: Game>(
     let state = serde_json::to_string_pretty(&session.state_json()?)?;
     std::fs::write(folder.join("state.json"), state + "\n")?;
     let bundle = game::repro::BugBundle::of(session, None)?;
-    std::fs::write(folder.join(game::repro::BUNDLE_FILE), bundle.to_json())?;
+    std::fs::write(
+        folder.join(game::repro::BUNDLE_FILE),
+        bundle.to_compact_json(),
+    )?;
     if let Some(image) = screenshot {
         image.write_png(&folder.join("screenshot.png"))?;
     }

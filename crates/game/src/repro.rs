@@ -45,6 +45,11 @@ impl BugBundle {
         session: &Session<G>,
         note: Option<String>,
     ) -> Result<BugBundle, SessionError> {
+        if let Some(at) = session.edited_at() {
+            return Err(SessionError::Parse(format!(
+                "the state was edited at tick {at}, so its replay cannot reach the reported state"
+            )));
+        }
         let mut replay = session.try_record()?;
         let tick = session.tick_index();
         let kept = tick as usize;
@@ -120,6 +125,13 @@ impl BugBundle {
     /// The bundle as pretty JSON with a final newline, the form written to disk.
     pub fn to_json(&self) -> String {
         let mut text = serde_json::to_string_pretty(self).unwrap_or_default();
+        text.push('\n');
+        text
+    }
+
+    /// The bundle as JSON on one line, the smaller form a report folder holds.
+    pub fn to_compact_json(&self) -> String {
+        let mut text = serde_json::to_string(self).unwrap_or_default();
         text.push('\n');
         text
     }
