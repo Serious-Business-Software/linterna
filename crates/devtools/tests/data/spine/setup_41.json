@@ -1,0 +1,30 @@
+{
+"skeleton": { "hash": "hand-written", "spine": "4.1.24", "x": -40.5, "y": -2, "width": 81, "height": 210.25, "images": "./images/", "audio": "" },
+"bones": [
+	{ "name": "root" },
+	{ "name": "hip", "parent": "root", "y": 120.5, "color": "ff0000ff" },
+	{ "name": "torso", "parent": "hip", "length": 60.25, "rotation": 90, "scaleX": 1.25, "shearY": -7.5 },
+	{ "name": "head", "parent": "torso", "x": 61.3, "length": 30, "transform": "noScale" },
+	{ "name": "arm", "parent": "torso", "x": 50, "y": -3.3, "length": 42, "rotation": -100.125, "transform": "noRotationOrReflection" },
+	{ "name": "hand", "parent": "arm", "x": 42, "length": 10, "transform": "onlyTranslation" },
+	{ "name": "thigh", "parent": "hip", "length": 50, "rotation": -95, "scaleY": -1 },
+	{ "name": "shin", "parent": "thigh", "x": 50, "length": 48.5, "rotation": 10, "shearX": 0.5 },
+	{ "name": "target", "parent": "root", "x": 20, "y": 3, "color": "ff3f00ff" },
+	{ "name": "aim", "parent": "root", "x": 80, "y": 150 }
+],
+"slots": [
+	{ "name": "leg", "bone": "thigh" },
+	{ "name": "body", "bone": "torso", "color": "ffe0c0ff" },
+	{ "name": "face", "bone": "head", "color": "FFFFFF80", "blend": "normal" },
+	{ "name": "hand", "bone": "hand" }
+],
+"ik": [
+	{ "name": "point", "order": 2, "bones": [ "torso" ], "target": "aim", "mix": 0.75 },
+	{ "name": "leg", "order": 1, "bones": [ "thigh", "shin" ], "target": "target", "bendPositive": false }
+],
+"events": {
+	"step": { "int": 1, "string": "left" },
+	"shout": { "float": 0.5, "audio": "shout.ogg", "volume": 0.8, "balance": -0.2 },
+	"land": { "int": -3 }
+}
+}

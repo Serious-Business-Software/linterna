@@ -4,6 +4,8 @@
 //! `skel` runtime does not have is an error naming it, unless the caller lists it to be ignored, which drops it
 //! with a warning; every such feature in a file is reported in one error.
 
+pub mod spine;
+
 use fixed::{decimal_product_scaled, decimal_scaled};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
