@@ -16,7 +16,7 @@ default = ["window"]
 window = ["linterna/window"]
 
 [dependencies]
-linterna = { path = "../linterna", default-features = false, features = ["audio", "gamepad"] }
+linterna = { path = "../linterna", default-features = false, features = ["audio", "gamepad", "skel"] }
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
 anyhow = "1"

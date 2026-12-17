@@ -102,6 +102,13 @@ const GAMES: &[Registered] = &[
         "Platformer sample: run with the x axis, jump with Action, collect three coins.",
     )
     .preview(),
+    #[cfg(feature = "fixtures")]
+    game::<samples::skel_demo::SkelDemo>(
+        include_str!("../../samples/skel_demo.json"),
+        "Skeletal animation preview: a skeleton walks, reaches with IK and fires step events; the x axis turns it, \
+         Action plays hurt, Secondary toggles the aim layer. State /hero/bones holds every bone.",
+    )
+    .preview(),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,

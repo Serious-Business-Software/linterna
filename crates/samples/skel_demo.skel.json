@@ -1,0 +1,795 @@
+{
+  "version": 1,
+  "name": "skel_demo",
+  "bones": [
+    {
+      "name": "root",
+      "length": 0,
+      "setup": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "hip",
+      "parent": 0,
+      "length": 0,
+      "setup": {
+        "x": 0,
+        "y": 131072,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "torso",
+      "parent": 1,
+      "length": 65536,
+      "setup": {
+        "x": 0,
+        "y": 0,
+        "rotation": 5898240,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "head",
+      "parent": 2,
+      "length": 32768,
+      "setup": {
+        "x": 65536,
+        "y": 0,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "arm",
+      "parent": 2,
+      "length": 65536,
+      "setup": {
+        "x": 52429,
+        "y": 0,
+        "rotation": -5898240,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "leg_l",
+      "parent": 1,
+      "length": 65536,
+      "setup": {
+        "x": 0,
+        "y": 0,
+        "rotation": -5242880,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "leg_r",
+      "parent": 1,
+      "length": 65536,
+      "setup": {
+        "x": 0,
+        "y": 0,
+        "rotation": -6553600,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "foot_l",
+      "parent": 5,
+      "length": 0,
+      "setup": {
+        "x": 131072,
+        "y": 0,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "foot_r",
+      "parent": 6,
+      "length": 0,
+      "setup": {
+        "x": 131072,
+        "y": 0,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    },
+    {
+      "name": "reach",
+      "parent": 0,
+      "length": 0,
+      "setup": {
+        "x": 98304,
+        "y": 163840,
+        "rotation": 0,
+        "scale_x": 65536,
+        "scale_y": 65536,
+        "shear_x": 0,
+        "shear_y": 0
+      },
+      "inherit": "normal"
+    }
+  ],
+  "slots": [
+    {
+      "name": "leg_r",
+      "bone": 6,
+      "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+      },
+      "attachment": "leg"
+    },
+    {
+      "name": "body",
+      "bone": 2,
+      "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+      },
+      "attachment": "body"
+    },
+    {
+      "name": "leg_l",
+      "bone": 5,
+      "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+      },
+      "attachment": "leg"
+    },
+    {
+      "name": "head",
+      "bone": 3,
+      "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+      },
+      "attachment": "head"
+    },
+    {
+      "name": "arm",
+      "bone": 4,
+      "color": {
+        "r": 255,
+        "g": 255,
+        "b": 255,
+        "a": 255
+      },
+      "attachment": "arm"
+    },
+    {
+      "name": "shadow",
+      "bone": 0,
+      "color": {
+        "r": 0,
+        "g": 0,
+        "b": 0,
+        "a": 96
+      }
+    }
+  ],
+  "skins": [
+    {
+      "name": "default",
+      "attachments": [
+        {
+          "slot": 0,
+          "name": "leg",
+          "attachment": {
+            "region": {
+              "sprite": "leg",
+              "frame": 0,
+              "local": {
+                "x": 65536,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                65536,
+                16384
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        },
+        {
+          "slot": 1,
+          "name": "body",
+          "attachment": {
+            "region": {
+              "sprite": "body",
+              "frame": 0,
+              "local": {
+                "x": 32768,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                32768,
+                32768
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        },
+        {
+          "slot": 2,
+          "name": "leg",
+          "attachment": {
+            "region": {
+              "sprite": "leg",
+              "frame": 0,
+              "local": {
+                "x": 65536,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                65536,
+                16384
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        },
+        {
+          "slot": 3,
+          "name": "head",
+          "attachment": {
+            "region": {
+              "sprite": "head",
+              "frame": 0,
+              "local": {
+                "x": 0,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                32768,
+                32768
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        },
+        {
+          "slot": 3,
+          "name": "head_hurt",
+          "attachment": {
+            "region": {
+              "sprite": "head",
+              "frame": 1,
+              "local": {
+                "x": 0,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                32768,
+                32768
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        },
+        {
+          "slot": 4,
+          "name": "arm",
+          "attachment": {
+            "region": {
+              "sprite": "arm",
+              "frame": 0,
+              "local": {
+                "x": 32768,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                32768,
+                13107
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        },
+        {
+          "slot": 5,
+          "name": "shadow",
+          "attachment": {
+            "region": {
+              "sprite": "shadow",
+              "frame": 0,
+              "local": {
+                "x": 0,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                65536,
+                16384
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "armor",
+      "attachments": [
+        {
+          "slot": 1,
+          "name": "body",
+          "attachment": {
+            "region": {
+              "sprite": "armor",
+              "frame": 0,
+              "local": {
+                "x": 32768,
+                "y": 0,
+                "rotation": 0,
+                "scale_x": 65536,
+                "scale_y": 65536,
+                "shear_x": 0,
+                "shear_y": 0
+              },
+              "half": [
+                39322,
+                39322
+              ],
+              "color": {
+                "r": 255,
+                "g": 255,
+                "b": 255,
+                "a": 255
+              }
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "animations": [
+    {
+      "name": "aim",
+      "duration_us": 500000,
+      "timelines": [
+        {
+          "bone": {
+            "bone": 4,
+            "channel": "rotate",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 0
+              },
+              {
+                "time_us": 500000,
+                "value": 2949120
+              }
+            ]
+          }
+        },
+        {
+          "bone": {
+            "bone": 2,
+            "channel": "rotate",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 0
+              },
+              {
+                "time_us": 500000,
+                "value": -655360
+              }
+            ]
+          }
+        },
+        {
+          "bone": {
+            "bone": 4,
+            "channel": "scale_x",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 65536
+              },
+              {
+                "time_us": 500000,
+                "value": 98304
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "hurt",
+      "duration_us": 300000,
+      "timelines": [
+        {
+          "attachment": {
+            "slot": 3,
+            "keys": [
+              [
+                0,
+                "head_hurt"
+              ],
+              [
+                300000,
+                "head"
+              ]
+            ]
+          }
+        },
+        {
+          "color": {
+            "slot": 3,
+            "channel": "g",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 64
+              },
+              {
+                "time_us": 300000,
+                "value": 255
+              }
+            ]
+          }
+        },
+        {
+          "color": {
+            "slot": 3,
+            "channel": "b",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 64
+              },
+              {
+                "time_us": 300000,
+                "value": 255
+              }
+            ]
+          }
+        },
+        {
+          "draw_order": {
+            "keys": [
+              [
+                0,
+                [
+                  0,
+                  4,
+                  1,
+                  2,
+                  3,
+                  5
+                ]
+              ],
+              [
+                300000,
+                null
+              ]
+            ]
+          }
+        },
+        {
+          "event": {
+            "keys": [
+              [
+                0,
+                1,
+                {
+                  "int": 5
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "idle",
+      "duration_us": 2000000,
+      "timelines": [
+        {
+          "bone": {
+            "bone": 1,
+            "channel": "y",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 0,
+                "curve": "stepped"
+              },
+              {
+                "time_us": 1000000,
+                "value": -6554,
+                "curve": "stepped"
+              },
+              {
+                "time_us": 2000000,
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "bone": {
+            "bone": 2,
+            "channel": "scale_y",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 65536
+              },
+              {
+                "time_us": 1000000,
+                "value": 68813
+              },
+              {
+                "time_us": 2000000,
+                "value": 65536
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "walk",
+      "duration_us": 1000000,
+      "timelines": [
+        {
+          "bone": {
+            "bone": 5,
+            "channel": "rotate",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 1966080
+              },
+              {
+                "time_us": 500000,
+                "value": -1966080
+              },
+              {
+                "time_us": 1000000,
+                "value": 1966080
+              }
+            ]
+          }
+        },
+        {
+          "bone": {
+            "bone": 6,
+            "channel": "rotate",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": -1966080
+              },
+              {
+                "time_us": 500000,
+                "value": 1966080
+              },
+              {
+                "time_us": 1000000,
+                "value": -1966080
+              }
+            ]
+          }
+        },
+        {
+          "bone": {
+            "bone": 1,
+            "channel": "y",
+            "keys": [
+              {
+                "time_us": 0,
+                "value": 0,
+                "curve": {
+                  "bezier": {
+                    "control": [
+                      [
+                        250000,
+                        26214
+                      ],
+                      [
+                        400000,
+                        6554
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "time_us": 500000,
+                "value": 0,
+                "curve": {
+                  "bezier": {
+                    "control": [
+                      [
+                        250000,
+                        26214
+                      ],
+                      [
+                        400000,
+                        6554
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "time_us": 1000000,
+                "value": 0
+              }
+            ]
+          }
+        },
+        {
+          "event": {
+            "keys": [
+              [
+                0,
+                0,
+                {
+                  "int": 0,
+                  "string": "left"
+                }
+              ],
+              [
+                500000,
+                0,
+                {
+                  "int": 1,
+                  "string": "right"
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ],
+  "ik": [
+    {
+      "name": "reach",
+      "bones": [
+        4
+      ],
+      "target": 9,
+      "mix": 49152,
+      "bend_positive": true
+    }
+  ],
+  "events": [
+    {
+      "name": "step",
+      "int": 0,
+      "string": "left"
+    },
+    {
+      "name": "ouch",
+      "int": 1
+    }
+  ]
+}

@@ -31,6 +31,8 @@ pub use audio;
 pub use runtime;
 #[cfg(all(feature = "window", target_os = "android"))]
 pub use runtime::android_native;
+#[cfg(feature = "skel")]
+pub use skel;
 
 /// Which keys, mouse buttons and gamepad buttons drive each player's actions, for [`Play::bindings`] and
 /// [`Play::bind`].
@@ -169,6 +171,8 @@ pub mod prelude {
     pub use crate::Sounds;
     #[cfg(feature = "window")]
     pub use crate::{play, run};
+    #[cfg(feature = "skel")]
+    pub use skel::{Skeleton, SkeletonId, TrackPlay};
 }
 
 /// The folder where `app` keeps its saves and data on this device: Application Support on macOS and iOS, the XDG

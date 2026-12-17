@@ -15,7 +15,7 @@ publish = false
 workspace = true
 
 [features]
-default = ["window", "audio", "gamepad", "cloud"]
+default = ["window", "audio", "gamepad", "cloud", "skel"]
 # Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
 window = ["dep:runtime", "dep:serde_json"]
 audio = ["dep:audio", "runtime?/audio"]
@@ -25,6 +25,8 @@ gamepad = ["runtime?/gamepad"]
 cloud = ["dep:cloud_saves"]
 # Cloud saves on any server that speaks the documented HTTP protocol (`linterna::saves::cloud_http`).
 cloud-http = ["cloud", "dep:cloud_http"]
+# Skeletal animation (`linterna::skel`): bones, meshes, timelines, mixing and IK in fixed point.
+skel = ["dep:skel"]
 
 [dependencies]
 fixed = { path = "../fixed" }
@@ -42,6 +44,7 @@ runtime = { path = "../runtime", default-features = false, optional = true }
 audio = { path = "../audio", optional = true }
 cloud_saves = { path = "../cloud_saves", optional = true }
 cloud_http = { path = "../cloud_http", optional = true }
+skel = { path = "../skel", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 
