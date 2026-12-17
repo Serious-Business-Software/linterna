@@ -8305,3 +8305,11 @@ Plan: add `"skel"` to `FLOAT_FREE_CRATES` in `xtask/src/gate/checks/static_check
 First failing test: `xtask/tests/gate_skel_is_float_free.rs`, which compiles on the parent and fails by assertion (`skel_crate_is_scanned_for_floats`: `crates/skel/src/lib.rs not flagged: []`).
 
 Results: `cargo test -p xtask --test gate_skel_is_float_free` (1 passed) and `--test gate_netplay_is_float_free` (2 passed, including `workspace_passes_float_check` on the real workspace). Checked `cargo clippy -p xtask --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-2a] The `skel` crate: the data model
+
+Plan: the first half of the contract's SK-2, split because SK-2's files come to about 600 lines. A new workspace member `skel` (float-free since SK-G, `forbid(unsafe_code)`, `[lints] workspace = true`) with `fixed`, `game`, `serde`, `serde_json` and `thiserror`, and `proptest` as a dev-dependency from the start. It holds the seam's immutable data types: `SkeletonData`, `BoneData`, `Local` (with `IDENTITY`), `Inherit`, `SlotData`, `Skin`, `Attachment` (region, mesh, point, bounding box), `MeshVertices`, `SpriteRef`, `IkData`, `EventData`, `EventValues`, and the animation types `Animation`, `Timeline`, `BoneChannel`, `ColorChannel`, `Key`, `DeformKey` and `Curve`. One change from the seam: `Curve::Bezier` holds a boxed `Bezier { control, baked }` instead of the two arrays inline, because the 272-byte variant would make every linear and stepped key that large (clippy's `large_enum_variant`).
+
+First failing test: `crates/skel/tests/data_model.rs`, a skeleton with every attachment and timeline kind; fails to compile on the parent (`E0433` unresolved crate `skel`). Needs `--allow-new-member skel`.
+
+Results: `cargo test -p skel --test data_model` (1 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
