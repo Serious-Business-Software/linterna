@@ -67,6 +67,38 @@ pub enum Subcommands {
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
     Mcp(RootArgs),
+    /// Design by goals: evaluate a goals file with a game's bots.
+    Goals(GoalsArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct GoalsArgs {
+    #[command(subcommand)]
+    pub command: GoalsCommand,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum GoalsCommand {
+    /// Evaluate the base config of a goals file and write a report; prints the report's path last.
+    Evaluate(EvaluateArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct EvaluateArgs {
+    /// The goals file (`<name>.goals.json`).
+    pub file: PathBuf,
+    /// The output folder; `.linterna/goals/<name>-<digest>/` when omitted.
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Runs in parallel; all cores but one when omitted.
+    #[arg(long)]
+    pub jobs: Option<u32>,
+    /// Runs per profile; the file's `budget.runs_per_eval` when omitted.
+    #[arg(long)]
+    pub runs: Option<u32>,
+    /// Override one value of the base config: `<json-pointer>=<json>`.
+    #[arg(long = "set")]
+    pub set: Vec<String>,
 }
 
 /// Where the agent front ends may read and write files.

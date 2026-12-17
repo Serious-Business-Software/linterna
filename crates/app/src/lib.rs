@@ -9,6 +9,7 @@ pub use registry::Catalog;
 pub mod capture;
 pub mod cli;
 pub mod game_cmd;
+pub mod goals_cmd;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
 pub mod overrides;
@@ -67,5 +68,6 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::Mcp(a) => mcp::run_mcp_with_registry(&a.root, a.agent_registry(catalog)),
         #[cfg(target_arch = "wasm32")]
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
+        cli::Subcommands::Goals(a) => goals_cmd::run(catalog, a),
     }
 }

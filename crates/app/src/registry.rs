@@ -209,6 +209,11 @@ impl Catalog {
         Ok(self)
     }
 
+    /// The goal bots of game `game`.
+    pub fn goal_runners(&self, game: &str) -> &[GoalRunner] {
+        self.find(game).map_or(&[], |g| g.bots)
+    }
+
     /// The goal bot `bot` of game `game`.
     pub fn goal_runner(&self, game: &str, bot: &str) -> Option<GoalRunner> {
         let g = self.find(game)?;
