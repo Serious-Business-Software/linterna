@@ -1,9 +1,14 @@
 [package]
 name = "ios_native"
-description = "The only crate with unsafe code: Apple GameController and AVAudioSession calls for the iOS runner."
+description = "Apple GameController and AVAudioSession calls for Linterna's iOS runner (one of two crates allowed unsafe code)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 publish = false
 
 # Not `[lints] workspace = true`: the workspace forbids unsafe code, and these Objective-C calls need it. The crate

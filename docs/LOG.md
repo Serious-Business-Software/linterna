@@ -8215,3 +8215,11 @@ Plan: before the repository goes public, audit it read-only and fix what tracked
 No test: docs only.
 
 Results: gitleaks with default rules finds no leaks in 1494 commits or in the tree. With the private literals it finds 80 history hits and 20 tree hits, all private strings and none a credential; after this step the tree has only the retired Modal gate's app name in `xtask/modal/gate.py` and `xtask/src/gate/remote.rs`, left for its own step. `cargo deny check licenses`: `licenses ok`; all 387 third-party packages are permissive. The owner's personal email is on 1499 of 1512 commits, which needs the owner's decision (`docs/open-source-audit.md`, "Git history").
+
+## [OS-2] Dual MIT OR Apache-2.0 license, and crates.io metadata through the workspace
+
+Plan: license the engine under `MIT OR Apache-2.0`, the Rust ecosystem's convention, which keeps MIT available as the owner asked. Add `LICENSE-MIT` and `LICENSE-APACHE` at the root. In `[workspace.package]` add `license`, `repository`, `readme`, `keywords` and `categories`. Every crate except `starter` inherits `license`; `starter` is the template `cargo xtask new` copies, and a copy outside the workspace cannot inherit (`xtask/src/new_game.rs` rewrites only the keys it knows, and `xtask/tests/new_game.rs` checks that no `.workspace` key is left). The 24 crates meant for crates.io (`docs/open-source-launch.md`, "Crates to publish") also inherit the other four and get a one-line `description`. Every crate keeps `publish = false` until the owner's go. No version or dependency changes, so `Cargo.lock` is untouched.
+
+No test: manifest metadata and license files only, no source or dependency changes.
+
+Results: `cargo metadata --no-deps` reads all 32 packages, all but `starter` with `license = "MIT OR Apache-2.0"`, and each of the 24 with a description, the repository and the root README. `Cargo.lock` is unchanged.

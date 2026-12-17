@@ -1,8 +1,14 @@
 [package]
 name = "runtime"
+description = "The Linterna game runtime: the windowed loop, input, audio output and developer tools, on desktop and mobile."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 publish = false
 
 [lints]

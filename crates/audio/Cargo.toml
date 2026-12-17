@@ -1,8 +1,14 @@
 [package]
 name = "audio"
+description = "Audio for Linterna games: decoding, bus mixing, stereo panning and output backends, outside the simulation."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 publish = false
 
 [lints]

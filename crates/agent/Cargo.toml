@@ -1,8 +1,14 @@
 [package]
 name = "agent"
+description = "The Linterna agent interface: one typed command set to step, inspect, fork and capture any registered game."
 version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 publish = false
 
 [lints]

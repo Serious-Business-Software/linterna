@@ -6,6 +6,11 @@ members = ["crates/*", "xtask"]
 version = "0.7.0"
 edition = "2024"
 rust-version = "1.95.0"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/Serious-Business-Software/linterna"
+readme = "README.md"
+keywords = ["gamedev", "game-engine", "deterministic", "2d", "replay"]
+categories = ["game-engines", "game-development"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
