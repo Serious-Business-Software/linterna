@@ -1,8 +1,11 @@
 //! The immutable skeleton data a game shares between its characters (skeletal animation contract, "`skel` data").
 
 use crate::anim::Animation;
+use crate::serde_parts::{attachments, vec2s, weighted};
 use fixed::{Fx, Vec2Fx};
+use game::serde_fx;
 use game::{Rgba, SpriteId};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// A loaded skeleton: bones parent before child (root first), slots in setup draw order, `skins[0]` the default
@@ -22,26 +25,46 @@ pub struct SkeletonData {
     pub fingerprint: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BoneData {
     pub name: String,
     /// A lower index; `None` only for the root (bone 0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<u16>,
+    #[serde(with = "serde_fx")]
     pub length: Fx,
+    #[serde(default)]
     pub setup: Local,
+    #[serde(default)]
     pub inherit: Inherit,
 }
 
 /// A local transform: translation in units, rotation and shear in degrees (raw `Fx`), scale as a factor.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+/// Fields left out of a file take their `IDENTITY` values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Local {
+    #[serde(with = "serde_fx")]
     pub x: Fx,
+    #[serde(with = "serde_fx")]
     pub y: Fx,
+    #[serde(with = "serde_fx")]
     pub rotation: Fx,
+    #[serde(with = "serde_fx")]
     pub scale_x: Fx,
+    #[serde(with = "serde_fx")]
     pub scale_y: Fx,
+    #[serde(with = "serde_fx")]
     pub shear_x: Fx,
+    #[serde(with = "serde_fx")]
     pub shear_y: Fx,
+}
+
+impl Default for Local {
+    fn default() -> Local {
+        Local::IDENTITY
+    }
 }
 
 impl Local {
@@ -58,7 +81,8 @@ impl Local {
 }
 
 /// What a bone takes from its parent's world transform (rule 6).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Inherit {
     #[default]
     Normal,
@@ -67,29 +91,36 @@ pub enum Inherit {
     NoScale,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SlotData {
     pub name: String,
     pub bone: u16,
     pub color: Rgba,
     /// The setup pose's attachment name, resolved through the skin set (rule 9).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment: Option<String>,
 }
 
 /// A named map from (slot, attachment name) to attachment.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Written as a list of `{ slot, name, attachment }` in (slot, name) order.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Skin {
     pub name: String,
+    #[serde(with = "attachments")]
     pub attachments: BTreeMap<(u16, String), Attachment>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Attachment {
     /// One image as a quad of `half` extent around `local`, in the slot bone's space.
     Region {
         sprite: SpriteRef,
         frame: u16,
         local: Local,
+        #[serde(with = "serde_fx::vec2")]
         half: Vec2Fx,
         color: Rgba,
     },
@@ -104,17 +135,26 @@ pub enum Attachment {
         color: Rgba,
     },
     /// A position and angle, such as a muzzle.
-    Point { x: Fx, y: Fx, rotation: Fx },
+    Point {
+        #[serde(with = "serde_fx")]
+        x: Fx,
+        #[serde(with = "serde_fx")]
+        y: Fx,
+        #[serde(with = "serde_fx")]
+        rotation: Fx,
+    },
     /// A polygon for hit tests.
     BoundingBox { vertices: MeshVertices },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `{"plain": [[x, y], ...]}` or `{"weighted": [[[bone, x, y, weight], ...], ...]}`, raw `Fx`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MeshVertices {
     /// Positions in the slot bone's space.
-    Plain(Vec<Vec2Fx>),
+    Plain(#[serde(with = "vec2s")] Vec<Vec2Fx>),
     /// Per vertex, 1 to 4 (bone, position in that bone's space, weight); weights sum to `Fx::ONE` exactly.
-    Weighted(Vec<Vec<(u16, Vec2Fx, Fx)>>),
+    Weighted(#[serde(with = "weighted")] Vec<Vec<(u16, Vec2Fx, Fx)>>),
 }
 
 impl MeshVertices {
@@ -131,7 +171,8 @@ impl MeshVertices {
     }
 }
 
-/// An image by name, bound to the game's atlas by `SkeletonData::bind` (rule 29); `None` until bound.
+/// An image by name, bound to the game's atlas by `SkeletonData::bind` (rule 29); `None` until bound. Written as
+/// the name alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpriteRef {
     pub name: String,
@@ -147,25 +188,33 @@ impl SpriteRef {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct IkData {
     pub name: String,
     /// One bone, or a parent and its child.
     pub bones: Vec<u16>,
     pub target: u16,
+    #[serde(with = "serde_fx")]
     pub mix: Fx,
     pub bend_positive: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EventData {
     pub name: String,
+    #[serde(default)]
     pub int: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub string: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Default)]
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EventValues {
+    #[serde(default)]
     pub int: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub string: Option<String>,
 }

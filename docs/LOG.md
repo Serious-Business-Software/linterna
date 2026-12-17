@@ -8321,3 +8321,11 @@ Plan: the second half of SK-2. `SkelError` (`Format`, `Invalid`, `Sprite`); type
 First failing test: `crates/skel/tests/setup_pose.rs` (contract test 4): the parents are a quarter turn scaled (2, 3) with the y axis sheared half a turn (`[[0, 3], [2, 0]]`, a reflection) and a shear of the x axis by half a turn scaled 2 (`[[-2, 0], [0, 1]]`), so every expected matrix is exact; fails to compile on the parent (`E0432` unresolved import `skel::conformance`; `E0599` no method named `setup_world`, `bone`).
 
 Results: `cargo test -p skel --test setup_pose` (3 passed), `--test data_model` (1). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-3a1] JSON forms of the skeleton data types
+
+Plan: the first part of the contract's SK-3a (split because SK-3a came to 377 lines). Serde derives on the data and animation types with `deny_unknown_fields` everywhere and snake_case enum tags: `Fx` fields as raw integers (`game::serde_fx`), `Local` fields defaulting to `Local::IDENTITY` (its `Default` is now the identity), `inherit` defaulting to `normal`, optional names left out when absent, `Key` and `DeformKey` curves left out when linear, a `Bezier`'s `baked` points never written. `skel::serde_parts` holds the forms that differ from the Rust shape: a `SpriteRef` as its name, `Vec<Vec2Fx>` as `[[x, y], ...]`, weighted vertices as `[[[bone, x, y, weight], ...], ...]`, and a skin's map as a list of `{ slot, name, attachment }` that refuses a repeated (slot, name). Also re-exports `SkelError`, the ids and `compose` at the crate root, which SK-2b left out.
+
+First failing test: `crates/skel/tests/data_serde.rs`; fails to compile on the parent (`E0277` the trait bound `BoneData: Deserialize` is not satisfied, and the same for `Local`, `Skin`, `Timeline`).
+
+Results: `cargo test -p skel` (data_model 1, data_serde 4, setup_pose 3 passed). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

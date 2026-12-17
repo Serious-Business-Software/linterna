@@ -1,10 +1,13 @@
 //! Animation data: single-channel timelines of keys with curves (rules 8 and 10).
 
 use crate::data::EventValues;
+use crate::serde_parts::vec2s;
 use fixed::Vec2Fx;
+use serde::{Deserialize, Serialize};
 
 /// Named timelines over time in integer microseconds.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Animation {
     pub name: String,
     pub duration_us: u32,
@@ -12,7 +15,8 @@ pub struct Animation {
 }
 
 /// Every numeric timeline has one channel, with its own keys and curves.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Timeline {
     Bone {
         bone: u16,
@@ -52,7 +56,8 @@ pub enum Timeline {
     },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BoneChannel {
     Rotate,
     X,
@@ -63,7 +68,8 @@ pub enum BoneChannel {
     ShearY,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ColorChannel {
     R,
     G,
@@ -73,23 +79,30 @@ pub enum ColorChannel {
 
 /// One channel's key: its time, its value in the channel's unit (raw `Fx` for bone channels and IK mix, 0..=255 for
 /// colour), and the curve from this key to the next.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Key {
     pub time_us: u32,
     pub value: i64,
+    #[serde(default, skip_serializing_if = "Curve::is_linear")]
     pub curve: Curve,
 }
 
 /// One offset per mesh vertex; the curve's values run 0..=65536.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeformKey {
     pub time_us: u32,
+    #[serde(with = "vec2s")]
     pub offsets: Vec<Vec2Fx>,
+    #[serde(default, skip_serializing_if = "Curve::is_linear")]
     pub curve: Curve,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Curve {
+    #[default]
     Linear,
     Stepped,
     /// A cubic Bezier to the next key, boxed so linear and stepped keys stay small.
@@ -98,8 +111,16 @@ pub enum Curve {
 
 /// `control` holds the two absolute control points `(time_us, value)` the file stores, and `baked` the 15 points
 /// derived from them at load (rule 8), never written.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Bezier {
     pub control: [(u32, i64); 2],
+    #[serde(skip)]
     pub baked: [(u32, i64); 15],
+}
+
+impl Curve {
+    pub fn is_linear(&self) -> bool {
+        *self == Curve::Linear
+    }
 }

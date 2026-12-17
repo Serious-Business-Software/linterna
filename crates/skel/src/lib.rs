@@ -8,6 +8,7 @@ pub mod conformance;
 pub mod data;
 pub mod error;
 pub mod ids;
+pub mod serde_parts;
 pub mod setup;
 
 pub use anim::{Animation, Bezier, BoneChannel, ColorChannel, Curve, DeformKey, Key, Timeline};
@@ -15,3 +16,6 @@ pub use data::{
     Attachment, BoneData, EventData, EventValues, IkData, Inherit, Local, MeshVertices,
     SkeletonData, Skin, SlotData, SpriteRef,
 };
+pub use error::SkelError;
+pub use ids::{AnimId, BoneId, EventId, Id, IkId, SkinId, SlotId};
+pub use setup::compose;
