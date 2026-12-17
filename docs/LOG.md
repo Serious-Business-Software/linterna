@@ -8199,3 +8199,11 @@ Plan: fix the second review's two web findings and its spec drift note. ML-10b r
 First failing test: `crates/web/tests/moment_review2_web.rs`; fails to compile on the parent (`E0432` unresolved import `web::EndHistory`; `E0599` no function or associated item named `from_link` found for struct `MomentPlay`).
 
 Results: `cargo test -p web --test moment_review2_web` (2 passed); `moment_playback_link.rs` (2), `moment_play_web.rs` (3), `moment_web.rs` (5) and `rewind_web.rs` (2) still pass. Checked `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check -p web --target wasm32-unknown-unknown` with and without `--features rewind` (pass) and `cargo fmt --all --check` (pass).
+
+## [ML-12] Review round 3: bound a run's game name
+
+Plan: fix the third review's unbounded game name: a run's `game` string passed every limit (up to the 4 MiB inline or 16 MiB file size) and was then formatted into the error the page shows. `MAX_GAME_CHARS` (64) now refuses longer names while reading a run or a full replay (`TooLarge { what: "game name" }`) and before writing a link or file. The same review's reference collision finding (two runs of one length ending in the same state shared a file name) was folded into ML-3, which introduced `reference_for` and its test: names now end in a 64-bit FNV-1a digest of the run JSON.
+
+First failing test: `crates/game/tests/moment_round3.rs`; fails to compile on the parent (`E0432` unresolved import `game::moment::MAX_GAME_CHARS`).
+
+Results: `cargo test -p game --test moment_round3` (2 passed), `--test moment_bounds` (4), `--test moment_replay_fallback` (3), `--test moment_link` (11), `--test moment_open` (6), `--test moment_pack` (5); `cargo test -p web --test moment_review2_web --test moment_web --test moment_playback_link` (all pass). Checked `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

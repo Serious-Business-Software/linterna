@@ -27,6 +27,8 @@ pub const MAX_FILE_BYTES: usize = 16 << 20;
 pub const MAX_RUN_TICKS: u32 = 216_000;
 /// The longest file reference.
 pub const MAX_REFERENCE_CHARS: usize = 160;
+/// The longest game name a run may carry.
+pub const MAX_GAME_CHARS: usize = 64;
 /// The most JSON a run's config and launch context may take together, checked before either is parsed.
 pub const MAX_CONFIG_BYTES: usize = 64 << 10;
 
@@ -87,6 +89,7 @@ struct ReplayRun {
 
 impl ReplayRun {
     fn into_run(self) -> Result<MomentRun, MomentError> {
+        check_game(&self.game)?;
         let (config, launch) = settings(&self.config, self.launch.as_deref())?;
         let replay = GameReplay {
             version: self.version,
@@ -161,6 +164,17 @@ fn settings(
     Ok((config, launch))
 }
 
+/// Refuses a game name longer than `MAX_GAME_CHARS` (no game's name comes close).
+fn check_game(game: &str) -> Result<(), MomentError> {
+    if game.len() > MAX_GAME_CHARS {
+        return Err(MomentError::TooLarge {
+            what: "game name",
+            limit: MAX_GAME_CHARS,
+        });
+    }
+    Ok(())
+}
+
 fn config_too_large() -> MomentError {
     MomentError::TooLarge {
         what: "config",
@@ -230,6 +244,7 @@ impl MomentRun {
         what: &'static str,
         shown: usize,
     ) -> Result<String, MomentError> {
+        check_game(&self.game)?;
         let launch = self.launch.as_ref().map(serde_json::to_string);
         let launch = launch.transpose().map_err(|e| malformed(e.to_string()))?;
         if self.config.to_string().len() + launch.map_or(0, |l| l.len()) > MAX_CONFIG_BYTES {
@@ -265,6 +280,7 @@ impl MomentRun {
                 };
             }
         };
+        check_game(&wire.game)?;
         let total: u32 = wire.inputs.iter().map(|(count, _)| count).sum();
         let mut inputs = Vec::with_capacity(total as usize);
         for (count, input) in wire.inputs {
