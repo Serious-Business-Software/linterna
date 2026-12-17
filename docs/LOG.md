@@ -9598,3 +9598,11 @@ Plan: final part of RN-11. Add `crates/netplay/src/conformance/harness.rs` (`Mat
 First failing test: `crates/netplay/tests/peer_handshake.rs` failed to compile on `RN-11-4`/`RN-11-5` (`E0432`: unresolved import `netplay::conformance::MatchHarness`).
 
 Results: `cargo test -p netplay --test peer_handshake` (2 passed: `handshake_refuses_mismatches`, `input_delay_auto_follows_rtt_and_spectators_are_not_pinged_and_tokens_differ`), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 188 lines (+188/-0).
+
+## [RN-12a-1] Implement Links transport router with group fan-out
+
+Plan: first part of RN-12a (split into `RN-12a-1` `Links`, `RN-12a-2` `Peer` input exchange, and `RN-12a-3` extended `MatchHarness` + conformance tests 19/20/22). Add `crates/netplay/src/links.rs` implementing `LinkVia` and `Links` (`add`, `set_role`, `remove`, `send`, `send_group`, `send_dest`, `poll`, `take_link_events`, `kinds`) per rules 17, 28, and 31 so each transport carrying a group receives one `send_group` call or falls back to per-member `send`, and every opened transport stays polled for incoming datagrams.
+
+First failing test: `crates/netplay/tests/links.rs` failed to compile on `RN-11-6` (`E0432`: unresolved imports `netplay::LinkVia`, `netplay::Links`).
+
+Results: `cargo test -p netplay --test links` (1 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 130 lines (+130/-0).

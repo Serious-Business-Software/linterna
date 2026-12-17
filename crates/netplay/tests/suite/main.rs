@@ -10,6 +10,8 @@ mod control_validate;
 mod counter_conformance;
 #[path = "../fingerprint.rs"]
 mod fingerprint;
+#[path = "../links.rs"]
+mod links;
 #[path = "../match_start.rs"]
 mod match_start;
 #[path = "../merge.rs"]

@@ -10,6 +10,7 @@ pub mod control;
 pub mod error;
 pub mod fingerprint;
 pub mod input;
+pub mod links;
 pub mod merge;
 pub mod peer;
 pub mod reliable;
@@ -25,6 +26,7 @@ pub mod wire;
 pub use error::NetError;
 pub use fingerprint::{FINGERPRINT_TICKS, fingerprint};
 pub use input::{SlotInput, local_slots};
+pub use links::{LinkVia, Links};
 pub use merge::{merge, predict};
 pub use peer::{
     Dest, JoinRole, LinkCaps, MatchEnd, NetStatus, Peer, PeerLinkStatus, Role, RoomMember, Update,
