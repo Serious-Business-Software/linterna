@@ -4,7 +4,7 @@
 //! goes to the largest weight, ties to the lowest bone index, so every vertex's weights sum to exactly one.
 
 use super::spine::{ONE, Reader};
-use super::{ImportError, Obj, Read, length, number, whole};
+use super::{ImportError, MAX_TRIANGLES, MAX_VERTICES, Obj, Read, length, number, whole};
 use fixed::{Fx, Vec2Fx};
 use serde_json::value::RawValue;
 use skel::{Attachment, MeshVertices, SpriteRef};
@@ -36,6 +36,9 @@ impl Reader<'_, '_, '_> {
         if !uv_values.len().is_multiple_of(2) {
             return Err(ImportError::one(what("uvs: an odd count")));
         }
+        if uv_values.len() / 2 > MAX_VERTICES {
+            return Err(ImportError::one(what("uvs: more than the most vertices")));
+        }
         let mut uvs = Vec::with_capacity(uv_values.len() / 2);
         for pair in uv_values.chunks(2) {
             let uv = |v: &RawValue| {
@@ -45,6 +48,9 @@ impl Reader<'_, '_, '_> {
             uvs.push([uv(pair[0])?, uv(pair[1])?]);
         }
         let indices: Vec<u16> = a.de("triangles")?.unwrap_or_default();
+        if indices.len() / 3 > MAX_TRIANGLES {
+            return Err(ImportError::one(what("triangles: more than the most")));
+        }
         if !indices.len().is_multiple_of(3) {
             return Err(ImportError::one(what("triangles: not a multiple of three")));
         }

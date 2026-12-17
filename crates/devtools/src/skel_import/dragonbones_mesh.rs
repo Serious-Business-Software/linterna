@@ -8,7 +8,7 @@
 
 use super::dragonbones::{Reader, fit};
 use super::spine_mesh::settle;
-use super::{ImportError, Obj, Read, length, number, whole};
+use super::{ImportError, MAX_TRIANGLES, MAX_VERTICES, Obj, Read, length, number, whole};
 use fixed::{Affine, Angle, Fx, Vec2Fx};
 use game::Rgba;
 use serde_json::value::RawValue;
@@ -47,6 +47,11 @@ impl Reader<'_, '_, '_> {
     fn points(&self, d: &Obj, count: Option<usize>) -> Read<Vec<Vec2Fx>> {
         let values = d.list("vertices")?;
         let what = format!("{} vertices", d.what);
+        if values.len() / 2 > MAX_VERTICES {
+            return Err(ImportError::one(format!(
+                "{what}: more than {MAX_VERTICES}"
+            )));
+        }
         if !values.len().is_multiple_of(2)
             || count.is_some_and(|n| values.len() != n.saturating_mul(2))
         {
@@ -86,6 +91,9 @@ impl Reader<'_, '_, '_> {
         let sprite = d.str("path")?.or(d.str("name")?).unwrap_or_default();
         let what = |part: &str| format!("{} {part}", d.what);
         let uv_values = d.list("uvs")?;
+        if uv_values.len() / 2 > MAX_VERTICES {
+            return Err(ImportError::one(what("uvs: more than the most vertices")));
+        }
         if !uv_values.len().is_multiple_of(2) {
             return Err(ImportError::one(what("uvs: an odd count")));
         }
@@ -98,6 +106,9 @@ impl Reader<'_, '_, '_> {
             .map(|p| Ok([uv(p[0])?, uv(p[1])?]))
             .collect::<Read<Vec<_>>>()?;
         let indices: Vec<u16> = d.de("triangles")?.unwrap_or_default();
+        if indices.len() / 3 > MAX_TRIANGLES {
+            return Err(ImportError::one(what("triangles: more than the most")));
+        }
         if !indices.len().is_multiple_of(3) || uvs.is_empty() || indices.is_empty() {
             return Err(ImportError::one(what("needs vertices and whole triangles")));
         }
@@ -133,8 +144,8 @@ impl Reader<'_, '_, '_> {
         let ty = fit(-i64::from(t(5)?.raw()), what)?;
         Ok(Affine {
             a,
-            b: Fx(-c.raw()),
-            c: Fx(-b.raw()),
+            b: Fx(fit(-i64::from(c.raw()), what)?),
+            c: Fx(fit(-i64::from(b.raw()), what)?),
             d,
             tx: t(4)?,
             ty: Fx(ty),

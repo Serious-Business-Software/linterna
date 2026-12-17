@@ -192,8 +192,11 @@ impl Reader<'_, '_, '_> {
                             "{what}: more than {MAX_VERTICES} vertices"
                         )));
                     }
+                    let deform = kinds.items("deform")?;
+                    self.features
+                        .spend_offsets(n.saturating_mul(deform.len()), &what)?;
                     let mut keys = Vec::new();
-                    for raw in kinds.items("deform")? {
+                    for raw in deform {
                         let k = Obj::parse(raw.get(), what.clone())?;
                         let mut floats = vec![0i32; n * 2];
                         let start = usize::try_from(k.int("offset", 0)?).unwrap_or(usize::MAX);

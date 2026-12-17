@@ -6,7 +6,7 @@
 //! transform; deforms of weighted meshes are a feature. A `zOrder` frame moves slots by offsets from their setup
 //! places, as a Spine draw-order key does.
 
-use super::dragonbones::Reader;
+use super::dragonbones::{Reader, fit};
 use super::dragonbones_anim::{Clock, Setup};
 use super::spine_anim::over_setup;
 use super::{ImportError, Obj, Read, length};
@@ -157,28 +157,32 @@ impl Reader<'_, '_, '_> {
                 }
             };
             let frames = self.frames(&t.items("frame")?, clock, &t.what)?;
+            self.features
+                .spend_offsets(count.saturating_mul(frames.len()), &t.what)?;
             let mut keys = Vec::with_capacity(frames.len());
             for (i, (time_us, f)) in frames.iter().enumerate() {
                 let start = usize::try_from(f.int("offset", 0)?).unwrap_or(usize::MAX);
                 let values = f.list("vertices")?;
-                let mut flat = vec![0; count * 2];
+                let mut flat = vec![0i64; count * 2];
                 let room = flat.get_mut(start..).filter(|r| r.len() >= values.len());
                 let room = room.ok_or_else(|| {
                     ImportError::one(format!("{}: offsets past the last vertex", f.what))
                 })?;
                 for (slot_value, v) in room.iter_mut().zip(values) {
-                    *slot_value = length(v, self.scale, ONE, &f.what)?;
+                    *slot_value = i64::from(length(v, self.scale, ONE, &f.what)?);
                 }
-                let offsets = flat
-                    .chunks(2)
-                    .map(|d| place.apply_vector(Vec2Fx::new(Fx(d[0]), Fx(-d[1]))));
+                let offsets = flat.chunks(2).map(|d| {
+                    let y = fit(-d[1], &f.what)?;
+                    Ok(place.apply_vector(Vec2Fx::new(Fx(fit(d[0], &f.what)?), Fx(y))))
+                });
+                let offsets = offsets.collect::<Read<Vec<_>>>()?;
                 let curve = match frames.get(i + 1) {
                     Some((next, _)) => self.tween(f, (*time_us, *next), (0, ONE))?,
                     None => skel::Curve::Linear,
                 };
                 keys.push(DeformKey {
                     time_us: *time_us,
-                    offsets: offsets.collect(),
+                    offsets,
                     curve,
                 });
             }

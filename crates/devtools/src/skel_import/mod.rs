@@ -20,6 +20,7 @@ use fixed::{decimal_product_scaled, decimal_scaled};
 use serde::Deserialize;
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde_json::value::RawValue;
+use std::collections::BTreeSet;
 use std::fmt;
 
 /// An imported skeleton: its canonical `.skel.json` and the warnings for ignored features.
@@ -56,6 +57,10 @@ pub struct Features<'i> {
     ignore: &'i [String],
     refused: Vec<String>,
     warnings: Vec<String>,
+    /// Deform offsets read so far, against [`MAX_DEFORM_OFFSETS`].
+    offsets: usize,
+    /// Every line recorded, so a repeated one is found without scanning the lists.
+    seen: BTreeSet<String>,
 }
 
 impl<'i> Features<'i> {
@@ -64,6 +69,8 @@ impl<'i> Features<'i> {
             ignore,
             refused: Vec::new(),
             warnings: Vec::new(),
+            offsets: 0,
+            seen: BTreeSet::new(),
         }
     }
 
@@ -76,10 +83,22 @@ impl<'i> Features<'i> {
             true => (&mut self.warnings, format!("ignored {line}")),
             false => (&mut self.refused, format!("unsupported: {line}")),
         };
-        if !list.contains(&line) {
+        if self.seen.insert(line.clone()) {
             list.push(line);
         }
         ignored
+    }
+
+    /// Counts `n` more deform offsets before they are allocated, so a small export cannot ask for gigabytes of
+    /// keys before validation (rule 32).
+    pub fn spend_offsets(&mut self, n: usize, what: &str) -> Read<()> {
+        self.offsets = self.offsets.saturating_add(n);
+        if self.offsets > MAX_DEFORM_OFFSETS {
+            return Err(ImportError::one(format!(
+                "{what}: more than {MAX_DEFORM_OFFSETS} deform offsets in the export"
+            )));
+        }
+        Ok(())
     }
 
     pub fn finish(self, json: String) -> Result<Imported, ImportError> {
@@ -234,6 +253,10 @@ pub const MAX_LIST: usize = 1 << 17;
 pub const MAX_ITEMS: usize = skel::validate::MAX_ITEMS;
 /// Rule 5's vertex count.
 pub const MAX_VERTICES: usize = skel::validate::MAX_VERTICES;
+/// Rule 5's triangle count.
+pub const MAX_TRIANGLES: usize = skel::validate::MAX_TRIANGLES;
+/// The most deform offsets one export may hold: one full timeline (4096 vertices by 1024 keys), 32 MB.
+pub const MAX_DEFORM_OFFSETS: usize = 1 << 22;
 /// Rule 32's JSON nesting limit.
 pub const MAX_DEPTH: usize = 64;
 

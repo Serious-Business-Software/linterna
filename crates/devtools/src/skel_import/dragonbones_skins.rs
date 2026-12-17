@@ -8,7 +8,7 @@ use super::{ImportError, Obj, Read};
 use fixed::{Fx, Vec2Fx, decimal_product_scaled};
 use game::Rgba;
 use skel::{Attachment, IkData, Skin, SpriteRef};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const ONE: i64 = 65536;
 
@@ -42,17 +42,23 @@ const DISPLAY_KEYS: [&str; 20] = [
 
 /// The name of display `at` (slot, index): the first skin, default first, that fills an index names it, with
 /// `#index` added when another index of the slot already has that name (the same image shown at two indexes).
-fn unique_name(names: &mut Names, at: (u16, i32), own: &str) -> String {
+/// `taken` holds every (slot, name) given so far.
+fn unique_name(
+    names: &mut Names,
+    taken: &mut BTreeSet<(u16, String)>,
+    at: (u16, i32),
+    own: &str,
+) -> String {
     if let Some(name) = names.get(&at) {
         return name.clone();
     }
-    let taken = names.iter().any(|(k, v)| k.0 == at.0 && v == own);
-    let name = if taken {
+    let name = if taken.contains(&(at.0, own.to_string())) {
         format!("{own}#{}", at.1)
     } else {
         own.to_string()
     };
     names.insert(at, name.clone());
+    taken.insert((at.0, name.clone()));
     name
 }
 
@@ -67,22 +73,20 @@ impl Reader<'_, '_, '_> {
                 .str("name")?
                 .filter(|n| !n.is_empty())
                 .unwrap_or_else(|| "default".to_string());
-            parsed.push(Obj {
-                what: format!("skin {name:?}"),
-                ..s
-            });
+            let what = format!("skin {name:?}");
+            parsed.push((name, Obj { what, ..s }));
         }
         let first = parsed
             .iter()
-            .position(|s| s.what == "skin \"default\"")
+            .position(|(name, _)| name == "default")
             .unwrap_or(0);
         if first < parsed.len() {
             let default = parsed.remove(first);
             parsed.insert(0, default);
         }
-        let mut names = BTreeMap::new();
+        let (mut names, mut taken) = (BTreeMap::new(), BTreeSet::new());
         let mut skins = Vec::new();
-        for (i, s) in parsed.iter().enumerate() {
+        for (i, (name, s)) in parsed.iter().enumerate() {
             let mut attachments = BTreeMap::new();
             for raw in s.items("slot")? {
                 let entry = Obj::parse(raw.get(), format!("a slot of {}", s.what))?;
@@ -97,7 +101,7 @@ impl Reader<'_, '_, '_> {
                         format!("display {index} of slot {slot_name:?} in {}", s.what),
                     )?;
                     let own = d.str("name")?.unwrap_or_default();
-                    let key = unique_name(&mut names, (slot, index as i32), &own);
+                    let key = unique_name(&mut names, &mut taken, (slot, index as i32), &own);
                     let place = self.display_matrix(&d)?.0;
                     // A deform names its display by its own name; the first of two such names keeps it.
                     let entry = self.displays.entry((i as u16, slot, own));
@@ -108,7 +112,7 @@ impl Reader<'_, '_, '_> {
                     }
                 }
             }
-            let name = s.what["skin ".len()..].trim_matches('"').to_string();
+            let name = name.clone();
             skins.push(Skin { name, attachments });
         }
         if skins.is_empty() {
