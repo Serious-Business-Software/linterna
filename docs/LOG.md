@@ -7733,3 +7733,11 @@ Plan: add `Serialize`/`Deserialize` (`deny_unknown_fields`) to `SlotInput` in `c
 First failing test: `crates/netplay/tests/control_json.rs`; failed to compile on RN-10b-1 (`E0432` unresolved `ControlMessage`, `encode_control`, `decode_control`).
 
 Results: both tests in `crates/netplay/tests/control_json.rs` pass (`all_json_control_messages_round_trip_and_reject_unknown_fields` and `random_bytes_never_panic_json_control_decoder`). Checked `cargo test --locked -p netplay --test control_json`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10b-3] Strengthen control message protocol-invariant validation
+
+Plan: extract control-message validation into `crates/netplay/src/control/validate.rs` and enforce protocol invariants on both encode and decode: nested `Roster::validate()` / `MatchStart::validate()` (`Welcome`, `MatchStart`, `SpectateAccept`, `Seat`), non-duplicate non-reserved `PeerId`s (`Ready`, `DropQuery`), non-zero 4-bit slot masks and exact slot-mask matching (`Seat`, `DropAt`, `JoinAt`), bounded non-duplicate slot entries (`DropReply`, `DropAt`), `InputReply` `u32` tick-range overflow checks, `SpectateRequest` `joining <= 4`, and `JoinRequest` count-vs-mask semantics depending on `token`.
+
+First failing test: `crates/netplay/tests/control_validate.rs`; failed on RN-10b-2 (`encode_control` accepted `Welcome` with invalid `Roster`).
+
+Results: `control_validation_enforces_protocol_invariants` in `crates/netplay/tests/control_validate.rs` and both tests in `crates/netplay/tests/control_json.rs` pass. Checked `cargo test --locked -p netplay --test control_validate`, `cargo test --locked -p netplay --test control_json`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

@@ -1,8 +1,10 @@
 //! Reliable control messages, tag framing, binary bulk codecs, and rule 36 role table (rules 27, 27a, 36).
 
 pub mod roles;
+mod validate;
 
 pub use roles::{AllowedSenders, CONTROL_ROLES, ControlError, ControlKind, SenderKind};
+use validate::validate_control;
 
 use crate::reliable::MAX_MESSAGE_BYTES;
 use crate::{Fingerprint, MatchStart, PeerId, Roster, SlotInput};
@@ -186,51 +188,6 @@ pub fn decode_control(bytes: &[u8]) -> Result<ControlMessage, ControlError> {
     }
     validate_control(&msg)?;
     Ok(msg)
-}
-
-fn validate_control(msg: &ControlMessage) -> Result<(), ControlError> {
-    match msg {
-        ControlMessage::Ready { rtt_ms, .. } if rtt_ms.iter().any(|(p, _)| p.is_reserved()) => {
-            Err(ControlError::Invalid("reserved PeerId in Ready"))
-        }
-        ControlMessage::Seat { slots, .. } if slots & !0b1111 != 0 => {
-            Err(ControlError::Invalid("Seat slots outside 0..4"))
-        }
-        ControlMessage::DropSuspect { peer, .. } if peer.is_reserved() => {
-            Err(ControlError::Invalid("reserved PeerId in DropSuspect"))
-        }
-        ControlMessage::DropQuery { peers, .. } if peers.iter().any(|p| p.is_reserved()) => {
-            Err(ControlError::Invalid("reserved PeerId in DropQuery"))
-        }
-        ControlMessage::DropReply { held, .. } if held.iter().any(|&(s, _)| s >= 4) => {
-            Err(ControlError::Invalid("slot outside 0..4 in DropReply"))
-        }
-        ControlMessage::DropAt { slots, ticks, .. }
-            if (slots & !0b1111 != 0) || ticks.iter().any(|&(s, _)| s >= 4) =>
-        {
-            Err(ControlError::Invalid("slot outside 0..4 in DropAt"))
-        }
-        ControlMessage::InputRequest {
-            slot,
-            from_tick,
-            to_tick,
-        } if *slot >= 4 || from_tick > to_tick => {
-            Err(ControlError::Invalid("invalid InputRequest range or slot"))
-        }
-        ControlMessage::InputReply { slot, inputs, .. }
-            if *slot >= 4 || inputs.iter().any(|i| *i != i.clamped()) =>
-        {
-            Err(ControlError::Invalid(
-                "invalid slot or uncanonical InputReply",
-            ))
-        }
-        ControlMessage::JoinAt { slots, peer, .. }
-            if (slots & !0b1111 != 0) || peer.is_reserved() =>
-        {
-            Err(ControlError::Invalid("invalid JoinAt slots or peer"))
-        }
-        _ => Ok(()),
-    }
 }
 
 mod serde_hash {
