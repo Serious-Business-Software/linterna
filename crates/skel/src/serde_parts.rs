@@ -108,3 +108,28 @@ pub mod attachments {
         Ok(map)
     }
 }
+
+/// `Rgba` as `{ r, g, b, a }`, refusing unknown fields (rule 2).
+pub mod rgba {
+    use super::*;
+    use game::Rgba;
+
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Raw {
+        r: u8,
+        g: u8,
+        b: u8,
+        a: u8,
+    }
+
+    pub fn serialize<S: Serializer>(c: &Rgba, s: S) -> Result<S::Ok, S::Error> {
+        let Rgba { r, g, b, a } = *c;
+        Raw { r, g, b, a }.serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Rgba, D::Error> {
+        let Raw { r, g, b, a } = Raw::deserialize(d)?;
+        Ok(Rgba { r, g, b, a })
+    }
+}

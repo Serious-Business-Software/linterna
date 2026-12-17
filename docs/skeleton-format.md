@@ -23,7 +23,7 @@ The world is y-up: positive y is up, positive rotation is counterclockwise.
 
 The engine writes the file canonically: fields in the order listed below, no whitespace, optional fields and linear curves left out, and every other field written, defaults included. Reading the canonical text and writing it again gives the same bytes. Files may be pretty-printed and may leave out the fields marked "default" below; the engine reads them the same. Any field not listed here is an error.
 
-The skeleton's fingerprint (rule 4) is a 64-bit hash of the canonical text, followed by the sprite binding once the game binds the skeleton to its atlas. It is not written to the file. Two skeletons whose canonical texts differ in any value have different fingerprints; whitespace and field omissions that read the same do not change it.
+The skeleton's fingerprint (rule 4) is a 64-bit hash of the canonical text, followed, once the game binds the skeleton to its atlas, by each bound image's frame rectangles and the page bytes of every atlas the images use. It is not written to the file. Two skeletons whose canonical texts differ in any value have different fingerprints; whitespace and field omissions that read the same do not change it.
 
 ## Top level
 

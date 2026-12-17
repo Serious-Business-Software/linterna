@@ -18,6 +18,7 @@ impl SkeletonData {
             let times: Vec<u32> = match timeline {
                 Timeline::Bone { bone, keys, .. } => {
                     index(&item, "bone", usize::from(*bone), self.bones.len())?;
+                    raw_fx(&item, keys)?;
                     key_times(keys)
                 }
                 Timeline::Color { slot, keys, .. } => {
@@ -63,6 +64,7 @@ impl SkeletonData {
                         usize::from(*constraint),
                         self.ik.len(),
                     )?;
+                    raw_fx(&item, keys)?;
                     key_times(keys)
                 }
                 Timeline::IkBend { constraint, keys } => {
@@ -110,6 +112,14 @@ impl SkeletonData {
             )),
         }
     }
+}
+
+/// Refuses a bone or IK mix key whose value is not a raw `Fx` (rule 2).
+fn raw_fx(item: &str, keys: &[Key]) -> Result<(), SkelError> {
+    if keys.iter().any(|k| i32::try_from(k.value).is_err()) {
+        return Err(bad(item.to_string(), "a value is outside the raw Fx range"));
+    }
+    Ok(())
 }
 
 fn key_times(keys: &[Key]) -> Vec<u32> {

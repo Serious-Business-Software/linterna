@@ -30,7 +30,8 @@ pub fn bake(start: (u32, i64), control: [(u32, i64); 2], end: (u32, i64)) -> [(u
         ];
         let t: i128 = w.iter().zip(points).map(|(w, p)| w * i128::from(p.0)).sum();
         let v: i128 = w.iter().zip(points).map(|(w, p)| w * i128::from(p.1)).sum();
-        let t = round_div(t, 4096).clamp(i128::from(start.0), i128::from(end.0)) as u32;
+        let (lo, hi) = (start.0.min(end.0), start.0.max(end.0));
+        let t = round_div(t, 4096).clamp(i128::from(lo), i128::from(hi)) as u32;
         latest = latest.max(t);
         let v = round_div(v, 4096).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
         *slot = (latest, v);

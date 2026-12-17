@@ -51,7 +51,15 @@ fn unique<'a>(list: &str, names: impl Iterator<Item = &'a String>) -> Result<(),
 impl SkeletonData {
     /// Checks rule 5; `known_sprite` decides which image names exist.
     pub fn validate(&self, known_sprite: &dyn Fn(&str) -> bool) -> Result<(), SkelError> {
-        for (list, n) in [("bones", self.bones.len()), ("slots", self.slots.len())] {
+        let lists = [
+            ("bones", self.bones.len()),
+            ("slots", self.slots.len()),
+            ("skins", self.skins.len()),
+            ("animations", self.animations.len()),
+            ("ik constraints", self.ik.len()),
+            ("events", self.events.len()),
+        ];
+        for (list, n) in lists {
             count(list, n, MAX_ITEMS)?;
         }
         unique("bone", self.bones.iter().map(|b| &b.name))?;

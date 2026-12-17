@@ -6,7 +6,7 @@ use crate::data::{
     Attachment, BoneData, EventData, IkData, SkeletonData, Skin, SlotData, SpriteRef,
 };
 use crate::error::SkelError;
-use game::{SpriteId, StateHasher};
+use game::{Atlas, SpriteId, StateHasher};
 use serde::{Deserialize, Serialize};
 
 /// The format version this crate reads and writes.
@@ -63,8 +63,8 @@ impl SkeletonData {
             fingerprint: 0,
         };
         data.animations.sort_by(|a, b| a.name.cmp(&b.name));
-        data.bake_curves();
         data.validate(known_sprite)?;
+        data.bake_curves();
         data.fingerprint = data.compute_fingerprint();
         Ok(data)
     }
@@ -112,18 +112,18 @@ impl SkeletonData {
         Ok(())
     }
 
-    /// A hash of the canonical bytes, then each bound sprite's frame count and frame rectangles in order (rule 4).
+    /// A hash of the canonical bytes, then each bound sprite's frame count and frame rectangles in order, then the
+    /// page bytes of every atlas they use in order of first use (rule 4): content, never addresses, so it is the same
+    /// in every process and differs between two atlases with one layout.
     fn compute_fingerprint(&self) -> u64 {
         let mut h = StateHasher::new();
-        let text = self.to_json();
-        h.write_u32(text.len() as u32);
-        for chunk in text.as_bytes().chunks(4) {
-            let mut word = [0u8; 4];
-            word[..chunk.len()].copy_from_slice(chunk);
-            h.write_u32(u32::from_le_bytes(word));
-        }
+        hash_bytes(&mut h, self.to_json().as_bytes());
+        let mut atlases: Vec<&'static Atlas> = Vec::new();
         for skin in &self.skins {
             for id in skin.attachments.values().filter_map(|a| sprite_of(a)?.id) {
+                if !atlases.iter().any(|a| std::ptr::eq(*a, id.atlas())) {
+                    atlases.push(id.atlas());
+                }
                 h.write_u32(u32::from(id.frames()));
                 for frame in 0..id.frames() {
                     let r = id
@@ -134,6 +134,10 @@ impl SkeletonData {
                     }
                 }
             }
+        }
+        for atlas in atlases {
+            h.write_u32(atlas.pages.len() as u32);
+            atlas.pages.iter().for_each(|page| hash_bytes(&mut h, page));
         }
         let hash = h.finish();
         (u64::from(hash.a) << 32) | u64::from(hash.b)
@@ -151,5 +155,15 @@ fn sprite_of_mut(a: &mut Attachment) -> Option<&mut SpriteRef> {
     match a {
         Attachment::Region { sprite, .. } | Attachment::Mesh { sprite, .. } => Some(sprite),
         _ => None,
+    }
+}
+
+/// The length, then the bytes as little-endian 4-byte words, the last zero-padded.
+fn hash_bytes(h: &mut StateHasher, bytes: &[u8]) {
+    h.write_u32(bytes.len() as u32);
+    for chunk in bytes.chunks(4) {
+        let mut word = [0u8; 4];
+        word[..chunk.len()].copy_from_slice(chunk);
+        h.write_u32(u32::from_le_bytes(word));
     }
 }

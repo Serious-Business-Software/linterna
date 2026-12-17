@@ -38,7 +38,7 @@ pub fn compose(parent: Affine, local: Affine, inherit: Inherit, sat: &mut Sat) -
         Inherit::Normal => linear(parent).then_c(l, sat),
         Inherit::OnlyTranslation => l,
         Inherit::NoRotation => keep_scale(parent, sat).then_c(l, sat),
-        Inherit::NoScale => keep_rotation(parent).then_c(l, sat),
+        Inherit::NoScale => keep_rotation(parent, sat).then_c(l, sat),
     };
     Affine {
         tx: t.x,
@@ -49,7 +49,7 @@ pub fn compose(parent: Affine, local: Affine, inherit: Inherit, sat: &mut Sat) -
 
 /// `D = [[sx, 0], [0, sy]]`: `sx` the length of the parent's first column, `sy = |det| / sx` (0 when `sx` is 0).
 fn keep_scale(parent: Affine, sat: &mut Sat) -> Affine {
-    let sx = parent.scale_c(sat).x;
+    let sx = sat.narrow(i64::from(Vec2Fx::new(parent.a, parent.c).length_raw()));
     let sy = if sx.raw() == 0 {
         Fx::ZERO
     } else {
@@ -65,11 +65,11 @@ fn keep_scale(parent: Affine, sat: &mut Sat) -> Affine {
 
 /// The rotation by the angle of the parent's first column, times `[[1, 0], [0, -1]]` when its determinant is
 /// negative.
-fn keep_rotation(parent: Affine) -> Affine {
+fn keep_rotation(parent: Affine, sat: &mut Sat) -> Affine {
     let (sin, cos) = parent.rotation().sin_cos();
-    let neg_sin = Fx::ZERO.sub_sat(sin);
+    let neg_sin = Fx::ZERO.sub_sat_c(sin, sat);
     let (b, d) = if parent.det_raw() < 0 {
-        (sin, Fx::ZERO.sub_sat(cos))
+        (sin, Fx::ZERO.sub_sat_c(cos, sat))
     } else {
         (neg_sin, cos)
     };

@@ -96,6 +96,7 @@ pub enum Inherit {
 pub struct SlotData {
     pub name: String,
     pub bone: u16,
+    #[serde(with = "crate::serde_parts::rgba")]
     pub color: Rgba,
     /// The setup pose's attachment name, resolved through the skin set (rule 9).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,6 +123,7 @@ pub enum Attachment {
         local: Local,
         #[serde(with = "serde_fx::vec2")]
         half: Vec2Fx,
+        #[serde(with = "crate::serde_parts::rgba")]
         color: Rgba,
     },
     /// A textured triangle list; `uvs` run 0..=65535 across the frame's atlas rectangle.
@@ -132,6 +134,7 @@ pub enum Attachment {
         triangles: Vec<[u16; 3]>,
         vertices: MeshVertices,
         hull: u16,
+        #[serde(with = "crate::serde_parts::rgba")]
         color: Rgba,
     },
     /// A position and angle, such as a muzzle.
