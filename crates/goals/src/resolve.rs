@@ -3,6 +3,7 @@
 
 use crate::error::GoalsError;
 use crate::file::{GoalsFile, MetricSpec, Stat, StopSpec, Target, Unit};
+use crate::goal_check;
 use crate::profile::{ProfileRef, ProfileSpec};
 use crate::skill::SkillProfile;
 use game::query::Condition;
@@ -123,10 +124,12 @@ pub fn resolve(
         }
     }
     let metric_names: Vec<String> = file.metrics.keys().cloned().collect();
-    let goals: Vec<ResolvedGoal> = Vec::new();
+    let goals = goal_check::resolve_goals(&file, &metric_names, tick_rate, &mut bad);
     let mut run_profiles: Vec<u16> = goals.iter().map(|g| g.profile).collect();
     run_profiles.sort_unstable();
     run_profiles.dedup();
+    let config = file.config.as_ref().expect("filled in above");
+    goal_check::check_tuning(&file, config, run_profiles.len() as u64, &mut bad);
     if errors.is_empty() {
         game_check(&file)?;
     } else if let Err(more) = game_check(&file) {
@@ -227,7 +230,7 @@ fn check_stop(stop: &StopSpec) -> Result<(), String> {
     }
 }
 
-fn check_pointer(pointer: &str) -> Result<(), String> {
+pub(crate) fn check_pointer(pointer: &str) -> Result<(), String> {
     match pointer.starts_with('/') {
         true => Ok(()),
         false => Err(format!(

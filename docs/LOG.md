@@ -8845,3 +8845,13 @@ First failing test: `crates/goals/tests/goals_file.rs` (contract test 1, and tes
 Results: `cargo test -p goals --test goals_file` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-1b2] Resolving goals, parameters, the budget and heat maps, and the format document
+
+Plan: the second part of the plan's DG-1b. `goal_check::resolve_goals` gives each goal its profile and metric numbers and converts its numbers to internal units (seconds to ticks; a rate's predicate on a `time_to` metric is in seconds), and refuses an unknown profile or metric, a profile no slot can play, a percentile outside 1 to 99, a mean on a `time_to` or `category` metric, a predicate that does not fit its metric (`reached` only on `time_to`, `is` only on `category` with a listed name), bounds out of order, and a unit that does not fit the statistic (`per_mille` for rates, `ticks` or `seconds` for a time percentile, `count` or `raw` otherwise). `check_tuning` refuses more than 16 parameters, a pointer missing from the base config or repeated, a bad grid, a missing or needless encoding, `runs_per_eval` outside 16 to 1,000,000, `jobs` 0, a file with parameters and no `max_runs` or one below rule 22a's minimum (`n * P + 4n * P`, the base evaluation plus the held-out reserve), and a heat map with a non-positive cell, unordered bounds or a bad pointer. `ResolvedFile::run_profiles` lists the profiles the goals name, which evaluations run. `docs/goals-format.md` documents every field with the example and the preset table.
+
+First failing test: `crates/goals/tests/goals_file_goals.rs` (tests 1 and 2 for goals, parameters, the budget and heat maps, and three problems listed together); compiles on the parent and fails by assertion (`goals_resolve_to_internal_units`: `left: [] right: [0, 1]` for `run_profiles`; the refusal tests panic at `expect_err` because the parent accepts each file).
+
+Results: `cargo test -p goals --test goals_file_goals` (4 passed) and `--test goals_file` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

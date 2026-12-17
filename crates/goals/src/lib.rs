@@ -7,6 +7,7 @@
 pub mod accuracy;
 pub mod error;
 pub mod file;
+pub mod goal_check;
 pub mod param;
 pub mod presets;
 pub mod profile;
@@ -19,6 +20,7 @@ pub use file::{
     BotSlot, Budget, EventMatch, Field, GoalSpec, GoalsFile, HeatMapSpec, MetricSpec, Predicate,
     ReportSpec, RunSpec, Stat, StopSpec, Target, Unit,
 };
+pub use goal_check::{MAX_PARAMS, MAX_RUNS, MIN_RUNS};
 pub use param::{Candidate, Encoding, Grid, MAX_GRID, ParamKind, ParamSpec};
 pub use presets::PRESETS;
 pub use profile::{Hands, ProfileRef, ProfileSpec};
