@@ -9129,3 +9129,13 @@ First failing test: `crates/app/tests/goals_overlay.rs` (on Corridor, registered
 Results: `cargo test -p app --test goals_overlay` (1 passed, Metal here, lavapipe in the gate); `cargo test -p app` (all passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-13a] The worker protocol
+
+Plan: rule 21's worker side, in a new `goals_remote` crate (dependencies already in the workspace: `goals`, `serde`, `serde_json`, `thiserror`). `worker::Shard { file, items, candidates }` is the one JSON document a coordinator sends; `worker::serve(runner, input, output, jobs)` reads it, runs the items on a `LocalPool` and writes one `LGW1 <record>` line per item in item order and then `LGW1 END <count>`, writing nothing for a shard that does not parse or a run that fails. `frame::read_records(output, expected)` is the coordinator's reader: lines without the `LGW1 ` prefix are ignored, a framed line that is not a record is `BadLine`, output without an END line is `MissingEnd`, and an END count that differs from the records read or from the shard's size is `WrongCount`; the coordinator treats each as a failed host (DG-13b).
+
+First failing test: `crates/goals_remote/tests/worker_protocol.rs` (a shard served over in-memory pipes gives `LocalPool`'s records in item order, every line framed and END last; build output and harness lines between frames change nothing; a missing END line, a wrong END count, a shard-size mismatch and a framed non-record each fail with their error; a malformed shard is an error, not a panic, with no END line written); fails on the parent, where the package does not exist (`E0583` file not found for modules `frame` and `worker` once the manifest was in place).
+
+Results: `cargo test -p goals_remote` (3 passed); `cargo clippy -p goals_remote --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-new-member goals_remote`.

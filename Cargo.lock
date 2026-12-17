@@ -1210,6 +1210,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "goals_remote"
+version = "0.1.0"
+dependencies = [
+ "goals",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "gpu-allocator"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
