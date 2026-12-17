@@ -12,8 +12,10 @@ use game::TickCtx;
 pub struct SkeletonId(&'static SkeletonData);
 
 impl SkeletonId {
-    /// Leaks bound, validated data to `&'static`; generated code calls this once per skeleton.
-    pub fn leak(data: SkeletonData) -> SkeletonId {
+    /// Leaks bound, validated data to `&'static`, baking its Bezier curves (rule 8) so data built in code samples
+    /// like loaded data; generated code calls this once per skeleton.
+    pub fn leak(mut data: SkeletonData) -> SkeletonId {
+        data.bake_curves();
         SkeletonId(Box::leak(Box::new(data)))
     }
 

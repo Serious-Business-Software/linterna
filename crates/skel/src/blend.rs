@@ -65,19 +65,35 @@ fn mix_color(base: Rgba, v: Rgba, w: Fx) -> Rgba {
     )
 }
 
-/// A deform from `base` toward `v`; `base` counts as zero offsets unless it deforms the same attachment.
+/// A deform from `base` toward `v` (rule 14): offsets move by `w`, a missing side counting as zero offsets of the
+/// other's attachment; deforms of different attachments switch whole at a weight of one half, like attachments.
 fn mix_deform(base: &Option<Deform>, v: &Option<Deform>, w: Fx, sat: &mut Sat) -> Option<Deform> {
-    let v = v.as_ref()?;
-    let same = |b: &&Deform| b.skin == v.skin && b.attachment == v.attachment;
-    let from = base.as_ref().filter(same).map(|b| b.offsets.as_slice());
-    let offsets = v.offsets.iter().enumerate().map(|(i, q)| {
-        let p = from.and_then(|f| f.get(i)).copied().unwrap_or(Vec2Fx::ZERO);
+    let (from, to) = match (base, v) {
+        (None, None) => return None,
+        (Some(b), Some(t)) if (&b.skin, &b.attachment) != (&t.skin, &t.attachment) => {
+            return if w.raw() >= Fx::ONE.raw() / 2 {
+                v
+            } else {
+                base
+            }
+            .clone();
+        }
+        (b, t) => (b.as_ref(), t.as_ref()),
+    };
+    let shape = to.or(from)?;
+    let at = |d: Option<&Deform>, i: usize| {
+        let p = d.and_then(|d| d.offsets.get(i)).copied();
+        p.unwrap_or(Vec2Fx::ZERO)
+    };
+    let n = shape.offsets.len();
+    let offsets = (0..n).map(|i| {
+        let (p, q) = (at(from, i), at(to, i));
         Vec2Fx::new(mix_fx(p.x, q.x, w, sat), mix_fx(p.y, q.y, w, sat))
     });
     let offsets = offsets.collect();
     Some(Deform {
         offsets,
-        ..v.clone()
+        ..shape.clone()
     })
 }
 

@@ -115,18 +115,16 @@ pub struct Track {
 
 impl Track {
     /// Makes `entry` current at tick `at`, as `set` does (rule 13): the old current entry mixes out when the new
-    /// one has a mix, otherwise it is dropped; a `previous` whose mix has ended is dropped first.
+    /// one has a mix; without one it is dropped, and so is any older entry still mixing out (a cut). A `previous`
+    /// whose mix has ended is dropped first.
     fn start(&mut self, mut entry: Entry, at: u32) {
-        if at >= self.mix_start.saturating_add(self.mix_ticks) {
+        let mixing = entry.mix_ticks > 0;
+        if !mixing || at >= self.mix_start.saturating_add(self.mix_ticks) {
             self.previous = None;
         }
         entry.start = at;
-        let mixing = entry.mix_ticks > 0;
-        match self.current.take() {
-            Some(old) if mixing => self.previous = Some(old),
-            Some(_) => {}
-            None if mixing => {}
-            None => self.previous = None,
+        if let Some(old) = self.current.take().filter(|_| mixing) {
+            self.previous = Some(old);
         }
         if mixing && self.previous.is_some() {
             self.mix_start = at;
@@ -184,11 +182,15 @@ impl AnimState {
         }
     }
 
-    /// Mixes the current entry out to nothing over `mix_ticks` (dropping it at once for 0) and empties the queue.
+    /// Mixes the current entry out to nothing over `mix_ticks` and empties the queue. For 0 it drops the current
+    /// entry and any older one still mixing out at once.
     pub fn clear(&mut self, track: usize, mix_ticks: u32) {
         let now = self.now;
         let t = self.track(track);
         t.queue.clear();
+        if mix_ticks == 0 {
+            t.previous = None;
+        }
         if let Some(old) = t.current.take().filter(|_| mix_ticks > 0) {
             t.previous = Some(old);
             t.mix_start = now;
@@ -200,6 +202,8 @@ impl AnimState {
     /// a `previous` whose mix has ended. Returns the ticks each entry owned events for on the way (rule 16).
     pub fn update(&mut self, n: u32, data: &SkeletonData, tick_rate: u32) -> Vec<Span> {
         let mut spans = Vec::new();
+        // Every tick through `now` has had its events; at `u32::MAX` only owed start ticks remain.
+        let spent = self.now == u32::MAX;
         let from = self.now.saturating_add(1);
         for (track, t) in self.tracks.iter_mut().enumerate() {
             let mut close = |open: Option<Open>, to: u32| {
@@ -213,8 +217,8 @@ impl AnimState {
                     });
                 }
             };
-            let mut previous = t.previous.as_mut().map(|e| opened(e, from, 0));
-            let mut current = t.current.as_mut().map(|e| opened(e, from, 1));
+            let mut previous = t.previous.as_mut().and_then(|e| opened(e, from, 0, spent));
+            let mut current = t.current.as_mut().and_then(|e| opened(e, from, 1, spent));
             let mut half = half_end(t);
             let mut order = 2;
             while let Some(at) = t.promotion(data, tick_rate).filter(|at| *at <= n) {
@@ -227,11 +231,14 @@ impl AnimState {
                         close(previous.take(), at.min(half));
                         previous = Some(old);
                     }
-                    (Some(old), false) => close(Some(old), at),
+                    (Some(old), false) => {
+                        close(previous.take(), at.min(half));
+                        close(Some(old), at);
+                    }
                     (None, true) => {
                         let old = previous.take();
                         close(old.clone(), at.min(half));
-                        let kept = old.filter(|_| t.previous.is_some());
+                        let kept = old.filter(|_| t.previous.is_some() && at < u32::MAX);
                         previous = kept.map(|(e, _, o)| (e, at.saturating_add(1), o));
                     }
                     (None, false) => close(previous.take(), at.min(half)),
@@ -265,15 +272,15 @@ pub struct Span {
     pub to: u32,
 }
 
-/// An entry's span opens at `from`, or at its start when it still owes its start tick's events (then cleared).
-fn opened(entry: &mut Entry, from: u32, order: usize) -> Open {
-    let from = if entry.start_events_owed {
-        entry.start
-    } else {
-        from
-    };
-    entry.start_events_owed = false;
-    (entry.clone(), from, order)
+/// An entry's span opens at `from`, or at its start when it still owes its start tick's events (then cleared);
+/// with every tick `spent`, only an owed one opens.
+fn opened(entry: &mut Entry, from: u32, order: usize, spent: bool) -> Option<Open> {
+    let owed = std::mem::take(&mut entry.start_events_owed);
+    match (owed, spent) {
+        (true, _) => Some((entry.clone(), entry.start, order)),
+        (false, false) => Some((entry.clone(), from, order)),
+        (false, true) => None,
+    }
 }
 
 /// The last tick a mixing-out entry owns events: while `r < 1/2`, so before `mix_start + ceil(mix_ticks / 2)`.

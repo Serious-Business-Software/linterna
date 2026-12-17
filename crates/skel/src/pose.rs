@@ -26,7 +26,10 @@ impl Skeleton {
         for track in &self.anim().tracks {
             let current = self.result(&base, track.current.as_ref(), sat);
             base = match &track.previous {
-                Some(previous) if now < track.mix_start.saturating_add(track.mix_ticks) => {
+                Some(previous)
+                    if track.mix_ticks > 0
+                        && now < track.mix_start.saturating_add(track.mix_ticks) =>
+                {
                     let gone = i128::from(now.saturating_sub(track.mix_start)) * 65536;
                     let r = Fx((gone / i128::from(track.mix_ticks)) as i32);
                     let previous = self.result(&base, Some(previous), sat);
