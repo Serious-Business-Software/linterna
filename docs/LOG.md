@@ -7823,3 +7823,12 @@ Plan: mark `DrawList::with_profiler` (`crates/game/src/draw.rs`) as `#[doc(hidde
 No new test: attribute and doc-only visibility polish; existing tests in `crates/game/tests/profile_scopes.rs` and `crates/web/tests/dev_tools_web.rs` already exercise `DrawList::with_profiler`.
 
 Results: `cargo fmt --all --check` (pass), `cargo test --offline -p game --test profile_scopes` (6 passed), `cargo clippy --offline -p game --all-targets -- -D warnings` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), and `cargo clippy --offline -p web --all-targets -- -D warnings` (pass).
+
+
+## [DT-10i] Add end-to-end web console input test and trace export over-window test
+
+Plan: add the two missing regression tests requested by review (coverage-only commit, zero engine `src/` changes): (1) `crates/web/tests/dev_tools_web_end_to_end.rs` exercises the full web player path (`WebDevTools` -> `WebInput` -> `LiveInput` -> `Session::step` -> `Session::record`) to confirm no previously held or newly pressed game key, pointer button, or gamepad input survives the developer console opening into recorded tick inputs and no held key sticks after closing; (2) `crates/runtime/tests/profiler_trace_over_window.rs` exercises `to_chrome_json` and console `trace` when the requested tick count exceeds the profiler's rolling window (including `100`, `usize::MAX`, and an empty profiler).
+
+Coverage-only tests: both new tests pass against DT-10h (`--coverage-only` in the merge gate).
+
+Results: `web_player_path_prevents_any_game_key_from_surviving_console_open` (`crates/web/tests/dev_tools_web_end_to_end.rs`) and `trace_export_clamps_to_rolling_window_when_requested_ticks_exceeds_window` (`crates/runtime/tests/profiler_trace_over_window.rs`) pass. Checked `cargo fmt --all --check` (pass), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), `cargo clippy --offline -p web --all-targets -- -D warnings` (pass), and `cargo check --offline -p web --target wasm32-unknown-unknown` (pass).
