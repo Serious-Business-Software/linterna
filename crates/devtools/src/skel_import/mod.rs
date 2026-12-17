@@ -5,6 +5,7 @@
 //! with a warning; every such feature in a file is reported in one error.
 
 pub mod dragonbones;
+mod dragonbones_anim;
 mod dragonbones_mesh;
 mod dragonbones_skins;
 pub mod spine;
@@ -64,16 +65,19 @@ impl<'i> Features<'i> {
         }
     }
 
-    /// Records `feature` on `item`. Returns true when it is ignored, so the caller drops it.
+    /// Records `feature` on `item`, once however often it is met. Returns true when it is ignored, so the
+    /// caller drops it.
     pub fn unsupported(&mut self, feature: &str, item: &str) -> bool {
         let line = format!("{feature} ({item})");
-        if self.ignore.iter().any(|f| f == feature) {
-            self.warnings.push(format!("ignored {line}"));
-            true
-        } else {
-            self.refused.push(format!("unsupported: {line}"));
-            false
+        let ignored = self.ignore.iter().any(|f| f == feature);
+        let (list, line) = match ignored {
+            true => (&mut self.warnings, format!("ignored {line}")),
+            false => (&mut self.refused, format!("unsupported: {line}")),
+        };
+        if !list.contains(&line) {
+            list.push(line);
         }
+        ignored
     }
 
     pub fn finish(self, json: String) -> Result<Imported, ImportError> {

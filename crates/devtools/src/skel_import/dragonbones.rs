@@ -4,6 +4,7 @@
 //! mirrored through the x axis: y is negated, a bone's rotation is `-skY` and its y axis keeps `skY - skX` of shear
 //! (so x shear is 0). The bend of an IK constraint flips with it. Lengths are multiplied by the asset scale.
 
+use super::dragonbones_anim::Clock;
 use super::{Features, ImportError, Imported, Obj, Read, check_depth};
 use fixed::Fx;
 use game::Rgba;
@@ -68,12 +69,17 @@ pub fn import(
     let (skins, names) = r.skins(&arm)?;
     r.attach(&names, &skins[0])?;
     let ik = r.ik(&arm)?;
+    let rate = arm.int("frameRate", file.int("frameRate", 24)?)?;
+    if rate <= 0 {
+        return Err(ImportError::one(format!("{}: frame rate {rate}", arm.what)));
+    }
+    let animations = r.animations(&arm, Clock(i64::from(rate)))?;
     let data = SkeletonData {
         name: name.to_string(),
         bones: std::mem::take(&mut r.bones),
         slots: std::mem::take(&mut r.slots),
         skins,
-        animations: Vec::new(),
+        animations,
         ik,
         events: Vec::new(),
         source: Some(format!("dragonbones {version}")),
