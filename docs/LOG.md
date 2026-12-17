@@ -8770,3 +8770,13 @@ First failing test: `crates/goals/tests/run_record.rs`; on the parent the `goals
 Results: `cargo test -p goals --test run_record` (2 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-new-member goals`.
+
+## [DG-G] Scan goals in the float-free crates gate check
+
+Plan: add `"goals"` to `FLOAT_FREE_CRATES` in `xtask/src/gate/checks/static_checks.rs` (design-by-goals decision 9 and rule 12) so the gate scans `crates/goals` whole for `f32`, `f64`, float literals and float suffixes, as it does `fixed`, `sim` and `netplay`. It lands right after DG-1a1 creates the crate and before any other `goals` step, so every later `goals` step is checked once this merges. The reviewer moves `GATE_EPOCH` to this step's merged commit in a one-line follow-up, as with RN-7. The skeletal-animation lane's SK-G adds `skel` to the same array; whichever merges second takes the other's entry when stacking.
+
+First failing test: `xtask/tests/gate_goals_is_float_free.rs`; compiles on the parent and fails by assertion (`goals_crate_is_scanned_for_floats`: `crates/goals/src/stats.rs not flagged: []`).
+
+Results: `cargo test -p xtask --test gate_goals_is_float_free` (1 passed) and `--test gate_netplay_is_float_free` (2 passed, including `workspace_passes_float_check` on the real workspace with `goals` now scanned); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none (the change hardens the gate, so the reviewer's `GATE_EPOCH` follow-up and one canary gate run apply after merge).
