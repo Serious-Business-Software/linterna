@@ -9614,3 +9614,11 @@ Plan: second part of RN-12a. Add `crates/netplay/src/peer/inputs.rs` and wire `P
 First failing test: `crates/netplay/tests/peer_inputs.rs` failed at runtime on `RN-12a-1` (`must emit Inputs to Group::Players`).
 
 Results: `cargo test -p netplay --test peer_inputs --test peer_handshake` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 292 lines (+290/-2).
+
+## [RN-12a-3] Extend MatchHarness with scripted inputs and complete RN-12a match conformance tests
+
+Plan: final part of RN-12a. Extend `crates/netplay/src/conformance/harness.rs` (`HarnessPeer::update_with`, `record`, `current_tick`, `confirmed`, `MatchHarness::set_script`, `set_due_ticks`, `set_record_sent`, `sent_datagrams`, `run_until_confirmed`, `sample_count`, `max_samples_in_one_frame`) and add `crates/netplay/tests/peer_match.rs` covering conformance test 19 (3600 ticks of Pong at 40 ms latency / 15 ms jitter / 2% loss / 1% reorder verifying identical replays against a plain `Session::<Pong>`, determinism across two runs, plus 0 ms and 150 ms / 10% loss), test 20 (three-peer couch pair `{0}`, `{1, 2}`, `{3}` via `local_slots`), test 22's RN-12a clause (no input datagram carries a tick before `D`), and 3 ticks in one frame sampling 3 times.
+
+First failing test: `crates/netplay/tests/peer_match.rs` failed to compile on `RN-12a-2` (`E0599`: no methods `set_script`, `run_until_confirmed`, `record`, `sent_datagrams`, `sample_count` on `MatchHarness`).
+
+Results: `cargo test -p netplay --test peer_match --test peer_inputs --test peer_handshake` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 128 lines (+118/-10).

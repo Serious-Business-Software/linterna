@@ -4,20 +4,29 @@ use crate::peer::{Dest, MatchEnd, NetStatus, Peer, Role, Update};
 use crate::sim::SimNet;
 use crate::{Group, MatchStart, PeerId, SlotInput};
 use game::Game;
+use game::replay::GameReplay;
 use std::collections::BTreeMap;
 
 /// Default simulated frame period in microseconds (60 Hz, rule 51).
 pub const DEFAULT_FRAME_US: u64 = 16_667;
 
-/// Type-erased peer interface so [`MatchHarness`] can host peers running different `Game` types (test 21, 24).
+/// Type-erased peer interface so [`MatchHarness`] can host peers running different `Game` types (tests 21, 24).
 pub trait HarnessPeer {
     fn me(&self) -> PeerId;
     fn receive(&mut self, from: PeerId, bytes: &[u8], now_ms: u64);
-    fn update_idle(&mut self, due_ticks: u32, now_ms: u64) -> Update;
+    fn update_with(
+        &mut self,
+        due_ticks: u32,
+        now_ms: u64,
+        sample: &mut dyn FnMut() -> Vec<SlotInput>,
+    ) -> Update;
     fn drain(&mut self, out: &mut Vec<(Dest, Vec<u8>)>);
     fn status(&self) -> NetStatus;
     fn match_start(&self) -> Option<&MatchStart>;
     fn outcome(&self) -> Option<&MatchEnd>;
+    fn record(&self) -> Option<GameReplay>;
+    fn current_tick(&self) -> u32;
+    fn confirmed(&self) -> Option<u32>;
 }
 
 impl<G: Game> HarnessPeer for Peer<G> {
@@ -27,8 +36,13 @@ impl<G: Game> HarnessPeer for Peer<G> {
     fn receive(&mut self, from: PeerId, bytes: &[u8], now_ms: u64) {
         Peer::receive(self, from, bytes, now_ms);
     }
-    fn update_idle(&mut self, due_ticks: u32, now_ms: u64) -> Update {
-        Peer::update(self, due_ticks, now_ms, &mut |_| Vec::<SlotInput>::new())
+    fn update_with(
+        &mut self,
+        due_ticks: u32,
+        now_ms: u64,
+        sample: &mut dyn FnMut() -> Vec<SlotInput>,
+    ) -> Update {
+        Peer::update(self, due_ticks, now_ms, &mut |_| sample())
     }
     fn drain(&mut self, out: &mut Vec<(Dest, Vec<u8>)>) {
         Peer::drain(self, out);
@@ -42,19 +56,36 @@ impl<G: Game> HarnessPeer for Peer<G> {
     fn outcome(&self) -> Option<&MatchEnd> {
         Peer::outcome(self)
     }
+    fn record(&self) -> Option<GameReplay> {
+        self.timeline().and_then(|tl| tl.record())
+    }
+    fn current_tick(&self) -> u32 {
+        self.timeline().map_or(0, |tl| tl.current_tick())
+    }
+    fn confirmed(&self) -> Option<u32> {
+        self.timeline().and_then(|tl| tl.confirmed())
+    }
 }
+
+type InputFn = Box<dyn FnMut(u32) -> Vec<SlotInput>>;
 
 struct PeerSlot {
     peer: Box<dyn HarnessPeer>,
     frame_us: u64,
     next_frame_us: u64,
+    due_ticks: u32,
+    script: Option<InputFn>,
+    samples: u64,
+    max_frame_samples: u32,
 }
 
-/// Drives `N` peers over a single deterministic [`SimNet`] with scripted frame schedules.
+/// Drives `N` peers over a single deterministic [`SimNet`] with scripted frame schedules and local inputs.
 pub struct MatchHarness {
     sim: SimNet,
     match_id: u64,
     peers: BTreeMap<PeerId, PeerSlot>,
+    sent: Vec<(PeerId, u64, Vec<u8>)>,
+    record_sent: bool,
 }
 
 impl MatchHarness {
@@ -64,6 +95,8 @@ impl MatchHarness {
             sim: SimNet::new(seed),
             match_id,
             peers: BTreeMap::new(),
+            sent: Vec::new(),
+            record_sent: true,
         }
     }
 
@@ -77,8 +110,26 @@ impl MatchHarness {
                 peer: Box::new(peer),
                 frame_us: DEFAULT_FRAME_US,
                 next_frame_us: 0,
+                due_ticks: 1,
+                script: None,
+                samples: 0,
+                max_frame_samples: 0,
             },
         );
+    }
+
+    /// Sets the scripted local input generator invoked once per new tick sampled by `peer`.
+    pub fn set_script(&mut self, peer: PeerId, f: impl FnMut(u32) -> Vec<SlotInput> + 'static) {
+        if let Some(slot) = self.peers.get_mut(&peer) {
+            slot.script = Some(Box::new(f));
+        }
+    }
+
+    /// Overrides the due ticks requested per frame for `peer` once started (default 1).
+    pub fn set_due_ticks(&mut self, peer: PeerId, due: u32) {
+        if let Some(slot) = self.peers.get_mut(&peer) {
+            slot.due_ticks = due;
+        }
     }
 
     /// Overrides the frame period in microseconds for `peer`.
@@ -88,16 +139,22 @@ impl MatchHarness {
         }
     }
 
+    /// Enables or disables recording every sent datagram (disable for very long runs).
+    pub fn set_record_sent(&mut self, on: bool) {
+        self.record_sent = on;
+    }
+
     pub fn match_id(&self) -> u64 {
         self.match_id
     }
-
     pub fn sim(&self) -> &SimNet {
         &self.sim
     }
-
     pub fn sim_mut(&mut self) -> &mut SimNet {
         &mut self.sim
+    }
+    pub fn sent_datagrams(&self) -> &[(PeerId, u64, Vec<u8>)] {
+        &self.sent
     }
 
     /// Advances the virtual clock to the next scheduled peer frame, delivers inbox datagrams, updates, and sends.
@@ -120,7 +177,24 @@ impl MatchHarness {
                 slot.peer.receive(from, &bytes, now_ms);
             }
             if !self.sim.is_frozen(pid) {
-                let _ = slot.peer.update_idle(0, now_ms);
+                let due = if slot.peer.match_start().is_some() {
+                    slot.due_ticks
+                } else {
+                    0
+                };
+                let mut frame_samples = 0u32;
+                let samples = &mut slot.samples;
+                let script = &mut slot.script;
+                let _ = slot.peer.update_with(due, now_ms, &mut || {
+                    let tick = *samples as u32;
+                    *samples += 1;
+                    frame_samples += 1;
+                    match script {
+                        Some(f) => f(tick),
+                        None => Vec::new(),
+                    }
+                });
+                slot.max_frame_samples = slot.max_frame_samples.max(frame_samples);
             }
             slot.peer.drain(&mut outbox);
             slot.next_frame_us = target_us.saturating_add(slot.frame_us);
@@ -141,6 +215,9 @@ impl MatchHarness {
             })
             .collect();
         for (dest, bytes) in outbox {
+            if self.record_sent {
+                self.sent.push((pid, now_ms, bytes.clone()));
+            }
             match dest {
                 Dest::Peer(to) => {
                     let _ = self.sim.send(pid, to, bytes);
@@ -172,15 +249,46 @@ impl MatchHarness {
         }
     }
 
+    /// Steps peer frames until every peer has confirmed at least `target_ticks` ticks or `max_ms` elapses.
+    pub fn run_until_confirmed(&mut self, target_ticks: u32, max_ms: u64) {
+        let stop_us = self
+            .sim
+            .now_us()
+            .saturating_add(max_ms.saturating_mul(1000));
+        let want = target_ticks.saturating_sub(1);
+        while !self.peers.is_empty() && self.sim.now_us() < stop_us {
+            let done = self.peers.values().all(|s| {
+                s.peer.outcome().is_some() || s.peer.confirmed().is_some_and(|c| c >= want)
+            });
+            if done {
+                break;
+            }
+            self.step_next_frame();
+        }
+    }
+
     pub fn status(&self, peer: PeerId) -> NetStatus {
         self.peers[&peer].peer.status()
     }
-
     pub fn match_start(&self, peer: PeerId) -> Option<&MatchStart> {
         self.peers[&peer].peer.match_start()
     }
-
     pub fn outcome(&self, peer: PeerId) -> Option<&MatchEnd> {
         self.peers[&peer].peer.outcome()
+    }
+    pub fn record(&self, peer: PeerId) -> Option<GameReplay> {
+        self.peers[&peer].peer.record()
+    }
+    pub fn current_tick(&self, peer: PeerId) -> u32 {
+        self.peers[&peer].peer.current_tick()
+    }
+    pub fn confirmed(&self, peer: PeerId) -> Option<u32> {
+        self.peers[&peer].peer.confirmed()
+    }
+    pub fn sample_count(&self, peer: PeerId) -> u64 {
+        self.peers[&peer].samples
+    }
+    pub fn max_samples_in_one_frame(&self, peer: PeerId) -> u32 {
+        self.peers[&peer].max_frame_samples
     }
 }
