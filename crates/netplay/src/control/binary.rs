@@ -9,8 +9,8 @@ use game::Inputs;
 
 /// Maximum hashes carried in one `ReplayChunk` (rule 24 allows `checksum_every + 1 <= 601`).
 pub const MAX_REPLAY_CHUNK_HASHES: usize = 4096;
-/// Maximum ticks carried in one `HistoryChunk` (rule 27, rule 34).
-pub const MAX_HISTORY_CHUNK_TICKS: usize = 65_536;
+/// Maximum ticks carried in one `HistoryChunk` (rules 26, 27, 34; caps RLE expansion).
+pub const MAX_HISTORY_CHUNK_TICKS: usize = 2048;
 
 pub(crate) fn encode_replay_chunk(
     start_tick: u32,

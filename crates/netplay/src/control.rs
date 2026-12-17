@@ -8,6 +8,29 @@ pub use binary::{MAX_HISTORY_CHUNK_TICKS, MAX_REPLAY_CHUNK_HASHES};
 pub use roles::{AllowedSenders, CONTROL_ROLES, ControlError, ControlKind, SenderKind};
 use validate::validate_control;
 
+/// Maximum slot inputs carried in one `InputReply` (rule 15, rule 36).
+pub const MAX_INPUT_REPLY_TICKS: usize = 4096;
+/// Maximum aligned block digests carried in one `RecordDigest` (rule 22, rule 36).
+pub const MAX_RECORD_DIGEST_BLOCKS: usize = 65_536;
+
+const CAP_SENTINEL: &str = "netplay_cap_exceeded";
+
+fn max_json_body_bytes(kind: ControlKind) -> usize {
+    match kind {
+        ControlKind::Welcome | ControlKind::MatchStart | ControlKind::SpectateAccept => {
+            MAX_MESSAGE_BYTES
+        }
+        ControlKind::InputReply | ControlKind::RecordDigest => 2 * 1024 * 1024,
+        ControlKind::Seat => 64 * 1024,
+        ControlKind::Refused
+        | ControlKind::Desync
+        | ControlKind::Ended
+        | ControlKind::JoinRefused => 4096,
+        ControlKind::Hello => 1024,
+        _ => 512,
+    }
+}
+
 use crate::reliable::MAX_MESSAGE_BYTES;
 use crate::{Fingerprint, MatchStart, PeerId, Roster, SlotInput};
 use fixed::StateHash;
@@ -35,6 +58,7 @@ pub enum ControlMessage {
     },
     Ready {
         fingerprint: Fingerprint,
+        #[serde(deserialize_with = "de_vec_4")]
         rtt_ms: Vec<(PeerId, u32)>,
     },
     Refused {
@@ -61,6 +85,7 @@ pub enum ControlMessage {
         hashes: Vec<StateHash>,
     },
     RecordDigest {
+        #[serde(deserialize_with = "de_vec_digest")]
         blocks: Vec<(u32, u64)>,
     },
     DropSuspect {
@@ -70,16 +95,19 @@ pub enum ControlMessage {
     DropQuery {
         epoch: u32,
         query: u32,
+        #[serde(deserialize_with = "de_vec_4")]
         peers: Vec<PeerId>,
     },
     DropReply {
         epoch: u32,
         query: u32,
+        #[serde(deserialize_with = "de_vec_4")]
         held: Vec<(u8, Option<u32>)>,
     },
     DropAt {
         epoch: u32,
         slots: u8,
+        #[serde(deserialize_with = "de_vec_4")]
         ticks: Vec<(u8, u32)>,
     },
     InputRequest {
@@ -90,6 +118,7 @@ pub enum ControlMessage {
     InputReply {
         slot: u8,
         first_tick: u32,
+        #[serde(deserialize_with = "de_vec_inputs")]
         inputs: Vec<SlotInput>,
     },
     Leave {
@@ -231,8 +260,21 @@ pub fn decode_control(bytes: &[u8]) -> Result<ControlMessage, ControlError> {
         ControlKind::StateChunk => return binary::decode_state_chunk(body),
         _ => {}
     }
-    let msg: ControlMessage =
-        serde_json::from_slice(body).map_err(|e| ControlError::Json(e.to_string()))?;
+    let body_cap = max_json_body_bytes(kind);
+    if body.len() > body_cap {
+        return Err(ControlError::TooLarge {
+            len: body.len(),
+            max: body_cap,
+        });
+    }
+    let msg: ControlMessage = serde_json::from_slice(body).map_err(|e| {
+        let s = e.to_string();
+        if s.contains(CAP_SENTINEL) {
+            ControlError::Invalid("control message vector exceeds protocol bound")
+        } else {
+            ControlError::Json(s)
+        }
+    })?;
     if msg.kind() != kind {
         return Err(ControlError::TagMismatch {
             tag: kind,
@@ -255,4 +297,45 @@ mod serde_hash {
         StateHash::from_hex(&hex)
             .ok_or_else(|| serde::de::Error::custom("StateHash must be 16 hex digits"))
     }
+}
+
+fn de_bounded_vec<'de, D, T, const MAX: usize>(d: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    struct Visitor<T, const MAX: usize>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>, const MAX: usize> serde::de::Visitor<'de> for Visitor<T, MAX> {
+        type Value = Vec<T>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "a sequence of at most {MAX} elements")
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> Result<Self::Value, A::Error> {
+            let cap = seq.size_hint().unwrap_or(0).min(MAX);
+            let mut out = Vec::with_capacity(cap);
+            while let Some(item) = seq.next_element()? {
+                if out.len() >= MAX {
+                    return Err(serde::de::Error::custom(CAP_SENTINEL));
+                }
+                out.push(item);
+            }
+            Ok(out)
+        }
+    }
+    d.deserialize_seq(Visitor::<T, MAX>(std::marker::PhantomData))
+}
+
+fn de_vec_4<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Vec<T>, D::Error> {
+    de_bounded_vec::<D, T, 4>(d)
+}
+
+fn de_vec_inputs<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SlotInput>, D::Error> {
+    de_bounded_vec::<D, SlotInput, MAX_INPUT_REPLY_TICKS>(d)
+}
+
+fn de_vec_digest<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<(u32, u64)>, D::Error> {
+    de_bounded_vec::<D, (u32, u64), MAX_RECORD_DIGEST_BLOCKS>(d)
 }

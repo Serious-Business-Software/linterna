@@ -1,6 +1,6 @@
 //! Protocol-invariant validation for reliable control messages (rules 27, 27a, 36).
 
-use super::{ControlError, ControlMessage};
+use super::{ControlError, ControlMessage, MAX_INPUT_REPLY_TICKS, MAX_RECORD_DIGEST_BLOCKS};
 
 pub(super) fn validate_control(msg: &ControlMessage) -> Result<(), ControlError> {
     match msg {
@@ -92,6 +92,9 @@ pub(super) fn validate_control(msg: &ControlMessage) -> Result<(), ControlError>
         } if *slot >= 4 || from_tick > to_tick => {
             return Err(ControlError::Invalid("invalid InputRequest range or slot"));
         }
+        ControlMessage::RecordDigest { blocks } if blocks.len() > MAX_RECORD_DIGEST_BLOCKS => {
+            return Err(ControlError::Invalid("RecordDigest blocks exceed cap"));
+        }
         ControlMessage::InputReply {
             slot,
             first_tick,
@@ -102,7 +105,11 @@ pub(super) fn validate_control(msg: &ControlMessage) -> Result<(), ControlError>
                     .ok()
                     .and_then(|d| first_tick.checked_add(d))
                     .is_none();
-            if *slot >= 4 || overflow || inputs.iter().any(|i| *i != i.clamped()) {
+            if *slot >= 4
+                || inputs.len() > MAX_INPUT_REPLY_TICKS
+                || overflow
+                || inputs.iter().any(|i| *i != i.clamped())
+            {
                 return Err(ControlError::Invalid(
                     "invalid slot, tick overflow, or uncanonical InputReply",
                 ));

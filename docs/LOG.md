@@ -9535,3 +9535,10 @@ Plan: `static`, `red_green` and `tests` (with `answer_key`) can run at the same 
 Results: `gate_server_stage` and `gate_cached_stage` pass; `cargo clippy --workspace --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none. After merge, the canary should show the three jobs overlapping in the `[time]` lines (GSP-1), and its peak disk (`expected_peak_gb` is 50) should be checked, since the stage adds the static and red_green targets.
+## [RN-10c-1] Bound JSON control deserialization, HistoryChunk RLE expansion, and add body-decoder fuzzing
+
+Plan: split the lane 3 review fixes into `RN-10c-1` (codec/deserialization bounds and body fuzzing) and `RN-10c-2` (`sync_test` detail and `ReliableChannel::is_silent`) to stay under 300 changed engine lines per commit. Enforce deserialization-time vector caps (`de_bounded_vec`) and per-kind JSON body byte limits in `crates/netplay/src/control.rs` (`MAX_INPUT_REPLY_TICKS = 4096`, `MAX_RECORD_DIGEST_BLOCKS = 65_536`, 4-entry caps on `Ready.rtt_ms`, `DropQuery.peers`, `DropReply.held`, `DropAt.ticks`) and `crates/netplay/src/roster.rs` (`MAX_ROSTER_CHANGES_PER_SLOT = 1024`) so hostile payloads like millions of `{}` in `InputReply` are refused during parsing without allocating unbounded vectors; mirror the caps in `crates/netplay/src/control/validate.rs`. Lower `MAX_HISTORY_CHUNK_TICKS` in `crates/netplay/src/control/binary.rs` from `65_536` to `2048` so a small RLE payload cannot expand into tens of megabytes of `Inputs` (rule 26). Add body-reaching proptest fuzzing in `crates/netplay/tests/rn10c_fuzz.rs` with valid datagram headers, valid control tags, and byte flips in valid encodings.
+
+First failing test: `crates/netplay/tests/rn10c_hardening.rs` failed to compile on the parent (`E0432`: unresolved `MAX_INPUT_REPLY_TICKS`, `MAX_RECORD_DIGEST_BLOCKS`).
+
+Results: `cargo test -p netplay` (all 27 test binaries pass, including `rn10c_hardening` and `rn10c_fuzz`), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 148 lines (+141/-7).

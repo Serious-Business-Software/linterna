@@ -18,6 +18,10 @@ mod merge;
 mod reliable;
 #[path = "../reliable_send.rs"]
 mod reliable_send;
+#[path = "../rn10c_fuzz.rs"]
+mod rn10c_fuzz;
+#[path = "../rn10c_hardening.rs"]
+mod rn10c_hardening;
 #[path = "../roster.rs"]
 mod roster;
 #[path = "../sim_link.rs"]

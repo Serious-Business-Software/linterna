@@ -1,7 +1,10 @@
 //! Match peer identifiers, slot ownership and per-tick presence history (rollback netcode rules 13 to 16).
 
 use crate::NetError;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// Maximum presence changes stored per slot in a [`Roster`] (rule 36 allocation bound).
+pub const MAX_ROSTER_CHANGES_PER_SLOT: usize = 1024;
 
 /// A peer's room-scoped identifier, assigned by the lobby and never reused within a match. Values `0xFFFD..=0xFFFF`
 /// are reserved for relay groups (rule 31).
@@ -34,9 +37,45 @@ pub struct Roster {
 #[serde(deny_unknown_fields)]
 struct RawRoster {
     slots: [Option<PeerId>; 4],
+    #[serde(deserialize_with = "de_changes")]
     changes: [Vec<(u32, bool)>; 4],
     epoch: u32,
     host: PeerId,
+}
+
+fn de_changes<'de, D: Deserializer<'de>>(d: D) -> Result<[Vec<(u32, bool)>; 4], D::Error> {
+    struct SlotLog(Vec<(u32, bool)>);
+    impl<'de> Deserialize<'de> for SlotLog {
+        fn deserialize<D2: Deserializer<'de>>(d2: D2) -> Result<Self, D2::Error> {
+            struct V;
+            impl<'de> serde::de::Visitor<'de> for V {
+                type Value = Vec<(u32, bool)>;
+                fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    write!(f, "at most {MAX_ROSTER_CHANGES_PER_SLOT} presence changes")
+                }
+                fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                    self,
+                    mut seq: A,
+                ) -> Result<Self::Value, A::Error> {
+                    let cap = seq
+                        .size_hint()
+                        .unwrap_or(0)
+                        .min(MAX_ROSTER_CHANGES_PER_SLOT);
+                    let mut out = Vec::with_capacity(cap);
+                    while let Some(item) = seq.next_element()? {
+                        if out.len() >= MAX_ROSTER_CHANGES_PER_SLOT {
+                            return Err(serde::de::Error::custom("netplay_cap_exceeded"));
+                        }
+                        out.push(item);
+                    }
+                    Ok(out)
+                }
+            }
+            d2.deserialize_seq(V).map(SlotLog)
+        }
+    }
+    let [a, b, c, e] = <[SlotLog; 4]>::deserialize(d)?;
+    Ok([a.0, b.0, c.0, e.0])
 }
 
 impl TryFrom<RawRoster> for Roster {
@@ -122,6 +161,11 @@ impl Roster {
             return Err(NetError::HostHasNoSlot { host: self.host });
         }
         for (slot, log) in self.changes.iter().enumerate() {
+            if log.len() > MAX_ROSTER_CHANGES_PER_SLOT {
+                return Err(NetError::Config(format!(
+                    "slot {slot} presence history exceeds {MAX_ROSTER_CHANGES_PER_SLOT}"
+                )));
+            }
             if self.slots[slot].is_none() && log.last().is_some_and(|&(_, on)| on) {
                 return Err(NetError::UnownedPresent { slot });
             }
