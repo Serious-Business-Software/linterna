@@ -7701,3 +7701,11 @@ Plan: split RN-10a into RN-10a-1 (`SegmentDatagram` wire codec in `wire/datagram
 First failing test: `crates/netplay/tests/wire_segment.rs`; failed to compile on RN-9d (`E0432` unresolved `SegmentDatagram`, `MAX_SEGMENT_PAYLOAD`, `SEG_FIRST`, `SEG_LAST`, `SEGMENT_OVERHEAD` and `E0599` missing `Datagram::Segment`).
 
 Results: both tests in `crates/netplay/tests/wire_segment.rs` pass (`segment_datagram_round_trips` proptest and `segment_datagram_bounds_and_ack_only`). Checked `cargo test --locked -p netplay --test wire_segment`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10a-2] Add ReliableChannel outbound fragmentation, window, backoff and rate limit
+
+Plan: add `crates/netplay/src/reliable.rs` (`ReliableChannel`, `ReliableError`, `MAX_IN_FLIGHT_BYTES = 64 KiB`, `MAX_MESSAGE_BYTES = 8 MiB`, `MAX_SEGMENTS_PER_SEC = 60`, `MIN_RTO_MS = 50`, `MAX_RTO_MS = 1000`, `DEFAULT_DROP_AFTER_MS = 5000`, rules 15, 17, 27, 46): message fragmentation up to 8 MiB, 64 KiB in-flight window, exponential backoff `max(2 * rtt, 50 ms)` doubling to `1000 ms`, 60 segments/second sliding-window cap, silence detection past `DROP_AFTER_MS`, and `reset_delivery_timers`.
+
+First failing test: `crates/netplay/tests/reliable_send.rs`; failed to compile on RN-10a-1 (`E0432` unresolved import `netplay::reliable`).
+
+Results: `reliable_outbound_window_rate_limit_backoff_and_silence` in `crates/netplay/tests/reliable_send.rs` passes. Checked `cargo test --locked -p netplay --test reliable_send`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

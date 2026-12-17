@@ -10,6 +10,7 @@ pub mod error;
 pub mod fingerprint;
 pub mod input;
 pub mod merge;
+pub mod reliable;
 pub mod roster;
 pub mod script;
 pub mod sim;
