@@ -4,6 +4,7 @@
 //! `skel` runtime does not have is an error naming it, unless the caller lists it to be ignored, which drops it
 //! with a warning; every such feature in a file is reported in one error.
 
+pub mod dragonbones;
 pub mod spine;
 mod spine_anim;
 mod spine_mesh;

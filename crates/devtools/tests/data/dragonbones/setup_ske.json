@@ -1,0 +1,46 @@
+{
+"name": "hand-written", "version": "5.5", "compatibleVersion": "5.5", "frameRate": 30, "isGlobal": 0,
+"armature": [
+ {
+  "type": "Armature", "frameRate": 30, "name": "hero",
+  "aabb": { "x": -40, "y": -120, "width": 80, "height": 120 },
+  "bone": [
+   { "name": "root" },
+   { "name": "hip", "parent": "root", "length": 20, "transform": { "y": -50, "skX": -90, "skY": -90 } },
+   { "name": "torso", "parent": "hip", "length": 30.5, "transform": { "x": 1.25, "skX": 12.5, "skY": 2.5, "scX": 1.5, "scY": 0.75 } },
+   { "name": "head", "parent": "torso", "length": 12, "inheritRotation": false, "transform": { "x": 30.5, "y": -0.5 } },
+   { "name": "hat", "parent": "head", "inheritScale": false, "transform": { "x": 8, "skX": 15, "skY": 15 } },
+   { "name": "badge", "parent": "torso", "inheritRotation": false, "inheritScale": false, "transform": { "x": 10, "y": 2 } },
+   { "name": "thigh", "parent": "hip", "length": 22, "transform": { "x": -2, "skX": 175, "skY": 175 } },
+   { "name": "shin", "parent": "thigh", "length": 20, "transform": { "x": 22, "skX": -10, "skY": -10 } },
+   { "name": "foot_target", "parent": "root", "transform": { "x": 6, "y": -4 } }
+  ],
+  "slot": [
+   { "name": "leg", "parent": "thigh" },
+   { "name": "body", "parent": "torso", "color": { "rM": 50, "gM": 100, "bM": 0, "aM": 80 } },
+   { "name": "head", "parent": "head", "displayIndex": 1 },
+   { "name": "hat", "parent": "hat", "displayIndex": -1 }
+  ],
+  "skin": [
+   {
+    "slot": [
+     { "name": "leg", "display": [ { "name": "leg", "transform": { "x": 11, "y": 0.5, "skX": -90, "skY": -90 } } ] },
+     { "name": "body", "display": [ { "name": "body", "path": "parts/body", "transform": { "x": 15, "skX": 90, "skY": 90, "scX": 1.5 } } ] },
+     { "name": "head", "display": [ { "name": "head", "transform": { "x": 6 } }, { "name": "head_hurt", "transform": { "x": 6, "y": 1 }, "pivot": { "x": 0.5, "y": 0.5 } } ] },
+     { "name": "hat", "display": [ { "name": "hat" } ] }
+    ]
+   },
+   {
+    "name": "red",
+    "slot": [
+     { "name": "head", "display": [ { "name": "head_red", "transform": { "x": 6 } }, { "name": "head_red_hurt", "transform": { "x": 6, "y": 1 } } ] }
+    ]
+   }
+  ],
+  "ik": [
+   { "name": "leg", "bone": "shin", "target": "foot_target", "chain": 1, "bendPositive": "false", "weight": 0.5 },
+   { "name": "look", "bone": "torso", "target": "foot_target" }
+  ]
+ }
+]
+}
