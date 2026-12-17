@@ -5,7 +5,7 @@
 use crate::anim::BoneChannel;
 use crate::curve::round_div;
 use crate::data::Local;
-use crate::timeline::{Channels, Deform, IkPose, SlotPose, channel_mut, channel_of};
+use crate::timeline::{Channels, Deform, IkPose, SlotPose, channel_mut, channel_of, multiplies};
 use fixed::{Fx, Sat, Vec2Fx};
 use game::Rgba;
 
@@ -117,4 +117,21 @@ pub fn replace(base: &Channels, target: &Channels, w: Fx, sat: &mut Sat) -> Chan
         deforms,
         ik: ik.collect(),
     }
+}
+
+/// Rule 14's Add result over `base` at weight `w`: rotation, translation and shear gain `key * w`; scale is
+/// multiplied by `1 + (key - 1) * w`, from the key multiplier itself. Every other channel is left as `base`.
+pub fn add(base: &Channels, keys: &[Local], w: Fx, sat: &mut Sat) -> Channels {
+    let mut out = base.clone();
+    for (local, key) in out.locals.iter_mut().zip(keys) {
+        for channel in CHANNELS {
+            let (b, k) = (channel_of(local, channel), channel_of(key, channel));
+            *channel_mut(local, channel) = if multiplies(channel) {
+                b.mul_sat_c(mix_fx(Fx::ONE, k, w, sat), sat)
+            } else {
+                b.add_sat_c(mix_fx(Fx::ZERO, k, w, sat), sat)
+            };
+        }
+    }
+    out
 }

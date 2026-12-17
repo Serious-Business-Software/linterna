@@ -1,10 +1,11 @@
 //! `Skeleton::pose` (rules 11 and 15): the setup pose, each track's entry over the tracks below it, then world
 //! transforms in bone order. IK and flips come later in rule 15's order.
 
-use crate::blend::replace;
+use crate::blend::{add, replace};
 use crate::skeleton::Skeleton;
+use crate::state::{Blend, Entry};
 use crate::timeline::{Channels, Deform, SlotPose};
-use fixed::{Affine, Sat};
+use fixed::{Affine, Fx, Sat};
 
 /// Everything derived at one tick: bone world transforms in skeleton space, each slot's attachment and colour, the
 /// draw order, each slot's deform, and how many values saturated on the way (rule 7).
@@ -18,21 +19,45 @@ pub struct Pose {
 }
 
 impl Skeleton {
-    /// The animated channels at `now`: the setup pose with every track applied in order (rule 15).
+    /// The animated channels at `now`: the setup pose with every track applied in order (rules 14, 15).
     pub fn channels(&self, sat: &mut Sat) -> Channels {
-        let data = self.data().data();
         let now = self.anim().now;
-        let mut base = data.setup_channels();
-        for entry in self.anim().tracks.iter().filter_map(|t| t.current.as_ref()) {
-            let Some(animation) = data.animations.get(entry.animation.index()) else {
-                continue;
+        let mut base = self.data().data().setup_channels();
+        for track in &self.anim().tracks {
+            let current = self.result(&base, track.current.as_ref(), sat);
+            base = match &track.previous {
+                Some(previous) if now < track.mix_start.saturating_add(track.mix_ticks) => {
+                    let gone = i128::from(now.saturating_sub(track.mix_start)) * 65536;
+                    let r = Fx((gone / i128::from(track.mix_ticks)) as i32);
+                    let previous = self.result(&base, Some(previous), sat);
+                    replace(&previous, &current, r, sat)
+                }
+                _ => current,
             };
-            let time = entry.time_us(now, animation.duration_us, self.tick_rate());
-            let mut target = base.clone();
-            animation.apply(data, time, &mut target, sat);
-            base = replace(&base, &target, entry.weight, sat);
         }
         base
+    }
+
+    /// One entry's result over `base` (rule 14): `base` itself for no entry.
+    fn result(&self, base: &Channels, entry: Option<&Entry>, sat: &mut Sat) -> Channels {
+        let data = self.data().data();
+        let Some((entry, animation)) =
+            entry.and_then(|e| Some((e, data.animations.get(e.animation.index())?)))
+        else {
+            return base.clone();
+        };
+        let time = entry.time_us(self.anim().now, animation.duration_us, self.tick_rate());
+        match entry.blend {
+            Blend::Replace => {
+                let mut target = base.clone();
+                animation.apply(data, time, &mut target, sat);
+                replace(base, &target, entry.weight, sat)
+            }
+            Blend::Add => {
+                let keys = animation.bone_keys(data.bones.len(), time, sat);
+                add(base, &keys, entry.weight, sat)
+            }
+        }
     }
 
     /// The pose at `now` (rule 11). Pure; one full evaluation, so a tick that reads several bones calls it once.

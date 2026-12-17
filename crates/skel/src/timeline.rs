@@ -152,6 +152,25 @@ impl Animation {
         locals: &mut [Local],
         sat: &mut Sat,
     ) {
+        self.apply_bone_keys(&|i| bones.get(i).map(|b| b.setup), time_us, locals, sat);
+    }
+
+    /// The raw keys for an Add entry (rule 14): per bone, each keyed channel's key value (a delta for rotation,
+    /// translation and shear, a multiplier for scale) and the neutral `Local::default()` elsewhere.
+    pub fn bone_keys(&self, bones: usize, time_us: u32, sat: &mut Sat) -> Vec<Local> {
+        let mut out = vec![Local::default(); bones];
+        let neutral = |i: usize| (i < bones).then(Local::default);
+        self.apply_bone_keys(&neutral, time_us, &mut out, sat);
+        out
+    }
+
+    fn apply_bone_keys(
+        &self,
+        setup: &dyn Fn(usize) -> Option<Local>,
+        time_us: u32,
+        locals: &mut [Local],
+        sat: &mut Sat,
+    ) {
         for timeline in &self.timelines {
             let Timeline::Bone {
                 bone,
@@ -162,13 +181,13 @@ impl Animation {
                 continue;
             };
             let (Some(data), Some(local), Some(v)) = (
-                bones.get(usize::from(*bone)),
+                setup(usize::from(*bone)),
                 locals.get_mut(usize::from(*bone)),
                 sample(keys, time_us),
             ) else {
                 continue;
             };
-            let setup = channel_of(&data.setup, *channel);
+            let setup = channel_of(&data, *channel);
             *channel_mut(local, *channel) = keyed_value(setup, *channel, v, sat);
         }
     }
