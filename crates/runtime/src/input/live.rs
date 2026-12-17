@@ -62,6 +62,11 @@ pub trait LiveInputState {
     fn set_screen(&mut self, _setup: game::ScreenSetup) {}
     /// Releases all currently held and tapped keyboard keys without changing capture mode or other devices.
     fn clear_keys(&mut self) {}
+    /// Releases held and tapped keyboard keys, pointer buttons/wheel, and gamepad buttons/axes
+    /// without altering capture mode, cursor position, or pad slot assignments.
+    fn clear_controls(&mut self) {
+        self.clear_keys();
+    }
     fn sample(
         &mut self,
         viewport: [u32; 2],
@@ -117,6 +122,12 @@ impl LiveInput {
     /// Releases all currently held and tapped keyboard keys without changing capture mode or other devices.
     pub fn clear_keys(&mut self) {
         self.state.clear_keys();
+    }
+
+    /// Releases held and tapped keyboard keys, pointer buttons/wheel, and gamepad buttons/axes
+    /// without altering capture mode, cursor position, or pad slot assignments.
+    pub fn clear_controls(&mut self) {
+        self.state.clear_controls();
     }
 
     pub fn take_text(&mut self, out: &mut Vec<TextEvent>) {

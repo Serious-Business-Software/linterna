@@ -153,6 +153,12 @@ impl RunnerInput {
         self.live.clear_keys();
     }
 
+    /// Releases held and tapped keyboard keys, pointer buttons/wheel, and gamepad buttons/axes
+    /// without altering capture mode, cursor position, or pad slot assignments.
+    pub fn clear_controls(&mut self) {
+        self.live.clear_controls();
+    }
+
     /// The events this frame's adapters delivered (desktop keys, mouse and pads), not those queued with `push`.
     pub fn adapter_events(&self) -> &[HostEvent] {
         &self.events[self.adapter_start.min(self.events.len())..]

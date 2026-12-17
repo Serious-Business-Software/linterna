@@ -173,6 +173,23 @@ impl LiveInputState for LiveState {
         self.tapped.retain(|s| !matches!(s, DigitalSource::Key(_)));
     }
 
+    fn clear_controls(&mut self) {
+        self.keys.clear();
+        self.mouse_buttons.clear();
+        self.tapped.clear();
+        self.mouse.clear_mouse_buttons();
+        self.mouse.clear_wheel();
+        for buttons in &mut self.pad_buttons {
+            buttons.clear();
+        }
+        for tapped in &mut self.pad_tapped {
+            tapped.clear();
+        }
+        for axes in &mut self.pad_axes {
+            axes.clear();
+        }
+    }
+
     fn ingest(&mut self, event: &HostEvent, viewport: [u32; 2]) {
         use DeviceEvent as D;
         match event {

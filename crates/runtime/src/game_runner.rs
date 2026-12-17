@@ -345,10 +345,14 @@ impl<G: Game> GameRunner<G> {
         #[cfg(all(target_os = "android", feature = "audio"))]
         self.android_audio_session(None);
         self.input.begin_frame();
-        if crate::console::take_clear_held(&self.console, &mut self.console_opened) {
-            self.input.clear_keys();
+        let clear_inputs = crate::console::take_clear_held(&self.console, &mut self.console_opened);
+        if clear_inputs {
+            self.input.clear_controls();
         }
         self.ui.ingest(self.input.frame_events(), viewport);
+        if clear_inputs {
+            self.ui.clear_pointer();
+        }
         // The UI reads text from the frame's events; what the shared state keeps for a captured field is not needed.
         self.input.take_text(&mut Vec::new());
         let used = self

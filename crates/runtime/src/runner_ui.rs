@@ -49,6 +49,11 @@ impl RunnerUi {
         }
     }
 
+    /// Releases held pointer buttons and wheel travel (for example while the developer console is open).
+    pub fn clear_pointer(&mut self) {
+        self.feed.clear_pointer();
+    }
+
     /// Resolves one due tick of `G` from `state` (the pre-tick state) into `inputs`, the tick's live sample, and
     /// returns the presentation cues for the audio player.
     pub fn tick<G: Game>(&mut self, state: &G::State, inputs: &mut Inputs) -> Vec<ui::UiCue> {

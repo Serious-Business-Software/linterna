@@ -152,6 +152,11 @@ impl InputState {
         self.mouse_buttons = 0;
     }
 
+    /// Discards accumulated scroll-wheel travel.
+    pub fn clear_wheel(&mut self) {
+        self.wheel_frac = 0.0;
+    }
+
     /// Releases held mouse buttons and clears the screen pointer on cursor exit.
     pub fn cursor_left(&mut self) {
         self.clear_mouse_buttons();

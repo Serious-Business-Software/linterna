@@ -347,12 +347,16 @@ impl<G: Game> Player<G> {
         let mut events = Vec::new();
         self.host.drain(&mut events);
         self.input.ingest(&events);
-        if self.dev.take_clear_keys() {
-            self.input.clear_keys();
+        let clear_inputs = self.dev.take_clear_keys();
+        if clear_inputs {
+            self.input.clear_controls();
         }
         let size = self.gfx.borrow().as_ref().map_or([1280, 720], |g| g.size);
         self.place_screen(size);
         self.ui.ingest(&events, size);
+        if clear_inputs {
+            self.ui.clear_pointer();
+        }
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
