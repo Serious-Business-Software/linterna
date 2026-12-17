@@ -8095,3 +8095,11 @@ Plan: add `game::moment` with the link limits (`MAX_LINK_CHARS` 8000, `MAX_RUN_B
 First failing test: `crates/game/tests/moment_pack.rs`; fails to compile on the parent (`E0432` unresolved import `game::moment`).
 
 Results: all 5 tests in `crates/game/tests/moment_pack.rs` pass (`packed_bytes_round_trip_in_the_url_alphabet`, `repetitive_text_packs_small`, `non_canonical_or_foreign_base64_is_refused`, `a_deflate_bomb_stops_at_the_limit`, `truncated_corrupt_and_random_text_never_panics`). Checked `cargo test -p game --test moment_pack`, `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [ML-2b] Read and write moment links
+
+Plan: add `MomentRun` (game, config, seed, launch context and inputs, without per-tick hashes and events), its compact JSON (`to_json`/`from_json`, inputs as `[count, input]` runs, a full `GameReplay` also accepted, run lengths summed against `MAX_RUN_TICKS` before any expansion, zero-length runs refused), `MomentLink` with `MomentSource::{Run, File}`, `to_fragment` and `parse` for `moment=1&tick=..&end=..&run=..` and `..&file=..` (exact keys in order, canonical decimal tick, 16 lowercase hex digits, nothing after the source), `check_tick` and `check_reference` (1 to 160 characters of `a-z0-9._-` ending in `.json`, not starting with `.`). A run whose launch context holds a profile is refused inline with `PersonalData`. The spec gains the run-length form and `MAX_RUN_TICKS`.
+
+First failing test: `crates/game/tests/moment_link.rs`; fails to compile on the parent (`E0432` unresolved imports `game::moment::{MomentLink, MomentRun, MomentSource, check_reference}`).
+
+Results: all 11 tests in `crates/game/tests/moment_link.rs` pass (round trips of inline links from 0 to 3600 ticks with and without `#`, file links, run JSON and full replays; the profile refusal; oversized runs refused on the way out; 30 hostile links, truncated and corrupted DEFLATE, a tick past the end, an over-long link, a deflate bomb and run lengths past `MAX_RUN_TICKS` refused; 20000 random strings without a panic; reference rules). Checked `cargo test -p game --test moment_link --test moment_pack`, `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

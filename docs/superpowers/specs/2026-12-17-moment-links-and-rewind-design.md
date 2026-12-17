@@ -22,7 +22,7 @@ A moment lives in the URL fragment, which browsers never send to a server:
 - `moment=1` is the format version; any other version is refused.
 - `tick` is decimal, no sign and no leading zeros (except `0`).
 - `end` is the claimed hash of the state after the last input.
-- `run` is the run as compact JSON (`{"game","config","seed","launch","inputs"}`), deflated (raw DEFLATE, `miniz_oxide`, already approved) and written in base64url without padding.
+- `run` is the run as compact JSON (`{"game","config","seed","launch","inputs"}`, the inputs as `[count, input]` runs of equal ticks, so a held key costs one entry), deflated (raw DEFLATE, `miniz_oxide`, already approved) and written in base64url without padding.
 - `file` is a reference resolved by a `ReplayStore` (below) to a file holding the run's JSON (a `MomentRun` or a full `GameReplay`, both accepted).
 - Exactly these keys, in this order, each once. Unknown keys, repeats, empty values and anything outside the base64url alphabet are refused. The page may pass the fragment with or without its leading `#`.
 
@@ -36,8 +36,9 @@ A moment lives in the URL fragment, which browsers never send to a server:
 | `MAX_RUN_BYTES` | 4 MiB | The inflated JSON of an inline run, enforced while inflating, so a small hostile link cannot expand without bound. |
 | `MAX_FILE_BYTES` | 16 MiB | A referenced file, checked before parsing. |
 | `MAX_REFERENCE_CHARS` | 160 | A referenced file's name. |
+| `MAX_RUN_TICKS` | 216000 | An hour at 60 ticks a second; checked on the run lengths before any input is expanded, so a tiny link cannot ask for gigabytes. |
 
-A minute of Pong with two players deflates to about one to two kilobytes, so typical moments travel inline.
+A minute of input that changes every seven ticks on average packs to about 2500 characters (`moment_link.rs`), so typical moments travel inline.
 
 ### Personal data
 
