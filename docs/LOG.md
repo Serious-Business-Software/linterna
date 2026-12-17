@@ -7939,3 +7939,11 @@ Plan: follow up the MX-7 review in `crates/audio`. Applying a game's effects reb
 The first failing test is `crates/audio/tests/mixer_effects_update_in_place.rs`, which fails to compile on QW2-3c (`E0599` no method `update_effects` on `Mixer`).
 
 Results: `cargo test -p audio --test mixer_effects_update_in_place`: 3 passed (the same chain again renders bit for bit like an untouched mixer; a cutoff move keeps filter and echo history, unlike a reset; changing the echo matches a fresh chain). `cargo test -p audio`: all passed, `mixer_effects_time` included. `cargo clippy -p audio --all-targets -- -D warnings` and `cargo clippy -p audio --target wasm32-unknown-unknown -- -D warnings`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-4b] Fading music keeps the one-shot voice cap
+
+Plan: the other MX-7 review follow-up. `Mixer::fade_music` and `Mixer::fade_sound` move the fading music among the one-shot voices with a bare `push`, so with `MAX_VOICES` one-shots playing each fade or crossfade grew the list past the cap. Both now go through `Mixer::push_voice` (`crates/audio/src/mixer.rs`), which `play_one_shot_at` also uses: it drops the oldest voice at the cap and gives the pushed voice the next start number, so the fading music counts as the newest voice and is stolen last.
+
+The first failing test is `crates/audio/tests/mixer_fades_respect_the_voice_cap.rs`, which fails on QW2-4a by assertion in all three tests (`left: 65 right: 64` after a fade with the voices full; the faded music was stolen first).
+
+Results: `cargo test -p audio --test mixer_fades_respect_the_voice_cap`: 3 passed. `cargo test -p audio`: all passed. `cargo clippy -p audio --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.

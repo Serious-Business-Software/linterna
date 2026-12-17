@@ -368,6 +368,16 @@ impl Mixer {
         let Some(pos) = resolve_start_frame(start_frame, sound.frames(), params.looping) else {
             return;
         };
+        self.push_voice(Voice {
+            sound,
+            params,
+            pos,
+            started_at: 0,
+            fade: None,
+        });
+    }
+    /// Adds `voice` as the newest one-shot, first dropping the oldest when `MAX_VOICES` are playing.
+    fn push_voice(&mut self, mut voice: Voice) {
         if self.voices.len() >= MAX_VOICES
             && let Some((oldest_idx, _)) = self
                 .voices
@@ -377,15 +387,9 @@ impl Mixer {
         {
             self.voices.swap_remove(oldest_idx);
         }
-        let started_at = self.next_voice_seq;
+        voice.started_at = self.next_voice_seq;
         self.next_voice_seq = self.next_voice_seq.wrapping_add(1);
-        self.voices.push(Voice {
-            sound,
-            params,
-            pos,
-            started_at,
-            fade: None,
-        });
+        self.voices.push(voice);
     }
     pub fn play_music(&mut self, sound: Arc<SoundData>, volume: f32) {
         self.play_music_at(sound, volume, 0.0);
@@ -443,7 +447,7 @@ impl Mixer {
             && seconds > 0.0
         {
             old.fade = Some(Fade::over(seconds, self.sample_rate, false));
-            self.voices.push(old);
+            self.push_voice(old);
         }
         if let Some(mut old) = self.music_stream.take()
             && seconds > 0.0
@@ -492,7 +496,7 @@ impl Mixer {
         }
         if let Some(mut m) = self.music.take_if(|m| Arc::ptr_eq(&m.sound, sound)) {
             m.fade = Some(Fade::down_from(m.fade, seconds, self.sample_rate));
-            self.voices.push(m);
+            self.push_voice(m);
         }
         let rate = self.sample_rate;
         for v in self
