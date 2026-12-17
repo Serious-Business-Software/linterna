@@ -47,7 +47,7 @@ pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, BlendMode, ClipRect, Color, DrawIds, DrawItem, DrawList,
     FillShape, OccluderShape, Rgba, SCREEN_SIZE, SourceRect, Space, SpriteId, StrokeRing,
-    TextEffect, View,
+    TextEffect, View, mesh_is_drawable,
 };
 pub use event_position::{EventPosition, EventPositions};
 pub use fixed::{Angle, Fx, WorldPos};

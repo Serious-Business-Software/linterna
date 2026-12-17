@@ -26,6 +26,7 @@ pub fn kind_name(item: &DrawItem) -> &'static str {
         DrawItem::Target { .. } => "Target",
         DrawItem::Polygon { .. } => "Polygon",
         DrawItem::Polyline { .. } => "Polyline",
+        DrawItem::Mesh { .. } => "Mesh",
     }
 }
 

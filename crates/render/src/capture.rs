@@ -312,7 +312,7 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
             (*pos, [h * 0.4 * (digits - 1.0) + h * 0.3, h * 0.5])
         }
         DrawItem::Text { pos, .. } | DrawItem::StyledText { pos, .. } => (*pos, [0.0; 2]),
-        DrawItem::Polygon { origin, points, .. } => {
+        DrawItem::Polygon { origin, points, .. } | DrawItem::Mesh { origin, points, .. } => {
             let reach =
                 |f: fn(&Vec2Fx) -> Fx| points.iter().map(|p| fx(f(p)).abs()).fold(0.0, f64::max);
             (*origin, [reach(|p| p.x), reach(|p| p.y)])

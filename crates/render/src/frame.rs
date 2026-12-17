@@ -399,7 +399,8 @@ pub(crate) fn layer(item: &DrawItem) -> i8 {
         | DrawItem::Fill { layer, .. }
         | DrawItem::Target { layer, .. }
         | DrawItem::Polygon { layer, .. }
-        | DrawItem::Polyline { layer, .. } => *layer,
+        | DrawItem::Polyline { layer, .. }
+        | DrawItem::Mesh { layer, .. } => *layer,
         _ => 0,
     }
 }
@@ -463,6 +464,10 @@ fn fill(
             if space == Space::World {
                 push_light(cam, out, rel, item);
             }
+            continue;
+        }
+        if matches!(item, DrawItem::Mesh { .. }) {
+            // Textured meshes draw from SK-10a of the skeletal animation plan.
             continue;
         }
         if let DrawItem::Occluder { shape, .. } = item {

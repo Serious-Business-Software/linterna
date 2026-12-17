@@ -276,6 +276,28 @@ pub enum DrawItem {
         color: Rgba,
         layer: i8,
     },
+    /// Textured triangles: `points` are offsets from `origin` in world units, `uvs` are positions inside the
+    /// frame's atlas rectangle (0 is its left or top edge, 65535 its right or bottom edge), `indices` three per
+    /// triangle, either winding, never culled. Its colours are multiplied by `tint` (straight alpha, as `Sprite`);
+    /// `Clear` draws nothing. Drawn with sprites and fills by `layer`. A mesh [`mesh_is_drawable`] refuses draws
+    /// nothing, and a trailing index short of a whole triangle is ignored. Materials do not apply to meshes.
+    Mesh {
+        origin: WorldPos,
+        sprite: SpriteId,
+        frame: u16,
+        points: Vec<Vec2Fx>,
+        uvs: Vec<[u16; 2]>,
+        indices: Vec<u16>,
+        tint: Rgba,
+        layer: i8,
+    },
+}
+
+/// Whether a [`DrawItem::Mesh`] with these parts draws (rule 20 of the skeletal animation contract): one uv per
+/// point and every index naming a point. An index count that is not a multiple of 3 still draws its whole
+/// triangles.
+pub fn mesh_is_drawable(points: &[Vec2Fx], uvs: &[[u16; 2]], indices: &[u16]) -> bool {
+    uvs.len() == points.len() && indices.iter().all(|&i| usize::from(i) < points.len())
 }
 
 /// One run of a [`DrawItem::Polyline`] stroke.

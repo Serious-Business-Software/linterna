@@ -84,6 +84,7 @@ fn item_pos(item: &DrawItem) -> WorldPos {
         | DrawItem::Target { center, .. } => *center,
         DrawItem::Polygon { origin, .. }
         | DrawItem::Polyline { origin, .. }
+        | DrawItem::Mesh { origin, .. }
         | DrawItem::Occluder { origin, .. } => *origin,
         DrawItem::Number { pos, .. }
         | DrawItem::Text { pos, .. }
@@ -208,7 +209,8 @@ pub(crate) fn push_shape(
         | DrawItem::Occluder { .. }
         | DrawItem::Target { .. }
         | DrawItem::Polygon { .. }
-        | DrawItem::Polyline { .. } => {}
+        | DrawItem::Polyline { .. }
+        | DrawItem::Mesh { .. } => {}
     }
 }
 
