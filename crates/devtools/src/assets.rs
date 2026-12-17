@@ -6,6 +6,8 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use crate::skel_assets::{Built, SkeletonSpec, build, json_path};
+
 /// The width and height of an atlas page, in pixels.
 pub const PAGE: u32 = 2048;
 /// Transparent pixels between frames and between a frame and the page edge.
@@ -18,6 +20,9 @@ pub struct Manifest {
     pub images: BTreeMap<String, Image>,
     #[serde(default)]
     pub clips: BTreeMap<String, ClipSpec>,
+    /// Skeletons (rule 29 of the skeletal animation contract).
+    #[serde(default)]
+    pub skeletons: BTreeMap<String, SkeletonSpec>,
 }
 
 /// A sequence of named sprites to turn into a game clip.
@@ -115,6 +120,12 @@ pub fn read_manifest(text: &str) -> Result<Manifest> {
         ensure!(
             valid_name(name) && name != "atlas",
             "image name {name:?} must be a lowercase identifier other than \"atlas\""
+        );
+    }
+    for name in m.skeletons.keys() {
+        ensure!(
+            valid_name(name),
+            "skeleton name {name:?} must be a lowercase identifier"
         );
     }
     for (name, clip) in &m.clips {
@@ -279,6 +290,8 @@ pub struct Packed {
     pub clips: BTreeMap<String, ClipSpec>,
     /// The clips read from Aseprite files' tags, in image then tag order.
     pub file_clips: Vec<FileClip>,
+    /// The game's skeletons, in name order; their images are the sprites named `<skeleton>/<image>`.
+    pub skeletons: Vec<Built>,
     /// The path the table imports the drawing types from: `linterna::game` for a game that depends on the
     /// `linterna` facade, otherwise `game`.
     pub engine: &'static str,
@@ -402,6 +415,15 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         sprites.push((name.clone(), frames.len() as u32, split.len() as u32));
         frames.extend(split);
     }
+    let mut skeletons = Vec::new();
+    for (name, spec) in &manifest.skeletons {
+        let built = build(dir, name, spec)?;
+        for (image, pixels) in &built.images {
+            sprites.push((format!("{name}/{image}"), frames.len() as u32, 1));
+            frames.push(pixels.clone());
+        }
+        skeletons.push(built);
+    }
     for (i, clip) in file_clips.iter().enumerate() {
         if let Some(other) = file_clips[..i].iter().find(|c| c.name == clip.name) {
             bail!(
@@ -445,6 +467,7 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         rects: rects.collect(),
         clips: manifest.clips,
         file_clips,
+        skeletons,
         engine: if uses_facade(dir) {
             "linterna::game"
         } else {
@@ -477,6 +500,9 @@ pub fn rust_table(p: &Packed) -> String {
     }
     s += "    ],\n};\n\n";
     for (i, (name, _, _)) in p.sprites.iter().enumerate() {
+        if name.contains('/') {
+            continue;
+        }
         let upper = name.to_uppercase();
         s += &format!("pub const {upper}: SpriteId = SpriteId::new(&ATLAS, {i});\n");
     }
@@ -530,6 +556,20 @@ fn extra_pages(dir: &Path, count: usize) -> Vec<PathBuf> {
         .collect()
 }
 
+/// `.skel.json` files in `src/skeletons` that no skeleton of `p` writes.
+fn extra_skeletons(dir: &Path, p: &Packed) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir.join("src/skeletons")) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = entries
+        .filter_map(|e| Some(e.ok()?.path()))
+        .filter(|path| path.to_str().is_some_and(|s| s.ends_with(".skel.json")))
+        .filter(|path| !p.skeletons.iter().any(|b| json_path(dir, &b.name) == *path))
+        .collect();
+    out.sort();
+    out
+}
+
 /// Writes `packed/page-<n>.png` and `src/sprites.rs` under `dir`, removing pages left from a larger pack. A page
 /// whose file already holds the same pixels, and a table with the same text, is left as it is, so repacking an
 /// unchanged game changes no bytes even when its pages were encoded by another PNG encoder.
@@ -542,6 +582,16 @@ pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
         }
     }
     for extra in extra_pages(dir, p.pages.len()) {
+        std::fs::remove_file(extra)?;
+    }
+    for built in &p.skeletons {
+        let path = json_path(dir, &built.name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(built.json.as_str()) {
+            std::fs::create_dir_all(dir.join("src/skeletons"))?;
+            std::fs::write(path, &built.json)?;
+        }
+    }
+    for extra in extra_skeletons(dir, p) {
         std::fs::remove_file(extra)?;
     }
     let table = dir.join("src/sprites.rs");
@@ -564,6 +614,14 @@ pub fn check_game(dir: &Path) -> Result<Vec<String>> {
         }
     }
     let extra = extra_pages(dir, p.pages.len());
+    stale.extend(extra.iter().map(|e| e.display().to_string()));
+    for built in &p.skeletons {
+        let path = json_path(dir, &built.name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(built.json.as_str()) {
+            stale.push(path.display().to_string());
+        }
+    }
+    let extra = extra_skeletons(dir, &p);
     stale.extend(extra.iter().map(|e| e.display().to_string()));
     let table = dir.join("src/sprites.rs");
     if std::fs::read_to_string(&table).ok() != Some(rust_table(&p)) {
@@ -644,6 +702,9 @@ pub fn run(root: &Path, which: Games, check: bool) -> Result<bool> {
         } else {
             let p = pack_game(&dir)?;
             write_game(&dir, &p)?;
+            for warning in p.skeletons.iter().flat_map(|b| &b.warnings) {
+                println!("warning: {warning}");
+            }
             let (f, n) = (p.rects.len(), p.pages.len());
             println!("{}: {f} frames on {n} page(s)", dir.display());
         }
