@@ -85,6 +85,13 @@ pub fn resolve(
             );
         }
     }
+    let names = file.profiles.keys().map(|n| format!("profiles.{n}"));
+    let names = names.chain(file.metrics.keys().map(|n| format!("metrics.{n}")));
+    for field in names {
+        if !plain_name(field.split_once('.').map_or("", |(_, n)| n)) {
+            bad(field, PLAIN_NAME);
+        }
+    }
     let mut profiles = Vec::new();
     for (name, profile) in &file.profiles {
         match resolve_profile(name, profile) {
@@ -150,6 +157,20 @@ pub fn resolve(
 }
 
 /// A profile reference as a full `SkillProfile` named `name`, or the field and reason it is refused.
+/// What a name that becomes part of a file name must be (a profile in kept replays, a metric in curves, a heat map).
+pub(crate) const PLAIN_NAME: &str =
+    "must be 1 to 64 characters with no `/`, `\\` or control characters, not starting with `.`";
+
+/// Whether a file named after `name` stays in its folder: 1 to 64 bytes, no path separator or control character,
+/// and no leading `.` (so neither `.` nor `..`).
+pub(crate) fn plain_name(name: &str) -> bool {
+    (1..=64).contains(&name.len())
+        && !name.starts_with('.')
+        && !name
+            .chars()
+            .any(|c| c == '/' || c == '\\' || c.is_control())
+}
+
 fn resolve_profile(name: &str, profile: &ProfileRef) -> Result<SkillProfile, (String, String)> {
     let spec = match profile {
         ProfileRef::Preset(preset) => ProfileSpec {

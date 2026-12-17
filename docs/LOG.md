@@ -9109,3 +9109,13 @@ First failing test: `crates/agent/tests/goals_command.rs` (test 25: through `age
 Results: `cargo test -p agent --test goals_command` (3 passed); `cargo test -p agent` (all passed); `cargo test -p app` (all passed, `front_end_parity` included); `cargo clippy -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs crates/app/tests/mcp_ui_tool.rs` (the count bumps 15/15/12/15 to 16/16/13/16, counts only).
+
+## [DG-11c] Names that become file names stay in the folder
+
+Plan: a fix from the security review of DG-11b. Profile names (in kept replays, `replays/<profile>-<run>.json`), metric names (in curves, `curve-<metric>.csv`) and heat map names (`heat-<name>.json`) come from the goals file and become file names in the report folder; through the agent's `goals` command a document could name a profile `../x` and write outside the agent's root. Validation (rule 2) now refuses such a name: it must be 1 to 64 bytes with no `/`, `\` or control character and must not start with `.` (so neither `.` nor `..`). Ruling: the rule forbids path characters rather than allowing only `[A-Za-z0-9_-]`, because the committed DG-8b test names a profile `b <&>` to check SVG escaping; on Windows (low priority) a name with `<`, `>` or `:` would still fail to write, as an error, not an escape. Cost if wrong: a later tightening.
+
+First failing test: `crates/goals/tests/file_names.rs` (plain names load; a profile `../up`, a metric `a/b`, a heat map `..`, an empty name and a 65-byte name are each refused at their field); on the parent `names_with_path_characters_are_refused` failed (`refused: ()`, the file loaded).
+
+Results: `cargo test -p goals` (all passed); `cargo test -p agent --test goals_command` (3 passed); `cargo test -p app --test goals_cli --test goals_cli_reproduce --test goals_cli_tune --test goal_bots_registered --test front_end_parity` (all passed); `cargo test -p linterna --test goals_facade` (passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -91,6 +91,12 @@ pub(crate) fn check_tuning(
     check_params(file, config, bad);
     check_budget(file, profiles, bad);
     for (i, map) in file.report.heat_maps.iter().enumerate() {
+        if !crate::resolve::plain_name(&map.name) {
+            bad(
+                format!("report.heat_maps[{i}].name"),
+                crate::resolve::PLAIN_NAME,
+            );
+        }
         if let Some(reason) = check_heat_map(map) {
             bad(format!("report.heat_maps[{i}]"), &reason);
         }
