@@ -8810,3 +8810,26 @@ First failing test: `crates/goals/tests/skill.rs` (contract tests 3, 4 and 6, an
 Results: `cargo test -p goals --test skill` (8 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-2b] The skill layer's accuracy stage and the presets
+
+Plan: rule 6's accuracy stage and rule 7's presets. `accuracy::error_angle` draws a whole-degree angle from the triangular distribution on `-e..=e` (two uniform draws `a - b`, none when `e` is 0). `turn_axis` turns the axis as a unit vector (`k = 0.70710678` read by `Fx::parse` for a diagonal) with `Angle::from_degrees` and `sin_cos` in `Fx`, quantizes each component at plus or minus one half and keeps the original axis if both become 0. `turn_aim` turns in `i64` with the raw sine and cosine, divides by 65536 rounding half away from zero, saturates to `-32767..=32767` and applies `canonical_aim`. `Skilled` now draws the axis angle, then the aim angle, at an acceptance where that part changed, before the press draws (DG-2a's identity hooks).
+
+Presets (`SkillProfile::preset`, `PRESETS`), all estimates pending real playtest data (contract open decision 1), values never changed once released (a changed preset gets a new name such as `novice-2`):
+
+| Preset | Reaction ms | Hesitation ms | Hold ms | Aim error deg | Missed presses per mille | Hands |
+| --- | --- | --- | --- | --- | --- | --- |
+| `perfect` | 0 to 0 | 0 | 0 | 0 | 0 | both |
+| `expert` | 150 to 200 | 40 | 50 | 2 | 5 | both |
+| `average` | 200 to 280 | 100 | 80 | 5 | 20 | both |
+| `novice` | 250 to 400 | 250 | 120 | 10 | 50 | both |
+| `slow` | 400 to 700 | 400 | 250 | 15 | 80 | both |
+| `one_handed` | 220 to 320 | 150 | 100 | 8 | 30 | one: Action, Start and Back with the stick, one at a time |
+
+Sources for the ranges: simple visual reaction time in young adults is commonly measured at roughly 190 to 250 ms (Welford, "Reaction Times", 1980; Jain and others, "A comparative study of visual and auditory reaction times on the basis of gender and physical activity levels of medical first year students", 2015, about 250 ms), which sets `average`; practiced players sit at the fast end (`expert`); choice reaction time grows with the number of alternatives (Hick 1952, Hyman 1953), which with an unfamiliar game sets `novice` higher; reaction time slows with age and with motor impairment (Der and Deary, "Age and sex differences in reaction time in adulthood", Psychology and Aging, 2006), which sets `slow`. Hesitation, hold, aim error and missed-press values are judgment calls scaled with those levels, not measurements. `docs/goals-format.md` (DG-1b, which now follows this step) lists the same table.
+
+First failing test: `crates/goals/tests/skill_accuracy.rs` (test 5's accuracy cases: angles within the bound and averaging near zero, the axis quantization table for the eight directions at 0, 14, 15, 16, 29, 30, 31, 45, 60, 75 and 90 degrees against the committed `tests/data/axis_turns.csv`, the saturating diagonal aim, an unchanged axis keeping its turn under `one_at_a_time`, one acceptance under a 90 degree aim error, presets by name). Fails to compile on the parent (`E0432` unresolved imports `goals::accuracy`, `goals::PRESETS`; `E0599` no function `preset`). The table's values come from this implementation; checked offline against real-number rotation, they differ only at the exact half-way thresholds (60 degrees from an axis direction, 15 and 75 from a diagonal), where `Fx` sine and cosine land a raw unit below one half.
+
+Results: `cargo test -p goals --test skill_accuracy` (7 passed) and `--test skill` (8 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

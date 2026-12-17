@@ -4,9 +4,11 @@
 //! `docs/superpowers/specs/2026-12-17-design-by-goals-contract.md`). Everything that decides a number is integer
 //! arithmetic, so every report reproduces exactly.
 
+pub mod accuracy;
 pub mod error;
 pub mod file;
 pub mod param;
+pub mod presets;
 pub mod profile;
 pub mod record;
 pub mod skill;
@@ -17,6 +19,7 @@ pub use file::{
     ReportSpec, RunSpec, Stat, StopSpec, Target, Unit,
 };
 pub use param::{Candidate, Encoding, Grid, MAX_GRID, ParamKind, ParamSpec};
+pub use presets::PRESETS;
 pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
 pub use skill::{Intent, SkillProfile, Skilled, TickProfile, ms_to_ticks};

@@ -1,6 +1,7 @@
 //! The skill layer (rule 6): between a bot's intent and the input played, a profile adds reaction time, hesitation,
 //! a minimum hold, aim error, missed presses and one-handed play. Pure: its state lives with the run.
 
+use crate::accuracy;
 use crate::profile::Hands;
 use fixed::Rng;
 use game::PlayerInput;
@@ -209,14 +210,16 @@ impl Skilled {
         self.output = out;
     }
 
-    /// The axis direction after aim error (identity until DG-2b adds accuracy).
+    /// The axis direction after aim error; one angle draw when the profile has an error.
     fn turn_axis(&mut self, axis: [i8; 2]) -> [i8; 2] {
-        axis
+        let degrees = accuracy::error_angle(self.profile.aim_error_deg, &mut self.rng);
+        accuracy::turn_axis(axis, degrees)
     }
 
-    /// The aim after aim error (identity until DG-2b adds accuracy).
+    /// The aim after aim error; one angle draw when the profile has an error.
     fn turn_aim(&mut self, aim: [i16; 2]) -> Option<[i16; 2]> {
-        Some(aim)
+        let degrees = accuracy::error_angle(self.profile.aim_error_deg, &mut self.rng);
+        accuracy::turn_aim(aim, degrees)
     }
 
     /// The reaction delay `R` in ticks drawn for this run.
