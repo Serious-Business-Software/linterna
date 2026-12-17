@@ -9590,3 +9590,11 @@ Plan: fifth part of RN-11. Add `crates/netplay/src/peer/ping.rs` implementing pr
 First failing test: `crates/netplay/tests/peer_pings.rs` (on `RN-11-4`, without pre-start pings/Ready emission, host and joiner never measure RTT or send `Ready`, so `host.status().links[&p2].rtt_ms` stays `None` and `MatchStart` never completes).
 
 Results: `cargo test -p netplay --test peer_pings --test peer_handshake_flow --test peer_hello_welcome --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 168 lines (+167/-1).
+
+## [RN-11-6] Add conformance::MatchHarness and complete RN-11 handshake conformance tests
+
+Plan: final part of RN-11. Add `crates/netplay/src/conformance/harness.rs` (`MatchHarness` and type-erased `HarnessPeer` driving `N` peers of potentially different `Game` types over one seeded `SimNet` with scripted frame periods and group routing) and `crates/netplay/tests/peer_handshake.rs` covering conformance tests 21 and 22 (RN-11 parts: protocol/game/fingerprint mismatch refusals, engine-version acceptance, `Auto` delay across 20/80/160/300 ms RTTs, ticks before `D` idle, spectators neither pinged nor waited for, and unique `Seat` tokens from `HostSetup::random`).
+
+First failing test: `crates/netplay/tests/peer_handshake.rs` failed to compile on `RN-11-4`/`RN-11-5` (`E0432`: unresolved import `netplay::conformance::MatchHarness`).
+
+Results: `cargo test -p netplay --test peer_handshake` (2 passed: `handshake_refuses_mismatches`, `input_delay_auto_follows_rtt_and_spectators_are_not_pinged_and_tokens_differ`), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 188 lines (+188/-0).

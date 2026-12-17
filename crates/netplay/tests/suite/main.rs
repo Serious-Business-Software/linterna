@@ -14,6 +14,8 @@ mod fingerprint;
 mod match_start;
 #[path = "../merge.rs"]
 mod merge;
+#[path = "../peer_handshake.rs"]
+mod peer_handshake;
 #[path = "../peer_handshake_basic.rs"]
 mod peer_handshake_basic;
 #[path = "../peer_handshake_flow.rs"]
