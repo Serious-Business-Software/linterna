@@ -9558,3 +9558,11 @@ Plan: first part of RN-11 (split into `RN-11-1` seam types, `RN-11-2` `Peer` con
 First failing test: `crates/netplay/tests/peer_types.rs` (and `peer_handshake_basic.rs` on parent `70034e5b`) failed to compile on `RN-10c-2` with `E0432` unresolved import `netplay::peer`.
 
 Results: `cargo test -p netplay --test peer_types` (1 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 155 lines (+155/-0).
+
+## [RN-11-2] Add Peer skeleton, host setup validation, online_config, and joiner Hello
+
+Plan: second part of RN-11. Implement `Peer<G>` in `crates/netplay/src/peer.rs` (re-exported from `crates/netplay/src/lib.rs`) with `Peer::host` (applying `G::online_config` to `setup.config`, validating `HostSetup::netplay`, `D + P >= 1`, `prediction`, `checksum_every`, and slot bounds, and computing the rules fingerprint), `Peer::join` (queuing `ControlMessage::Hello` reliably to `host`), `with_engine_version`, `link`, `room_members`, `lobby_lost`, `update` (flushing per-link `ReliableChannel` segments), `drain`, `status`, `timeline`, `take_events`, `leave`, `outcome`, `match_start`, `me`, and `host_id`.
+
+First failing test: `crates/netplay/tests/peer_handshake_basic.rs` failed to compile on `RN-11-1` (`E0432`: unresolved import `netplay::peer::Peer`).
+
+Results: `cargo test -p netplay --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 291 lines (+289/-2).

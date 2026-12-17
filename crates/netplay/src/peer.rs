@@ -1,4 +1,4 @@
-//! Sans-IO match protocol engine types and constants (rules 2, 4, 17–25, 36).
+//! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
 pub mod types;
 
@@ -9,3 +9,290 @@ pub use types::{
     PeerLinkStatus, READY_DEFAULT_RTT_MS, READY_PING_SAMPLES, READY_PING_TIMEOUT_MS, RTT_WINDOW,
     Role, RoomMember, STALL_WAITING_TICKS, START_READY_TIMEOUT_MS, Update,
 };
+
+use crate::control::{ControlMessage, encode_control};
+use crate::reliable::ReliableChannel;
+use crate::start::{
+    DelayPolicy, MAX_CHECKSUM_EVERY, MAX_INPUT_DELAY, MAX_PREDICTION, MIN_CHECKSUM_EVERY,
+    PROTOCOL_VERSION,
+};
+use crate::wire::{Datagram, Header, encode_datagram};
+use crate::{
+    HostSetup, LinkEvent, MatchStart, NetError, PeerId, Roster, SlotInput, TickEventsAt, Timeline,
+    fingerprint,
+};
+use game::Game;
+use std::collections::BTreeMap;
+
+/// Sans-IO protocol state machine for one member of a match.
+pub struct Peer<G: Game> {
+    pub(crate) match_id: u64,
+    pub(crate) host_id: PeerId,
+    pub(crate) me: PeerId,
+    pub(crate) is_host: bool,
+    pub(crate) engine_version: String,
+    pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
+    pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
+    pub(crate) match_start: Option<MatchStart>,
+    pub(crate) timeline: Option<Timeline<G>>,
+    pub(crate) room_members: Vec<RoomMember>,
+    pub(crate) status: NetStatus,
+    pub(crate) outcome: Option<MatchEnd>,
+}
+
+impl<G: Game> Peer<G> {
+    /// Creates the match host, applying `G::online_config`, checking limits, and computing its fingerprint (rules 2, 18).
+    pub fn host(
+        mut setup: HostSetup,
+        match_id: u64,
+        me: PeerId,
+        members: &[(PeerId, u8)],
+    ) -> Result<Self, NetError> {
+        validate_host_setup(&setup)?;
+        let parsed: G::Config = serde_json::from_value(setup.config)
+            .map_err(|e| NetError::Config(format!("invalid game config: {e}")))?;
+        setup.config = serde_json::to_value(G::online_config(parsed))
+            .map_err(|e| NetError::Config(format!("failed to serialize online_config: {e}")))?;
+        let _fp = fingerprint::<G>(setup.config.clone(), setup.seed, setup.launch.clone())?;
+        let players: Vec<(PeerId, u8)> = members.iter().copied().filter(|&(_, s)| s > 0).collect();
+        let total: usize = players.iter().map(|&(_, s)| usize::from(s)).sum();
+        if total < usize::from(setup.netplay.min_players())
+            || total > usize::from(setup.netplay.max_players())
+        {
+            return Err(NetError::Config(format!(
+                "requested {total} slots outside {}..={}",
+                setup.netplay.min_players(),
+                setup.netplay.max_players()
+            )));
+        }
+        let _roster = Roster::start(me, &players)?;
+        let mut peer = Self::base(match_id, me, me, true);
+        for &(pid, slots) in members {
+            if pid != me && !pid.is_reserved() {
+                let role = if slots > 0 {
+                    Role::Player
+                } else {
+                    Role::Watcher
+                };
+                peer.ensure_link(pid, role);
+            }
+        }
+        Ok(peer)
+    }
+
+    /// Creates a joining or spectating peer and queues `Hello` to `host` (rule 18).
+    pub fn join(
+        match_id: u64,
+        host: PeerId,
+        me: PeerId,
+        _role: JoinRole,
+        members: &[RoomMember],
+    ) -> Self {
+        let mut peer = Self::base(match_id, host, me, false);
+        peer.room_members = members.to_vec();
+        peer.ensure_link(host, Role::Player);
+        for m in members {
+            if m.peer != me && !m.peer.is_reserved() {
+                let r = if m.slots > 0 {
+                    Role::Player
+                } else {
+                    Role::Watcher
+                };
+                peer.ensure_link(m.peer, r);
+            }
+        }
+        peer.queue_hello();
+        peer
+    }
+
+    /// Overrides the engine version advertised in `Hello` before the first update (test 21).
+    pub fn with_engine_version(mut self, version: impl Into<String>) -> Self {
+        if !self.is_host {
+            self.engine_version = version.into();
+            self.channels.insert(self.host_id, ReliableChannel::new());
+            self.queue_hello();
+        }
+        self
+    }
+
+    fn base(match_id: u64, host_id: PeerId, me: PeerId, is_host: bool) -> Self {
+        Self {
+            match_id,
+            host_id,
+            me,
+            is_host,
+            engine_version: ENGINE_VERSION.to_string(),
+            channels: BTreeMap::new(),
+            outbox: Vec::new(),
+            match_start: None,
+            timeline: None,
+            room_members: Vec::new(),
+            status: NetStatus::default(),
+            outcome: None,
+        }
+    }
+
+    fn queue_hello(&mut self) {
+        self.send_control(
+            self.host_id,
+            &ControlMessage::Hello {
+                protocol: PROTOCOL_VERSION,
+                engine_version: self.engine_version.clone(),
+                game: G::NAME.to_string(),
+            },
+        );
+    }
+
+    pub(crate) fn ensure_link(&mut self, peer: PeerId, role: Role) {
+        self.channels.entry(peer).or_default();
+        self.status
+            .links
+            .entry(peer)
+            .or_insert_with(|| PeerLinkStatus {
+                peer,
+                role,
+                connected: true,
+                rtt_ms: None,
+                advantage: 0,
+                last_tick_heard: None,
+                waiting: false,
+                dropped: false,
+                silent: false,
+                hostile_dropped: 0,
+            });
+    }
+
+    pub(crate) fn send_control(&mut self, to: PeerId, msg: &ControlMessage) {
+        if let Ok(bytes) = encode_control(msg) {
+            let _ = self.channels.entry(to).or_default().send(bytes);
+        }
+    }
+
+    pub(crate) fn queue_datagram(&mut self, dest: Dest, dg: Datagram) {
+        let hdr = Header {
+            protocol: PROTOCOL_VERSION,
+            kind: dg.kind(),
+            flags: 0,
+            match_id_low: self.match_id as u32,
+            sender: self.me,
+        };
+        if let Ok(bytes) = encode_datagram(&hdr, &dg) {
+            self.outbox.push((dest, bytes));
+        }
+    }
+
+    /// Processes a transport link event (rule 28).
+    pub fn link(&mut self, event: LinkEvent, _now_ms: u64) {
+        match event {
+            LinkEvent::Up(p) => {
+                self.ensure_link(p, Role::Watcher);
+                if let Some(l) = self.status.links.get_mut(&p) {
+                    l.connected = true;
+                }
+            }
+            LinkEvent::Down(p) => {
+                if let Some(l) = self.status.links.get_mut(&p) {
+                    l.connected = false;
+                }
+            }
+            LinkEvent::Failed(reason) => {
+                if self.outcome.is_none() {
+                    self.outcome = Some(MatchEnd::Abandoned { reason });
+                }
+            }
+        }
+    }
+
+    pub fn room_members(&mut self, members: &[RoomMember]) {
+        self.room_members = members.to_vec();
+    }
+
+    pub fn lobby_lost(&mut self) {
+        self.status.lobby_lost = true;
+    }
+
+    /// Advances protocol timers and queues outgoing datagrams.
+    pub fn update(
+        &mut self,
+        _due_ticks: u32,
+        now_ms: u64,
+        _sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
+    ) -> Update {
+        self.flush_reliable(now_ms);
+        Update {
+            ended: self.outcome.clone(),
+            ..Update::default()
+        }
+    }
+
+    pub(crate) fn flush_reliable(&mut self, now_ms: u64) {
+        let peers: Vec<PeerId> = self.channels.keys().copied().collect();
+        for peer in peers {
+            let rtt = self
+                .status
+                .links
+                .get(&peer)
+                .and_then(|l| l.rtt_ms)
+                .map_or(50, u64::from);
+            let mut segs = Vec::new();
+            if let Some(ch) = self.channels.get_mut(&peer) {
+                ch.poll_outgoing(now_ms, rtt, &mut segs);
+            }
+            for seg in segs {
+                self.queue_datagram(Dest::Peer(peer), Datagram::Segment(seg));
+            }
+        }
+    }
+
+    pub fn drain(&mut self, out: &mut Vec<(Dest, Vec<u8>)>) {
+        out.append(&mut self.outbox);
+    }
+    pub fn status(&self) -> NetStatus {
+        self.status.clone()
+    }
+    pub fn timeline(&self) -> Option<&Timeline<G>> {
+        self.timeline.as_ref()
+    }
+    pub fn take_events(&mut self) -> (Vec<TickEventsAt>, Vec<TickEventsAt>) {
+        match &mut self.timeline {
+            Some(tl) => (tl.take_events(), tl.take_confirmed_events()),
+            None => (Vec::new(), Vec::new()),
+        }
+    }
+    pub fn leave(&mut self, _now_ms: u64) {
+        if self.outcome.is_none() {
+            self.outcome = Some(MatchEnd::Left);
+        }
+    }
+    pub fn outcome(&self) -> Option<&MatchEnd> {
+        self.outcome.as_ref()
+    }
+    pub fn match_start(&self) -> Option<&MatchStart> {
+        self.match_start.as_ref()
+    }
+    pub fn me(&self) -> PeerId {
+        self.me
+    }
+    pub fn host_id(&self) -> PeerId {
+        self.host_id
+    }
+}
+
+fn validate_host_setup(setup: &HostSetup) -> Result<(), NetError> {
+    if !setup.netplay.is_on() {
+        return Err(NetError::Config("netplay is off for this game".into()));
+    }
+    if setup.prediction > MAX_PREDICTION
+        || !(MIN_CHECKSUM_EVERY..=MAX_CHECKSUM_EVERY).contains(&setup.checksum_every)
+    {
+        return Err(NetError::Config(
+            "prediction or checksum_every out of range".into(),
+        ));
+    }
+    if let DelayPolicy::Fixed(d) = setup.delay
+        && (d > MAX_INPUT_DELAY || d.saturating_add(setup.prediction) == 0)
+    {
+        return Err(NetError::Config("invalid input_delay/prediction".into()));
+    }
+    Ok(())
+}

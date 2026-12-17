@@ -27,7 +27,7 @@ pub use fingerprint::{FINGERPRINT_TICKS, fingerprint};
 pub use input::{SlotInput, local_slots};
 pub use merge::{merge, predict};
 pub use peer::{
-    Dest, JoinRole, LinkCaps, MatchEnd, NetStatus, PeerLinkStatus, Role, RoomMember, Update,
+    Dest, JoinRole, LinkCaps, MatchEnd, NetStatus, Peer, PeerLinkStatus, Role, RoomMember, Update,
 };
 pub use roster::{PeerId, Roster};
 pub use script::InputScript;
