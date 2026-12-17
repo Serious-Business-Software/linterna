@@ -1,6 +1,7 @@
 //! Top-level datagram codecs for `Ping`, `Pong`, `Confirmed`, and `ConfirmedAck` (rules 21, 25, 27a, 34, 36).
 
 use crate::start::PROTOCOL_VERSION;
+use crate::wire::inputs_dg::{InputsDatagram, decode_inputs_body, encode_inputs_body};
 use crate::wire::runs::{encode_merged_run, read_merged_run};
 use crate::wire::{
     DatagramKind, Header, MAX_DATAGRAM, Reader, WireError, encode_header, read_header,
@@ -22,6 +23,7 @@ pub struct ConfirmedDatagram {
 /// Unreliable datagram body variants (rule 27a).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Datagram {
+    Inputs(InputsDatagram),
     Ping { stamp: u32 },
     Pong { stamp: u32 },
     Confirmed(ConfirmedDatagram),
@@ -32,6 +34,7 @@ impl Datagram {
     /// Wire [`DatagramKind`] matching this body.
     pub fn kind(&self) -> DatagramKind {
         match self {
+            Self::Inputs(_) => DatagramKind::Inputs,
             Self::Ping { .. } => DatagramKind::Ping,
             Self::Pong { .. } => DatagramKind::Pong,
             Self::Confirmed(_) => DatagramKind::Confirmed,
@@ -63,6 +66,7 @@ pub fn encode_datagram(header: &Header, datagram: &Datagram) -> Result<Vec<u8>, 
     let mut out = Vec::with_capacity(64);
     encode_header(header, &mut out);
     match datagram {
+        Datagram::Inputs(msg) => encode_inputs_body(msg, &mut out)?,
         Datagram::Ping { stamp } | Datagram::Pong { stamp } => {
             out.extend_from_slice(&stamp.to_le_bytes());
         }
@@ -95,6 +99,7 @@ pub fn decode_datagram(bytes: &[u8]) -> Result<(Header, Datagram), WireError> {
     let mut r = Reader::new(bytes);
     let header = read_header(&mut r)?;
     let body = match header.kind {
+        DatagramKind::Inputs => Datagram::Inputs(decode_inputs_body(&mut r)?),
         DatagramKind::Ping => Datagram::Ping {
             stamp: r.read_u32()?,
         },

@@ -2,6 +2,7 @@
 
 pub mod datagram;
 pub mod input;
+pub mod inputs_dg;
 pub mod runs;
 
 use crate::PeerId;
@@ -12,6 +13,9 @@ pub use datagram::{
     encode_datagram,
 };
 pub use input::{decode_slot_input, encode_slot_input};
+pub use inputs_dg::{
+    InputsDatagram, MAX_ECHOES, PingEcho, SlotAck, SlotRun, encode_inputs_trimmed,
+};
 pub use runs::{
     decode_merged_inputs, decode_merged_run, decode_slot_run, encode_merged_inputs,
     encode_merged_run, encode_slot_run,

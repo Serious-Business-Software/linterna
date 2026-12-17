@@ -7653,3 +7653,11 @@ Plan: split the top-level datagrams of RN-8 into RN-8d (`Ping`, `Pong`, `Confirm
 First failing test: `crates/netplay/tests/wire_confirmed.rs`; failed to compile on RN-8c (`E0432` unresolved imports `ConfirmedDatagram`, `Datagram`, `MAX_RUN_TICKS`, `decode_datagram`, `encode_confirmed_trimmed`, `encode_datagram`).
 
 Results: all three tests in `crates/netplay/tests/wire_confirmed.rs` pass (`ping_pong_and_confirmed_datagrams_round_trip`, `random_bytes_never_panic_datagram_decoder`, `confirmed_trimming_and_u32_max_bounds`). Checked `cargo test -p netplay --test wire_confirmed`, `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-8e] Add InputsDatagram codec and newest-end trimming
+
+Plan: finish RN-8 by adding `crates/netplay/src/wire/inputs_dg.rs` (`InputsDatagram`, `SlotAck`, `PingEcho`, `SlotRun`, `MAX_ECHOES = 16`, `encode_inputs_trimmed`) and wiring `Datagram::Inputs` into `datagram.rs` and `wire.rs` (rules 17, 19, 25, 26, 27a, 36). `encode_inputs_trimmed` preserves the oldest unacknowledged tick of every slot run while trimming runs from their newest end until the datagram fits `MAX_DATAGRAM`.
+
+First failing test: `crates/netplay/tests/wire.rs` (contract tests 13 and 14); failed to compile on RN-8d (`E0432` unresolved `InputsDatagram`, `SlotAck`, `PingEcho`, `SlotRun`, `encode_inputs_trimmed` and `E0599` missing `Datagram::Inputs`).
+
+Results: all four tests in `crates/netplay/tests/wire.rs` pass (`wire_round_trips_every_message`, `wire_refuses_garbage_without_panicking`, `wire_size_bounds_typical_pong_and_worst_case_trimming`, `wire_refuses_inputs_u32_max_length_and_truncations`, verifying 4 slots x 64 identical ticks without UI stay within 40 bytes/slot, 4 slots x 64 ticks of typical Pong play fit in 1200 bytes untrimmed, and 4 slots x 64 worst-case ticks trim from the newest end while preserving every slot's oldest tick). Checked `cargo test -p netplay` (all passing), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
