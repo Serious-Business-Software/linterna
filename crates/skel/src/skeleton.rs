@@ -131,6 +131,58 @@ impl Skeleton {
         }
     }
 
+    /// Sets the skin set after `default` (rule 9): later skins win.
+    pub fn set_skins(&mut self, skins: &[SkinId]) {
+        let data = self.data.data();
+        let ok = skins
+            .iter()
+            .all(|s| s.belongs_to(data) && s.index() < data.skins.len());
+        debug_assert!(ok, "{skins:?} are not all this skeleton's");
+        if ok {
+            self.skins = skins.to_vec();
+        }
+    }
+
+    /// The skin set as indices into the data's skins.
+    pub fn skin_indices(&self) -> Vec<u16> {
+        self.skins.iter().map(|s| s.index() as u16).collect()
+    }
+
+    /// Shows `name` on `slot` whatever the animations key (`None` shows nothing), until cleared with
+    /// [`Skeleton::clear_attachment`]. Applied after the tracks (rule 15).
+    pub fn set_attachment(&mut self, slot: SlotId, name: Option<&str>) {
+        let ok = slot.belongs_to(self.data.data()) && slot.index() < self.data.data().slots.len();
+        debug_assert!(ok, "{slot:?} is not this skeleton's");
+        if ok {
+            self.clear_attachment(slot);
+            self.slot_overrides.push((slot, name.map(str::to_string)));
+        }
+    }
+
+    /// Lets the animations decide `slot`'s attachment again.
+    pub fn clear_attachment(&mut self, slot: SlotId) {
+        self.slot_overrides.retain(|(s, _)| *s != slot);
+    }
+
+    pub(crate) fn overrides(&self) -> &[(SlotId, Option<String>)] {
+        &self.slot_overrides
+    }
+
+    /// Mirrors the whole pose across the skeleton's y axis (`x`) or x axis (`y`) (rule 18).
+    pub fn set_flip(&mut self, x: bool, y: bool) {
+        (self.flip_x, self.flip_y) = (x, y);
+    }
+
+    /// The flips as the reflection `[[fx, 0], [0, fy]]`.
+    pub fn flip(&self) -> Affine {
+        let sign = |on: bool| if on { Fx(-Fx::ONE.raw()) } else { Fx::ONE };
+        Affine {
+            a: sign(self.flip_x),
+            d: sign(self.flip_y),
+            ..Affine::IDENTITY
+        }
+    }
+
     /// Sets IK constraint `ik`'s target in flipped skeleton space, like every pose value, or `None` to follow its
     /// target bone again.
     pub fn set_ik_target(&mut self, ik: IkId, target: Option<Vec2Fx>) {

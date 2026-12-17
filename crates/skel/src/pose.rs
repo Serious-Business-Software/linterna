@@ -1,5 +1,5 @@
-//! `Skeleton::pose` (rules 11 and 15): the setup pose, each track's entry over the tracks below it, world transforms
-//! in bone order, then IK constraints in data order. Flips come later in rule 15's order.
+//! `Skeleton::pose` (rules 11 and 15): the setup pose, each track's entry over the tracks below it, the game's slot
+//! overrides, world transforms in bone order, IK constraints in data order, then the flips.
 
 use crate::blend::{add, replace};
 use crate::skeleton::Skeleton;
@@ -65,6 +65,11 @@ impl Skeleton {
         let mut sat = Sat::default();
         let mut ch = self.channels(&mut sat);
         let data = self.data().data();
+        for (slot, name) in self.overrides() {
+            if let Some(pose) = ch.slots.get_mut(slot.index()) {
+                pose.attachment = name.clone();
+            }
+        }
         // Intermediate world transforms are recomputed after each constraint; only the final pass counts.
         let mut scratch = Sat::default();
         for i in 0..data.ik.len() {
@@ -72,7 +77,13 @@ impl Skeleton {
             let target = self.ik_target(i, &world, &mut sat);
             data.solve_ik(i, ch.ik[i], target, &world, &mut ch.locals, &mut sat);
         }
-        let bones = data.world(&ch.locals, &mut sat);
+        let mut bones = data.world(&ch.locals, &mut sat);
+        if self.flip() != Affine::IDENTITY {
+            let flip = self.flip();
+            bones
+                .iter_mut()
+                .for_each(|b| *b = flip.then_c(*b, &mut sat));
+        }
         Pose {
             bones,
             slots: ch.slots,

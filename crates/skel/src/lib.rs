@@ -11,6 +11,7 @@ pub mod data;
 pub mod error;
 pub mod events;
 pub mod format;
+pub mod geometry;
 pub mod ids;
 mod ik;
 pub mod pose;
@@ -29,6 +30,7 @@ pub use data::{
     SkeletonData, Skin, SlotData, SpriteRef,
 };
 pub use error::SkelError;
+pub use geometry::{Geometry, GeometryItem};
 pub use ids::{AnimId, BoneId, EventId, Id, IkId, SkinId, SlotId};
 pub use pose::Pose;
 pub use setup::compose;
