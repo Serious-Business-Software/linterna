@@ -84,6 +84,9 @@ impl<G: Game> Peer<G> {
             Datagram::Ping { stamp } => {
                 self.queue_datagram(Dest::Peer(from), Datagram::Pong { stamp });
             }
+            Datagram::Pong { stamp } => {
+                self.on_pong(from, stamp, now_ms);
+            }
             _ => {}
         }
     }

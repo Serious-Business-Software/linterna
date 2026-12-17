@@ -9582,3 +9582,11 @@ Plan: fourth part of RN-11. Add `crates/netplay/src/peer/start_match.rs` impleme
 First failing test: `crates/netplay/tests/peer_handshake_flow.rs` failed to compile on `RN-11-3` (`E0599`: no associated item `auto_input_delay` on `Peer<Counter>`).
 
 Results: `cargo test -p netplay --test peer_handshake_flow --test peer_hello_welcome --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 233 lines (+226/-7).
+
+## [RN-11-5] Implement pre-start Ping/Pong exchange, RTT medians, and joiner Ready emission
+
+Plan: fifth part of RN-11. Add `crates/netplay/src/peer/ping.rs` implementing pre-start `Ping`/`Pong` every `HANDSHAKE_PING_INTERVAL_MS` (100 ms) between slot-wanting members (spectators excluded), integer median RTT over the last `RTT_WINDOW` (16) samples, and joiner `Ready` emission after `Welcome` plus `READY_PING_SAMPLES` (10) round trips to every target or `READY_PING_TIMEOUT_MS` (3000 ms, using `READY_DEFAULT_RTT_MS` = 300 ms fallback).
+
+First failing test: `crates/netplay/tests/peer_pings.rs` (on `RN-11-4`, without pre-start pings/Ready emission, host and joiner never measure RTT or send `Ready`, so `host.status().links[&p2].rtt_ms` stays `None` and `MatchStart` never completes).
+
+Results: `cargo test -p netplay --test peer_pings --test peer_handshake_flow --test peer_hello_welcome --test peer_handshake_basic --test peer_types` (all passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 168 lines (+167/-1).

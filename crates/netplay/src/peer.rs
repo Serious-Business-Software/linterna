@@ -1,6 +1,7 @@
 //! Sans-IO match protocol engine for one peer (rules 2, 4, 17–25, 36).
 
 mod handshake;
+mod ping;
 mod start_match;
 pub mod types;
 
@@ -14,6 +15,7 @@ pub use types::{
 
 use crate::control::{ControlMessage, encode_control};
 use crate::peer::handshake::{HostHandshake, JoinHandshake};
+use crate::peer::ping::PingState;
 use crate::reliable::ReliableChannel;
 use crate::start::{
     DelayPolicy, MAX_CHECKSUM_EVERY, MAX_INPUT_DELAY, MAX_PREDICTION, MIN_CHECKSUM_EVERY,
@@ -35,6 +37,7 @@ pub struct Peer<G: Game> {
     pub(crate) is_host: bool,
     pub(crate) host_hs: Option<HostHandshake>,
     pub(crate) join_hs: Option<JoinHandshake>,
+    pub(crate) pings: PingState,
     pub(crate) engine_version: String,
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
     pub(crate) outbox: Vec<(Dest, Vec<u8>)>,
@@ -99,12 +102,13 @@ impl<G: Game> Peer<G> {
         match_id: u64,
         host: PeerId,
         me: PeerId,
-        _role: JoinRole,
+        role: JoinRole,
         members: &[RoomMember],
     ) -> Self {
         let mut peer = Self::base(match_id, host, me, false);
         peer.room_members = members.to_vec();
         peer.join_hs = Some(JoinHandshake { welcome_fp: None });
+        peer.pings = PingState::new(Some(role));
         peer.ensure_link(host, Role::Player);
         for m in members {
             if m.peer != me && !m.peer.is_reserved() {
@@ -138,6 +142,7 @@ impl<G: Game> Peer<G> {
             is_host,
             host_hs: None,
             join_hs: None,
+            pings: PingState::new(None),
             engine_version: ENGINE_VERSION.to_string(),
             channels: BTreeMap::new(),
             outbox: Vec::new(),
@@ -235,6 +240,7 @@ impl<G: Game> Peer<G> {
         now_ms: u64,
         _sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Update {
+        self.step_prestart_pings(now_ms);
         self.step_host_handshake(now_ms);
         self.flush_reliable(now_ms);
         Update {
