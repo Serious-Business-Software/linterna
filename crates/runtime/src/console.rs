@@ -264,7 +264,7 @@ impl DevConsole {
         if !self.open {
             return false;
         }
-        if !self.non_shift_mod_held() {
+        if !self.shortcut_mod_held() {
             self.append_printable(text);
         }
         true
@@ -315,6 +315,14 @@ impl DevConsole {
 
     fn non_shift_mod_held(&self) -> bool {
         self.mods & MOD_NON_SHIFT_MASK != 0
+    }
+
+    /// True when a plain Ctrl (without Alt/AltGr) or Super/Cmd shortcut modifier is held.
+    fn shortcut_mod_held(&self) -> bool {
+        let ctrl = self.mods & MOD_CTRL_MASK != 0;
+        let alt = self.mods & MOD_ALT_MASK != 0;
+        let super_key = self.mods & MOD_SUPER_MASK != 0;
+        super_key || (ctrl && !alt)
     }
 
     /// Appends the open console panel to `out` on the default landscape screen.
@@ -482,12 +490,13 @@ impl DevConsole {
     }
 
     fn insert_text(&mut self, key: KeyCode, text: Option<&str>) {
-        if self.non_shift_mod_held() {
+        if self.shortcut_mod_held() {
             return;
         }
         if let Some(s) = text {
             self.append_printable(s);
-        } else if self.input.chars().count() < MAX_INPUT_CHARS
+        } else if !self.non_shift_mod_held()
+            && self.input.chars().count() < MAX_INPUT_CHARS
             && let Some(ch) = key_to_ascii(key, self.shift_held())
         {
             self.input.push(ch);

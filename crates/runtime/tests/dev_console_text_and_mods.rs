@@ -48,13 +48,14 @@ fn sync_modifiers_restores_held_modifiers_after_focus_loss() {
     assert!(console.is_open());
     assert_eq!(console.input(), "~");
 
-    // Alt held via ModifiersChanged blocks Backquote toggle and blocks typing.
+    // Alt held via ModifiersChanged blocks Backquote toggle; plain Ctrl blocks typing.
     console.sync_modifiers(false, false, true, false);
     assert_eq!(
         console.handle_key(KeyCode::Backquote, true, false, None),
         ConsoleAction::Consumed
     );
     assert!(console.is_open());
+    console.sync_modifiers(false, true, false, false);
     console.handle_key(KeyCode::KeyA, true, false, Some("a"));
     assert_eq!(console.input(), "~");
 
