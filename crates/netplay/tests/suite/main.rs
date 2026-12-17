@@ -1,3 +1,5 @@
+#[path = "../clock_owed.rs"]
+mod clock_owed;
 #[path = "../control.rs"]
 mod control;
 #[path = "../control_json.rs"]

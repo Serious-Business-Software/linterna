@@ -5,6 +5,7 @@
 //! deterministic merging and prediction, match rosters and start configuration, the rollback timeline, seeded input
 //! scripts, rules fingerprints, the sync test and conformance test games, with integer arithmetic only.
 
+pub mod clock;
 pub mod conformance;
 pub mod control;
 pub mod error;

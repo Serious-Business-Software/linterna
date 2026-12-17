@@ -9630,3 +9630,11 @@ Plan: implement rules 17, 36, and 36a in `crates/netplay/src/peer/guard.rs` (`Ho
 First failing test: `crates/netplay/tests/peer_hostile.rs` failed at runtime on `RN-12a-3` (`101st hostile datagram in 10s must mark sender silent` and `h.status(p1).links[&flooder].silent`).
 
 Results: `cargo test -p netplay --test peer_hostile` (3 passed: tests 25, 32, and test 20 oversize trimming, asserting <= 60 `Inputs`/s and <= 200 total datagrams/s per peer), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 189 lines (+150/-39).
+
+## [RN-13-1] Implement integer OwedTicks clock with P + 1 cap and slowdown discard
+
+Plan: first part of RN-13 (split into `RN-13-1` `OwedTicks` and `RN-13-2` in-match time sync, RTT stamps/echoes, slowdowns, and waiting status). Add `crates/netplay/src/clock.rs` (`OwedTicks`, pure float-free integer arithmetic on nanoseconds and `tick_rate`) that never drops due ticks in normal play, discards excess owed ticks above `P + 1` while stalled/suspended or after any frame, and discards the single skipped tick on time-sync slowdown (rule 19).
+
+First failing test: `crates/netplay/tests/clock_owed.rs` failed to compile on `RN-12b` (`E0432`: unresolved import `netplay::clock`).
+
+Results: `cargo test -p netplay --test clock_owed` (1 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 115 lines (+115/-0).
