@@ -6,6 +6,7 @@
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -146,6 +147,7 @@ pub fn repro(
     let metadata: Value = serde_json::from_slice(&out.stdout)?;
     let target = target(&metadata, package, bin, &game)?;
     let request = request(root, &bundle, &target.dir, expect);
+    let before = test_files(&request.tests);
     let status = command(root, package, &target.bin, &request)?
         .status()
         .context("could not start cargo")?;
@@ -155,5 +157,27 @@ pub fn repro(
             target.bin
         );
     }
-    Ok(())
+    wrote_one(&before, &request.tests, &target.bin).map(drop)
+}
+
+/// The generated test files (`bug_*.rs`) in `tests`.
+pub fn test_files(tests: &Path) -> BTreeSet<String> {
+    let entries = std::fs::read_dir(tests).into_iter().flatten().flatten();
+    entries
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with("bug_") && n.ends_with(".rs"))
+        .collect()
+}
+
+/// The test file a run of `bin` added to `tests`, or an error when it added none: a binary that exits without
+/// playing through `linterna::Play::run`, or one built without its window feature, writes nothing.
+pub fn wrote_one(before: &BTreeSet<String>, tests: &Path, bin: &str) -> Result<String> {
+    match test_files(tests).difference(before).next() {
+        Some(name) => Ok(name.clone()),
+        None => bail!(
+            "{bin} ran but wrote no test into {}: does it play through linterna::Play::run, with its window \
+             feature on?",
+            tests.display()
+        ),
+    }
 }

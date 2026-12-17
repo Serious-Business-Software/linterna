@@ -16,6 +16,38 @@ fn repro_error(e: ReproError) -> AgentError {
     }
 }
 
+/// Why cargo would not build a test in `tests`, if it would not: it must be a package's `tests/` folder, and the
+/// package must depend on the `linterna` facade, which generated tests call.
+fn package_warning(tests: &Path) -> Option<String> {
+    let manifest = tests.parent().map(|p| p.join("Cargo.toml"));
+    let text = manifest.and_then(|m| std::fs::read_to_string(m).ok());
+    let lines = |t: &str| {
+        t.lines()
+            .map(str::trim)
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    let lines = text.as_deref().map(lines).unwrap_or_default();
+    if !lines.iter().any(|l| l == "[package]") {
+        return Some(
+            "the tests folder is not the tests/ folder of a package, so cargo will not build the test there"
+                .to_string(),
+        );
+    }
+    let facade = |l: &String| {
+        l.strip_prefix("linterna")
+            .is_some_and(|rest| rest.trim_start().starts_with(['=', '.']))
+    };
+    match lines.iter().any(facade) {
+        true => None,
+        false => Some(
+            "the package of the tests folder does not depend on the linterna facade, which the test calls; add \
+             linterna as a dev-dependency"
+                .to_string(),
+        ),
+    }
+}
+
 /// `path` relative to `folder`, so the message reads the same whatever the root is.
 fn within(path: &Path, folder: &Path) -> String {
     path.strip_prefix(folder)
@@ -100,6 +132,9 @@ impl Engine {
             within(&written.test, &tests),
             within(&written.data, &tests)
         );
+        if let Some(warning) = package_warning(&tests) {
+            message += &format!("warning: {warning}\n");
+        }
         if written.harness.is_some() {
             message += "added the test to suite/main.rs\n";
         }
