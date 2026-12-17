@@ -9009,3 +9009,13 @@ First failing test: `crates/goals/tests/kept_replays.rs` (test 21's replay cases
 Results: `cargo test -p goals --test kept_replays` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-8a] Heat maps
+
+Plan: rule 18's heat maps. `goals::heat::HeatMap::build` bins one map's positions from a set of records into cells of the spec's exact decimal size, all in one integer scale (a world unit is `65536 * 10^9`, so Q16.16 positions and decimals of up to 9 places are both exact; no floats). Without bounds the grid covers the bounding box of the mapped positions (origin at the lowest corner, printed as an exact decimal); with bounds it covers `[min, max)` on each axis, ending with a partial cell when the span is not a whole number of cells, and positions outside are counted in `outside`. Positions of events with no position (the `UNMAPPED` sentinel) are counted in `unmapped`. Counts are row-major from the highest y (the image's top, since world y grows up) with `max` and `total`; grids over 4,194,304 cells are refused. `png` draws a 4 by 4 pixel block per cell on an integer ramp (transparent for 0, from blue at 1 to yellow at `max`), and `write` writes `heat-<name>.json` and `heat-<name>.png`. Compositing over a capture (`over_capture`) is the command line's job (rule 26).
+
+First failing test: `crates/goals/tests/heat_maps.rs` (test 22's heat-map cases: scripted positions binned over their bounding box with rows from the top, other maps' and unmapped positions kept out, order independence, the exact printed origin, an empty map; bounds with negative coordinates, a half-open edge and a partial last cell, a 0.1 cell binning exactly where binary fractions would not; the ramp's values, the PNG's size, blocks and transparency, byte-identical output, and the written JSON and PNG files); fails to compile on the parent (`E0432` unresolved import `goals::heat`).
+
+Results: `cargo test -p goals --test heat_maps` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
