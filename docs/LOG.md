@@ -8833,3 +8833,15 @@ First failing test: `crates/goals/tests/skill_accuracy.rs` (test 5's accuracy ca
 Results: `cargo test -p goals --test skill_accuracy` (7 passed) and `--test skill` (8 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-1b1] Resolving a goals file: players, profiles, runs and metrics
+
+Plan: the plan's DG-1b (rules 1 and 2) is about 460 source lines, so it is split up front into DG-1b1 (this step: `ResolvedFile` and `resolve`, with the checks of players, profiles, runs and metrics) and DG-1b2 (goals with their units, parameters, the budget, heat maps, and `docs/goals-format.md`). `resolve(file, tick_rate, default_config, game_check)` fills in the base config (the game's default when absent), resolves every profile in key order to a full `SkillProfile` named by its key (a preset name, or fields over a preset, or every field without one), converts `run.max_seconds` to `max_ticks`, and lists every problem it finds as `GoalsError::Invalid { field, reason }`, then appends the game's own checks (`game_check`, which DG-3b wires to `GoalRunner::check` for the game's name, bot, pointers and `init`). Refused here: a version other than 1, no bot slots, a slot outside 0 to 3 or repeated, slots naming different bots, a slot naming an unknown profile, an unknown preset, an incomplete profile without a preset, reaction above 2000 ms or out of order, hesitation or hold above 5000 ms, aim error above 90 degrees, missed presses above 1000 per mille, `max_seconds` outside 1 to 7200, `check_every` 0, a condition stop `Condition::parse` or `Condition::check` refuses, more than one progress metric, and a metric pointer that does not start with `/`.
+
+Ruling on bot slots and profiles: a slot that names a `profile` always plays it (an opponent fixed at `expert`, say); a slot without one plays the profile of the run, the profile a goal names. So the contract's "default average" is replaced by "the evaluated profile", without which no goal would measure its own profile. DG-1b2 refuses a goal whose profile no slot can play. The new format example `crates/goals/tests/data/example.goals.json` follows this; the earlier `corridor.goals.json` fixture only tests parsing.
+
+First failing test: `crates/goals/tests/goals_file.rs` (contract test 1, and test 2 for these fields); fails to compile on the parent (`E0432` unresolved imports `goals::ResolvedFile`, `goals::resolve`).
+
+Results: `cargo test -p goals --test goals_file` (3 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

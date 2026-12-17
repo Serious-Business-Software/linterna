@@ -11,6 +11,7 @@ pub mod param;
 pub mod presets;
 pub mod profile;
 pub mod record;
+pub mod resolve;
 pub mod skill;
 
 pub use error::GoalsError;
@@ -22,4 +23,5 @@ pub use param::{Candidate, Encoding, Grid, MAX_GRID, ParamKind, ParamSpec};
 pub use presets::PRESETS;
 pub use profile::{Hands, ProfileRef, ProfileSpec};
 pub use record::RunRecord;
+pub use resolve::{ResolvedFile, ResolvedGoal, resolve};
 pub use skill::{Intent, SkillProfile, Skilled, TickProfile, ms_to_ticks};

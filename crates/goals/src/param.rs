@@ -160,7 +160,7 @@ impl Grid {
 }
 
 /// `-?[0-9]+(\.[0-9]+)?` read exactly as an integer and its decimal places (at most 9, at most 18 digits).
-fn decimal(s: &str) -> Result<(i64, u32), String> {
+pub(crate) fn decimal(s: &str) -> Result<(i64, u32), String> {
     let (neg, body) = s.strip_prefix('-').map_or((false, s), |rest| (true, rest));
     let (int, frac) = body.split_once('.').unwrap_or((body, ""));
     let digits_ok = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());

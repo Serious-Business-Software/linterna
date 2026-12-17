@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "game": "corridor",
+  "seed": 7,
+  "players": [{ "slot": 0, "bot": "corridor-runner" }],
+  "profiles": {
+    "novice": "novice",
+    "steady": { "preset": "average", "reaction_ms": [180, 240] }
+  },
+  "run": {
+    "stops": [{ "event": { "kind": "died" } }, { "event": { "kind": "cleared" } }],
+    "max_seconds": 60
+  },
+  "metrics": {
+    "clear_time": { "time_to": { "event": { "kind": "cleared" } } },
+    "cause": { "category": { "event": "died", "field": "value", "names": { "pit": 1, "spike": 2 } } },
+    "reach": { "progress": "/x" }
+  },
+  "goals": [
+    { "name": "novices clear in 20 to 40 seconds", "profile": "novice", "metric": "clear_time",
+      "stat": { "percentile": 50 }, "target": { "between": [20, 40] }, "unit": "seconds" },
+    { "name": "few novice spike deaths", "profile": "novice", "metric": "cause",
+      "stat": { "rate": { "is": "spike" } }, "target": { "at_most": 50 }, "unit": "per_mille" },
+    { "name": "steady players clear within 30 seconds", "profile": "steady", "metric": "clear_time",
+      "stat": { "rate": { "at_most": 30 } }, "target": { "at_least": 800 }, "unit": "per_mille" }
+  ],
+  "params": [{ "pointer": "/window", "kind": "int", "min": "4", "max": "36", "step": "1" }],
+  "budget": { "runs_per_eval": 64, "max_runs": 20000 },
+  "report": { "heat_maps": [{ "name": "deaths", "event": { "kind": "died" }, "cell": "25" }] }
+}
