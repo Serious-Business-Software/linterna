@@ -8231,3 +8231,11 @@ Plan: rewrite `README.md` for a developer choosing an engine: what Linterna is i
 No test: docs only.
 
 Results: every command and example in the README comes from the guide, the agent interface page or the CLI source (`crates/app/src/cli.rs`, `crates/runtime/src/bug_report.rs`).
+
+## [OS-4] The open-source launch checklist
+
+Plan: write `docs/open-source-launch.md`, the ordered launch-day steps with their commands: the owner's decisions first (history, devlog drafts, internal docs, copyright line, contacts, crate names), then a clean `main`, the optional history rewrite, the final scans, repository settings, the visibility flip, the public URL in the guide, the gated engine steps that make the crates publishable (`linterna-*` package names with the library names kept, one version, the demo games split out of `app` and `web`), the crates.io publish order in tiers, and the release tag.
+
+No test: docs only.
+
+Results: the publish tiers follow the workspace's normal dependencies from `cargo metadata`; every `linterna` and `linterna-*` name was free on crates.io on 2026-12-17 (`cargo search`).
