@@ -19,4 +19,5 @@ thiserror = "2"
 [dev-dependencies]
 physics = { path = "../physics" }
 pong = { path = "../pong", default-features = false }
+proptest = "1"
 samples = { path = "../samples", default-features = false }

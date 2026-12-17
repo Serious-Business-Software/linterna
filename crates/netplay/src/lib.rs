@@ -15,6 +15,7 @@ pub mod script;
 pub mod start;
 pub mod sync_test;
 pub mod timeline;
+pub mod wire;
 
 pub use error::NetError;
 pub use fingerprint::{FINGERPRINT_TICKS, fingerprint};

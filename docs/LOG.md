@@ -7621,3 +7621,11 @@ Plan: address the lane 2 review items in `crates/netplay`. Delete the duplicated
 First failing test: `crates/netplay/tests/sync_test_force.rs`; failed to compile on the parent (`E0599` missing `Timeline::force_rollback_from` and `NetError::RollbackOutOfWindow`).
 
 Results: both tests in `crates/netplay/tests/sync_test_force.rs` pass (`force_rollback_uses_reconcile_ring_and_refuses_deeper_than_window` verifies forced rollback through `advance_to`/`reconcile_ring`, `RollbackOutOfWindow` refusal one tick deeper than the speculative ring and at `current_tick`, and `sync_test` refusal at `MAX_PREDICTION + 1 = 17`; `sync_test_catches_event_position_divergence` verifies event-position divergence is caught at tick 1 with `"events"`). Checked `cargo test -p netplay` (all 22 tests across 11 binaries pass), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-8a] Add wire header, DatagramKind, WireError and bounded Reader
+
+Plan: split RN-8 into RN-8a (header, `WireError`, `DatagramKind`, bounded `Reader`), RN-8b (`SlotInput`, pointer, `UiAction` and RLE `SlotRun`), RN-8c (merged `Inputs` and merged RLE runs), and RN-8d (top-level datagrams `Inputs`, `Ping`, `Pong`, `Confirmed`, `ConfirmedAck` with newest-end trimming) so each commit stays cleanly under the 300-line engine source budget without compressing code. Add `crates/netplay/src/wire.rs` implementing rule 25's 12-byte little-endian header (`b"LN"`, `PROTOCOL_VERSION`, `DatagramKind`, `flags`, `match_id_low`, `sender: PeerId`), `MAX_DATAGRAM = 1200`, `WireError`, and a panic-free bounds-checked `Reader`, plus `proptest = "1"` under `crates/netplay/Cargo.toml` `[dev-dependencies]`.
+
+First failing test: `crates/netplay/tests/wire_header.rs`; failed to compile on RN-6d (`E0432` unresolved import `netplay::wire`).
+
+Results: all three tests in `crates/netplay/tests/wire_header.rs` pass (`header_round_trips`, `random_bytes_never_panic_header_decoder`, `header_rejects_malformed_inputs`). Checked `cargo test -p netplay` (all passing), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).

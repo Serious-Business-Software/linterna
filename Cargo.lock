@@ -1751,6 +1751,7 @@ dependencies = [
  "game",
  "physics",
  "pong",
+ "proptest",
  "samples",
  "serde",
  "serde_json",
