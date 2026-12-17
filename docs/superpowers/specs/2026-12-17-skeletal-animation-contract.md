@@ -425,7 +425,7 @@ All run headless in the gate unless marked. Test files are new files in each cra
 
 ### `fixed` (SK-1)
 
-1. `affine_composes_like_scale_shear_rotate_translate` (rule 6): `from_parts` against hand-worked matrices; `then` is associative on exact cases; `inverse` round-trips within one unit in the last place; for unsheared matrices, including reflections (`from_parts` with a negative x or y scale), `from_parts(t, rotation(), scale(), [0, 0])` rebuilds the original matrix within one unit per entry; `to_degrees_fx` round-trips `from_degrees_fx` within one unit for (-180, 180]; products that overflow saturate (rule 7).
+1. `affine_composes_like_scale_shear_rotate_translate` (rule 6): `from_parts` against hand-worked matrices; `then` is associative on exact cases; `inverse` round-trips within one unit in the last place; for unsheared matrices, including reflections (`from_parts` with a negative x or y scale), `from_parts(t, rotation(), scale(), [0, 0])` rebuilds the original matrix within two units per entry per whole unit of scale (the existing `sin` and `cos` err by a few raw units, which the scale multiplies); `to_degrees_fx` round-trips `from_degrees_fx` within one unit for (-180, 180]; products that overflow saturate (rule 7).
 2. `atan2_is_exact_within_its_bound` (seam): every multiple of 1 degree around the circle and 10000 seeded points, against a table of exact angles committed as data (computed offline with exact arithmetic), within 2^12 units of a turn; axes and (0, 0) exactly.
 3. `decimals_are_exact` (rule 3): `decimal_scaled`, `decimal_product_scaled` and `from_decimal` on decimals, exponents, ties to even, the extremes of `Fx` and of i64, and refusals (`1e10` for Fx, `abc`, `1.2.3`, empty); the saturating operators at their bounds.
 

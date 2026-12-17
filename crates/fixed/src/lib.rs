@@ -2,6 +2,7 @@
 
 pub mod affine;
 pub mod angle;
+mod atan;
 pub mod collide;
 pub mod decimal;
 pub mod ease;

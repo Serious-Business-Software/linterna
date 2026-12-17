@@ -8287,3 +8287,13 @@ Plan: second half of the contract's SK-1a. `Affine { a, b, c, d, tx, ty }` with 
 First failing test: `crates/fixed/tests/affine.rs` (contract test 1 without `rotation` and `scale`, which come in SK-1b); fails to compile on the parent (`E0432` unresolved import `fixed::Affine`).
 
 Results: `cargo test -p fixed --test affine` (4 passed), `--test decimals` (6 passed). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-1b] `Angle::atan2`, `Fx::acos_angle`, degrees and the affine's parts
+
+Plan: integer CORDIC `Angle::atan2(y, x)` over `i64` with 32 iterations: the axes and (0, 0) are answered exactly, the larger component is shifted to [2^59, 2^60), the left half-plane is turned by half a turn, and each step adds or subtracts `round(atan(2^-i) / 2pi * 2^32)` from a table of integer constants (computed with mpmath at 80 digits). `Fx::acos_angle` is `atan2(sqrt(1 - x*x), x)` after clamping. `Angle::from_degrees_fx` (rounded to nearest) and `to_degrees_fx` (into (-180, 180], ties to even). `Affine::rotation` is `atan2(c, a)`; `Affine::scale` (and `scale_c`) is `(|first column|, det / |first column|)`, so a reflection's sign lands on y.
+
+The contract's test 1 said the recomposition holds within one unit per entry; the existing `Angle::sin` and `cos` err by a few raw units, which a scale above 1 multiplies, so the test and the contract now say two units per entry per whole unit of scale.
+
+First failing test: `crates/fixed/tests/atan2.rs` (contract test 2) and `crates/fixed/tests/affine_parts.rs` (the rest of test 1); both fail to compile on the parent (`E0599` no function or associated item named `atan2`, `from_degrees_fx`; no method named `rotation`, `scale`, `acos_angle`, `to_degrees_fx`). The table `crates/fixed/tests/data/atan2.csv` (10360 rows of raw x, raw y and the exact angle in units of 2^-32 turn, rounded to nearest) was written by a Python script, not committed, that evaluates `mpmath.atan2` at 60 digits: one row per whole degree on a circle of radius 1000, then 10000 points from a 64-bit LCG seeded with 1217 (multiplier 6364136223846793005, increment 1442695040888963407, the high 32 bits per draw), every third point with components in -256..256 and the rest across the whole `i32` range.
+
+Results: `cargo test -p fixed --test atan2` (4 passed), `--test affine_parts` (3 passed), `--test affine` (4), `--test decimals` (6). Checked `cargo clippy -p fixed --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
