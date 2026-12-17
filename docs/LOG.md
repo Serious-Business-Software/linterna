@@ -9209,3 +9209,13 @@ First failing tests: `crates/goals/tests/run_count_limit.rs` (an evaluation of `
 Results: `cargo test -p goals --test run_count_limit` (1 passed); `cargo test -p app --test goals_runs_limit` (1 passed); `cargo clippy -p goals -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R1c] The SSH executor never waits past a timeout
+
+Plan: three review findings on rule 21's coordinator. A worker (or a wrapper, or a process it left holding the session) that printed its `END` line and kept running made the coordinator wait in `child.wait()` forever; the host checks ran `git rev-parse` and `git status` through `Command::output()` with no bound, so a host that accepts the connection and stalls blocked the whole tune before any shard timeout applied; and `timeout_seconds` had no default (the contract's is half an hour) while 0 made every host fail at once. Now `output` waits at most `min(timeout_seconds, 60)` for a check's output, a process gets 5 seconds after its output is complete to exit and is then killed (`reap`), a timed-out worker is killed at once, `timeout_seconds` defaults to 1800, and `HostsFile::check` (called by the command line) refuses a host with `jobs` or `timeout_seconds` of 0, naming the host. Wall time only bounds how long a process lives; it never reaches a record. `docs/goals-format.md` says so.
+
+First failing test: `crates/goals_remote/tests/ssh_bounded.rs` (the self-re-running worker of `ssh_executor.rs`, here serving its shard and then sleeping 30 s: the batch returns the local records with no warning in under 15 s; a host whose checks sleep 30 s with a 3 s timeout is refused with one warning in under 15 s; a hosts file without `timeout_seconds` reads as 1800 and `check` refuses 0 for `jobs` and `timeout_seconds`); with the default and `check` in place, the two hang cases failed on the parent with `took 30.021928417s` and `took 60.020078792s`.
+
+Results: `cargo test -p goals_remote` (15 passed); `cargo test -p app --test goals_remote_cli` (3 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

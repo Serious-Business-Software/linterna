@@ -13,7 +13,8 @@ pub struct Host {
     pub destination: String,
     /// The host's share of the work, and the threads its worker uses.
     pub jobs: u32,
-    /// How long its shard may take before it counts as failed.
+    /// How long its shard may take before it counts as failed; half an hour when omitted.
+    #[serde(default = "default_timeout")]
     pub timeout_seconds: u64,
     /// The checkout the worker runs in, at the coordinator's commit.
     pub dir: String,
@@ -27,6 +28,25 @@ pub struct Host {
 #[serde(deny_unknown_fields)]
 pub struct HostsFile {
     pub hosts: Vec<Host>,
+}
+
+fn default_timeout() -> u64 {
+    1800
+}
+
+impl HostsFile {
+    /// Refuses a host with no share of the work or no time for it, naming the host and the field.
+    pub fn check(&self) -> Result<(), String> {
+        for h in &self.hosts {
+            let field = match (h.jobs, h.timeout_seconds) {
+                (0, _) => "jobs",
+                (_, 0) => "timeout_seconds",
+                _ => continue,
+            };
+            return Err(format!("host {}: {field} must be at least 1", h.name));
+        }
+        Ok(())
+    }
 }
 
 /// Builds the process that runs shell command `remote` on `host`.

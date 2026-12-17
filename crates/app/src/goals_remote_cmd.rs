@@ -59,6 +59,9 @@ pub(crate) fn executor(
     };
     let hosts: HostsFile = serde_json::from_str(&read(path)?)
         .with_context(|| format!("reading {}", path.display()))?;
+    hosts
+        .check()
+        .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
     let here = source(catalog, game, root);
     let clean = here.game_tree == Tree::Clean;
     Ok(Exec::Remote(SshExecutor::new(

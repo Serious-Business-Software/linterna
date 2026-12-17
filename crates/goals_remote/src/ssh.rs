@@ -11,10 +11,15 @@ use goals::digest::digest;
 use goals::exec::{Batch, Executor, LocalPool, run_one};
 use goals::runner::GoalRunner;
 use goals::{GoalsError, ResolvedFile, RunRecord, STREAM_SAMPLE};
-use std::io::{BufReader, Write};
-use std::process::{Command, Stdio};
+use std::io::{BufReader, Read, Write};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How long a process may run on after its output is complete before it is killed.
+const GRACE: Duration = Duration::from_secs(5);
+/// The longest a host check (`git rev-parse`, `git status`) may take.
+const CHECK_SECONDS: u64 = 60;
 
 pub struct SshExecutor {
     pub hosts: Vec<Host>,
@@ -31,11 +36,41 @@ pub struct SshExecutor {
 }
 
 /// The output of a command, or `None` when it cannot run or fails.
-fn output(mut c: Command) -> Option<String> {
-    let out = c.stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
-    out.status
-        .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+/// Waits at most `seconds` for its output and `GRACE` more for it to exit; a command that takes longer is killed.
+fn output(mut c: Command, seconds: u64) -> Option<String> {
+    c.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = c.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (send, receive) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        let _ = send.send(text);
+    });
+    let text = receive.recv_timeout(Duration::from_secs(seconds));
+    let grace = if text.is_ok() { GRACE } else { Duration::ZERO };
+    let status = reap(&mut child, grace)?;
+    let text = text.ok()?;
+    status.success().then(|| text.trim().to_string())
+}
+
+/// The child's exit status if it exits within `grace`; otherwise it is killed (no status). Wall time here bounds only
+/// how long a process lives, never a record.
+fn reap(child: &mut Child, grace: Duration) -> Option<ExitStatus> {
+    let deadline = Instant::now() + grace;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Some(status),
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
 }
 
 impl SshExecutor {
@@ -78,11 +113,11 @@ impl SshExecutor {
     fn check(&mut self, i: usize) -> bool {
         let host = &self.hosts[i];
         let dir = shell_dir(&host.dir);
-        let commit = output((self.launch)(host, &format!("git -C {dir} rev-parse HEAD")));
-        let status = output((self.launch)(
-            host,
-            &format!("git -C {dir} status --porcelain"),
-        ));
+        let seconds = host.timeout_seconds.min(CHECK_SECONDS);
+        let commit = (self.launch)(host, &format!("git -C {dir} rev-parse HEAD"));
+        let commit = output(commit, seconds);
+        let status = (self.launch)(host, &format!("git -C {dir} status --porcelain"));
+        let status = output(status, seconds);
         let why = match (commit, status) {
             (Some(c), Some(s)) if c == self.commit && s.is_empty() => return true,
             (Some(c), Some(_)) if c == self.commit => "its tree is dirty".to_string(),
@@ -136,10 +171,15 @@ impl SshExecutor {
             let _ = send.send(read);
         });
         let result = receive.recv_timeout(Duration::from_secs(host.timeout_seconds));
-        if result.is_err() {
-            let _ = child.kill();
-        }
-        let _ = child.wait();
+        // A worker that lingers after its END line (or a session it left open) is not waited for.
+        reap(
+            &mut child,
+            if result.is_ok() {
+                GRACE
+            } else {
+                Duration::ZERO
+            },
+        );
         result.map_err(|_| format!("no answer within {} seconds", host.timeout_seconds))?
     }
 
