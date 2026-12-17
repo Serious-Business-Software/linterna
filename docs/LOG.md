@@ -8545,3 +8545,11 @@ Plan: rule 28. `linterna` gains the default-on `skel` feature (`dep:skel`), `lin
 First failing test: `crates/app/tests/skel_demo_agent.rs` (contract test 26: through `agent::Engine` with the registry with previews, `open skel_demo`, `step 120`, `state /hero/bones` with integer `y` for root, arm, foot_l and reach, and `capture` to a non-empty PNG); fails on the parent at `open` (unknown game `skel_demo`).
 
 Results: `cargo test -p app --test skel_demo_agent` (1 pass); `cargo test -p app -p samples` (pass); `cargo check -p linterna --no-default-features` (pass); `cargo clippy -p samples -p linterna -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+## [SK-16] Scene follows bones
+
+Plan: rule 25. `Scene::follow_bone(node, pose, bone, at)` (`crates/scene/src/follow.rs`, behind `scene`'s new optional `skel` feature, which `linterna/skel` turns on) sets the node's local transform from `Pose::bone`: `at` (a world position for a root, an offset for a child) moved by the bone's translation, `Affine::rotation`, and `Affine::scale` with a reflection as a negative y scale; shear is dropped as the API docs state (the x axis is kept exactly, the y axis is at right angles with the area kept). Reviewer flags: `--allow-protected-edits crates/scene/Cargo.toml`, `--allow-protected-edits crates/linterna/Cargo.toml`.
+
+First failing test: `crates/linterna/tests/skel_follow_bone.rs` (contract test 25: the `chain` fixture's torso, a quarter turn scaled (2, 3) with a reflected y axis, places a root node at `at` plus its translation, a quarter turn and scale (2, -3); a child takes its parent offset plus the translation; with the torso's y axis sheared to 150 degrees the node keeps the bone's x axis and area and drops the shear); fails to compile on the parent (`E0599` no method `follow_bone` on `Scene`).
+
+Results: `cargo test -p linterna --test skel_follow_bone` (1 pass); `cargo test -p scene` (pass); `cargo check -p linterna --no-default-features` (pass); `cargo clippy -p scene -p linterna --all-targets --features scene/skel -- -D warnings` (pass); `cargo fmt --all --check` (pass).

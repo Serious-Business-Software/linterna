@@ -26,7 +26,7 @@ cloud = ["dep:cloud_saves"]
 # Cloud saves on any server that speaks the documented HTTP protocol (`linterna::saves::cloud_http`).
 cloud-http = ["cloud", "dep:cloud_http"]
 # Skeletal animation (`linterna::skel`): bones, meshes, timelines, mixing and IK in fixed point.
-skel = ["dep:skel"]
+skel = ["dep:skel", "scene/skel"]
 
 [dependencies]
 fixed = { path = "../fixed" }

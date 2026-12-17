@@ -3,6 +3,8 @@
 
 pub mod components;
 pub mod error;
+#[cfg(feature = "skel")]
+pub mod follow;
 pub mod hash;
 pub mod id;
 pub mod node;

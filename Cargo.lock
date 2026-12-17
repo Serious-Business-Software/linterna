@@ -2819,6 +2819,7 @@ dependencies = [
  "game",
  "serde",
  "serde_json",
+ "skel",
  "thiserror 2.0.21",
 ]
 
