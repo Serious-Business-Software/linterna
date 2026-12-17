@@ -7907,3 +7907,11 @@ Plan: draw the QW2-2a blend modes in `render` without touching `Batch` (tests bu
 The first failing test is `crates/render/tests/blend_modes_draw.rs`, which fails to compile on QW2-2a (`E0599` no method `blend` on `Frame`).
 
 Results: `cargo test -p render --test blend_modes_draw`: 3 passed (opaque and half-transparent fills and opaque polygons in each mode over an opaque fill match the linear-space formula within 2 per channel; an added palette rect; batches split at each mode change and report it). `cargo test -p render`: all passed. `cargo clippy -p render --all-targets -- -D warnings`: pass. `cargo check -p web --target wasm32-unknown-unknown`: pass. `cargo fmt --all --check`: pass.
+
+## [QW2-3a] An asset watch for packed atlas pages and sound files
+
+Plan: add `runtime::asset_watch::AssetWatch` (`crates/runtime/src/asset_watch.rs`, desktop only like `shader_watch`), the file side of image and sound hot reload. It watches a game's crate folder: the pages `cargo xtask assets` packs into `packed/page-N.png` (those present at the first poll, from page 0) and each sound file named by the audio config's `sounds`, relative to the folder. The first poll records what the files hold; each later poll reports `AssetEvent::Pages` (every page, in order) when any page changed, `PagesUnreadable` when one cannot be read, and per changed sound `Sound` or `SoundUnreadable`, by name, once per change. An unchanged file costs one `stat` (length and modification time) and is read only when that moves; a file whose bytes did not change reports nothing. It reads files only, never the session, so determinism is untouched. QW2-3b swaps pages into the renderer and QW2-3c wires the watch and the sounds into the desktop runner.
+
+The first failing test is `crates/runtime/tests/asset_watch_reports_changed_pages_and_sounds.rs`, which fails to compile on the parent (`E0432` no `runtime::asset_watch`).
+
+Results: `cargo test -p runtime --test asset_watch_reports_changed_pages_and_sounds`: 3 passed. `cargo clippy -p runtime --all-targets -- -D warnings`: pass. `cargo fmt --all --check`: pass.
