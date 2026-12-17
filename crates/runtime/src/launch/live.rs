@@ -257,11 +257,19 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         Ok(())
     }
 
-    /// Puts the session at a recorded `tick` (`Session::seek`); the next step replaces the recorded future. A new
-    /// session an `END_SESSION` asked for is dropped, since the tick that asked may be undone.
+    /// Puts the session at a recorded `tick` (`Session::seek`); the next step replaces the recorded future. The
+    /// pending new session follows the tick seeked to: the `END_SESSION` that tick emitted, if any, as a step would
+    /// have left it.
     pub fn seek(&mut self, tick: u32) -> Result<StateHash, SessionError> {
         let hash = self.session.seek(tick)?;
-        self.pending = None;
+        let live = self.driver.is_some() && !self.playback;
+        let ended = self
+            .session
+            .events()
+            .iter()
+            .rev()
+            .find(|e| e.kind == END_SESSION);
+        self.pending = ended.filter(|_| live).map(|e| e.id);
         Ok(hash)
     }
 

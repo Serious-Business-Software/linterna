@@ -2,7 +2,9 @@
 //! F6 pauses and opens a scrub bar over the last [`WINDOW_SECONDS`] of play, the arrows move through it (a second
 //! at a time with Shift), and F6 or Enter resumes from the cursor, so live input replaces the old future: a branch.
 //! The old future plays on beside it as a ghost session. Everything goes through `Session::seek`, so a branch is
-//! exactly a fresh run with the same inputs. Runners create a controller only when [`AVAILABLE`].
+//! exactly a fresh run with the same inputs. Runners create a controller only when [`AVAILABLE`]. Each move
+//! re-runs the ticks from the session's latest snapshot before the cursor: at most a second early on, more in a long
+//! session, whose 64 snapshots spread further apart.
 
 use crate::input::KeyCode;
 use crate::launch::{HostClock, LiveSession, ProfileStore};
@@ -137,6 +139,12 @@ impl<G: Game> Rewind<G> {
             }
             None => self.ghost = None,
         }
+    }
+
+    /// Whether Shift is held, from the window's modifier state, which stays right when a key release goes elsewhere
+    /// (to the console, or another window).
+    pub fn set_shift(&mut self, held: bool) {
+        self.shift = [held, false];
     }
 
     /// Handles a key; `true` when it was rewind's (the runner keeps it from the game). F6 toggles the bar; while it

@@ -124,7 +124,8 @@ pub struct Opened<G: Game> {
 }
 
 /// Builds the run's session and steps it to `tick`. With `verify`, steps every input first, compares the final hash
-/// with `end` and seeks back to `tick` (a snapshot is kept every second, so the seek re-runs at most that much).
+/// with `end` and seeks back to `tick` (snapshots start a second apart and spread as the run's 64 fill, so the seek
+/// re-runs at most a second of a short run and at most 1/32 of a long one).
 pub fn open<G: Game>(
     run: &MomentRun,
     tick: u32,

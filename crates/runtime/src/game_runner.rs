@@ -953,6 +953,9 @@ impl<G: Game> GameRunner<G> {
             let s = mods.state();
             self.console
                 .sync_modifiers(s.shift_key(), s.control_key(), s.alt_key(), s.super_key());
+            if let Some(rewind) = self.rewind.as_mut() {
+                rewind.set_shift(s.shift_key());
+            }
             return;
         }
         if let WindowEvent::Ime(ime) = event {

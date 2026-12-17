@@ -8159,3 +8159,11 @@ Plan: add "Moment links" and "Rewind and branch" to `docs/GUIDE.md` under "Watch
 No new test: documentation only.
 
 Results: documentation only; no code changed.
+
+## [ML-10a] Review round 1: keep a pending end across rewinds, and read Shift from the window
+
+Plan: fix two findings of the first adversarial review of the lane. `LiveSession::seek` cleared the pending new session, so rewinding at a game over and coming back to the same tick (F6, Left, Right, F6) lost the `END_SESSION` that tick emitted and the next session never started; it now sets the pending entry from the events of the tick seeked to (with a driver and outside playback), as stepping there would have. Rewind's Shift came only from key events, so a release the console or another window took left it stuck; `Rewind::set_shift` takes the window's modifier state, which the desktop runner passes from `ModifiersChanged`. The seek cost notes in `rewind.rs` and `moment::open` now say snapshots spread out in long runs.
+
+First failing test: `crates/runtime/tests/rewind_review_fixes.rs`; fails to compile on the parent (`E0599` no method `set_shift` on `Rewind`); without that test, `a_rewind_that_comes_back_to_an_end_keeps_it` fails on the parent's `seek` (`the end the last tick asked for still starts the next session`).
+
+Results: all 3 tests in `crates/runtime/tests/rewind_review_fixes.rs` pass (`a_rewind_that_comes_back_to_an_end_keeps_it`, `a_rewind_before_an_end_drops_it_until_a_branch_ends_again`, `shift_follows_the_window_modifiers`); `rewind_branch.rs`, `rewind_draw.rs` and `launch_live_session.rs` still pass. Checked `cargo clippy -p runtime --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
