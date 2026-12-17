@@ -1,7 +1,9 @@
 //! Per-link reliable ordered channel over datagram segments (rollback netcode rules 15, 17, 27, 46).
 
+mod recv;
+
 use crate::wire::{MAX_SEGMENT_PAYLOAD, SEG_FIRST, SEG_LAST, SegmentDatagram};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 /// Maximum unacknowledged bytes in flight on one link (rule 27: 64 KiB).
 pub const MAX_IN_FLIGHT_BYTES: usize = 64 * 1024;
@@ -53,6 +55,10 @@ pub struct ReliableChannel {
     sent_times: VecDeque<u64>,
     pub(crate) recv_ack: u32,
     pub(crate) ack_dirty: bool,
+    pub(crate) recv_oo: BTreeMap<u32, (u8, Vec<u8>)>,
+    pub(crate) recv_oo_bytes: usize,
+    pub(crate) reassembling: bool,
+    pub(crate) reassembly: Vec<u8>,
 }
 
 impl Default for ReliableChannel {
@@ -72,6 +78,10 @@ impl ReliableChannel {
             sent_times: VecDeque::new(),
             recv_ack: 0,
             ack_dirty: false,
+            recv_oo: BTreeMap::new(),
+            recv_oo_bytes: 0,
+            reassembling: false,
+            reassembly: Vec::new(),
         }
     }
 

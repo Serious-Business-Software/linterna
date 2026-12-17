@@ -7709,3 +7709,11 @@ Plan: add `crates/netplay/src/reliable.rs` (`ReliableChannel`, `ReliableError`, 
 First failing test: `crates/netplay/tests/reliable_send.rs`; failed to compile on RN-10a-1 (`E0432` unresolved import `netplay::reliable`).
 
 Results: `reliable_outbound_window_rate_limit_backoff_and_silence` in `crates/netplay/tests/reliable_send.rs` passes. Checked `cargo test --locked -p netplay --test reliable_send`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-10a-3] Add ReliableChannel::receive reassembly and framing hardening
+
+Plan: complete RN-10a by adding `crates/netplay/src/reliable/recv.rs` (`ReliableChannel::receive`): cumulative ack clearing, bounded out-of-order receive window (`MAX_OO_WINDOW = 512`, `MAX_OO_BYTES = 256 KiB`), `checked_add(1)` sequence stepping (no `u32::MAX` overflow), pre-ack framing and 8 MiB validation so malformed segments are rejected without advancing `recv_ack` or dropping already-delivered messages, and direct validation of segment flags and bounds.
+
+First failing test: `crates/netplay/tests/reliable.rs` (contract test 15 + framing hardening); failed to compile on RN-10a-2 (`E0599` missing `ReliableChannel::receive`).
+
+Results: both tests in `crates/netplay/tests/reliable.rs` pass (`reliable_channel_delivers_in_order` delivering 1000 messages from 1 byte to 256 KiB over `SimNet` at 30% loss/duplication/reordering within 64 KiB in-flight and 60 seg/s caps plus `DROP_AFTER_MS` silence; `reliable_receive_rejects_bad_framing_without_acking_or_losing_prior_messages`). Checked `cargo test --locked -p netplay --test reliable`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
