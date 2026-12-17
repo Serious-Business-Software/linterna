@@ -4,7 +4,7 @@
 //! goes to the largest weight, ties to the lowest bone index, so every vertex's weights sum to exactly one.
 
 use super::spine::{ONE, Reader};
-use super::{ImportError, Obj, Read, length, number};
+use super::{ImportError, Obj, Read, length, number, whole};
 use fixed::{Fx, Vec2Fx};
 use serde_json::value::RawValue;
 use skel::{Attachment, MeshVertices, SpriteRef};
@@ -53,8 +53,7 @@ impl Reader<'_, '_, '_> {
         }
         let triangles = indices.chunks(3).map(|t| [t[0], t[1], t[2]]).collect();
         let vertices = self.vertices(a, uvs.len())?;
-        let hull =
-            u16::try_from(a.num("hull", 1, 0)?).map_err(|_| ImportError::one(what("hull")))?;
+        let hull = u16::try_from(a.int("hull", 0)?).map_err(|_| ImportError::one(what("hull")))?;
         let color = self.color(a, "color")?;
         let sprite = SpriteRef::unbound(&sprite);
         Ok(Attachment::Mesh {
@@ -82,7 +81,7 @@ impl Reader<'_, '_, '_> {
         let mut out = Vec::new();
         let mut rest = &values[..];
         while let Some((n, tail)) = rest.split_first() {
-            let n = usize::try_from(number(n, 1, &what)?).unwrap_or(0);
+            let n = usize::try_from(whole(n, &what)?).unwrap_or(0);
             if n == 0 || n > MAX_INFLUENCES {
                 let k = out.len();
                 return Err(ImportError::one(format!(
@@ -94,7 +93,7 @@ impl Reader<'_, '_, '_> {
             };
             let mut influences = Vec::with_capacity(n);
             for b in group.chunks(4) {
-                let bone = u16::try_from(number(b[0], 1, &what)?)
+                let bone = u16::try_from(whole(b[0], &what)?)
                     .map_err(|_| ImportError::one(what.clone()))?;
                 let at = Vec2Fx::new(len(b[1])?, len(b[2])?);
                 influences.push((bone, at, Fx(number(b[3], ONE, &what)?)));

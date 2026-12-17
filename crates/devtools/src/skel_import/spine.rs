@@ -4,7 +4,21 @@
 //! carry over unchanged; lengths are multiplied by the asset scale.
 
 use super::spine_anim::Context;
-use super::{Features, ImportError, Imported, Obj, Read, hex_color};
+use super::{Features, ImportError, Imported, Obj, Read, check_depth, hex_color};
+
+/// The top-level keys of a 4.1 to 4.3 export.
+const TOP_LEVEL: [&str; 10] = [
+    "skeleton",
+    "bones",
+    "slots",
+    "ik",
+    "transform",
+    "path",
+    "physics",
+    "skins",
+    "events",
+    "animations",
+];
 use fixed::{Fx, Vec2Fx};
 use game::Rgba;
 use skel::{
@@ -24,7 +38,15 @@ pub fn import(
     scale: &str,
     ignore: &[String],
 ) -> Result<Imported, ImportError> {
+    check_depth(text)?;
     let file = Obj::parse(text, "the export")?;
+    for (key, _) in &file.fields {
+        if !TOP_LEVEL.contains(&key.as_str()) {
+            return Err(ImportError::one(format!(
+                "the export: unknown key {key:?}, perhaps a feature newer than this reader"
+            )));
+        }
+    }
     let mut features = Features::new(ignore);
     let mut r = Reader {
         scale,
@@ -118,7 +140,7 @@ impl Reader<'_, '_, '_> {
     }
 
     fn bones(&mut self, file: &Obj) -> Read<()> {
-        for raw in file.list("bones")? {
+        for raw in file.items("bones")? {
             let b = Obj::parse(raw.get(), "a bone")?;
             let name = b.str("name")?.unwrap_or_default();
             let b = Obj {
@@ -162,7 +184,7 @@ impl Reader<'_, '_, '_> {
     }
 
     fn slots(&mut self, file: &Obj) -> Read<()> {
-        for raw in file.list("slots")? {
+        for raw in file.items("slots")? {
             let s = Obj::parse(raw.get(), "a slot")?;
             let name = s.str("name")?.unwrap_or_default();
             let s = Obj {
@@ -205,7 +227,7 @@ impl Reader<'_, '_, '_> {
                     self.features.unsupported(feature, &k.what);
                 }
             }
-            if k.num("softness", ONE, 0)? != 0 {
+            if k.nonzero("softness") {
                 self.features.unsupported("ik softness", &k.what);
             }
             let names: Vec<String> = k.de("bones")?.unwrap_or_default();
@@ -217,7 +239,7 @@ impl Reader<'_, '_, '_> {
             let mix = Fx(k.num("mix", ONE, ONE as i32)?);
             let bend_positive = k.flag("bendPositive", true)?;
             out.push((
-                k.num("order", 1, 0)?,
+                k.int("order", 0)?,
                 IkData {
                     name,
                     bones,
@@ -314,7 +336,7 @@ impl Reader<'_, '_, '_> {
                 }));
             }
             "boundingbox" => {
-                let count = a.num("vertexCount", 1, 0)?;
+                let count = a.int("vertexCount", 0)?;
                 let vertices = self.vertices(a, usize::try_from(count).unwrap_or(usize::MAX))?;
                 return Ok(Some(Attachment::BoundingBox { vertices }));
             }
@@ -340,7 +362,7 @@ impl Reader<'_, '_, '_> {
         let mut out = Vec::new();
         for (name, e) in &events.fields {
             let e = Obj::parse(e.get(), format!("event {name:?}"))?;
-            let int = e.num("int", 1, 0)?;
+            let int = e.int("int", 0)?;
             out.push(EventData {
                 name: name.clone(),
                 int,

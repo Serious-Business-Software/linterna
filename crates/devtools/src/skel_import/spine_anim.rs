@@ -5,10 +5,23 @@
 //! key.
 
 use super::spine::{ONE, Reader};
-use super::{ImportError, Obj, Read, length, number};
+use super::{ImportError, Obj, Read, items, length, number};
 use serde_json::value::RawValue;
 use skel::{Animation, Bezier, BoneChannel, Curve, Key, Timeline};
 use skel::{EventData, EventValues, IkData, Skin};
+
+/// The keys of a 4.1 to 4.3 animation.
+const ANIMATION_KEYS: [&str; 9] = [
+    "bones",
+    "slots",
+    "ik",
+    "transform",
+    "path",
+    "physics",
+    "attachments",
+    "drawOrder",
+    "events",
+];
 
 /// How one channel's numbers turn into `.skel.json` values.
 #[derive(Clone, Copy)]
@@ -27,11 +40,19 @@ pub(super) enum Unit {
 
 /// Colour channel `c` (0 to 255) over setup channel `setup`, as the 0 to 255 factor Linterna multiplies it by.
 pub(super) fn over_setup(c: i64, setup: u8) -> i64 {
-    let s = i64::from(setup);
-    if s == 0 {
-        255
-    } else {
-        (c * 255 * 2 + s) / (2 * s)
+    ratio(c * 255, i64::from(setup))
+}
+
+/// `n / d` rounded to nearest, ties to even; 255 when `d` is 0 (a key over a black setup channel keeps it black).
+fn ratio(n: i64, d: i64) -> i64 {
+    if d == 0 {
+        return 255;
+    }
+    let (q, r) = (n.div_euclid(d), n.rem_euclid(d));
+    match (2 * r).cmp(&d) {
+        std::cmp::Ordering::Less => q,
+        std::cmp::Ordering::Greater => q + 1,
+        std::cmp::Ordering::Equal => q + (q & 1),
     }
 }
 
@@ -106,6 +127,16 @@ impl Reader<'_, '_, '_> {
         if let Some(all) = file.obj("animations", "the animations")? {
             for (name, a) in &all.fields {
                 let a = Obj::parse(a.get(), format!("animation {name:?}"))?;
+                if let Some((key, _)) = a
+                    .fields
+                    .iter()
+                    .find(|(k, _)| !ANIMATION_KEYS.contains(&k.as_str()))
+                {
+                    return Err(ImportError::one(format!(
+                        "{}: unknown key {key:?}, perhaps a feature newer than this reader",
+                        a.what
+                    )));
+                }
                 let mut timelines = self.bone_timelines(&a)?;
                 timelines.extend(self.slot_timelines(&a, ctx.skins)?);
                 timelines.extend(self.draw_order(&a)?);
@@ -167,8 +198,7 @@ impl Reader<'_, '_, '_> {
                     }
                 };
                 let fields: Vec<_> = channels.iter().map(|(f, _, u, d)| (*f, *u, *d)).collect();
-                let list = serde_json::from_str::<Vec<&RawValue>>(list.get())
-                    .map_err(|e| ImportError::one(format!("{} {kind}: {e}", a.what)))?;
+                let list = items(list, &format!("{} {kind}", a.what))?;
                 let keys = self.keys(
                     &list,
                     &format!("{} bone {bone_name:?} {kind}", a.what),
@@ -218,7 +248,7 @@ fn last_time(t: &Timeline) -> Option<u32> {
 }
 
 fn event_timeline(a: &Obj, events: &[EventData]) -> Read<Option<Timeline>> {
-    let list = a.list("events")?;
+    let list = a.items("events")?;
     if list.is_empty() {
         return Ok(None);
     }
@@ -233,11 +263,11 @@ fn event_timeline(a: &Obj, events: &[EventData]) -> Read<Option<Timeline>> {
             )));
         };
         let def = &events[i];
-        let int = k.num("int", 1, def.int)?;
-        let string = k
-            .str("string")?
-            .filter(|s| !s.is_empty())
-            .or_else(|| def.string.clone());
+        let int = k.int("int", def.int)?;
+        let string = match k.str("string")? {
+            Some(s) => Some(s).filter(|s| !s.is_empty()),
+            None => def.string.clone(),
+        };
         keys.push((key_time(&k)?, i as u16, EventValues { int, string }));
     }
     Ok(Some(Timeline::Event { keys }))

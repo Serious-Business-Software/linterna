@@ -156,7 +156,29 @@ impl<'a> Obj<'a> {
     }
 
     pub fn list(&self, key: &str) -> Read<Vec<&'a RawValue>> {
-        Ok(self.de_borrowed(key)?.unwrap_or_default())
+        let list = self.de_borrowed(key)?.unwrap_or_default();
+        if list.len() > MAX_LIST {
+            return Err(self.bad(key, format!("more than {MAX_LIST} entries")));
+        }
+        Ok(list)
+    }
+
+    /// A list of items or keys, at most rule 5's 1024, checked before any is read.
+    pub fn items(&self, key: &str) -> Read<Vec<&'a RawValue>> {
+        let list = self.list(key)?;
+        if list.len() > MAX_ITEMS {
+            return Err(self.bad(key, format!("more than {MAX_ITEMS} entries")));
+        }
+        Ok(list)
+    }
+
+    /// Whether a number is present and not zero, judged from its digits so no rounding hides a small value.
+    pub fn nonzero(&self, key: &str) -> bool {
+        self.raw(key).is_some_and(|v| {
+            let text = v.get();
+            let mantissa = text.split(['e', 'E']).next().unwrap_or("");
+            mantissa.bytes().any(|b| (b'1'..=b'9').contains(&b))
+        })
     }
 
     fn de_borrowed(&self, key: &str) -> Read<Option<Vec<&'a RawValue>>> {
@@ -168,6 +190,14 @@ impl<'a> Obj<'a> {
     /// A number times `scale`, or `default` when absent; it must fit an `i32`.
     pub fn num(&self, key: &str, scale: i64, default: i32) -> Read<i32> {
         self.scaled(key, |t| decimal_scaled(t, scale), default)
+    }
+
+    /// A whole number, or `default` when absent; a fraction is refused rather than rounded.
+    pub fn int(&self, key: &str, default: i32) -> Read<i32> {
+        if self.raw(key).is_some_and(|v| !is_integer(v.get())) {
+            return Err(self.bad(key, "not a whole number"));
+        }
+        self.num(key, 1, default)
     }
 
     /// A length: the number times the asset scale (itself decimal text) times `scale`, rounded once.
@@ -189,11 +219,74 @@ impl<'a> Obj<'a> {
     }
 }
 
+/// The most entries any one list may have (the longest a valid export needs is a weighted mesh's vertices).
+pub const MAX_LIST: usize = 1 << 17;
+/// Rule 5's item and key count.
+pub const MAX_ITEMS: usize = skel::validate::MAX_ITEMS;
+/// Rule 5's vertex count.
+pub const MAX_VERTICES: usize = skel::validate::MAX_VERTICES;
+/// Rule 32's JSON nesting limit.
+pub const MAX_DEPTH: usize = 64;
+
+/// A list of keys or items in `v`, at most [`MAX_ITEMS`].
+pub fn items<'a>(v: &'a RawValue, what: &str) -> Read<Vec<&'a RawValue>> {
+    let list: Vec<&RawValue> =
+        serde_json::from_str(v.get()).map_err(|e| ImportError::one(format!("{what}: {e}")))?;
+    if list.len() > MAX_ITEMS {
+        return Err(ImportError::one(format!(
+            "{what}: more than {MAX_ITEMS} entries"
+        )));
+    }
+    Ok(list)
+}
+
+/// Whether JSON number text is a whole number: digits with an optional minus sign.
+fn is_integer(text: &str) -> bool {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// Refuses JSON nested deeper than [`MAX_DEPTH`], before it is parsed.
+pub fn check_depth(text: &str) -> Read<()> {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for b in text.bytes() {
+        match (in_string, escaped, b) {
+            (true, true, _) => escaped = false,
+            (true, false, b'\\') => escaped = true,
+            (true, false, b'"') => in_string = false,
+            (true, false, _) => {}
+            (false, _, b'"') => in_string = true,
+            (false, _, b'[' | b'{') => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return Err(ImportError::one(format!(
+                        "JSON nested deeper than {MAX_DEPTH}"
+                    )));
+                }
+            }
+            (false, _, b']' | b'}') => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// One number of a list, times `scale`; `what` names it in errors.
 pub fn number(v: &RawValue, scale: i64, what: &str) -> Read<i32> {
     let n =
         decimal_scaled(v.get(), scale).map_err(|e| ImportError::one(format!("{what}: {e:?}")))?;
     i32::try_from(n).map_err(|_| ImportError::one(format!("{what}: out of range")))
+}
+
+/// One whole number of a list; a fraction is refused rather than rounded.
+pub fn whole(v: &RawValue, what: &str) -> Read<i32> {
+    if !is_integer(v.get()) {
+        return Err(ImportError::one(format!(
+            "{what}: {} is not a whole number",
+            v.get()
+        )));
+    }
+    number(v, 1, what)
 }
 
 /// One length of a list: the number times the asset scale times `scale`, rounded once.

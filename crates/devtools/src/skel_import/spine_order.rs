@@ -4,15 +4,14 @@
 
 use super::spine::{ONE, Reader};
 use super::spine_anim::{Unit, key_time};
-use super::{ImportError, Obj, Read};
-use serde_json::value::RawValue;
+use super::{ImportError, Obj, Read, items};
 use skel::{IkData, Timeline};
 
 impl Reader<'_, '_, '_> {
     /// Spine's draw-order keys move some slots by an offset from their setup place; the rest keep their order in
     /// the places left over.
     pub(super) fn draw_order(&self, a: &Obj) -> Read<Option<Timeline>> {
-        let list = a.list("drawOrder")?;
+        let list = a.items("drawOrder")?;
         if list.is_empty() {
             return Ok(None);
         }
@@ -30,7 +29,7 @@ impl Reader<'_, '_, '_> {
             for m in moves {
                 let m = Obj::parse(m.get(), k.what.clone())?;
                 let slot = self.slot(&m.str("slot")?.unwrap_or_default())?;
-                let to = i64::from(slot) + i64::from(m.num("offset", 1, 0)?);
+                let to = i64::from(slot) + i64::from(m.int("offset", 0)?);
                 let place = usize::try_from(to).ok().and_then(|p| order.get_mut(p));
                 let place = place.filter(|p| p.is_none() && !moved[usize::from(slot)]);
                 let place =
@@ -58,8 +57,7 @@ impl Reader<'_, '_, '_> {
             let what = format!("{} IK {name:?}", a.what);
             let constraint =
                 constraint.ok_or_else(|| ImportError::one(format!("{what}: unknown")))? as u16;
-            let list = serde_json::from_str::<Vec<&RawValue>>(list.get())
-                .map_err(|e| ImportError::one(format!("{what}: {e}")))?;
+            let list = items(list, &what)?;
             let mut bends = Vec::new();
             for raw in &list {
                 let k = Obj::parse(raw.get(), what.clone())?;
@@ -68,7 +66,7 @@ impl Reader<'_, '_, '_> {
                         self.features.unsupported(feature, &what);
                     }
                 }
-                if k.num("softness", ONE, 0)? != 0 {
+                if k.nonzero("softness") {
                     self.features.unsupported("ik softness", &what);
                 }
                 bends.push((key_time(&k)?, k.flag("bendPositive", true)?));

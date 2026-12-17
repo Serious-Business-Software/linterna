@@ -6,7 +6,7 @@
 
 use super::spine::{ONE, Reader};
 use super::spine_anim::{Unit, key_time, over_setup};
-use super::{ImportError, Obj, Read, hex_color, length};
+use super::{ImportError, MAX_VERTICES, Obj, Read, hex_color, items, length};
 use fixed::{Fx, Vec2Fx};
 use serde_json::value::RawValue;
 use skel::{Attachment, ColorChannel, Curve, DeformKey, Key, MeshVertices, Skin, Timeline};
@@ -29,8 +29,7 @@ impl Reader<'_, '_, '_> {
                 let slot = self.slot(slot_name)?;
                 let what = format!("{} slot {slot_name:?}", a.what);
                 for (kind, list) in Obj::parse(timelines.get(), what.clone())?.fields {
-                    let list = serde_json::from_str::<Vec<&RawValue>>(list.get())
-                        .map_err(|e| ImportError::one(format!("{what} {kind}: {e}")))?;
+                    let list = items(list, &format!("{what} {kind}"))?;
                     out.extend(self.slot_timeline(slot, &kind, &list, &what)?);
                 }
             }
@@ -93,10 +92,10 @@ impl Reader<'_, '_, '_> {
             let k = Obj::parse(raw.get(), what)?;
             let time_us = key_time(&k)?;
             let bytes = match kind {
-                "alpha" => vec![self.field(&k, "value", Unit::Color(255), 255)?],
+                "alpha" => vec![self.field(&k, "value", Unit::Color(255), 0)?],
                 _ => {
-                    let text = k.str("color")?.unwrap_or_default();
-                    let text = if kind == "rgb" {
+                    let text = k.str("color")?.unwrap_or_else(|| "ffffffff".into());
+                    let text = if kind == "rgb" && text.len() == 6 {
                         format!("{text}ff")
                     } else {
                         text
@@ -148,8 +147,21 @@ impl Reader<'_, '_, '_> {
                 for (name, kinds) in Obj::parse(by_name.get(), a.what.clone())?.fields {
                     let what = format!("{} deform of {name:?} on slot {slot_name:?}", a.what);
                     let kinds = Obj::parse(kinds.get(), what.clone())?;
-                    if kinds.raw("sequence").is_some() {
-                        self.features.unsupported("sequences", &what);
+                    for (kind, _) in &kinds.fields {
+                        match kind.as_str() {
+                            "deform" => {}
+                            "sequence" => {
+                                self.features.unsupported("sequences", &what);
+                            }
+                            other => {
+                                return Err(ImportError::one(format!(
+                                    "{what}: unknown timeline {other:?}"
+                                )));
+                            }
+                        }
+                    }
+                    if kinds.raw("deform").is_none() {
+                        continue;
                     }
                     let n = match skins[skin].attachments.get(&(slot, name.clone())) {
                         Some(Attachment::Mesh {
@@ -160,13 +172,31 @@ impl Reader<'_, '_, '_> {
                             self.features.unsupported("weighted mesh deforms", &what);
                             continue;
                         }
-                        _ => return Err(ImportError::one(format!("{what}: no such mesh"))),
+                        Some(Attachment::BoundingBox { .. }) => {
+                            self.features.unsupported("bounding box deforms", &what);
+                            continue;
+                        }
+                        Some(_) => {
+                            return Err(ImportError::one(format!(
+                                "{what}: no such mesh, the attachment is a region or point"
+                            )));
+                        }
+                        None => {
+                            self.features
+                                .unsupported("deforms of attachments not imported", &what);
+                            continue;
+                        }
                     };
+                    if n > MAX_VERTICES {
+                        return Err(ImportError::one(format!(
+                            "{what}: more than {MAX_VERTICES} vertices"
+                        )));
+                    }
                     let mut keys = Vec::new();
-                    for raw in kinds.list("deform")? {
+                    for raw in kinds.items("deform")? {
                         let k = Obj::parse(raw.get(), what.clone())?;
                         let mut floats = vec![0i32; n * 2];
-                        let start = usize::try_from(k.num("offset", 1, 0)?).unwrap_or(usize::MAX);
+                        let start = usize::try_from(k.int("offset", 0)?).unwrap_or(usize::MAX);
                         for (i, v) in k.list("vertices")?.iter().enumerate() {
                             let slot = start.checked_add(i).and_then(|j| floats.get_mut(j));
                             let slot = slot.ok_or_else(|| {
