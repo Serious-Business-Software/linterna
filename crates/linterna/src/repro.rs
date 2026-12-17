@@ -69,7 +69,7 @@ impl fmt::Display for ReproOutcome {
 /// ([`BugBundle::file_in`]).
 pub fn read_bundle(path: &Path) -> anyhow::Result<BugBundle> {
     let file = match path.is_dir() {
-        true => BugBundle::file_in(path),
+        true => BugBundle::file_in(path)?,
         false => path.to_path_buf(),
     };
     let text =

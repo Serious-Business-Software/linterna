@@ -47,8 +47,14 @@ pub fn write<G: Game>(
             )?;
             String::new()
         }
-        Err(game::session::SessionError::Parse(why)) => format!("\nNo bundle.json: {why}.\n"),
-        Err(e) => format!("\nNo bundle.json: {e}.\n"),
+        Err(e) => {
+            let why = match e {
+                game::session::SessionError::Parse(why) => why,
+                e => e.to_string(),
+            };
+            std::fs::write(folder.join(game::repro::NO_BUNDLE_FILE), format!("{why}\n"))?;
+            format!("\nNo bundle.json: {why}.\n")
+        }
     };
     if let Some(image) = screenshot {
         image.write_png(&folder.join("screenshot.png"))?;

@@ -13,6 +13,7 @@ fn repro_error(e: ReproError) -> AgentError {
         ReproError::Bundle(e) => session_error(e),
         ReproError::Query(e) => error(ErrorCode::BadInputs, e.to_string()),
         e @ ReproError::Unmet { .. } => error(ErrorCode::Replay, e.to_string()),
+        e @ ReproError::Never { .. } => error(ErrorCode::BadInputs, e.to_string()),
     }
 }
 
@@ -86,7 +87,7 @@ impl Engine {
     ) -> Result<Response, AgentError> {
         let mut file = self.resolve(path)?;
         if file.is_dir() {
-            file = self.resolve(&BugBundle::file_in(&file))?;
+            file = self.resolve(&BugBundle::file_in(&file).map_err(session_error)?)?;
         }
         let text = std::fs::read_to_string(&file).map_err(|e| io_error("read", &file, &e))?;
         let bundle = BugBundle::read(&text).map_err(|e| {

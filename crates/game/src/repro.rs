@@ -14,6 +14,9 @@ use serde_json::Value;
 pub const BUNDLE_VERSION: u32 = 1;
 /// The bundle's file name in a report folder.
 pub const BUNDLE_FILE: &str = "bundle.json";
+
+/// The file a report folder holds instead of [`BUNDLE_FILE`] when no bundle could be written, saying why.
+pub const NO_BUNDLE_FILE: &str = "no-bundle.txt";
 /// The engine version written into new bundles.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -106,11 +109,21 @@ impl BugBundle {
         BugBundle::from_replay(replay, None)
     }
 
-    /// The report file in a report folder: `bundle.json`, or `replay.json` for a report written before bundles.
-    pub fn file_in(folder: &std::path::Path) -> std::path::PathBuf {
-        match folder.join(BUNDLE_FILE) {
-            bundle if bundle.exists() => bundle,
-            _ => folder.join("replay.json"),
+    /// The report file in a report folder: `bundle.json`, or `replay.json` for a report written before bundles. A
+    /// folder whose report was written without a bundle ([`NO_BUNDLE_FILE`] says why) is refused with that reason,
+    /// since its replay does not reach the state it reports.
+    pub fn file_in(folder: &std::path::Path) -> Result<std::path::PathBuf, SessionError> {
+        let bundle = folder.join(BUNDLE_FILE);
+        if bundle.exists() {
+            return Ok(bundle);
+        }
+        match std::fs::read_to_string(folder.join(NO_BUNDLE_FILE)) {
+            Ok(why) => Err(SessionError::Parse(format!(
+                "{} has no bundle, so it cannot be reproduced: {}",
+                folder.display(),
+                why.trim()
+            ))),
+            Err(_) => Ok(folder.join("replay.json")),
         }
     }
 
@@ -238,6 +251,14 @@ pub enum ReproError {
         condition: String,
         found: String,
     },
+    #[error(
+        "`{condition}` can never hold at tick {tick}: {why}, so a test asserting it would fail even once the bug is fixed"
+    )]
+    Never {
+        condition: String,
+        tick: u32,
+        why: String,
+    },
 }
 
 /// The state hash at the report tick of the bundle `json`, reached without comparing recorded hashes.
@@ -303,9 +324,18 @@ pub fn check<G: Game>(bundle: &BugBundle, expect: Option<&Condition>) -> Result<
             ));
         }
     }
-    let fails_now = match expect {
-        Some(cond) => Some(match expect_in::<G>(bundle, cond) {
-            Err(e @ ReproError::Unmet { .. }) => Ok(e.to_string()),
+    let fails_now = match (expect, &diverged) {
+        (Some(cond), None) => Some(match expect_in::<G>(bundle, cond) {
+            Err(e @ ReproError::Unmet { .. }) => match never::<G>(bundle, cond)? {
+                Some(why) => {
+                    return Err(ReproError::Never {
+                        condition: crate::regression::query_text(cond),
+                        tick: bundle.tick,
+                        why,
+                    });
+                }
+                None => Ok(e.to_string()),
+            },
             Err(e) => return Err(e),
             Ok(()) => Err(format!(
                 "`{}` already holds at tick {}, so the test passes now; is that the behavior the report is about?",
@@ -313,11 +343,43 @@ pub fn check<G: Game>(bundle: &BugBundle, expect: Option<&Condition>) -> Result<
                 bundle.tick
             )),
         }),
-        None => None,
+        _ => None,
     };
     Ok(Check {
         diverged,
         fails_now,
         warnings,
     })
+}
+
+/// Why `condition` can never hold at the report tick, if it cannot: its pointer is missing from the state, or it
+/// compares with `==` against a value of another JSON type.
+fn never<G: Game>(bundle: &BugBundle, condition: &Condition) -> Result<Option<String>, ReproError> {
+    let state = session_at::<G>(bundle)?.state_json()?;
+    let pointer = &condition.pointer;
+    Ok(match state.pointer(pointer) {
+        None => Some(format!("{pointer} is missing from the state")),
+        Some(actual)
+            if condition.op == crate::query::Op::Eq && kind(actual) != kind(&condition.value) =>
+        {
+            Some(format!(
+                "{pointer} is {} and the query compares it with {}",
+                kind(actual),
+                kind(&condition.value)
+            ))
+        }
+        Some(_) => None,
+    })
+}
+
+/// The JSON type of `value`, with its article.
+fn kind(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "a boolean",
+        Value::Number(_) => "a number",
+        Value::String(_) => "a string",
+        Value::Array(_) => "an array",
+        Value::Object(_) => "an object",
+    }
 }
