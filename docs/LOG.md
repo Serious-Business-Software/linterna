@@ -9019,3 +9019,13 @@ First failing test: `crates/goals/tests/heat_maps.rs` (test 22's heat-map cases:
 Results: `cargo test -p goals --test heat_maps` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-8b] Difficulty curves
+
+Plan: rule 18's curves. `goals::curve::Curve::build` takes one profile's records and gives, for every integer `p` from the lowest progress value seen to the highest, the per-mille of the profile's runs (runs with no progress value count as reaching nothing) whose progress at the stop is at least `p`, rounded half up like every rate; past 256 values it samples `lo + i * span / 255` for `i` in `0..256`, so both ends are kept. Per progress value seen it counts the runs that ended there by each stop (`stops[i]`, or `tick limit`). `curves` builds one per run profile for the file's `Progress` metric (at most one, per rule 2) and none without one. `csv` and `stops_csv` write `profile,progress,per_mille` and `profile,progress,stop,runs`, quoting fields that need it. `goals::svg::line_chart` is a hand-written 640 by 400 SVG with integer coordinates: one polyline per profile over a shared x range, y from 0 to 1000, labelled axes, a legend, and every text escaped.
+
+First failing test: `crates/goals/tests/curves.rs` (test 22's curve cases: a scripted profile's points and stop reasons, a second profile, no curves without a progress metric; 1001 values sampled to 256 points with both ends, exactly 256 values all kept, an empty curve; the exact CSV and stops CSV, the SVG's header, one polyline per profile with exact points, a one-point series, escaped text, axis labels, identical output on a second call, and CSV quoting); fails to compile on the parent (`E0432` unresolved imports `goals::curve` and `goals::svg`).
+
+Results: `cargo test -p goals --test curves` (3 passed); `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

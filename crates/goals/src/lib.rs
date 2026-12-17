@@ -8,6 +8,7 @@ pub mod accuracy;
 pub mod bot;
 pub mod budget;
 pub mod conformance;
+pub mod curve;
 pub mod digest;
 pub mod error;
 pub mod evaluate;
@@ -32,6 +33,7 @@ pub mod search_log;
 pub mod skill;
 pub mod stats;
 pub mod status;
+pub mod svg;
 pub mod tune;
 
 pub use bot::{Bot, STREAM_BOT, STREAM_GAME, STREAM_SAMPLE, bot_seed, game_seed};
