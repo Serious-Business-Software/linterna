@@ -7749,3 +7749,12 @@ Plan: complete RN-10b by adding `crates/netplay/src/control/binary.rs` (`ReplayC
 First failing test: `crates/netplay/tests/control.rs`; failed to compile on RN-10b-3 (`E0599` missing `ControlMessage::{ReplayChunk, HistoryChunk, StateChunk}`).
 
 Results: all 25 test binaries in `crates/netplay` pass under `cargo test --locked -p netplay`, including `all_28_control_messages_round_trip_and_role_table_matches_rule_36` and `random_bytes_never_decode_without_error_or_panic` in `crates/netplay/tests/control.rs`. Checked `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), and `cargo check --locked -p netplay --target wasm32-unknown-unknown` (pass).
+
+
+## [DT-10a] Share the developer-tools keyboard router between desktop and web
+
+Plan: extract the duplicated console/overlay/UI/game key routing from `GameRunner::push_desktop_event` (`crates/runtime/src/game_runner.rs`) and `WebDevTools::handle_key` (`crates/web/src/dev_tools.rs`) into one shared `DevKeyEvent` + `route_dev_key` function in `crates/runtime/src/console.rs`. Both runners now call `route_dev_key`, giving desktop and web identical precedence (open console > closed plain Backquote when not UI-editing > passive modifier and deferred close-key release sync > debug overlay F3/F4 > UI/game), shared held-key clearing flagging (`console_opened`), and overlay held-state reset on console open.
+
+The first failing test is `crates/runtime/tests/dev_key_router.rs`, which fails to compile on the parent (`E0432` unresolved imports `runtime::console::DevKeyEvent`, `runtime::console::route_dev_key`).
+
+Results: `route_dev_key_enforces_precedence_clears_held_and_handles_ui_shift_backquote` in `crates/runtime/tests/dev_key_router.rs` passes, covering console vs overlay vs UI vs game precedence, `Shift+Backquote` while editing a UI text field and after closing, overlay reset on open, and command submission. Checked `cargo fmt --all --check` (pass), `cargo test --offline -p runtime` (all passing), `cargo test --offline -p web` (all passing), `cargo clippy --offline -p runtime --all-targets -- -D warnings` (pass), `cargo clippy --offline -p web --all-targets -- -D warnings` (pass), `cargo check --offline -p runtime --no-default-features` (pass), and `cargo check --offline -p web --no-default-features` (pass).

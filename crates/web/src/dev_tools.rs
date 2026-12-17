@@ -4,8 +4,8 @@
 use game::profile::{ProfileClock, ScopeRecorder};
 use game::session::Session;
 use game::{DrawList, Game};
-use runtime::console::{ConsoleAction, ConsoleTarget, DevConsole};
-use runtime::input::{DeviceEvent, KeyCode};
+use runtime::console::{ConsoleTarget, DevConsole, DevKeyEvent, route_dev_key};
+use runtime::input::KeyCode;
 use runtime::overlay::{DebugOverlay, FrameTimes, OverlayStats};
 use runtime::profiler::{MonotonicClock, Profiler};
 use std::sync::Arc;
@@ -73,8 +73,8 @@ impl WebDevTools {
         self.console.is_open() || std::mem::take(&mut self.opened_since_frame)
     }
 
-    /// Routes one browser keyboard event through the console and overlay before game input sees it.
-    /// Returns `true` when the event was consumed and must not be forwarded to the game.
+    /// Routes one browser keyboard event through the shared console and overlay router before game
+    /// input sees it. Returns `true` when the event was consumed and must not reach the game.
     pub fn handle_key<G: Game>(
         &mut self,
         key: Option<KeyCode>,
@@ -84,45 +84,21 @@ impl WebDevTools {
         ui_editing: bool,
         session: &Session<G>,
     ) -> bool {
-        if self.console.is_open() || !ui_editing {
-            let was_open = self.console.is_open();
-            if let Some(code) = key {
-                let action = self.console.handle_key(code, down, repeat, text);
-                if !was_open && self.console.is_open() {
-                    self.opened_since_frame = true;
-                    self.overlay.reset_held();
-                }
-                match action {
-                    ConsoleAction::Ignored => {}
-                    ConsoleAction::Consumed => return true,
-                    ConsoleAction::Submit(line) => {
-                        self.console.execute(
-                            &line,
-                            session,
-                            &mut self.overlay,
-                            &self.profiler,
-                            ConsoleTarget::Web,
-                        );
-                        return true;
-                    }
-                }
-            } else if self.console.is_open() {
-                if down && let Some(text) = text {
-                    self.console.handle_text(text);
-                }
-                return true;
-            }
-        } else if let Some(code) = key
-            && self.console.sync_passive_key(code, down)
-        {
-            return true;
-        }
-        if let Some(code) = key
-            && self.overlay.takes(&DeviceEvent::Key(code, down))
-        {
-            return true;
-        }
-        false
+        route_dev_key(
+            &mut self.console,
+            &mut self.overlay,
+            &self.profiler,
+            &mut self.opened_since_frame,
+            DevKeyEvent {
+                key,
+                down,
+                repeat,
+                text,
+                ui_editing,
+            },
+            ConsoleTarget::Web,
+            session,
+        )
     }
 
     /// Draws the active overlay view (stats or profiler) and open console into `out`.

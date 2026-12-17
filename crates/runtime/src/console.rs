@@ -63,6 +63,76 @@ pub enum ConsoleTarget {
     Web,
 }
 
+/// One keyboard event routed through the developer console and debug overlay before UI or game
+/// input sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DevKeyEvent<'a> {
+    /// Mapped engine physical key, or `None` for unmapped/unidentified physical keys.
+    pub key: Option<KeyCode>,
+    pub down: bool,
+    pub repeat: bool,
+    pub text: Option<&'a str>,
+    /// True while an in-game UI text field is actively editing.
+    pub ui_editing: bool,
+}
+
+/// Shared keyboard router called by both the desktop runner and the web player.
+///
+/// Precedence:
+/// 1. Open console consumes all keys (and executes submitted commands).
+/// 2. Closed console toggles on plain `Backquote` only when `!event.ui_editing`; while editing UI
+///    text, modifiers and deferred close-key releases stay synced passively.
+/// 3. Debug overlay (`F3` / `F4`) consumes its keys when enabled.
+/// 4. Everything else returns `false` and continues to UI and game input.
+///
+/// Whenever the console transitions from closed to open, `*console_opened` is set to `true` (so the
+/// runner clears held game inputs) and `overlay.reset_held()` clears any held `F3`/`F4` state.
+pub fn route_dev_key<G: Game>(
+    console: &mut DevConsole,
+    overlay: &mut DebugOverlay,
+    profiler: &Profiler,
+    console_opened: &mut bool,
+    event: DevKeyEvent<'_>,
+    target: ConsoleTarget,
+    session: &Session<G>,
+) -> bool {
+    if console.is_open() || !event.ui_editing {
+        let was_open = console.is_open();
+        if let Some(code) = event.key {
+            let action = console.handle_key(code, event.down, event.repeat, event.text);
+            if !was_open && console.is_open() {
+                *console_opened = true;
+                overlay.reset_held();
+            }
+            match action {
+                ConsoleAction::Ignored => {}
+                ConsoleAction::Consumed => return true,
+                ConsoleAction::Submit(line) => {
+                    console.execute(&line, session, overlay, profiler, target);
+                    return true;
+                }
+            }
+        } else if console.is_open() {
+            if event.down
+                && let Some(text) = event.text
+            {
+                console.handle_text(text);
+            }
+            return true;
+        }
+    } else if let Some(code) = event.key
+        && console.sync_passive_key(code, event.down)
+    {
+        return true;
+    }
+    if let Some(code) = event.key
+        && overlay.takes(&crate::input::DeviceEvent::Key(code, event.down))
+    {
+        return true;
+    }
+    false
+}
+
 /// Runner-side developer console state: open/closed, input line, scrollback output, and history.
 pub struct DevConsole {
     open: bool,

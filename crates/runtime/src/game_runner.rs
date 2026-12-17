@@ -4,7 +4,7 @@ use crate::bindings::{Action, ActionMap, BindingsError, InputSource};
 use crate::clock::TickClock;
 use crate::console::DevConsole;
 #[cfg(not(target_arch = "wasm32"))]
-use crate::console::{ConsoleAction, ConsoleTarget};
+use crate::console::{ConsoleTarget, DevKeyEvent, route_dev_key};
 use crate::game_saves::{QuickKey, SaveAction, SaveHook, SaveWriter, save_actions, toast_lines};
 use crate::gfx::Gfx;
 #[cfg(not(target_arch = "wasm32"))]
@@ -876,14 +876,49 @@ impl<G: Game> GameRunner<G> {
             }
             return;
         }
-        let Some(report) = window_input(event) else {
-            if self.console.is_open()
-                && let WindowEvent::KeyboardInput { event: key_ev, .. } = event
-                && key_ev.state == winit::event::ElementState::Pressed
-                && let Some(text) = key_ev.text.as_deref()
+        if let WindowEvent::KeyboardInput { event: key_ev, .. } = event {
+            let down = key_ev.state == winit::event::ElementState::Pressed;
+            if let winit::keyboard::PhysicalKey::Code(
+                code @ (KeyCode::SuperLeft | KeyCode::SuperRight),
+            ) = key_ev.physical_key
             {
-                self.console.handle_text(text);
+                self.console.set_super_key(code == KeyCode::SuperLeft, down);
+                if self.console.is_open() {
+                    return;
+                }
+            } else {
+                let mapped_key = match key_ev.physical_key {
+                    winit::keyboard::PhysicalKey::Code(code) => {
+                        #[cfg(target_os = "android")]
+                        let code = if code == KeyCode::BrowserBack {
+                            KeyCode::Escape
+                        } else {
+                            code
+                        };
+                        crate::input::desktop::key_code(code)
+                    }
+                    _ => None,
+                };
+                if route_dev_key(
+                    &mut self.console,
+                    &mut self.debug,
+                    &self.profiler,
+                    &mut self.console_opened,
+                    DevKeyEvent {
+                        key: mapped_key,
+                        down,
+                        repeat: key_ev.repeat,
+                        text: key_ev.text.as_deref(),
+                        ui_editing: self.ui.host().editing(),
+                    },
+                    ConsoleTarget::Desktop,
+                    self.live.session(),
+                ) {
+                    return;
+                }
             }
+        }
+        let Some(report) = window_input(event) else {
             return;
         };
         #[cfg(target_os = "android")]
@@ -899,50 +934,6 @@ impl<G: Game> GameRunner<G> {
             },
             other => other,
         };
-        if let WindowInput::Key { code, down, repeat } = report {
-            if matches!(code, KeyCode::SuperLeft | KeyCode::SuperRight) {
-                self.console.set_super_key(code == KeyCode::SuperLeft, down);
-                if self.console.is_open() {
-                    return;
-                }
-            } else if self.console.is_open() || !self.ui.host().editing() {
-                let text = match event {
-                    WindowEvent::KeyboardInput { event, .. } => event.text.as_deref(),
-                    _ => None,
-                };
-                let was_open = self.console.is_open();
-                if let Some(key) = crate::input::desktop::key_code(code) {
-                    let action = self.console.handle_key(key, down, repeat, text);
-                    if !was_open && self.console.is_open() {
-                        self.console_opened = true;
-                        self.debug.reset_held();
-                    }
-                    match action {
-                        ConsoleAction::Ignored => {}
-                        ConsoleAction::Consumed => return,
-                        ConsoleAction::Submit(line) => {
-                            self.console.execute(
-                                &line,
-                                self.live.session(),
-                                &mut self.debug,
-                                &self.profiler,
-                                ConsoleTarget::Desktop,
-                            );
-                            return;
-                        }
-                    }
-                } else if self.console.is_open() {
-                    if down && let Some(text) = text {
-                        self.console.handle_text(text);
-                    }
-                    return;
-                }
-            } else if let Some(key) = crate::input::desktop::key_code(code)
-                && self.console.sync_passive_key(key, down)
-            {
-                return;
-            }
-        }
         if let WindowInput::Key {
             down: true,
             repeat: false,
@@ -1005,12 +996,6 @@ impl<G: Game> GameRunner<G> {
             && let Some(quick) = QuickKey::from_key(code, saves.quick_allowed)
         {
             saves.quick = Some(quick);
-            return;
-        }
-        // F3 shows and hides the debug overlay; its press and release never reach the game.
-        if let Some(input::HostEvent::Device(device)) = crate::input::desktop::translate(report)
-            && self.debug.takes(&device)
-        {
             return;
         }
         self.desktop.push(report);
