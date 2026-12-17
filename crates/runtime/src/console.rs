@@ -133,6 +133,14 @@ pub fn route_dev_key<G: Game>(
     false
 }
 
+/// Returns `true` when the runner should clear held game inputs for the current frame (while the
+/// console is open, or after it opened and closed since the previous frame). Always clears
+/// `*console_opened` when checked so an earlier open cannot wipe keys pressed after closing.
+pub fn take_clear_held(console: &DevConsole, console_opened: &mut bool) -> bool {
+    let opened = std::mem::take(console_opened);
+    console.is_open() || opened
+}
+
 /// Runner-side developer console state: open/closed, input line, scrollback output, and history.
 pub struct DevConsole {
     open: bool,

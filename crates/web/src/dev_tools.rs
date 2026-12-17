@@ -4,7 +4,7 @@
 use game::profile::{ProfileClock, ScopeRecorder};
 use game::session::Session;
 use game::{DrawList, Game};
-use runtime::console::{ConsoleTarget, DevConsole, DevKeyEvent, route_dev_key};
+use runtime::console::{ConsoleTarget, DevConsole, DevKeyEvent, route_dev_key, take_clear_held};
 use runtime::input::KeyCode;
 use runtime::overlay::{DebugOverlay, FrameTimes, OverlayStats};
 use runtime::profiler::{MonotonicClock, Profiler};
@@ -70,7 +70,7 @@ impl WebDevTools {
     /// Returns `true` if held game keys should be cleared this frame (while the console is open,
     /// or after it opened and closed since the previous frame).
     pub fn take_clear_keys(&mut self) -> bool {
-        self.console.is_open() || std::mem::take(&mut self.opened_since_frame)
+        take_clear_held(&self.console, &mut self.opened_since_frame)
     }
 
     /// Routes one browser keyboard event through the shared console and overlay router before game

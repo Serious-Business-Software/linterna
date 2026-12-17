@@ -345,7 +345,7 @@ impl<G: Game> GameRunner<G> {
         #[cfg(all(target_os = "android", feature = "audio"))]
         self.android_audio_session(None);
         self.input.begin_frame();
-        if self.console.is_open() || std::mem::take(&mut self.console_opened) {
+        if crate::console::take_clear_held(&self.console, &mut self.console_opened) {
             self.input.clear_keys();
         }
         self.ui.ingest(self.input.frame_events(), viewport);
