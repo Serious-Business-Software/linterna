@@ -7685,3 +7685,11 @@ Plan: split the transport half of RN-9 into RN-9c (`Transport`, `LinkEvent`, `Gr
 First failing test: `crates/netplay/tests/transport_basic.rs`; failed to compile on RN-9b (`E0432` unresolved import `netplay::transport`).
 
 Results: `loopback_transport_sends_receives_and_tracks_links` in `crates/netplay/tests/transport_basic.rs` passes. Checked `cargo test --locked -p netplay --test transport_basic`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-9d] Add netplay::conformance::transport suite
+
+Plan: complete RN-9 by adding `crates/netplay/src/conformance/transport.rs` (`TransportHarness` and `netplay::conformance::transport`, rules 28, 36a, 50; test 18), verifying endpoint peer labels, strict per-peer `LinkEvent::Up` ordering before first delivery, intact framing up to `MAX_DATAGRAM`, oversize refusal, unauthorized sender rejection, `LinkEvent::Down` after close, and 1000 non-blocking idle `poll` calls.
+
+First failing test: `crates/netplay/tests/transport_loopback.rs` (contract test 18); failed to compile on RN-9c (`E0432` unresolved import `netplay::conformance::transport`).
+
+Results: `transport_conformance_loopback` in `crates/netplay/tests/transport_loopback.rs` passes on both perfect and delayed/jittered `SimNet` links. Checked `cargo test --locked -p netplay --test transport_loopback`, `cargo clippy --locked -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
