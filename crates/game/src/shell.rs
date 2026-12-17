@@ -529,6 +529,10 @@ impl<G: Game> Game for Shell<G> {
         }
     }
 
+    fn ghost(state: &Self) -> Option<WorldPos> {
+        G::ghost(&state.inner)
+    }
+
     fn ambient(state: &Self) -> u8 {
         if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::ambient(&state.inner)

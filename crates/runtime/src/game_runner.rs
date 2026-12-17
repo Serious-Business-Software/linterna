@@ -251,6 +251,8 @@ struct GameRunner<G: Game> {
     exit_after_frames: Option<u32>,
     escape_quits: bool,
     replay: Option<ReplayInputs>,
+    /// F6 rewind and branch, in development builds only (`rewind::AVAILABLE`).
+    rewind: Option<crate::rewind::Rewind<G>>,
     watch_config: Option<crate::config::ConfigWatch>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     shader_watch: Option<crate::shader_watch::ShaderWatch>,
@@ -369,7 +371,9 @@ impl<G: Game> GameRunner<G> {
         #[cfg(all(target_os = "android", feature = "audio"))]
         self.android_audio_session(None);
         self.input.begin_frame();
-        let clear_inputs = crate::console::take_clear_held(&self.console, &mut self.console_opened);
+        let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
+        let clear_inputs =
+            crate::console::take_clear_held(&self.console, &mut self.console_opened) || scrubbing;
         if clear_inputs {
             self.input.clear_controls();
         }
@@ -400,6 +404,7 @@ impl<G: Game> GameRunner<G> {
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.live.session().state()).max(1);
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
+        let due = self.rewind.as_ref().map_or(due, |r| r.frame_ticks(due));
         for _ in 0..frame_tick_budget(due, scale) {
             self.begin_tick();
             let state = self.live.session().state();
@@ -433,6 +438,9 @@ impl<G: Game> GameRunner<G> {
             let started = Instant::now();
             let tick_tok = self.recorder.enter("tick");
             self.live.step_profiled(&inputs, &mut self.recorder);
+            if let Some(rewind) = self.rewind.as_mut() {
+                rewind.after_step();
+            }
             self.recorder.exit(tick_tok);
             let tick_ns = nanos_since(started);
             self.meter.tick(tick_ns);
@@ -698,6 +706,7 @@ impl<G: Game> GameRunner<G> {
         let shown = self.touch.is_shown()
             || self.debug.is_shown()
             || self.console.is_open()
+            || self.rewind.as_ref().is_some_and(|r| r.shows())
             || self.toasts.is_shown()
             || !captions.is_empty();
         let curr = if shown || self.ui.shows() {
@@ -724,6 +733,9 @@ impl<G: Game> GameRunner<G> {
             }
             if self.console.is_open() {
                 self.console.draw_on(&mut self.overlay, G::SCREEN.size);
+            }
+            if let Some(rewind) = self.rewind.as_ref() {
+                rewind.draw_on(&mut self.overlay, G::SCREEN.size);
             }
             self.toasts.draw_on(&mut self.overlay, G::SCREEN.size);
             let env = &self.ui.host().env;
@@ -991,6 +1003,14 @@ impl<G: Game> GameRunner<G> {
                     self.profiler.invalidate_cache();
                 }
                 if consumed {
+                    return;
+                }
+                if let (Some(rewind), Some(code)) = (self.rewind.as_mut(), mapped_key)
+                    && rewind.handle_key(&mut self.live, code, down)
+                {
+                    // Show the state the cursor moved to, without interpolating from the one before.
+                    self.redraw();
+                    self.redraw();
                     return;
                 }
             }
@@ -1545,6 +1565,7 @@ fn play_configured<G: Game>(
         // A phone has no Escape to quit on; a game that owns Escape never quits on it (`Game::ESCAPE`).
         escape_quits: !mobile && escape_quits::<G>(),
         replay: opts.replay,
+        rewind: crate::rewind::AVAILABLE.then(crate::rewind::Rewind::new),
         watch_config: opts.watch_config,
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         shader_watch: opts.shader_watch,

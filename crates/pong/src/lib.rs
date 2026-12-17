@@ -218,6 +218,10 @@ impl Game for Pong {
         }
     }
 
+    fn ghost(state: &PongState) -> Option<WorldPos> {
+        Some(rules::arena_pos(state.ball[0], state.ball[1]))
+    }
+
     fn view(_state: &PongState) -> View {
         View {
             center: rules::arena_pos(0, 0),

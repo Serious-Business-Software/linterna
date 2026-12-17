@@ -6,9 +6,11 @@
 
 use crate::input::KeyCode;
 use crate::launch::{HostClock, LiveSession, ProfileStore};
-use fixed::StateHash;
+use crate::overlay::{LAYER, TEXT_PX};
+use fixed::{Fx, StateHash, Vec2Fx, WorldPos};
 use game::session::{Session, SessionError};
-use game::{Game, Inputs};
+use game::text::{Align, FontId};
+use game::{Color, DrawItem, DrawList, FillShape, Game, Inputs, Rgba, Space};
 
 /// Whether this build has rewind: debug builds, or the `rewind` feature (the browser build is always optimized).
 pub const AVAILABLE: bool = cfg!(any(debug_assertions, feature = "rewind"));
@@ -185,5 +187,102 @@ impl<G: Game> Rewind<G> {
             let _ = self.seek(live, target);
         }
         true
+    }
+}
+
+/// The first draw id of the bar and the ghost.
+pub const DRAW_ID: u32 = 0x7f40_0000;
+const MARGIN: i32 = 24;
+const BAR_HEIGHT: i32 = 10;
+const BACKING: Rgba = Rgba::new(0, 0, 0, 190);
+const PAST: Rgba = Rgba::new(120, 170, 255, 230);
+const OLD_FUTURE: Rgba = Rgba::new(255, 255, 255, 70);
+const GHOST: Rgba = Rgba::new(255, 255, 255, 110);
+
+fn screen_rect(out: &mut DrawList, id: u32, x: [i32; 2], y: [i32; 2], color: Rgba, layer: i8) {
+    let half = Vec2Fx::new(Fx::ratio(x[1] - x[0], 2), Fx::ratio(y[1] - y[0], 2));
+    let corner = WorldPos::from_units(Fx::from_int(x[0]), Fx::from_int(y[0]));
+    let item = DrawItem::Fill {
+        center: corner.offset(half),
+        half,
+        shape: FillShape::Rect,
+        color,
+        layer,
+    };
+    out.push_in(Space::Screen, id, true, item);
+}
+
+impl<G: Game> Rewind<G> {
+    /// Whether [`Rewind::draw_on`] draws anything: the bar is open, or a ghost has a position.
+    pub fn shows(&self) -> bool {
+        self.is_scrubbing() || self.ghost().and_then(|g| G::ghost(g.state())).is_some()
+    }
+
+    /// The ticks a frame runs: none while the bar is open, else `due`.
+    pub fn frame_ticks(&self, due: u32) -> u32 {
+        if self.is_scrubbing() { 0 } else { due }
+    }
+
+    /// The x of `tick` on a bar from `left` to `right` over the ticks `first..=end`.
+    pub fn bar_x(first: u32, end: u32, tick: u32, [left, right]: [i32; 2]) -> i32 {
+        let span = i64::from(end.saturating_sub(first).max(1));
+        let along = i64::from(tick.clamp(first, end) - first);
+        left + (i64::from(right - left) * along / span) as i32
+    }
+
+    /// Appends the open bar along the bottom of a screen of `size` virtual pixels (the window, a dim old future
+    /// past the cursor, the cursor and a line of help), and the ghost's marker in the world.
+    pub fn draw_on(&self, out: &mut DrawList, size: [u16; 2]) {
+        if let Some(ghost) = self.ghost()
+            && let Some(center) = G::ghost(ghost.state())
+        {
+            let r = G::view(ghost.state()).half_height / Fx::from_int(24);
+            let (half, shape) = (Vec2Fx::new(r, r), FillShape::Ellipse);
+            let item = DrawItem::Fill {
+                center,
+                half,
+                shape,
+                color: GHOST,
+                layer: LAYER - 2,
+            };
+            out.push_in(Space::World, DRAW_ID, false, item);
+        }
+        let Some([first, cursor, end]) = self.bar() else {
+            return;
+        };
+        let [w, h] = size.map(i32::from);
+        let (x, y) = (
+            [MARGIN, (w - MARGIN).max(MARGIN + 1)],
+            [h - MARGIN - BAR_HEIGHT, h - MARGIN],
+        );
+        let at = |tick| Rewind::<G>::bar_x(first, end, tick, x);
+        screen_rect(out, DRAW_ID + 1, x, y, BACKING, LAYER - 1);
+        screen_rect(out, DRAW_ID + 2, [x[0], at(cursor)], y, PAST, LAYER);
+        screen_rect(out, DRAW_ID + 3, [at(cursor), x[1]], y, OLD_FUTURE, LAYER);
+        let c = at(cursor);
+        screen_rect(
+            out,
+            DRAW_ID + 4,
+            [c - 2, c + 2],
+            [y[0] - 6, y[1] + 6],
+            Rgba::new(255, 255, 255, 255),
+            LAYER,
+        );
+        let text = DrawItem::Text {
+            pos: WorldPos::from_units(
+                Fx::from_int(x[0]),
+                Fx::from_int(y[0] - 12 - i32::from(TEXT_PX)),
+            ),
+            text: format!(
+                "Rewind: tick {cursor} of {end}. Left and Right move (Shift: a second); F6 plays on."
+            ),
+            font: FontId::DEFAULT,
+            px: TEXT_PX,
+            color: Color::White,
+            align: Align::Left,
+            max_width: None,
+            layer: LAYER,
+        };
+        out.push_in(Space::Screen, DRAW_ID + 5, true, text);
     }
 }

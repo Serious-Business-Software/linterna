@@ -237,6 +237,13 @@ pub trait Game: Sized {
     fn ambient(_state: &Self::State) -> u8 {
         255
     }
+
+    /// One world position to mark the old future by after a development rewind branches (runtime `rewind`), such
+    /// as the player or the ball; `None`, the default, draws no ghost.
+    fn ghost(_state: &Self::State) -> Option<WorldPos> {
+        None
+    }
+
     /// Simulation ticks to run per wall-clock tick slot (1 normally; greater than 1 for fast-forward).
     /// Runners step the same fixed tick length multiple times so hashes and replays stay identical.
     fn tick_scale(_state: &Self::State) -> u32 {
