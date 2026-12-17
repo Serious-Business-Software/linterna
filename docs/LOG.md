@@ -7987,3 +7987,9 @@ Plan: review fix for QW2-3b. A composer whose output is not `OFFSCREEN_FORMAT` (
 The first failing test is `crates/render/tests/atlas_pages_swap_reaches_every_renderer.rs`, which fails on QW2-6a by assertion (`the planned frame's renderer, made now, draws the swapped pages`, `left: [0, 0, 255, 255]` the old red page in BGRA, `right: [0, 255, 0, 255]`).
 
 Results: `cargo test -p render --test atlas_pages_swap_reaches_every_renderer --test atlas_pages_swap_while_running`: 2 passed. `cargo test -p render`: all passed. `cargo clippy -p render --all-targets -- -D warnings`: pass. `cargo check -p web --target wasm32-unknown-unknown`: pass. `cargo fmt --all --check`: pass.
+
+## [BR-0] Design: from bug report to failing test
+
+Plan: `docs/superpowers/specs/2026-12-17-bug-report-to-failing-test-design.md`. Finishes the headline feature "self-reproducing bug reports": F9 also writes a versioned `bundle.json` (`game::repro::BugBundle`: replay, report tick, optional note, game id and version, engine version, state hash at the tick, `deny_unknown_fields`); `game::repro::reproduce` proves it reproduces bit for bit or names the first diverging tick; `cargo xtask repro <bundle> --package <pkg> [--expect "<query>"]` runs the game's own binary (the `LINTERNA_REPRO` hook, like `xtask clip`) and writes `tests/bug_<game>_t<tick>.rs` plus its bundle under `tests/data/`, with a pinned hash and an edit-me expectation by default, or an assertion generated from a replay query; the agent and `linterna mcp` gain a `repro` command. Steps BR-1 to BR-7.
+
+Docs only.
