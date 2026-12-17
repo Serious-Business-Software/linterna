@@ -194,6 +194,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         capabilities: game::launch::Capabilities::none(),
         config_file: None,
         shader_dir: None,
+        asset_dir: None,
         quality: None,
         bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
         bindings: bindings::ActionMap::default(),
@@ -237,6 +238,7 @@ pub struct Play<G: game::Game> {
     capabilities: game::launch::Capabilities,
     config_file: Option<std::path::PathBuf>,
     shader_dir: Option<std::path::PathBuf>,
+    asset_dir: Option<std::path::PathBuf>,
     quality: Option<game::render::Quality>,
     bug_reports: Option<std::path::PathBuf>,
     bindings: bindings::ActionMap,
@@ -327,6 +329,32 @@ impl<G: game::Game> Play<G> {
             dir.clone(),
             G::shaders(),
         ))
+    }
+
+    /// Reloads the game's images and sounds while it runs, in development (debug) builds, from its crate folder:
+    /// run `cargo xtask assets <game>` after editing art and the window draws the new atlas pages from the next
+    /// frame, as long as no image changed size (that moves the packed rectangles, which needs a rebuild). Saving a
+    /// sound file named in the audio config replaces the sound for its next play. A file that cannot be read or
+    /// decoded is reported and the old one stays. The simulation is never touched. Not on the web or iOS.
+    pub fn asset_dir(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.asset_dir = Some(path.into());
+        self
+    }
+
+    /// The image and sound watch `run` starts: on in debug builds whenever [`Play::asset_dir`] is set and is a
+    /// folder.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub fn asset_watch(&self) -> Option<runtime::asset_watch::AssetWatch> {
+        let dir = self.asset_dir.as_ref().filter(|dir| dir.is_dir());
+        let dir = dir.filter(|_| cfg!(debug_assertions))?;
+        #[cfg(feature = "audio")]
+        let sounds: Vec<(String, String)> = (self.sounds.as_ref())
+            .and_then(|s| audio::AudioConfig::from_json(&s.config).ok())
+            .map(|config| config.sounds.into_iter().collect())
+            .unwrap_or_default();
+        #[cfg(not(feature = "audio"))]
+        let sounds: Vec<(String, String)> = Vec::new();
+        Some(runtime::asset_watch::AssetWatch::new(dir.clone(), sounds))
     }
 
     /// Where F9 saves a bug report (the run's replay, its state and a screenshot), or `None` to turn the key
@@ -550,6 +578,8 @@ impl<G: game::Game> Play<G> {
             watch_config,
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             shader_watch: self.shader_watch(),
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            asset_watch: self.asset_watch(),
             quality: self.quality,
             bug_reports: self.bug_reports.clone(),
             debug_overlay: self.debug_overlay,

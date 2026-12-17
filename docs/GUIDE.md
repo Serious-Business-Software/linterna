@@ -830,7 +830,7 @@ out.push(
 );
 ```
 
-Save the file in Aseprite and run `cargo xtask assets <game>` again to pick up the change; like PNGs, Aseprite art is built into the game and does not reload while it runs.
+Save the file in Aseprite and run `cargo xtask assets <game>` again to pick up the change. Like PNGs, Aseprite art is built into the game; a debug build started with `.asset_dir("crates/mygame")` draws the repacked pages without restarting, unless a frame changed size.
 
 ## Colour and see-through shapes
 
@@ -1166,5 +1166,5 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 - Game Center is not connected; achievements and high scores are kept on the device only.
 - The web player does not act on save requests or the quick-save keys yet. A game can keep slots in the browser itself with `Saves` over `web::saves::WebSaves` (one `localStorage` entry per slot); browsers allow about 5 MiB a site, and Safari clears it after seven days without a visit.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
-- Images and sounds are embedded at build time and do not reload while the game runs; configs and shaders do.
+- Images and sounds are embedded at build time. In a debug build, `linterna::play(config).asset_dir("crates/mygame")` reloads them while the game runs: after `cargo xtask assets <game>` the window draws the new atlas pages (as long as no image changed size; that needs a rebuild), and saving a sound file named in the audio config replaces the sound from its next play. Configs and shaders reload too.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

@@ -73,6 +73,10 @@ pub struct PlayOptions {
     /// watch is set, a material that fails draws as the engine's magenta error material instead of plainly.
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     pub shader_watch: Option<crate::shader_watch::ShaderWatch>,
+    /// Swap in the game's atlas pages and sounds when their files change (QW2-3), as `linterna::Play::asset_dir`
+    /// sets up in development builds (not on the web, iOS or Android).
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    pub asset_watch: Option<crate::asset_watch::AssetWatch>,
     /// The quality tier the window draws at, or `None` for the device's default (render contract, Fixed rule 16).
     pub quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report (replay, state and screenshot); `None` turns the key off.
@@ -250,6 +254,8 @@ struct GameRunner<G: Game> {
     watch_config: Option<crate::config::ConfigWatch>,
     #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
     shader_watch: Option<crate::shader_watch::ShaderWatch>,
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    asset_watch: Option<crate::asset_watch::AssetWatch>,
     quality: Option<game::render::Quality>,
     /// Where F9 saves a bug report; the web player has no file system to save one to.
     #[cfg(not(target_arch = "wasm32"))]
@@ -539,6 +545,8 @@ impl<G: Game> GameRunner<G> {
             }
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             self.poll_shaders();
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            self.poll_assets();
             match self.ui.host_mut().poll_theme() {
                 Some(Ok(())) => println!("ui theme reloaded"),
                 Some(Err(e)) => eprintln!("ui theme not reloaded: {e}"),
@@ -629,6 +637,44 @@ impl<G: Game> GameRunner<G> {
                 ShaderEvent::Rejected(e) => eprintln!("shader not reloaded: {e}"),
                 ShaderEvent::Reverted(name) => {
                     println!("shader {name} back to the embedded source")
+                }
+            }
+        }
+    }
+
+    /// Swaps in the atlas pages and sounds whose files changed since the last poll, between frames, and says what
+    /// each change did. Nothing here reaches the session.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+    fn poll_assets(&mut self) {
+        use crate::asset_watch::AssetEvent;
+        let Some(watch) = self.asset_watch.as_mut() else {
+            return;
+        };
+        let dir = watch.dir().display().to_string();
+        for event in watch.poll() {
+            match event {
+                AssetEvent::Pages(pages) => {
+                    let Some(g) = self.gfx.as_mut() else { continue };
+                    match g.composer.replace_atlas_pages(pages) {
+                        Ok(()) => println!("images reloaded: {dir}/packed"),
+                        Err(e) => eprintln!("images not reloaded: {e:#}"),
+                    }
+                }
+                AssetEvent::PagesUnreadable(message) => eprintln!("images not reloaded: {message}"),
+                #[cfg(feature = "audio")]
+                AssetEvent::Sound { name, bytes } => {
+                    let Some(audio) = self.audio.as_mut() else {
+                        continue;
+                    };
+                    match audio.load_sound_bytes(&name, &bytes) {
+                        Ok(()) => println!("sound reloaded: {name}"),
+                        Err(e) => eprintln!("sound {name} not reloaded: {e}"),
+                    }
+                }
+                #[cfg(not(feature = "audio"))]
+                AssetEvent::Sound { .. } => {}
+                AssetEvent::SoundUnreadable { name, message } => {
+                    eprintln!("sound {name} not reloaded: {message}")
                 }
             }
         }
@@ -1118,6 +1164,12 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
                     target_os = "android"
                 )))]
                 self.poll_shaders();
+                #[cfg(not(any(
+                    target_arch = "wasm32",
+                    target_os = "ios",
+                    target_os = "android"
+                )))]
+                self.poll_assets();
                 self.last_frame = Instant::now();
                 self.update_safe_area();
                 if returning {
@@ -1496,6 +1548,8 @@ fn play_configured<G: Game>(
         watch_config: opts.watch_config,
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         shader_watch: opts.shader_watch,
+        #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+        asset_watch: opts.asset_watch,
         quality: opts.quality,
         #[cfg(not(target_arch = "wasm32"))]
         bug_reports: opts.bug_reports,
@@ -1716,6 +1770,8 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             watch_config: None,
             #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
             shader_watch: None,
+            #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+            asset_watch: None,
             quality: None,
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             debug_overlay: false,

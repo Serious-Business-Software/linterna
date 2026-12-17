@@ -282,20 +282,30 @@ impl<B: AudioBackend> AudioPlayer<B> {
         }
     }
     /// Loads WAV or Ogg Vorbis bytes. An Ogg sound the config's `stream` section picks keeps only its compressed
-    /// bytes and is decoded as it plays; every other sound is decoded now.
+    /// bytes and is decoded as it plays; every other sound is decoded now. Bytes that do not decode leave a sound
+    /// already loaded under `name` in place, so a half-saved file during hot reload never silences it. A playing
+    /// copy keeps the data it started with.
     pub fn load_sound_bytes(&mut self, name: &str, bytes: &[u8]) -> Result<(), AudioError> {
-        self.sounds.remove(name);
-        self.streams.remove(name);
-        if bytes.starts_with(b"OggS") {
+        let mut streamed = None;
+        let decoded = if bytes.starts_with(b"OggS") {
             let sound = Arc::new(StreamedSound::from_ogg(bytes)?);
             if self.config.stream.streams(name, sound.seconds()) {
-                self.streams.insert(name.into(), sound);
+                streamed = Some(sound);
+                None
             } else {
-                self.sounds.insert(name.into(), sound.decode_all()?.into());
+                Some(sound.decode_all()?)
             }
-            return Ok(());
+        } else {
+            Some(decode_bytes(bytes)?)
+        };
+        self.sounds.remove(name);
+        self.streams.remove(name);
+        if let Some(sound) = streamed {
+            self.streams.insert(name.into(), sound);
         }
-        self.sounds.insert(name.into(), decode_bytes(bytes)?.into());
+        if let Some(data) = decoded {
+            self.sounds.insert(name.into(), data.into());
+        }
         Ok(())
     }
     pub fn load_sounds_from_dir(&mut self, dir: &Path) -> Result<(), AudioError> {
