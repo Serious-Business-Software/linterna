@@ -1,11 +1,16 @@
 //! Hand-written little-endian wire codec for rollback netcode datagrams (rules 25, 26, 36).
 
+pub mod datagram;
 pub mod input;
 pub mod runs;
 
 use crate::PeerId;
 use crate::start::PROTOCOL_VERSION;
 
+pub use datagram::{
+    ConfirmedDatagram, Datagram, MAX_RUN_TICKS, decode_datagram, encode_confirmed_trimmed,
+    encode_datagram,
+};
 pub use input::{decode_slot_input, encode_slot_input};
 pub use runs::{
     decode_merged_inputs, decode_merged_run, decode_slot_run, encode_merged_inputs,

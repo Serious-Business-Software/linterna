@@ -7645,3 +7645,11 @@ Plan: implement rule 26's run-length encoding for `SlotInput` runs and merged re
 First failing test: `crates/netplay/tests/wire_runs.rs`; failed to compile on RN-8b (`E0432` unresolved imports `encode_slot_run`, `decode_slot_run`, `encode_merged_inputs`, `decode_merged_inputs`, `encode_merged_run`, `decode_merged_run`).
 
 Results: all three tests in `crates/netplay/tests/wire_runs.rs` pass (`slot_and_merged_runs_round_trip`, `random_bytes_never_panic_run_or_merged_decoders`, `sixty_four_identical_ticks_and_u32_max_length_bounds`, verifying 64 identical ticks without UI fit in `<= 40` bytes and `u32::MAX` length fields return `WireError::TooLong` without allocating). Checked `cargo test -p netplay --test wire_runs`, `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
+
+## [RN-8d] Add Ping, Pong, Confirmed and ConfirmedAck datagram codecs
+
+Plan: split the top-level datagrams of RN-8 into RN-8d (`Ping`, `Pong`, `Confirmed`, `ConfirmedAck`, `encode_confirmed_trimmed`) and RN-8e (`InputsDatagram` and `encode_inputs_trimmed`) so each commit stays under 300 engine source lines without compression. Add `crates/netplay/src/wire/datagram.rs` with `Datagram`, `ConfirmedDatagram`, `MAX_RUN_TICKS = 64`, `encode_datagram`, `decode_datagram`, and `encode_confirmed_trimmed` (rules 21, 25, 27a, 34, 36).
+
+First failing test: `crates/netplay/tests/wire_confirmed.rs`; failed to compile on RN-8c (`E0432` unresolved imports `ConfirmedDatagram`, `Datagram`, `MAX_RUN_TICKS`, `decode_datagram`, `encode_confirmed_trimmed`, `encode_datagram`).
+
+Results: all three tests in `crates/netplay/tests/wire_confirmed.rs` pass (`ping_pong_and_confirmed_datagrams_round_trip`, `random_bytes_never_panic_datagram_decoder`, `confirmed_trimming_and_u32_max_bounds`). Checked `cargo test -p netplay --test wire_confirmed`, `cargo clippy -p netplay --all-targets -- -D warnings` (pass), and `cargo fmt --all --check` (pass).
