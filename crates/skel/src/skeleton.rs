@@ -57,15 +57,15 @@ pub struct FiredEvent {
 /// One animated character. `Clone` copies everything; the pose is derived from it, never stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Skeleton {
-    data: SkeletonId,
-    instance: u32,
-    skins: Vec<SkinId>,
-    anim: AnimState,
-    ik_targets: Vec<Option<Vec2Fx>>,
-    slot_overrides: Vec<(SlotId, Option<String>)>,
-    flip_x: bool,
-    flip_y: bool,
-    tick_rate: u32,
+    pub(crate) data: SkeletonId,
+    pub(crate) instance: u32,
+    pub(crate) skins: Vec<SkinId>,
+    pub(crate) anim: AnimState,
+    pub(crate) ik_targets: Vec<Option<Vec2Fx>>,
+    pub(crate) slot_overrides: Vec<(SlotId, Option<String>)>,
+    pub(crate) flip_x: bool,
+    pub(crate) flip_y: bool,
+    pub(crate) tick_rate: u32,
 }
 
 impl Skeleton {

@@ -8505,3 +8505,11 @@ Plan: rule 26's save hook. `SaveGame::prepare()` has a default no-op body and is
 First failing test: `crates/game/tests/save_prepare.rs` (its own game, `Gated`, and its own process-wide flag, which only this test binary touches): the state refuses to deserialize before `prepare`; a session saves and loads through `of` and `into_session` with the flag cleared in between. Fails to compile on the parent (`E0407` method `prepare` is not a member of trait `SaveGame`).
 
 Results: `cargo test -p game --test save_prepare --test save_files --test save_slots` (22 pass; the existing save tests unchanged). Checked `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-12a1] Hashing
+
+Plan: rule 27, the first half of the plan's SK-12a (split for size: hashing here, the serialized shape and the registry in SK-12a2). `HashState for Skeleton` (`crates/skel/src/hash.rs`) writes the data fingerprint, the instance, the tick rate, the skin set, the whole `AnimState` (every track's current and previous entries with every field, the queue, the mix fields, `now`), the IK targets, the slot overrides (slot index and attachment name) and both flips, each list length-prefixed. The pose is derived and not hashed. `Skeleton`'s fields become `pub(crate)` so the hash and the serde module can read them.
+
+First failing test: `crates/skel/tests/hash.rs` (contract test 22: ten edits to a busy skeleton each change the hash, as do the tick rate, the data and an IK target; the same state built twice hashes equal); fails to compile on the parent (`E0599` no method named `hash` on `Skeleton`, the trait `HashState` is not implemented).
+
+Results: `cargo test -p skel --test hash` (1 pass). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

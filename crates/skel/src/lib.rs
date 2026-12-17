@@ -13,6 +13,7 @@ pub mod error;
 pub mod events;
 pub mod format;
 pub mod geometry;
+mod hash;
 pub mod ids;
 mod ik;
 pub mod pose;
