@@ -12,6 +12,7 @@ use crate::instance::SpriteInstance;
 use crate::light::{Lighting, begin};
 use crate::material::Shade;
 use crate::mesh::MESH_VERTEX_BYTES;
+use crate::mesh_textured::TEXTURED_VERTEX_BYTES;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
@@ -79,6 +80,9 @@ pub struct SpriteRenderer {
     /// Polygons and strokes: plain triangles from `Frame::meshes` (`Pipe::Mesh`).
     mesh: Blended,
     mesh_vertices: Instances,
+    /// Textured meshes: triangles from `Frame::textured` sampling the atlas (`Pipe::TexturedMesh`).
+    textured: Blended,
+    textured_vertices: Instances,
     layout: wgpu::BindGroupLayout,
     target_layout: wgpu::BindGroupLayout,
     /// Nearest, then linear, both clamping to the edge.
@@ -253,6 +257,8 @@ impl SpriteRenderer {
             &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32x2, 3 => Uint32];
         let target_attributes = &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Uint32, 4 => Uint32];
         let mesh_attributes = &wgpu::vertex_attr_array![0 => Float32x2, 1 => Uint32];
+        let textured_attributes =
+            &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32, 3 => Uint32];
         let blended =
             |module: wgpu::ShaderModule, step, attributes: &[wgpu::VertexAttribute], plain| {
                 BLEND_MODES.map(|mode| {
@@ -301,6 +307,12 @@ impl SpriteRenderer {
             mesh_attributes,
             false,
         );
+        let textured = blended(
+            shader(wgpu::include_wgsl!("shaders/mesh_textured.wgsl")),
+            (TEXTURED_VERTEX_BYTES, wgpu::VertexStepMode::Vertex),
+            textured_attributes,
+            false,
+        );
         let light_format = crate::compose::effect_format(&crate::compose::device_caps(gpu));
         let lighting = Lighting::new(
             device,
@@ -319,6 +331,8 @@ impl SpriteRenderer {
             targets,
             mesh,
             mesh_vertices: Instances::new(device, MESH_VERTEX_BYTES),
+            textured,
+            textured_vertices: Instances::new(device, TEXTURED_VERTEX_BYTES),
             layout,
             target_layout,
             target_samplers,
@@ -508,6 +522,8 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.targets));
         self.mesh_vertices
             .upload(gpu, bytemuck::cast_slice(&frame.meshes));
+        self.textured_vertices
+            .upload(gpu, bytemuck::cast_slice(&frame.textured));
         let sets = [(&frame.sprite_params, frame.sprites.len())];
         let sets = sets
             .into_iter()
@@ -676,6 +692,13 @@ impl SpriteRenderer {
                     pass.set_pipeline(&self.mesh[b]);
                     pass.set_bind_group(0, &self.shape_groups[s], &[]);
                     pass.set_vertex_buffer(0, self.mesh_vertices.buffer.slice(..));
+                    pass.draw(range.clone(), 0..1);
+                    continue;
+                }
+                Pipe::TexturedMesh => {
+                    pass.set_pipeline(&self.textured[b]);
+                    pass.set_bind_group(0, &self.atlas_groups[s], &[]);
+                    pass.set_vertex_buffer(0, self.textured_vertices.buffer.slice(..));
                     pass.draw(range.clone(), 0..1);
                     continue;
                 }

@@ -132,6 +132,9 @@ pub enum Pipe {
     /// Polygons and strokes as coloured triangles (`MeshVertex`, three per triangle); a batch's
     /// range indexes `Frame::meshes`.
     Mesh,
+    /// Textured meshes as triangles sampling the atlas (`TexturedVertex`, three per triangle); a batch's range
+    /// indexes `Frame::textured`.
+    TexturedMesh,
     /// Items drawn with `material` compiled for `family`: `source` is the atlas page of the atlas families, the
     /// target id of `Target` and 0 for `Fill`. The instances are the family's own (`sprites`, or `targets` for
     /// `Target`), with their parameters index for index in `sprite_params` or `target_params`.
@@ -201,6 +204,8 @@ pub struct Frame {
     pub targets: Vec<TargetInstance>,
     /// The triangle corners of polygon and stroke items (`Pipe::Mesh`).
     pub meshes: Vec<crate::mesh::MeshVertex>,
+    /// The triangle corners of textured mesh items (`Pipe::TexturedMesh`).
+    pub textured: Vec<crate::mesh_textured::TexturedVertex>,
     /// Each sprite's material parameters (`MaterialUse::params`), index for index with `sprites`; zero for plain
     /// items, and shorter than `sprites` when the last sprites are plain.
     pub sprite_params: Vec<[f32; 4]>,
@@ -238,6 +243,7 @@ impl Default for Frame {
             sprites: Vec::new(),
             targets: Vec::new(),
             meshes: Vec::new(),
+            textured: Vec::new(),
             sprite_params: Vec::new(),
             target_params: Vec::new(),
             batches: Vec::new(),
@@ -261,6 +267,7 @@ impl Frame {
         self.sprites.clear();
         self.targets.clear();
         self.meshes.clear();
+        self.textured.clear();
         self.sprite_params.clear();
         self.target_params.clear();
         self.batches.clear();
@@ -315,6 +322,7 @@ impl Frame {
             } => self.targets.len() as u32,
             Pipe::Material { .. } => self.sprites.len() as u32,
             Pipe::Mesh => self.meshes.len() as u32,
+            Pipe::TexturedMesh => self.textured.len() as u32,
         }
     }
 }
@@ -466,10 +474,6 @@ fn fill(
             }
             continue;
         }
-        if matches!(item, DrawItem::Mesh { .. }) {
-            // Textured meshes draw from SK-10a of the skeletal animation plan.
-            continue;
-        }
         if let DrawItem::Occluder { shape, .. } = item {
             if space == Space::World {
                 push_occluder(out, rel, shape);
@@ -481,6 +485,7 @@ fn fill(
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
             DrawItem::Target { target, .. } => Pipe::Target(*target),
             DrawItem::Polygon { .. } | DrawItem::Polyline { .. } => Pipe::Mesh,
+            DrawItem::Mesh { .. } => Pipe::TexturedMesh,
             DrawItem::Sprite { .. }
             | DrawItem::SpriteRect { .. }
             | DrawItem::Text { .. }
@@ -507,6 +512,11 @@ fn fill(
             DrawItem::Fill { .. } => push_fill(cam, out, rel, item),
             DrawItem::Polygon { .. } | DrawItem::Polyline { .. } => {
                 crate::mesh::push_mesh(&mut out.meshes, rel, space == Space::Screen, item)
+            }
+            DrawItem::Mesh { points, .. } => {
+                let flip = space == Space::Screen;
+                let (textured, atlas) = (&mut out.textured, &mut out.atlas);
+                crate::mesh_textured::push_textured(textured, atlas, rel, flip, item, points)
             }
             DrawItem::Target { .. } => {
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
