@@ -1,0 +1,107 @@
+{
+"skeleton": { "hash": "hand-written", "spine": "4.2.40", "x": -24, "y": -8, "width": 64, "height": 72, "images": "./skel_demo/", "audio": "" },
+"bones": [
+	{ "name": "root" },
+	{ "name": "hip", "parent": "root", "y": 32 },
+	{ "name": "torso", "parent": "hip", "length": 16, "rotation": 90 },
+	{ "name": "head", "parent": "torso", "length": 8, "x": 16 },
+	{ "name": "arm", "parent": "torso", "length": 16, "x": 12.8, "rotation": -90 },
+	{ "name": "leg_l", "parent": "hip", "length": 16, "rotation": -80 },
+	{ "name": "leg_r", "parent": "hip", "length": 16, "rotation": -100 },
+	{ "name": "foot_l", "parent": "leg_l", "x": 32 },
+	{ "name": "foot_r", "parent": "leg_r", "x": 32 },
+	{ "name": "reach", "parent": "root", "x": 24, "y": 40 }
+],
+"slots": [
+	{ "name": "leg_r", "bone": "leg_r", "attachment": "leg" },
+	{ "name": "body", "bone": "torso", "attachment": "body" },
+	{ "name": "leg_l", "bone": "leg_l", "attachment": "leg" },
+	{ "name": "head", "bone": "head", "attachment": "head" },
+	{ "name": "arm", "bone": "arm", "attachment": "arm" },
+	{ "name": "shadow", "bone": "root", "color": "00000060" }
+],
+"ik": [
+	{ "name": "reach", "bones": [ "arm" ], "target": "reach", "mix": 0.75 }
+],
+"skins": [
+	{
+		"name": "default",
+		"attachments": {
+			"leg_r": { "leg": { "x": 16, "width": 32, "height": 8 } },
+			"body": { "body": { "x": 8, "width": 16, "height": 16 } },
+			"leg_l": { "leg": { "x": 16, "width": 32, "height": 8 } },
+			"head": {
+				"head": { "width": 16, "height": 16 },
+				"head_hurt": { "width": 16, "height": 16 }
+			},
+			"arm": { "arm": { "x": 8, "width": 16, "height": 6.4 } },
+			"shadow": { "shadow": { "width": 32, "height": 8 } }
+		}
+	},
+	{
+		"name": "armor",
+		"attachments": {
+			"body": { "body": { "path": "armor", "x": 8, "width": 19.2, "height": 19.2 } }
+		}
+	}
+],
+"events": {
+	"step": { "string": "left" },
+	"ouch": { "int": 1 }
+},
+"animations": {
+	"aim": {
+		"bones": {
+			"arm": {
+				"rotate": [ { "value": 0 }, { "time": 0.5, "value": 45 } ],
+				"scalex": [ { "value": 1 }, { "time": 0.5, "value": 1.5 } ]
+			},
+			"torso": { "rotate": [ { "value": 0 }, { "time": 0.5, "value": -10 } ] }
+		}
+	},
+	"hurt": {
+		"slots": {
+			"head": {
+				"attachment": [ { "name": "head_hurt" }, { "time": 0.3, "name": "head" } ],
+				"rgb": [ { "color": "ff4040" }, { "time": 0.3, "color": "ffffff" } ]
+			}
+		},
+		"drawOrder": [
+			{ "offsets": [ { "slot": "arm", "offset": -3 } ] },
+			{ "time": 0.3 }
+		],
+		"events": [ { "name": "ouch", "int": 5 } ]
+	},
+	"idle": {
+		"bones": {
+			"hip": {
+				"translatey": [
+					{ "value": 0, "curve": "stepped" },
+					{ "time": 1, "value": -1.6, "curve": "stepped" },
+					{ "time": 2, "value": 0 }
+				]
+			},
+			"torso": {
+				"scaley": [ { "value": 1 }, { "time": 1, "value": 1.05 }, { "time": 2, "value": 1 } ]
+			}
+		}
+	},
+	"walk": {
+		"bones": {
+			"leg_l": { "rotate": [ { "value": 30 }, { "time": 0.5, "value": -30 }, { "time": 1, "value": 30 } ] },
+			"leg_r": { "rotate": [ { "value": -30 }, { "time": 0.5, "value": 30 }, { "time": 1, "value": -30 } ] },
+			"hip": {
+				"translatey": [
+					{ "value": 0, "curve": [ 0.25, 6.4, 0.4, 1.6 ] },
+					{ "time": 0.5, "value": 0, "curve": [ 0.75, 6.4, 0.9, 1.6 ] },
+					{ "time": 1, "value": 0 }
+				]
+			}
+		},
+		"events": [
+			{ "name": "step" },
+			{ "time": 0.5, "name": "step", "int": 1, "string": "right" }
+		]
+	}
+}
+}

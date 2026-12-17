@@ -8,6 +8,7 @@ pub mod dodge;
 pub mod platformer;
 pub mod portrait;
 pub mod skel_demo;
+pub mod skeletons;
 pub mod sprites;
 pub mod tactics;
 pub mod tag;

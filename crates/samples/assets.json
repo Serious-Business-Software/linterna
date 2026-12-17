@@ -7,5 +7,8 @@
     "dodge_player": { "path": "art/dodge_player.png", "frame": [16, 16] },
     "grass": "art/grass.png",
     "hero": { "path": "art/hero.png", "frame": [16, 16] }
+  },
+  "skeletons": {
+    "skel_demo": { "spine": "art/skel_demo.json", "images": "art/skel_demo", "scale": "0.0625" }
   }
 }

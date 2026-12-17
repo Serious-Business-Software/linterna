@@ -4,7 +4,7 @@
 //! bones, since its fixture names no sprites in this crate's atlas.
 
 use linterna::prelude::*;
-use linterna::skel::{Blend, SkeletonData, register};
+use linterna::skel::Blend;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -28,15 +28,12 @@ pub struct SkelDemoState {
     pub held: u16,
 }
 
-/// The demo's skeleton, read and registered once.
+/// The demo's skeleton, imported from a Spine export by `cargo xtask assets`, registered on first use.
 pub fn hero() -> SkeletonId {
     static HERO: OnceLock<SkeletonId> = OnceLock::new();
     *HERO.get_or_init(|| {
-        let text = include_str!("../skel_demo.skel.json");
-        let data = SkeletonData::from_json(text, &|_| true).expect("the demo skeleton is valid");
-        let id = SkeletonId::leak(data);
-        register(id);
-        id
+        crate::skeletons::register();
+        *crate::skeletons::SKEL_DEMO
     })
 }
 

@@ -226,7 +226,7 @@ pub fn skeleton_table(skeletons: &[Built], engine: &str) -> Result<Option<String
     for b in skeletons {
         s += &format!("    {skel}::register(*{});\n", b.name.to_uppercase());
     }
-    s += "}\n\n/// Reads, binds and leaks one embedded skeleton.\nfn load(name: &str, json: &str) -> SkeletonId {\n    \
+    s += "}\n\n/// Reads, binds and leaks one embedded skeleton.\n#[rustfmt::skip]\nfn load(name: &str, json: &str) -> SkeletonId {\n    \
           let image = |n: &str| super::sprites::ATLAS.sprite(&format!(\"{name}/{n}\"));\n    \
           let mut data = SkeletonData::from_json(json, &|n| image(n).is_some()).expect(\"checked by cargo xtask assets\");\n    \
           data.bind(&image).expect(\"checked by cargo xtask assets\");\n    \
@@ -236,9 +236,9 @@ pub fn skeleton_table(skeletons: &[Built], engine: &str) -> Result<Option<String
             .map_err(|e| anyhow::anyhow!("skeleton {}: {e}", b.name))?;
         let (name, upper) = (&b.name, b.name.to_uppercase());
         s += &format!(
-            "\n/// The `{name}` skeleton.\npub static {upper}: LazyLock<SkeletonId> =\n    \
+            "\n/// The `{name}` skeleton.\n#[rustfmt::skip]\npub static {upper}: LazyLock<SkeletonId> =\n    \
              LazyLock::new(|| load(\"{name}\", include_str!(\"skeletons/{name}.skel.json\")));\n\n\
-             /// The ids of `{name}`'s bones, slots, animations, skins, IK constraints and events.\npub mod {name} {{\n"
+             /// The ids of `{name}`'s bones, slots, animations, skins, IK constraints and events.\n#[rustfmt::skip]\npub mod {name} {{\n"
         );
         for (module, ty, method, names) in kinds(&data) {
             if names.is_empty() {
