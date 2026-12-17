@@ -49,9 +49,13 @@ struct Status {
     checkpoint: Option<String>,
     ended: Option<crate::Ended>,
     sleeping: bool,
+    /// A moment's verdict while one plays (`"valid"` or `"invalid"`).
+    verdict: Option<&'static str>,
 }
 
 thread_local! {
+    /// The moment `start_moment` asked for: its fragment and the fetched file's text, taken by `run`.
+    static MOMENT: RefCell<Option<(String, Option<String>)>> = const { RefCell::new(None) };
     static STATUS: RefCell<Status> = RefCell::new(Status::default());
     static BINDINGS: RefCell<(u64, ActionMap)> = RefCell::new((0, ActionMap::default()));
     static RUNNING_GAME: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -83,14 +87,29 @@ pub fn set_bindings(map: ActionMap) {
 pub fn status() -> String {
     STATUS.with(|s| {
         let s = s.borrow();
-        crate::status_json_with_sleep(
+        let base = crate::status_json_with_sleep(
             s.tick,
             &s.hash,
             s.checkpoint.as_deref(),
             s.ended,
             s.sleeping,
-        )
+        );
+        crate::moment::status_with_moment(&base, crate::paused(), s.verdict)
     })
+}
+
+/// Plays the moment `fragment` names, paused at its tick (`file_text` is the fetched run of a `file` link).
+pub fn start_moment(
+    canvas_id: &str,
+    game: &str,
+    fragment: &str,
+    file_text: Option<String>,
+) -> anyhow::Result<()> {
+    MOMENT.with(|m| *m.borrow_mut() = Some((fragment.to_string(), file_text)));
+    crate::set_paused(true);
+    let started = start(canvas_id, game, 0, Vec::new());
+    MOMENT.with(|m| m.borrow_mut().take());
+    started
 }
 
 /// Shows the fallback message when the page has an element with this id.
@@ -195,6 +214,8 @@ struct Player<G: Game> {
     toasts: Toasts,
     /// The game's widgets, resolved and drawn as the desktop window does (UI contract, Fixed rules 10 and 17).
     ui: RunnerUi,
+    /// Live input, or a moment's recording played back.
+    moment: crate::moment::MomentPlay,
     /// The page's safe-area insets in drawable pixels (left, top, right, bottom) and whether it is a phone, read
     /// again after every resize (E5 rule 9).
     insets: Option<([u32; 4], bool)>,
@@ -309,6 +330,7 @@ impl<G: Game> Player<G> {
                 checkpoint: None,
                 ended: None,
                 sleeping,
+                verdict: self.moment.verdict(),
             }
         });
     }
@@ -348,6 +370,9 @@ impl<G: Game> Player<G> {
                 self.bindings_rev = slot.0;
             }
         });
+        if crate::take_link_request() {
+            crate::offer_moment_link(crate::moment::link_of(self.live.session()));
+        }
         let clear_inputs = self.dev.take_clear_keys();
         self.collect_devices(clear_inputs);
         let mut events = Vec::new();
@@ -369,7 +394,7 @@ impl<G: Game> Player<G> {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
-        let ns = if crate::runs(self.attended, self.focused) {
+        let ns = if crate::runs(self.attended, self.focused) && !crate::paused() {
             u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
         } else {
             0
@@ -397,6 +422,10 @@ impl<G: Game> Player<G> {
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
             let cues = self.ui.tick::<G>(state, &mut inputs);
+            let tick = self.live.session().tick_index();
+            let Some(inputs) = self.moment.input(tick, inputs) else {
+                break;
+            };
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
                 let theme = self.ui.host().theme();
@@ -418,7 +447,9 @@ impl<G: Game> Player<G> {
             let tick = self.live.session().tick_index();
             self.ends
                 .after_step(&inputs, self.live.session().events(), tick);
-            if let Err(e) = self.progress.after_tick(self.live.session().events()) {
+            if self.moment.is_playback() {
+                // A recording never writes the player's achievements or scores.
+            } else if let Err(e) = self.progress.after_tick(self.live.session().events()) {
                 web_sys::console::error_1(
                     &format!("achievements and scores not saved: {e}").into(),
                 );
@@ -727,17 +758,27 @@ pub(crate) fn run<G: Game + 'static>(
     use_shell_bindings: bool,
     force_unattended: bool,
 ) -> anyhow::Result<()> {
-    let attended = !force_unattended && crate::attended(&sets);
+    let mut attended = !force_unattended && crate::attended(&sets);
     let common = Common {
         seed,
         sets,
         ..Common::default()
     };
-    let live = Live::<G>::from_session(
-        session_at::<G>(default_config, &common, 0)?,
-        web_driver::<G>(),
-        SNAPSHOT_EVERY,
-    )?;
+    let (live, moment) = match MOMENT.with(|m| m.borrow_mut().take()) {
+        Some((fragment, file)) => {
+            let (session, verdict) = crate::moment::moment_session::<G>(&fragment, file.as_deref())
+                .map_err(|e| anyhow::anyhow!(e))?;
+            // A moment is watched, not played: it runs without focus once unpaused.
+            attended = false;
+            let moment = crate::moment::MomentPlay::playback(&session, verdict);
+            (Live::<G>::playback(session), moment)
+        }
+        None => {
+            let session = session_at::<G>(default_config, &common, 0)?;
+            let live = Live::<G>::from_session(session, web_driver::<G>(), SNAPSHOT_EVERY)?;
+            (live, crate::moment::MomentPlay::live())
+        }
+    };
     let session = live.session();
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
@@ -747,11 +788,12 @@ pub(crate) fn run<G: Game + 'static>(
     let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
-            tick: 0,
+            tick: session.tick_index(),
             hash: session.hash().to_hex(),
             checkpoint: None,
             ended: None,
             sleeping: G::tick_scale(session.state()) > 1,
+            verdict: moment.verdict(),
         }
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
@@ -810,6 +852,7 @@ pub(crate) fn run<G: Game + 'static>(
             ),
             [1280, 720],
         ),
+        moment,
         insets: None,
         placed_for: None,
         platform: Platform::default(),

@@ -107,3 +107,51 @@ pub fn open_moment(
         },
     }
 }
+
+/// Where the browser player's inputs come from: live devices, or a moment's recording played back (which never
+/// writes progress, saves or profiles).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MomentPlay {
+    recording: Option<Vec<game::Inputs>>,
+    verdict: Option<Verdict>,
+}
+
+impl MomentPlay {
+    /// Live play.
+    pub fn live() -> MomentPlay {
+        MomentPlay::default()
+    }
+
+    /// Playback of `session`'s whole recorded run, from wherever the session stands.
+    pub fn playback<G: Game>(session: &Session<G>, verdict: Verdict) -> MomentPlay {
+        MomentPlay {
+            recording: Some(session.record().inputs),
+            verdict: Some(verdict),
+        }
+    }
+
+    pub fn is_playback(&self) -> bool {
+        self.recording.is_some()
+    }
+
+    /// The input to step from `tick`: `live` in live play, the recorded one in playback, or `None` once the
+    /// recording has ended (play then holds there).
+    pub fn input(&self, tick: u32, live: game::Inputs) -> Option<game::Inputs> {
+        match &self.recording {
+            None => Some(live),
+            Some(inputs) => inputs.get(tick as usize).copied(),
+        }
+    }
+
+    /// `"valid"` or `"invalid"` for a moment opened with verification, else `None`.
+    pub fn verdict(&self) -> Option<&'static str> {
+        self.verdict.map(verdict_name)
+    }
+}
+
+/// `status_json` with the player's `paused` flag and its moment's `verdict` (`null` in live play) added.
+pub fn status_with_moment(status_json: &str, paused: bool, verdict: Option<&str>) -> String {
+    let prefix = status_json.strip_suffix('}').unwrap_or(status_json);
+    let verdict = verdict.map_or("null".to_string(), |v| format!("\"{v}\""));
+    format!("{prefix},\"paused\":{paused},\"verdict\":{verdict}}}")
+}

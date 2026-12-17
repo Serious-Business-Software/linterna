@@ -14,7 +14,7 @@
     background: rgba(13, 14, 20, 0.72); font-size: 1.25rem; }
   #focus { cursor: pointer; flex-direction: column; text-align: center; }
   #ended { pointer-events: none; text-align: center; padding: 0 16px; }
-  .overlay[hidden], #fallback[hidden], #watching[hidden], #keys[hidden] { display: none; }
+  .overlay[hidden], #fallback[hidden], #watching[hidden], #keys[hidden], #moment[hidden] { display: none; }
   .small { font-size: 0.9rem; }
   a { color: #8fb4ff; }
   #fallback { color: #ffb4a8; border: 1px solid #ffb4a8; padding: 8px 12px; margin: 12px 0; }
@@ -42,12 +42,19 @@
     <span id="verdict"></span><br>
     The desktop build prints <code id="expected">125a5681757a3348</code> for the same match (two computers, seed 1), because the browser runs the exact same simulation.
   </p>
+  <p class="hash" id="moment" hidden>
+    <button id="pause" type="button">Pause</button>
+    <button id="copy" type="button">Copy link to this moment</button>
+    Tick <code id="moment-tick">0</code> <span id="moment-verdict"></span> <span id="copied" class="small"></span>
+  </p>
   <p class="hash small">
     Or <a href="#" id="instant">check the hash instantly</a> without playing: <code id="instant-hash"></code> <span id="instant-verdict"></span>
   </p>
 </main>
 <script type="module">
-  import init, { start, status, pong_bot_hash } from "./linterna_web.js";
+  import init, {
+    start, status, pong_bot_hash, start_moment, moment_file, set_paused, request_moment_link, take_moment_link,
+  } from "./linterna_web.js";
   const $ = (id) => document.getElementById(id);
   const expected = $("expected").textContent;
   const verdictFor = (hash, el) => {
@@ -67,6 +74,52 @@
     + " Press Space to play again.";
   let playing = false;
   let started = false;
+  // A moment link (#moment=...) opens the recorded run paused at its tick; any game can copy a link to its tick.
+  function momentControls() {
+    $("moment").hidden = false;
+    setInterval(() => {
+      const s = JSON.parse(status());
+      $("moment-tick").textContent = s.tick;
+      $("pause").textContent = s.paused ? "Play" : "Pause";
+      $("moment-verdict").textContent = s.verdict === "valid"
+        ? "(verified: the run reaches its recorded end)"
+        : s.verdict === "invalid" ? "(not verified: the run does not reach its recorded end)" : "";
+      $("moment-verdict").className = s.verdict === "valid" ? "ok" : "";
+    }, 100);
+  }
+  $("pause").addEventListener("click", () => set_paused(!JSON.parse(status()).paused));
+  $("copy").addEventListener("click", () => {
+    request_moment_link();
+    const url = new Promise((resolve, reject) => {
+      const poll = () => {
+        const link = take_moment_link();
+        if (!link) return requestAnimationFrame(poll);
+        if (link.startsWith("error: ")) return reject(new Error(link.slice(7)));
+        resolve(location.origin + location.pathname + "#" + link);
+      };
+      poll();
+    });
+    const blob = url.then((u) => new Blob([u], { type: "text/plain" }));
+    navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })])
+      .then(() => url)
+      .then((u) => { history.replaceState(null, "", u); $("copied").textContent = "Copied."; })
+      .catch((e) => { $("copied").textContent = "Could not copy: " + e.message; });
+  });
+  async function openMoment(fragment) {
+    started = true;
+    $("picker").hidden = true;
+    $("keys").hidden = true;
+    let file = "";
+    const path = moment_file(fragment);
+    if (path.startsWith("error: ")) throw new Error(path.slice(7));
+    if (path) {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`${path}: ${response.status}`);
+      file = await response.text();
+    }
+    start_moment("game", "pong", fragment, file);
+    momentControls();
+  }
   function begin(sets, watching) {
     if (started) return;
     started = true;
@@ -78,6 +131,7 @@
       $("fallback").hidden = false;
       return;
     }
+    momentControls();
     if (watching) {
       $("game").tabIndex = -1;
       $("keys").hidden = true;
@@ -100,6 +154,12 @@
         $("ended").hidden = !ended || !$("focus").hidden;
       }, 100);
     }
+  }
+  if (ready && location.hash.startsWith("#moment=")) {
+    openMoment(location.hash).catch((e) => {
+      $("fallback").textContent = "This moment cannot be opened: " + e.message;
+      $("fallback").hidden = false;
+    });
   }
   if (ready) {
     $("play").addEventListener("click", () => begin([], false));

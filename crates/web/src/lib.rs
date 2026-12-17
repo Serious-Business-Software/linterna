@@ -58,6 +58,67 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
 
 thread_local! {
     static CAPTIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LINK_WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static LINK: std::cell::RefCell<Option<Result<String, String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Pauses (`true`) or resumes the browser player: while paused no tick runs, and the frame keeps drawing.
+#[wasm_bindgen]
+pub fn set_paused(paused: bool) {
+    PAUSED.with(|p| p.set(paused));
+}
+
+/// Whether the player is paused ([`set_paused`]; a moment starts paused).
+pub fn paused() -> bool {
+    PAUSED.with(|p| p.get())
+}
+
+/// Asks the player for a link to the moment it shows; the next frame makes it ([`take_moment_link`]).
+#[wasm_bindgen]
+pub fn request_moment_link() {
+    LINK_WANTED.with(|w| w.set(true));
+}
+
+/// Whether a link was asked for since the last call (the player's frame).
+pub fn take_link_request() -> bool {
+    LINK_WANTED.with(|w| w.replace(false))
+}
+
+/// The player's answer to [`request_moment_link`].
+pub fn offer_moment_link(link: Result<String, String>) {
+    LINK.with(|l| *l.borrow_mut() = Some(link));
+}
+
+/// The requested link's fragment (without `#`), `""` while it is not ready, or `error: ...`; taking it clears it.
+#[wasm_bindgen]
+pub fn take_moment_link() -> String {
+    match LINK.with(|l| l.borrow_mut().take()) {
+        None => String::new(),
+        Some(Ok(link)) => link,
+        Some(Err(e)) => format!("error: {e}"),
+    }
+}
+
+/// Plays a moment in the canvas, paused at its tick: `fragment` is the link's fragment and `file_text` the fetched
+/// run of a `file` link ([`moment_file`]), else empty. One game per page, as with [`start`].
+#[wasm_bindgen]
+pub fn start_moment(
+    canvas_id: &str,
+    game: &str,
+    fragment: &str,
+    file_text: &str,
+) -> Result<(), wasm_bindgen::JsValue> {
+    let file = Some(file_text).filter(|t| !t.is_empty()).map(String::from);
+    #[cfg(target_arch = "wasm32")]
+    let result =
+        player::start_moment(canvas_id, game, fragment, file).map_err(|e| format!("{e:#}").into());
+    #[cfg(not(target_arch = "wasm32"))]
+    let result = {
+        let _ = (canvas_id, game, fragment, file);
+        Err("the browser build only runs on wasm32".into())
+    };
+    result
 }
 
 /// Shows (`true`) or hides sound captions in the browser player; off until called. Turning them off clears any
