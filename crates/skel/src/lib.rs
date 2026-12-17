@@ -4,12 +4,14 @@
 #![forbid(unsafe_code)]
 
 pub mod anim;
+pub mod blend;
 pub mod conformance;
 pub mod curve;
 pub mod data;
 pub mod error;
 pub mod format;
 pub mod ids;
+pub mod pose;
 pub mod serde_parts;
 pub mod setup;
 pub mod skeleton;
@@ -26,6 +28,7 @@ pub use data::{
 };
 pub use error::SkelError;
 pub use ids::{AnimId, BoneId, EventId, Id, IkId, SkinId, SlotId};
+pub use pose::Pose;
 pub use setup::compose;
 pub use skeleton::{FiredEvent, Skeleton, SkeletonId};
 pub use state::{AnimState, Blend, Entry, TrackPlay};

@@ -87,15 +87,21 @@ impl SkeletonData {
     /// Every bone's world transform in the setup pose (unflipped), in bone order, and the saturations it took.
     pub fn setup_world(&self) -> (Vec<Affine>, Sat) {
         let mut sat = Sat::default();
+        let locals: Vec<Local> = self.bones.iter().map(|b| b.setup).collect();
+        (self.world(&locals, &mut sat), sat)
+    }
+
+    /// Every bone's world transform from its local transform, in bone order (rule 6). `locals` has one per bone.
+    pub fn world(&self, locals: &[Local], sat: &mut Sat) -> Vec<Affine> {
         let mut world: Vec<Affine> = Vec::with_capacity(self.bones.len());
-        for bone in &self.bones {
+        for (bone, local) in self.bones.iter().zip(locals) {
             let parent = bone
                 .parent
                 .and_then(|p| world.get(usize::from(p)).copied())
                 .unwrap_or(Affine::IDENTITY);
-            let local = bone.setup.to_affine_c(&mut sat);
-            world.push(compose(parent, local, bone.inherit, &mut sat));
+            let local = local.to_affine_c(sat);
+            world.push(compose(parent, local, bone.inherit, sat));
         }
-        (world, sat)
+        world
     }
 }

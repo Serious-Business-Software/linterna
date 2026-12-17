@@ -8409,3 +8409,11 @@ Plan: the second part of SK-6a. `skel::state` gains `Track` and `AnimState` with
 First failing test: `crates/skel/tests/update_once.rs` (contract test 10 for scripts without mixes or events: a skeleton created at tick 5000, queues behind looping, non-looping and speed-0 entries, behind one that ended long before, with no delay and with a delay on empty tracks, and a clear); fails to compile on the parent (`E0432` unresolved imports `skel::Skeleton`, `skel::SkeletonId`).
 
 Results: `cargo test -p skel` (every file passes; update_once 1). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-6a3] The pose from tracks
+
+Plan: the last part of SK-6a. `Skeleton::channels` starts from the setup channels and applies each track's current entry in track order: the entry's animation is applied in full (`Animation::apply`) over a copy of the channels the lower tracks left, then `blend::replace` moves every channel from that base toward it by the entry's weight (rule 14's Replace): numeric channels by `base + (v - base) * w`, flooring and saturating, rotation along the shorter arc (a difference of exactly 180 degrees turns positively), colours rounded to nearest, ties to even, deforms per vertex from the base's offsets when they deform the same mesh and from zero otherwise; attachments, the draw order and IK bend take the entry's from a weight of one half. At full weight the result is the entry's values exactly, so a channel the animation does not key is the lower tracks' value. `Skeleton::pose` then computes world transforms in bone order through `SkeletonData::world`, which `setup_world` now calls too, and returns a `Pose` with the bones, slots, draw order, deforms and saturation count. `blend.rs` is the plan's SK-6b file, started here because Replace at a weight is SK-6a's; SK-6b adds mixes and Add to it. IK and flips come in SK-7 and SK-8a.
+
+First failing test: `crates/skel/tests/pose_tracks.rs` (rules 11, 14 Replace at a weight, 15 without IK); fails to compile on the parent (`E0599` no method named `pose` or `channels` on `Skeleton`, `E0599` no method named `world` on `SkeletonData`).
+
+Results: `cargo test -p skel` (every file passes; pose_tracks 4). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
