@@ -8247,3 +8247,11 @@ Plan: apply the first adversarial review of the open-source docs. In the launch 
 No test: docs only.
 
 Results: no em dashes, emojis or hard-wrapped paragraphs in the changed files.
+
+## [OS-6] Review round 2: no new commits as the gmail, publish from a fresh main, gate-aware renames
+
+Plan: apply the second adversarial review. The launch checklist gains a step 0 that sets the no-reply address as `user.email` everywhere that commits to the public repository, since the mailmap fixes only old history and the release tag is pushed after the flip; checks the tagger before pushing the tag; deletes eight merged origin branches (two were missing) and names the three unmerged ones; pushes only `main` and `develop` under option A; gates the `GATE_EPOCH` update with `--local` or the reviewer bootstrap; moves branch protection after the flip, allowing the maintainers' fast-forward pushes; publishes from a fresh clone of `main` after the publish-prep steps merge; and makes the renames gate-aware (a rules step for the unsafe-allowed crate names and `[lib]` first, reviewer overrides for frozen tests that name packages, the game repositories' `app` dependency, and keeping the `app` binary that frozen tests run). cargo-deny's skip of unpublished crates stays, so `starter` and the games made from it keep no license. The audit counts origin's refs (1174 commits, 1161 with the gmail) instead of the local clone's, updates findings 6 and 11, and `SECURITY.md` names the netplay wire format instead of transports that do not exist yet.
+
+No test: docs only.
+
+Results: no em dashes, emojis or hard-wrapped paragraphs in the changed files.
