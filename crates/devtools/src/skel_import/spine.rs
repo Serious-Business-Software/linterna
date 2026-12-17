@@ -3,6 +3,7 @@
 //! of Spine 4.1 to 4.3, whose world is y-up with counterclockwise degrees like Linterna's, so positions and angles
 //! carry over unchanged; lengths are multiplied by the asset scale.
 
+use super::spine_anim::Context;
 use super::{Features, ImportError, Imported, Obj, Read, hex_color};
 use fixed::{Fx, Vec2Fx};
 use game::Rgba;
@@ -57,15 +58,14 @@ pub fn import(
                 .unsupported(feature, &c.str("name")?.unwrap_or_default());
         }
     }
-    if file.raw("animations").is_some() {
-        return Err(ImportError::one("animations are not read yet"));
-    }
+    let ctx = Context { events: &events };
+    let animations = r.animations(&file, &ctx)?;
     let data = SkeletonData {
         name: name.to_string(),
         bones: std::mem::take(&mut r.bones),
         slots: std::mem::take(&mut r.slots),
         skins,
-        animations: Vec::new(),
+        animations,
         ik,
         events,
         source: Some(format!("spine {version}")),
@@ -91,7 +91,7 @@ fn index_of<T>(list: &[T], name: &str, of: impl Fn(&T) -> &str, what: &str) -> R
 }
 
 impl Reader<'_, '_, '_> {
-    fn bone(&self, name: &str) -> Read<u16> {
+    pub(super) fn bone(&self, name: &str) -> Read<u16> {
         index_of(&self.bones, name, |b| &b.name, "bone")
     }
 

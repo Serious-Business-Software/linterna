@@ -1,0 +1,44 @@
+{
+"skeleton": { "hash": "hand-written", "spine": "4.2.40", "x": -30, "y": 0, "width": 60, "height": 100, "images": "./images/", "audio": "" },
+"bones": [
+	{ "name": "root" },
+	{ "name": "hip", "parent": "root", "y": 50 },
+	{ "name": "thigh", "parent": "hip", "length": 25, "rotation": -90 },
+	{ "name": "shin", "parent": "thigh", "x": 25, "length": 25 }
+],
+"events": {
+	"step": { "int": 7, "string": "dust" },
+	"land": {}
+},
+"animations": {
+	"walk": {
+		"bones": {
+			"thigh": {
+				"rotate": [
+					{ "value": 20, "curve": [ 0.1, 20, 0.2, -10 ] },
+					{ "time": 0.3333, "value": -20, "curve": "stepped" },
+					{ "time": 0.6667, "value": 5 },
+					{ "time": 1, "value": 20 }
+				],
+				"translate": [
+					{ "x": 1.5, "curve": [ 0.25, 1.5, 0.375, 3, 0.125, 0, 0.375, -2.25 ] },
+					{ "time": 0.5, "x": 3, "y": -2.5 }
+				]
+			},
+			"shin": {
+				"translatex": [ { "time": 0.25, "value": -0.75 } ],
+				"scale": [ { "y": 1.25 }, { "time": 0.5, "x": 0.5, "curve": "stepped" }, { "time": 0.75 } ],
+				"shearx": [ { "value": 12.5 } ]
+			}
+		},
+		"events": [
+			{ "time": 0.25, "name": "step" },
+			{ "time": 0.75, "name": "step", "int": 2, "string": "splash" },
+			{ "time": 1, "name": "land", "float": 0.25 }
+		]
+	},
+	"idle": {
+		"bones": { "hip": { "translatey": [ { "value": -1 }, { "time": 2, "value": 1 } ] } }
+	}
+}
+}

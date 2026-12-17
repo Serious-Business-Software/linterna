@@ -5,6 +5,7 @@
 //! with a warning; every such feature in a file is reported in one error.
 
 pub mod spine;
+mod spine_anim;
 mod spine_mesh;
 
 use fixed::{decimal_product_scaled, decimal_scaled};
