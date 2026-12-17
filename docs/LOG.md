@@ -8497,3 +8497,11 @@ Plan: rules 18 and 21 at the draw list. `Skeleton::draw(pose, at, space, snap, l
 First failing test: `crates/skel/tests/draw.rs` (contract test 20); fails to compile on the parent (`E0599` no method named `draw` and `draw_bones` on `Skeleton`). The golden `crates/skel/tests/data/skeleton-layered.png` is the `layered` fixture walking at tick 20, bound to `crates/skel/tests/data/skeleton-atlas.png`, a hand-made test atlas (seven flat 8 by 8 cells with a darker border and a white top-left pixel, written by a short script, labeled as hand-made in the test's header). It was captured on this machine's Metal adapter and checked by eye (legs down from the hip, body, head, arm to the right); the comparison allows 3 per channel, as `render`'s sprite golden does, and the gate checks it on lavapipe.
 
 Results: `cargo test -p skel` (every file passes; draw 4: ids `base + slot` with one id per slot taken, setup hiding the shadow slot, `hurt`'s draw-order key reordering items with ids kept, hidden, clear and unbound slots, the bones view, the golden). Checked `cargo clippy -p skel --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).
+
+## [SK-12p] `SaveGame::prepare`
+
+Plan: rule 26's save hook. `SaveGame::prepare()` has a default no-op body and is called first in `SaveFile::of` (before the state is written and read back) and in `SaveFile::into_session` (before the state is read), so a game whose state's `Deserialize` needs a registry, as `Skeleton` will (SK-12a), registers it there. Existing saves and games are unchanged.
+
+First failing test: `crates/game/tests/save_prepare.rs` (its own game, `Gated`, and its own process-wide flag, which only this test binary touches): the state refuses to deserialize before `prepare`; a session saves and loads through `of` and `into_session` with the flag cleared in between. Fails to compile on the parent (`E0407` method `prepare` is not a member of trait `SaveGame`).
+
+Results: `cargo test -p game --test save_prepare --test save_files --test save_slots` (22 pass; the existing save tests unchanged). Checked `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

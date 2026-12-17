@@ -42,6 +42,11 @@ pub trait SaveGame: Game<State: DeserializeOwned> {
         ))
     }
 
+    /// Called first by [`SaveFile::of`] and [`SaveFile::into_session`], before any state is written or read: makes
+    /// ready whatever the state's `Deserialize` needs, such as registering `skel` skeletons by name. The default
+    /// does nothing.
+    fn prepare() {}
+
     /// A short description of the state for a list of saves, such as "Chapter 2". Empty by default.
     fn label(state: &Self::State) -> String {
         let _ = state;
@@ -152,6 +157,7 @@ impl SaveFile {
     /// The save of `session` at its current tick. The state is read back and re-hashed first, so a state that
     /// would not load (one that does not survive serde unchanged) is refused here rather than when loading.
     pub fn of<G: SaveGame>(session: &Session<G>, saved_at_ms: u64) -> Result<SaveFile, SaveError> {
+        G::prepare();
         let state = serde_json::to_value(session.state())
             .map_err(|e| SaveError::Unsaveable(e.to_string()))?;
         let hash = session.hash();
@@ -238,6 +244,7 @@ impl SaveFile {
     /// catches damage and saving proved the state reads back, while a field added later with `#[serde(default)]`
     /// changes the hash of a state that loads correctly.
     pub fn into_session<G: SaveGame>(self, snapshot_every: u32) -> Result<Session<G>, SaveError> {
+        G::prepare();
         if self.game != G::NAME {
             return Err(SaveError::WrongGame {
                 expected: G::NAME.into(),
