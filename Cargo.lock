@@ -1213,6 +1213,7 @@ dependencies = [
 name = "goals_remote"
 version = "0.1.0"
 dependencies = [
+ "fixed",
  "goals",
  "serde",
  "serde_json",

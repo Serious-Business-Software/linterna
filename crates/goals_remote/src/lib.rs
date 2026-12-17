@@ -5,4 +5,5 @@
 
 pub mod frame;
 pub mod hosts;
+pub mod ssh;
 pub mod worker;

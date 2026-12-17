@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 goals = { path = "../goals" }
+fixed = { path = "../fixed" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
