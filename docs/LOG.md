@@ -8087,3 +8087,11 @@ Plan: write `docs/superpowers/specs/2026-12-17-moment-links-and-rewind-design.md
 No new test: design document only.
 
 Results: documentation only; no code changed.
+
+## [ML-2a] Pack a moment link's run as DEFLATE in base64url
+
+Plan: add `game::moment` with the link limits (`MAX_LINK_CHARS` 8000, `MAX_RUN_BYTES` 4 MiB, `MAX_FILE_BYTES` 16 MiB, `MAX_RUN_TICKS` 216000, `MAX_REFERENCE_CHARS` 160), `MomentError`, and `pack`/`unpack`: raw DEFLATE (`miniz_oxide` 0.8, already approved and in the lock for `devtools` and `xtask`, now a dependency of `game`) then strict unpadded base64url (`moment/b64.rs`: refuses padding, `+` and `/`, a lone final character and a final group with unused bits set). `unpack` inflates with `decompress_to_vec_with_limit`, so a link that inflates past `MAX_RUN_BYTES` is `TooLarge` after at most 4 MiB of work. The link format itself follows in ML-2b.
+
+First failing test: `crates/game/tests/moment_pack.rs`; fails to compile on the parent (`E0432` unresolved import `game::moment`).
+
+Results: all 5 tests in `crates/game/tests/moment_pack.rs` pass (`packed_bytes_round_trip_in_the_url_alphabet`, `repetitive_text_packs_small`, `non_canonical_or_foreign_base64_is_refused`, `a_deflate_bomb_stops_at_the_limit`, `truncated_corrupt_and_random_text_never_panics`). Checked `cargo test -p game --test moment_pack`, `cargo clippy -p game --all-targets -- -D warnings` (pass) and `cargo fmt --all --check` (pass).

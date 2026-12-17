@@ -10,6 +10,7 @@ pub mod event_position;
 pub mod haptics;
 pub mod input;
 pub mod launch;
+pub mod moment;
 pub mod net;
 pub mod nineslice;
 pub mod overrides;
