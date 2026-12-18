@@ -41,8 +41,7 @@ pub fn run(catalog: &Catalog, args: GoalsArgs) -> anyhow::Result<()> {
             crate::goals_tune::tune_on(catalog, &a, &root, remote, &mut out, &mut err).map(|_| ())
         }
         GoalsCommand::Worker(a) => {
-            let input = std::io::stdin().lock();
-            crate::goals_remote_cmd::worker(catalog, &a, input, &mut out).map(|_| ())
+            crate::goals_remote_cmd::worker_on_stdin(catalog, &a, &mut out).map(|_| ())
         }
         GoalsCommand::Query(a) => crate::goals_tune::query(catalog, &a, &mut out, &mut err),
         GoalsCommand::Reproduce(a) => reproduce(catalog, &a, &mut out, &mut err),

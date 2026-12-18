@@ -9293,3 +9293,13 @@ First failing test: `crates/goals/tests/jobs_cap.rs` (`cap_jobs(100000)` is the 
 Results: `cargo test -p goals --test jobs_cap` (1 passed); `cargo test -p app --test goals_file_jobs` (1 passed); `cargo test -p agent --test goals_command` (3 passed); `cargo clippy -p goals -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R3e] A remote worker stops when its coordinator gives up
+
+Plan: a deferred review minor. When a shard timed out the coordinator killed only its local `ssh`; the worker on the host had already read all of stdin, writes nothing until its shard is done, and so never noticed, running the whole shard to the end on every timeout (orphans piling up on a shared host). Now stdin is the coordinator's heartbeat: the coordinator writes the shard and keeps the worker's stdin open until it has read the records (or kills `ssh` at the timeout, which closes it); `goals_remote::worker::serve` reads exactly one shard document instead of reading to the end of its input; and `linterna goals worker` (`goals_remote_cmd::worker_on_stdin`) reads its shard, then watches stdin on a thread and exits (status 3) if it closes before the worker is done. No remote `timeout` command is needed. `worker()` itself, which the tests call on byte slices, is unchanged.
+
+First failing test: `crates/app/tests/goals_worker_stops.rs`, against the real `linterna` binary (`CARGO_BIN_EXE_linterna`) and a Pong shard: a worker answers four runs while its stdin stays open; a worker given 60,000 runs exits within 10 s of its stdin closing. On the parent the first case hung (the worker waited for the end of its input before starting) and the run was stopped after 10 minutes, which is the defect: the old worker could only start after its coordinator had closed the pipe it would have to notice.
+
+Results: `cargo test -p app --test goals_worker_stops` (2 passed in 1.4 s); `cargo test -p goals_remote` (15 passed); `cargo test -p app --test goals_remote_cli` (3 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

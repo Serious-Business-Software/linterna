@@ -32,7 +32,15 @@ pub fn serve(
     mut output: impl Write,
     jobs: Option<u32>,
 ) -> Result<u32, GoalsError> {
-    let shard: Shard = serde_json::from_reader(input)
+    // Exactly one document, without waiting for the end of the input: the coordinator keeps it open (rule 21).
+    let shard: Shard = serde_json::Deserializer::from_reader(input)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| {
+            Err(serde::de::Error::custom(
+                "no shard before the end of the input",
+            ))
+        })
         .map_err(|e| GoalsError::Other(format!("reading the shard: {e}")))?;
     let batch = Batch {
         items: shard.items,

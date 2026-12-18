@@ -94,3 +94,25 @@ pub fn worker(
         args.jobs,
     )?)
 }
+
+/// `linterna goals worker` on stdin: reads one shard, then watches stdin, which the coordinator keeps open until it
+/// has the records; if it closes first the coordinator gave up (its `ssh` was stopped at a timeout), and the process
+/// exits rather than run the rest of the shard on the host.
+pub fn worker_on_stdin(
+    catalog: &Catalog,
+    args: &WorkerArgs,
+    output: impl Write,
+) -> anyhow::Result<u32> {
+    let mut stdin = std::io::stdin().lock();
+    let shard: Value = serde_json::Deserializer::from_reader(&mut stdin)
+        .into_iter()
+        .next()
+        .context("no shard on stdin")?
+        .context("reading the shard")?;
+    drop(stdin);
+    std::thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(3);
+    });
+    worker(catalog, args, &serde_json::to_vec(&shard)?[..], output)
+}

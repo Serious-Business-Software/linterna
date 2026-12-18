@@ -160,14 +160,17 @@ impl SshExecutor {
         let (send, receive) = mpsc::channel();
         let expected = items.len();
         std::thread::spawn(move || {
-            if let Some(mut stdin) = stdin {
-                let _ = stdin.write_all(&input);
+            // stdin stays open until the records are read: the worker stops when it closes early (rule 21).
+            let mut stdin = stdin;
+            if let Some(stdin) = &mut stdin {
+                let _ = stdin.write_all(&input).and_then(|()| stdin.flush());
             }
             let read = stdout
                 .ok_or_else(|| "no output".to_string())
                 .and_then(|out| {
                     read_records(BufReader::new(out), expected).map_err(|e| e.to_string())
                 });
+            drop(stdin);
             let _ = send.send(read);
         });
         let result = receive.recv_timeout(Duration::from_secs(host.timeout_seconds));
