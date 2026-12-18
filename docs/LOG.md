@@ -9453,3 +9453,13 @@ First failing test: `crates/agent/tests/goals_tick_cap.rs` (a tune with `max_run
 Results: `cargo test -p agent` (89 passed, 0 failed); `cargo clippy -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R4g] Lantern's start gap is at least 1
+
+Plan: review round 4, finding 6. A `start_gap` of 0 let a wanderer start on the player's start cell (distance 0), a catch at tick 0. `Lantern::init` now refuses a gap below 1 with "must be at least 1" on field `start_gap`, beside the other at-least-1 fields, and `crates/lantern/lantern.goals.json` tunes `/start_gap` from 1 (its `min` changed from "0" to "1"; the file and that line are new in this lane, DG-17b2). The default, 6, is unchanged and still not written, so default states, hashes and saved configs keep their bytes (the committed `start_gap.rs` default tests pass unchanged). The committed `crates/lantern/tests/start_gap.rs` used gap 0 as a valid value in two cases (DG-17b1, unmerged); those now use 1, by an autosquash fixup into DG-17b1.
+
+First failing test: `crates/lantern/tests/start_gap_min.rs` (gap 0 refused naming `start_gap` and "at least 1"; gap 1 keeps all six wanderers off cell 0 over 40 seeds; the goals file's `/start_gap` min is "1"). On the parent: "called `Result::unwrap_err()` on an `Ok` value: LanternState { ... start_gap: 0 ... }" and "left: String(\"0\") right: \"1\"".
+
+Results: `cargo test -p lantern` (all passed, after the fixup); `cargo test -p app --test lantern_bot_delay` (pass); `cargo clippy -p lantern --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: data fixture line changed rather than added (`crates/lantern/lantern.goals.json`, `/start_gap` min "0" to "1", as the review asked; the line was added in this lane's DG-17b2, so nothing merged changes); committed test file edited by autosquash fixup into the unmerged DG-17b1 (`crates/lantern/tests/start_gap.rs`, gap 0 to 1 in two cases).

@@ -25,7 +25,7 @@
   ],
   "params": [
     { "pointer": "/wanderers", "kind": "int", "min": "0", "max": "8", "step": "1" },
-    { "pointer": "/start_gap", "kind": "int", "min": "0", "max": "20", "step": "1" },
+    { "pointer": "/start_gap", "kind": "int", "min": "1", "max": "20", "step": "1" },
     { "pointer": "/wander_ticks", "kind": "int", "min": "6", "max": "30", "step": "1" }
   ],
   "budget": { "runs_per_eval": 200, "max_runs": 20000 }

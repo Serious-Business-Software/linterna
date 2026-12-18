@@ -95,6 +95,8 @@ impl Game for Lantern {
             ("walk_ticks", c.walk_ticks),
             ("run_ticks", c.run_ticks),
             ("wander_ticks", c.wander_ticks),
+            // A gap of 0 could put a wanderer on the player's start cell.
+            ("start_gap", c.start_gap),
         ] {
             if v == 0 {
                 return Err(invalid(field, "must be at least 1"));
