@@ -30,14 +30,15 @@ impl Curve {
         let n = records.len() as u32;
         let points = match (values.first(), values.last()) {
             (Some(&lo), Some(&hi)) => {
-                let span = (hi - lo) as u64;
-                let count = (span + 1).min(MAX_POINTS as u64);
+                // In `i128`, so values at the ends of `i64` neither overflow nor wrap.
+                let span = hi.abs_diff(lo);
+                let count = span.saturating_add(1).min(MAX_POINTS as u64);
                 let at = |i: u64| {
-                    lo + if count == span + 1 {
-                        i
-                    } else {
-                        i * span / (count - 1)
-                    } as i64
+                    let step = match count == span.saturating_add(1) {
+                        true => u128::from(i),
+                        false => u128::from(i) * u128::from(span) / u128::from(count - 1),
+                    };
+                    (i128::from(lo) + step as i128) as i64
                 };
                 let reaching = |p: i64| (values.len() - values.partition_point(|v| *v < p)) as u32;
                 (0..count)

@@ -9253,3 +9253,13 @@ First failing test: `crates/goals/tests/tune_held_out_limit.rs` (a file with a p
 Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R3a] Difficulty curves at the ends of i64
+
+Plan: a deferred review minor the main session asked for. `Curve::build` computed `hi - lo` and `i * span` in `i64` and `u64`, so a `Progress` pointer whose values reach the ends of `i64` panicked in debug builds and wrapped in release. The span is now `hi.abs_diff(lo)`, the point count saturates, and each sampled point is computed in `u128` and `i128`, so every curve stays exact and inside `[lo, hi]`; curves over ordinary values are unchanged.
+
+First failing test: `crates/goals/tests/curve_extremes.rs` (progress values `i64::MIN`, 0 and `i64::MAX` give 256 rising points from `(i64::MIN, 1000)` to `(i64::MAX, 333)`); failed on the parent with `attempt to subtract with overflow` at `crates/goals/src/curve.rs:33`.
+
+Results: `cargo test -p goals --test curve_extremes --test curves` (4 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
