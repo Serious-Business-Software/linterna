@@ -6,7 +6,7 @@ use serde::Serialize;
 
 /// Fixed ticks per second; `Lantern::TICK_RATE` is this.
 pub const TICK_RATE: u32 = 60;
-/// Wanderers start at least this many cells of maze distance from the player.
+/// `LanternConfig::start_gap`'s default: wanderers start at least this many cells of maze distance from the player.
 pub const START_GAP: u32 = 6;
 /// Random stream for placing wanderers at generation.
 const PLACE: u32 = 3;
@@ -25,6 +25,7 @@ pub struct Params {
     pub run_ticks: u32,
     pub light: u32,
     pub wanderers: u32,
+    pub start_gap: u32,
     pub wander_ticks: u32,
     pub noise: u32,
     pub bot: bool,
@@ -110,13 +111,13 @@ pub struct LanternState {
 
 impl LanternState {
     /// A fresh run: the maze from the seed, the player top-left, the exit bottom-right and the wanderers on random
-    /// distinct cells at least `START_GAP` away from the player (fewer if not enough cells are that far).
+    /// distinct cells at least `start_gap` away from the player (fewer if not enough cells are that far).
     pub(crate) fn new(params: Params, seed: u32) -> LanternState {
         let maze = Maze::generate(params.width, params.height, params.loops, seed);
         let exit = maze.cells() - 1;
         let dist = maze.distances(&[0]);
         let mut free: Vec<usize> = (0..maze.cells())
-            .filter(|&c| dist[c] >= START_GAP && c != exit)
+            .filter(|&c| dist[c] >= params.start_gap && c != exit)
             .collect();
         let mut wanderers = Vec::new();
         for i in 0..params.wanderers {

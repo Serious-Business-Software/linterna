@@ -9353,3 +9353,23 @@ First failing tests: `crates/goals_remote/tests/ssh_probe_unanswered.rs` (three 
 Results: `cargo test -p goals_remote` (all passed, 20 tests); `cargo test -p app` (all passed, including `goals_worker_stops`, `goals_worker_stop_says`, `goals_remote_cli`); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-17a] Pong's default bot_reaction_ticks: blocked, not changed
+
+Plan: the main session's decision: change Pong's default `bot_reaction_ticks` from 8 to 22 as DG-14b proposed, unless an existing test, golden, replay fixture or sample hash depends on Pong's default config, in which case stop and report. Several do, so nothing was changed and this entry has no commit of code. The replay fixtures under `fixtures/input-contract/` name `bot_reaction_ticks: 8` explicitly and would not move; the tests that read the default would. With the change made in `crates/pong/pong.json` and `crates/pong/src/lib.rs` (then reverted), `cargo test --workspace --no-fail-fast` failed 12 tests in 10 files: the pinned default-match hash `125a5681757a3348` at tick 3600 (now `0d48c21f74a11864`) in `crates/agent/tests/engine_core.rs:63` (`open_step_matches_cli_hash`), `crates/runtime/tests/runtime_config.rs:14`, `crates/web/tests/hash.rs:11`, `crates/web/tests/input_audio_web.rs:21`, `crates/app/tests/mcp.rs:108` and `crates/app/tests/repl.rs:49`; and `crates/app/tests/fixture_hashes_without_ui.rs:97`, `crates/app/tests/front_end_parity.rs:186`, `crates/app/tests/legacy_physics_baseline.rs:40` (`legacy_games_keep_their_recorded_hashes`), `crates/app/tests/pong_audio_proof.rs:27`, `crates/app/tests/pong_audio_live_pan.rs:56` (two tests) and `crates/app/tests/goal_bots_registered.rs:107` (a perfect `pong-tracker` hit the ball in 61 of 64 runs, not all). The xtask tests had not finished when the run was stopped; they were not seen to fail. Changing the default needs those pins updated, which the process allows only with a reviewer's `--allow-protected-edits` per file.
+
+First failing test: none (not implemented).
+
+Results: as above; the tree was restored with `git checkout -- crates/pong/pong.json crates/pong/src/lib.rs`.
+
+Gate flags: none.
+
+## [DG-17b1] Lantern's wanderer start gap is config
+
+Plan: the main session's decision: make the wanderers' minimum starting distance, the constant `START_GAP` (6) in `crates/lantern/src/rules.rs`, a config field so design by goals can tune it, with defaults and existing hashes unchanged. `LanternConfig` gains `start_gap` (default `rules::START_GAP`, which stays as the default's name), carried in `Params` and used when placing wanderers; the "too few cells" error names the configured gap. Two choices keep everything recorded before byte-identical: the field is serialized only when it is not 6 (`skip_serializing_if`), because shell saves and replays write the whole config and `crates/app/tests/input_contract_legacy.rs` requires frozen saves to round-trip byte for byte (it failed on the first try, with `"start_gap":6` in the re-serialized save); and `Lantern::hash` leaves the gap out, which loses nothing because the gap acts only at `init` and the wanderers' starting cells it chose are hashed.
+
+First failing test: `crates/lantern/tests/start_gap.rs` (the default is 6 and naming it gives the same state and hash; wanderers start at least the gap away for gaps 0, 3, 10 and 14; a gap of 1000 is refused naming the wanderers and the gap; a different gap changes the start hash; the default gap is not written and 9 is). On the parent: `E0609` no field `start_gap` on type `LanternConfig`.
+
+Results: `cargo test -p lantern --all-features` (pass, including `start_gap` with 5 tests); `cargo test -p app -p agent -p web -p runtime -p lantern --all-features --no-fail-fast` (863 passed; the one failure was `goals_files_validate` reading the DG-17b2 goals-file edit then also in the tree, which this commit leaves out); `cargo clippy -p lantern -p app --all-features --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). Engine lines: 16 added, 4 removed in the lantern game crate.
+
+Gate flags: none.

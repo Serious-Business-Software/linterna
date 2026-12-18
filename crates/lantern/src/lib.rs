@@ -31,6 +31,10 @@ pub struct LanternConfig {
     pub run_ticks: u32,
     pub light: u32,
     pub wanderers: u32,
+    /// Wanderers start at least this many cells of maze distance from the player. Written only when not the
+    /// default, so configs, replays and saves recorded before it existed keep their exact bytes.
+    #[serde(skip_serializing_if = "default_gap")]
+    pub start_gap: u32,
     pub wander_ticks: u32,
     pub noise: u32,
     /// The player is a simple bot that walks the shortest path to the exit.
@@ -50,12 +54,17 @@ impl Default for LanternConfig {
             run_ticks: 4,
             light: 3,
             wanderers: 4,
+            start_gap: rules::START_GAP,
             wander_ticks: 14,
             noise: 6,
             bot: false,
             art: true,
         }
     }
+}
+
+fn default_gap(gap: &u32) -> bool {
+    *gap == rules::START_GAP
 }
 
 fn invalid(field: &str, problem: impl ToString) -> ConfigError {
@@ -105,6 +114,7 @@ impl Game for Lantern {
                 run_ticks: c.run_ticks,
                 light: c.light,
                 wanderers: c.wanderers,
+                start_gap: c.start_gap,
                 wander_ticks: c.wander_ticks,
                 noise: c.noise,
                 bot: c.bot,
@@ -116,7 +126,7 @@ impl Game for Lantern {
             let problem = format!(
                 "only {} cells are at least {} from the start, and not on the exit",
                 state.wanderers.len(),
-                rules::START_GAP
+                c.start_gap
             );
             return Err(invalid("wanderers", problem));
         }
@@ -128,6 +138,7 @@ impl Game for Lantern {
     }
 
     fn hash(s: &LanternState, h: &mut StateHasher) {
+        // `start_gap` is left out: it acts only at `init`, and the wanderers' starting cells it chose are hashed.
         let p = &s.params;
         for v in [
             p.width,
