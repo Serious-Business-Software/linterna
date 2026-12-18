@@ -6,6 +6,7 @@
   "run_ticks": 4,
   "light": 3,
   "wanderers": 4,
+  "start_gap": 6,
   "wander_ticks": 14,
   "noise": 6,
   "bot": false,
