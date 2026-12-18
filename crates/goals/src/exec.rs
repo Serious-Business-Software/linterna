@@ -61,22 +61,12 @@ pub fn run_one(
         (runner.run_item)(file, values, profile, run)
     })) {
         Ok(record) => record.map(|r| RunRecord { candidate, ..r }),
-        Err(payload) => {
-            let message = match (
-                payload.downcast_ref::<&str>(),
-                payload.downcast_ref::<String>(),
-            ) {
-                (Some(s), _) => (*s).to_string(),
-                (None, Some(s)) => s.clone(),
-                (None, None) => "a panic without a message".to_string(),
-            };
-            Err(GoalsError::RunPanicked {
-                candidate,
-                profile,
-                run,
-                message,
-            })
-        }
+        Err(payload) => Err(GoalsError::RunPanicked {
+            candidate,
+            profile,
+            run,
+            message: panic_message(payload.as_ref()),
+        }),
     }
 }
 
@@ -123,5 +113,17 @@ impl Executor for LocalPool {
             }
         }
         Ok(records)
+    }
+}
+
+/// A caught panic's message, for `GoalsError::RunPanicked`.
+pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+    match (
+        payload.downcast_ref::<&str>(),
+        payload.downcast_ref::<String>(),
+    ) {
+        (Some(s), _) => (*s).to_string(),
+        (None, Some(s)) => s.clone(),
+        (None, None) => "a panic without a message".to_string(),
     }
 }

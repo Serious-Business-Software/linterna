@@ -147,11 +147,20 @@ pub fn write_replays(
     for k in kept.iter_mut().take(KEEP_LIMIT) {
         let profile = names.iter().position(|n| **n == k.profile).unwrap_or(0) as u16;
         let path = format!("replays/{}-{}.json", k.profile, k.run);
-        let again = (runner.replay)(file, &e.candidate, profile, k.run, &dir.join(&path))?;
         let stored = e
             .records
             .iter()
             .find(|r| r.profile == profile && r.run == k.run);
+        // A panic in the game while recording is the run's panic, as in the run itself (rule 8).
+        let replay = || (runner.replay)(file, &e.candidate, profile, k.run, &dir.join(&path));
+        let again = std::panic::catch_unwind(std::panic::AssertUnwindSafe(replay)).map_err(
+            |payload| GoalsError::RunPanicked {
+                candidate: stored.map_or(0, |r| r.candidate),
+                profile,
+                run: k.run,
+                message: crate::exec::panic_message(payload.as_ref()),
+            },
+        )??;
         if stored.is_none_or(|r| r.final_hash != again.final_hash) {
             return Err(GoalsError::Nondeterministic { run: k.run });
         }

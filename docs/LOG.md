@@ -9273,3 +9273,13 @@ First failing test: `crates/app/tests/goals_query_paths.rs` (a fresh report quer
 Results: `cargo test -p app --test goals_query_paths --test goals_cli_tune` (5 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R3c] A panic while writing a kept replay is RunPanicked
+
+Plan: a deferred review minor. `keep::write_replays` re-runs kept runs with recording through `GoalRunner::replay` with no panic boundary, so a game that panicked only while recording (or a broken replay writer) aborted the whole command after the evaluation or tune, instead of becoming `GoalsError::RunPanicked` naming the run as a panic during the run itself does (rule 8). The re-run is now inside `catch_unwind`, and the panic-message extraction `exec::run_one` used is shared as `exec::panic_message`.
+
+First failing test: `crates/goals/tests/replay_panics.rs` (`write_replays` with a runner whose `replay` panics returns `RunPanicked` for the first kept run, with the panic's message); failed on the parent with the panic escaping `write_replays` (`Err("the panic escaped write_replays")`).
+
+Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
