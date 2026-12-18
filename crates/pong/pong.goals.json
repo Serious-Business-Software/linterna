@@ -28,7 +28,7 @@
   ],
   "params": [
     { "pointer": "/bot_reaction_ticks", "kind": "int", "min": "0", "max": "30", "step": "1" },
-    { "pointer": "/bot_speed", "kind": "fx", "encoding": "decimal", "min": "4", "max": "16", "step": "0.5" }
+    { "pointer": "/bot_speed", "kind": "fx", "encoding": "decimal", "min": "0.5", "max": "16", "step": "0.5" }
   ],
   "budget": { "runs_per_eval": 200, "max_runs": 20000 }
 }

@@ -9313,3 +9313,13 @@ First failing test: `crates/goals_remote/tests/ssh_idle_probe.rs` (two hosts, th
 Results: `cargo test -p goals_remote` (18 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-14b] Pong re-tuned over a wider bot_speed grid
+
+Plan: the main session's ruling on DG-14's Pong proposal: the tune stopped at `bot_speed` 4.0, the bottom of its grid, so the grid is widened downward (`0.5` to `16` by `0.5`; Pong refuses a speed of 0) and the tune re-run; a default is proposed only if the optimum is inside the grid. No default changes.
+
+First failing test: none new; this step changes only the data of `crates/pong/pong.goals.json`, which `crates/app/tests/goals_files_validate.rs` (DG-14) still resolves and evaluates.
+
+Results (`cargo build --release -p app --bin linterna`, then `./target/release/linterna goals tune crates/pong/pong.goals.json`, on this Mac with 13 jobs): converged after 9,600 of 20,000 runs in 4.05 s wall. Chosen: `bot_reaction_ticks` 22 (inside its 0 to 30 grid) with `bot_speed` left at its default 9, which is inside the widened grid too; the search took a different path from DG-14's because the grid's positions changed, and found an opponent that reacts later rather than moves slower. Held out (runs 1,000,000 to 1,000,399): base digest `760b64cbb5faabb1` (as in DG-14), chosen `49d3573455016653`; the novice's median points 1 to 3 (met, interval 3 to 4), the expert's wins 215 to 733 per mille (met, 687 to 774), the one-handed player's median returns 4 (missed, 4 to 5; no opponent setting helps). `reproduce` of the report: "reproduced: 2 evaluations match their records and digests". Proposal for the owner: Pong's `bot_reaction_ticks` from 8 to 22 with `bot_speed` unchanged (DG-14's `bot_speed` 4.0 also met both goals but sat on the old grid's edge). `cargo test -p app --test goals_files_validate` (2 passed).
+
+Gate flags: none.
