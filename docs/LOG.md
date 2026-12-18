@@ -9263,3 +9263,13 @@ First failing test: `crates/goals/tests/curve_extremes.rs` (progress values `i64
 Results: `cargo test -p goals --test curve_extremes --test curves` (4 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R3b] query reads only replays inside the report folder
+
+Plan: a deferred review minor. `goals query` joined each `kept[].path` from `report.json` to the report's folder unchecked, so an edited report could make it read any replay-shaped file on the machine (`../x.json`, or an absolute path, which `join` takes whole). A kept path must now be plain and relative (every component a normal name: no `..`, no root, no prefix), or the query fails naming the path; the writer only ever produces `replays/<profile>-<run>.json`.
+
+First failing test: `crates/app/tests/goals_query_paths.rs` (a fresh report queries; with its first kept path set to `../outside.json`, and to the absolute path of the same copied replay, the query fails naming the path and the folder); failed on the parent with `called Result::unwrap_err() on an Ok value: ()`.
+
+Results: `cargo test -p app --test goals_query_paths --test goals_cli_tune` (5 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

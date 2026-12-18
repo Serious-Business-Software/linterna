@@ -127,6 +127,13 @@ pub fn query(
         writeln!(err, "the report keeps no replays")?;
     }
     for (k, path) in kept {
+        // Only a plain relative path stays inside the folder, whatever an edited report says.
+        let plain = Path::new(path)
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+        if !plain {
+            bail!("kept replay {path} is not inside the report's folder");
+        }
         let (first, count) = (runner.query)(&folder.join(path), &args.condition)?;
         let line = serde_json::json!({
             "replay": path, "profile": k.profile, "run": k.run, "reasons": k.reasons,
