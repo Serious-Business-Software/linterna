@@ -10,6 +10,9 @@ use game::query::Condition;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+/// The most stops, metrics, profiles or heat maps a file may have: records store their numbers as `u16`.
+pub const MAX_LIST: usize = 256;
+
 /// A validated goals file with its defaults resolved; the report stores it and remote workers receive it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -97,6 +100,17 @@ pub fn resolve(
         match resolve_profile(name, profile) {
             Ok(p) => profiles.push(p),
             Err((field, reason)) => bad(format!("profiles.{name}{field}"), &reason),
+        }
+    }
+    let lists = [
+        ("run.stops", file.run.stops.len()),
+        ("metrics", file.metrics.len()),
+        ("profiles", file.profiles.len()),
+        ("report.heat_maps", file.report.heat_maps.len()),
+    ];
+    for (field, len) in lists {
+        if len > MAX_LIST {
+            bad(field.into(), &format!("at most {MAX_LIST} entries"));
         }
     }
     if !(1..=7200).contains(&file.run.max_seconds) {

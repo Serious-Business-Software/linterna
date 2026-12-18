@@ -9433,3 +9433,13 @@ First failing test: `crates/goals/tests/memory_bounds.rs` (a 100,000-long corrid
 Results: `cargo test -p goals -p goals_remote -p agent -p app --no-fail-fast` (440 passed, 0 failed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R4e] At most 256 stops, metrics, profiles and heat maps
+
+Plan: review round 4, finding 4. Records and resolved goals store a stop's, metric's, profile's and heat map's number as `u16` (`run.rs`, the stop that ended a run; `goal_check.rs`, a goal's metric and profile; `metrics.rs`, a position's map), cast with `as u16` from list positions that resolution never bounded, so a file with 65,537 of them would wrap and misattribute. Resolution now refuses more than `resolve::MAX_LIST` (256) entries in `run.stops`, `metrics`, `profiles` or `report.heat_maps`, naming the list.
+
+First failing test: `crates/goals/tests/list_caps.rs` (257 stops, metrics, profiles or heat maps are each refused with an `Invalid` error naming the list and 256; 256 stops resolve). On the parent it failed to compile (`E0432` no `MAX_LIST` in `goals::resolve`).
+
+Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
