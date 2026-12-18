@@ -145,7 +145,12 @@ impl Tuner<'_> {
                 }
                 self.budget.charge(cost);
                 let more = evaluate(self.file, self.runner, self.exec, c, start..end)?;
-                records.extend(more.records);
+                // Kept for prefix reuse, which needs only metrics: heat positions are drawn from reported
+                // (held-out) evaluations alone, so the search holds none.
+                records.extend(more.records.into_iter().map(|mut r| {
+                    r.positions = Vec::new();
+                    r
+                }));
                 let e = assemble(self.file, c, records)?;
                 self.done.insert(c.clone(), Ok((end, e.clone())));
                 (Outcome::Done(e), false, None)

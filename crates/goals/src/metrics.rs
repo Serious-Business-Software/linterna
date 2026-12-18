@@ -13,6 +13,10 @@ use game::{Event, Game};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
+/// The most heat-map positions a record keeps: the first ones, in event order, so the result stays deterministic.
+/// A long run full of matching events would otherwise hold one position per event and map.
+pub const MAX_POSITIONS: usize = 4096;
+
 /// The position stored for a heat-map event that had neither an emitted position nor a readable pointer: such
 /// events are counted and not mapped. No real position folds to it (a world position is below 2^58 in size).
 pub const UNMAPPED: [i64; 2] = [i64::MIN, i64::MIN];
@@ -142,7 +146,9 @@ impl Extractor {
                     (None, Some(p)) => position_at(cached(&mut json, session, run)?, p),
                     (None, None) => None,
                 };
-                self.positions.push((map as u16, at.unwrap_or(UNMAPPED)));
+                if self.positions.len() < MAX_POSITIONS {
+                    self.positions.push((map as u16, at.unwrap_or(UNMAPPED)));
+                }
             }
         }
         Ok(())

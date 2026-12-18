@@ -9423,3 +9423,13 @@ First failing test: `crates/goals_remote/tests/ssh_record_identity.rs` (fake wor
 Results: `cargo test -p goals_remote` (all passed, including `ssh_record_identity` with 3 tests); `cargo test -p app --test goals_remote_cli --test goals_worker_stops --test goals_worker_stop_says` (6 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R4d] Memory: heat positions capped per record, none cached by the search
+
+Plan: review round 4, finding 3. A record pushed one heat-map position per matching event and map (`metrics.rs`, the recorder's event loop), without bound, so a long run full of matching events could hold any amount; now it keeps at most `metrics::MAX_POSITIONS` (4,096), the first ones in event order, so the result stays deterministic. And the search (`tune.rs`, `Tuner::eval`) cached every candidate's evaluation with every record's positions for prefix reuse, which needs only the metrics: the records it keeps (and so the search's evaluations, including `TuneResult::evaluation` and `base`) now carry no heat positions. Heat maps are drawn only from reported evaluations, which in a tune are the held-out ones and keep their positions, so reports are unchanged. The search still keeps each candidate's records for prefix reuse (any screened candidate may be confirmed later), bounded in number by `budget.max_runs`.
+
+First failing test: `crates/goals/tests/memory_bounds.rs` (a 100,000-long corridor with eight heat maps on `jumped`: the record keeps exactly 4,096 positions, the first being each map's first jump; a tune with a heat map: the search's evaluations carry no positions and the held-out ones do). On the parent it failed to compile (`E0432` no `MAX_POSITIONS` in `goals::metrics`); with both changes reverted, "left: 5704" (positions kept) and "search evaluations carry no positions" failed.
+
+Results: `cargo test -p goals -p goals_remote -p agent -p app --no-fail-fast` (440 passed, 0 failed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
