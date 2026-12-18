@@ -64,12 +64,10 @@ pub(crate) fn executor(
         .map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
     let here = source(catalog, game, root);
     let clean = here.game_tree == Tree::Clean;
-    Ok(Exec::Remote(SshExecutor::new(
-        hosts.hosts,
-        &here.game_commit,
-        clean,
-        local,
-    )))
+    let probes = hosts.idle_probes;
+    Ok(Exec::Remote(
+        SshExecutor::new(hosts.hosts, &here.game_commit, clean, local).with_idle_probes(probes),
+    ))
 }
 
 /// `linterna goals worker`: reads a shard from `input`, runs it with the bot it names and writes its framed records

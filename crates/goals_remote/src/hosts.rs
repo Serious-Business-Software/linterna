@@ -1,6 +1,7 @@
 //! The hosts file (rule 21): the owner's machines a tune or evaluation may use, and how the coordinator reaches one.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::process::Command;
 
 /// One host of a hosts file.
@@ -28,6 +29,11 @@ pub struct Host {
 #[serde(deny_unknown_fields)]
 pub struct HostsFile {
     pub hosts: Vec<Host>,
+    /// By host name: a command run on that host before each batch is sent to it; the host takes the batch only if
+    /// the command exits 0 (the shared gate server, only when its gate queue is empty). Hosts not named always take
+    /// work.
+    #[serde(default)]
+    pub idle_probes: BTreeMap<String, String>,
 }
 
 fn default_timeout() -> u64 {
@@ -44,6 +50,15 @@ impl HostsFile {
                 _ => continue,
             };
             return Err(format!("host {}: {field} must be at least 1", h.name));
+        }
+        if let Some(name) = self
+            .idle_probes
+            .keys()
+            .find(|n| self.hosts.iter().all(|h| &h.name != *n))
+        {
+            return Err(format!(
+                "idle_probes names {name}, which is not one of the hosts"
+            ));
         }
         Ok(())
     }

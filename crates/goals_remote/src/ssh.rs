@@ -11,6 +11,7 @@ use goals::digest::digest;
 use goals::exec::{Batch, Executor, LocalPool, run_one};
 use goals::runner::GoalRunner;
 use goals::{GoalsError, ResolvedFile, RunRecord, STREAM_SAMPLE};
+use std::collections::BTreeMap;
 use std::io::{BufReader, Read, Write};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -33,6 +34,8 @@ pub struct SshExecutor {
     pub warnings: Vec<String>,
     /// Which hosts passed the checkout check, once checked.
     accepted: Option<Vec<bool>>,
+    /// By host name: run before each batch; the host takes it only if the probe exits 0.
+    idle_probes: BTreeMap<String, String>,
 }
 
 /// The output of a command, or `None` when it cannot run or fails.
@@ -83,7 +86,35 @@ impl SshExecutor {
             local,
             warnings: Vec::new(),
             accepted: None,
+            idle_probes: BTreeMap::new(),
         }
+    }
+
+    /// The executor with the hosts file's idle probes, by host name.
+    pub fn with_idle_probes(self, idle_probes: BTreeMap<String, String>) -> SshExecutor {
+        SshExecutor {
+            idle_probes,
+            ..self
+        }
+    }
+
+    /// Whether `host` may take a batch now: no probe, or its probe exits 0 within the check time.
+    fn idle(&mut self, host: &Host) -> bool {
+        let Some(probe) = self.idle_probes.get(&host.name) else {
+            return true;
+        };
+        let seconds = host.timeout_seconds.min(CHECK_SECONDS);
+        if output((self.launch)(host, probe), seconds).is_some() {
+            return true;
+        }
+        let warning = format!(
+            "host {} is busy (its idle probe failed); its share runs locally",
+            host.name
+        );
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
+        }
+        false
     }
 
     /// The executor with another way to reach hosts (tests use a local process).
@@ -249,6 +280,8 @@ impl Executor for SshExecutor {
             .filter(|(_, ok)| **ok)
             .map(|(h, _)| h.clone())
             .collect();
+        // Probed before each batch: a host busy now may be idle for the next one.
+        let hosts: Vec<Host> = hosts.into_iter().filter(|h| self.idle(h)).collect();
         if hosts.is_empty() {
             return self.local.run(runner, file, batch);
         }

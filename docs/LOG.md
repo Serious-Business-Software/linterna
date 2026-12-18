@@ -9303,3 +9303,13 @@ First failing test: `crates/app/tests/goals_worker_stops.rs`, against the real `
 Results: `cargo test -p app --test goals_worker_stops` (2 passed in 1.4 s); `cargo test -p goals_remote` (15 passed); `cargo test -p app --test goals_remote_cli` (3 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R3f] Idle probes: shared hosts take goal runs only when idle
+
+Plan: the owner settled open decision 2: goal runs may use the Macs any time and the shared Hetzner gate box only when its gate queue is empty. The hosts file gains `idle_probes`, a map from host name to a command run on that host (through the launcher, bounded like the checkout checks) before each batch is dispatched; a host whose probe does not exit 0 sits that batch out, its share running locally, with one warning however many batches find it busy. Probing per batch rather than once lets a host that frees up take later batches of a tune. `HostsFile::check` refuses a probe for a host the file does not list. The map sits beside `hosts` rather than in `Host`, whose struct literals the committed tests build. The decision is recorded in the contract (open decision 2, and decision 10 among the decisions) and described in `docs/goals-format.md` and `docs/GUIDE.md`; no real host is configured or contacted, and the gate server's actual probe command (its queue's status command) is left to the hosts file its operator writes.
+
+First failing test: `crates/goals_remote/tests/ssh_idle_probe.rs` (two hosts, the gate's probe a fake `true` or `false`: with `true` two batches give the local records with no warning; with `false` they still give the local records and one warning naming the host as busy; a probe for an unknown host is refused naming it and `idle_probes`); failed to compile on the parent (`E0599` no method `with_idle_probes` on `SshExecutor`, `E0609` no field `idle_probes` on `HostsFile`).
+
+Results: `cargo test -p goals_remote` (18 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
