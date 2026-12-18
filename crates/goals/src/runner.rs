@@ -87,6 +87,28 @@ impl GoalRunner {
             }
         }
     }
+
+    /// Re-resolves a stored resolution (a report's or a shard's) from its source, `stored.file`, whose `config` is
+    /// the base config it used, and requires the same result: only a resolution this runner makes itself runs, so a
+    /// tick limit, goal or profile edited after resolving is refused rather than trusted.
+    pub fn reload(&self, stored: &ResolvedFile) -> Result<ResolvedFile, GoalsError> {
+        let base = stored
+            .file
+            .config
+            .clone()
+            .unwrap_or_else(|| Value::Object(Default::default()));
+        let again = self.load(&stored.file, &base).map_err(|errors| {
+            let list: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+            let reason = format!("does not resolve from its source: {}", list.join("; "));
+            GoalsError::invalid("file", reason)
+        })?;
+        if again != *stored {
+            let reason =
+                "differs from what its source resolves to, so it was edited after resolving";
+            return Err(GoalsError::invalid("file", reason));
+        }
+        Ok(again)
+    }
 }
 
 /// The candidate's config: the resolved base config with the candidate's values applied by `apply_overrides`.

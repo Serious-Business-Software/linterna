@@ -46,7 +46,8 @@ pub fn serve(
         items: shard.items,
         candidates: shard.candidates,
     };
-    let records = LocalPool::new(jobs).run(runner, &shard.file, &batch)?;
+    let file = runner.reload(&shard.file)?;
+    let records = LocalPool::new(jobs).run(runner, &file, &batch)?;
     for record in &records {
         let line = serde_json::to_string(record).map_err(|e| GoalsError::Other(e.to_string()))?;
         writeln!(output, "{PREFIX}{line}").map_err(write_failed)?;

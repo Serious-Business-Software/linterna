@@ -9403,3 +9403,13 @@ First failing test: `crates/goals/tests/stat_bounds.rs` (percentile at 0, 100, 1
 Results: `cargo test -p goals` (87 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R4b] reproduce and the worker re-resolve the goals file from its source
+
+Plan: review round 4, finding 1 (main part). `reproduce` ran the report's stored `ResolvedFile` and the remote worker ran the shard's, trusting fields such as `max_ticks`, the goals' stats and the profiles that resolution computes, so a hand-edited report or a shard altered in transit could run with a tick limit of `u32::MAX` (a run that never ends) or a percentile resolution would refuse. The new `GoalRunner::reload` re-resolves a stored resolution from its source, `stored.file` (whose `config` is the base config it used), with `GoalRunner::load`, and refuses it with `GoalsError::Invalid` on field `file` when the source does not resolve or resolves to anything other than the stored resolution, so `max_ticks` and the rest are recomputed and checked. `reproduce` and `goals_remote::worker::serve` use it before running anything; a refused shard writes no records.
+
+First failing tests: `crates/goals/tests/reproduce_reresolves.rs` (a report with `max_ticks` set to `u32::MAX`, a goal's stat set to percentile 0, or `run.max_seconds` set to 1,000,000 in the stored file is refused naming the source; the untouched report reproduces). On the parent it hung on the first tampered report (runs with a tick limit of `u32::MAX` that never stop) and was stopped. `crates/goals_remote/tests/worker_reresolves.rs` (a shard with `max_ticks` set to `u32::MAX` is refused with no records written): with the worker's change reverted it failed with "called `Result::unwrap_err()` on an `Ok` value: 4".
+
+Results: `cargo test -p goals -p goals_remote -p agent -p app --no-fail-fast` (435 passed, 0 failed); `cargo clippy -p goals -p goals_remote -p app -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

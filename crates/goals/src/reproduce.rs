@@ -33,7 +33,7 @@ pub fn reproduce(
     if source.engine_tree != Tree::Clean || source.game_tree != Tree::Clean {
         warnings.push("the report was made from a dirty or unknown working tree, so reproduce cannot check the code".into());
     }
-    let file = &report.provenance.file;
+    let file = &runner.reload(&report.provenance.file)?;
     let digests = &report.provenance.digests;
     let named = digests.len() == report.evaluations.len()
         && digests
