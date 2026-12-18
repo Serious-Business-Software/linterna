@@ -9463,3 +9463,13 @@ First failing test: `crates/lantern/tests/start_gap_min.rs` (gap 0 refused namin
 Results: `cargo test -p lantern` (all passed, after the fixup); `cargo test -p app --test lantern_bot_delay` (pass); `cargo clippy -p lantern --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: data fixture line changed rather than added (`crates/lantern/lantern.goals.json`, `/start_gap` min "0" to "1", as the review asked; the line was added in this lane's DG-17b2, so nothing merged changes); committed test file edited by autosquash fixup into the unmerged DG-17b1 (`crates/lantern/tests/start_gap.rs`, gap 0 to 1 in two cases).
+
+## [DG-R4h] Wall-clock bounds loosened for a loaded gate server (record of fixups)
+
+Plan: review round 4, finding 7. Three tests bounded elapsed time tightly enough that a loaded gate server could fail them. By autosquash fixups into the unmerged commits that added them (both test files are this lane's): `crates/goals_remote/tests/ssh_bounded.rs` (DG-R1c) now allows 60 seconds instead of 15 for a lingering worker and for a hung host check, and its lingering worker and hung check now sleep 300 seconds instead of 30, so the bound still catches a coordinator that waits for them; `crates/app/tests/goals_worker_stops.rs` (DG-R3e) waits 60 seconds instead of 10 for a worker whose stdin closed, and its shard is 600,000 Pong runs instead of 60,000, so the worker cannot finish it naturally inside the bound in a release build. This commit only records them.
+
+First failing test: none (docs only; the fixups loosen bounds of existing tests, which passed before and after).
+
+Results: `cargo test -p goals_remote --test ssh_bounded` (4 passed in 6.03 s); `cargo test -p app --test goals_worker_stops` (2 passed in 1.63 s); after the autosquash rebase the tree was byte-identical to before it (`git diff` empty).
+
+Gate flags: committed test files edited by autosquash fixups into unmerged DG-R1c and DG-R3e (`crates/goals_remote/tests/ssh_bounded.rs`, `crates/app/tests/goals_worker_stops.rs`), as the review asked.
