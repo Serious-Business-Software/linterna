@@ -190,6 +190,13 @@ fn check_budget(file: &GoalsFile, profiles: u64, bad: &mut dyn FnMut(String, &st
     if file.params.is_empty() {
         return;
     }
+    // A tune's held-out evaluation runs `2 * runs_per_eval` per profile (rule 24), which rule 2 bounds too.
+    if n > MAX_RUNS / 2 {
+        bad(
+            "budget.runs_per_eval".into(),
+            "must be at most 500000 in a file with parameters (its held-out runs are twice that)",
+        );
+    }
     let minimum = 5 * u64::from(n) * profiles;
     match file.budget.max_runs {
         None => bad(

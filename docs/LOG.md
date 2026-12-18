@@ -9241,3 +9241,15 @@ First failing test: `crates/goals/tests/reproduce_digest_list.rs` (a fresh repor
 Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R2a] A tune's held-out runs stay within the run limit
+
+Plan: the second review round found that DG-R1b's limit of 1,000,000 runs per profile per evaluation cut a large tune short at its last step: rule 2 accepts `runs_per_eval` up to 1,000,000, but rule 24's held-out evaluation runs `2 * runs_per_eval`, so a file with `runs_per_eval` above 500,000 ran its whole search and then failed with no report (and the statistics' headroom was already exceeded there before DG-R1b). Loading now refuses `budget.runs_per_eval` above 500,000 in a file with parameters, naming the field; a file that is only evaluated keeps the whole range. `docs/goals-format.md` says so.
+
+Deferred from the round (minors, recorded for the main session): the agent now takes a document's `budget.jobs` (DG-R1d) with no upper bound, so an inline document with a huge `jobs` and many runs can try to start as many threads as runs; a shard that times out leaves its worker running on the host until it finishes (killing the local `ssh` does not stop it; a remote time limit needs a `timeout` the hosts may lack).
+
+First failing test: `crates/goals/tests/tune_held_out_limit.rs` (a file with a parameter and `runs_per_eval` 500,000 loads; 500,001 is refused naming `budget.runs_per_eval` and 500000; without parameters 500,001 loads); failed on the parent with `called Result::unwrap_err() on an Ok value` for 500,001.
+
+Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

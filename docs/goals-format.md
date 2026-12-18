@@ -130,7 +130,7 @@ A parameter is `{ "pointer": "/window", "kind": "int" or "fx", "encoding": "raw"
 
 `budget` is `{ "runs_per_eval": 200, "max_runs": 20000, "jobs": 8 }`:
 
-- `runs_per_eval` (default 200, 16 to 1,000,000): runs per profile in a full evaluation.
+- `runs_per_eval` (default 200, 16 to 1,000,000, or to 500,000 in a file with parameters, since a tune's held-out evaluation runs twice as many): runs per profile in a full evaluation.
 - `max_runs`: required for a file with parameters. Every evaluation costs its new runs times the number of profiles the goals name (`P`); a tune reserves `2 * (2 * runs_per_eval * P)` for its held-out confirmation, so `max_runs` must be at least `runs_per_eval * P + 4 * runs_per_eval * P`.
 - `jobs`: worker threads; the default is the machine's parallelism minus one.
 
