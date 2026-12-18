@@ -14,6 +14,10 @@ use std::path::Path;
 /// The most runs one `goals` command may spend, held-out reserve included; larger budgets belong to the command line.
 pub const AGENT_MAX_RUNS: u64 = 20_000;
 
+/// The most ticks one `goals` command may simulate (its runs times the file's tick limit): 20,000 one-minute runs at
+/// 60 ticks a second. Long runs, not only many, make a command too big for the agent.
+pub const AGENT_MAX_TICKS: u64 = 72_000_000;
+
 /// The provenance of a report the agent writes, from the game's type path and the root: `"unknown"` throughout
 /// (with the game's crate) unless the front end sets its own with [`Engine::with_goals_source`].
 pub fn unknown_source(type_path: &str, _root: &Path) -> Source {
@@ -68,6 +72,25 @@ fn check_cap(action: GoalsAction, file: &GoalsFile) -> Result<(), AgentError> {
     }
 }
 
+/// Refuses work whose runs could simulate more than [`AGENT_MAX_TICKS`]: an evaluation's runs, or a tune's whole
+/// budget, times the resolved tick limit.
+fn check_ticks(action: GoalsAction, file: &ResolvedFile) -> Result<(), AgentError> {
+    let n = u64::from(file.file.budget.runs_per_eval) * file.run_profiles.len() as u64;
+    let runs = match action {
+        GoalsAction::Tune => file.file.budget.max_runs.unwrap_or(5 * n),
+        _ => n,
+    };
+    let ticks = runs.saturating_mul(u64::from(file.max_ticks));
+    if ticks > AGENT_MAX_TICKS {
+        let message = format!(
+            "the work is {runs} runs of up to {} ticks ({ticks} ticks), over the agent's cap of {AGENT_MAX_TICKS} ticks; use `linterna goals` for longer runs",
+            file.max_ticks
+        );
+        return Err(error(ErrorCode::Limit, message));
+    }
+    Ok(())
+}
+
 impl Engine {
     /// Reads the goals document (exactly one of `path`, inside the root, and `inline`), finds its bot and resolves it.
     fn goals_file(
@@ -112,6 +135,7 @@ impl Engine {
                     format!("the goals document has problems: {}", lines.join("; ")),
                 )
             })?;
+        check_ticks(action, &resolved)?;
         Ok((
             name.unwrap_or_else(|| format!("inline-{}", file.game)),
             runner,

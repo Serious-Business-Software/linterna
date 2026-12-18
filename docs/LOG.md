@@ -9443,3 +9443,13 @@ First failing test: `crates/goals/tests/list_caps.rs` (257 stops, metrics, profi
 Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R4f] The agent caps a goals command's ticks, not only its runs
+
+Plan: review round 4, finding 5. The agent's `goals` command capped runs (`AGENT_MAX_RUNS`, 20,000) but not their length, so 20,000 runs of the 7,200-second limit (8.6 billion ticks at 60 Hz) passed. Now, once the file resolves (so its tick limit is known), `check_ticks` refuses with `ErrorCode::Limit` work over `AGENT_MAX_TICKS` (72,000,000: 20,000 one-minute runs at 60 Hz), counted as an evaluation's runs (runs per eval times the profiles the goals name) or a tune's whole `budget.max_runs`, times `max_ticks`. The message names the runs, the ticks and the cap.
+
+First failing test: `crates/agent/tests/goals_tick_cap.rs` (a tune with `max_runs` 20,000 of 7,200-second runs, and an evaluation of 1,000 such runs, are refused with `Limit` naming ticks). On the parent it failed to compile (`E0432` no `AGENT_MAX_TICKS` in `agent`).
+
+Results: `cargo test -p agent` (89 passed, 0 failed); `cargo clippy -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
