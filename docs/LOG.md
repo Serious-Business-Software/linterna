@@ -9283,3 +9283,13 @@ First failing test: `crates/goals/tests/replay_panics.rs` (`write_replays` with 
 Results: `cargo test -p goals` (all passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R3d] A goals file cannot ask for a thread per run
+
+Plan: a review minor from round 2. Since DG-R1d the agent takes a document's `budget.jobs`, which rule 2 only refuses at 0, and `LocalPool` starts `min(jobs, items)` scoped threads, so an inline document with `"jobs": 100000` and 20,000 runs could try to start 20,000 threads (a panic past the process limit, a swamped machine below it). `goals::exec::cap_jobs` clamps a file's thread count to 1..=the machine's parallelism; the agent and the command line apply it to `budget.jobs`, while `--jobs`, the person's own choice, is not capped. Thread counts never change records (rule 17).
+
+First failing test: `crates/goals/tests/jobs_cap.rs` (`cap_jobs(100000)` is the machine's parallelism, `cap_jobs(1)` is 1 and `cap_jobs(0)` is 1); failed to compile on the parent (`E0432` unresolved import `goals::exec::cap_jobs`).
+
+Results: `cargo test -p goals --test jobs_cap` (1 passed); `cargo test -p app --test goals_file_jobs` (1 passed); `cargo test -p agent --test goals_command` (3 passed); `cargo clippy -p goals -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

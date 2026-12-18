@@ -127,3 +127,10 @@ pub(crate) fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
         (None, None) => "a panic without a message".to_string(),
     }
 }
+
+/// A thread count from a goals file (`budget.jobs`), at least 1 and at most the machine's parallelism, so a file
+/// cannot ask for a thread per run; `--jobs` on the command line is the person's own choice and is not capped.
+pub fn cap_jobs(jobs: u32) -> u32 {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    jobs.clamp(1, u32::try_from(cores).unwrap_or(u32::MAX))
+}

@@ -197,5 +197,5 @@ pub fn bench(
 
 /// `--jobs`, else the file's `budget.jobs` (rule 17); `None` leaves the default.
 pub(crate) fn jobs(flag: Option<u32>, file: &goals::ResolvedFile) -> Option<u32> {
-    flag.or(file.file.budget.jobs)
+    flag.or(file.file.budget.jobs.map(goals::exec::cap_jobs))
 }

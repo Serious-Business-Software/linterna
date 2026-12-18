@@ -135,7 +135,7 @@ impl Engine {
             }
         };
         let source = (self.goals_source)(entry.type_path, &root);
-        let mut pool = LocalPool::new(file.file.budget.jobs);
+        let mut pool = LocalPool::new(file.file.budget.jobs.map(goals::exec::cap_jobs));
         let mut report = match action {
             GoalsAction::Evaluate => {
                 let n = file.file.budget.runs_per_eval;
