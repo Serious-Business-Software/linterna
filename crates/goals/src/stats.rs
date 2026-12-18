@@ -75,7 +75,7 @@ pub fn ranks(n: u32, p: u32) -> (u32, i64, i64) {
 
 /// The `p`-th percentile of `values` with its interval (rule 13). With `censoring` (a `TimeTo` metric) a missing
 /// value is a run that never reached its stop, ranked after every run that did; otherwise it is left out and
-/// counted as missing.
+/// counted as missing. A `p` outside 1..=99 (a resolved file refuses one, a hand-edited report need not) has no data.
 pub fn percentile(values: &[Option<i64>], p: u32, censoring: bool) -> Summary {
     let mut reached: Vec<i64> = values.iter().flatten().copied().collect();
     reached.sort_unstable();
@@ -83,7 +83,7 @@ pub fn percentile(values: &[Option<i64>], p: u32, censoring: bool) -> Summary {
     let (censored, missing) = if censoring { (absent, 0) } else { (0, absent) };
     let m = reached.len() as i64;
     let n = m + i64::from(censored);
-    if n == 0 {
+    if n == 0 || !(1..=99).contains(&p) {
         return Summary {
             estimate: Estimate::NoData,
             interval: [Bound::Open; 2],

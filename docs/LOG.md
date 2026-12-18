@@ -9393,3 +9393,13 @@ First failing test: none; docs only. The documented command was run: `./target/r
 Results: as above.
 
 Gate flags: none.
+
+## [DG-R4a] Percentiles outside 1..=99 and missing metrics do not panic
+
+Plan: review round 4, finding 1 (part). `stats::percentile` computed `100 - p` in `u64` and indexed the values at rank `k - 1`: a `p` above 100 overflowed (`stats.rs:64`) and a `p` of 0 gave rank 0, read at index `usize::MAX` (`stats.rs:97`). Resolution refuses such a `p`, but a hand-edited report or shard does not pass through resolution (the re-resolution of DG-R4b closes that too). Now `percentile` gives no data for `p` outside 1..=99. And `status::goal_result` indexed `metric_names` and each record's `metrics` by the goal's metric number (`status.rs:122`), panicking when either was short: the new `try_goal_result` returns `GoalsError::Invalid` naming the metric, and `evaluate` uses it, so a malformed record or file fails the evaluation with an error. `goal_result` keeps its signature (committed tests call it) and, instead of panicking, gives no data and an uncertain status with the reason in its warning.
+
+First failing test: `crates/goals/tests/stat_bounds.rs` (percentile at 0, 100, 101, 1000 and `u32::MAX`, censored or not, has no data; a goal naming metric 7, and a record with no metrics, are errors from `try_goal_result`, while `goal_result` gives no data with a warning naming the metric). On the parent it failed to compile (`E0432` no `try_goal_result` in `goals::status`).
+
+Results: `cargo test -p goals` (87 passed); `cargo clippy -p goals --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

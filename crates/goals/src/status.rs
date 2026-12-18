@@ -1,6 +1,7 @@
 //! A goal's result over one candidate's runs, its status against the target, and the candidate's loss (rules 13 to
 //! 16).
 
+use crate::GoalsError;
 use crate::file::{MetricSpec, Predicate, Stat, Target};
 use crate::rates::{rate, wilson};
 use crate::record::RunRecord;
@@ -111,17 +112,49 @@ pub fn loss(file: &ResolvedFile, results: &[GoalResult]) -> u64 {
         .sum()
 }
 
-/// The goal's result over `records` (those of the goal's profile are used, in order).
+/// The goal's result over `records` (those of the goal's profile are used, in order). A goal naming a metric the
+/// file or a record lacks has no data and says why in its warning; [`try_goal_result`] makes that an error.
 pub fn goal_result(file: &ResolvedFile, goal: &ResolvedGoal, records: &[RunRecord]) -> GoalResult {
+    try_goal_result(file, goal, records).unwrap_or_else(|e| GoalResult {
+        estimate: Estimate::NoData,
+        interval: [Bound::Open; 2],
+        status: Status::Uncertain,
+        runs: 0,
+        censored: 0,
+        missing: 0,
+        warning: Some(e.to_string()),
+    })
+}
+
+/// [`goal_result`], or an error when the goal names a metric the file or a record lacks.
+pub fn try_goal_result(
+    file: &ResolvedFile,
+    goal: &ResolvedGoal,
+    records: &[RunRecord],
+) -> Result<GoalResult, GoalsError> {
+    let index = usize::from(goal.metric);
+    let lacking = |what: &str| GoalsError::Invalid {
+        field: format!("goals[{}].metric", goal.name),
+        reason: format!("metric {index} is not in the {what}"),
+    };
+    let name = file
+        .metric_names
+        .get(index)
+        .ok_or_else(|| lacking("file"))?;
+    let spec = file.file.metrics.get(name).ok_or_else(|| lacking("file"))?;
     let runs: Vec<&RunRecord> = records
         .iter()
         .filter(|r| r.profile == goal.profile)
         .collect();
-    let values: Vec<Option<i64>> = runs
+    let values = runs
         .iter()
-        .map(|r| r.metrics[usize::from(goal.metric)])
-        .collect();
-    let spec = &file.file.metrics[&file.metric_names[usize::from(goal.metric)]];
+        .map(|r| {
+            r.metrics
+                .get(index)
+                .copied()
+                .ok_or_else(|| lacking("records"))
+        })
+        .collect::<Result<Vec<Option<i64>>, GoalsError>>()?;
     let censoring = matches!(spec, MetricSpec::TimeTo(_));
     let mut warning = None;
     let summary = match &goal.stat {
@@ -147,7 +180,7 @@ pub fn goal_result(file: &ResolvedFile, goal: &ResolvedGoal, records: &[RunRecor
         _ if !enough => Status::Uncertain,
         _ => status_of(&summary.interval, &goal.target),
     };
-    GoalResult {
+    Ok(GoalResult {
         estimate: summary.estimate,
         interval: summary.interval,
         status,
@@ -155,7 +188,7 @@ pub fn goal_result(file: &ResolvedFile, goal: &ResolvedGoal, records: &[RunRecor
         censored: summary.censored,
         missing: summary.missing,
         warning,
-    }
+    })
 }
 
 /// A rate's summary: every run counts in `n`, and a run without a value never matches (rule 14).

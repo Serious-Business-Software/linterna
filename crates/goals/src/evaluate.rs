@@ -8,7 +8,7 @@ use crate::param::Candidate;
 use crate::record::{RunRecord, hash_in, hash_out};
 use crate::resolve::ResolvedFile;
 use crate::runner::GoalRunner;
-use crate::status::{GoalResult, goal_result, loss};
+use crate::status::{GoalResult, loss, try_goal_result};
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -83,11 +83,11 @@ pub fn evaluate_many(
         .take(candidates.len())
     {
         recheck(runner, file, &batch, chunk)?;
-        let goals: Vec<GoalResult> = file
+        let goals = file
             .goals
             .iter()
-            .map(|g| goal_result(file, g, chunk))
-            .collect();
+            .map(|g| try_goal_result(file, g, chunk))
+            .collect::<Result<Vec<GoalResult>, GoalsError>>()?;
         out.push(Evaluation {
             candidate: candidates[c].clone(),
             records: chunk.to_vec(),
@@ -130,11 +130,11 @@ pub fn assemble(
     mut records: Vec<RunRecord>,
 ) -> Result<Evaluation, GoalsError> {
     records.sort_by_key(|r| (r.profile, r.run));
-    let goals: Vec<GoalResult> = file
+    let goals = file
         .goals
         .iter()
-        .map(|g| goal_result(file, g, &records))
-        .collect();
+        .map(|g| try_goal_result(file, g, &records))
+        .collect::<Result<Vec<GoalResult>, GoalsError>>()?;
     Ok(Evaluation {
         candidate: candidate.clone(),
         loss: loss(file, &goals),
