@@ -38,6 +38,29 @@ pub struct SshExecutor {
     idle_probes: BTreeMap<String, String>,
 }
 
+/// Checks that `records` are the `items` asked for, in order, each with one value per metric.
+fn same_items(
+    items: &[(u32, u16, u32)],
+    records: &[RunRecord],
+    metrics: usize,
+) -> Result<(), String> {
+    for (k, (item, r)) in items.iter().zip(records).enumerate() {
+        if (r.candidate, r.profile, r.run) != *item {
+            return Err(format!(
+                "record {k} is {:?}, not the item {item:?} asked for",
+                (r.candidate, r.profile, r.run)
+            ));
+        }
+        if r.metrics.len() != metrics {
+            return Err(format!(
+                "record {k} has {} metric values, not {metrics}",
+                r.metrics.len()
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Whether a probe exits 0 (`Some(true)`) or not (`Some(false)`), or `None` when it cannot run or does not finish
 /// within `seconds` (it is then killed).
 fn answer(mut c: Command, seconds: u64) -> Option<bool> {
@@ -250,7 +273,10 @@ impl SshExecutor {
                 Duration::ZERO
             },
         );
-        result.map_err(|_| format!("no answer within {} seconds", host.timeout_seconds))?
+        let records =
+            result.map_err(|_| format!("no answer within {} seconds", host.timeout_seconds))??;
+        same_items(items, &records, file.metric_names.len())?;
+        Ok(records)
     }
 
     /// Re-runs the shard's sampled items locally: those whose sample value is 0 modulo 64, and at least the 4 lowest.

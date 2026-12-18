@@ -9413,3 +9413,13 @@ First failing tests: `crates/goals/tests/reproduce_reresolves.rs` (a report with
 Results: `cargo test -p goals -p goals_remote -p agent -p app --no-fail-fast` (435 passed, 0 failed); `cargo clippy -p goals -p goals_remote -p app -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [DG-R4c] The coordinator checks each record is its item; frame lines are bounded
+
+Plan: review round 4, finding 2. The coordinator merged a host's records by position (`ssh.rs`, after `remote`), checking only the count (`frame.rs`) and a sample of re-runs, so a worker could label records with other runs or send the wrong number of metric values, and only a sampled item would notice. Now `remote` requires each `records[k]` to have the `(candidate, profile, run)` of `items[k]` and one value per metric of the file (`same_items`); otherwise the host failed and its share runs locally, as for any other failure. And `read_records` read whole lines with `BufRead::lines`, so one line without a newline could make the coordinator hold any amount: it now reads at most `MAX_LINE` (4 MiB) bytes per line and refuses a longer one with `FrameError::LineTooLong` (framed or not), and a line that is not UTF-8 with `FrameError::NotText`.
+
+First failing test: `crates/goals_remote/tests/ssh_record_identity.rs` (fake workers that relabel every record's run, drop its metrics, or add a metric value: the result equals the local one and a warning says the host failed; a 4 MiB + 1 byte line, framed or not, is `LineTooLong` at line 1). On the parent it failed to compile (`E0432` no `MAX_LINE` in `goals_remote::frame`); with only the record check disabled, the relabelling worker made the run fail with `RemoteDivergence { host: "relabel", item: 1 }` (caught by a sampled re-run, as an error rather than a fallback, and only because item 1 was sampled).
+
+Results: `cargo test -p goals_remote` (all passed, including `ssh_record_identity` with 3 tests); `cargo test -p app --test goals_remote_cli --test goals_worker_stops --test goals_worker_stop_says` (6 passed); `cargo clippy -p goals_remote -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
