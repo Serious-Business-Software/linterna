@@ -38,6 +38,16 @@ pub struct SshExecutor {
     idle_probes: BTreeMap<String, String>,
 }
 
+/// Whether a probe exits 0 (`Some(true)`) or not (`Some(false)`), or `None` when it cannot run or does not finish
+/// within `seconds` (it is then killed).
+fn answer(mut c: Command, seconds: u64) -> Option<bool> {
+    c.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    let mut child = c.spawn().ok()?;
+    reap(&mut child, Duration::from_secs(seconds)).map(|status| status.success())
+}
+
 /// The output of a command, or `None` when it cannot run or fails.
 /// Waits at most `seconds` for its output and `GRACE` more for it to exit; a command that takes longer is killed.
 fn output(mut c: Command, seconds: u64) -> Option<String> {
@@ -98,23 +108,49 @@ impl SshExecutor {
         }
     }
 
-    /// Whether `host` may take a batch now: no probe, or its probe exits 0 within the check time.
-    fn idle(&mut self, host: &Host) -> bool {
-        let Some(probe) = self.idle_probes.get(&host.name) else {
-            return true;
-        };
-        let seconds = host.timeout_seconds.min(CHECK_SECONDS);
-        if output((self.launch)(host, probe), seconds).is_some() {
-            return true;
+    /// Which of the accepted hosts (by index) may take a batch now, their probes run in parallel: no probe, or a
+    /// probe that exits 0 within the check time. A probe that does not answer in time refuses its host for good.
+    fn idle(&mut self, accepted: &[usize]) -> Vec<usize> {
+        let launch = self.launch;
+        let answers: Vec<Option<bool>> = std::thread::scope(|scope| {
+            let asks: Vec<_> = accepted
+                .iter()
+                .map(|&i| {
+                    let host = &self.hosts[i];
+                    let probe = self.idle_probes.get(&host.name);
+                    let seconds = host.timeout_seconds.min(CHECK_SECONDS);
+                    scope.spawn(move || {
+                        probe.map_or(Some(true), |p| answer(launch(host, p), seconds))
+                    })
+                })
+                .collect();
+            asks.into_iter().map(|a| a.join().unwrap_or(None)).collect()
+        });
+        let mut idle = Vec::new();
+        for (&i, answer) in accepted.iter().zip(answers) {
+            let name = &self.hosts[i].name;
+            let warning = match answer {
+                Some(true) => {
+                    idle.push(i);
+                    continue;
+                }
+                Some(false) => {
+                    format!("host {name} is busy (its idle probe failed); its share runs locally")
+                }
+                None => {
+                    if let Some(accepted) = &mut self.accepted {
+                        accepted[i] = false;
+                    }
+                    format!(
+                        "host {name} did not answer its idle probe in time; it is not used again this run"
+                    )
+                }
+            };
+            if !self.warnings.contains(&warning) {
+                self.warnings.push(warning);
+            }
         }
-        let warning = format!(
-            "host {} is busy (its idle probe failed); its share runs locally",
-            host.name
-        );
-        if !self.warnings.contains(&warning) {
-            self.warnings.push(warning);
-        }
-        false
+        idle
     }
 
     /// The executor with another way to reach hosts (tests use a local process).
@@ -272,16 +308,13 @@ impl Executor for SshExecutor {
         file: &ResolvedFile,
         batch: &Batch,
     ) -> Result<Vec<RunRecord>, GoalsError> {
-        let accepted = self.check_hosts();
-        let hosts: Vec<Host> = self
-            .hosts
-            .iter()
-            .zip(&accepted)
-            .filter(|(_, ok)| **ok)
-            .map(|(h, _)| h.clone())
+        let accepted: Vec<usize> = (self.check_hosts().iter().enumerate())
+            .filter_map(|(i, ok)| ok.then_some(i))
             .collect();
         // Probed before each batch: a host busy now may be idle for the next one.
-        let hosts: Vec<Host> = hosts.into_iter().filter(|h| self.idle(h)).collect();
+        let hosts: Vec<Host> = (self.idle(&accepted).into_iter())
+            .map(|i| self.hosts[i].clone())
+            .collect();
         if hosts.is_empty() {
             return self.local.run(runner, file, batch);
         }

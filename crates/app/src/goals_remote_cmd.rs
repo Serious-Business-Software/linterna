@@ -110,6 +110,10 @@ pub fn worker_on_stdin(
     drop(stdin);
     std::thread::spawn(|| {
         let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        eprintln!(
+            "goals worker: stdin closed before the shard finished (the coordinator gave up, or a wrapper or `ssh -n` \
+             detached stdin); stopping"
+        );
         std::process::exit(3);
     });
     worker(catalog, args, &serde_json::to_vec(&shard)?[..], output)

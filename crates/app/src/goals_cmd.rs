@@ -19,7 +19,8 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 /// Runs a `goals` command in the current directory, with progress on stderr and results on stdout.
 pub fn run(catalog: &Catalog, args: GoalsArgs) -> anyhow::Result<()> {
     let root = std::env::current_dir()?;
-    let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
+    // Stderr is locked per write, not held: a worker's stdin watcher (and any other thread) may need it.
+    let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr());
     let remote = args.remote.as_deref();
     let remote_ok = !args.bench
         && matches!(
