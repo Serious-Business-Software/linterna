@@ -9473,3 +9473,11 @@ First failing test: none (docs only; the fixups loosen bounds of existing tests,
 Results: `cargo test -p goals_remote --test ssh_bounded` (4 passed in 6.03 s); `cargo test -p app --test goals_worker_stops` (2 passed in 1.63 s); after the autosquash rebase the tree was byte-identical to before it (`git diff` empty).
 
 Gate flags: committed test files edited by autosquash fixups into unmerged DG-R1c and DG-R3e (`crates/goals_remote/tests/ssh_bounded.rs`, `crates/app/tests/goals_worker_stops.rs`), as the review asked.
+
+## [GSP-1] Gate timings in the log
+
+Plan: first step of the gate speed-up lane (GSP, since GS was taken by the games split). The report file has a timing table, but gogate deletes the job directory with the report, so a gate's log (`gate logs <id>`) never showed where its 30 to 37 minutes went. The gate now prints its timing table as `[time] <seconds> s <check>` lines before the verdict, and every cargo command it runs (fmt, clippy, the minimal-feature checks, cargo deny, red_green's builds, the suite, the answer key) prints its own wall time and the checkout it ran in. Nothing a check decides changes. Measured on worker-1 before this step (g-996, two gates sharing the box, total 2006 s): static 191 s, red_green 56 s, tests 1017 s, answer_key 675 s, determinism 67 s. First failing test: `xtask/tests/gate_timing_log.rs`, which does not compile on the parent (`Report::timing_lines`, `timed_line` and `command_label` are missing).
+
+Results: `cargo test -p xtask --test gate_timing_log --test gate_timing` (pass); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -24,6 +24,22 @@ pub struct Report {
     last: Option<Instant>,
 }
 
+/// One log line with a wall time: `[time] 12.3 s <what>`.
+pub fn timed_line(what: &str, seconds: f64) -> String {
+    format!("[time] {seconds:.1} s {what}")
+}
+
+/// A command's log label: the program and its arguments, then the checkout it ran in (the last path component, such
+/// as `gate-<sha>` or `gate-answer-<sha>`), so parent, candidate and answer-key runs can be told apart.
+pub fn command_label(program: &str, args: &[&str], dir: &Path) -> String {
+    let checkout = dir.file_name().map(|n| n.to_string_lossy().into_owned());
+    format!(
+        "{program} {} (in {})",
+        args.join(" "),
+        checkout.unwrap_or_default()
+    )
+}
+
 /// A detail as one table cell: `|`, newlines and carriage returns escaped.
 fn escape(detail: &str) -> String {
     detail
@@ -80,6 +96,18 @@ impl Report {
             (false, Tier::Step) => "GATE: PASS (step tier)",
             (false, Tier::Full) => "GATE: PASS (full tier)",
         }
+    }
+
+    /// The timing table as log lines (`[time] <seconds> s <check>`), total last, so a gate's log shows where its time
+    /// went without the report file, which the gate server deletes with the job.
+    pub fn timing_lines(&self) -> Vec<String> {
+        let total = self.started.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let total = ("total".to_string(), total);
+        self.timings
+            .iter()
+            .chain([&total])
+            .map(|(what, secs)| timed_line(what, *secs))
+            .collect()
     }
 
     pub fn write(&self, path: &Path, tier: Tier) -> Result<()> {

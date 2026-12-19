@@ -325,7 +325,14 @@ fn cargo_stdout(dir: &Path, args: &[&str], target: &Path) -> (bool, String, Stri
     cmd.current_dir(dir)
         .args(args)
         .env("CARGO_TARGET_DIR", target);
-    match cmd.output() {
+    let started = std::time::Instant::now();
+    let ran = cmd.output();
+    let label = crate::gate::report::command_label("cargo", args, dir);
+    println!(
+        "{}",
+        crate::gate::report::timed_line(&label, started.elapsed().as_secs_f64())
+    );
+    match ran {
         Ok(o) => (
             o.status.success(),
             String::from_utf8_lossy(&o.stdout).into_owned(),

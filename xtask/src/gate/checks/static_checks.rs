@@ -383,11 +383,14 @@ fn run(dir: &Path, program: &str, args: &[&str], target: Option<&Path>) -> Resul
     if let Some(target) = target {
         cmd.env("CARGO_TARGET_DIR", target);
     }
-    let out = cmd
-        .current_dir(dir)
-        .args(args)
-        .output()
-        .map_err(|e| format!("{program}: {e}"))?;
+    let started = std::time::Instant::now();
+    let out = cmd.current_dir(dir).args(args).output();
+    let label = crate::gate::report::command_label(program, args, dir);
+    println!(
+        "{}",
+        crate::gate::report::timed_line(&label, started.elapsed().as_secs_f64())
+    );
+    let out = out.map_err(|e| format!("{program}: {e}"))?;
     if out.status.success() {
         return Ok(());
     }

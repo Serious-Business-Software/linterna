@@ -448,6 +448,9 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     if let Some(json) = &args.emit_json {
         std::fs::write(json, remote::emit(&report).to_string())?;
     }
+    for line in report.timing_lines() {
+        println!("{line}");
+    }
     println!("report: {}\n{}", path.display(), report.verdict(tier));
     if !args.keep_worktrees
         && !shipped

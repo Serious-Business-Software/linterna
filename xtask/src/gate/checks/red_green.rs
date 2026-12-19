@@ -119,7 +119,14 @@ pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, 
         Some(t) => cmd.env("CARGO_TARGET_DIR", t),
         None => cmd.env_remove("CARGO_TARGET_DIR"),
     };
-    match cmd.output() {
+    let started = std::time::Instant::now();
+    let ran = cmd.output();
+    let label = crate::gate::report::command_label("cargo", args, dir);
+    println!(
+        "{}",
+        crate::gate::report::timed_line(&label, started.elapsed().as_secs_f64())
+    );
+    match ran {
         Ok(o) => {
             let text = format!(
                 "{}{}",
