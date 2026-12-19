@@ -121,6 +121,24 @@ fn config_text() -> Result<Option<String>> {
 
 type StageRow = (String, Status, String, f64);
 
+/// The reviewer lists each check takes, built once so the sequential gate and the parallel stage pass the same ones:
+/// red_green treats `--allow-protected-edits` test files as authorized edits, and the answer key allows
+/// `--allow-answer-key-failure` tests and keeps the candidate's `--allow-protected-edits` test files.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckLists {
+    pub red_green_allowed: Vec<String>,
+    pub answer_failures: Vec<String>,
+    pub answer_kept: Vec<String>,
+}
+
+pub fn check_lists(args: &GateArgs) -> CheckLists {
+    CheckLists {
+        red_green_allowed: args.allow_protected_edits.clone(),
+        answer_failures: args.allow_answer_key_failure.clone(),
+        answer_kept: args.allow_protected_edits.clone(),
+    }
+}
+
 fn take_row(rows: &mut Vec<StageRow>, id: &str) -> Option<StageRow> {
     let at = rows.iter().position(|r| r.0 == id)?;
     Some(rows.remove(at))
@@ -141,8 +159,7 @@ fn run_stage(
     parent: &str,
     candidate: &str,
     flags: &checks::red_green::RedFlags,
-    allowed: &[String],
-    kept: &[String],
+    lists: &CheckLists,
 ) -> Vec<StageRow> {
     let (repo_static, candidate_static) = (repo.to_path_buf(), candidate.to_string());
     let cw = git::worktree(repo, candidate).unwrap_or_else(|_| repo.join("target/missing"));
@@ -163,7 +180,7 @@ fn run_stage(
         parent.to_string(),
         candidate.to_string(),
     );
-    let (flags, allowed_red) = (flags.clone(), allowed.to_vec());
+    let (flags, allowed_red) = (flags.clone(), lists.red_green_allowed.clone());
     let red_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
         let mut local = Report::default();
         local.start_clock();
@@ -182,7 +199,7 @@ fn run_stage(
         parent.to_string(),
         candidate.to_string(),
     );
-    let (allowed, kept) = (allowed.to_vec(), kept.to_vec());
+    let (allowed, kept) = (lists.answer_failures.clone(), lists.answer_kept.clone());
     let tests_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
         let mut local = Report::default();
         local.start_clock();
@@ -348,19 +365,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         coverage_only: args.coverage_only.clone(),
         refactor: args.refactor.clone(),
     };
+    let lists = check_lists(args);
     let mut staged: Option<Vec<StageRow>> = None;
     for Entry { id, active } in registry.checks.iter().filter(|_| !(shipped && ready)) {
         env::reap_children();
         changed(&mut report, "repository");
         if staged_stage && parallel::STAGE.contains(&id.as_str()) && staged.is_none() {
-            staged = Some(run_stage(
-                &repo,
-                parent,
-                candidate,
-                &red_flags,
-                &args.allow_answer_key_failure,
-                &args.allow_protected_edits,
-            ));
+            staged = Some(run_stage(&repo, parent, candidate, &red_flags, &lists));
         }
         if staged_stage && parallel::STAGE.contains(&id.as_str()) {
             let rows = staged
@@ -420,15 +431,15 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 &repo,
                 (parent, candidate),
                 &red_flags,
-                &args.allow_protected_edits,
+                &lists.red_green_allowed,
                 None,
             ),
             ("tests", ..) => checks::tests::check(
                 &mut report,
                 &repo,
                 (parent, candidate),
-                &args.allow_answer_key_failure,
-                &args.allow_protected_edits,
+                &lists.answer_failures,
+                &lists.answer_kept,
             ),
             ("static", ..) => checks::static_checks::check(&mut report, &repo, candidate),
             ("determinism", ..) => {

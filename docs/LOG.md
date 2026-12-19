@@ -9520,3 +9520,11 @@ First failing test: none. The layout is checked by the gate's `harness` row (eve
 Results: on the Mac, `cargo test --workspace` with GSP-3a to 3c applied: 3961 passed, 0 failed, the same count as before; the gate's size, protected (with the overrides below), harness and targets checks pass on this commit.
 
 Gate flags: `--no-test-reason "test layout only: merges each listed crate's integration tests into one binary; the harness row and the unchanged test count check it"` and `--allow-protected-edits` for each manifest: `crates/nav/Cargo.toml`, `crates/netplay/Cargo.toml`, `crates/physics/Cargo.toml`, `crates/playground/Cargo.toml`, `crates/pong/Cargo.toml`, `crates/render/Cargo.toml`, `crates/replay/Cargo.toml`, `crates/samples/Cargo.toml`, `crates/scene/Cargo.toml`, `crates/sim/Cargo.toml`, `crates/skel/Cargo.toml`, `crates/starter/Cargo.toml`, `crates/teatime/Cargo.toml`, `crates/ui/Cargo.toml`, `crates/web/Cargo.toml`, `crates/world/Cargo.toml`.
+
+## [GSP-4] The parallel stage passes red_green the protected edits
+
+Plan: in the parallel stage, `run_stage` handed red_green the `--allow-answer-key-failure` names where the sequential gate hands it the `--allow-protected-edits` files. A step whose reviewer authorized an edited test file would pass red_green sequentially and fail it in the stage (and an answer-key name would be read as a file path). It never mattered because the stage ran only on the retired Modal path, but GSP-5 turns it on for the gate servers. Both paths now take their lists from one place, `gate::check_lists`: red_green gets the protected edits, the answer key gets the allowed failures and keeps the protected test edits. First failing test: `xtask/tests/gate_stage_lists.rs`, which does not compile on the parent (`check_lists` is missing).
+
+Results: `gate_stage_lists` passes; `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

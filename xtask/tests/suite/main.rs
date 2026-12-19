@@ -202,6 +202,8 @@ mod gate_skel_is_float_free;
 mod gate_source_scope;
 #[path = "../gate_spawn_busy.rs"]
 mod gate_spawn_busy;
+#[path = "../gate_stage_lists.rs"]
+mod gate_stage_lists;
 #[path = "../gate_static.rs"]
 mod gate_static;
 #[path = "../gate_targets.rs"]
