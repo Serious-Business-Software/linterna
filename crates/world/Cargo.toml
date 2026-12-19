@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [features]
 default = ["import"]
@@ -24,3 +25,7 @@ geom = { path = "../geom" }
 game = { path = "../game" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", optional = true, features = ["raw_value"] }
+
+[[test]]
+name = "world_tests"
+path = "tests/suite/main.rs"

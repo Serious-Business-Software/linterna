@@ -1,0 +1,54 @@
+#[path = "../control.rs"]
+mod control;
+#[path = "../control_json.rs"]
+mod control_json;
+#[path = "../control_roles.rs"]
+mod control_roles;
+#[path = "../control_validate.rs"]
+mod control_validate;
+#[path = "../counter_conformance.rs"]
+mod counter_conformance;
+#[path = "../fingerprint.rs"]
+mod fingerprint;
+#[path = "../match_start.rs"]
+mod match_start;
+#[path = "../merge.rs"]
+mod merge;
+#[path = "../reliable.rs"]
+mod reliable;
+#[path = "../reliable_send.rs"]
+mod reliable_send;
+#[path = "../roster.rs"]
+mod roster;
+#[path = "../sim_link.rs"]
+mod sim_link;
+#[path = "../simnet.rs"]
+mod simnet;
+#[path = "../sync_test.rs"]
+mod sync_test;
+#[path = "../sync_test_force.rs"]
+mod sync_test_force;
+#[path = "../timeline_advance.rs"]
+mod timeline_advance;
+#[path = "../timeline_history.rs"]
+mod timeline_history;
+#[path = "../timeline_inputs.rs"]
+mod timeline_inputs;
+#[path = "../timeline_rollback.rs"]
+mod timeline_rollback;
+#[path = "../transport_basic.rs"]
+mod transport_basic;
+#[path = "../transport_loopback.rs"]
+mod transport_loopback;
+#[path = "../wire.rs"]
+mod wire;
+#[path = "../wire_confirmed.rs"]
+mod wire_confirmed;
+#[path = "../wire_header.rs"]
+mod wire_header;
+#[path = "../wire_runs.rs"]
+mod wire_runs;
+#[path = "../wire_segment.rs"]
+mod wire_segment;
+#[path = "../wire_slot.rs"]
+mod wire_slot;

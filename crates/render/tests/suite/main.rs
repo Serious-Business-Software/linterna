@@ -1,0 +1,232 @@
+#[path = "../a_target_drawn_one_to_one_matches_a_direct_draw.rs"]
+mod a_target_drawn_one_to_one_matches_a_direct_draw;
+#[path = "../android_starts_at_reduced_quality.rs"]
+mod android_starts_at_reduced_quality;
+#[path = "../atlas_pages.rs"]
+mod atlas_pages;
+#[path = "../atlas_pages_swap_reaches_every_renderer.rs"]
+mod atlas_pages_swap_reaches_every_renderer;
+#[path = "../atlas_pages_swap_while_running.rs"]
+mod atlas_pages_swap_while_running;
+#[path = "../bad_material_falls_back_to_the_plain_sprite.rs"]
+mod bad_material_falls_back_to_the_plain_sprite;
+#[path = "../bad_post_pass_is_the_identity.rs"]
+mod bad_post_pass_is_the_identity;
+#[path = "../blend_modes_draw.rs"]
+mod blend_modes_draw;
+#[path = "../builtin_bloom_matches_its_cpu_reference.rs"]
+mod builtin_bloom_matches_its_cpu_reference;
+#[path = "../builtin_chromatic_matches_its_cpu_reference.rs"]
+mod builtin_chromatic_matches_its_cpu_reference;
+#[path = "../builtin_color_filters_match_their_cpu_reference.rs"]
+mod builtin_color_filters_match_their_cpu_reference;
+#[path = "../builtin_crt_matches_its_cpu_reference.rs"]
+mod builtin_crt_matches_its_cpu_reference;
+#[path = "../builtin_grade_matches_its_cpu_reference.rs"]
+mod builtin_grade_matches_its_cpu_reference;
+#[path = "../builtin_lut_matches_its_cpu_reference.rs"]
+mod builtin_lut_matches_its_cpu_reference;
+#[path = "../builtin_pixelate_matches_its_cpu_reference.rs"]
+mod builtin_pixelate_matches_its_cpu_reference;
+#[path = "../builtin_post_passes_pass_the_portable_profile.rs"]
+mod builtin_post_passes_pass_the_portable_profile;
+#[path = "../builtin_vignette_matches_its_cpu_reference.rs"]
+mod builtin_vignette_matches_its_cpu_reference;
+#[path = "../cameras_project_through_their_own_aspect.rs"]
+mod cameras_project_through_their_own_aspect;
+#[path = "../capture_review.rs"]
+mod capture_review;
+#[path = "../captures_repeat_exactly.rs"]
+mod captures_repeat_exactly;
+#[path = "../clear_color.rs"]
+mod clear_color;
+#[path = "../clips_cut_scrolled_lists_exactly.rs"]
+mod clips_cut_scrolled_lists_exactly;
+#[path = "../color_filter_matrices.rs"]
+mod color_filter_matrices;
+#[path = "../color_matrix_passes_the_portable_profile.rs"]
+mod color_matrix_passes_the_portable_profile;
+#[path = "../composer_draws_through_the_scene_texture.rs"]
+mod composer_draws_through_the_scene_texture;
+#[path = "../custom_post_passes_read_their_parameters_and_textures.rs"]
+mod custom_post_passes_read_their_parameters_and_textures;
+#[path = "../describe_screen.rs"]
+mod describe_screen;
+#[path = "../describe_text.rs"]
+mod describe_text;
+#[path = "../draw_list.rs"]
+mod draw_list;
+#[path = "../draw_list_cpu.rs"]
+mod draw_list_cpu;
+#[path = "../engine_shaders_pass_the_portable_profile.rs"]
+mod engine_shaders_pass_the_portable_profile;
+#[path = "../engine_shaders_report_where_they_stand.rs"]
+mod engine_shaders_report_where_they_stand;
+#[path = "../fill_draw.rs"]
+mod fill_draw;
+#[path = "../fixed_resolution_upscales_by_whole_pixels.rs"]
+mod fixed_resolution_upscales_by_whole_pixels;
+#[path = "../frame_budget_benchmark.rs"]
+mod frame_budget_benchmark;
+#[path = "../frame_build.rs"]
+mod frame_build;
+#[path = "../frame_draw.rs"]
+mod frame_draw;
+#[path = "../from_sim.rs"]
+mod from_sim;
+#[path = "../gif_clip_encoder.rs"]
+mod gif_clip_encoder;
+#[path = "../gl_materials_sample_their_atlas_page.rs"]
+mod gl_materials_sample_their_atlas_page;
+#[path = "../gles_backend_compiles_the_portable_set.rs"]
+mod gles_backend_compiles_the_portable_set;
+#[path = "../images_compare_by_class.rs"]
+mod images_compare_by_class;
+#[path = "../iso_hex_capture.rs"]
+mod iso_hex_capture;
+#[path = "../layer_ranges_and_spaces_select_items.rs"]
+mod layer_ranges_and_spaces_select_items;
+#[path = "../light_draw.rs"]
+mod light_draw;
+#[path = "../light_frame.rs"]
+mod light_frame;
+#[path = "../light_shadow_limits.rs"]
+mod light_shadow_limits;
+#[path = "../light_shadows.rs"]
+mod light_shadows;
+#[path = "../light_shadows_soft.rs"]
+mod light_shadows_soft;
+#[path = "../lights_apply_per_camera_and_target.rs"]
+mod lights_apply_per_camera_and_target;
+#[path = "../limits_drop_in_a_fixed_order.rs"]
+mod limits_drop_in_a_fixed_order;
+#[path = "../list_targets_draw_their_own_lists.rs"]
+mod list_targets_draw_their_own_lists;
+#[path = "../material_extra_textures_reach_the_shader.rs"]
+mod material_extra_textures_reach_the_shader;
+#[path = "../material_families_draw_their_items.rs"]
+mod material_families_draw_their_items;
+#[path = "../material_families_pass_the_portable_profile.rs"]
+mod material_families_pass_the_portable_profile;
+#[path = "../material_inputs_reach_the_shader.rs"]
+mod material_inputs_reach_the_shader;
+#[path = "../material_items_batch_by_material.rs"]
+mod material_items_batch_by_material;
+#[path = "../material_pipelines_follow_the_shader_set.rs"]
+mod material_pipelines_follow_the_shader_set;
+#[path = "../materials_keep_draw_order_and_batches.rs"]
+mod materials_keep_draw_order_and_batches;
+#[path = "../materials_past_the_limit_warn_once.rs"]
+mod materials_past_the_limit_warn_once;
+#[path = "../mesh_frame.rs"]
+mod mesh_frame;
+#[path = "../mesh_interpolation.rs"]
+mod mesh_interpolation;
+#[path = "../mesh_textured.rs"]
+mod mesh_textured;
+#[path = "../nineslice_draw.rs"]
+mod nineslice_draw;
+#[path = "../occluder_frame.rs"]
+mod occluder_frame;
+#[path = "../offscreen.rs"]
+mod offscreen;
+#[path = "../palette_dim.rs"]
+mod palette_dim;
+#[path = "../picture_in_picture_and_mirror.rs"]
+mod picture_in_picture_and_mirror;
+#[path = "../plan_pass_order.rs"]
+mod plan_pass_order;
+#[path = "../plan_values_pack_to_exact_bytes.rs"]
+mod plan_values_pack_to_exact_bytes;
+#[path = "../portable_profile_rejects_what_webgl2_cannot_run.rs"]
+mod portable_profile_rejects_what_webgl2_cannot_run;
+#[path = "../portrait_screens_draw_in_their_frame.rs"]
+mod portrait_screens_draw_in_their_frame;
+#[path = "../post_bloom.rs"]
+mod post_bloom;
+#[path = "../post_bloom_down.rs"]
+mod post_bloom_down;
+#[path = "../post_chromatic.rs"]
+mod post_chromatic;
+#[path = "../post_crt.rs"]
+mod post_crt;
+#[path = "../post_grade_and_lut.rs"]
+mod post_grade_and_lut;
+#[path = "../post_stages_keep_their_order.rs"]
+mod post_stages_keep_their_order;
+#[path = "../post_vignette_and_pixelate.rs"]
+mod post_vignette_and_pixelate;
+#[path = "../present.rs"]
+mod present;
+#[path = "../quality_tiers_change_only_bloom_and_caps.rs"]
+mod quality_tiers_change_only_bloom_and_caps;
+#[path = "../readback.rs"]
+mod readback;
+#[path = "../renderer_draws_items_into_a_rectangle.rs"]
+mod renderer_draws_items_into_a_rectangle;
+#[path = "../renderer_draws_target_items.rs"]
+mod renderer_draws_target_items;
+#[path = "../resolved_plans_describe_stably.rs"]
+mod resolved_plans_describe_stably;
+#[path = "../safe_area_camera.rs"]
+mod safe_area_camera;
+#[path = "../safe_area_plan_cameras.rs"]
+mod safe_area_plan_cameras;
+#[path = "../screen_pass_follows_the_placement.rs"]
+mod screen_pass_follows_the_placement;
+#[path = "../screen_to_world.rs"]
+mod screen_to_world;
+#[path = "../shader_errors_name_the_file_line_and_column.rs"]
+mod shader_errors_name_the_file_line_and_column;
+#[path = "../shader_modules_compose_parse_and_validate.rs"]
+mod shader_modules_compose_parse_and_validate;
+#[path = "../shader_rules_reject_bindings_entry_points_and_reserved_names.rs"]
+mod shader_rules_reject_bindings_entry_points_and_reserved_names;
+#[path = "../shader_set_replaces_keeps_and_reverts.rs"]
+mod shader_set_replaces_keeps_and_reverts;
+#[path = "../shape_goldens.rs"]
+mod shape_goldens;
+#[path = "../snapped_screen_items_rasterise_without_ties.rs"]
+mod snapped_screen_items_rasterise_without_ties;
+#[path = "../split_screen_draws_each_camera_in_its_viewport.rs"]
+mod split_screen_draws_each_camera_in_its_viewport;
+#[path = "../sprite_draw.rs"]
+mod sprite_draw;
+#[path = "../sprites.rs"]
+mod sprites;
+#[path = "../surface_copy_equals_the_readback.rs"]
+mod surface_copy_equals_the_readback;
+#[path = "../targets_render_in_id_order_and_never_cycle.rs"]
+mod targets_render_in_id_order_and_never_cycle;
+#[path = "../text_draw.rs"]
+mod text_draw;
+#[path = "../text_effects.rs"]
+mod text_effects;
+#[path = "../text_fallback_draw.rs"]
+mod text_fallback_draw;
+#[path = "../text_frame.rs"]
+mod text_frame;
+#[path = "../text_quads.rs"]
+mod text_quads;
+#[path = "../transformed_draw.rs"]
+mod transformed_draw;
+#[path = "../transformed_list.rs"]
+mod transformed_list;
+#[path = "../transition_covers_the_portrait_frame.rs"]
+mod transition_covers_the_portrait_frame;
+#[path = "../transition_passes_the_portable_profile.rs"]
+mod transition_passes_the_portable_profile;
+#[path = "../transition_post_pass.rs"]
+mod transition_post_pass;
+#[path = "../unknown_names_and_ignored_materials_report_once.rs"]
+mod unknown_names_and_ignored_materials_report_once;
+#[path = "../unset_size.rs"]
+mod unset_size;
+#[path = "../viewports_tile_without_gaps_or_overlap.rs"]
+mod viewports_tile_without_gaps_or_overlap;
+#[path = "../virtual_pixel_sizes_follow_the_output_height.rs"]
+mod virtual_pixel_sizes_follow_the_output_height;
+#[path = "../web_pipelines_stay_pending_until_their_scope_resolves.rs"]
+mod web_pipelines_stay_pending_until_their_scope_resolves;
+#[path = "../web_requests_texture_sizes_the_adapter_allows.rs"]
+mod web_requests_texture_sizes_the_adapter_allows;

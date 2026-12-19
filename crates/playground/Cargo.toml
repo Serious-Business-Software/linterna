@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -18,3 +19,7 @@ schemars = "1"
 
 [dev-dependencies]
 serde_json = "1"
+
+[[test]]
+name = "playground_tests"
+path = "tests/suite/main.rs"

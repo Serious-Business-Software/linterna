@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -19,3 +20,7 @@ fixed = { path = "../fixed" }
 geom = { path = "../geom" }
 world = { path = "../world" }
 serde = { version = "1", features = ["derive"] }
+
+[[test]]
+name = "nav_tests"
+path = "tests/suite/main.rs"

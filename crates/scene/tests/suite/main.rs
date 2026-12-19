@@ -1,0 +1,18 @@
+#[path = "../component_remap.rs"]
+mod component_remap;
+#[path = "../components_hash.rs"]
+mod components_hash;
+#[path = "../hierarchy.rs"]
+mod hierarchy;
+#[path = "../ids.rs"]
+mod ids;
+#[path = "../prefab_overrides.rs"]
+mod prefab_overrides;
+#[path = "../prefabs.rs"]
+mod prefabs;
+#[path = "../reparent_errors.rs"]
+mod reparent_errors;
+#[path = "../transforms.rs"]
+mod transforms;
+#[path = "../world_cache.rs"]
+mod world_cache;

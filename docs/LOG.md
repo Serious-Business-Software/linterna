@@ -9510,3 +9510,13 @@ First failing test: none. The layout is checked by the gate's `harness` row (eve
 Results: on the Mac, `cargo test --workspace` with GSP-3a to 3c applied: 3961 passed, 0 failed, the same count as before; the gate's size, protected (with the overrides below), harness and targets checks pass on this commit.
 
 Gate flags: `--no-test-reason "test layout only: merges each listed crate's integration tests into one binary; the harness row and the unchanged test count check it"` and `--allow-protected-edits` for each manifest: `crates/agent/Cargo.toml`, `crates/ai/Cargo.toml`, `crates/app/Cargo.toml`, `crates/audio/Cargo.toml`, `crates/cloud_http/Cargo.toml`, `crates/cloud_saves/Cargo.toml`, `crates/devtools/Cargo.toml`, `crates/fixed/Cargo.toml`, `crates/game/Cargo.toml`, `crates/geom/Cargo.toml`, `crates/goals/Cargo.toml`, `crates/lantern/Cargo.toml`, `crates/linterna/Cargo.toml`, `crates/locale/Cargo.toml`.
+
+## [GSP-3c] One test binary per crate, nav to world
+
+Plan: the migration GSP-3a started, for the integration tests of nav, netplay, physics, playground, pong, render, replay, samples, scene, sim, skel, starter, teatime, ui, web and world (534 files), with the same layout and the same reasons (see GSP-3a). No test file changes.
+
+First failing test: none. The layout is checked by the gate's `harness` row (every top-level test file listed once, one test target), and the suite's test count proves nothing was dropped.
+
+Results: on the Mac, `cargo test --workspace` with GSP-3a to 3c applied: 3961 passed, 0 failed, the same count as before; the gate's size, protected (with the overrides below), harness and targets checks pass on this commit.
+
+Gate flags: `--no-test-reason "test layout only: merges each listed crate's integration tests into one binary; the harness row and the unchanged test count check it"` and `--allow-protected-edits` for each manifest: `crates/nav/Cargo.toml`, `crates/netplay/Cargo.toml`, `crates/physics/Cargo.toml`, `crates/playground/Cargo.toml`, `crates/pong/Cargo.toml`, `crates/render/Cargo.toml`, `crates/replay/Cargo.toml`, `crates/samples/Cargo.toml`, `crates/scene/Cargo.toml`, `crates/sim/Cargo.toml`, `crates/skel/Cargo.toml`, `crates/starter/Cargo.toml`, `crates/teatime/Cargo.toml`, `crates/ui/Cargo.toml`, `crates/web/Cargo.toml`, `crates/world/Cargo.toml`.

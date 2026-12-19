@@ -1,0 +1,78 @@
+#[path = "../attended.rs"]
+mod attended;
+#[path = "../captions_toggle.rs"]
+mod captions_toggle;
+#[path = "../css_insets_become_drawable_pixels.rs"]
+mod css_insets_become_drawable_pixels;
+#[path = "../dev_tools_web.rs"]
+mod dev_tools_web;
+#[path = "../dev_tools_web_close_keys.rs"]
+mod dev_tools_web_close_keys;
+#[path = "../dev_tools_web_edge_cases.rs"]
+mod dev_tools_web_edge_cases;
+#[path = "../dev_tools_web_end_to_end.rs"]
+mod dev_tools_web_end_to_end;
+#[path = "../dev_tools_web_hardening.rs"]
+mod dev_tools_web_hardening;
+#[path = "../dev_tools_web_review_fixes.rs"]
+mod dev_tools_web_review_fixes;
+#[path = "../ended.rs"]
+mod ended;
+#[path = "../hash.rs"]
+mod hash;
+#[path = "../input_adapter_web.rs"]
+mod input_adapter_web;
+#[path = "../input_audio_web.rs"]
+mod input_audio_web;
+#[path = "../input_contract_web.rs"]
+mod input_contract_web;
+#[path = "../input_cutover_web.rs"]
+mod input_cutover_web;
+#[path = "../input_live_bindings_web.rs"]
+mod input_live_bindings_web;
+#[path = "../input_settings_browser.rs"]
+mod input_settings_browser;
+#[path = "../input_text_web.rs"]
+mod input_text_web;
+#[path = "../lantern.rs"]
+mod lantern;
+#[path = "../launch_conformance_web.rs"]
+mod launch_conformance_web;
+#[path = "../moment_play_web.rs"]
+mod moment_play_web;
+#[path = "../moment_playback_link.rs"]
+mod moment_playback_link;
+#[path = "../moment_review2_web.rs"]
+mod moment_review2_web;
+#[path = "../moment_web.rs"]
+mod moment_web;
+#[path = "../playground_restart.rs"]
+mod playground_restart;
+#[path = "../progress_browser.rs"]
+mod progress_browser;
+#[path = "../registered_game_web.rs"]
+mod registered_game_web;
+#[path = "../rewind_web.rs"]
+mod rewind_web;
+#[path = "../status.rs"]
+mod status;
+#[path = "../teatime_web.rs"]
+mod teatime_web;
+#[path = "../touch_capture.rs"]
+mod touch_capture;
+#[path = "../web_audio_unlock.rs"]
+mod web_audio_unlock;
+#[path = "../web_build_resolves_like_desktop.rs"]
+mod web_build_resolves_like_desktop;
+#[path = "../web_pad_resync.rs"]
+mod web_pad_resync;
+#[path = "../web_pad_snapshots.rs"]
+mod web_pad_snapshots;
+#[path = "../web_rumble.rs"]
+mod web_rumble;
+#[path = "../web_saves.rs"]
+mod web_saves;
+#[path = "../web_window_events.rs"]
+mod web_window_events;
+#[path = "../webgl2_runs_every_engine_shader.rs"]
+mod webgl2_runs_every_engine_shader;

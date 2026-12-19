@@ -1,0 +1,26 @@
+#[path = "../bug_dodge_t120.rs"]
+mod bug_dodge_t120;
+#[path = "../bug_reports_reproduce_the_menu.rs"]
+mod bug_reports_reproduce_the_menu;
+#[path = "../default_configs.rs"]
+mod default_configs;
+#[path = "../dodge.rs"]
+mod dodge;
+#[path = "../platformer.rs"]
+mod platformer;
+#[path = "../portrait_ui_matches_goldens.rs"]
+mod portrait_ui_matches_goldens;
+#[path = "../repro_from_bug_reports.rs"]
+mod repro_from_bug_reports;
+#[path = "../skel_demo.rs"]
+mod skel_demo;
+#[path = "../skel_demo_imported.rs"]
+mod skel_demo_imported;
+#[path = "../tactics.rs"]
+mod tactics;
+#[path = "../tactics_bag.rs"]
+mod tactics_bag;
+#[path = "../tag.rs"]
+mod tag;
+#[path = "../ui_frame_budget_benchmark.rs"]
+mod ui_frame_budget_benchmark;
