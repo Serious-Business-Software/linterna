@@ -9481,3 +9481,11 @@ Plan: first step of the gate speed-up lane (GSP, since GS was taken by the games
 Results: `cargo test -p xtask --test gate_timing_log --test gate_timing` (pass); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [GSP-2] The parallel red_green builds the candidate in its own checkout
+
+Plan: for a crate with a merged harness (6.1i), red_green writes a single-module `tests/suite/main.rs` into the candidate tree it builds, and puts the full harness back afterwards. In the sequential gate nothing else reads that tree meanwhile. In the parallel stage, though, `tests` runs `cargo test --workspace` and `static` runs clippy on the shared candidate worktree at the same time, so either could build the one-module harness and run or lint fewer modules without failing. It never happened because no crate has a harness yet and the stage only runs with Modal's dependency cache, but both are about to change (the migration and running the stage on the gate servers). In the stage (`suffix` set), red_green now builds the candidate side in `.worktrees/gate-red_green-<sha>`, a detached checkout of its own, removed when the check ends; its target directory stays `<candidate worktree>/target/red_green`, the one the cache seeds. The sequential path is unchanged. First failing test: `xtask/tests/gate_red_green_own_checkout.rs`, which watches the shared worktree's harness while a parallel red_green runs on a harness crate; it does not compile on the parent (`candidate_checkout` is missing), and with the fix reverted it fails with "red_green wrote its single-module harness into the shared candidate worktree".
+
+Results: the new test, `gate_harness_red_green`, `gate_red_green` and `gate_cached_stage` pass; `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

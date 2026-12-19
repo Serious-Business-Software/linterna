@@ -2,7 +2,7 @@ use super::harness::is_harness_path;
 use crate::gate::git::{git, git_bytes, verify_checkout, worktree};
 use crate::gate::report::{Report, Status};
 use anyhow::{Result, bail};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -262,6 +262,10 @@ fn run_both(
     } else {
         RedResult::MissingSymbols
     };
+    // In the parallel stage the candidate side builds in red_green's own checkout: a harness crate's single-module
+    // harness is written into the tree being built, and `tests` and `static` read the shared candidate worktree at
+    // the same time, so a write there could make them build fewer modules.
+    let cw = candidate_checkout(repo, candidate, suffix)?;
     let harness = suite_path(&cw, &f.krate).is_file();
     match (&red, want) {
         (RedResult::Passed, Parent::Green | Parent::Either | Parent::Authorized) => {
@@ -302,6 +306,45 @@ fn run_both(
         candidate_target,
         harness.then_some((suite_rel(&f.krate), f.stem.clone())),
     )
+}
+
+/// The checkout red_green builds the candidate in: the shared candidate worktree in the sequential gate (`suffix`
+/// None), or `.worktrees/gate-<suffix>-<sha>`, a detached checkout of its own, in the parallel stage. The target
+/// directory does not move (`<candidate worktree>/target/<suffix>`, the seeded one); only the sources do.
+pub fn candidate_checkout(repo: &Path, candidate: &str, suffix: Option<&str>) -> Result<PathBuf> {
+    let Some(suffix) = suffix else {
+        return worktree(repo, candidate);
+    };
+    let root = crate::gate::git::main_root(repo)?;
+    let path = root.join(".worktrees").join(format!(
+        "gate-{suffix}-{}",
+        &candidate[..12.min(candidate.len())]
+    ));
+    if path.exists() {
+        verify_checkout(repo, &path, candidate)?;
+    } else {
+        let p = path.to_string_lossy().into_owned();
+        git(&root, &["worktree", "add", "-f", "--detach", &p, candidate])?;
+    }
+    Ok(path)
+}
+
+/// Removes red_green's own candidate checkout after a parallel-stage run (nothing to do in the sequential gate).
+fn remove_candidate_checkout(repo: &Path, candidate: &str, suffix: Option<&str>) {
+    let Some(suffix) = suffix else { return };
+    let Ok(root) = crate::gate::git::main_root(repo) else {
+        return;
+    };
+    let path = root.join(".worktrees").join(format!(
+        "gate-{suffix}-{}",
+        &candidate[..12.min(candidate.len())]
+    ));
+    if path.exists() {
+        let p = path.to_string_lossy().into_owned();
+        if let Err(e) = git(&root, &["worktree", "remove", "--force", &p]) {
+            println!("could not remove {p}: {e:#}");
+        }
+    }
 }
 
 fn suite_rel(krate: &str) -> String {
@@ -543,6 +586,7 @@ pub fn check_flags_allowing(
         ),
         (None, None) => plain(report, repo, (parent, candidate), no_test, allowed, suffix),
     }
+    remove_candidate_checkout(repo, candidate, suffix);
 }
 
 /// `--coverage-only <why>`: the commit adds only new test-dir files (and may edit `docs/LOG.md`), and every new test
