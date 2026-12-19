@@ -9528,3 +9528,10 @@ Plan: in the parallel stage, `run_stage` handed red_green the `--allow-answer-ke
 Results: `gate_stage_lists` passes; `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+## [GSP-5] The parallel stage runs on the gate servers
+
+Plan: `static`, `red_green` and `tests` (with `answer_key`) can run at the same time, each in its own target (F-61), but only with a seeded dependency cache, which only the retired Modal path had. The Hetzner boxes run every gate with `--local` and no cache, so they ran all three one after another (g-996: static 191 s and red_green 56 s ahead of tests 1017 s and answer_key 675 s). `parallel::staged` now decides: with a configured cache the stage still needs every target seeded, as before; without one it runs when the gate is on a gogate server (`GOGATE_JOB`, which the worker sets for every job), where the boxes have the cores for three jobs and each target builds only a few dozen third-party crates. A developer's machine keeps the sequential order. Nothing a check decides changes: each job runs the same commands in its own target, GSP-2 keeps red_green's temporary harness out of the shared candidate worktree, and GSP-4 gives red_green the same reviewer lists as the sequential gate. First failing test: `xtask/tests/gate_server_stage.rs`, which does not compile on the parent (`parallel::staged` is missing).
+
+Results: `gate_server_stage` and `gate_cached_stage` pass; `cargo clippy --workspace --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none. After merge, the canary should show the three jobs overlapping in the `[time]` lines (GSP-1), and its peak disk (`expected_peak_gb` is 50) should be checked, since the stage adds the static and red_green targets.

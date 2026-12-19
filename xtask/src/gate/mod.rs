@@ -310,8 +310,9 @@ pub fn run(args: &GateArgs) -> Result<bool> {
         .iter()
         .map(|e| (e.id.clone(), e.active))
         .collect();
-    // The parallel stage needs a seeded target per job, so decide it before seeding and only count it once every
-    // seed succeeded. A candidate lock that differs from the judge's falls back to the sequential full build.
+    // With a cache the parallel stage needs a seeded target per job, so decide it before seeding and only count it
+    // once every seed succeeded. A candidate lock that differs from the judge's falls back to the sequential full
+    // build. Without a cache the stage runs on a gate server only (`parallel::staged`).
     let wanted_stage = parallel::stage(cache.is_some(), &listed);
     let mut cache_seeded = false;
     if ready
@@ -336,7 +337,12 @@ pub fn run(args: &GateArgs) -> Result<bool> {
             println!("candidate Cargo.lock differs from the judge's; building from scratch");
         }
     }
-    let staged_stage = wanted_stage && cache_seeded;
+    let staged_stage = parallel::staged(
+        cache.is_some(),
+        cache_seeded,
+        parallel::on_gate_server(),
+        &listed,
+    );
     if shipped && ready {
         checks::clean::check(&mut report, &repo, &args.candidate);
         match report.failed() {

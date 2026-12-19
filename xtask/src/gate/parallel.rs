@@ -26,6 +26,24 @@ pub fn stage(cache: bool, checks: &[(String, bool)]) -> bool {
             .all(|id| checks.iter().any(|(name, on)| name == id && *on))
 }
 
+/// Whether this gate runs on a gogate server: the worker sets `GOGATE_JOB` for every job it runs.
+pub fn on_gate_server() -> bool {
+    std::env::var_os("GOGATE_JOB").is_some()
+}
+
+/// Whether the gate runs the parallel stage, given whether a dependency cache was configured, whether it seeded
+/// every target, and whether the gate runs on a gogate server. With a cache the stage needs it seeded (as
+/// `stage`). Without one it runs only on a gate server: the boxes have the cores for three jobs at once and only a
+/// few dozen third-party crates to build per target, while a developer's machine keeps the sequential order. A
+/// configured cache that failed to seed (a changed lock, a copy error) still falls back to the sequential order.
+pub fn staged(cache: bool, seeded: bool, server: bool, checks: &[(String, bool)]) -> bool {
+    let all = stage(true, checks);
+    match cache {
+        true => all && seeded,
+        false => all && server,
+    }
+}
+
 /// A check's target directory under one worktree.
 pub fn target(root: &std::path::Path, suffix: &str) -> std::path::PathBuf {
     root.join("target").join(suffix)

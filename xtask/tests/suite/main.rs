@@ -186,6 +186,8 @@ mod gate_remote_trust_auth;
 mod gate_remote_wiring;
 #[path = "../gate_run_exe_busy.rs"]
 mod gate_run_exe_busy;
+#[path = "../gate_server_stage.rs"]
+mod gate_server_stage;
 #[path = "../gate_size.rs"]
 mod gate_size;
 #[path = "../gate_size_game_kind.rs"]
