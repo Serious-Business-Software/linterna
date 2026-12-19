@@ -147,9 +147,9 @@ fn entry_in(data: &SkeletonData, e: EntryShape) -> Result<Entry, String> {
     Ok(Entry {
         animation,
         start: e.start,
-        speed: Fx(e.speed),
+        speed: Fx(e.speed.max(0)),
         looping: e.looping,
-        weight: Fx(e.weight),
+        weight: Fx(e.weight.clamp(0, Fx::ONE.raw())),
         blend,
         mix_ticks: e.mix_ticks,
         delay: e.delay,
@@ -198,9 +198,18 @@ fn skeleton_in(shape: Shape<Option<IgnoredAny>>) -> Result<Skeleton, String> {
         ));
     }
     let point = |p: [i32; 2]| Vec2Fx::new(Fx(p[0]), Fx(p[1]));
-    let slot_overrides = (shape.overrides.into_iter())
+    let slot_overrides: Vec<_> = (shape.overrides.into_iter())
         .map(|(slot, name)| Ok((data.slot(&slot).ok_or_else(|| named("slot", &slot))?, name)))
         .collect::<Result<_, String>>()?;
+    for (i, (slot, _)) in slot_overrides.iter().enumerate() {
+        if slot_overrides[..i].iter().any(|(s, _)| s == slot) {
+            let name = &data.slots[slot.index()].name;
+            return Err(format!(
+                "skeleton {:?}: slot {name:?} is overridden twice",
+                data.name
+            ));
+        }
+    }
     Ok(Skeleton {
         data: id,
         instance: shape.instance,

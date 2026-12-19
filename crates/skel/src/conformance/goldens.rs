@@ -1,5 +1,5 @@
 //! The pose goldens (contract, rule 30): every fixture runs one fixed script, and every tenth tick the pose (bone
-//! affines, geometry and the events fired since the last sample) is hashed. The expected hashes are data in
+//! affines, geometry with its uvs and triangles, the saturation count and the events fired since the last sample) is hashed. The expected hashes are data in
 //! `conformance/data/goldens.json`, so a platform that evaluates differently fails here. The importers' fixtures
 //! use the same script.
 
@@ -45,7 +45,16 @@ fn write_pose(sk: &Skeleton, fired: &[FiredEvent], h: &mut StateHasher) {
             h.write_fx(p.x);
             h.write_fx(p.y);
         }
+        write_len(h, item.uvs.len());
+        item.uvs
+            .iter()
+            .for_each(|[u, v]| h.write_u32(u32::from(*u) << 16 | u32::from(*v)));
+        write_len(h, item.triangles.len());
+        for t in &item.triangles {
+            t.iter().for_each(|i| h.write_u32(u32::from(*i)));
+        }
     }
+    h.write_u32(pose.saturations);
     write_len(h, fired.len());
     for e in fired {
         write_str(h, e.name);
@@ -59,8 +68,8 @@ fn write_pose(sk: &Skeleton, fired: &[FiredEvent], h: &mut StateHasher) {
 
 /// Runs the script on `id` and returns the hash at every sample. Each animation, in data order, is set on track 0
 /// for [`SPAN`] ticks (looping, mixing over 10 ticks after the first); from tick 20 the first animation also plays
-/// on track 1 as a half-weight `Add` layer; at tick 50 every IK constraint's target moves to (1.5, 0.5); at tick 60
-/// the last skin is set; from tick 70 the pose is flipped in x. The run lasts one span past the last animation, and at least 80 ticks.
+/// on track 1 as a half-weight `Add` layer; at tick 50 every IK constraint's target moves to (1.5, 0.5) and at 65 it
+/// follows its bone again; at tick 60 the last skin is set; from tick 70 the pose is flipped in x, and from 75 in y. The run lasts one span past the last animation, and at least 80 ticks.
 pub fn run(id: SkeletonId) -> Vec<String> {
     let data = id.data();
     let mut sk = Skeleton::new(id, 0, 60, 0);
@@ -103,8 +112,18 @@ pub fn run(id: SkeletonId) -> Vec<String> {
         if let (60, Some(skin)) = (tick, data.skins.last().and_then(|s| data.skin(&s.name))) {
             sk.set_skins(&[skin]);
         }
+        if tick == 65 {
+            for ik in &data.ik {
+                if let Some(k) = data.ik_constraint(&ik.name) {
+                    sk.set_ik_target(k, None);
+                }
+            }
+        }
         if tick == 70 {
             sk.set_flip(true, false);
+        }
+        if tick == 75 {
+            sk.set_flip(true, true);
         }
         sk.advance(tick, &mut fired);
         if tick % EVERY == 0 {

@@ -115,7 +115,7 @@ impl SkeletonData {
     /// A hash of the canonical bytes, then each bound sprite's frame count and frame rectangles in order, then the
     /// page bytes of every atlas they use in order of first use (rule 4): content, never addresses, so it is the same
     /// in every process and differs between two atlases with one layout.
-    fn compute_fingerprint(&self) -> u64 {
+    pub(crate) fn compute_fingerprint(&self) -> u64 {
         let mut h = StateHasher::new();
         hash_bytes(&mut h, self.to_json().as_bytes());
         let mut atlases: Vec<&'static Atlas> = Vec::new();

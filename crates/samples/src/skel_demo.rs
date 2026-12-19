@@ -102,7 +102,12 @@ impl Game for SkelDemo {
             hero.queue(0, walk, looping(8));
         }
         if let (true, Some(aim)) = (pressed & buttons::SECONDARY != 0, data.animation("aim")) {
-            if hero.anim().tracks[1].current.is_some() {
+            if hero
+                .anim()
+                .tracks
+                .get(1)
+                .is_some_and(|t| t.current.is_some())
+            {
                 hero.clear(1, 8);
             } else {
                 hero.set(

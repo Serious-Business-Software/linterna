@@ -16,6 +16,8 @@ impl SkeletonId {
     /// like loaded data; generated code calls this once per skeleton.
     pub fn leak(mut data: SkeletonData) -> SkeletonId {
         data.bake_curves();
+        // Data edited after reading, or built in code, would otherwise keep a stale fingerprint (rule 4).
+        data.fingerprint = data.compute_fingerprint();
         SkeletonId(Box::leak(Box::new(data)))
     }
 
