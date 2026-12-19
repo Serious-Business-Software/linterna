@@ -9489,3 +9489,13 @@ Plan: for a crate with a merged harness (6.1i), red_green writes a single-module
 Results: the new test, `gate_harness_red_green`, `gate_red_green` and `gate_cached_stage` pass; `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [GSP-3a] One test binary for xtask
+
+Plan: finish "one test binary per crate" (approved by the owner 2026-12-04; the gate rules landed as F-68 and F-71, but no crate had migrated). This step merges xtask's 127 integration test files. Each crate's manifest sets `autotests = false` and declares the one `[[test]]` target `<pkg>_tests` at `tests/suite/main.rs`, which holds one `#[path]`/`mod` pair per top-level test file and nothing else (PROCESS.md 6.1i). No test file changes. The workspace lints allow `clippy::duplicate_mod`: a merged harness loads a shared support module (such as xtask's `tests/support`) once per test file that declares it, which that lint refuses, so `static` would fail every crate with shared support. Before the migration the workspace built and ran about 1270 test executables, one after another; most of a gate's `tests` and `answer_key` time went to linking them and starting them, not to the tests (on the Mac, the debug run took 1001 s, of which 413 s was inside the tests). With every crate but `runtime` and `goals_remote` merged (GSP-3a to 3c), the same debug run took 212 s for the same 3961 passing tests. `runtime` and `goals_remote` stay unmerged for now: some of their tests rerun their own executable by test name (`--exact worker`), which a module path would change, and `runtime`'s input support modules use `crate::` paths.
+
+First failing test: none. The layout is checked by the gate's `harness` row (every top-level test file listed once, one test target), and the suite's test count proves nothing was dropped.
+
+Results: on the Mac, `cargo test --workspace` with GSP-3a to 3c applied: 3961 passed, 0 failed, the same count as before; the gate's size, protected (with the overrides below), harness and targets checks pass on this commit.
+
+Gate flags: `--no-test-reason "test layout only: merges xtask's integration tests into one binary; the harness row and the unchanged test count check it"` and `--allow-protected-edits` for each manifest: `Cargo.toml` (the lint) and `xtask/Cargo.toml`.

@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -28,3 +29,7 @@ devtools = { path = "../crates/devtools" }
 hound = "3.5"
 vorbis-enc = "0.1.2"
 fontdue = { version = "0.9", default-features = false, features = ["hashbrown"] }
+
+[[test]]
+name = "xtask_tests"
+path = "tests/suite/main.rs"

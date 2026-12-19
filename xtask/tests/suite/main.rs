@@ -1,0 +1,254 @@
+#[path = "../android_fixture_project.rs"]
+mod android_fixture_project;
+#[path = "../aseprite_cels.rs"]
+mod aseprite_cels;
+#[path = "../aseprite_flatten.rs"]
+mod aseprite_flatten;
+#[path = "../aseprite_hostile.rs"]
+mod aseprite_hostile;
+#[path = "../aseprite_parse.rs"]
+mod aseprite_parse;
+#[path = "../asset_clips.rs"]
+mod asset_clips;
+#[path = "../assets_aseprite.rs"]
+mod assets_aseprite;
+#[path = "../assets_facade.rs"]
+mod assets_facade;
+#[path = "../assets_fresh.rs"]
+mod assets_fresh;
+#[path = "../assets_one_game.rs"]
+mod assets_one_game;
+#[path = "../assets_pack.rs"]
+mod assets_pack;
+#[path = "../audio_encode.rs"]
+mod audio_encode;
+#[path = "../bundle.rs"]
+mod bundle;
+#[path = "../clip_command.rs"]
+mod clip_command;
+#[path = "../downstream.rs"]
+mod downstream;
+#[path = "../fonts_committed.rs"]
+mod fonts_committed;
+#[path = "../fonts_pack.rs"]
+mod fonts_pack;
+#[path = "../gate_all_features.rs"]
+mod gate_all_features;
+#[path = "../gate_all_features_suite.rs"]
+mod gate_all_features_suite;
+#[path = "../gate_android_native_crate.rs"]
+mod gate_android_native_crate;
+#[path = "../gate_answer_key.rs"]
+mod gate_answer_key;
+#[path = "../gate_answer_key_leaves_no_stale_build.rs"]
+mod gate_answer_key_leaves_no_stale_build;
+#[path = "../gate_answer_key_shared.rs"]
+mod gate_answer_key_shared;
+#[path = "../gate_approves_gif.rs"]
+mod gate_approves_gif;
+#[path = "../gate_approves_jiff.rs"]
+mod gate_approves_jiff;
+#[path = "../gate_approves_miniz_oxide.rs"]
+mod gate_approves_miniz_oxide;
+#[path = "../gate_approves_naga.rs"]
+mod gate_approves_naga;
+#[path = "../gate_approves_tungstenite.rs"]
+mod gate_approves_tungstenite;
+#[path = "../gate_approves_ureq.rs"]
+mod gate_approves_ureq;
+#[path = "../gate_approves_vorbis_enc.rs"]
+mod gate_approves_vorbis_enc;
+#[path = "../gate_cached_stage.rs"]
+mod gate_cached_stage;
+#[path = "../gate_cleanup.rs"]
+mod gate_cleanup;
+#[path = "../gate_coverage_only.rs"]
+mod gate_coverage_only;
+#[path = "../gate_dep_cache_cross_device.rs"]
+mod gate_dep_cache_cross_device;
+#[path = "../gate_dep_cache_key.rs"]
+mod gate_dep_cache_key;
+#[path = "../gate_dep_cache_seed.rs"]
+mod gate_dep_cache_seed;
+#[path = "../gate_dep_cache_workspace_builds.rs"]
+mod gate_dep_cache_workspace_builds;
+#[path = "../gate_determinism.rs"]
+mod gate_determinism;
+#[path = "../gate_determinism_branches.rs"]
+mod gate_determinism_branches;
+#[path = "../gate_determinism_concurrent.rs"]
+mod gate_determinism_concurrent;
+#[path = "../gate_determinism_paths.rs"]
+mod gate_determinism_paths;
+#[path = "../gate_determinism_phased.rs"]
+mod gate_determinism_phased;
+#[path = "../gate_determinism_scope.rs"]
+mod gate_determinism_scope;
+#[path = "../gate_drivers.rs"]
+mod gate_drivers;
+#[path = "../gate_env_git.rs"]
+mod gate_env_git;
+#[path = "../gate_environment.rs"]
+mod gate_environment;
+#[path = "../gate_float_engine_crates.rs"]
+mod gate_float_engine_crates;
+#[path = "../gate_freeze.rs"]
+mod gate_freeze;
+#[path = "../gate_goals_is_float_free.rs"]
+mod gate_goals_is_float_free;
+#[path = "../gate_harness_answer_key.rs"]
+mod gate_harness_answer_key;
+#[path = "../gate_harness_attribution_scope.rs"]
+mod gate_harness_attribution_scope;
+#[path = "../gate_harness_check.rs"]
+mod gate_harness_check;
+#[path = "../gate_harness_new_file.rs"]
+mod gate_harness_new_file;
+#[path = "../gate_harness_protected.rs"]
+mod gate_harness_protected;
+#[path = "../gate_harness_red_green.rs"]
+mod gate_harness_red_green;
+#[path = "../gate_image_linux_deps.rs"]
+mod gate_image_linux_deps;
+#[path = "../gate_immutable_tests.rs"]
+mod gate_immutable_tests;
+#[path = "../gate_include_scope.rs"]
+mod gate_include_scope;
+#[path = "../gate_lean_builds.rs"]
+mod gate_lean_builds;
+#[path = "../gate_lock.rs"]
+mod gate_lock;
+#[path = "../gate_macros.rs"]
+mod gate_macros;
+#[path = "../gate_manifests.rs"]
+mod gate_manifests;
+#[path = "../gate_minimal_features.rs"]
+mod gate_minimal_features;
+#[path = "../gate_native_crate.rs"]
+mod gate_native_crate;
+#[path = "../gate_netplay_is_float_free.rs"]
+mod gate_netplay_is_float_free;
+#[path = "../gate_no_devices.rs"]
+mod gate_no_devices;
+#[path = "../gate_override_backstops.rs"]
+mod gate_override_backstops;
+#[path = "../gate_overrides.rs"]
+mod gate_overrides;
+#[path = "../gate_parallel_jobs.rs"]
+mod gate_parallel_jobs;
+#[path = "../gate_parent.rs"]
+mod gate_parent;
+#[path = "../gate_protected.rs"]
+mod gate_protected;
+#[path = "../gate_reap_status.rs"]
+mod gate_reap_status;
+#[path = "../gate_red_any_compile_error.rs"]
+mod gate_red_any_compile_error;
+#[path = "../gate_red_green.rs"]
+mod gate_red_green;
+#[path = "../gate_red_green_authorized_edit.rs"]
+mod gate_red_green_authorized_edit;
+#[path = "../gate_red_green_own_checkout.rs"]
+mod gate_red_green_own_checkout;
+#[path = "../gate_red_missing_struct.rs"]
+mod gate_red_missing_struct;
+#[path = "../gate_refactor.rs"]
+mod gate_refactor;
+#[path = "../gate_refactor_mixed.rs"]
+mod gate_refactor_mixed;
+#[path = "../gate_remote_child_home.rs"]
+mod gate_remote_child_home;
+#[path = "../gate_remote_config_file.rs"]
+mod gate_remote_config_file;
+#[path = "../gate_remote_failclosed.rs"]
+mod gate_remote_failclosed;
+#[path = "../gate_remote_hardening.rs"]
+mod gate_remote_hardening;
+#[path = "../gate_remote_identity.rs"]
+mod gate_remote_identity;
+#[path = "../gate_remote_judge.rs"]
+mod gate_remote_judge;
+#[path = "../gate_remote_mode.rs"]
+mod gate_remote_mode;
+#[path = "../gate_remote_payload.rs"]
+mod gate_remote_payload;
+#[path = "../gate_remote_result.rs"]
+mod gate_remote_result;
+#[path = "../gate_remote_secrecy.rs"]
+mod gate_remote_secrecy;
+#[path = "../gate_remote_timeout.rs"]
+mod gate_remote_timeout;
+#[path = "../gate_remote_trust.rs"]
+mod gate_remote_trust;
+#[path = "../gate_remote_trust_auth.rs"]
+mod gate_remote_trust_auth;
+#[path = "../gate_remote_wiring.rs"]
+mod gate_remote_wiring;
+#[path = "../gate_run_exe_busy.rs"]
+mod gate_run_exe_busy;
+#[path = "../gate_size.rs"]
+mod gate_size;
+#[path = "../gate_size_game_kind.rs"]
+mod gate_size_game_kind;
+#[path = "../gate_size_games.rs"]
+mod gate_size_games;
+#[path = "../gate_size_override.rs"]
+mod gate_size_override;
+#[path = "../gate_size_renames.rs"]
+mod gate_size_renames;
+#[path = "../gate_skel_is_float_free.rs"]
+mod gate_skel_is_float_free;
+#[path = "../gate_source_scope.rs"]
+mod gate_source_scope;
+#[path = "../gate_spawn_busy.rs"]
+mod gate_spawn_busy;
+#[path = "../gate_static.rs"]
+mod gate_static;
+#[path = "../gate_targets.rs"]
+mod gate_targets;
+#[path = "../gate_tests_check.rs"]
+mod gate_tests_check;
+#[path = "../gate_tests_failures.rs"]
+mod gate_tests_failures;
+#[path = "../gate_timing.rs"]
+mod gate_timing;
+#[path = "../gate_timing_log.rs"]
+mod gate_timing_log;
+#[path = "../import_map.rs"]
+mod import_map;
+#[path = "../ios_bump_build.rs"]
+mod ios_bump_build;
+#[path = "../ios_fixture_plist.rs"]
+mod ios_fixture_plist;
+#[path = "../ios_fixture_project.rs"]
+mod ios_fixture_project;
+#[path = "../new_game.rs"]
+mod new_game;
+#[path = "../new_game_agnostic_tests.rs"]
+mod new_game_agnostic_tests;
+#[path = "../repro_command.rs"]
+mod repro_command;
+#[path = "../repro_command_written.rs"]
+mod repro_command_written;
+#[path = "../scan_private.rs"]
+mod scan_private;
+#[path = "../scan_private_shapes.rs"]
+mod scan_private_shapes;
+#[path = "../web_build_fixtures.rs"]
+mod web_build_fixtures;
+#[path = "../web_end_overlay.rs"]
+mod web_end_overlay;
+#[path = "../web_has_no_app_dependency.rs"]
+mod web_has_no_app_dependency;
+#[path = "../web_lantern_page.rs"]
+mod web_lantern_page;
+#[path = "../web_moment_page.rs"]
+mod web_moment_page;
+#[path = "../web_playground_page.rs"]
+mod web_playground_page;
+#[path = "../web_teatime_page.rs"]
+mod web_teatime_page;
+#[path = "../web_wasm_artifact.rs"]
+mod web_wasm_artifact;
+#[path = "../web_wasm_check.rs"]
+mod web_wasm_check;

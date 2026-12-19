@@ -14,3 +14,7 @@ categories = ["game-engines", "game-development"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
+
+# A merged test harness (PROCESS.md 6.1i) loads a shared support module once per test file that declares it.
+[workspace.lints.clippy]
+duplicate_mod = "allow"
