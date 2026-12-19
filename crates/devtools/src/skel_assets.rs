@@ -5,7 +5,7 @@
 //! `<skeleton>/<image>`, read from `<images>/<image>.png`.
 
 use crate::assets::{Rgba, read_png};
-use crate::skel_import::spine;
+use crate::skel_import::{dragonbones, spine};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use skel::SkeletonData;
@@ -71,8 +71,20 @@ pub fn build(dir: &Path, name: &str, spec: &SkeletonSpec) -> Result<Built> {
         let imported = spine::import(&text, name, scale, &spec.ignore)
             .map_err(|e| anyhow::anyhow!("skeleton {name}: {path}: {e}"))?;
         (imported.json, imported.warnings)
+    } else if let Some(path) = &spec.dragonbones {
+        let text = read_source(dir, path)?;
+        let scale = spec.scale.as_deref().unwrap_or("1");
+        // The export does not record image sizes, so each comes from the image file it names.
+        let size = |image: &str| {
+            let folder = dir.join(spec.images.as_deref()?);
+            let png = safe_name(image).then(|| read_png(&folder.join(format!("{image}.png"))));
+            png?.ok().map(|png| (png.w, png.h))
+        };
+        let imported = dragonbones::import(&text, name, scale, &spec.ignore, &size)
+            .map_err(|e| anyhow::anyhow!("skeleton {name}: {path}: {e}"))?;
+        (imported.json, imported.warnings)
     } else {
-        bail!("skeleton {name}: DragonBones import is not available yet")
+        bail!("skeleton {name}: give exactly one of path, spine and dragonbones")
     };
     let data = SkeletonData::from_json(&json, &|_| true)
         .map_err(|e| anyhow::anyhow!("skeleton {name}: {e}"))?;

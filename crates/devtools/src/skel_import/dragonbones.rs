@@ -34,13 +34,16 @@ pub fn import(
     size: &dyn Fn(&str) -> Option<(u32, u32)>,
 ) -> Result<Imported, ImportError> {
     check_depth(text)?;
-    let file = Obj::parse(text, "the export")?;
+    let file = Obj::parse(text, "the DragonBones export")?;
     if let Some((key, _)) = file
         .fields
         .iter()
         .find(|(k, _)| !TOP_LEVEL.contains(&k.as_str()))
     {
-        return Err(ImportError::one(format!("the export: unknown key {key:?}")));
+        return Err(ImportError::one(format!(
+            "{}: unknown key {key:?}",
+            file.what
+        )));
     }
     let version = file.str("version")?.unwrap_or_default();
     if version != "5.5" {
