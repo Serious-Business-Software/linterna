@@ -10,9 +10,14 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
 [dependencies]
 fixed = { path = "../fixed" }
+
+[[test]]
+name = "geom_tests"
+path = "tests/suite/main.rs"

@@ -11,6 +11,7 @@ keywords.workspace = true
 categories.workspace = true
 publish = false
 default-run = "linterna"
+autotests = false
 
 [lints]
 workspace = true
@@ -72,3 +73,7 @@ proptest = "1"
 ui = { path = "../ui" }
 png = "0.17"
 rmcp = { version = "3.12", default-features = false, features = ["client", "transport-child-process"] }
+
+[[test]]
+name = "app_tests"
+path = "tests/suite/main.rs"

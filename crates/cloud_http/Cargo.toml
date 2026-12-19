@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -23,3 +24,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 linterna = { path = "../linterna", features = ["cloud-http"] }
+
+[[test]]
+name = "cloud_http_tests"
+path = "tests/suite/main.rs"

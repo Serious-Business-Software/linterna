@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -41,3 +42,7 @@ web-sys = { version = "0.3", features = [
 [dev-dependencies]
 # A pure-Rust Vorbis encoder, so tests make their own Ogg files from known samples.
 vorbis-enc = "0.1.2"
+
+[[test]]
+name = "audio_tests"
+path = "tests/suite/main.rs"

@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -28,3 +29,7 @@ thiserror = "2"
 
 [dev-dependencies]
 pong = { path = "../pong" }
+
+[[test]]
+name = "agent_tests"
+path = "tests/suite/main.rs"

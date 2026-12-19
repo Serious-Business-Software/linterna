@@ -1,0 +1,48 @@
+#[path = "../dragonbones_import.rs"]
+mod dragonbones_import;
+#[path = "../dragonbones_import_anim.rs"]
+mod dragonbones_import_anim;
+#[path = "../dragonbones_import_anim_events.rs"]
+mod dragonbones_import_anim_events;
+#[path = "../dragonbones_import_anim_slots.rs"]
+mod dragonbones_import_anim_slots;
+#[path = "../dragonbones_import_goldens.rs"]
+mod dragonbones_import_goldens;
+#[path = "../dragonbones_import_mesh.rs"]
+mod dragonbones_import_mesh;
+#[path = "../dragonbones_import_review.rs"]
+mod dragonbones_import_review;
+#[path = "../dragonbones_import_review_anim.rs"]
+mod dragonbones_import_review_anim;
+#[path = "../dragonbones_import_review_r2.rs"]
+mod dragonbones_import_review_r2;
+#[path = "../dragonbones_import_skins.rs"]
+mod dragonbones_import_skins;
+#[path = "../review_spine.rs"]
+mod review_spine;
+#[path = "../skel_assets.rs"]
+mod skel_assets;
+#[path = "../skel_assets_dragonbones.rs"]
+mod skel_assets_dragonbones;
+#[path = "../skel_assets_table.rs"]
+mod skel_assets_table;
+#[path = "../skel_import_hostile.rs"]
+mod skel_import_hostile;
+#[path = "../skel_import_reader.rs"]
+mod skel_import_reader;
+#[path = "../spine_import.rs"]
+mod spine_import;
+#[path = "../spine_import_anim_bones.rs"]
+mod spine_import_anim_bones;
+#[path = "../spine_import_anim_order.rs"]
+mod spine_import_anim_order;
+#[path = "../spine_import_anim_slots.rs"]
+mod spine_import_anim_slots;
+#[path = "../spine_import_events.rs"]
+mod spine_import_events;
+#[path = "../spine_import_goldens.rs"]
+mod spine_import_goldens;
+#[path = "../spine_import_mesh.rs"]
+mod spine_import_mesh;
+#[path = "../spine_import_skins.rs"]
+mod spine_import_skins;

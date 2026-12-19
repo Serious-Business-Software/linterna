@@ -1,0 +1,38 @@
+#[path = "../affine.rs"]
+mod affine;
+#[path = "../affine_extremes.rs"]
+mod affine_extremes;
+#[path = "../affine_parts.rs"]
+mod affine_parts;
+#[path = "../angle.rs"]
+mod angle;
+#[path = "../angle_trig.rs"]
+mod angle_trig;
+#[path = "../angle_u32.rs"]
+mod angle_u32;
+#[path = "../atan2.rs"]
+mod atan2;
+#[path = "../collide.rs"]
+mod collide;
+#[path = "../collide_far.rs"]
+mod collide_far;
+#[path = "../decimals.rs"]
+mod decimals;
+#[path = "../easing.rs"]
+mod easing;
+#[path = "../fx.rs"]
+mod fx;
+#[path = "../fx_helpers.rs"]
+mod fx_helpers;
+#[path = "../hash.rs"]
+mod hash;
+#[path = "../operators.rs"]
+mod operators;
+#[path = "../ops.rs"]
+mod ops;
+#[path = "../rng.rs"]
+mod rng;
+#[path = "../vec2.rs"]
+mod vec2;
+#[path = "../world.rs"]
+mod world;

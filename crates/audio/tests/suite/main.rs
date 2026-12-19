@@ -1,0 +1,66 @@
+#[path = "../audio_route_reason.rs"]
+mod audio_route_reason;
+#[path = "../audio_session.rs"]
+mod audio_session;
+#[path = "../audio_session_async.rs"]
+mod audio_session_async;
+#[path = "../backend_fallback.rs"]
+mod backend_fallback;
+#[path = "../backend_fallback_unit.rs"]
+mod backend_fallback_unit;
+#[path = "../decode.rs"]
+mod decode;
+#[path = "../decode_panic_guard.rs"]
+mod decode_panic_guard;
+#[path = "../devices_disabled_delegation.rs"]
+mod devices_disabled_delegation;
+#[path = "../events.rs"]
+mod events;
+#[path = "../mixer.rs"]
+mod mixer;
+#[path = "../mixer_effects_fade_safety.rs"]
+mod mixer_effects_fade_safety;
+#[path = "../mixer_effects_filters.rs"]
+mod mixer_effects_filters;
+#[path = "../mixer_effects_hardening.rs"]
+mod mixer_effects_hardening;
+#[path = "../mixer_effects_migration_edge.rs"]
+mod mixer_effects_migration_edge;
+#[path = "../mixer_effects_time.rs"]
+mod mixer_effects_time;
+#[path = "../mixer_effects_update_in_place.rs"]
+mod mixer_effects_update_in_place;
+#[path = "../mixer_effects_web_parity.rs"]
+mod mixer_effects_web_parity;
+#[path = "../mixer_fades.rs"]
+mod mixer_fades;
+#[path = "../mixer_fades_respect_the_voice_cap.rs"]
+mod mixer_fades_respect_the_voice_cap;
+#[path = "../mixer_realtime.rs"]
+mod mixer_realtime;
+#[path = "../mixer_voice_stealing.rs"]
+mod mixer_voice_stealing;
+#[path = "../music_events.rs"]
+mod music_events;
+#[path = "../ogg_stream.rs"]
+mod ogg_stream;
+#[path = "../ogg_stream_hostile.rs"]
+mod ogg_stream_hostile;
+#[path = "../pan_by_id_offset.rs"]
+mod pan_by_id_offset;
+#[path = "../planar_render.rs"]
+mod planar_render;
+#[path = "../positional_audio.rs"]
+mod positional_audio;
+#[path = "../sound_captions.rs"]
+mod sound_captions;
+#[path = "../sound_reload_keeps_the_last_good.rs"]
+mod sound_reload_keeps_the_last_good;
+#[path = "../sound_reload_stops_the_old_copies.rs"]
+mod sound_reload_stops_the_old_copies;
+#[path = "../stream_fades.rs"]
+mod stream_fades;
+#[path = "../streaming_playback.rs"]
+mod streaming_playback;
+#[path = "../web_audio_policy.rs"]
+mod web_audio_policy;

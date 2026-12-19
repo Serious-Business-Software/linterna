@@ -1,0 +1,58 @@
+#[path = "../agent_overrides.rs"]
+mod agent_overrides;
+#[path = "../agent_overrides_from_game.rs"]
+mod agent_overrides_from_game;
+#[path = "../agent_repro.rs"]
+mod agent_repro;
+#[path = "../agent_repro_manifests.rs"]
+mod agent_repro_manifests;
+#[path = "../agent_repro_package.rs"]
+mod agent_repro_package;
+#[path = "../agents_lay_out_portrait_games.rs"]
+mod agents_lay_out_portrait_games;
+#[path = "../agents_list_and_drive_widgets.rs"]
+mod agents_list_and_drive_widgets;
+#[path = "../agents_query_widgets.rs"]
+mod agents_query_widgets;
+#[path = "../command_types.rs"]
+mod command_types;
+#[path = "../defaults_and_errors.rs"]
+mod defaults_and_errors;
+#[path = "../engine_capture.rs"]
+mod engine_capture;
+#[path = "../engine_core.rs"]
+mod engine_core;
+#[path = "../engine_gpu_reuse.rs"]
+mod engine_gpu_reuse;
+#[path = "../engine_load_progress.rs"]
+mod engine_load_progress;
+#[path = "../engine_paths.rs"]
+mod engine_paths;
+#[path = "../engine_paths_hardening.rs"]
+mod engine_paths_hardening;
+#[path = "../engine_replays.rs"]
+mod engine_replays;
+#[path = "../engine_seek_order.rs"]
+mod engine_seek_order;
+#[path = "../engine_session_limit.rs"]
+mod engine_session_limit;
+#[path = "../engine_verify_seek_progress.rs"]
+mod engine_verify_seek_progress;
+#[path = "../files_unreadable.rs"]
+mod files_unreadable;
+#[path = "../goals_command.rs"]
+mod goals_command;
+#[path = "../goals_tick_cap.rs"]
+mod goals_tick_cap;
+#[path = "../inputs_unknown_fields.rs"]
+mod inputs_unknown_fields;
+#[path = "../mouse_inputs_parse.rs"]
+mod mouse_inputs_parse;
+#[path = "../pointer_and_parse.rs"]
+mod pointer_and_parse;
+#[path = "../registry.rs"]
+mod registry;
+#[path = "../sessions_expose_the_ui_tree.rs"]
+mod sessions_expose_the_ui_tree;
+#[path = "../ui_command_count.rs"]
+mod ui_command_count;

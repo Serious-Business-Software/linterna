@@ -1,0 +1,202 @@
+#[path = "../anim.rs"]
+mod anim;
+#[path = "../anim_frame_durations.rs"]
+mod anim_frame_durations;
+#[path = "../button_edges.rs"]
+mod button_edges;
+#[path = "../camera.rs"]
+mod camera;
+#[path = "../camera_state.rs"]
+mod camera_state;
+#[path = "../color_filter_setting.rs"]
+mod color_filter_setting;
+#[path = "../config_range.rs"]
+mod config_range;
+#[path = "../core.rs"]
+mod core;
+#[path = "../default_font_has_the_ui_sizes.rs"]
+mod default_font_has_the_ui_sizes;
+#[path = "../draw_blend_modes.rs"]
+mod draw_blend_modes;
+#[path = "../draw_ids.rs"]
+mod draw_ids;
+#[path = "../draw_list_materials.rs"]
+mod draw_list_materials;
+#[path = "../draw_mesh.rs"]
+mod draw_mesh;
+#[path = "../focus_repairs_deterministically.rs"]
+mod focus_repairs_deterministically;
+#[path = "../game_overrides.rs"]
+mod game_overrides;
+#[path = "../games_choose_their_screen.rs"]
+mod games_choose_their_screen;
+#[path = "../hash_state.rs"]
+mod hash_state;
+#[path = "../hit_sparks.rs"]
+mod hit_sparks;
+#[path = "../inputs_read.rs"]
+mod inputs_read;
+#[path = "../launch_dates.rs"]
+mod launch_dates;
+#[path = "../launch_decimal_profiles.rs"]
+mod launch_decimal_profiles;
+#[path = "../launch_sessions.rs"]
+mod launch_sessions;
+#[path = "../light_occluders.rs"]
+mod light_occluders;
+#[path = "../moment_bounds.rs"]
+mod moment_bounds;
+#[path = "../moment_link.rs"]
+mod moment_link;
+#[path = "../moment_open.rs"]
+mod moment_open;
+#[path = "../moment_pack.rs"]
+mod moment_pack;
+#[path = "../moment_replay_fallback.rs"]
+mod moment_replay_fallback;
+#[path = "../moment_round3.rs"]
+mod moment_round3;
+#[path = "../mouse_input.rs"]
+mod mouse_input;
+#[path = "../net_inputs.rs"]
+mod net_inputs;
+#[path = "../netplay_declaration.rs"]
+mod netplay_declaration;
+#[path = "../nineslice.rs"]
+mod nineslice;
+#[path = "../parallax.rs"]
+mod parallax;
+#[path = "../parallax_cover.rs"]
+mod parallax_cover;
+#[path = "../particles.rs"]
+mod particles;
+#[path = "../particles_config.rs"]
+mod particles_config;
+#[path = "../particles_draw.rs"]
+mod particles_draw;
+#[path = "../particles_layer.rs"]
+mod particles_layer;
+#[path = "../particles_save.rs"]
+mod particles_save;
+#[path = "../particles_save_bounds.rs"]
+mod particles_save_bounds;
+#[path = "../platform_api.rs"]
+mod platform_api;
+#[path = "../platformer_jump.rs"]
+mod platformer_jump;
+#[path = "../points_convert_at_the_smallest_screen.rs"]
+mod points_convert_at_the_smallest_screen;
+#[path = "../profile_scopes.rs"]
+mod profile_scopes;
+#[path = "../progress_reports.rs"]
+mod progress_reports;
+#[path = "../recorded_aim.rs"]
+mod recorded_aim;
+#[path = "../render_never_touches_the_simulation.rs"]
+mod render_never_touches_the_simulation;
+#[path = "../render_plan.rs"]
+mod render_plan;
+#[path = "../render_types.rs"]
+mod render_types;
+#[path = "../replay_query.rs"]
+mod replay_query;
+#[path = "../replay_query_spans.rs"]
+mod replay_query_spans;
+#[path = "../repro_bundle.rs"]
+mod repro_bundle;
+#[path = "../repro_expect.rs"]
+mod repro_expect;
+#[path = "../repro_marker_links.rs"]
+mod repro_marker_links;
+#[path = "../repro_marker_symlink.rs"]
+mod repro_marker_symlink;
+#[path = "../repro_regression.rs"]
+mod repro_regression;
+#[path = "../repro_review_fixes.rs"]
+mod repro_review_fixes;
+#[path = "../repro_review_fixes_r2.rs"]
+mod repro_review_fixes_r2;
+#[path = "../repro_review_fixes_r3.rs"]
+mod repro_review_fixes_r3;
+#[path = "../rumble_event.rs"]
+mod rumble_event;
+#[path = "../safe_view.rs"]
+mod safe_view;
+#[path = "../save_files.rs"]
+mod save_files;
+#[path = "../save_launch.rs"]
+mod save_launch;
+#[path = "../save_prepare.rs"]
+mod save_prepare;
+#[path = "../save_slots.rs"]
+mod save_slots;
+#[path = "../scene_transitions.rs"]
+mod scene_transitions;
+#[path = "../screen_shake.rs"]
+mod screen_shake;
+#[path = "../screens_place_exactly.rs"]
+mod screens_place_exactly;
+#[path = "../serde_fx.rs"]
+mod serde_fx;
+#[path = "../serde_pos_compat.rs"]
+mod serde_pos_compat;
+#[path = "../session.rs"]
+mod session;
+#[path = "../session_clone.rs"]
+mod session_clone;
+#[path = "../session_drops_actions_the_tree_rejects.rs"]
+mod session_drops_actions_the_tree_rejects;
+#[path = "../session_edit.rs"]
+mod session_edit;
+#[path = "../session_resume.rs"]
+mod session_resume;
+#[path = "../shell_phases.rs"]
+mod shell_phases;
+#[path = "../shell_save_json.rs"]
+mod shell_save_json;
+#[path = "../shell_saves.rs"]
+mod shell_saves;
+#[path = "../shell_settings.rs"]
+mod shell_settings;
+#[path = "../shell_title.rs"]
+mod shell_title;
+#[path = "../sprite_items.rs"]
+mod sprite_items;
+#[path = "../text_fallback.rs"]
+mod text_fallback;
+#[path = "../text_font.rs"]
+mod text_font;
+#[path = "../text_items.rs"]
+mod text_items;
+#[path = "../text_layout.rs"]
+mod text_layout;
+#[path = "../time_scale_replay.rs"]
+mod time_scale_replay;
+#[path = "../time_scale_ticks.rs"]
+mod time_scale_ticks;
+#[path = "../transformed_items.rs"]
+mod transformed_items;
+#[path = "../tree_check_follows_the_role_table.rs"]
+mod tree_check_follows_the_role_table;
+#[path = "../trees_build_from_state_alone.rs"]
+mod trees_build_from_state_alone;
+#[path = "../trees_describe_stably.rs"]
+mod trees_describe_stably;
+#[path = "../typewriter_dialogue.rs"]
+mod typewriter_dialogue;
+#[path = "../ui.rs"]
+mod ui;
+#[path = "../ui_actions_round_trip_and_stay_optional.rs"]
+mod ui_actions_round_trip_and_stay_optional;
+#[path = "../ui_panel.rs"]
+mod ui_panel;
+#[path = "../ui_state_turns_actions_into_events.rs"]
+mod ui_state_turns_actions_into_events;
+#[path = "../unrecorded_session.rs"]
+mod unrecorded_session;
+#[path = "../widget_ids_are_fixed_names.rs"]
+mod widget_ids_are_fixed_names;
+#[path = "../widget_tree_declares_structure.rs"]
+mod widget_tree_declares_structure;
+#[path = "../widget_values.rs"]
+mod widget_values;

@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -22,3 +23,7 @@ serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 schemars = "1"
 thiserror = "2"
 miniz_oxide = "0.8"
+
+[[test]]
+name = "game_tests"
+path = "tests/suite/main.rs"

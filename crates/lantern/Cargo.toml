@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -22,3 +23,7 @@ goals = { path = "../goals", optional = true }
 
 [dev-dependencies]
 serde_json = "1"
+
+[[test]]
+name = "lantern_tests"
+path = "tests/suite/main.rs"

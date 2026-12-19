@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -35,3 +36,7 @@ skel = { path = "../skel" }
 
 [dev-dependencies]
 proptest = "1"
+
+[[test]]
+name = "devtools_tests"
+path = "tests/suite/main.rs"
