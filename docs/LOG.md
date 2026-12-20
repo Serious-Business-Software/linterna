@@ -10984,3 +10984,13 @@ First failing test: `crates/runtime/tests/runtime_accesskit_bridge_and_failures.
 Results: `cargo deny check` passes (`advisories ok, bans ok, licenses ok, sources ok`); `runtime_accesskit_bridge_and_failures`, `cargo clippy -p runtime --all-targets -- -D warnings`, `cargo check -p runtime --no-default-features`, `cargo check -p runtime --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: `--allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits deny.toml`.
+
+## [SR-6a2] Lazy panic-guarded AccessKit Bridge
+
+Plan: add `crates/runtime/src/a11y/bridge.rs` (`Bridge`, re-exported from `runtime::a11y`) wrapping `accesskit_winit::Adapter` with `catch_unwind`, log-once semantics (preserved across Android `detach_window`), dirty-checked `update_if_active`, and no-op fallback when `screen-reader` is disabled or on `wasm32`.
+
+First failing test: `crates/runtime/tests/runtime_accesskit_bridge_panic_guard.rs` (failed to compile on parent: missing `runtime::a11y::Bridge`).
+
+Results: `runtime_accesskit_bridge_panic_guard`, `cargo clippy -p runtime --all-targets -- -D warnings`, `cargo check -p runtime --no-default-features`, `cargo check -p runtime --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

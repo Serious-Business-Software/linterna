@@ -1,6 +1,10 @@
 //! Native AccessKit bridge converting `ui::a11y::A11yTree` into `accesskit::TreeUpdate` and mapping
 //! `accesskit::ActionRequest` back into `A11yAction`.
 
+mod bridge;
+
+pub use bridge::Bridge;
+
 /// `(offset, scale)` mapping virtual screen pixels to physical drawable pixels.
 pub type BoundsTransform = ([f64; 2], [f64; 2]);
 
