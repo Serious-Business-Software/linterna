@@ -10616,3 +10616,13 @@ First failing test: none; both files pass on the parent, since they prove what M
 Results: `cargo test -p mods` (45 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: `--coverage-only`.
+
+## [MD-13] Facade mods feature and Dodge's example pack and mod
+
+Plan: the worked example of the contract (test 19). The `linterna` facade gains a `mods` feature (off by default, owner decision pending) that re-exports `linterna::mods`; content packs need no feature (`linterna::game::content`). Dodge gains `DODGE_MODS` (one `on_tick` hook; facts `survived`, `player_x`, `player_y` and `chasers`; a `spawn(side, along)` command that Dodge validates itself, clamping to the arena, ignoring a bad side and stopping at 64 chasers), a `mods: ModHost` state field that is not serialized when empty and hashes nothing then, and `init_content`, which applies a pack's `dodge/tuning.json` (`chaser_speed`, `player_speed`, `spawn_every`, unknown keys refused) before the usual config checks and loads the pack's mods; restarting after a catch keeps the mods. Without packs Dodge's state JSON and every hash are byte-identical, so its fixtures (among them `crates/app/tests/fixture_hashes_without_ui.rs` and `crates/samples/tests/data/bug_dodge_t120.json`) pass unchanged. `crates/samples/packs/dodge-tougher/` holds `pack.json`, the tuning and the `flanker` mod as `.wat` source and its compiled 187-byte `.wasm`: every 120 ticks from tick 60 it spawns a chaser on the side away from the player, level with them. `ModHost::is_empty` supports the skipped field.
+
+First failing test: `crates/samples/tests/dodge_content.rs` (fails on the parent: `DODGE_MODS` and the `mods` feature do not exist).
+
+Results: `cargo test -p samples -p app` (all passed, existing fixtures unchanged; 4 new: without packs Dodge is unchanged and its state has no `mods` field; the pack retunes Dodge and the flanker adds a chaser from the right at tick 60; a 400-tick run with the pack verifies with `verify_in`; the committed `.wasm` equals the committed `.wat` compiled, custom sections stripped, and passes the API checks); `cargo clippy -p samples -p linterna -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/samples/Cargo.toml`.

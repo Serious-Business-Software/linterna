@@ -112,6 +112,11 @@ impl ModHost {
         }
     }
 
+    /// Whether the host has no mods (a game can skip serializing it then, keeping its state JSON unchanged).
+    pub fn is_empty(&self) -> bool {
+        self.slots.is_empty()
+    }
+
     pub fn slots(&self) -> Vec<&Slot> {
         self.slots.iter().map(|s| &s.slot).collect()
     }

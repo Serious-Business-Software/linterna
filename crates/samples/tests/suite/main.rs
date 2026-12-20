@@ -6,6 +6,8 @@ mod bug_reports_reproduce_the_menu;
 mod default_configs;
 #[path = "../dodge.rs"]
 mod dodge;
+#[path = "../dodge_content.rs"]
+mod dodge_content;
 #[path = "../platformer.rs"]
 mod platformer;
 #[path = "../portrait_ui_matches_goldens.rs"]

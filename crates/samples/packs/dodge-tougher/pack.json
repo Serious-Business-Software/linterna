@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "id": "dodge-tougher",
+  "version": "1.0.0",
+  "game": "dodge",
+  "title": "Dodge, tougher",
+  "description": "Faster chasers that come more often, and a flanker mod that sends an extra chaser from the side the player is farthest from every two seconds.",
+  "authors": ["Linterna samples"],
+  "license": "MIT",
+  "mods": [{ "name": "flanker", "module": "mods/flanker.wasm", "api": 1 }]
+}

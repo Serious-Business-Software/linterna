@@ -1,10 +1,45 @@
 //! Dodge: a top-down game of staying alive. Chasers spawn at the arena's edge and home in on the player; the score
-//! is the number of ticks survived.
+//! is the number of ticks survived. A content pack may retune it (`dodge/tuning.json`) and carry mods, which see
+//! the facts of [`DODGE_MODS`] and may ask for more chasers (`crates/samples/packs/dodge-tougher` is an example).
 
 use crate::sprites::{DODGE_CHASER, DODGE_FLOOR, DODGE_PLAYER};
+use linterna::game::content::ContentSet;
+use linterna::game::launch::LaunchContext;
 use linterna::game::serde_fx;
+use linterna::mods::{ModApi, ModHost, ModView};
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
+
+/// What Dodge offers its mods.
+pub static DODGE_MODS: LazyLock<ModApi> = LazyLock::new(|| {
+    ModApi::new(1)
+        .hook("on_tick", &[], false, "Every tick while the player is alive, before the chasers move.")
+        .fact("survived", "Ticks survived so far.")
+        .fact("player_x", "The player's x, in whole units from the arena's center.")
+        .fact("player_y", "The player's y, in whole units from the arena's center.")
+        .fact("chasers", "How many chasers are in the arena.")
+        .command(
+            "spawn",
+            &["side", "along"],
+            "One more chaser: side 0 top, 1 bottom, 2 right, 3 left; along is its place on that edge in whole \
+             units from the middle (clamped to the arena). Ignored past 64 chasers.",
+        )
+});
+
+/// The most chasers mods may bring into the arena.
+const MOD_CHASER_CAP: usize = 64;
+
+/// A pack's retuning (`dodge/tuning.json`): each field replaces the config's.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tuning {
+    #[serde(default, with = "serde_fx::option")]
+    chaser_speed: Option<Fx>,
+    #[serde(default, with = "serde_fx::option")]
+    player_speed: Option<Fx>,
+    spawn_every: Option<u32>,
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct DodgeConfig {
@@ -43,6 +78,9 @@ pub struct DodgeState {
     pub alive: bool,
     pub survived: u32,
     pub spawned: u32,
+    /// The mods of the session's content packs (none without packs, when it is not serialized at all).
+    #[serde(skip_serializing_if = "ModHost::is_empty")]
+    pub mods: ModHost,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -70,6 +108,46 @@ impl Dodge {
             alive: true,
             survived: 0,
             spawned: 0,
+            mods: ModHost::none(),
+        }
+    }
+
+    fn spawn_at(state: &mut DodgeState, side: i64, along: i64) {
+        let (w, h) = (state.config.half_width, state.config.half_height);
+        let along = |half: i32| Fx::from_int(along.clamp(i64::from(-half), i64::from(half)) as i32);
+        let spot = match side {
+            0 => Vec2Fx::new(along(w), Fx::from_int(h)),
+            1 => Vec2Fx::new(along(w), Fx::from_int(-h)),
+            2 => Vec2Fx::new(Fx::from_int(w), along(h)),
+            3 => Vec2Fx::new(Fx::from_int(-w), along(h)),
+            _ => return,
+        };
+        if state.chasers.len() < MOD_CHASER_CAP {
+            state.chasers.push(Chaser {
+                pos: origin() + spot,
+            });
+        }
+    }
+
+    /// Lets the mods act, then applies their commands with Dodge's own checks.
+    fn run_mods(state: &mut DodgeState, ctx: &mut TickCtx) {
+        if state.mods.is_empty() {
+            return;
+        }
+        let api = &*DODGE_MODS;
+        let mut view = ModView::new(api);
+        let offset = state.player - origin();
+        let whole = |v: Fx| i64::from(v.raw() >> 16);
+        let facts = [i64::from(state.survived), whole(offset.x), whole(offset.y)];
+        for (i, value) in facts
+            .into_iter()
+            .chain([state.chasers.len() as i64])
+            .enumerate()
+        {
+            view.set_fact(i, value);
+        }
+        for command in state.mods.call(api, ctx, "on_tick", &[], &view).commands {
+            Dodge::spawn_at(state, command.args[0], command.args[1]);
         }
     }
 
@@ -114,11 +192,38 @@ impl Game for Dodge {
         Ok(Dodge::fresh(config))
     }
 
+    /// Applies a pack's `dodge/tuning.json` to the config and loads its mods.
+    fn init_content(
+        config: &DodgeConfig,
+        seed: u32,
+        _: Option<&LaunchContext>,
+        content: &ContentSet,
+    ) -> Result<DodgeState, ConfigError> {
+        let bad = |problem: String| ConfigError::Invalid {
+            field: "dodge/tuning.json".into(),
+            problem,
+        };
+        let mut config = config.clone();
+        if let Some(t) = content
+            .json::<Tuning>("dodge/tuning.json")
+            .map_err(|e| bad(e.to_string()))?
+        {
+            config.chaser_speed = t.chaser_speed.unwrap_or(config.chaser_speed);
+            config.player_speed = t.player_speed.unwrap_or(config.player_speed);
+            config.spawn_every = t.spawn_every.unwrap_or(config.spawn_every);
+        }
+        let mut state = Dodge::init(&config, seed)?;
+        state.mods = ModHost::new(&DODGE_MODS, content);
+        Ok(state)
+    }
+
     fn tick(state: &mut DodgeState, inputs: &Inputs, ctx: &mut TickCtx) {
         let input = inputs.players[0];
         if !state.alive {
             if input.buttons & buttons::ACTION != 0 {
+                let mods = std::mem::take(&mut state.mods);
                 *state = Dodge::fresh(&state.config);
+                state.mods = mods;
             }
             return;
         }
@@ -138,6 +243,7 @@ impl Game for Dodge {
         if state.survived.is_multiple_of(state.config.spawn_every) {
             Dodge::spawn(state, ctx);
         }
+        Dodge::run_mods(state, ctx);
         for chaser in &mut state.chasers {
             let toward = (state.player - chaser.pos).normalize_or_zero();
             chaser.pos += toward * state.config.chaser_speed;
@@ -157,6 +263,7 @@ impl Game for Dodge {
         h.write_u32(u32::from(state.alive));
         h.write_u32(state.survived);
         h.write_u32(state.spawned);
+        HashState::hash(&state.mods, h);
     }
 
     fn draw(state: &DodgeState, out: &mut DrawList) {

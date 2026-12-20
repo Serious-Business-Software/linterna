@@ -31,6 +31,9 @@ goals = ["dep:goals"]
 cloud-http = ["cloud", "dep:cloud_http"]
 # Skeletal animation (`linterna::skel`): bones, meshes, timelines, mixing and IK in fixed point.
 skel = ["dep:skel", "scene/skel"]
+# Gameplay mods (`linterna::mods`): sandboxed WebAssembly in content packs, run by a pure-Rust interpreter. Off by
+# default; content packs themselves need no feature (`linterna::game::content`).
+mods = ["dep:mods"]
 
 [dependencies]
 fixed = { path = "../fixed" }
@@ -50,6 +53,7 @@ cloud_saves = { path = "../cloud_saves", optional = true }
 cloud_http = { path = "../cloud_http", optional = true }
 skel = { path = "../skel", optional = true }
 goals = { path = "../goals", optional = true }
+mods = { path = "../mods", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 
