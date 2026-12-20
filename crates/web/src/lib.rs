@@ -3,6 +3,8 @@
 //! the fallback) on winit's web event loop.
 
 pub mod a11y;
+#[cfg(target_arch = "wasm32")]
+mod a11y_dom;
 pub mod dev_tools;
 #[cfg(target_arch = "wasm32")]
 mod gfx;

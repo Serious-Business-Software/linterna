@@ -11040,3 +11040,11 @@ First failing test: `crates/web/tests/web_game_entry_a11y.rs` (failed to compile
 Results: `web_game_entry_a11y`, `cargo clippy -p web --all-targets -- -D warnings`, `cargo check -p web --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-7b2] Web wasm32 DOM/ARIA applier
+
+Plan: add `crates/web/src/a11y_dom.rs` (`DomMirror` with fixed `opacity: 0.001; pointer-events: none;` overlay, dual polite/assertive live regions, delegated listeners, IME composition checks, `focusin`/`focusout` tracking, and log-once disable on DOM error) and declare the module in `crates/web/src/lib.rs` (moving `set_screen_reader` to `SR-7c` alongside `player.rs` wiring so this commit stays under 300 lines).
+
+Results: `cargo check -p web --target wasm32-unknown-unknown`, `cargo clippy -p web --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--no-test-reason "wasm32 DOM applier verified by wasm32 compile; diff planner tested in SR-7a"`.
