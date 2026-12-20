@@ -319,6 +319,8 @@ The runner places the screen in the window or display as a frame of the right sh
 
 Make every tap target at least 44 points (`Screen::PORTRAIT.points(44)`, 100 virtual pixels) and keep it 16 points (`points(16)`, 37 pixels) in from the frame's edges, clear of rounded corners. Touch areas already grow to the screen's `touch_target` (100 on the portrait screen) where there is room. A desktop window for a portrait game opens tall, and screenshots, `game-capture` and the agent capture a portrait game at 720 by 1280 unless given another size. In tests, `Screenshots::set_device(insets, phone)` captures as a phone with insets.
 
+A game that is played with the mouse (cards, boards, drag and drop) sets `const TOUCH: TouchMode = TouchMode::Pointer` and gets no on-screen touch controls. Its first finger down moves the pointer and holds the left mouse button until it lifts, so `Inputs::mouse` reads the same with a finger as with a mouse, on iOS and in a phone or tablet browser alike. Other fingers are ignored while one is down; a tap that lands and lifts inside one frame is still pressed for that frame; the finger lifts when the app loses focus, goes to the background or the page is hidden, and when the browser cancels the touch. In the browser the canvas takes `touch-action: none`, so fast taps and drags never zoom or scroll the page, and the browser's own compatibility mouse events are dropped so a tap is never counted twice. A game that leaves `TOUCH` at `TouchMode::Controls` keeps the stick, buttons and gestures it had.
+
 `samples::portrait` is a complete example: a title menu, a round with a pause button in the top corner, and a settings dialog, with goldens on three devices in `crates/samples/tests/portrait_ui_matches_goldens.rs`. Play it with `cargo run -p samples --bin portrait`.
 
 ## Test it
@@ -1624,6 +1626,7 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 ## Known gaps
 
 - Content packs and mods work in sessions, replays, saves, `Shell`, the replay queries and tests, but the hosts do not load them yet: the window, the web player, the phone apps and the `linterna mcp` agent server have no pack folder, picker or `packs` argument, and there is no `linterna pack` command (a `.lpak` is written with `Pack::to_lpak` for now). Online play does not carry content yet, so a host should not offer it for a session with packs until the room handshake includes the manifest.
+- A `TouchMode::Pointer` game ignores extra fingers while the first is down (iOS and web alike); a second finger does not take over the pointer, and a contact in a screen edge band is not treated differently.
 - Game Center is not connected; achievements and high scores are kept on the device only.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
 - Images and sounds are embedded at build time. In a debug build, `linterna::play(config).asset_dir("crates/mygame")` reloads them while the game runs: after `cargo xtask assets <game>` the window draws the new atlas pages (as long as no image changed size; that needs a rebuild), and saving a sound file named in the audio config replaces the sound from its next play. Configs and shaders reload too.

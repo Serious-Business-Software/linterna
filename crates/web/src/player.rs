@@ -387,6 +387,12 @@ impl<G: Game> Player<G> {
     /// The page lost focus or was hidden (`true`), or is back (`false`): E4 rule 12's background.
     fn background(&mut self, away: bool) {
         if away {
+            // A finger held as the pointer lifts when the page is hidden (M-31); touch controls are left as they are.
+            if G::TOUCH == game::platform::TouchMode::Pointer
+                && let Some(touch) = self.touch.as_ref()
+            {
+                touch.cancel();
+            }
             self.live.backgrounded();
             self.background_since.get_or_insert_with(Instant::now);
         } else if let Some(since) = self.background_since.take() {
@@ -967,7 +973,7 @@ fn run_with<G: Game + 'static>(
     let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
     let text =
         text_field().and_then(|field| FieldListeners::attach(&field, Rc::clone(&text_queue)).ok());
-    let touch = CanvasTouch::attach(&canvas).ok();
+    let touch = CanvasTouch::attach(&canvas, G::TOUCH == game::platform::TouchMode::Pointer).ok();
     let audio = audio.map(|mut audio| {
         if let Some(settings) = G::audio_settings(session.state()) {
             apply_shell_settings(&mut audio, settings);

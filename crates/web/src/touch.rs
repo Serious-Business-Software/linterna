@@ -4,7 +4,10 @@
 //! native-testable translation: event names, client to canvas coordinates, and the
 //! ordered queue into the shared input state.
 
-use runtime::input::{CanvasMetrics, ContactId, HostEvent, TouchCapture, TouchPhase, TouchReport};
+use runtime::input::{
+    CanvasMetrics, ContactId, DeviceEvent, HostEvent, TouchCapture, TouchPhase, TouchPointer,
+    TouchReport,
+};
 
 /// One changed browser touch: its DOM identifier and client (page) position in CSS pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +52,8 @@ pub struct TouchQueue {
     capture: TouchCapture,
     pending: Vec<HostEvent>,
     touched: bool,
+    /// For a game whose `Game::TOUCH` is `TouchMode::Pointer`: the first finger as the pointer, in place of touch events.
+    pointer: Option<TouchPointer>,
 }
 
 impl TouchQueue {
@@ -57,6 +62,30 @@ impl TouchQueue {
             capture: TouchCapture::new(metrics),
             pending: Vec::new(),
             touched: false,
+            pointer: None,
+        }
+    }
+
+    /// A queue for a game that sets `TouchMode::Pointer` (M-31): the first finger down moves the pointer and holds the
+    /// left mouse button until it lifts, exactly as on iOS, and no touch event reaches the gesture recognizer.
+    pub fn pointer(metrics: CanvasMetrics) -> Self {
+        Self {
+            pointer: Some(TouchPointer::default()),
+            ..Self::new(metrics)
+        }
+    }
+
+    /// Hands the events a capture produced to the pointer, or queues them as touch events.
+    fn deliver(&mut self, events: Vec<DeviceEvent>) {
+        let Some(pointer) = self.pointer.as_mut() else {
+            self.pending
+                .extend(events.into_iter().map(HostEvent::Device));
+            return;
+        };
+        for event in events {
+            if let DeviceEvent::Touch { id, phase, px } = event {
+                pointer.contact(id, phase, px);
+            }
         }
     }
 
@@ -71,21 +100,27 @@ impl TouchQueue {
         let mut events = Vec::new();
         self.capture
             .ingest(&reports(phase, touches, origin), &mut events);
-        self.pending
-            .extend(events.into_iter().map(HostEvent::Device));
+        self.deliver(events);
     }
 
     /// Cancels every live contact, for example when the canvas or page loses focus.
     pub fn cancel(&mut self) {
         let mut events = Vec::new();
         self.capture.cancel(&mut events);
-        self.pending
-            .extend(events.into_iter().map(HostEvent::Device));
+        self.deliver(events);
+        if let Some(pointer) = self.pointer.as_mut() {
+            pointer.release_all();
+        }
     }
 
     /// Moves the queued events into `out` and ends the current touch tick.
     pub fn drain(&mut self, out: &mut Vec<HostEvent>) {
         out.append(&mut self.pending);
+        if let Some(pointer) = self.pointer.as_mut() {
+            let mut events = Vec::new();
+            pointer.drain(&mut events);
+            out.extend(events.into_iter().map(HostEvent::Device));
+        }
         self.touched = false;
     }
 

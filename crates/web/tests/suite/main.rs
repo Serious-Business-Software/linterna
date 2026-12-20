@@ -68,6 +68,8 @@ mod status;
 mod teatime_web;
 #[path = "../touch_capture.rs"]
 mod touch_capture;
+#[path = "../touch_pointer_web.rs"]
+mod touch_pointer_web;
 #[path = "../web_audio_unlock.rs"]
 mod web_audio_unlock;
 #[path = "../web_build_resolves_like_desktop.rs"]

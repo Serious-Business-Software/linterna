@@ -8,7 +8,7 @@
 use super::{ContactId, DeviceEvent, MouseButton, TouchPhase};
 
 /// One finger at a time turned into pointer moves and left button presses.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct TouchPointer {
     /// The finger holding the button.
     finger: Option<ContactId>,

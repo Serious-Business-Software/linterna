@@ -47,9 +47,19 @@ pub struct CanvasTouch {
 }
 
 impl CanvasTouch {
-    /// Attaches one touch path to `canvas`, with no compatibility mouse fallback.
-    pub fn attach(canvas: &HtmlCanvasElement) -> Result<Self, JsValue> {
-        let queue = Rc::new(RefCell::new(TouchQueue::new(metrics(canvas))));
+    /// Attaches one touch path to `canvas`, with no compatibility mouse fallback. With `pointer` (the game sets
+    /// `TouchMode::Pointer`) the first finger drives the pointer instead, and the canvas takes `touch-action: none`
+    /// so fast taps and drags never zoom or scroll the page.
+    pub fn attach(canvas: &HtmlCanvasElement, pointer: bool) -> Result<Self, JsValue> {
+        let queue = if pointer {
+            TouchQueue::pointer(metrics(canvas))
+        } else {
+            TouchQueue::new(metrics(canvas))
+        };
+        if pointer {
+            canvas.style().set_property("touch-action", "none")?;
+        }
+        let queue = Rc::new(RefCell::new(queue));
         let target: EventTarget = canvas.clone().into();
         let mut listeners: Vec<Listener> = Vec::new();
         for kind in TOUCH_EVENTS {
