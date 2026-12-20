@@ -4,8 +4,10 @@
 
 pub mod error;
 pub mod limits;
+pub mod manifest;
 pub mod path;
 
 pub use error::ContentError;
 pub use limits::Limits;
+pub use manifest::{ModEntry, PACK_FORMAT, PackManifest, pack_schema};
 pub use path::LogicalPath;

@@ -10416,3 +10416,13 @@ First failing test: `crates/content/tests/logical_paths.rs` (fails on the parent
 Results: `cargo test -p content` (4 passed, including a proptest that no accepted path has a `.`, `..` or empty component, a leading `/`, `\` or `:`); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-new-member content`.
+
+## [MD-3a] content: the pack manifest and its schema
+
+Plan: `PackManifest` and `ModEntry` (contract rule 5): `pack.json` is UTF-8 JSON, format 1, unknown fields refused, every field checked (id and mod names `[a-z0-9_-]` up to 64, `MAJOR.MINOR.PATCH` versions without leading zeros, bounded title, description, authors, license and `requires`, unique mod names, no self-requirement, at most `Limits::mods` mods), the size checked against `Limits::manifest_bytes` before parsing, and a higher format refused as "made for a newer Linterna". `pack_schema()` gives agents the JSON schema (rule 30). The crate adopts the merged test harness (`autotests = false`, one `content_tests` target at `tests/suite/main.rs`), which is why its manifest is a protected edit here.
+
+First failing test: `crates/content/tests/pack_manifest.rs` (fails on the parent: `PackManifest` and `pack_schema` do not exist).
+
+Results: `cargo test -p content` (7 passed); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/content/Cargo.toml`.
