@@ -6,6 +6,8 @@ mod golden_fuel;
 mod host_functions_never_panic;
 #[path = "../mod_api_names.rs"]
 mod mod_api_names;
+#[path = "../mod_budget_order.rs"]
+mod mod_budget_order;
 #[path = "../mod_call_basics.rs"]
 mod mod_call_basics;
 #[path = "../mod_calls.rs"]

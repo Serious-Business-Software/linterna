@@ -207,7 +207,9 @@ impl ModApi {
         self
     }
 
-    /// Replaces the limits; each must lie between 1 and [`ModLimits::MAX`].
+    /// Replaces the limits; each must lie between 1 and [`ModLimits::MAX`], and the fuel budgets must nest:
+    /// `fuel_per_call <= fuel_per_tick <= fuel_per_tick_total`, so a mod that never stops always faults instead of
+    /// starving the mods after it.
     pub fn limits(mut self, limits: ModLimits) -> ModApi {
         let words = |l: ModLimits| {
             let small = [
@@ -223,6 +225,12 @@ impl ModApi {
         let mut pairs = words(limits).zip(words(ModLimits::MAX));
         let within = pairs.all(|(v, max)| (1..=max).contains(&v));
         assert!(within, "mod limits must lie between 1 and ModLimits::MAX");
+        let nested = limits.fuel_per_call <= limits.fuel_per_tick
+            && limits.fuel_per_tick <= limits.fuel_per_tick_total;
+        assert!(
+            nested,
+            "mod fuel must nest: fuel_per_call <= fuel_per_tick <= fuel_per_tick_total"
+        );
         self.limits = limits;
         self
     }

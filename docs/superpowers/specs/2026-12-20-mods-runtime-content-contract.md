@@ -427,6 +427,8 @@ Estimates are non-test source lines. A step that grows past 300 lines splits aga
 
 ### Notes from building (folded in after MD-14)
 
+- MD-16: `ModApi::limits` also requires `fuel_per_call <= fuel_per_tick <= fuel_per_tick_total`, a mod runs only when the shared remainder covers its whole budget (`min(fuel_per_call, own remainder)`, and at least its charge), so running out of fuel always faults and a skipped mod spends nothing, and each skipped mod emits a `mod_skipped` event (id: the slot, value 0) beside the outcome's `skipped` list.
+
 - `TickCtx::randomness()` returns a `game::Randomness` (the tick's seed and number, `Copy`, with `rand(stream, id)`), so a mod call can draw the session's numbers without holding the context or exposing the seed.
 - `ModView` also reads back (`fact`, `rows`, `cell`, `dropped`); `ModHost` also has `is_empty` (for `skip_serializing_if`) and `fuel(slot)`; `mods::check_all(api, content)` gives each mod's verdict without a host.
 - `ModHost::call` checks each live mod against the API again before every call, so a save that clears a refused mod's fault faults it again instead of reaching the interpreter; a failed call records the fuel it was given (charge included) as spent.

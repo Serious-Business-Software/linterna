@@ -145,6 +145,13 @@ impl ModHost {
         out.faulted.push(i);
     }
 
+    /// A mod the shared fuel could not pay for this tick: a `mod_skipped` event (id: the slot) lets a game or an
+    /// agent notice a mod that later mods' budgets keep starving.
+    fn skip(ctx: &mut TickCtx, out: &mut Outcome, i: usize) {
+        ctx.emit("mod_skipped", i as u32, 0);
+        out.skipped.push(i);
+    }
+
     /// Runs `hook` on every live mod that exports it, in load order (rule 22). Panics if the API has no such hook
     /// or `args` does not match it, which is a bug in the game.
     pub fn call(
@@ -213,9 +220,11 @@ impl ModHost {
             let own = limits.fuel_per_tick.saturating_sub(self.slots[i].fuel.1);
             let shared = limits.fuel_per_tick_total.saturating_sub(self.total.1);
             // A hungry early mod spends the shared budget, never an honest later mod's life (rule 22).
-            exhausted |= shared < charge;
+            // A mod runs only with its whole budget, so running out of fuel always faults it: a mod that never stops
+            // cannot spend the shared fuel tick after tick as a skipped mod.
+            exhausted |= shared < charge.max(limits.fuel_per_call.min(own));
             if exhausted {
-                out.skipped.push(i);
+                Self::skip(ctx, &mut out, i);
                 continue;
             }
             if own < charge {
@@ -231,7 +240,7 @@ impl ModHost {
                 );
                 continue;
             }
-            let budget = limits.fuel_per_call.min(own).min(shared);
+            let budget = limits.fuel_per_call.min(own);
             let mut data = CallData::new(api, view, ctx.randomness(), tick, i);
             data.store = self.slots[i].store.clone();
             let result = run(
@@ -256,11 +265,6 @@ impl ModHost {
                     for line in done.data.logs {
                         ctx.mod_log(i, line);
                     }
-                }
-                Err(r)
-                    if r.kind == FaultKind::OutOfFuel && budget < limits.fuel_per_call.min(own) =>
-                {
-                    out.skipped.push(i);
                 }
                 Err(r) if r.kind == FaultKind::OutOfFuel && budget < limits.fuel_per_call => {
                     let reason = format!("spent its fuel for this tick ({})", limits.fuel_per_tick);

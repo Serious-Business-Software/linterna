@@ -10693,3 +10693,13 @@ First failing test: `crates/mods/tests/module_exports.rs` (fails fast on the par
 Results: `cargo test -p mods` 47 passed (2 new: the caps at and past their limits; the charge for exports and types past 16).
 
 Gate flags: `--allow-protected-edits crates/mods/tests/golden_fuel.rs`.
+
+## [MD-16] mods: nested fuel budgets and mod_skipped events
+
+Plan: security review finding 2 (low). `ModApi::limits` accepted a shared per-tick budget below a call's budget, so a mod that loops forever ran out of the shared fuel instead of its own, was skipped rather than faulted, and starved every later mod on every tick. `limits` now panics (a game bug, like the other limit checks) unless `fuel_per_call <= fuel_per_tick <= fuel_per_tick_total`; then the first mod of a tick always has a full call budget, so a mod that never stops faults with `OutOfFuel`. A mod now runs only when the shared remainder can pay its whole budget (its call budget, or what is left of its own per-tick budget if less); otherwise it and every later mod are skipped for the tick before spending anything, so running out of fuel always faults a mod and an endless later mod can no longer spend the shared fuel tick after tick as a skipped one (found by the automated review of this step). A skipped mod now also emits a `mod_skipped` event (id: its slot), so a game or an agent can see a mod being starved; events are deterministic tick output, so replays record and compare them like any other. `mod_limits`'s hungry-mod test used a shared budget below the per-tick one; it now uses 100,000 per call and per tick and 150,000 shared, and its hungry mod spends 97,550, with the same outcomes. The guide and the contract's notes say so.
+
+First failing test: `crates/mods/tests/mod_budget_order.rs` (fails fast on the parent: unnested limits do not panic and no `mod_skipped` event is emitted).
+
+Results: `cargo test -p mods` 51 passed (4 new).
+
+Gate flags: `--allow-protected-edits crates/mods/tests/mod_limits.rs`.

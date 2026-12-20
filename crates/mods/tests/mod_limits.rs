@@ -118,19 +118,18 @@ fn the_per_mod_tick_budget_resets_each_tick() {
 #[test]
 fn a_hungry_mod_leaves_later_mods_skipped_not_faulted() {
     let limits = ModLimits {
-        fuel_per_call: 200_000,
-        fuel_per_tick: 200_000,
+        fuel_per_call: 100_000,
+        fuel_per_tick: 100_000,
         fuel_per_tick_total: 150_000,
         ..ModLimits::DEFAULT
     };
     let api = api(limits);
     let content = set(&[WORKER, HONEST, HONEST]);
     let mut host = ModHost::new(&api, &content);
-    // 147,550 spent leaves 2,450: the first honest mod pays its charge but runs out of the shared fuel mid-call,
-    // and the second cannot pay its charge.
-    let out = tick(&mut host, &api, &content, 0, 14_550);
+    // 97,550 spent leaves 52,450, less than a whole call, so neither honest mod runs this tick.
+    let out = tick(&mut host, &api, &content, 0, 9_550);
     assert_eq!(out.skipped, [1, 2]);
-    assert_eq!(host.fuel(0), Some((0, 147_550)));
+    assert_eq!(host.fuel(0), Some((0, 97_550)));
     assert!(out.faulted.is_empty());
     assert_eq!(
         (kind(&host, 1), host.store(1).unwrap().get(&0)),
