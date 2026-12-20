@@ -266,6 +266,17 @@ impl Font {
     pub fn sizes(&self) -> impl Iterator<Item = u16> + '_ {
         self.sizes.iter().map(|s| s.px)
     }
+
+    /// The packed size text at `px` draws from: `px` itself when the font was packed at it, else the nearest
+    /// packed size (the larger on a tie), which the renderer scales to `px`. `None` for 0 px or a font packed at
+    /// no size, the only text that cannot draw.
+    pub fn nearest_size(&self, px: u16) -> Option<u16> {
+        if px == 0 {
+            return None;
+        }
+        self.sizes()
+            .min_by_key(|&s| (s.abs_diff(px), std::cmp::Reverse(s)))
+    }
 }
 
 /// The engine's default font, parsed from [`DEFAULT_FONT_JSON`].
@@ -369,6 +380,29 @@ impl FontId {
         Some([laid.width, laid.height])
     }
 
+    /// Text at any size as the renderer draws it: laid out at [`Font::nearest_size`] of the first font (with
+    /// `max_width` converted to that size), and that size. Every length in the layout is in pixels of that size;
+    /// multiply by `px / size` for pixels at `px`. Exactly [`FontId::layout`] when the font was packed at `px`.
+    /// `None` only for text that cannot draw (0 px, or a first font packed at no size).
+    pub fn scaled_layout(
+        self,
+        px: u16,
+        text: &str,
+        max_width: Option<Fx>,
+        align: Align,
+    ) -> Option<(TextLayout, u16)> {
+        let size = self.font().nearest_size(px)?;
+        let max_width = max_width.map(|w| scale(w, size, px));
+        Some((self.layout(size, text, max_width, align)?, size))
+    }
+
+    /// [`FontId::measure`] for text at any size, as the renderer draws it (see [`FontId::scaled_layout`]): the size
+    /// `[width, height]` in pixels at `px`. `None` only for text that cannot draw.
+    pub fn measure_scaled(self, px: u16, text: &str) -> Option<[Fx; 2]> {
+        let (laid, size) = self.scaled_layout(px, text, None, Align::Left)?;
+        Some([scale(laid.width, px, size), scale(laid.height, px, size)])
+    }
+
     /// [`layout`] with the chain at `px`, or `None` when the first font was not packed at that size.
     pub fn layout(
         self,
@@ -379,6 +413,12 @@ impl FontId {
     ) -> Option<TextLayout> {
         Some(layout(self.chain(px)?, text, max_width, align))
     }
+}
+
+/// `value * to / from`, rounded toward zero, in whole fixed-point steps (`from` is never 0).
+fn scale(value: Fx, to: u16, from: u16) -> Fx {
+    let scaled = i64::from(value.0) * i64::from(to) / i64::from(from.max(1));
+    Fx(scaled.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32)
 }
 
 impl Default for FontId {

@@ -224,6 +224,8 @@ mod sprites;
 mod surface_copy_equals_the_readback;
 #[path = "../targets_render_in_id_order_and_never_cycle.rs"]
 mod targets_render_in_id_order_and_never_cycle;
+#[path = "../text_any_size.rs"]
+mod text_any_size;
 #[path = "../text_colors_draw.rs"]
 mod text_colors_draw;
 #[path = "../text_draw.rs"]

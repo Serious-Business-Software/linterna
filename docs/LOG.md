@@ -10761,3 +10761,15 @@ First failing test: `crates/web/tests/web_page_saves.rs` (a tick's save lands in
 Results: `cargo test -p web --test web_tests web_page_saves` (5 passed); `cargo clippy -p web -p runtime --all-targets -- -D warnings` (pass); `cargo clippy -p web --target wasm32-unknown-unknown` (builds; its one warning, an unneeded `return` in the Super key branch of `player.rs`, predates this step); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [WG-2] Text at any size draws, scaled
+
+Plan: text at a size its font was not packed at was dropped without a word (Saltmarrow's engine gap; the default font packs 12, 16, 20, 24, 32, 40, 48 and 64 px). It now draws from the nearest packed size (the larger on a tie: downscaling a bigger bitmap keeps more of the glyph than stretching a smaller one), scaled to the size asked for. Packing sizes at run time is not possible (fonts are packed by `cargo xtask fonts`), and snapping silently to another size would change the layout the game asked for. `Font::nearest_size(px)` picks the size; `FontId::scaled_layout` lays out at it (with `max_width` converted, so wrapping matches what is drawn) and `FontId::measure_scaled` measures at any size in fixed point. `FontId::measure` and `layout` keep their exact-size answers. The frame builder scales glyph quads and positions by `px / size` (a factor of exactly 1 for packed sizes, so every packed size draws byte for byte as before), and the capture description's bounds and widths follow, adding `(scaled from N px)`. What still cannot draw (0 px, or a font packed at no size) goes in the new `Frame::undrawn_text`, and the composer prints `render: text at N px is not drawn ...` once per font and size (to the browser console on the web). GUIDE: the text section says all this.
+
+First failing tests: `crates/render/tests/text_any_size.rs` (14 px "Hello" draws the 16 px glyphs at seven eighths; every size from 1 to 120 px draws; 0 px and a font with no sizes are named once in `undrawn_text` with a message naming the font) and `crates/game/tests/text_scaled_sizes.rs` (nearest sizes with ties going up; `measure_scaled` equals `measure` at packed sizes and scales the nearest one otherwise; a wrap width at 14 px wraps as the 16 px layout at the converted width). On the parent neither compiles (`E0599`/`E0609`/`E0432`: no `nearest_size`, `scaled_layout`, `measure_scaled`, `Frame::undrawn_text` or `undrawn_text_message`).
+
+Changed tests: `crates/render/tests/text_frame.rs` asserted that 17 px text draws nothing, the silent loss this step removes; it now checks 0 px. `crates/render/tests/describe_text.rs` expected `not drawn: the font has no 17 px size`; it now expects the scaled description at 17 px and the not-drawn line at 0 px.
+
+Results: `cargo test -p render --test render_tests` (380 passed); `cargo test -p game -p ui` (491 and 199 passed); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/render/tests/text_frame.rs --allow-protected-edits crates/render/tests/describe_text.rs` (both asserted the silent drop this step removes).

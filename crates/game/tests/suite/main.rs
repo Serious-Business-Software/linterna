@@ -196,6 +196,8 @@ mod text_font;
 mod text_items;
 #[path = "../text_layout.rs"]
 mod text_layout;
+#[path = "../text_scaled_sizes.rs"]
+mod text_scaled_sizes;
 #[path = "../tick_ctx_seed.rs"]
 mod tick_ctx_seed;
 #[path = "../time_scale_replay.rs"]

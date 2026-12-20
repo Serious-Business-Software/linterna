@@ -150,9 +150,10 @@ fn clear_missing_sizes_and_offscreen_text_draw_nothing() {
         text(pos(100, 50), "Hi", Align::Left, Color::Clear),
     );
     assert!(build(&clear, &clear, 1.0).sprites.is_empty());
+    // A size the font was not packed at draws scaled (`text_any_size`); only 0 px draws nothing.
     let mut odd = text(pos(100, 50), "Hi", Align::Left, Color::White);
     if let DrawItem::Text { px, .. } = &mut odd {
-        *px = 17;
+        *px = 0;
     }
     let odd = one(Space::Screen, odd);
     assert!(build(&odd, &odd, 1.0).sprites.is_empty());

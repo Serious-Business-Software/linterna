@@ -1303,11 +1303,11 @@ A few small pieces make hits land. Each is game state: it saves with serde, hash
 
 ## Text that reads over anything
 
-`DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The engine's default font is Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px; a font a game packs with `cargo xtask fonts` is embedded as a `FontAsset` (its metrics JSON and its atlas PNG).
+`DrawItem::StyledText` is `DrawItem::Text` with an `effect` drawn under the letters in the same layer: `TextEffect::Shadow { color, offset: [2, 2] }` for a drop shadow, or `TextEffect::Outline { color, width: 1 }` for a rim. Offsets are in layout pixels, right and down. The engine's default font is Atkinson Hyperlegible at 12, 16, 20, 24, 32, 40, 48 and 64 px; a font a game packs with `cargo xtask fonts` is embedded as a `FontAsset` (its metrics JSON and its atlas PNG). Text at any other size draws from the font's nearest packed size (the larger on a tie), scaled to the size asked for, so 14 px draws the 16 px glyphs at seven eighths; packed sizes stay sharpest, so pack the sizes a game uses most. `FontId::measure` and `layout` answer only for packed sizes; `FontId::measure_scaled(px, text)` and `scaled_layout` measure and wrap any size as it is drawn. Text that cannot draw at all (0 px, or a font packed at no size) is not dropped silently: the window prints `render: text at N px is not drawn` once (the browser console on the web), and a capture description says so beside the item.
 
 ### Font fallback
 
-A `FontId` is a chain: a first font and up to seven fallbacks. Each character is drawn with the first font in the chain that has a glyph for it, and only a character no font has draws the first font's replacement glyph. Line height and baseline always come from the first font, and a fallback not packed at the text's size is skipped. Name the chain once, as a constant:
+A `FontId` is a chain: a first font and up to seven fallbacks. Each character is drawn with the first font in the chain that has a glyph for it, and only a character no font has draws the first font's replacement glyph. Line height and baseline always come from the first font, and a fallback not packed at the size the first font draws from is skipped. Name the chain once, as a constant:
 
 ```rust
 use linterna::prelude::*; // or game::text::{DEFAULT_FONT, FontAsset, FontId}

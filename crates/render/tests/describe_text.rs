@@ -77,14 +77,28 @@ fn a_world_text_box_hangs_down_and_one_line_is_singular() {
 
 #[test]
 fn a_size_the_font_lacks_is_said_so() {
-    let mut list = DrawList::default();
-    let mut item = text(0, 0, "Hi", Align::Left, None);
-    if let DrawItem::Text { px, .. } = &mut item {
-        *px = 17;
-    }
-    list.push(4, false, item);
+    let sized = |px_wanted: u16| {
+        let mut item = text(0, 0, "Hi", Align::Left, None);
+        if let DrawItem::Text { px, .. } = &mut item {
+            *px = px_wanted;
+        }
+        let mut list = DrawList::default();
+        list.push(4, false, item);
+        describe(&list)
+    };
+    // 17 px draws from the nearest packed size, 16 px, scaled.
+    let laid = FontId::DEFAULT.layout(16, "Hi", None, Align::Left).unwrap();
+    let k = 17.0 / 16.0;
+    let (w, h) = (fx(laid.width) * k, fx(laid.height) * k);
+    let want = format!(
+        "1 draw item; id 4: x 0.00..{}, y {}..0.00; text id 4: 17 px, \"Hi\" in 1 line (scaled from 16 px): \"Hi\" {}",
+        r(w),
+        r(-h),
+        r(w)
+    );
+    assert_eq!(sized(17), want);
     assert_eq!(
-        describe(&list),
-        "1 draw item; id 4: x 0.00..0.00, y 0.00..0.00; text id 4: 17 px, \"Hi\" not drawn: the font has no 17 px size"
+        sized(0),
+        "1 draw item; id 4: x 0.00..0.00, y 0.00..0.00; text id 4: 0 px, \"Hi\" not drawn: the font has no size to draw 0 px from"
     );
 }

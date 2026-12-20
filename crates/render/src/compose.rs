@@ -384,6 +384,8 @@ impl Composer {
             let (screen, _) = screen_camera_in(&self.screen, size);
             let (prev, curr) = (frame.prev, frame.curr);
             build_frame_on(prev, curr, frame.alpha, [&camera, &screen], &mut self.frame);
+            let undrawn = std::mem::take(&mut self.frame.undrawn_text);
+            self.report_undrawn(&undrawn);
             self.frame.ambient = frame.ambient;
             self.frame.ambient_scale = frame.plan.ambient_scale_mode();
             self.frame.light_height = fx_to_f32(frame.plan.light_height_fraction());
@@ -595,6 +597,8 @@ impl Composer {
         let mut f = std::mem::take(&mut self.frame);
         let cameras = [&job.cameras[0], &job.cameras[1]];
         build_frame_items_on(job.lists, &job.idx, game.alpha, cameras, &mut f);
+        let undrawn = std::mem::take(&mut f.undrawn_text);
+        self.report_undrawn(&undrawn);
         let chain = &mut self.chain;
         let mut extra = |t| chain.texture(gpu, t, drawn);
         let shade = self
@@ -681,6 +685,17 @@ impl Composer {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Reports each text item a frame could not draw (`Frame::undrawn_text`), once for the life of the composer.
+    fn report_undrawn(&mut self, undrawn: &[(game::text::FontId, u16)]) {
+        for &(font, px) in undrawn {
+            let line = crate::frame::undrawn_text_message(font, px);
+            if !self.printed.contains(&line) {
+                self.printed.push(line.clone());
+                self.print(line);
+            }
         }
     }
 

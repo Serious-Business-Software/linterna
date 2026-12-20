@@ -275,17 +275,18 @@ fn text_box(item: &DrawItem, space: Space) -> Option<[f64; 4]> {
         return None;
     };
     let (x, y) = (units(*pos, 0), units(*pos, 1));
-    let Some(laid) = font.layout(*px, text, *max_width, *align) else {
+    let Some((laid, size)) = font.scaled_layout(*px, text, *max_width, *align) else {
         return Some([x, x, y, y]);
     };
-    let room = fx(max_width.unwrap_or(laid.width));
+    let k = f64::from(*px) / f64::from(size);
+    let room = max_width.map_or(fx(laid.width) * k, fx);
     let x0 = x - room
         * match align {
             Align::Left => 0.0,
             Align::Center => 0.5,
             Align::Right => 1.0,
         };
-    let h = fx(laid.height);
+    let h = fx(laid.height) * k;
     let (y0, y1) = if space == Space::Screen {
         (y, y + h)
     } else {
@@ -316,21 +317,26 @@ fn describe_text(id: u32, tag: &str, item: &DrawItem, r: &dyn Fn(f64) -> String)
         return String::new();
     };
     let head = format!("; text id {id}{tag}: {px} px, {text:?}");
-    let Some(laid) = font.layout(*px, text, *max_width, *align) else {
-        return format!("{head} not drawn: the font has no {px} px size");
+    let Some((laid, size)) = font.scaled_layout(*px, text, *max_width, *align) else {
+        return format!("{head} not drawn: the font has no size to draw {px} px from");
     };
+    let k = f64::from(*px) / f64::from(size);
     let chars: Vec<char> = text.chars().collect();
     let lines: Vec<String> = laid
         .lines
         .iter()
         .map(|l| {
             let line: String = chars[l.start..l.end].iter().collect();
-            format!("{line:?} {}", r(fx(l.width)))
+            format!("{line:?} {}", r(fx(l.width) * k))
         })
         .collect();
     let n = lines.len();
     let plural = if n == 1 { "" } else { "s" };
-    format!("{head} in {n} line{plural}: {}", lines.join(", "))
+    let scaled = match size == *px {
+        true => String::new(),
+        false => format!(" (scaled from {size} px)"),
+    };
+    format!("{head} in {n} line{plural}{scaled}: {}", lines.join(", "))
 }
 
 /// The centre and half extents of an item in world units, matching how `build_draw_list` lays it out.

@@ -220,6 +220,9 @@ pub struct Frame {
     pub atlas: Option<&'static Atlas>,
     /// The font chain of the first text item. Text in any other font or chain is skipped.
     pub font: Option<FontId>,
+    /// Text that could not draw at all, by font and size, each once: 0 px, or a font packed at no size (any other
+    /// size draws from the font's nearest packed size, scaled). The composer reports each once.
+    pub undrawn_text: Vec<(FontId, u16)>,
     /// The world lights, drawn into the light buffer that multiplies the world batches when `ambient` is below 255.
     pub lights: Vec<LightInstance>,
     /// Custom light colours (CL contract decision 3), index for index with `lights`: `Rgba::packed` for a light in
@@ -271,6 +274,7 @@ impl Default for Frame {
             batches: Vec::new(),
             atlas: None,
             font: None,
+            undrawn_text: Vec::new(),
             lights: Vec::new(),
             light_colors: Vec::new(),
             sprite_colors: Vec::new(),
@@ -301,6 +305,7 @@ impl Frame {
         self.batches.clear();
         self.atlas = None;
         self.font = None;
+        self.undrawn_text.clear();
         self.lights.clear();
         self.light_colors.clear();
         self.sprite_colors.clear();
@@ -1039,6 +1044,17 @@ fn push_sprite_ex(
     ));
 }
 
+/// What the composer says, once, about text at `px` in `font` that could not draw (see `Frame::undrawn_text`).
+pub fn undrawn_text_message(font: FontId, px: u16) -> String {
+    match px {
+        0 => "render: text at 0 px is not drawn; give it a size of at least 1 px".into(),
+        px => format!(
+            "render: text at {px} px is not drawn: the font {:?} is packed at no size",
+            font.font().name
+        ),
+    }
+}
+
 /// Pushes one glyph instance per placed glyph of a text item whose text box anchor is at `rel` (y up). On screen,
 /// glyph corners round to whole virtual pixels so the 1:1 glyph bitmaps stay sharp.
 fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: &DrawItem) {
@@ -1067,10 +1083,15 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
     if atlas_tint(*color).is_none() || *out.font.get_or_insert(*font) != *font {
         return;
     }
-    let Some(laid) = font.layout(*px, text, *max_width, *align) else {
+    // A size the font was not packed at draws from the nearest packed size, scaled by `k`.
+    let Some((laid, size)) = font.scaled_layout(*px, text, *max_width, *align) else {
+        if !out.undrawn_text.contains(&(*font, *px)) {
+            out.undrawn_text.push((*font, *px));
+        }
         return;
     };
-    let room = fx_units(max_width.unwrap_or(laid.width));
+    let k = f32::from(*px) / f32::from(size);
+    let room = max_width.map_or(fx_units(laid.width) * k, fx_units);
     let left = rel[0]
         - match align {
             Align::Left => 0.0,
@@ -1110,10 +1131,10 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
             continue;
         };
         for g in &laid.glyphs {
-            let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
+            let half = [g.width as f32 * k / 2.0, g.height as f32 * k / 2.0];
             let corner = [
-                round(left + fx_units(g.x)) + shift[0],
-                round(rel[1] - fx_units(g.y)) + shift[1],
+                round(left + fx_units(g.x) * k) + shift[0],
+                round(rel[1] - fx_units(g.y) * k) + shift[1],
             ];
             let center = [corner[0] + half[0], corner[1] - half[1]];
             if !visible(camera, center, half) {
