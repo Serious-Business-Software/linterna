@@ -4222,6 +4222,7 @@ name = "video"
 version = "0.10.0"
 dependencies = [
  "audio",
+ "game",
  "lewton",
  "ogg 0.9.2",
  "oxideav-core",

@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 audio = { path = "../audio" }
+game = { path = "../game" }
 thiserror = "2"
 # The Ogg Theora decoder and demuxer (VP-6 onward), and the clip generator's encoder and muxer. The encoder
 # entry points name `oxideav-core` types (`CodecId`, `Encoder`, `Frame`).

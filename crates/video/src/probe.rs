@@ -1,7 +1,7 @@
 //! `probe`: the headers, the last page granules, the length and the SHA-256 of a clip, without decoding.
 
+use crate::MAX_FRAMES;
 use crate::bytes::{ClipBytes, sha256_bytes};
-use crate::caps::MAX_FRAMES;
 use crate::cursor::BytesCursor;
 use crate::demux::PageState;
 use crate::error::VideoError;

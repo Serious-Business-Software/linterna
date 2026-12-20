@@ -45,6 +45,7 @@ pub mod time_scale;
 pub mod trace;
 pub mod transition;
 pub mod ui;
+pub mod video;
 pub mod widget;
 
 pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};

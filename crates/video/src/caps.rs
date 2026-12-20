@@ -8,8 +8,6 @@ pub const MAX_WIDTH: u16 = 1920;
 pub const MAX_HEIGHT: u16 = 1080;
 /// Largest accepted picture area, 1920 x 1080.
 pub const MAX_PIXELS: u32 = 2_073_600;
-/// Largest accepted display frame count.
-pub const MAX_FRAMES: u32 = 216_000;
 /// Largest accepted frame rate in frames per second (`fps_num <= MAX_FPS * fps_den`).
 pub const MAX_FPS: u32 = 240;
 /// Lowest accepted audio sample rate.

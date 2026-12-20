@@ -29,6 +29,7 @@ pub use cursor::BytesCursor;
 pub use decoder::VideoDecoder;
 pub use error::VideoError;
 pub use file_bytes::FileBytes;
+pub use game::video::MAX_VIDEO_FRAMES as MAX_FRAMES;
 pub use headers::{ClipHeaders, read_headers};
 pub use plane::{ChromaFormat, PlaneFrame};
 pub use probe::{ClipProbe, probe};
