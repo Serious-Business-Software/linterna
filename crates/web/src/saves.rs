@@ -2,7 +2,15 @@
 //! own entry. Storage is small (about 5 MiB a site) and some browsers clear it after a week without a visit.
 
 use crate::settings::Storage;
-use game::save::{SaveStore, valid_slot};
+use game::save::{SaveError, SaveInfo, SaveStore, valid_slot};
+use game::session::SessionError;
+use game::{Event, Game};
+use runtime::bindings::ActionMap;
+use runtime::game_saves::{
+    QuickKey, SaveAction, SaveHook, SlotWriter, quick_keys_free, save_actions,
+};
+use runtime::launch::{HostClock, LiveSession, ProfileStore};
+use winit::keyboard::KeyCode;
 
 /// The browser storage entry that holds `game`'s save in `slot`.
 pub fn save_key(game: &str, slot: &str) -> String {
@@ -64,4 +72,102 @@ impl<S: Storage> SaveStore for WebSaves<S> {
 #[cfg(target_arch = "wasm32")]
 pub fn on_page(game: &str) -> WebSaves<crate::settings::LocalStorage> {
     WebSaves::new(crate::settings::LocalStorage, game)
+}
+
+/// A game's save slots as the browser player uses them: the save and load requests `TickCtx::save_to` and
+/// `TickCtx::load_from` make, and the quick-save keys (F5 saves to `quick`, F8 loads it), with the desktop window's
+/// rules. A save is written at once (the browser has no writer thread); a load replaces the session through the
+/// live session, so a launch game's load goes through `Game::adopt_profile` and a refused load keeps the session.
+pub struct PageSaves<G: Game> {
+    hook: Box<dyn SaveHook<G>>,
+    write: SlotWriter,
+    quick: Option<QuickKey>,
+    quick_allowed: bool,
+}
+
+/// One request and what came of it.
+pub type SaveOutcome = (SaveAction, Result<SaveInfo, SaveError>);
+
+impl<G: Game> PageSaves<G> {
+    /// The player's saves through `hook`, with the quick-save keys on unless the game turned them off or `bindings`
+    /// use either key.
+    pub fn new(hook: Box<dyn SaveHook<G>>, bindings: &ActionMap) -> Self {
+        let write = hook.writer();
+        let mut saves = PageSaves {
+            hook,
+            write,
+            quick: None,
+            quick_allowed: false,
+        };
+        saves.rebind(bindings);
+        saves
+    }
+
+    /// The bindings changed: the quick-save keys follow them.
+    pub fn rebind(&mut self, bindings: &ActionMap) {
+        self.quick_allowed = self.hook.quick_keys() && quick_keys_free(bindings);
+    }
+
+    /// Whether the quick-save keys are on.
+    pub fn quick_keys(&self) -> bool {
+        self.quick_allowed
+    }
+
+    /// A key pressed (not a repeat, no text field being edited, no recording playing): `true` when it is a
+    /// quick-save key, which is then acted on after the frame's ticks and never reaches the game.
+    pub fn key(&mut self, code: KeyCode) -> bool {
+        match QuickKey::from_key(code, self.quick_allowed) {
+            Some(quick) => {
+                self.quick = Some(quick);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The quick-save key waiting since the last call.
+    pub fn take_quick(&mut self) -> Option<QuickKey> {
+        self.quick.take()
+    }
+
+    /// Acts on the save and load requests among a tick's `events`, then on `quick`, in order. A save holds the
+    /// session as it is now, stamped `now_ms`; a load replaces `live`'s session. Every request has an outcome, for a
+    /// toast ([`runtime::game_saves::toast_lines`]); nothing is guessed at.
+    pub fn act<S: ProfileStore, C: HostClock>(
+        &mut self,
+        live: &mut LiveSession<G, S, C>,
+        events: &[Event],
+        quick: Option<QuickKey>,
+        now_ms: u64,
+    ) -> Vec<SaveOutcome> {
+        let mut out = Vec::new();
+        for action in save_actions(events, self.hook.slots(), quick) {
+            let outcome = match action {
+                SaveAction::Save(slot) => self
+                    .hook
+                    .encode(slot, live.session(), now_ms)
+                    .and_then(|(text, info)| (self.write)(&info.slot, &text).map(|()| info)),
+                SaveAction::Load(slot) => {
+                    self.hook
+                        .load(slot, G::TICK_RATE.max(1))
+                        .and_then(|(session, info)| {
+                            live.load(session)
+                                .map(|()| info)
+                                .map_err(|e| SaveError::Refused(refusal(e)))
+                        })
+                }
+                SaveAction::UnknownSlot(_) => Err(SaveError::BadSlotName),
+            };
+            out.push((action, outcome));
+        }
+        out
+    }
+}
+
+/// Why the live session refused a loaded save, in the player's words, as the desktop window says it.
+fn refusal(e: SessionError) -> String {
+    match e {
+        SessionError::Config(why) => why,
+        e => e.to_string(),
+    }
 }

@@ -274,8 +274,8 @@ struct RunnerSaves<G: Game> {
     hook: Box<dyn SaveHook<G>>,
     writer: SaveWriter,
     quick: Option<QuickKey>,
-    /// The quick-save keys are on: the game allows them and binds neither key itself. The web player reads no
-    /// quick keys yet.
+    /// The quick-save keys are on: the game allows them and binds neither key itself. Not read on wasm, where the
+    /// `web` crate's player handles the keys (`web::saves::PageSaves`).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     quick_allowed: bool,
 }
@@ -283,29 +283,6 @@ struct RunnerSaves<G: Game> {
 /// Snapshots a session loaded from a save keeps: one a second, as `linterna play` does.
 fn load_snapshot_every<G: Game>() -> u32 {
     G::TICK_RATE.max(1)
-}
-
-/// Whether any player's binding uses `key`.
-fn binds_key(map: &ActionMap, key: KeyCode) -> bool {
-    use crate::bindings::{Action, InputSource};
-    const ACTIONS: [Action; 11] = [
-        Action::MoveLeft,
-        Action::MoveRight,
-        Action::MoveDown,
-        Action::MoveUp,
-        Action::Action,
-        Action::Start,
-        Action::Back,
-        Action::Secondary,
-        Action::Run,
-        Action::Interact,
-        Action::Sleep,
-    ];
-    (0..4).any(|p| {
-        ACTIONS
-            .iter()
-            .any(|&a| map.sources(p, a).contains(&InputSource::Key(key)))
-    })
 }
 
 impl<G: Game> GameRunner<G> {
@@ -1494,9 +1471,7 @@ fn play_configured<G: Game>(
     let pads_used = None;
     let bindings = window_bindings::<G>(opts.bindings)?;
     let saves = saves.map(|mut hook| RunnerSaves {
-        quick_allowed: hook.quick_keys()
-            && !binds_key(&bindings, crate::game_saves::QUICK_SAVE_KEY)
-            && !binds_key(&bindings, crate::game_saves::QUICK_LOAD_KEY),
+        quick_allowed: hook.quick_keys() && crate::game_saves::quick_keys_free(&bindings),
         writer: SaveWriter::with_sync(hook.writer(), hook.sync_task()),
         hook,
         quick: None,

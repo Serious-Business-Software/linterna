@@ -48,6 +48,33 @@ impl QuickKey {
     }
 }
 
+/// True when no player's binding in `map` uses either quick-save key, so the keys can save and load: a game that
+/// binds F5 or F8 itself keeps them.
+pub fn quick_keys_free(map: &crate::bindings::ActionMap) -> bool {
+    use crate::bindings::{Action, InputSource};
+    const ACTIONS: [Action; 11] = [
+        Action::MoveLeft,
+        Action::MoveRight,
+        Action::MoveDown,
+        Action::MoveUp,
+        Action::Action,
+        Action::Start,
+        Action::Back,
+        Action::Secondary,
+        Action::Run,
+        Action::Interact,
+        Action::Sleep,
+    ];
+    let binds = |key: KeyCode| {
+        (0..4).any(|p| {
+            ACTIONS
+                .iter()
+                .any(|&a| map.sources(p, a).contains(&InputSource::Key(key)))
+        })
+    };
+    !binds(QUICK_SAVE_KEY) && !binds(QUICK_LOAD_KEY)
+}
+
 /// The save and load requests among a tick's `events`, in order, against the game's `slots`, then `quick` if a
 /// quick-save key was pressed. A request naming an index past `slots` is [`SaveAction::UnknownSlot`].
 pub fn save_actions(

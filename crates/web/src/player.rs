@@ -226,6 +226,8 @@ struct Player<G: Game> {
     /// The device as the game sees it, and the visible part of its screen.
     platform: Platform,
     screen_view: Option<game::ScreenView>,
+    /// The game's save slots in `localStorage`, for a game registered with saves (`GameEntry::with_saves`).
+    saves: Option<crate::saves::PageSaves<G>>,
 }
 
 impl<G: Game> Player<G> {
@@ -376,6 +378,36 @@ impl<G: Game> Player<G> {
         }
     }
 
+    /// Acts on the save and load requests among `events` and on a quick-save key, toasting each outcome; a load
+    /// resets what belongs to a session, as a new session does, and applies its audio settings.
+    fn run_saves(&mut self, events: &[game::Event], quick: Option<runtime::game_saves::QuickKey>) {
+        let Some(saves) = self.saves.as_mut() else {
+            return;
+        };
+        let now = web_time::SystemTime::now()
+            .duration_since(web_time::UNIX_EPOCH)
+            .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+        let outcomes = saves.act(&mut self.live, events, quick, now);
+        for (action, outcome) in outcomes {
+            let loaded =
+                matches!(action, runtime::game_saves::SaveAction::Load(_)) && outcome.is_ok();
+            let [title, line] = runtime::game_saves::toast_lines(action, outcome.as_ref());
+            self.toasts.push_message(title, line);
+            if loaded {
+                self.live.take_cycled();
+                self.reset_session_state();
+                let tick = self.live.session().tick_index();
+                STATUS.with(|s| s.borrow_mut().tick = tick);
+                if let (Some(audio), Some(settings)) = (
+                    self.audio.as_mut(),
+                    G::audio_settings(self.live.session().state()),
+                ) {
+                    apply_shell_settings(audio, settings);
+                }
+            }
+        }
+    }
+
     /// Runs the ticks that are due, draws one interpolated frame, and asks for the next animation frame.
     fn frame(&mut self) {
         if let Some(sets) = take_restart() {
@@ -390,6 +422,9 @@ impl<G: Game> Player<G> {
                             .expect("built-in bindings import")
                     });
                 self.input.set_map(map);
+                if let Some(saves) = self.saves.as_mut() {
+                    saves.rebind(&slot.1);
+                }
                 self.bindings_rev = slot.0;
             }
         });
@@ -525,6 +560,10 @@ impl<G: Game> Player<G> {
                 tick_ns.saturating_add(draw_ns),
                 &mut self.dev.recorder,
             );
+            if self.saves.is_some() && !self.moment.is_playback() {
+                let events = self.live.session().events().to_vec();
+                self.run_saves(&events, None);
+            }
             if self.live.session().tick_index() == self.checkpoint {
                 let hash = self.live.session().hash().to_hex();
                 STATUS.with(|s| s.borrow_mut().checkpoint = Some(hash));
@@ -533,6 +572,8 @@ impl<G: Game> Player<G> {
                 break;
             }
         }
+        let quick = self.saves.as_mut().and_then(|s| s.take_quick());
+        self.run_saves(&[], quick);
         if ran > 0 {
             let (tick, hash) = (
                 self.live.session().tick_index(),
@@ -757,6 +798,17 @@ impl<G: Game> ApplicationHandler for Player<G> {
                         self.show_rewound();
                         return;
                     }
+                    // F5 and F8 quick-save and quick-load when the game's saves allow them; they never reach the game.
+                    if down
+                        && !event.repeat
+                        && !self.moment.is_playback()
+                        && !self.ui.host().editing()
+                        && let (Some(saves), PhysicalKey::Code(c)) =
+                            (self.saves.as_mut(), event.physical_key)
+                        && saves.key(c)
+                    {
+                        return;
+                    }
                     if let Some(event) = key_event(&event.physical_key, event.state, event.repeat) {
                         self.host.device(event);
                     }
@@ -802,6 +854,51 @@ pub(crate) fn run<G: Game + 'static>(
     use_shell_bindings: bool,
     force_unattended: bool,
 ) -> anyhow::Result<()> {
+    let page = (canvas, checkpoint, default_config, seed, sets);
+    let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
+    run_with::<G>(page, shell, None)
+}
+
+/// [`run`] for a game with saves: its slots in `localStorage` ([`crate::saves::on_page`]).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_saving<G: game::save::SaveGame + 'static>(
+    canvas: web_sys::HtmlCanvasElement,
+    checkpoint: u32,
+    default_config: &'static str,
+    seed: u32,
+    sets: Vec<String>,
+    audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    audio_unlock: Option<GestureUnlockGuard>,
+    use_shell_bindings: bool,
+    force_unattended: bool,
+) -> anyhow::Result<()> {
+    let page = (canvas, checkpoint, default_config, seed, sets);
+    let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
+    let hook = runtime::game_saves::hook::<G, _>(crate::saves::on_page(G::NAME));
+    run_with::<G>(page, shell, Some(hook))
+}
+
+/// The page's part of a start: the canvas, checkpoint tick, default config, seed and overrides.
+type PageArgs = (
+    web_sys::HtmlCanvasElement,
+    u32,
+    &'static str,
+    u32,
+    Vec<String>,
+);
+/// The player's part: audio and its unlock listeners, the shell's bindings, and whether it runs without focus.
+type ShellArgs = (
+    Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    Option<GestureUnlockGuard>,
+    bool,
+    bool,
+);
+
+fn run_with<G: Game + 'static>(
+    (canvas, checkpoint, default_config, seed, sets): PageArgs,
+    (audio, audio_unlock, use_shell_bindings, force_unattended): ShellArgs,
+    saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
+) -> anyhow::Result<()> {
     let mut attended = !force_unattended && crate::attended(&sets);
     let common = Common {
         seed,
@@ -841,6 +938,7 @@ pub(crate) fn run<G: Game + 'static>(
         }
     });
     let (bindings_rev, map) = BINDINGS.with(|b| b.borrow().clone());
+    let saves = saves.map(|hook| crate::saves::PageSaves::new(hook, &map));
     let map = crate::live_bindings(&map, use_shell_bindings)?;
     let text_queue: FieldQueue = Rc::new(RefCell::new(Vec::new()));
     let text =
@@ -902,6 +1000,7 @@ pub(crate) fn run<G: Game + 'static>(
         placed_for: None,
         platform: Platform::default(),
         screen_view: None,
+        saves,
     };
     let el = EventLoop::new()?;
     el.set_control_flow(ControlFlow::Wait);

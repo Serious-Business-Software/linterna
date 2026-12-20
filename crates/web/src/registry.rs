@@ -57,6 +57,21 @@ impl GameEntry {
         }
     }
 
+    /// [`GameEntry::new`] for a game with saves: `TickCtx::save_to` and `TickCtx::load_from` and the quick-save
+    /// keys (F5 and F8, unless `SaveGame::QUICK_SAVE_KEYS` is off or the game binds them) keep its slots in the
+    /// page's `localStorage`, one entry per slot ([`crate::saves::save_key`]), as the desktop window keeps them in
+    /// files.
+    pub fn with_saves<G: game::save::SaveGame + 'static>(
+        name: &'static str,
+        config: &'static str,
+    ) -> GameEntry {
+        GameEntry {
+            #[cfg(target_arch = "wasm32")]
+            run: crate::player::run_saving::<G>,
+            ..GameEntry::new::<G>(name, config)
+        }
+    }
+
     /// `G` played inside a [`Shell`](game::Shell) (title, pause and saves) with the shell's bindings, as the
     /// game with a title and saves is: replays verify as `G` and saves load as `Shell<G>`.
     pub fn shell<G: Game + 'static>(name: &'static str, config: &'static str) -> GameEntry {

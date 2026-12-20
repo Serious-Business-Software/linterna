@@ -76,6 +76,8 @@ mod web_build_resolves_like_desktop;
 mod web_pad_resync;
 #[path = "../web_pad_snapshots.rs"]
 mod web_pad_snapshots;
+#[path = "../web_page_saves.rs"]
+mod web_page_saves;
 #[path = "../web_rumble.rs"]
 mod web_rumble;
 #[path = "../web_saves.rs"]
