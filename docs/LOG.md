@@ -10129,3 +10129,11 @@ Plan: `rooms/upkeep.rs`: relay delivery (a binary frame from a joined member is 
 First failing test: `crates/netplay/tests/relay_traffic.rs` did not compile on `OP-2a` (no `Rooms::binary`, `Rooms::tick` or the timing constants).
 
 Results: `cargo test -p netplay --test netplay_tests` (128 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-3a] Lobby client seam and the checked room client
+
+Plan: the provider-agnostic client seam and the room client. `LobbySocket` (one member's non-blocking, polled connection) and `LobbyProvider` (`connect(&RoomTarget)`) are what every adapter implements: `MemoryRelay` (OP-3b), `netplay_native::WsSocket` and `UrlLobby` (OP-6), the browser socket (OP-9). `RoomConnection` sends `hello` when the socket opens and turns server frames into `RoomEvent`s after checking them (rule 36): `joined` once, naming `me` and `host` among its members; `member_joined` a valid new member, at most 4, none after the start; `member_left` a known member other than `me`; `starting` once, listing exactly the known members; every roster passes `roster_ok`. The first bad frame closes the socket and the pump stops, so nothing after it is believed.
+
+First failing test: `crates/netplay/tests/relay_client.rs` (a fake socket written in the test) did not compile on `OP-2b` (no `netplay::lobby::RoomConnection` or the seam traits).
+
+Results: `cargo test -p netplay --test netplay_tests` (131 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
