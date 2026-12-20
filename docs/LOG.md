@@ -10036,3 +10036,15 @@ First failing test: `crates/world/tests/rooms_reach_rooms.rs` (object cells; top
 Results: `cargo test -p world --test world_tests rooms_` (41 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-7] Generating levels with retries
+
+Plan: room generator contract rules 10 and 25. `generate(templates, recipe, seed)` runs `Recipe::check_templates` (a failure is `GenError::Invalid`, never retried), then attempts `0..max_attempts`, each on `sub_seed(seed, k) = fixed::rand(seed, k, 0, ROOMS_SALT)`: `build_graph`, `place_rooms`, `stitch`, `check_level`, then the statistics (rooms, rooms by tag, main rooms, dead ends as rooms other than the entrance and the exit with one link, the deepest room, attempts). The first success is the level; otherwise `GenError::NoLayout` gives the seed, the attempts, the graph, placement and reach failure counts and the last failure. `attempt` (one attempt) is public for tools that want to look at a failure. `check_level` now reports an unreached exit before any other room, so a blocked exit names the exit room rather than the entrance that cannot get back to it.
+
+Fixtures: 20 room templates in `crates/world/tests/data/rooms/*.tmj.json` (Tiled JSON, made with a throwaway script and editable in Tiled): two entrances, two exits, three combat rooms (one with a `props` variant group whose `crates` option adds solid crates and a loot object), four corridors, and three each of shop, treasure and secret rooms. Side doors are 3 tall at offsets 8 or 16; tall rooms have ledges and platforms so every door is reachable both ways with the fixture movement (jump 3 up, 4 across, 2 tall); combat rooms have a 4-wide hole in the floor (a bottom door) over which branch rooms with a top door hang, and those rooms have platforms to climb back out. Side-door branches alone always collided with the main path's neighbours, so the vertical doors are what make branches fit.
+
+First failing test: `crates/world/tests/rooms_generate.rs` (seeds 0 to 99 all generate, the failing-seed list pinned empty, each level meeting the recipe's counts and `require`, with a start, an exit, path steps and consistent statistics; the same seed gives the same level; an exit behind a wall one tile above `jump_height` fails all 7 attempts as reach failures naming the exit room, with sub-seeds per rule 10; a waypoint inside a wall is `Invalid` naming the template, and `Movement::None` skips both). On the parent it does not compile (`E0432`, no `generate` in `world::rooms`). The 100 seeds take 3.4 attempts on average, every failed attempt a placement failure.
+
+Results: `cargo test -p world --test world_tests rooms_` (45 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

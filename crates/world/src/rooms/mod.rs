@@ -6,6 +6,7 @@
 //! the same level.
 
 mod check;
+mod generate;
 mod graph;
 mod place;
 mod reach;
@@ -15,6 +16,7 @@ mod template;
 mod traverse;
 
 pub use check::TemplateSet;
+pub use generate::{GenError, ROOMS_SALT, attempt, generate, sub_seed};
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
 pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};
 pub use reach::{MAX_REACH_MOVES, Reach, ReachGrid};

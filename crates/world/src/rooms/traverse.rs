@@ -95,6 +95,10 @@ pub fn check_level(level: &mut Level, movement: Movement, two_way: bool) -> Resu
     level.exit = best.map(|(_, c)| c);
     level.stats.path_steps = best.map(|(s, _)| s);
     level.stats.reachable_cells = reach.reached() as u32;
+    if best.is_none() {
+        let (n, t) = (exit_room.node, &exit_room.template);
+        return Err(Failure::Reach(format!("room {n} ({t}) is not reached")));
+    }
     let back = if two_way {
         Some(reaches_back(g.area(), reach.moves(), &exits))
     } else {

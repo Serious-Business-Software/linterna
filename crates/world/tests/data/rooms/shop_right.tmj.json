@@ -1,0 +1,84 @@
+{
+ "height": 12,
+ "width": 12,
+ "infinite": false,
+ "orientation": "orthogonal",
+ "renderorder": "right-down",
+ "tileheight": 16,
+ "tilewidth": 16,
+ "type": "map",
+ "version": "1.10",
+ "properties": [
+  {
+   "name": "tags",
+   "type": "string",
+   "value": "crypt,shop"
+  }
+ ],
+ "tilesets": [
+  {
+   "firstgid": 1,
+   "name": "crypt",
+   "tilewidth": 16,
+   "tileheight": 16,
+   "tilecount": 64,
+   "columns": 8
+  }
+ ],
+ "layers": [
+  {
+   "type": "tilelayer",
+   "name": "solid",
+   "width": 12,
+   "height": 12,
+   "x": 0,
+   "y": 0,
+   "data": [1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1],
+   "properties": []
+  },
+  {
+   "type": "tilelayer",
+   "name": "back",
+   "width": 12,
+   "height": 12,
+   "x": 0,
+   "y": 0,
+   "data": [0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,3,0,3,3,3,3,3,3,3,3,3,3,3,0,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0],
+   "properties": []
+  },
+  {
+   "type": "objectgroup",
+   "name": "objects",
+   "x": 0,
+   "y": 0,
+   "objects": [
+    {
+     "id": 1,
+     "name": "door_right_8",
+     "class": "door",
+     "x": 176,
+     "y": 128,
+     "width": 16,
+     "height": 48,
+     "rotation": 0,
+     "visible": true,
+     "properties": []
+    },
+    {
+     "id": 100,
+     "name": "shopkeeper",
+     "class": "shopkeeper",
+     "point": true,
+     "x": 56,
+     "y": 176,
+     "width": 0,
+     "height": 0,
+     "rotation": 0,
+     "visible": true,
+     "properties": []
+    }
+   ],
+   "properties": []
+  }
+ ]
+}

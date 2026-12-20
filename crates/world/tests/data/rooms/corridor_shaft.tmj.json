@@ -1,0 +1,95 @@
+{
+ "height": 12,
+ "width": 12,
+ "infinite": false,
+ "orientation": "orthogonal",
+ "renderorder": "right-down",
+ "tileheight": 16,
+ "tilewidth": 16,
+ "type": "map",
+ "version": "1.10",
+ "properties": [
+  {
+   "name": "tags",
+   "type": "string",
+   "value": "crypt,corridor"
+  }
+ ],
+ "tilesets": [
+  {
+   "firstgid": 1,
+   "name": "crypt",
+   "tilewidth": 16,
+   "tileheight": 16,
+   "tilecount": 64,
+   "columns": 8
+  }
+ ],
+ "layers": [
+  {
+   "type": "tilelayer",
+   "name": "solid",
+   "width": 12,
+   "height": 12,
+   "x": 0,
+   "y": 0,
+   "data": [1,1,1,1,0,0,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,1,1,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,1,1,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1],
+   "properties": []
+  },
+  {
+   "type": "tilelayer",
+   "name": "back",
+   "width": 12,
+   "height": 12,
+   "x": 0,
+   "y": 0,
+   "data": [0,0,0,0,3,3,3,3,0,0,0,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,0,0,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,0,0,0,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,0,3,3,3,3,3,3,3,3,3,3,0,3,3,3,3,3,3,3,0,0,0,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,3,0,0,0,0,0,0,0,0,0,0,0,0],
+   "properties": []
+  },
+  {
+   "type": "objectgroup",
+   "name": "objects",
+   "x": 0,
+   "y": 0,
+   "objects": [
+    {
+     "id": 1,
+     "name": "door_top_4",
+     "class": "door",
+     "x": 64,
+     "y": 0,
+     "width": 64,
+     "height": 16,
+     "rotation": 0,
+     "visible": true,
+     "properties": []
+    },
+    {
+     "id": 2,
+     "name": "door_left_8",
+     "class": "door",
+     "x": 0,
+     "y": 128,
+     "width": 16,
+     "height": 48,
+     "rotation": 0,
+     "visible": true,
+     "properties": []
+    },
+    {
+     "id": 3,
+     "name": "door_right_8",
+     "class": "door",
+     "x": 176,
+     "y": 128,
+     "width": 16,
+     "height": 48,
+     "rotation": 0,
+     "visible": true,
+     "properties": []
+    }
+   ],
+   "properties": []
+  }
+ ]
+}
