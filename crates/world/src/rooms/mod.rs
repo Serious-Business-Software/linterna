@@ -6,6 +6,7 @@
 //! the same level.
 
 mod check;
+mod decor;
 mod generate;
 mod graph;
 mod place;
@@ -17,6 +18,7 @@ mod template;
 mod traverse;
 
 pub use check::TemplateSet;
+pub use decor::{DECOR_STREAM, HOOK_STREAM, decorate, generate_with};
 pub use generate::{GenError, ROOMS_SALT, attempt, generate, sub_seed};
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
 pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};

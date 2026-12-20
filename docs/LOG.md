@@ -10058,3 +10058,13 @@ First failing test: `crates/world/tests/rooms_digest.rs` (golden digests for see
 Results: `cargo test -p world --test world_tests rooms_` (49 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-8] Decoration passes and the game's hook
+
+Plan: room generator contract rule 18. `decorate(level, passes)` runs the recipe's passes in order after the traversability check, and `attempt` (so `generate`) calls it. `scatter` visits each room's cells and writes one of its tiles into its art layer where the cell is open, empty in that layer and matches `on` (`floor`, `ceiling`, `wall`, `open`), when `fixed::rand(sub_seed, x, y, DECOR_STREAM + pass index)` passes the chance, the tile chosen by `rand_below(mix32(r), len)`: no `Rng` draws, so it is a pure function of the cell. `autotile` writes `first + blob_index(blob_mask(..))` or `first + edge_mask(..)` over solid neighbours for every solid cell. Both treat cells outside `bounds` or in no room as solid (so walls facing the gaps between rooms look like walls facing the edge of the level) and write tiles with `solid` and `opaque` clear; `Level::tiles` never changes. `generate_with(templates, recipe, seed, hook)` generates and hands the level and `Rng::with_stream(sub_seed, HOOK_STREAM)` to the hook, which may change anything.
+
+First failing test: `crates/world/tests/rooms_decor.rs` (each `on` mode writes exactly the cells the documented hash picks, on the second pass's stream, never touching collision; a scatter skips cells already drawn and repeats exactly; both autotile masks write the documented index on every solid cell; `generate` equals a bare level decorated by hand, the hook gets the hook stream and its edits stay; golden digests with decoration for seeds 1 to 3). On the parent it does not compile (`E0432`, no `decorate`, `generate_with`, `DECOR_STREAM` or `HOOK_STREAM` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (54 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

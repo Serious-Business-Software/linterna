@@ -104,6 +104,8 @@ mod path_four_way;
 mod ray;
 #[path = "../residency.rs"]
 mod residency;
+#[path = "../rooms_decor.rs"]
+mod rooms_decor;
 #[path = "../rooms_digest.rs"]
 mod rooms_digest;
 #[path = "../rooms_generate.rs"]

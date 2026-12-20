@@ -1,7 +1,7 @@
 //! Whole levels with retries (room generator contract, rules 10 and 25).
 
 use super::{
-    Failure, Level, RoomError, TemplateSet, build_graph, check_level, place_rooms, stitch,
+    Failure, Level, RoomError, TemplateSet, build_graph, check_level, decorate, place_rooms, stitch,
 };
 use crate::rooms::Recipe;
 use std::fmt;
@@ -52,7 +52,7 @@ pub fn sub_seed(seed: u32, attempt: u32) -> u32 {
     fixed::rand(seed, attempt, 0, ROOMS_SALT)
 }
 
-/// One attempt: graph, placement, stitching and the traversability check.
+/// One attempt: graph, placement, stitching, the traversability check and decoration.
 pub fn attempt(
     templates: &TemplateSet,
     recipe: &Recipe,
@@ -72,6 +72,7 @@ pub fn attempt(
     );
     check_level(&mut level, recipe.movement, recipe.two_way)?;
     fill_stats(&mut level, attempt + 1);
+    decorate(&mut level, &recipe.decor);
     Ok(level)
 }
 
