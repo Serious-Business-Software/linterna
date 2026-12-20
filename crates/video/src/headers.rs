@@ -40,6 +40,7 @@ pub(crate) struct Headers {
     pub(crate) theora: TheoraIdentHeader,
     pub(crate) setup: Box<SetupHeaderTables>,
     pub(crate) video_serial: u32,
+    pub(crate) audio_serial: Option<u32>,
 }
 
 /// Refuses bytes that do not start with an Ogg capture pattern: a known container magic is
@@ -290,6 +291,7 @@ pub(crate) fn scan<B: ClipBytes>(cursor: &mut BytesCursor<B>) -> Result<Headers,
                 theora,
                 setup,
                 video_serial,
+                audio_serial,
             })
         }
         _ => Err(VideoError::Corrupt(

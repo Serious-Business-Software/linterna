@@ -12073,3 +12073,15 @@ First failing test: `crates/video/tests/header_caps.rs` on the parent (`e5fa9d84
 Results: `cargo test --offline -p video` gives 34 passed, 0 failed, 4 of them in the new `tests/header_caps.rs`: PNG, Matroska, MP4 and RIFF are `UnsupportedContainer` named, text and empty bytes are `Corrupt`; 1920x1081, 241/1, 1/1000000, 1000001/1000001 are `LimitExceeded` and 0x180, 320x0, a zero numerator and a zero denominator are `Corrupt`, each message naming the limit; 0 Hz, 200000 Hz, 3 channels and version 1 are `UnsupportedCodec` and a clear framing bit is `Corrupt`; a setup packet in the comment packet's place is `Corrupt`. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source changes 111 lines (+108, -3).
 
 Gate flags: none. The determinism row runs because `crates/video` changed.
+
+## [VP-7] Probe clips with hash and audio length
+
+Plan: `video::probe` and `ClipProbe`. `probe` hashes the clip in `READ_BUFFER` chunks first (`sha256_bytes`), then scans the header pages (`scan`), then walks the remaining pages reading only their headers and granules: the last Theora page granule gives `frames` through `TheoraIdentHeader::frame_count_from_granule_position` and the last Vorbis page granule gives `audio_frames` (0 for a silent clip). `frames` 0 is `Corrupt("the clip has no video frames")`, no video page at all is `Corrupt`, over `MAX_FRAMES` 216,000 is `LimitExceeded`, and the granule parse error is `Corrupt`; every other header, container and cap error comes from `scan`. `PageState` gains the page granule, `Headers` carries the audio serial again so `probe` can recognise Vorbis pages, and no page payload is decoded or parsed.
+
+Hypothesis: none.
+
+First failing test: `crates/video/tests/probe.rs` on the parent (`82c4c201`): `error[E0432]: unresolved imports `video::ClipProbe`, `video::probe``.
+
+Results: `cargo test --offline -p video` gives 39 passed, 0 failed, 5 of them in the new `tests/probe.rs`: `probe` on the committed clip returns 320x180, 24/1, 48 frames, 48000 Hz, 2 channels, `audio_frames` 96,000, 25,476 bytes and SHA-256 `7e4ccc98840e19bf290c37d70a0969c2fc086b52c30e2ac4ae0b5113d4a6d277` (and `read_headers` still returns `frames` 0); a silent clip gives `audio_frames` 0 and audio rate and channels 0; granules 64, 65 and 1600 give 25 frames and Vorbis granules 1000 and 96,000 give 96,000 `audio_frames`; a granule for 216,001 frames is `LimitExceeded` naming 216000, granule 0 and a header-only clip are `Corrupt`; and PNG, a Vorbis-only Ogg, a zero width, a 1920x1081 picture, 3 Vorbis channels and an identification page alone fail through `probe` with the same kinds as `read_headers`. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source adds 85 lines (`src/probe.rs` 76, `demux.rs` 5, `headers.rs` 1, `lib.rs` 3).
+
+Gate flags: none. The determinism row runs because `crates/video` changed.

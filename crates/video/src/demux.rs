@@ -18,6 +18,8 @@ pub(crate) enum Piece<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct PageState {
     pub(crate) serial: u32,
+    /// The page's granule position, or `None` when it is -1 (no packet ends on the page).
+    pub(crate) granule: Option<u64>,
     pub(crate) flags: u8,
     segments: usize,
     seg: usize,
@@ -34,10 +36,13 @@ impl PageState {
         if page.len() < 27 + segments {
             return Err(VideoError::Corrupt("short Ogg lacing table".into()));
         }
+        let mut granule = [0u8; 8];
+        granule.copy_from_slice(&page[6..14]);
         let mut serial = [0u8; 4];
         serial.copy_from_slice(&page[14..18]);
         Ok(PageState {
             serial: u32::from_le_bytes(serial),
+            granule: u64::try_from(i64::from_le_bytes(granule)).ok(),
             flags: page[5],
             segments,
             seg: 0,
