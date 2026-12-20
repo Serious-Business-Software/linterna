@@ -35,7 +35,7 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: \"16.0\"
-    info:
+{SOURCES}    info:
       path: Info.plist
       properties:
         CFBundleDisplayName: {DISPLAY}
@@ -68,9 +68,11 @@ targets:
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         # Xcode links nothing itself, so there is no dSYM to make; the Rust binary keeps its own symbols.
         DEBUG_INFORMATION_FORMAT: dwarf
-    preBuildScripts:
+{ASSET_SETTINGS}    preBuildScripts:
       - name: Build the Rust game with cargo
         basedOnDependencyAnalysis: false
+        outputFiles:
+          - \"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)\"
         script: exec \"$SRCROOT/build-rust.sh\"
     scheme: {}
 ";
@@ -131,6 +133,7 @@ pub struct XcodeProject {
     root: String,
     orientation: Orientation,
     version: IosVersion,
+    has_assets: bool,
 }
 
 impl XcodeProject {
@@ -151,7 +154,14 @@ impl XcodeProject {
                 marketing: env!("CARGO_PKG_VERSION").to_string(),
                 build: 1,
             },
+            has_assets: false,
         }
+    }
+
+    /// Includes `Assets.xcassets` (for `AppIcon`) when present in the project directory.
+    pub fn with_assets(mut self, has_assets: bool) -> XcodeProject {
+        self.has_assets = has_assets;
+        self
     }
 
     /// The same project at `version` (the workspace version and build 1 unless changed).
@@ -178,7 +188,17 @@ impl XcodeProject {
                 .map(|o| format!("          - {o}\n"))
                 .collect::<String>()
         });
+        let (sources, asset_settings) = if self.has_assets {
+            (
+                "    sources:\n      - path: Assets.xcassets\n",
+                "        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n",
+            )
+        } else {
+            ("", "")
+        };
         template
+            .replace("{SOURCES}", sources)
+            .replace("{ASSET_SETTINGS}", asset_settings)
             .replace("{PHONE_ORIENTATIONS}", &phone)
             .replace("{PAD_ORIENTATIONS}", &pad)
             .replace("{NAME}", &self.name)
@@ -254,7 +274,8 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
     };
     let project = XcodeProject::new(package, &path_to_root(root, &dir)?)
         .with_orientation(Orientation::of_package(root, package)?)
-        .with_version(&IosVersion::of_package(root, package)?);
+        .with_version(&IosVersion::of_package(root, package)?)
+        .with_assets(dir.join("Assets.xcassets").is_dir());
     fs::create_dir_all(&dir)?;
     fs::write(dir.join("project.yml"), project.project_yml())?;
     let script = dir.join("build-rust.sh");

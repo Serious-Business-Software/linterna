@@ -3,6 +3,7 @@
 //! delegate; when UIKit connects the app's window scene, the game's window is moved into it and shown. The window may
 //! be made before or after the scene connects, so whichever comes second does the attaching.
 
+use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, AnyProtocol, NSObject};
 use objc2::{ClassType, MainThreadOnly, Message, define_class, msg_send};
@@ -10,11 +11,31 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
+/// `UIEdgeInsets` on 64-bit iOS (`CGFloat` = `f64`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct UiEdgeInsets {
+    top: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
+}
+
+// SAFETY: Matches Apple's `UIEdgeInsets` C struct `{ CGFloat top, left, bottom, right; }` on aarch64 iOS.
+unsafe impl Encode for UiEdgeInsets {
+    const ENCODING: Encoding = Encoding::Struct(
+        "UIEdgeInsets",
+        &[f64::ENCODING, f64::ENCODING, f64::ENCODING, f64::ENCODING],
+    );
+}
+
 thread_local! {
     /// The connected window scene, once UIKit has connected it.
     static SCENE: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
     /// The game's `UIWindow`, once the runner has made it.
     static WINDOW: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    /// The game's `UIView`, whose `safeAreaInsets` always match the active landscape/portrait orientation.
+    static VIEW: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
 }
 
 define_class!(
@@ -58,10 +79,11 @@ pub fn register() {
 pub fn set_view(view: NonNull<c_void>) {
     // SAFETY: `view` is the live `UIView` winit made for the game's window, valid while the window exists, and
     // `window` is a read-only getter returning the `UIWindow` that holds it (nil before it is in one).
-    let window: Option<Retained<AnyObject>> = unsafe {
+    let (retained_view, window): (Retained<AnyObject>, Option<Retained<AnyObject>>) = unsafe {
         let view: &AnyObject = view.cast().as_ref();
-        msg_send![view, window]
+        (view.retain(), msg_send![view, window])
     };
+    VIEW.with(|v| *v.borrow_mut() = Some(retained_view));
     WINDOW.with(|w| *w.borrow_mut() = window);
     attach();
 }
@@ -69,6 +91,109 @@ pub fn set_view(view: NonNull<c_void>) {
 /// Whether UIKit has connected a window scene (for logs and checks).
 pub fn connected() -> bool {
     SCENE.with(|s| s.borrow().is_some())
+}
+
+/// `CGPoint`, `CGSize`, `CGRect` on 64-bit iOS (`CGFloat` = `f64`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CgPoint {
+    x: f64,
+    y: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CgSize {
+    width: f64,
+    height: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+struct CgRect {
+    origin: CgPoint,
+    size: CgSize,
+}
+// SAFETY: Matches CoreGraphics `CGPoint`, `CGSize`, `CGRect` on 64-bit iOS.
+unsafe impl Encode for CgPoint {
+    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[f64::ENCODING, f64::ENCODING]);
+}
+// SAFETY: Matches CoreGraphics `CGSize` on 64-bit iOS.
+unsafe impl Encode for CgSize {
+    const ENCODING: Encoding = Encoding::Struct("CGSize", &[f64::ENCODING, f64::ENCODING]);
+}
+// SAFETY: Matches CoreGraphics `CGRect` on 64-bit iOS.
+unsafe impl Encode for CgRect {
+    const ENCODING: Encoding = Encoding::Struct("CGRect", &[CgPoint::ENCODING, CgSize::ENCODING]);
+}
+
+/// Real UIKit `safeAreaInsets` in physical pixels: `[top, bottom, left, right]`.
+///
+/// When winit 0.30 creates a `UIWindow` via `initWithFrame:` before `LinternaSceneDelegate` attaches
+/// it to a `UIWindowScene`, UIKit can keep reporting portrait `safeAreaInsets` (e.g. `top = 62pt`
+/// Dynamic Island, `bottom = 34pt`, `left = 0`, `right = 0`) even after the scene and window are
+/// running in landscape (`width > height`). When that mismatch is detected on a notched/Dynamic-Island
+/// landscape iPhone (`top >= 40pt`, `left == 0`, `right == 0`), we map the hardware cutout to the true
+/// landscape edges (`top = 0`, `left = right = notch`, `bottom = min(bottom, 21pt)`) so games fill the
+/// full landscape display cleanly without a phantom top margin.
+pub fn safe_area_insets() -> Option<[u32; 4]> {
+    let view = VIEW.with(|v| v.borrow().clone())?;
+    let window = WINDOW.with(|w| w.borrow().clone());
+    let scene = SCENE.with(|s| s.borrow().clone());
+    // SAFETY: `view`, `window`, and `scene` are live UIKit objects accessed on the main thread;
+    // `safeAreaInsets`, `contentScaleFactor`, `bounds`, and `interfaceOrientation` are read-only getters.
+    let (v_insets, scale, v_bounds, w_bounds, w_insets, orient): (
+        UiEdgeInsets,
+        f64,
+        CgRect,
+        Option<CgRect>,
+        Option<UiEdgeInsets>,
+        Option<isize>,
+    ) = unsafe {
+        let v_insets: UiEdgeInsets = msg_send![&*view, safeAreaInsets];
+        let scale: f64 = msg_send![&*view, contentScaleFactor];
+        let v_bounds: CgRect = msg_send![&*view, bounds];
+        let w_bounds: Option<CgRect> = window.as_ref().map(|w| msg_send![&**w, bounds]);
+        let w_insets: Option<UiEdgeInsets> =
+            window.as_ref().map(|w| msg_send![&**w, safeAreaInsets]);
+        // `interfaceOrientation` exists only on `UIWindowScene`. The scene delegate is handed a plain `UIScene`, so
+        // ask first: an unrecognised selector would raise an Objective-C exception and abort the app.
+        let orient: Option<isize> = scene.as_ref().and_then(|s| {
+            let responds: objc2::runtime::Bool =
+                msg_send![&**s, respondsToSelector: objc2::sel!(interfaceOrientation)];
+            responds
+                .as_bool()
+                .then(|| msg_send![&**s, interfaceOrientation])
+        });
+        (v_insets, scale, v_bounds, w_bounds, w_insets, orient)
+    };
+    let (bounds, mut insets) = if v_bounds.size.width > 0.0 && v_bounds.size.height > 0.0 {
+        (v_bounds, v_insets)
+    } else if let (Some(wb), Some(wi)) = (w_bounds, w_insets) {
+        (wb, wi)
+    } else {
+        (v_bounds, v_insets)
+    };
+    // UIInterfaceOrientationLandscapeLeft = 3, UIInterfaceOrientationLandscapeRight = 4.
+    let is_landscape = matches!(orient, Some(3 | 4)) || bounds.size.width > bounds.size.height;
+    if is_landscape && insets.top >= 40.0 && insets.left == 0.0 && insets.right == 0.0 {
+        let notch = insets.top;
+        insets = UiEdgeInsets {
+            top: 0.0,
+            left: notch,
+            bottom: insets.bottom.min(21.0),
+            right: notch,
+        };
+    }
+    let s = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    Some([
+        (insets.top.max(0.0) * s).round() as u32,
+        (insets.bottom.max(0.0) * s).round() as u32,
+        (insets.left.max(0.0) * s).round() as u32,
+        (insets.right.max(0.0) * s).round() as u32,
+    ])
 }
 
 fn attach() {

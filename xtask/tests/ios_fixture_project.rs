@@ -94,6 +94,8 @@ fn the_written_project_signs_through_an_xcconfig_with_no_team() {
         "        CURRENT_PROJECT_VERSION: \"7\"",
         "          - UIInterfaceOrientationPortrait",
         "                UISceneDelegateClassName: LinternaSceneDelegate",
+        "        outputFiles:",
+        "          - \"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)\"",
     ] {
         assert!(yml.lines().any(|l| l == line), "missing {line:?} in\n{yml}");
     }

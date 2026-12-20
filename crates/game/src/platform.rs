@@ -88,6 +88,15 @@ pub enum TouchMode {
     /// On-screen controls (a stick, Action and Start) press player one's keys (F-141; the default).
     #[default]
     Controls,
+    /// Multi-touch arcade controls with a 4-way floating stick (WASD), primary Action (`J`),
+    /// secondary Action (`K`), and top-center Pause (`P`), leaving visual rendering to the game's
+    /// own `draw_on` HUD so games can draw custom art instead of generic circles.
+    DualControls,
+    /// Multi-touch portrait pinball controls: left-half Left Flipper (`J`), right-half Right
+    /// Flipper (`K`), bottom-right hold-to-launch Plunger (`Space`), bottom-center Nudge (`W`),
+    /// and top-right Pause (`P`). Visuals are drawn by the game via `Game::draw_on`. The zones are fixed positions on a
+    /// 720 by 1280 portrait screen, so a game in this mode must use that screen size.
+    Pinball,
     /// The first finger down is the pointer, holding the left mouse button, for games played by tapping and
     /// dragging what is under the finger. No controls are drawn.
     Pointer,

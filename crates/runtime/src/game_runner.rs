@@ -330,6 +330,16 @@ impl<G: Game> GameRunner<G> {
         let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
         self.input.set_viewport(viewport);
         self.touch.set_viewport(viewport);
+        // iOS safeAreaInsets can update asynchronously after UIWindowScene attach or rotation
+        // without firing a separate WindowEvent::Resized; refresh cheaply whenever insets change.
+        #[cfg(target_os = "ios")]
+        {
+            let prev = self.insets;
+            self.read_insets();
+            if self.insets != prev {
+                self.place_screen();
+            }
+        }
         if self
             .pads_used
             .as_ref()
@@ -1073,21 +1083,29 @@ impl<G: Game> GameRunner<G> {
     fn read_insets(&mut self) {
         #[cfg(target_os = "ios")]
         if let Some(g) = self.gfx.as_ref() {
-            let w = &g.window;
-            let (Ok(inner), Ok(outer)) = (w.inner_position(), w.outer_position()) else {
+            if g.size[0] == 0 || g.size[1] == 0 {
                 return;
+            }
+            let insets = if let Some(uikit) = ios_native::scene::safe_area_insets() {
+                uikit
+            } else {
+                let w = &g.window;
+                let (Ok(inner), Ok(outer)) = (w.inner_position(), w.outer_position()) else {
+                    return;
+                };
+                let (inner_size, outer_size) = (w.inner_size(), w.outer_size());
+                let [sx, sy] = [
+                    f64::from(g.size[0]) / f64::from(outer_size.width.max(1)),
+                    f64::from(g.size[1]) / f64::from(outer_size.height.max(1)),
+                ];
+                let left = (inner.x - outer.x).max(0) as f64;
+                let top = (inner.y - outer.y).max(0) as f64;
+                let right =
+                    (f64::from(outer_size.width) - f64::from(inner_size.width) - left).max(0.0);
+                let bottom =
+                    (f64::from(outer_size.height) - f64::from(inner_size.height) - top).max(0.0);
+                [top * sy, bottom * sy, left * sx, right * sx].map(|v| v.round() as u32)
             };
-            let (inner_size, outer_size) = (w.inner_size(), w.outer_size());
-            let [sx, sy] = [
-                f64::from(g.size[0]) / f64::from(outer_size.width.max(1)),
-                f64::from(g.size[1]) / f64::from(outer_size.height.max(1)),
-            ];
-            let left = (inner.x - outer.x).max(0) as f64;
-            let top = (inner.y - outer.y).max(0) as f64;
-            let right = (f64::from(outer_size.width) - f64::from(inner_size.width) - left).max(0.0);
-            let bottom =
-                (f64::from(outer_size.height) - f64::from(inner_size.height) - top).max(0.0);
-            let insets = [top * sy, bottom * sy, left * sx, right * sx].map(|v| v.round() as u32);
             if insets != self.insets {
                 eprintln!("insets {insets:?} on {:?}", g.size);
             }
@@ -1381,6 +1399,7 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                         }
                         _ => eprintln!("no UIKit view for the game window"),
                     }
+                    self.update_safe_area();
                 }
                 // Apple's on-screen controller, for trying the controller path without a real pad (F-145).
                 #[cfg(target_os = "ios")]
@@ -1444,7 +1463,11 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 };
                 let px = [t.location.x as f32, t.location.y as f32];
                 match G::TOUCH {
-                    TouchMode::Controls => self.touch.contact(t.id, phase, px),
+                    TouchMode::Controls | TouchMode::Pinball => self.touch.contact(t.id, phase, px),
+                    TouchMode::DualControls => {
+                        self.touch.contact(t.id, phase, px);
+                        self.pointer.contact(t.id, phase, px);
+                    }
                     TouchMode::Pointer => self.pointer.contact(t.id, phase, px),
                 }
                 self.platform.last_input = InputKind::Touch;
@@ -1767,8 +1790,17 @@ fn play_configured<G: Game>(
         input,
         pointer: TouchPointer::default(),
         touch: {
-            let mut touch = TouchPad::new([1280, 720]);
-            if mobile && G::TOUCH == TouchMode::Controls {
+            let mut touch = match G::TOUCH {
+                TouchMode::DualControls => TouchPad::dual([1280, 720]),
+                TouchMode::Pinball => TouchPad::pinball([720, 1280]),
+                TouchMode::Controls | TouchMode::Pointer => TouchPad::new([1280, 720]),
+            };
+            if mobile
+                && matches!(
+                    G::TOUCH,
+                    TouchMode::Controls | TouchMode::DualControls | TouchMode::Pinball
+                )
+            {
                 touch.show();
             }
             touch
