@@ -10645,3 +10645,13 @@ First failing tests: `crates/render/tests/normal_lighting_portable.rs` (CL contr
 Results: `cargo test -p render` (render 405 passed, every golden unchanged); `cargo clippy -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-12] The normal pass for atlas sprites, glyphs and fills
+
+Plan: the second half of the contract's CL-11 (rules 13 and 14 for atlas sprites, glyphs and fills, and decision 6). `render::normals::NormalPass` builds two pipelines over `NORMAL_ATLAS_WGSL` (`vs` for `Sprite`, `SpriteRect`, glyphs and fills, `vs_transformed` for `SpriteEx`) into the `Rgba8Unorm` normal buffer, blending `SrcAlpha, OneMinusSrcAlpha` on colour and `One, OneMinusSrcAlpha` on alpha, reading the atlas instances (slot 0), their colour words (slot 1, so a custom alpha scales coverage) and `Frame::sprite_normals` zero-padded (slot 2), with the sprite pipelines' world bind group on the atlas pages and a uniform of its own holding the page layer count for glyphs. `Lighting::record` runs it before the light draws, in the world viewport, when the frame has a normal-mapped world sprite and lights (or `keep_normals` for `capture_normals`): it clears the buffer flat, then walks the world batches in order, drawing atlas, transformed atlas and atlas, transformed atlas and fill material batches (a mapped item with a material maps the same way, and its coverage is the plain item's) and skipping every batch drawn with `Add`, `Multiply` or `Screen`, which write nothing. Shapes, meshes, textured meshes and targets write nothing yet (CL-13). Frames without a normal-mapped world sprite record no normal pass, so the light pass and every capture are unchanged.
+
+First failing test: `crates/render/tests/normal_buffer_atlas.rs` (CL contract test 15: a mapped sprite writes `round(n * 127) + 128`, mapped 255 and full coverage for each texel column, turned by `flip_x`, by `flip_y` on a `SpriteEx` and by a quarter turn; an unmapped sprite and a fill over it write `(128, 128, 0, 255)`; glyphs over it write flat inside their alpha while the sprite below the text keeps its normals; an `Add` sprite over it writes nothing; nothing is written outside every item), which fails on the parent (the normal buffer stays the flat clear).
+
+Results: `cargo test -p render` (render 410 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

@@ -13,6 +13,7 @@ use crate::light::{Lighting, begin};
 use crate::material::Shade;
 use crate::mesh::MESH_VERTEX_BYTES;
 use crate::mesh_textured::TEXTURED_VERTEX_BYTES;
+use crate::normals::NormalSources;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
@@ -602,8 +603,15 @@ impl SpriteRenderer {
         );
         let group = &self.shape_groups[0];
         let soft = self.quality == Quality::Full;
+        let sources = NormalSources {
+            world: &self.atlas_groups[0],
+            sprites: &self.atlas_instances.buffer,
+            colors: &self.sprite_colors.buffer,
+            layers: self.atlas_view.texture().depth_or_array_layers(),
+        };
+        let groups = (group, &sources);
         self.lighting
-            .record(gpu, encoder, target, size, areas[0], frame, group, soft);
+            .record(gpu, encoder, target, size, areas[0], frame, groups, soft);
         let load = wgpu::LoadOp::Load;
         self.record_batches(
             gpu,

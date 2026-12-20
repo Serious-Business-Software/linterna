@@ -3,6 +3,7 @@
 
 use crate::frame::{Frame, LightInstance, MAX_SHADOW_LIGHTS, SHADOW_LIGHT_BIT};
 use crate::gpu::Gpu;
+use crate::normals::{NormalPass, NormalSources};
 use crate::pipeline::{
     COLOR_WORD_BYTES, Instances, color_word_attribute, color_word_layout, make_pipeline_buffers,
     make_pipeline_stepped, padded_words,
@@ -58,6 +59,8 @@ pub(crate) struct Lighting {
     pub(crate) keep_normals: bool,
     /// Whether the last light pass recorded the normal buffer.
     normals_recorded: bool,
+    /// The pass that draws the world's normals into the normal buffer.
+    normal_pass: NormalPass,
 }
 
 impl Lighting {
@@ -171,23 +174,35 @@ impl Lighting {
             }),
             keep_normals: false,
             normals_recorded: false,
+            normal_pass: NormalPass::new(device, world_layout),
         }
     }
 
-    /// Records the normal buffer for `frame` at `size`: cleared flat (the normal pass draws into it from CL-11),
-    /// with the frame's light height written to the light shaders' uniform.
+    /// Records the normal buffer for `frame` at `size`: cleared flat, then, when `draw`, the normal pass over its
+    /// world items within `rect`, with the frame's light height written to the light shaders' uniform.
     fn record_normals(
         &mut self,
         gpu: &Gpu,
         encoder: &mut wgpu::CommandEncoder,
-        size: [u32; 2],
+        (size, rect): ([u32; 2], [u32; 4]),
         frame: &Frame,
+        sources: Option<&NormalSources>,
     ) {
         let height = [frame.light_height, 0.0, 0.0, 0.0];
         gpu.queue
             .write_buffer(&self.height, 0, bytemuck::cast_slice(&height));
-        let (_, _, view) = self.normal_buffer(&gpu.device, size);
-        begin(encoder, view, wgpu::LoadOp::Clear(FLAT_NORMAL), "normals");
+        self.normal_buffer(&gpu.device, size);
+        let view = &self.normals.as_ref().expect("made above").2;
+        let mut pass = begin_in(
+            encoder,
+            view,
+            wgpu::LoadOp::Clear(FLAT_NORMAL),
+            rect,
+            "normals",
+        );
+        if let Some(sources) = sources {
+            self.normal_pass.record(gpu, &mut pass, frame, sources);
+        }
         self.normals_recorded = true;
     }
 
@@ -248,15 +263,18 @@ impl Lighting {
         size: [u32; 2],
         rect: [u32; 4],
         frame: &Frame,
-        world: &wgpu::BindGroup,
+        (world, sources): (&wgpu::BindGroup, &NormalSources),
         soft: bool,
     ) {
         if self.buffer.as_ref().is_none_or(|b| b.0 != size) {
             self.buffer = Some(self.make_buffer(&gpu.device, size, self.format, "light buffer"));
         }
         self.normals_recorded = false;
-        if self.keep_normals {
-            self.record_normals(gpu, encoder, size, frame);
+        // The normal pass runs only for a frame with lights and a normal-mapped world sprite (decision 6).
+        let mapped = NormalPass::needed(frame) && (self.keep_normals || !frame.lights.is_empty());
+        if mapped || self.keep_normals {
+            let sources = mapped.then_some(sources);
+            self.record_normals(gpu, encoder, (size, rect), frame, sources);
         }
         let has_shadows = !frame.occluders.is_empty()
             && !frame.occluders_overflowed

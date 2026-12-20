@@ -132,6 +132,8 @@ mod mesh_interpolation;
 mod mesh_textured;
 #[path = "../nineslice_draw.rs"]
 mod nineslice_draw;
+#[path = "../normal_buffer_atlas.rs"]
+mod normal_buffer_atlas;
 #[path = "../normal_lighting_portable.rs"]
 mod normal_lighting_portable;
 #[path = "../normal_map_frames.rs"]
