@@ -5,6 +5,7 @@
 
 pub use game::{UiAction, UiDir, UiText, WidgetId};
 
+pub mod a11y;
 mod cue;
 mod draw;
 mod env;

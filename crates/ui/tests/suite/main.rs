@@ -1,3 +1,5 @@
+#[path = "../a11y_tree_types_and_strings.rs"]
+mod a11y_tree_types_and_strings;
 #[path = "../anchors_follow_screen_safe_area_and_world.rs"]
 mod anchors_follow_screen_safe_area_and_world;
 #[path = "../captures_draw_settled_presentation.rs"]

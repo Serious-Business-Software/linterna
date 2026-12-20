@@ -10879,3 +10879,13 @@ First failing test: `crates/game/tests/game_a11y_element_and_overrides.rs` (fail
 Results: `game_a11y_element_and_overrides` and `game` suite pass; `cargo clippy -p game -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-2a1] ui::a11y core types, A11yTree::describe, and Strings::optional
+
+Plan: add `crates/ui/src/a11y.rs` and `crates/ui/src/a11y/types.rs` defining `A11yId` (namespaced non-zero IDs with path-based FNV-1a 64 unnamed IDs), `A11yState`, `A11yAction`, `A11yNode`, `LiveEntry`, `A11yTree` (`node`, `focus_order`, `describe`), and `role_name`, plus `Strings::optional` for warning-free fallback lookups (leaving `Strings::warnings()` unchanged for frozen tests).
+
+First failing test: `crates/ui/tests/a11y_tree_types_and_strings.rs` (failed to compile on parent: `E0432` unresolved `ui::a11y`, `E0599` no method `optional` on `Strings`).
+
+Results: `a11y_tree_types_and_strings` passes; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

@@ -62,6 +62,19 @@ impl<'a> Strings<'a> {
         }
     }
 
+    /// Looks up `key` without recording missing keys (used for optional engine fallback strings).
+    /// Format errors are still recorded in [`Strings::errors`].
+    pub fn optional(&self, key: &str, args: &Args) -> Option<String> {
+        match self.catalog.and_then(|c| c.lookup(self.locale, key, args)) {
+            Some(Ok(text)) => Some(text),
+            Some(Err(_)) => {
+                self.errors.borrow_mut().insert(key.to_string());
+                None
+            }
+            None => None,
+        }
+    }
+
     /// Keys asked for and found in no table, in ascending order.
     pub fn missing(&self) -> Vec<String> {
         self.missing.borrow().iter().cloned().collect()
