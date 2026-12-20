@@ -11056,3 +11056,13 @@ Plan: export `set_screen_reader`/`screen_reader_on` in `crates/web/src/lib.rs`, 
 Results: `cargo check -p web --target wasm32-unknown-unknown`, `cargo clippy -p web --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: `--no-test-reason "wasm32 player wiring verified by wasm32 compile; pure logic tested in SR-7a"`.
+
+## [SR-8] Tactics worked example and Tactics/Portrait accessibility snapshots
+
+Plan: update `crates/samples/src/tactics.rs` while preserving existing raw widget strings and `pick(0..3)` order so frozen `tactics` and `tactics_bag` tests stay unchanged. Adds `BOARD_SCREEN` after `UNITS` with `Role::Element` nodes (`board_unit(i)`) for living units, `a11y_*` overrides on HP progress, bag scroll, hand slot, and confirm modal, `Tactics::announcements()` (8 localized rules), and `tactics::catalog()` (English and Arabic). Adds headless snapshot tests for `Tactics` and `Portrait`.
+
+First failing test: `crates/samples/tests/tactics_and_portrait_a11y_snapshots.rs` (failed to compile on parent: missing `BOARD_SCREEN`, `board_unit`, `tactics::catalog`).
+
+Results: `tactics_and_portrait_a11y_snapshots`, `tactics`, `tactics_bag`, `portrait_ui_matches_goldens`, `ui_frame_budget_benchmark`, `cargo clippy -p samples --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

@@ -20,6 +20,8 @@ mod skel_demo;
 mod skel_demo_imported;
 #[path = "../tactics.rs"]
 mod tactics;
+#[path = "../tactics_and_portrait_a11y_snapshots.rs"]
+mod tactics_and_portrait_a11y_snapshots;
 #[path = "../tactics_bag.rs"]
 mod tactics_bag;
 #[path = "../tag.rs"]

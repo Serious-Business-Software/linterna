@@ -6,7 +6,9 @@
 //! recorded UI actions, so a replay, the agent and a bug report all see the same menus.
 
 use crate::sprites::{COIN, DIRT, DODGE_CHASER, GRASS, HERO};
+use linterna::game::a11y::{A11yRole, Announcement};
 use linterna::game::widget::{Axis, Justify, Node, SlotContent};
+use linterna::locale::{Catalog, Locale};
 use linterna::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +30,7 @@ pub const BAG: WidgetId = WidgetId::of("bag", 0);
 pub const BAG_SCROLL: WidgetId = WidgetId::of("bag.scroll", 0);
 pub const HAND: WidgetId = WidgetId::of("bag.hand", 0);
 pub const CLOSE: WidgetId = WidgetId::of("bag.close", 0);
+pub const BOARD_SCREEN: WidgetId = WidgetId::of("board", 0);
 /// Item tags: what a slot accepts. Every item is an `ITEM`; the hand takes only weapons, the bag anything.
 pub const ITEM: u32 = 1;
 pub const WEAPON: u32 = 2;
@@ -41,6 +44,60 @@ pub fn bag_slot(i: usize) -> WidgetId {
 /// The button that selects ally `n`.
 pub fn pick(n: usize) -> WidgetId {
     WidgetId::of("units.pick", n as u32)
+}
+
+/// The focusable board element for living unit `i`.
+pub fn board_unit(i: usize) -> WidgetId {
+    WidgetId::of("board.unit", i as u32)
+}
+
+const ANNOUNCEMENTS: &[Announcement] = &[
+    Announcement::polite("tactics.unit_selected", "tactics.unit_selected"),
+    Announcement::polite("tactics.advance", "tactics.advance"),
+    Announcement::polite("tactics.attack", "tactics.attack"),
+    Announcement::polite("tactics.damage", "tactics.damage"),
+    Announcement::assertive("tactics.ko", "tactics.ko"),
+    Announcement::polite("tactics.heal", "tactics.heal"),
+    Announcement::polite("tactics.item_moved", "tactics.item_moved"),
+    Announcement::polite("tactics.turn_changed", "tactics.turn_changed"),
+];
+
+/// Localized English and Arabic announcement string catalog for `Tactics`.
+pub fn catalog() -> Catalog {
+    let en = Locale::parse("en").expect("static locale");
+    let ar = Locale::parse("ar").expect("static locale");
+    let mut cat = Catalog::new(en.clone());
+    cat.load(
+        en,
+        "en.json",
+        r#"{
+            "tactics.unit_selected": "Unit {id} selected, {value} HP",
+            "tactics.advance": "Unit {id} advanced",
+            "tactics.attack": "Unit {id} attacked for {value} damage",
+            "tactics.damage": "Unit {id} took {value} damage",
+            "tactics.ko": "Unit {id} defeated",
+            "tactics.heal": "Unit {id} healed {value} HP",
+            "tactics.item_moved": "Item moved to slot {id}",
+            "tactics.turn_changed": "Turn {value}"
+        }"#,
+    )
+    .expect("valid tactics en catalog");
+    cat.load(
+        ar,
+        "ar.json",
+        r#"{
+            "tactics.unit_selected": "تم اختيار الوحدة {id}، الصحة {value}",
+            "tactics.advance": "تقدمت الوحدة {id}",
+            "tactics.attack": "هاجمت الوحدة {id} بضرر {value}",
+            "tactics.damage": "تلقت الوحدة {id} ضرر {value}",
+            "tactics.ko": "تمت هزيمة الوحدة {id}",
+            "tactics.heal": "شفيت الوحدة {id} بمقدار {value}",
+            "tactics.item_moved": "نقل العنصر إلى الخانة {id}",
+            "tactics.turn_changed": "الدور {value}"
+        }"#,
+    )
+    .expect("valid tactics ar catalog");
+    cat
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, schemars::JsonSchema)]
@@ -161,7 +218,7 @@ impl TacticsState {
     }
 
     /// Moves unit `i` one tile toward its nearest foe, horizontally first, onto a free tile only.
-    fn advance(&mut self, i: usize) {
+    fn advance(&mut self, i: usize, ctx: &mut TickCtx) {
         let Some(foe) = self.nearest_foe(i) else {
             return;
         };
@@ -171,6 +228,7 @@ impl TacticsState {
             |t: &[i32; 2]| *t != [x, y] && self.units.iter().all(|u| u.hp == 0 || u.tile != *t);
         if let Some(&tile) = tries.iter().find(|t| free(t) && steps(**t, [fx, fy]) > 0) {
             self.units[i].tile = tile;
+            ctx.emit_at("tactics.advance", i as u32, 0, tile_center(tile));
         }
     }
 
@@ -182,11 +240,12 @@ impl TacticsState {
             .or((id == HAND).then_some(hand))
     }
 
-    fn on_bag_event(&mut self, event: UiEvent) {
+    fn on_bag_event(&mut self, event: UiEvent, ctx: &mut TickCtx) {
         match event {
             UiEvent::Moved { from, to } => {
                 if let (Some(a), Some(b)) = (self.slot_index(from), self.slot_index(to)) {
                     self.slots.swap(a, b);
+                    ctx.emit("tactics.item_moved", b as u32, 0);
                 }
             }
             UiEvent::Alternate(id) => {
@@ -195,8 +254,11 @@ impl TacticsState {
                 };
                 if let Some(Item::Herb(n)) = self.slots[i] {
                     let u = &mut self.units[me];
+                    let before = u.hp;
                     u.hp = (u.hp + 3).min(u.max_hp);
+                    let healed = i32::from(u.hp.saturating_sub(before));
                     self.slots[i] = (n > 1).then_some(Item::Herb(n - 1));
+                    ctx.emit("tactics.heal", me as u32, healed);
                 }
             }
             UiEvent::Activated(CLOSE) | UiEvent::Back { .. } => self.bag_open = false,
@@ -204,19 +266,24 @@ impl TacticsState {
         }
     }
 
-    fn hit(&mut self, foe: usize, damage: u8) {
+    fn hit(&mut self, foe: usize, damage: u8, ctx: &mut TickCtx) {
+        let pos = tile_center(self.units[foe].tile);
         self.units[foe].hp = self.units[foe].hp.saturating_sub(damage);
+        ctx.emit_at("tactics.damage", foe as u32, i32::from(damage), pos);
+        if self.units[foe].hp == 0 {
+            ctx.emit_at("tactics.ko", foe as u32, 0, pos);
+        }
     }
 
     /// The enemies' answer: each living enemy attacks a neighbour or advances; then a new turn starts.
-    fn end_turn(&mut self) {
+    fn end_turn(&mut self, ctx: &mut TickCtx) {
         for i in 0..self.units.len() {
             if self.units[i].ally || self.units[i].hp == 0 {
                 continue;
             }
             match self.target(i) {
-                Some(ally) => self.hit(ally, 2),
-                None => self.advance(i),
+                Some(ally) => self.hit(ally, 2, ctx),
+                None => self.advance(i, ctx),
             }
         }
         for u in &mut self.units {
@@ -224,9 +291,10 @@ impl TacticsState {
         }
         self.selected = self.selected.filter(|&s| self.units[s].hp > 0);
         self.turn += 1;
+        ctx.emit("tactics.turn_changed", self.turn, self.turn as i32);
     }
 
-    fn on_event(&mut self, event: UiEvent) {
+    fn on_event(&mut self, event: UiEvent, ctx: &mut TickCtx) {
         if let Some(ask) = self.confirm {
             match event {
                 UiEvent::Activated(YES) => {
@@ -234,10 +302,13 @@ impl TacticsState {
                     match (ask, self.selected) {
                         (Ask::Attack(foe), Some(me)) => {
                             let stone = self.slots.last() == Some(&Some(Item::Stone));
-                            self.hit(foe, if stone { 6 } else { 4 });
+                            let dmg = if stone { 6 } else { 4 };
+                            let pos = tile_center(self.units[foe].tile);
+                            ctx.emit_at("tactics.attack", foe as u32, i32::from(dmg), pos);
+                            self.hit(foe, dmg, ctx);
                             self.units[me].done = true;
                         }
-                        (Ask::EndTurn, _) => self.end_turn(),
+                        (Ask::EndTurn, _) => self.end_turn(ctx),
                         _ => {}
                     }
                 }
@@ -247,16 +318,43 @@ impl TacticsState {
             return;
         }
         if self.bag_open {
-            self.on_bag_event(event);
+            self.on_bag_event(event, ctx);
             return;
         }
         let me = self.selected;
         match (event, me) {
             (UiEvent::Activated(id), _) if (0..3).any(|n| pick(n) == id) => {
-                self.selected = (0..3).find(|&n| pick(n) == id);
+                let idx = (0..3).find(|&n| pick(n) == id);
+                self.selected = idx;
+                if let Some(i) = idx {
+                    ctx.emit(
+                        "tactics.unit_selected",
+                        i as u32,
+                        i32::from(self.units[i].hp),
+                    );
+                }
+            }
+            (UiEvent::Activated(id), _) if (0..self.units.len()).any(|i| board_unit(i) == id) => {
+                if let Some(i) = (0..self.units.len()).find(|&i| board_unit(i) == id) {
+                    if self.units[i].hp == 0 {
+                        return;
+                    }
+                    if self.units[i].ally {
+                        self.selected = Some(i);
+                        ctx.emit(
+                            "tactics.unit_selected",
+                            i as u32,
+                            i32::from(self.units[i].hp),
+                        );
+                    } else if let Some(sel) = me
+                        && self.target(sel) == Some(i)
+                    {
+                        self.confirm = Some(Ask::Attack(i));
+                    }
+                }
             }
             (UiEvent::Activated(ADVANCE), Some(me)) => {
-                self.advance(me);
+                self.advance(me, ctx);
                 self.units[me].done = true;
             }
             (UiEvent::Activated(ATTACK), Some(me)) => {
@@ -279,7 +377,10 @@ impl Tactics {
         n.column(|n| {
             n.label(u.name).class("heading");
             let hp = Fx::from_int(i32::from(u.hp)) / Fx::from_int(i32::from(u.max_hp));
-            n.progress(hp).width(Size::Px(200));
+            n.progress(hp)
+                .width(Size::Px(200))
+                .a11y_name(format!("{} HP", u.name))
+                .a11y_value(format!("{} of {}", u.hp, u.max_hp));
             n.label(format!("HP {} of {}", u.hp, u.max_hp));
             let status = if u.done { "Done this turn" } else { "Ready" };
             n.label(status);
@@ -322,13 +423,20 @@ impl Tactics {
                     })
                     .gap(4);
                 })
-                .height(Size::Px(240));
+                .height(Size::Px(240))
+                .a11y_name("Bag items");
                 n.row(|n| {
                     n.label("Hand");
                     let held = state.slots[hand].map(Item::content);
                     n.slot(HAND, held, WEAPON)
                         .width(Size::Px(56))
-                        .height(Size::Px(56));
+                        .height(Size::Px(56))
+                        .a11y_name(match state.slots[hand] {
+                            Some(Item::Stone) => "Hand: Stone",
+                            Some(Item::Herb(_)) => "Hand: Herb",
+                            Some(Item::Coins(_)) => "Hand: Coins",
+                            None => "Hand: Empty",
+                        });
                     n.spacer().width(Size::Fill(1));
                     n.button(CLOSE, "Close");
                 })
@@ -348,7 +456,7 @@ impl Tactics {
         };
         ui.modal(CONFIRM, Place::screen(Anchor::Center), |n| {
             n.column(|n| {
-                n.label(question);
+                n.label(question).class("heading");
                 n.row(|n| {
                     n.button(YES, "Yes");
                     n.button(NO, "No");
@@ -398,9 +506,13 @@ impl Game for Tactics {
         })
     }
 
+    fn announcements() -> &'static [Announcement] {
+        ANNOUNCEMENTS
+    }
+
     fn tick(state: &mut TacticsState, inputs: &Inputs, ctx: &mut TickCtx) {
         if let Some(event) = ui_tick::<Tactics>(state, inputs, ctx, |s| &mut s.ui) {
-            state.on_event(event);
+            state.on_event(event, ctx);
         }
     }
 
@@ -492,6 +604,22 @@ impl Game for Tactics {
             .class("panel")
             .gap(8)
             .padding([8, 8, 8, 8]);
+        });
+        ui.screen(BOARD_SCREEN, Place::screen(Anchor::TopLeft), |n| {
+            for (i, u) in state.units.iter().enumerate().filter(|(_, u)| u.hp > 0) {
+                let team = if u.ally { "Ally" } else { "Enemy" };
+                let ready = if u.done { "done" } else { "ready" };
+                n.element(board_unit(i), u.name)
+                    .place(Place::world(tile_center(u.tile), Anchor::Center))
+                    .width(Size::Px(90))
+                    .height(Size::Px(90))
+                    .a11y_role(A11yRole::Button)
+                    .a11y_name(format!("{} ({team})", u.name))
+                    .a11y_description(format!(
+                        "HP {} of {}, tile {}, {}, {ready}",
+                        u.hp, u.max_hp, u.tile[0], u.tile[1]
+                    ));
+            }
         });
         if let Some(me) = state.selected {
             ui.screen(PANEL, Place::safe(Anchor::TopLeft).offset(16, 16), |n| {
