@@ -10396,3 +10396,13 @@ Plan: `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`. Cont
 First failing test: none (docs only).
 
 Gate flags: `--no-test-reason "docs only: the mods and runtime content contract"`.
+
+## [MD-1] Approve wasmi, wasmparser, sha2 and wat; scan content and mods for floats
+
+Plan: the approvals the mods and runtime content lane needs, landing before any crate uses them (PROCESS 6.1h). `APPROVED` gains `wasmi` (the pure-Rust WebAssembly interpreter, MIT OR Apache-2.0, pinned `=2.0.6` by the `mods` crate; contract decision 1), `wasmparser` (Bytecode Alliance, Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, already in `Cargo.lock` through `wasmi` and pinned by `mods` to that same version, `=0.228.0`, to scan module sections before compiling; rule 21), `sha2` (RustCrypto SHA-256, MIT OR Apache-2.0, already in `Cargo.lock` through `rmcp`; decision 3) and `wat` (Bytecode Alliance's text-format parser, Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT, so `deny.toml`'s MIT allowance covers it; used to write test mods as text and, in lane G, by `linterna pack build`). `FLOAT_FREE_CRATES` gains `content` and `mods` before either exists, so both are scanned from their first line (rules 21 and 23). This tightens the gate, so the reviewer raises `GATE_EPOCH` to this step's merged commit and runs the canary before MD-2 is gated.
+
+First failing test: `xtask/tests/gate_approves_mod_runtime.rs` (fails on the parent: "content depends on `sha2` (normal): not approved", "mods depends on `wasmi` (normal): not approved", and likewise `wasmparser`) and `xtask/tests/gate_content_and_mods_are_float_free.rs` (fails on the parent: "crates/content/src/set.rs not flagged: []").
+
+Results: `cargo test -p xtask --test xtask_tests -- gate_approves_mod_runtime gate_content_and_mods gate_netplay_is_float_free` (4 passed, including `workspace_passes_float_check`).
+
+Gate flags: none (hardens the gate: `GATE_EPOCH` follow-up and one canary after merge).

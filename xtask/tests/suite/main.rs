@@ -66,6 +66,8 @@ mod gate_approves_vorbis_enc;
 mod gate_cached_stage;
 #[path = "../gate_cleanup.rs"]
 mod gate_cleanup;
+#[path = "../gate_content_and_mods_are_float_free.rs"]
+mod gate_content_and_mods_are_float_free;
 #[path = "../gate_coverage_only.rs"]
 mod gate_coverage_only;
 #[path = "../gate_dep_cache_cross_device.rs"]
