@@ -10850,3 +10850,12 @@ Plan: document SV-15a to SV-15c in the Saves section: `ctx.delete_save` beside `
 Docs only; no test.
 
 Gate flags: none.
+## [SR-0] Screen reader contract
+
+Plan: write `docs/superpowers/specs/2026-12-20-screen-reader-contract.md` specifying widget semantics and optional overrides on `game::widget`, game-defined focusable non-UI elements (`Role::Element`), localized gameplay announcements (`game::a11y::Announcement` and `Game::announcements`) unified with captions and spatial audio, host-side `ui::a11y` tree and action dispatch, `accesskit_winit` integration for macOS, Windows, Linux, iOS, and Android, a hidden DOM/ARIA mirror plus dual `aria-live` regions for web, the determinism model, focus rules, zero-cost-when-off design, failure behaviour, numbered conformance tests, and 300-line-safe step breakdown (`SR-0` through `SR-9b`).
+
+First failing test: none (documentation only). Reviewed adversarially across 3 rounds with fresh subagents; Round 1 caught 20 findings (6 blockers), Round 2 caught 19 findings (5 blockers), and Round 3 returned 0 blockers (1 high, 5 medium, 7 low), all patched before commit.
+
+Results: verified `accesskit 0.25.2`, `accesskit_winit 0.34.3`, `accesskit_macos ^0.27.3`, `accesskit_windows ^0.35.3`, `accesskit_unix ^0.24.2`, `accesskit_ios ^0.3.0`, and `accesskit_android ^0.10.0` against crates.io metadata and upstream source; all MIT or Apache-2.0 licensed, MSRV 1.87, matching `winit = "=0.30.13"`. Web has no AccessKit adapter and uses a custom DOM/ARIA mirror. Neither `ios_native` nor `android_native` needs changes or new `unsafe` code.
+
+Gate flags: `--no-test-reason "docs only: screen reader contract"`.
