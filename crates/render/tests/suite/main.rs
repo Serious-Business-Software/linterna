@@ -1,5 +1,7 @@
 #[path = "../a_target_drawn_one_to_one_matches_a_direct_draw.rs"]
 mod a_target_drawn_one_to_one_matches_a_direct_draw;
+#[path = "../ambient_scale.rs"]
+mod ambient_scale;
 #[path = "../android_starts_at_reduced_quality.rs"]
 mod android_starts_at_reduced_quality;
 #[path = "../atlas_pages.rs"]

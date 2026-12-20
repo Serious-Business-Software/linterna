@@ -8,7 +8,9 @@ use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
 use crate::plan::{pass_text, scale_name};
 use crate::readback::{Readback, RgbaImage};
 use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
-use game::render::{HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource};
+use game::render::{
+    AmbientScale, HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource,
+};
 use game::text::Align;
 use game::{DrawItem, DrawList, OccluderShape, Space, View};
 
@@ -423,6 +425,9 @@ pub fn describe_plan(plan: &RenderPlan, report: &FrameReport) -> String {
         };
         let (w, h, s) = (size[0], size[1], scale_name(scale));
         parts.push(format!("resolution {w}x{h} {s}, hud {hud}"));
+    }
+    if plan.ambient_scale_mode() == AmbientScale::Perceptual {
+        parts.push("ambient perceptual".to_string());
     }
     if let Some(q) = plan.quality_override() {
         let q = if q == Quality::Full {

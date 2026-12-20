@@ -453,6 +453,18 @@ pub enum Quality {
     Reduced,
 }
 
+/// How the renderer reads an ambient level (`Game::ambient`, `CameraDesc::ambient`, `TargetDesc::ambient`).
+/// `Linear`, the default, multiplies the world's linear light by `level / 255`, so ambient 64 shows a white floor at
+/// sRGB 137, more than half as bright as daylight; every game made before `Perceptual` existed looks this way.
+/// `Perceptual` reads the level as sRGB, so a white floor shows at the level itself (64 shows as 64) and each step
+/// looks like the same change in brightness. Lights add over the ambient either way, unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AmbientScale {
+    #[default]
+    Linear,
+    Perceptual,
+}
+
 /// The sixteen parameters and two extra textures of a material for one frame.
 pub type MaterialParams = ([[Fx; 4]; 4], [Option<TextureRef>; 2]);
 
@@ -467,6 +479,7 @@ pub struct RenderPlan {
     params: Vec<(MaterialId, MaterialParams)>,
     resolution: Resolution,
     quality: Option<Quality>,
+    ambient_scale: AmbientScale,
 }
 
 impl RenderPlan {
@@ -537,6 +550,12 @@ impl RenderPlan {
         self.quality = Some(quality);
     }
 
+    /// Sets how every ambient level this frame is read (see `AmbientScale`). Presentation only, like the rest of the
+    /// plan. A plan that sets nothing else still draws on the plain path.
+    pub fn ambient_scale(&mut self, scale: AmbientScale) {
+        self.ambient_scale = scale;
+    }
+
     /// Back to the default plan.
     pub fn clear(&mut self) {
         *self = RenderPlan::default();
@@ -545,6 +564,19 @@ impl RenderPlan {
     /// Whether the plan asks for nothing, so the renderer can draw exactly as it does without one.
     pub fn is_default(&self) -> bool {
         *self == RenderPlan::default()
+    }
+
+    /// Whether the plan asks for nothing beyond its ambient scale, which the plain path draws too.
+    pub fn is_plain(&self) -> bool {
+        let only_scale = RenderPlan {
+            ambient_scale: self.ambient_scale,
+            ..RenderPlan::default()
+        };
+        *self == only_scale
+    }
+
+    pub fn ambient_scale_mode(&self) -> AmbientScale {
+        self.ambient_scale
     }
 
     pub fn cameras(&self) -> &[(CameraId, CameraDesc)] {

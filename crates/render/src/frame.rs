@@ -11,7 +11,7 @@ use crate::present::Camera;
 use crate::sprites::SpriteKind;
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
-use game::render::{MaterialId, MaterialUse, TargetId};
+use game::render::{AmbientScale, MaterialId, MaterialUse, TargetId};
 use game::text::{Align, FontId};
 use game::{
     Atlas, BlendMode, ClipRect, Color, DrawItem, DrawList, OccluderShape, SCREEN_SIZE, Space,
@@ -227,6 +227,8 @@ pub struct Frame {
     pub occluders_overflowed: bool,
     /// The game's ambient level (see `game::Game::ambient`), reset to 255 by `clear`.
     pub ambient: u8,
+    /// How `ambient` is read (`RenderPlan::ambient_scale`), reset to `Linear` by `clear`.
+    pub ambient_scale: AmbientScale,
     /// The camera screen items draw through; `None` is the virtual screen (`screen_camera`).
     pub screen: Option<Camera>,
     /// The batches drawn inside a clip (virtual screen pixels), by batch index, in ascending order. Batches split
@@ -255,6 +257,7 @@ impl Default for Frame {
             occluders: Vec::new(),
             occluders_overflowed: false,
             ambient: 255,
+            ambient_scale: AmbientScale::Linear,
             screen: None,
             clips: Vec::new(),
             blends: Vec::new(),
@@ -279,6 +282,7 @@ impl Frame {
         self.occluders.clear();
         self.occluders_overflowed = false;
         self.ambient = 255;
+        self.ambient_scale = AmbientScale::Linear;
         self.screen = None;
         self.clips.clear();
         self.blends.clear();

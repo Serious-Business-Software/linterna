@@ -141,6 +141,14 @@ fn ambient(_state: &State) -> u8 {
 }
 ```
 
+By default the level multiplies the world's light in linear terms, so it darkens much less than its number suggests: ambient 64 shows a white floor at about half brightness (sRGB 137), and ambient 40 at about 43 percent. For levels that read as they look, call `plan.ambient_scale(AmbientScale::Perceptual)` in `Game::render` (from `linterna::game::render`): ambient 64 then shows a white floor at sRGB 64, a quarter of daylight, and camera and target `ambient` overrides follow the same scale. Lights add over it unchanged. The default stays linear so games made before it keep their look exactly; a game that switches should lower nothing and raise its ambient, since the same number is now darker.
+
+```rust
+fn render(_state: &State, plan: &mut RenderPlan) {
+    plan.ambient_scale(AmbientScale::Perceptual);
+}
+```
+
 With a low ambient level, `DrawItem::Light` brightens the world around a point. `intensity` 255 is full strength, and the light fades smoothly to nothing at `radius` (in world units). Lights add up, to at most full daylight. Give each light a stable id like any other item:
 
 ```rust

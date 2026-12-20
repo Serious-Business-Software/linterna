@@ -9904,3 +9904,13 @@ First failing test: `crates/game/tests/tick_ctx_seed.rs` (a new context reports 
 Results: `cargo test -p game --test game_tests -- tick_ctx_seed::` (3 passed); `cargo clippy -p game --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). 8 changed engine lines plus the guide.
 
 Gate flags: none.
+
+## [CL-2] Ambient levels that read as they look
+
+Plan: Saltmarrow gap 4, "ambient darkens much less than its value suggests". Cause: the light pass clears its buffer to `ambient / 255` and multiplies the world by it in linear light, then the sRGB target encodes the result, so ambient 40 is a 0.157 linear multiplier and shows a white floor at sRGB 110 (43 percent), ambient 64 at sRGB 137. No clamp or light-sum floor is involved: the composite only caps the sum at 1, and lights add linearly as documented. The existing tests pin the linear reading (`light_draw::ambient_darkens_the_world_but_not_the_screen` expects `to_srgb(64 / 255)`, and `light_frame`, the light goldens and every game with a low ambient, Warren and Saltmarrow included, look that way), so the default stays and the corrected reading is a setting: `RenderPlan::ambient_scale(AmbientScale::Perceptual)` decodes the level from sRGB (`render::light::ambient_linear`), so a white floor shows at the level itself. It covers the game's ambient and camera and target overrides, on the legacy path and the composed one. A plan that sets only the scale keeps the legacy path (`RenderPlan::is_plain`), so nothing else about the frame changes. Light intensities stay linear (they add energy over the ambient). The plan description names it (`ambient perceptual`). Without float render targets the light buffer is `Rgba8Unorm`, where a dark perceptual ambient lands on few steps (ambient 40 is linear 0.021, about 5 of 255); WebGL2 with `EXT_color_buffer_float` and every desktop and phone backend use half floats.
+
+First failing test: `crates/render/tests/ambient_scale.rs` (the default is `Linear` and unchanged; perceptual levels 16 to 200 show a white floor at the level within 3 and keep the legacy path and an undarkened HUD; perceptual 0 and 255 equal linear byte for byte; a light adds over a perceptual ambient as `to_srgb(decode(40) + falloff)`; a camera override follows the scale on the composed path; the description names it); fails to compile on the parent (`E0432` no `AmbientScale`).
+
+Results: `cargo test -p render` (371 passed, every light golden and `light_draw` unchanged); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). 60 changed engine lines plus the guide.
+
+Gate flags: none.

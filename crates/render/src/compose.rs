@@ -63,8 +63,8 @@ impl<'a> GameFrame<'a> {
         }
     }
 
-    /// Whether the frame takes the legacy path (Fixed rule 2): a default plan, and no item in either list with a
-    /// material or of kind `DrawItem::Target`.
+    /// Whether the frame takes the legacy path (Fixed rule 2): a plain plan (`RenderPlan::is_plain`, at most an
+    /// ambient scale), and no item in either list with a material or of kind `DrawItem::Target`.
     pub fn is_legacy(&self) -> bool {
         let plain = |l: &DrawList| {
             let new = |(i, e): (usize, &(u32, bool, DrawItem))| {
@@ -72,7 +72,7 @@ impl<'a> GameFrame<'a> {
             };
             !l.items().iter().enumerate().any(new)
         };
-        self.plan.is_default() && plain(self.prev) && plain(self.curr)
+        self.plan.is_plain() && plain(self.prev) && plain(self.curr)
     }
 }
 
@@ -385,6 +385,7 @@ impl Composer {
             let (prev, curr) = (frame.prev, frame.curr);
             build_frame_on(prev, curr, frame.alpha, [&camera, &screen], &mut self.frame);
             self.frame.ambient = frame.ambient;
+            self.frame.ambient_scale = frame.plan.ambient_scale_mode();
             let quality = frame.plan.quality_override().unwrap_or(self.quality);
             self.renderer.set_quality(quality);
             self.renderer.target_size = size;
@@ -599,6 +600,7 @@ impl Composer {
             .materials
             .shade(gpu, &f, (game, out_height), &mut extra);
         f.ambient = job.ambient;
+        f.ambient_scale = game.plan.ambient_scale_mode();
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
             false => self.scene_renderer.get_or_insert_with(|| {
