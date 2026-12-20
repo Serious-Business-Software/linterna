@@ -10713,3 +10713,23 @@ First failing test: `crates/mods/tests/mod_host_hardening.rs` (fails fast on the
 Results: `cargo test -p mods` 53 passed (2 new).
 
 Gate flags: none.
+
+## [MD-18] Gate: wat is a dev-only dependency
+
+Plan: security review finding 3 (low). MD-1 put `wat` in the gate's `APPROVED` list, which allows it as a normal dependency, though it only compiles test mods from the text format. `DEV_ONLY` becomes a list (`proptest wat`) checked word by word, and `wat` leaves `APPROVED`. `wasmparser` stays approved: the `mods` crate scans modules with it at runtime. This is a gate change: the reviewer raises `GATE_EPOCH` and runs a canary after it merges.
+
+First failing test: `xtask/tests/gate_wat_is_dev_only.rs` (fails fast on the parent: `wat` as a normal dependency is not reported).
+
+Results: `cargo test -p xtask --test xtask_tests -- gate_wat_is_dev_only gate_approves_mod_runtime` 3 passed.
+
+Gate flags: none (hardens the gate: raise `GATE_EPOCH`, canary after merge).
+
+## [MD-19] Docs: folder loading's trust limit and smaller limits on the web and phones
+
+Plan: security review findings 6 and 7 (low). Folder loading checks each entry before reading it, and on Unix a file must still be the checked one when opened, but a writer racing the load could swap a checked subfolder for a link before it is listed, and on Windows the opened file is only checked to be a regular file. Closing that needs directory handles (`openat`, a new dependency) on Unix and unstable file-identity APIs on Windows, so this step documents the limit instead, on `Pack::from_folder` and in the guide: load folders only the player or the game controls, and take packs from anywhere else as `.lpak`, which is read from memory. The guide also notes that a small compressed `.lpak` can inflate to the 512 MiB `pack_bytes` default and shows lower `Limits` for the web and phones. The contract's notes say so. The only source change is a doc comment.
+
+First failing test: none (docs only).
+
+Results: docs only.
+
+Gate flags: `--no-test-reason "docs only: folder loading's trust limit and lower limits on the web and phones"`.

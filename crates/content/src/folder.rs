@@ -60,6 +60,12 @@ impl Pack {
     /// Loads the pack folder `dir`: `pack.json` at its root and every other file at its logical path. Links are refused
     /// at any depth, names starting with `.` are skipped with everything under them, and limits are checked before
     /// each file is read.
+    ///
+    /// The folder is trusted not to change while it loads. Each entry is checked before it is read, and on Unix a
+    /// file must still be the one that was checked when it is opened, but someone who can write the folder at the
+    /// same time could swap a checked subfolder for a link between the check and the read, and on Windows a checked
+    /// file for another. Load folders only the player or the game controls; take a pack from anywhere else as an
+    /// `.lpak`, which is read from memory.
     pub fn from_folder(dir: &Path, limits: &Limits) -> Result<Pack, ContentError> {
         let name = dir
             .file_name()
