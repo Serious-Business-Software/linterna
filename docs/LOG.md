@@ -10194,3 +10194,13 @@ Plan: `netplay_native::ws`: `WsSocket`, a `LobbySocket` over a `tungstenite` cli
 First failing test: `crates/netplay_native/tests/relay_localhost.rs` did not compile on `OP-6a` (no `UrlLobby` or `WsSocket`). It runs contract test 18 over the localhost development server and plays two Pong peers through it (`DelayPolicy::Auto`) to the same confirmed hash after tick 240 with both records verifying (done items 1 and 2), each network wait bounded by 45 seconds.
 
 Results: `cargo test -p netplay_native --test netplay_native_tests` (6 passed), `cargo clippy -p netplay_native --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-6c] wss relay URLs through rustls and the relay_check example
+
+Plan: `wss://` relay URLs through rustls (`client_tls_with_config` with the web's root certificates; port 443 by default), so native builds reach a deployed relay. Example `relay_check <url | local>`: two Pong members in one process create and join a room through any provider URL (or an in-process development server for `local`), play 240 ticks, and must agree on the confirmed hash with both records verifying; it prints one JSON line, so the Cloudflare adapter is checked against `wrangler dev` (OP-11) and a deployment without a gate test that needs the network.
+
+New dependencies: `tungstenite` feature `rustls-tls-webpki-roots` (RN-22 approved `rustls`), and `rustls` 0.23 itself with only the `aws-lc-rs` provider, which the workspace already locks through `ureq`, so the client has a crypto provider whichever crates are built with it. The lock gains `webpki-roots`.
+
+First failing test: `crates/netplay_native/tests/relay_wss.rs` failed both tests on `OP-6b`: `wss://` was refused as an unsupported scheme instead of attempting TLS (the test's listener checks that the first byte it receives is a TLS handshake record, 0x16), and the refusal of `http://` did not name `wss://`.
+
+Results: `cargo test -p netplay_native --test netplay_native_tests` (8 passed), `cargo clippy -p netplay_native --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo run -p netplay_native --example relay_check -- local` (`"ok":true` after 240 ticks).

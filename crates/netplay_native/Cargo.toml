@@ -17,7 +17,8 @@ workspace = true
 
 [dependencies]
 netplay = { path = "../netplay" }
-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 
 [dev-dependencies]
 game = { path = "../game" }

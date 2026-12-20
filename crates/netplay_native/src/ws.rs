@@ -29,16 +29,19 @@ pub struct WsSocket {
 }
 
 impl WsSocket {
-    /// Connects to `url` (`ws://host:port/path`) within [`CONNECT_TIMEOUT`], then turns non-blocking.
+    /// Connects to `url` (`ws://host:port/path`, or `wss://` through rustls with the web's root certificates) within
+    /// [`CONNECT_TIMEOUT`], then turns non-blocking.
     pub fn connect(url: &str) -> Result<WsSocket, String> {
-        let rest = url
-            .strip_prefix("ws://")
-            .ok_or_else(|| format!("unsupported scheme in {url}: use ws://"))?;
+        let (rest, tls) = match (url.strip_prefix("ws://"), url.strip_prefix("wss://")) {
+            (Some(rest), _) => (rest, false),
+            (_, Some(rest)) => (rest, true),
+            _ => return Err(format!("unsupported scheme in {url}: use ws:// or wss://")),
+        };
         let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        let host_port = if host.contains(':') {
-            host.to_string()
-        } else {
-            format!("{host}:80")
+        let host_port = match (host.contains(':'), tls) {
+            (true, _) => host.to_string(),
+            (false, true) => format!("{host}:443"),
+            (false, false) => format!("{host}:80"),
         };
         let addr = host_port
             .to_socket_addrs()
@@ -53,18 +56,26 @@ impl WsSocket {
         let config = WebSocketConfig::default()
             .max_message_size(Some(MAX_MESSAGE))
             .max_frame_size(Some(MAX_MESSAGE));
-        let (ws, _) = tungstenite::client::client_with_config(
-            url,
-            MaybeTlsStream::Plain(stream),
-            Some(config),
-        )
-        .map_err(|e| format!("websocket handshake with {host} failed: {e}"))?;
+        let ws = if tls {
+            tungstenite::client_tls_with_config(url, stream, Some(config), None)
+                .map_err(|e| format!("tls or websocket handshake with {host} failed: {e}"))?
+                .0
+        } else {
+            tungstenite::client::client_with_config(
+                url,
+                MaybeTlsStream::Plain(stream),
+                Some(config),
+            )
+            .map_err(|e| format!("websocket handshake with {host} failed: {e}"))?
+            .0
+        };
         Self::opened(ws)
     }
 
     fn opened(ws: WebSocket<MaybeTlsStream<TcpStream>>) -> Result<WsSocket, String> {
         let socket = match ws.get_ref() {
             MaybeTlsStream::Plain(s) => s,
+            MaybeTlsStream::Rustls(s) => &s.sock,
             _ => return Err("unexpected stream kind".into()),
         };
         socket.set_nonblocking(true).map_err(|e| e.to_string())?;
