@@ -73,6 +73,51 @@ pub enum Subcommands {
     Goals(GoalsArgs),
     /// Generate levels from room templates headlessly: one seed with a preview, a sweep of seeds, or a benchmark.
     Rooms(crate::rooms_cmd::RoomsArgs),
+    /// Play a game online with rollback netplay: host a room and share its code, or join one by code.
+    Online(OnlineArgs),
+    /// Run the development lobby and relay server (plain ws://, for local play and a LAN).
+    NetplayServer(NetplayServerArgs),
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct OnlineArgs {
+    pub game: String,
+    /// The relay's base URL: `ws://127.0.0.1:9300` for `linterna netplay-server`, or a deployed `wss://` relay.
+    #[arg(long)]
+    pub relay: String,
+    /// Create a room and print its code; the match starts when the other player joins.
+    #[arg(long, conflicts_with = "join", required_unless_present = "join")]
+    pub host: bool,
+    /// Join the room with this code (case, spaces and dashes do not matter).
+    #[arg(long)]
+    pub join: Option<String>,
+    /// The name the room shows.
+    #[arg(long, default_value = "Player")]
+    pub name: String,
+    /// Play without a window, with scripted inputs, and print JSON lines: the code (host), then the confirmed hash.
+    #[arg(long)]
+    pub headless: bool,
+    /// With `--headless`: stop once this many ticks are confirmed.
+    #[arg(long, default_value_t = 600)]
+    pub ticks: u32,
+    /// With `--headless`: the input script's seed.
+    #[arg(long, default_value_t = 1)]
+    pub script: u64,
+    /// The match seed (the host's is used); random when omitted.
+    #[arg(long)]
+    pub seed: Option<u32>,
+    /// With `--headless`: write the confirmed replay here (and `desync.json` beside it after a desync).
+    #[arg(long)]
+    pub record: Option<PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
+pub struct NetplayServerArgs {
+    /// The address to listen on; `0.0.0.0` serves the LAN.
+    #[arg(long, default_value = "127.0.0.1")]
+    pub bind: String,
+    #[arg(long, default_value_t = 9300)]
+    pub port: u16,
 }
 
 #[derive(Args, Debug)]

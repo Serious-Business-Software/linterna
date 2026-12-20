@@ -148,6 +148,8 @@ mod mcp_schema_formats;
 mod mcp_schema_shape;
 #[path = "../mcp_ui_tool.rs"]
 mod mcp_ui_tool;
+#[path = "../online_cli.rs"]
+mod online_cli;
 #[path = "../overrides.rs"]
 mod overrides;
 #[path = "../overrides_reexport.rs"]

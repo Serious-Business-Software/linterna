@@ -239,6 +239,7 @@ impl<G: Game> Peer<G> {
                 rtt_ms: None,
                 advantage: 0,
                 last_tick_heard: None,
+                acked_tick: None,
                 waiting: false,
                 dropped: false,
                 silent: false,

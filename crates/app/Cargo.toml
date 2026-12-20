@@ -63,6 +63,9 @@ gilrs = "0.11"
 
 # The MCP server (`linterna mcp`) is native only: tokio's runtime and stdio do not build for the web.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+netplay = { path = "../netplay" }
+netplay_native = { path = "../netplay_native" }
+getrandom = "0.4"
 schemars = "1"
 rmcp = { version = "3.12", default-features = false, features = ["server"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "sync"] }

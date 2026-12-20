@@ -119,6 +119,14 @@ impl<G: Game> Peer<G> {
                     .or_insert(ack.tick);
             }
         }
+        let acked = (0..4u8)
+            .filter(|s| local_mask & (1 << s) != 0)
+            .map(|s| self.inputs.peer_acked.get(&(from, s)).copied())
+            .collect::<Option<Vec<u32>>>()
+            .and_then(|ticks| ticks.into_iter().min());
+        if let Some(link) = self.status.links.get_mut(&from) {
+            link.acked_tick = acked;
+        }
         for run in msg.runs {
             let slot = usize::from(run.slot);
             for (i, inp) in run.inputs.into_iter().enumerate() {

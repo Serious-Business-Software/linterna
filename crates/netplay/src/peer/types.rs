@@ -122,6 +122,9 @@ pub struct PeerLinkStatus {
     pub rtt_ms: Option<u32>,
     pub advantage: i16,
     pub last_tick_heard: Option<u32>,
+    /// The newest tick through which this peer has acknowledged every slot this member owns (`None` before its
+    /// first ack). A runner leaving at the end waits for it so the other side is not starved of the last inputs.
+    pub acked_tick: Option<u32>,
     pub waiting: bool,
     pub dropped: bool,
     pub silent: bool,

@@ -16,6 +16,8 @@ pub mod goals_remote_cmd;
 pub mod goals_tune;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod online;
 pub mod overrides;
 pub mod particles_preview;
 pub mod registry;
@@ -76,5 +78,13 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
         cli::Subcommands::Goals(a) => goals_cmd::run(catalog, a),
         cli::Subcommands::Rooms(a) => rooms_cmd::run(a),
+        #[cfg(not(target_arch = "wasm32"))]
+        cli::Subcommands::Online(a) => online::run(&a),
+        #[cfg(not(target_arch = "wasm32"))]
+        cli::Subcommands::NetplayServer(a) => online::serve(&a),
+        #[cfg(target_arch = "wasm32")]
+        cli::Subcommands::Online(_) | cli::Subcommands::NetplayServer(_) => {
+            anyhow::bail!("use the web page's online controls on the web")
+        }
     }
 }
