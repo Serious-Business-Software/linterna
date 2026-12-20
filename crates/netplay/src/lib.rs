@@ -13,6 +13,7 @@ pub mod error;
 pub mod fingerprint;
 pub mod input;
 pub mod links;
+pub mod lobby;
 pub mod merge;
 pub mod peer;
 pub mod reliable;

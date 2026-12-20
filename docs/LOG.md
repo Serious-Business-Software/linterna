@@ -10105,3 +10105,11 @@ Plan: the online play lane (owner approval 2026-12-19): two people play Pong ove
 First failing test: none (docs only).
 
 Results: docs only.
+
+## [OP-1] Lobby frames, join codes and relay framing
+
+Plan: `netplay::lobby::frames`, the vocabulary of `docs/netplay-protocol.md`: the code alphabet and normalization, codes from a random `u64`, the JSON frames as serde enums tagged by `type` with unknown fields refused and match ids as canonical decimal strings, the 16 KiB length check before parsing, relay framing (a 2-byte little-endian address then 1 to 1200 bytes; an empty datagram is reported as truncated), `hello` checks (protocol, spectators, game name charset, names of 1 to 24 scalar values with no category Cc characters, `slots` within `max_slots` within 4), and `member_ok` and `roster_ok` for what a server may announce.
+
+First failing test: `crates/netplay/tests/relay_frames.rs` did not compile on `OP-0` (no `netplay::lobby`). It also parses every `<!-- frame -->` example in the protocol document.
+
+Results: `cargo test -p netplay --test netplay_tests` (118 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

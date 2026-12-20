@@ -44,6 +44,8 @@ mod peer_pings;
 mod peer_time_sync;
 #[path = "../peer_types.rs"]
 mod peer_types;
+#[path = "../relay_frames.rs"]
+mod relay_frames;
 #[path = "../reliable.rs"]
 mod reliable;
 #[path = "../reliable_send.rs"]
