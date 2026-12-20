@@ -199,6 +199,40 @@ pub fn start(
     result
 }
 
+/// Plays `game` online in the canvas: `action` `"host"` creates a room on the relay at `lobby_url` (`ws://` or
+/// `wss://`), `"join"` joins the room with `code`. Returns at once after the checks (`online::plan_start`); the
+/// match runs on the browser's event loop and `online_status` reports it. One game per page.
+#[wasm_bindgen]
+pub fn start_online(
+    canvas_id: &str,
+    game: &str,
+    lobby_url: &str,
+    name: &str,
+    action: &str,
+    code: &str,
+) -> Result<(), wasm_bindgen::JsValue> {
+    // The checks run now; the online loop that plays the match is OP-9c.
+    #[cfg(target_arch = "wasm32")]
+    let result = {
+        let _ = canvas_id;
+        online::plan_start(game, lobby_url, name, action, code)
+            .and_then(|_| Err("online play is not in this build yet".to_string()))
+            .map_err(|e| e.into())
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let result = {
+        let _ = (canvas_id, game, lobby_url, name, action, code);
+        Err("the browser build only runs on wasm32".into())
+    };
+    result
+}
+
+/// The online match's status as JSON (`online::status_json`): `{"phase": "idle", ...}` before `start_online`.
+#[wasm_bindgen]
+pub fn online_status() -> String {
+    online::online_status()
+}
+
 /// Teatime's built-in default config.
 #[cfg(feature = "teatime")]
 pub(crate) const TEATIME_CONFIG: &str = include_str!("../../teatime/teatime.json");

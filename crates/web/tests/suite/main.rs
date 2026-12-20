@@ -48,6 +48,8 @@ mod moment_review2_web;
 mod moment_web;
 #[path = "../online_socket.rs"]
 mod online_socket;
+#[path = "../online_status.rs"]
+mod online_status;
 #[path = "../playground_restart.rs"]
 mod playground_restart;
 #[path = "../progress_browser.rs"]

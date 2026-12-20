@@ -1,8 +1,12 @@
 //! Online play in the browser (OP-9): the event queue a browser WebSocket's callbacks feed, the room URLs of any
-//! provider, and on wasm32 the `BrowserSocket` and `BrowserLobby` themselves.
+//! provider, the checks `start_online` makes and the JSON `online_status` reports; on wasm32 the `BrowserSocket`,
+//! and `BrowserLobby`.
 
-use netplay::lobby::frames::normalize_code;
+use game::Game;
+use netplay::lobby::frames::{name_ok, normalize_code};
 use netplay::lobby::{RoomTarget, SocketEvent};
+use netplay::online::{OnlineMatch, OnlinePhase};
+use std::cell::RefCell;
 use std::collections::VecDeque;
 
 #[cfg(target_arch = "wasm32")]
@@ -83,4 +87,128 @@ pub fn room_url(base: &str, target: &RoomTarget) -> Result<String, String> {
             .map(|code| format!("{base}/v1/rooms/{code}"))
             .ok_or_else(|| format!("{typed:?} is not a join code (6 letters and digits)")),
     }
+}
+
+/// Whether this build plays `game` online (only the engine's Pong in OP).
+pub fn plays_online(game: &str) -> bool {
+    cfg!(feature = "pong") && game == "pong"
+}
+
+/// Hosting a room, or joining one by its (normalized) code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OnlineAction {
+    Host,
+    Join(String),
+}
+
+/// A checked `start_online` request.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnlineStart {
+    pub game: String,
+    pub lobby_url: String,
+    pub name: String,
+    pub action: OnlineAction,
+}
+
+/// Checks `start_online`'s arguments before anything connects: a game this build plays online, a `ws://` or
+/// `wss://` relay, a name the protocol accepts, and `action` `"host"`, or `"join"` with a well-formed code.
+pub fn plan_start(
+    game: &str,
+    lobby_url: &str,
+    name: &str,
+    action: &str,
+    code: &str,
+) -> Result<OnlineStart, String> {
+    if !plays_online(game) {
+        return Err(format!(
+            "{game} does not play online in this build (try: pong)"
+        ));
+    }
+    if !(lobby_url.starts_with("ws://") || lobby_url.starts_with("wss://")) {
+        return Err(format!(
+            "the relay must be a ws:// or wss:// URL, not {lobby_url:?}"
+        ));
+    }
+    if !name_ok(name) {
+        return Err("a name is 1 to 24 characters with no control characters".into());
+    }
+    let action = match action {
+        "host" => OnlineAction::Host,
+        "join" => OnlineAction::Join(
+            normalize_code(code)
+                .ok_or_else(|| format!("{code:?} is not a join code (6 letters and digits)"))?,
+        ),
+        other => {
+            return Err(format!(
+                "action must be \"host\" or \"join\", not {other:?}"
+            ));
+        }
+    };
+    let (game, lobby_url, name) = (game.to_string(), lobby_url.to_string(), name.to_string());
+    Ok(OnlineStart {
+        game,
+        lobby_url,
+        name,
+        action,
+    })
+}
+
+/// What the page shows about the online match; `phase` is `None` before a start.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OnlineView {
+    pub phase: Option<OnlinePhase>,
+    pub tick: Option<u32>,
+    pub confirmed: Option<u32>,
+    pub rtt_ms: Option<u32>,
+    pub delay: Option<u8>,
+    pub rollback_depth: u32,
+}
+
+/// The view of a running match.
+pub fn view_of<G: Game>(m: &OnlineMatch<G>) -> OnlineView {
+    let status = m.status();
+    let ticks = m.ticks();
+    OnlineView {
+        phase: Some(m.phase().clone()),
+        tick: ticks.map(|(t, _)| t),
+        confirmed: ticks.and_then(|(_, c)| c),
+        rtt_ms: status
+            .as_ref()
+            .and_then(|s| s.links.values().find_map(|l| l.rtt_ms)),
+        delay: status.as_ref().and_then(|s| s.input_delay),
+        rollback_depth: status.map_or(0, |s| s.last_rollback_depth),
+    }
+}
+
+/// `{"phase", "code", "tick", "confirmed", "rtt_ms", "delay", "rollback_depth", "ended"}`: `phase` is `idle`,
+/// `connecting`, `waiting` (with the `code` to read out), `playing` or `ended` (with the reason in `ended`).
+pub fn status_json(view: &OnlineView) -> String {
+    let (phase, code, ended) = match &view.phase {
+        None => ("idle", None, None),
+        Some(OnlinePhase::Connecting) => ("connecting", None, None),
+        Some(OnlinePhase::Waiting { code }) => ("waiting", Some(code.clone()), None),
+        Some(OnlinePhase::Playing) => ("playing", None, None),
+        Some(OnlinePhase::Ended(why)) => ("ended", None, Some(why.clone())),
+    };
+    serde_json::json!({
+        "phase": phase,
+        "code": code,
+        "tick": view.tick,
+        "confirmed": view.confirmed,
+        "rtt_ms": view.rtt_ms,
+        "delay": view.delay,
+        "rollback_depth": view.rollback_depth,
+        "ended": ended,
+    })
+    .to_string()
+}
+
+thread_local! {
+    /// The view the online loop last wrote; the browser is single threaded.
+    static VIEW: RefCell<OnlineView> = RefCell::new(OnlineView::default());
+}
+
+/// The page's online status as [`status_json`].
+pub fn online_status() -> String {
+    VIEW.with(|v| status_json(&v.borrow()))
 }

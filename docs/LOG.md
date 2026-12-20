@@ -10236,3 +10236,11 @@ Plan: `web::online`: `SocketQueue`, the ordered queue a browser WebSocket's call
 First failing test: `crates/web/tests/online_socket.rs` did not compile on `OP-8b` (no `web::online`, and `netplay` was not a dependency).
 
 Results: `cargo test -p web --test web_tests` (114 passed), `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check --target wasm32-unknown-unknown -p web` (pass; `cargo clippy --target wasm32-unknown-unknown -p web` reports only a `needless_return` that was already in `player.rs`), `cargo fmt --all --check` (pass).
+
+## [OP-9b] start_online checks and online_status
+
+Plan: `web::start_online(canvas, game, lobby_url, name, action, code)` (RN-30b's signature) and `web::online_status()`. `online::plan_start` checks the arguments before anything connects, on every target: a game this build plays online (Pong), a `ws://` or `wss://` relay, a name the protocol accepts, `action` `"host"` or `"join"` with a code that normalizes. `online_status` reports `{"phase", "code", "tick", "confirmed", "rtt_ms", "delay", "rollback_depth", "ended"}` through `serde_json` (so a relay's close reason in `ended` is escaped), `idle` before a start; `view_of` reads a running `OnlineMatch`. The online loop that plays the match is OP-9c; until then the wasm build refuses after the checks. The spec splits the old OP-9b into OP-9b and OP-9c (source size) and names the status fields.
+
+First failing test: `crates/web/tests/online_status.rs` did not compile on `OP-9a` (no `web::online_status`, `plan_start`, `OnlineView` or `status_json`).
+
+Results: `cargo test -p web --test web_tests` (117 passed), `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check --target wasm32-unknown-unknown -p web` with and without default features (pass, no warnings), `cargo fmt --all --check` (pass).
