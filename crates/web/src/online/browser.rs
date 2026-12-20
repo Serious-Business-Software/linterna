@@ -1,12 +1,12 @@
 //! `BrowserSocket`, a `LobbySocket` over the page's `WebSocket`, and `BrowserLobby`, its `LobbyProvider`.
 
-use super::{SocketQueue, room_url};
+use super::{MAX_MESSAGE_BYTES, SocketQueue, room_url};
 use netplay::lobby::{LobbyProvider, LobbySocket, RoomTarget, SocketEvent};
 use std::cell::RefCell;
 use std::rc::Rc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::js_sys::{ArrayBuffer, Uint8Array};
+use web_sys::js_sys::{ArrayBuffer, JsString, Uint8Array};
 use web_sys::{BinaryType, CloseEvent, Event, MessageEvent, WebSocket};
 
 /// Bytes the browser may hold unsent before more datagrams are dropped (the reliable channel resends them).
@@ -35,9 +35,17 @@ impl BrowserSocket {
         let q = queue.clone();
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |e: MessageEvent| {
             let data = e.data();
-            if let Some(text) = data.as_string() {
-                q.borrow_mut().push(SocketEvent::Text(text));
+            // Sizes are checked before a message is copied into wasm: a string's UTF-8 bytes are at least its UTF-16
+            // units, so more units than the limit is too big already.
+            if let Some(text) = data.dyn_ref::<JsString>() {
+                if text.length() as usize > MAX_MESSAGE_BYTES {
+                    return q.borrow_mut().too_big(true);
+                }
+                q.borrow_mut().push(SocketEvent::Text(String::from(text)));
             } else if let Ok(buffer) = data.dyn_into::<ArrayBuffer>() {
+                if buffer.byte_length() as usize > MAX_MESSAGE_BYTES {
+                    return q.borrow_mut().too_big(false);
+                }
                 let bytes = Uint8Array::new(&buffer).to_vec();
                 q.borrow_mut().push(SocketEvent::Binary(bytes));
             }

@@ -22,6 +22,8 @@ pub use browser::{BrowserLobby, BrowserSocket};
 /// Events held between two polls; a hidden tab that stops frames stops polling, and past this datagrams are dropped
 /// (the match then recovers through retransmission, or ends by the 10-second rule or a desync, never silently).
 pub const MAX_QUEUED_EVENTS: usize = 4096;
+/// The largest message a page accepts from the relay: the protocol's 16 KiB text limit (relay frames are far smaller).
+pub const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
 /// What the socket's callbacks push and `poll` drains, in order. The browser is single threaded, so it is shared
 /// through `Rc<RefCell<_>>`.
@@ -38,13 +40,16 @@ impl SocketQueue {
     }
 
     /// Queues an event. Nothing follows a close. A datagram past [`MAX_QUEUED_EVENTS`] is dropped and counted; a text
-    /// frame past it closes the queue instead, since a lost room frame would leave the room client wrong.
+    /// frame past it closes the queue instead, since a lost room frame would leave the room client wrong. A message
+    /// over [`MAX_MESSAGE_BYTES`] is handled as [`SocketQueue::too_big`].
     pub fn push(&mut self, event: SocketEvent) {
         if self.closed {
             return;
         }
         let full = self.events.len() >= MAX_QUEUED_EVENTS;
         match event {
+            SocketEvent::Binary(b) if b.len() > MAX_MESSAGE_BYTES => self.too_big(false),
+            SocketEvent::Text(t) if t.len() > MAX_MESSAGE_BYTES => self.too_big(true),
             SocketEvent::Binary(_) if full => self.dropped += 1,
             SocketEvent::Text(_) if full => {
                 self.closed = true;
@@ -56,6 +61,21 @@ impl SocketQueue {
                 self.events.push_back(SocketEvent::Closed(reason));
             }
             event => self.events.push_back(event),
+        }
+    }
+
+    /// The relay sent a message over [`MAX_MESSAGE_BYTES`], which no honest relay does: a datagram is dropped and
+    /// counted, and a text frame closes the queue. The browser's callback reports it before copying the message.
+    pub fn too_big(&mut self, text: bool) {
+        if self.closed {
+            return;
+        }
+        if text {
+            self.closed = true;
+            let reason = "the relay sent a message over 16 KiB".to_string();
+            self.events.push_back(SocketEvent::Closed(reason));
+        } else {
+            self.dropped += 1;
         }
     }
 

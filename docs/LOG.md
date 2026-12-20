@@ -10364,3 +10364,11 @@ Plan: the security review found that the Cloudflare relay had no abuse limits. T
 First failing test: the new `limits` cases in `cloud/netplay-relay/test/relay.test.ts` (5). Run against the parent's Worker code, 4 fail (rate limits, the room cap, a lone creator's room going at once); the fifth (a freed place is reused) passes there because the parent has no cap.
 
 Results: `npm test` 14 passed in local workerd (miniflare runs the rate-limiting bindings too); `tsc --noEmit` clean.
+
+## [OP-17] The browser client drops messages over 16 KiB
+
+Plan: the security review found that the browser client queued relay messages of any size. `SocketQueue::push` now refuses a message over `MAX_MESSAGE_BYTES` (16 KiB, the protocol's text limit): a datagram is dropped and counted, and a text frame closes the queue ("the relay sent a message over 16 KiB"). The page's `onmessage` checks the size before copying a message into wasm (a string's UTF-16 length, an ArrayBuffer's byte length) and reports it with `SocketQueue::too_big`.
+
+First failing test: `crates/web/tests/online_message_size.rs` (3 tests). On the parent it fails to compile: `MAX_MESSAGE_BYTES` and `too_big` do not exist.
+
+Results: `cargo test -p web --test web_tests` 122 passed; clippy `-D warnings` clean; `cargo check --target wasm32-unknown-unknown -p web` clean.

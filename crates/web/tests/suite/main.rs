@@ -48,6 +48,8 @@ mod moment_review2_web;
 mod moment_web;
 #[path = "../online_keys.rs"]
 mod online_keys;
+#[path = "../online_message_size.rs"]
+mod online_message_size;
 #[path = "../online_socket.rs"]
 mod online_socket;
 #[path = "../online_status.rs"]
