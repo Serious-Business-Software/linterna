@@ -1,0 +1,19 @@
+[package]
+name = "video"
+description = "Video playback for Linterna: bounded clip bytes, the integer tick timeline, Ogg Theora and Vorbis decode, bounds and the headless bench, outside the simulation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+audio = { path = "../audio" }
+thiserror = "2"

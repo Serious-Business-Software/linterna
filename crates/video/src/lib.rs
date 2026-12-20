@@ -1,0 +1,17 @@
+//! Video playback support for Linterna: bounded clip byte sources, the integer tick timeline, Ogg Theora
+//! decode, Vorbis audio, RGBA conversion, bounds, provenance and the headless bench.
+//!
+//! Video is presentation only: nothing here enters `Game::State`, the state hash, replay hashes, saves,
+//! netplay or rollback. Every failure is a typed [`VideoError`], and every read is bounded: a clip is
+//! streamed in `READ_BUFFER` chunks and never loaded whole.
+#![forbid(unsafe_code)]
+
+mod bytes;
+mod caps;
+mod error;
+mod sha256;
+
+pub use bytes::{ClipBytes, sha256_bytes};
+pub use caps::*;
+pub use error::VideoError;
+pub use sha256::sha256;
