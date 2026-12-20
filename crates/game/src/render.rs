@@ -480,7 +480,12 @@ pub struct RenderPlan {
     resolution: Resolution,
     quality: Option<Quality>,
     ambient_scale: AmbientScale,
+    /// `light_height`, when set; `None` is the default, one half.
+    light_height: Option<Fx>,
 }
+
+/// The light height a plan has unless it sets one (`RenderPlan::light_height`): half of each light's radius.
+pub const DEFAULT_LIGHT_HEIGHT: Fx = Fx::ratio(1, 2);
 
 impl RenderPlan {
     /// Declares camera `id`; a repeated id replaces the earlier camera in place.
@@ -556,6 +561,20 @@ impl RenderPlan {
         self.ambient_scale = scale;
     }
 
+    /// Sets how high every light stands above the sprites it shades, as a fraction of its radius, for normal-mapped
+    /// sprites (a higher light shades their relief more evenly, a lower one rakes across it). Clamped to
+    /// `1/16 ..= 4`; one half by default. One value for the frame; it changes nothing where no drawn sprite has a
+    /// normal map. Presentation only, like the rest of the plan; a plan that sets nothing else still draws on the
+    /// plain path.
+    pub fn light_height(&mut self, height: Fx) {
+        self.light_height = Some(height.clamp(Fx::ratio(1, 16), Fx::from_int(4)));
+    }
+
+    /// The light height this plan draws with (`light_height`), `DEFAULT_LIGHT_HEIGHT` unless set.
+    pub fn light_height_fraction(&self) -> Fx {
+        self.light_height.unwrap_or(DEFAULT_LIGHT_HEIGHT)
+    }
+
     /// Back to the default plan.
     pub fn clear(&mut self) {
         *self = RenderPlan::default();
@@ -566,13 +585,14 @@ impl RenderPlan {
         *self == RenderPlan::default()
     }
 
-    /// Whether the plan asks for nothing beyond its ambient scale, which the plain path draws too.
+    /// Whether the plan asks for nothing beyond its ambient scale and light height, which the plain path draws too.
     pub fn is_plain(&self) -> bool {
-        let only_scale = RenderPlan {
+        let only_lighting = RenderPlan {
             ambient_scale: self.ambient_scale,
+            light_height: self.light_height,
             ..RenderPlan::default()
         };
-        *self == only_scale
+        *self == only_lighting
     }
 
     pub fn ambient_scale_mode(&self) -> AmbientScale {

@@ -13,6 +13,15 @@ use std::ops::Range;
 
 const LIGHT_BYTES: u64 = std::mem::size_of::<LightInstance>() as u64;
 const MASK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
+/// The normal buffer's format (CL contract rule 13): normals in `r` and `g`, `mapped` in `b`, coverage in `a`.
+pub(crate) const NORMAL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// The normal buffer's flat clear: a zero normal is stored as byte 128 on each axis, unmapped and uncovered.
+const FLAT_NORMAL: wgpu::Color = wgpu::Color {
+    r: 128.0 / 255.0,
+    g: 128.0 / 255.0,
+    b: 0.0,
+    a: 0.0,
+};
 
 /// The linear light an ambient `level` gives under `scale`, 0 to 1: the light pass clears its buffer to this.
 pub fn ambient_linear(level: u8, scale: AmbientScale) -> f64 {
@@ -41,6 +50,14 @@ pub(crate) struct Lighting {
     buffer: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
     /// The per-light shadow mask texture (`R8Unorm`), allocated lazily only when shadow-casting lights draw.
     mask: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
+    /// The normal buffer (CL contract rule 13), the light buffer's size, allocated when first recorded.
+    normals: Option<([u32; 2], wgpu::Texture, wgpu::TextureView)>,
+    /// The light shaders' own uniform beside the normal buffer (decision 8): the frame's light height.
+    height: wgpu::Buffer,
+    /// Record the normal buffer even when no normal pass is needed (`Capturer::capture_normals`).
+    pub(crate) keep_normals: bool,
+    /// Whether the last light pass recorded the normal buffer.
+    normals_recorded: bool,
 }
 
 impl Lighting {
@@ -145,7 +162,78 @@ impl Lighting {
             format,
             buffer: None,
             mask: None,
+            normals: None,
+            height: device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("light height"),
+                size: 16,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            keep_normals: false,
+            normals_recorded: false,
         }
+    }
+
+    /// Records the normal buffer for `frame` at `size`: cleared flat (the normal pass draws into it from CL-11),
+    /// with the frame's light height written to the light shaders' uniform.
+    fn record_normals(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        size: [u32; 2],
+        frame: &Frame,
+    ) {
+        let height = [frame.light_height, 0.0, 0.0, 0.0];
+        gpu.queue
+            .write_buffer(&self.height, 0, bytemuck::cast_slice(&height));
+        let (_, _, view) = self.normal_buffer(&gpu.device, size);
+        begin(encoder, view, wgpu::LoadOp::Clear(FLAT_NORMAL), "normals");
+        self.normals_recorded = true;
+    }
+
+    /// The normal buffer at `size`, made (or remade at a new size) when needed.
+    fn normal_buffer(
+        &mut self,
+        device: &wgpu::Device,
+        size: [u32; 2],
+    ) -> &([u32; 2], wgpu::Texture, wgpu::TextureView) {
+        if self.normals.as_ref().is_none_or(|n| n.0 != size) {
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("normal buffer"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: NORMAL_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&Default::default());
+            self.normals = Some((size, texture, view));
+        }
+        self.normals.as_ref().expect("made above")
+    }
+
+    /// The normal buffer the last frame drew at `size`, for reading back; when that frame's light pass did not
+    /// record one (full daylight, or no normal pass), it is recorded flat into `encoder` first.
+    pub(crate) fn normals_for_capture(
+        &mut self,
+        gpu: &Gpu,
+        encoder: &mut wgpu::CommandEncoder,
+        size: [u32; 2],
+    ) -> &wgpu::Texture {
+        let recorded = self.normals_recorded && self.normals.as_ref().is_some_and(|n| n.0 == size);
+        if !recorded {
+            let (_, _, view) = self.normal_buffer(&gpu.device, size);
+            begin(encoder, view, wgpu::LoadOp::Clear(FLAT_NORMAL), "normals");
+        }
+        &self.normals.as_ref().expect("made above").1
     }
 
     /// Records the light buffer pass and the multiply over `rect` (`[x, y, w, h]`) of `target`, a target of `size`
@@ -165,6 +253,10 @@ impl Lighting {
     ) {
         if self.buffer.as_ref().is_none_or(|b| b.0 != size) {
             self.buffer = Some(self.make_buffer(&gpu.device, size, self.format, "light buffer"));
+        }
+        self.normals_recorded = false;
+        if self.keep_normals {
+            self.record_normals(gpu, encoder, size, frame);
         }
         let has_shadows = !frame.occluders.is_empty()
             && !frame.occluders_overflowed

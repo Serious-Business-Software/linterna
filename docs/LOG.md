@@ -10322,3 +10322,13 @@ First failing tests: `xtask/tests/normal_manifest.rs` (a PNG `normal` packs `str
 Results: `cargo test -p game -p devtools -p xtask` (game 497, xtask 532 passed); `cargo test --workspace` (pass); `cargo clippy -p game -p devtools -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-10] Light height, the normal buffer and capture_normals
+
+Plan: CL contract decision 8 and rule 18, and the plumbing CL-11 to CL-13 draw into. `RenderPlan::light_height(Fx)` sets how high lights stand above what they shade, as a fraction of each light's radius, clamped to `1/16 ..= 4`; `light_height_fraction` reads it (`DEFAULT_LIGHT_HEIGHT`, one half, unless set). It is presentation only: `is_plain` allows it beside the ambient scale, so such a plan keeps the legacy path, and the plan description names it when not the default (`light height 0.75`). Frames carry it (`Frame::light_height`, set on the legacy and composed paths) and gain `Frame::sprite_normals`, the per-instance normal frame locations the normal pass will fill (empty until CL-11). The light pass owns the normal buffer (`Rgba8Unorm`, the light buffer's size, cleared to `(128, 128, 0, 0)` so a zero normal is byte 128) and the light shaders' own small uniform holding the light height, never in the shared world block. `Capturer::capture_normals(frame, size)` draws a frame as `capture_frame` does and reads the normal buffer back (it returns `anyhow::Result<RgbaImage>`, as the other captures do); a frame without normal maps, or in full daylight, reads back the flat clear. The guide's light section names custom light colours and the light height (the relief shading it describes lands in CL-13, within this lane).
+
+First failing test: `crates/render/tests/light_height_plan.rs` (the default is one half, and the setter clamps zero, negatives and 9 to `1/16` and 4; a plan with a light height is plain, keeps the legacy path and draws a frame without normal maps byte for byte as the default; the description names 0.75 and not the default; `capture_normals` at ambient 40 and 255 is `(128, 128, 0, 0)` everywhere); fails to compile on the parent (no `light_height`).
+
+Results: `cargo test -p render -p game` (render 398, game 497 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

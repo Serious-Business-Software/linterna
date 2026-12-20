@@ -94,6 +94,8 @@ mod light_colors_draw;
 mod light_draw;
 #[path = "../light_frame.rs"]
 mod light_frame;
+#[path = "../light_height_plan.rs"]
+mod light_height_plan;
 #[path = "../light_shadow_limits.rs"]
 mod light_shadow_limits;
 #[path = "../light_shadows.rs"]

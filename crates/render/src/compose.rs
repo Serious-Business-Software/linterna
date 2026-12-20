@@ -9,7 +9,7 @@ use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::material::Materials;
 use crate::pipeline::{OFFSCREEN_FORMAT, SpriteRenderer, clear_color, make_pipeline};
-use crate::plan::uniforms::rgba_linear_premultiplied;
+use crate::plan::uniforms::{fx_to_f32, rgba_linear_premultiplied};
 use crate::plan::{
     BackendKind, DeviceCaps, Owner, Pass, PlanWarning, WarnOnce, default_quality, items, lights_in,
     occluders, resolve_for, target_lists,
@@ -386,6 +386,7 @@ impl Composer {
             build_frame_on(prev, curr, frame.alpha, [&camera, &screen], &mut self.frame);
             self.frame.ambient = frame.ambient;
             self.frame.ambient_scale = frame.plan.ambient_scale_mode();
+            self.frame.light_height = fx_to_f32(frame.plan.light_height_fraction());
             let quality = frame.plan.quality_override().unwrap_or(self.quality);
             self.renderer.set_quality(quality);
             self.renderer.target_size = size;
@@ -601,6 +602,7 @@ impl Composer {
             .shade(gpu, &f, (game, out_height), &mut extra);
         f.ambient = job.ambient;
         f.ambient_scale = game.plan.ambient_scale_mode();
+        f.light_height = fx_to_f32(game.plan.light_height_fraction());
         let r = match self.format == OFFSCREEN_FORMAT {
             true => &mut self.renderer,
             false => self.scene_renderer.get_or_insert_with(|| {

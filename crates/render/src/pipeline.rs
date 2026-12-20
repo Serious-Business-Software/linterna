@@ -441,6 +441,11 @@ impl SpriteRenderer {
         Ok(())
     }
 
+    /// The light pass, for reading its normal buffer back (`Capturer::capture_normals`).
+    pub(crate) fn lighting_mut(&mut self) -> &mut Lighting {
+        &mut self.lighting
+    }
+
     /// The atlas this renderer draws, once a frame has named one.
     pub(crate) fn atlas(&self) -> Option<&'static Atlas> {
         self.atlas

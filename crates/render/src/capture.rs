@@ -156,6 +156,49 @@ impl Capturer {
         Ok((readback.finish(&self.gpu)?, report))
     }
 
+    /// Draws `frame` at `size` as `capture_frame` does and reads back the light pass's normal buffer
+    /// (`Rgba8Unorm`, the target's size, CL contract rule 13) instead of the picture: per pixel the normal's x and y
+    /// (byte 128 is 0), 255 in `b` where a normal-mapped item drew, and the coverage in `a`. A frame without normal
+    /// maps, or in full daylight, reads back the flat clear, `(128, 128, 0, 0)`.
+    pub fn capture_normals(
+        &mut self,
+        frame: &GameFrame,
+        size: [u32; 2],
+    ) -> anyhow::Result<RgbaImage> {
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )?;
+        let texture = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: OFFSCREEN_FORMAT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&Default::default());
+        let mut encoder = self.gpu.device.create_command_encoder(&Default::default());
+        self.composer.renderer().lighting_mut().keep_normals = true;
+        self.composer
+            .draw(&self.gpu, &mut encoder, &view, size, frame);
+        let lighting = self.composer.renderer().lighting_mut();
+        lighting.keep_normals = false;
+        let normals = lighting.normals_for_capture(&self.gpu, &mut encoder, size);
+        let readback = Readback::new(&self.gpu, size);
+        readback.encode_copy(&mut encoder, normals);
+        self.gpu.queue.submit([encoder.finish()]);
+        readback.finish(&self.gpu)
+    }
+
     /// The legacy path: `lists` (previous and current) interpolated at `alpha` through the camera for `view`.
     fn legacy(
         &mut self,
@@ -428,6 +471,12 @@ pub fn describe_plan(plan: &RenderPlan, report: &FrameReport) -> String {
     }
     if plan.ambient_scale_mode() == AmbientScale::Perceptual {
         parts.push("ambient perceptual".to_string());
+    }
+    if plan.light_height_fraction() != game::render::DEFAULT_LIGHT_HEIGHT {
+        parts.push(format!(
+            "light height {}",
+            crate::plan::uniforms::fx_to_f32(plan.light_height_fraction())
+        ));
     }
     if let Some(q) = plan.quality_override() {
         let q = if q == Quality::Full {

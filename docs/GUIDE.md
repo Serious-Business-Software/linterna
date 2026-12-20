@@ -149,7 +149,7 @@ fn render(_state: &State, plan: &mut RenderPlan) {
 }
 ```
 
-With a low ambient level, `DrawItem::Light` brightens the world around a point. `intensity` 255 is full strength, and the light fades smoothly to nothing at `radius` (in world units). Lights add up, to at most full daylight. Give each light a stable id like any other item:
+With a low ambient level, `DrawItem::Light` brightens the world around a point. `intensity` 255 is full strength, and the light fades smoothly to nothing at `radius` (in world units). Lights add up, to at most full daylight. A light may be any colour, `Color::Rgba(..)` included, whose alpha scales its strength. Sprites with normal maps (see assets) are shaded by how their surface faces each light; `plan.light_height(Fx::ratio(3, 4))` sets how high lights stand above them, as a fraction of each light's radius (one half by default, `1/16` to `4`). Give each light a stable id like any other item:
 
 ```rust
 out.push(

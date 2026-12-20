@@ -228,6 +228,12 @@ pub struct Frame {
     /// glyph in `Color::Rgba`, 0 for "the palette index in `packed`" (fills carry their colour in `rect`). It may be
     /// shorter than `sprites`; missing words are 0.
     pub sprite_colors: Vec<u32>,
+    /// Where each atlas instance's normal map is (CL contract decision 4), index for index with `sprites`:
+    /// `x | y << 16`, `w | h << 16`, page, and 1 when mapped. Built only when the normal pass runs.
+    pub sprite_normals: Vec<[u32; 4]>,
+    /// How high lights stand above what they shade, as a fraction of each light's radius
+    /// (`RenderPlan::light_height`), reset to one half by `clear`.
+    pub light_height: f32,
     /// The world occluder edges, relative to the camera in units, capped at `MAX_OCCLUDER_EDGES`.
     pub occluders: Vec<OccluderEdge>,
     /// Set when the frame drew more than `MAX_OCCLUDER_EDGES` edges. The frame's lights then render without
@@ -264,6 +270,8 @@ impl Default for Frame {
             lights: Vec::new(),
             light_colors: Vec::new(),
             sprite_colors: Vec::new(),
+            sprite_normals: Vec::new(),
+            light_height: 0.5,
             occluders: Vec::new(),
             occluders_overflowed: false,
             ambient: 255,
@@ -291,6 +299,8 @@ impl Frame {
         self.lights.clear();
         self.light_colors.clear();
         self.sprite_colors.clear();
+        self.sprite_normals.clear();
+        self.light_height = 0.5;
         self.occluders.clear();
         self.occluders_overflowed = false;
         self.ambient = 255;
