@@ -20,6 +20,11 @@ struct Play {
     next_frame: u32,
     produced_in_page: bool,
     join: Vec<u8>,
+    /// Theora packets decoded, and how many of them while replaying from a keyframe after a seek.
+    packets: u64,
+    seek_decodes: u64,
+    /// True from a keyframe restart until the target frame is held.
+    seeking: bool,
 }
 
 impl Play {
@@ -41,6 +46,10 @@ impl Play {
                 self.current = Some(index);
                 self.next_frame = index.saturating_add(1);
                 self.produced_in_page = true;
+                self.packets += 1;
+                if self.seeking {
+                    self.seek_decodes += 1;
+                }
                 Ok(())
             }
             Ok(Err(e)) => Err(VideoError::Corrupt(format!("Theora packet: {e}"))),
@@ -66,6 +75,8 @@ pub struct VideoDecoder {
     gop: (u32, u64),
     /// Target, keyframe frame and keyframe page offset to replay after a `Pending` read.
     resume: Option<(u32, u32, u64)>,
+    /// Keyframe restarts made: each one is a keyframe seek.
+    seeks: u64,
     /// Planes of the last `frame_planes` call, reused by `frame`.
     scratch: PlaneFrame,
     play: Play,
@@ -99,6 +110,7 @@ impl VideoDecoder {
             eof: false,
             gop: (0, data_start),
             resume: None,
+            seeks: 0,
             scratch: PlaneFrame::default(),
             play: Play {
                 frames,
@@ -106,6 +118,9 @@ impl VideoDecoder {
                 next_frame: 0,
                 produced_in_page: false,
                 join: Vec::new(),
+                packets: 0,
+                seek_decodes: 0,
+                seeking: false,
             },
         })
     }
@@ -118,6 +133,17 @@ impl VideoDecoder {
     /// The display frame the decoder holds, once one has been decoded.
     pub fn current_frame(&self) -> Option<u32> {
         self.play.current
+    }
+
+    /// The bench's counters: Theora packets decoded, keyframe restarts (keyframe seeks), the packets decoded
+    /// while replaying from a keyframe, and the Ogg pages this decoder read.
+    pub(crate) fn bench_counts(&self) -> (u64, u64, u64, u64) {
+        (
+            self.play.packets,
+            self.seeks,
+            self.play.seek_decodes,
+            self.cursor.pages_read(),
+        )
     }
 
     /// Decodes display frame `frame` into `out` as top-down 8-bit planes, reusing `out`'s buffers. A frame at
@@ -161,6 +187,7 @@ impl VideoDecoder {
         if self.play.current != Some(frame) && !(self.eof && self.play.current.is_some()) {
             self.decode_to(frame)?;
         }
+        self.play.seeking = false;
         if self.play.current.is_none() {
             return Err(VideoError::Corrupt("the clip has no video frames".into()));
         }
@@ -287,6 +314,8 @@ impl VideoDecoder {
         self.skip_to_last = true;
         self.eof = false;
         self.gop = (keyframe, page_at);
+        self.play.seeking = true;
+        self.seeks += 1;
         Ok(())
     }
 

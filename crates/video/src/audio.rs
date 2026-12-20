@@ -43,6 +43,8 @@ pub struct AudioDecoder {
     fill_ended: bool,
     /// `end()` was called on the source.
     fill_end_called: bool,
+    /// Vorbis audio packets decoded.
+    packets: u64,
 }
 
 impl AudioDecoder {
@@ -70,6 +72,7 @@ impl AudioDecoder {
             pending: Vec::new(),
             fill_ended: false,
             fill_end_called: false,
+            packets: 0,
         };
         let Some(serial) = audio_serial else {
             decoder.eof = true;
@@ -132,6 +135,11 @@ impl AudioDecoder {
         self.frames
     }
 
+    /// The bench's counters: Vorbis audio packets decoded and the Ogg pages this decoder read.
+    pub(crate) fn bench_counts(&self) -> (u64, u64) {
+        (self.packets, self.cursor.pages_read())
+    }
+
     /// Associes the next complete packet of the Vorbis serial into `self.bytes`; false at the end of the clip.
     fn next_packet(&mut self) -> Result<bool, VideoError> {
         loop {
@@ -188,6 +196,7 @@ impl AudioDecoder {
                 &mut self.pwr,
             )
         }));
+        self.packets += 1;
         let samples = match decoded {
             Ok(Ok(packet)) => packet.samples,
             Ok(Err(e)) => return Err(VideoError::Corrupt(format!("Vorbis packet: {e}"))),

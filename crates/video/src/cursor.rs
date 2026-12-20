@@ -60,6 +60,7 @@ pub struct BytesCursor<B: ClipBytes> {
     page: Vec<u8>,
     page_len: usize,
     page_at: u64,
+    pages: u64,
 }
 
 impl<B: ClipBytes> BytesCursor<B> {
@@ -78,6 +79,7 @@ impl<B: ClipBytes> BytesCursor<B> {
             page: vec![0u8; MAX_OGG_PAGE_BYTES],
             page_len: 0,
             page_at: 0,
+            pages: 0,
         }
     }
 
@@ -105,6 +107,11 @@ impl<B: ClipBytes> BytesCursor<B> {
     /// The byte offset in the clip where the page most recently read starts.
     pub fn page_at(&self) -> u64 {
         self.page_at
+    }
+
+    /// How many Ogg pages [`BytesCursor::next_page`] has read from this cursor.
+    pub fn pages_read(&self) -> u64 {
+        self.pages
     }
 
     /// Moves to `offset`, clamped to the clip length.
@@ -174,6 +181,7 @@ impl<B: ClipBytes> BytesCursor<B> {
         )?;
         self.page_at = self.pos;
         self.page_len = total;
+        self.pages += 1;
         self.pos += total as u64;
         Ok(Some(&self.page[..total]))
     }

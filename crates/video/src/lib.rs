@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod audio;
+pub mod bench;
 mod bytes;
 mod caps;
 mod cursor;
