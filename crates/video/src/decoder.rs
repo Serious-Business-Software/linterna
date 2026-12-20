@@ -2,7 +2,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use oxideav_theora::{FrameDecoder, TheoraIdentHeader};
+use oxideav_theora::{FrameDecoder, SetupHeaderTables, TheoraIdentHeader};
 
 use crate::bytes::ClipBytes;
 use crate::cursor::BytesCursor;
@@ -11,7 +11,8 @@ use crate::error::VideoError;
 use crate::headers::{ClipHeaders, Headers, scan};
 use crate::plane::{ChromaFormat, PlaneFrame};
 
-/// The frame decoder, the display frame index it holds and the packet being joined across pages.
+/// The decoding state of one clip: the frame decoder with its references, the display frame index it holds
+/// and the packet being joined across pages.
 struct Play {
     frames: FrameDecoder,
     current: Option<u32>,
@@ -21,12 +22,15 @@ struct Play {
 }
 
 impl Play {
-    /// Decodes one Theora packet into the previous reference: a zero-byte packet is a leading duplicate marker
-    /// before a picture and a duplicate of it after one, and a panic is caught and reported as `Panicked`.
+    /// Decodes one Theora packet into the previous reference. A zero-byte packet before any picture is a
+    /// leading duplicate marker and yields no display frame; after a picture it yields a duplicate of it. A
+    /// panic inside the decoder is caught and reported as `Panicked`, never propagated.
     fn consume(&mut self, packet: &[u8]) -> Result<(), VideoError> {
         if packet.is_empty() && self.current.is_none() {
             return Ok(());
         }
+        // SAFETY: the closure only borrows the decoder for the duration of the call; a panic leaves the
+        // decoder's references possibly half-updated, which the error result discards.
         let decoded = catch_unwind(AssertUnwindSafe(|| {
             self.frames.decode_frame_in_place(packet)
         }));
@@ -45,23 +49,32 @@ impl Play {
 }
 
 /// One Ogg Theora clip decoded by display frame index. `open` reads the header pages only; `frame_planes`
-/// decodes forward from where it is and never reads a whole clip at once.
+/// decodes forward from where it is, or seeks to the nearest keyframe at or before the target and decodes
+/// forward, and never reads a whole clip at once.
 pub struct VideoDecoder {
     clip: ClipHeaders,
     theora: TheoraIdentHeader,
+    setup: Box<SetupHeaderTables>,
     video_serial: u32,
+    data_start: u64,
     cursor: BytesCursor<Box<dyn ClipBytes>>,
     page: Option<PageState>,
+    skip_to_last: bool,
     eof: bool,
+    /// The keyframe at the head of the group being decoded: its frame index and page offset.
+    gop: (u32, u64),
+    /// Target, keyframe frame and keyframe page offset to replay after a `Pending` read.
+    resume: Option<(u32, u32, u64)>,
     play: Play,
 }
 
 impl VideoDecoder {
     /// Opens `bytes` by reading only the header pages (`read_headers`); no hash, no scan to the end and no
-    /// frame decode. `headers().frames` is 0 until the end of the clip is read.
+    /// frame decode. `headers().frames` stays 0 until the decoder reaches the end of the clip.
     pub fn open(bytes: Box<dyn ClipBytes>) -> Result<VideoDecoder, VideoError> {
         let mut cursor = BytesCursor::new(bytes);
         let headers = scan(&mut cursor)?;
+        let data_start = cursor.position();
         let Headers {
             clip,
             theora,
@@ -74,10 +87,15 @@ impl VideoDecoder {
         Ok(VideoDecoder {
             clip,
             theora,
+            setup,
             video_serial,
+            data_start,
             cursor,
             page: None,
+            skip_to_last: false,
             eof: false,
+            gop: (0, data_start),
+            resume: None,
             play: Play {
                 frames,
                 current: None,
@@ -98,13 +116,29 @@ impl VideoDecoder {
         self.play.current
     }
 
-    /// Decodes display frame `frame` into `out` as top-down 8-bit planes, reusing `out`'s buffers; a frame at
-    /// or past the end clamps to the last display frame.
+    /// Decodes display frame `frame` into `out` as top-down 8-bit planes, reusing `out`'s buffers. A frame at
+    /// or past the end of the clip clamps to the last display frame. A `Pending` byte read leaves the decoder
+    /// resumable: the next call replays from the keyframe at or before the target.
     pub fn frame_planes(&mut self, frame: u32, out: &mut PlaneFrame) -> Result<(), VideoError> {
+        match self.fill(frame, out) {
+            Err(VideoError::Pending(why)) => {
+                if self.resume.is_none() {
+                    let (keyframe, page_at) = self.gop;
+                    self.resume = Some((frame, keyframe, page_at));
+                }
+                Err(VideoError::Pending(why))
+            }
+            other => other,
+        }
+    }
+
+    fn fill(&mut self, frame: u32, out: &mut PlaneFrame) -> Result<(), VideoError> {
+        if let Some((_, keyframe, page_at)) = self.resume.take() {
+            self.restart(keyframe, page_at)?;
+        }
         if self.play.current.is_some_and(|current| current > frame) {
-            return Err(VideoError::Corrupt(format!(
-                "frame {frame} is behind the decoder's frame"
-            )));
+            let (keyframe, page_at) = self.keyframe_page(frame)?;
+            self.restart(keyframe, page_at)?;
         }
         if self.play.current != Some(frame) && !(self.eof && self.play.current.is_some()) {
             self.decode_to(frame)?;
@@ -160,9 +194,14 @@ impl VideoDecoder {
         }
     }
 
-    /// Parses the page the cursor has just read.
+    /// Parses the page the cursor has just read; after a seek the keyframe page is cut to its last packet.
     fn open_page(&mut self) -> Result<(), VideoError> {
-        let state = PageState::parse(self.cursor.page())?;
+        let page = self.cursor.page();
+        let mut state = PageState::parse(page)?;
+        if state.serial == self.video_serial && self.skip_to_last {
+            state.seek_last_packet(page);
+            self.skip_to_last = false;
+        }
         self.play.produced_in_page = false;
         self.page = Some(state);
         Ok(())
@@ -185,6 +224,51 @@ impl VideoDecoder {
             self.play.next_frame = index + 1;
         }
         self.play.produced_in_page = false;
+        Ok(())
+    }
+
+    /// The latest Theora keyframe page at or before `target`, as its frame index and page offset.
+    fn keyframe_page(&mut self, target: u32) -> Result<(u32, u64), VideoError> {
+        self.cursor.seek(self.data_start)?;
+        let mut best = (0u32, self.data_start);
+        while self.cursor.next_page()?.is_some() {
+            let state = PageState::parse(self.cursor.page())?;
+            if state.serial != self.video_serial {
+                continue;
+            }
+            let Some(granule) = state.granule else {
+                continue;
+            };
+            let Ok(index) = self.theora.frame_index_from_granule_position(granule) else {
+                continue;
+            };
+            if index > u64::from(target) {
+                break;
+            }
+            if self
+                .theora
+                .split_granule_position(granule)
+                .is_ok_and(|split| split.frames_since_keyframe == 0)
+            {
+                best = (index as u32, self.cursor.page_at());
+            }
+        }
+        Ok(best)
+    }
+
+    /// Moves to a keyframe page with a fresh frame decoder, so the next packets decode from that keyframe.
+    fn restart(&mut self, keyframe: u32, page_at: u64) -> Result<(), VideoError> {
+        self.cursor.seek(page_at)?;
+        self.play.frames = FrameDecoder::new(self.theora.clone(), (*self.setup).clone())
+            .map_err(|e| VideoError::Corrupt(format!("Theora decoder: {e}")))?;
+        self.play.current = None;
+        self.play.next_frame = keyframe;
+        self.play.produced_in_page = false;
+        self.play.join.clear();
+        self.page = None;
+        self.skip_to_last = true;
+        self.eof = false;
+        self.gop = (keyframe, page_at);
         Ok(())
     }
 

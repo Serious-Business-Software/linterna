@@ -55,6 +55,28 @@ impl PageState {
         self.flags & FIRST != 0
     }
 
+    /// Moves the piece cursor to the start of the last packet in `page`, the only packet a keyframe page
+    /// contributes to a seek.
+    pub(crate) fn seek_last_packet(&mut self, page: &[u8]) {
+        let (mut seg, mut at) = (0usize, 27 + self.segments);
+        let (mut start_seg, mut start_at) = (seg, at);
+        while seg < self.segments {
+            let Some(&raw) = page.get(27 + seg) else {
+                break;
+            };
+            seg += 1;
+            at += usize::from(raw);
+            if raw < 255 && seg < self.segments {
+                start_seg = seg;
+                start_at = at;
+            }
+        }
+        if start_seg < self.segments {
+            self.seg = start_seg;
+            self.at = start_at;
+        }
+    }
+
     /// The next packet piece of `page` in page order, or `None` when the page holds no more pieces.
     pub(crate) fn next_piece<'a>(&mut self, page: &'a [u8]) -> Option<Piece<'a>> {
         if self.seg >= self.segments {
