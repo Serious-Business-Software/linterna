@@ -166,6 +166,56 @@ out.push(
 
 The `warren` game repository (see the README's list of games) lights a dark cave this way: a black background, a low ambient level, a lantern on the player and a coloured lamp on each guard.
 
+### Normal-mapped lighting
+
+A normal map gives a flat sprite relief: each texel says which way that pixel of the surface faces, and every light then brightens the pixels facing it and darkens those turned away. Tiles are atlas sprites, so they take normal maps the same way.
+
+**Authoring a normal map.** Draw or generate it at the same size as the image, frame for frame (Laigter, SpriteIlluminator and Aseprite normal-map palettes all work). It is tangent space with green up (the "OpenGL" convention): red is right, green is up, blue is toward the viewer, and each byte is read as `(v - 128) / 127`, so `(128, 128, 255)` is a surface facing straight out. A tool that exports "DirectX" normal maps has green down; flip its green channel. The normal map's alpha is ignored (the image's own alpha decides what is drawn).
+
+**Listing it in `assets.json`.** For a PNG, name the normal map beside the image; for an Aseprite file, draw the normals on their own layers and name them, and the colour image leaves them out:
+
+```json
+{
+  "images": {
+    "wall": { "path": "art/wall.png", "frame": [16, 16], "normal": "art/wall_n.png" },
+    "hero": { "path": "art/hero.aseprite", "normal_layers": ["normals"] }
+  }
+}
+```
+
+Run `cargo xtask assets <game>` as usual. Nothing changes in your code: `sprites::WALL` and `sprites::HERO` draw exactly as before, and the renderer finds each normal map itself (`ATLAS.normal_of(WALL)` returns it if you want to check). Adding or removing a normal map changes the generated atlas, so rebuild; editing the pixels of one already listed redraws while the game runs, like any other art.
+
+**What gets shaded.** World `Sprite`, `SpriteRect` and `SpriteEx` items whose image has a normal map, particles drawn as those sprites included, with or without a material. `flip_x`, `flip_y` and the angle of a `SpriteEx` turn the normals with the picture, so a mirrored or rotated sprite is still lit from the right side; `scale` does not change them. Everything else (fills, shapes, text, polygons, meshes, skeletons, targets) is lit flat, and an item drawn over a mapped sprite with the normal `BlendMode::Alpha` hides the relief beneath it, while one drawn with `Add`, `Multiply` or `Screen` (a spark, a glow) leaves it. The ambient level has no direction, so only lights shade relief.
+
+**Tuning.** How strongly relief shows depends on how high lights stand above the surface: `plan.light_height(..)` in `render`, a fraction of each light's radius from `1/16` to `4` (one half by default). A low light rakes across the surface and shows strong relief; a high one shades gently. A face turned toward a light gets up to twice the light a flat pixel would, one turned away gets none, and a flat texel gets exactly what an unmapped sprite gets.
+
+```rust
+fn render(_state: &State, plan: &mut RenderPlan) {
+    plan.light_height(Fx::ratio(1, 4)); // low lights: strong relief
+}
+
+fn draw(state: &State, out: &mut DrawList) {
+    // A wall with a normal map, lit by a torch; nothing here is specific to normal maps.
+    out.push(1, false, DrawItem::Sprite {
+        center: state.wall,
+        half: Vec2Fx::new(Fx::from_int(1), Fx::from_int(1)),
+        sprite: sprites::WALL,
+        frame: 0,
+        flip_x: false,
+        tint: Color::White,
+        layer: 0,
+    });
+    out.push(2, false, DrawItem::Light {
+        center: state.torch,
+        radius: Fx::from_int(6),
+        color: Color::Rgba(Rgba::rgb(255, 180, 90)),
+        intensity: 220,
+    });
+}
+```
+
+Shading needs a low ambient level and at least one light, like all lighting; in full daylight, or in a frame with no normal-mapped sprite on screen, the renderer skips the extra work entirely and draws exactly as without normal maps. It runs on every backend, WebGL2 included. There is no specular highlight (shiny surfaces) yet.
+
 ### Occluders and cast shadows
 
 Lights pass through everything by default, so existing games keep their exact look at zero extra cost. To make walls block light, emit world-space `DrawItem::Occluder` items and opt individual lights in with `DrawItem::LightEx { shadows: true, .. }`.
@@ -1088,7 +1138,7 @@ List your images in an `assets.json` and run `cargo xtask assets <game>` (the cr
 
 To pick layers, give the image as an object: `{ "path": "art/stage.aseprite", "layers": ["mid"] }` draws only the named layers (even ones hidden in the file; a named group draws its visible layers), and `{ "path": "art/hero.aseprite", "hide_layers": ["guide", "sketch"] }` draws the visible layers but those. Name one of the two; a name no layer has is an error that lists the file's layers.
 
-An image may carry a normal map, so lights shade its relief once the renderer reads them: for a PNG, `{ "path": "art/wall.png", "frame": [16, 16], "normal": "art/wall_n.png" }` names a normal map the same size as the image (tangent space, green up, as Laigter or SpriteIlluminator export it), and for an Aseprite file `"normal_layers": ["normals"]` names the layers that are its normal map, which the colour image then leaves out (with `normal_layers`, `layers` and `hide_layers` may both be left out to draw the other visible layers). A normal map is packed as the image `wall#normal`, with no constant of its own; `ATLAS.normal_of(WALL)` finds it.
+An image may carry a normal map, so lights shade its relief (see Normal-mapped lighting): for a PNG, `{ "path": "art/wall.png", "frame": [16, 16], "normal": "art/wall_n.png" }` names a normal map the same size as the image (tangent space, green up, as Laigter or SpriteIlluminator export it), and for an Aseprite file `"normal_layers": ["normals"]` names the layers that are its normal map, which the colour image then leaves out (with `normal_layers`, `layers` and `hide_layers` may both be left out to draw the other visible layers). A normal map is packed as the image `wall#normal`, with no constant of its own; `ATLAS.normal_of(WALL)` finds it.
 
 With tags `walk` and `Hit Back` in `hero.aseprite`, `cargo xtask assets <game>` writes `sprites::clip_hero_walk` and `sprites::clip_hero_hit_back`. They take your game's tick rate, because Aseprite times frames in milliseconds and the clip turns them into ticks without drifting:
 

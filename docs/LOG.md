@@ -10675,3 +10675,11 @@ First failing tests: `crates/render/tests/normal_lighting_relief.rs` (CL contrac
 Results: `cargo test -p render` (render 424 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-15] The guide's normal-mapped lighting section
+
+Plan: the lane's documentation. `docs/GUIDE.md` gains a "Normal-mapped lighting" section beside the lights: how to author a normal map (tangent space, green up, `(v - 128) / 127`, flipping a "DirectX" map's green, alpha ignored), how to list it in `assets.json` (`normal` for a PNG, `normal_layers` for an Aseprite file, as `Mapped` and `Layered` entries read them), that game code does not change, which items are shaded and how flips and angles turn them, which items hide the relief (`Alpha`) and which leave it (`Add`, `Multiply`, `Screen`), the light height and what it does, when the extra pass runs (low ambient, a light and a mapped sprite on screen), that it runs on WebGL2, hot reload, and that there is no specular yet; with a small sample of `assets.json`, `render` and `draw`. The asset section's pointer now names the new section instead of saying the renderer will read normal maps later.
+
+Results: documentation only.
+
+Gate flags: `--no-test-reason "documentation only: the guide's normal-mapped lighting section"`.
