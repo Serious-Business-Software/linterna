@@ -44,7 +44,6 @@ pub(crate) struct Compiled {
 }
 
 /// Every mod of a set in load order, with the engine that compiled them. Cached per set, never global.
-#[allow(dead_code)] // the engine is read by the mod host
 pub(crate) struct ModuleSet {
     pub engine: Engine,
     pub mods: Vec<Compiled>,

@@ -10576,3 +10576,13 @@ First failing test: `crates/mods/tests/mod_host.rs` (fails on the parent: `ModHo
 Results: `cargo test -p mods` (27 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/mods/Cargo.toml`.
+
+## [MD-10a3] mods: calls, commit and fault
+
+Plan: the third part of the contract's MD-10a (rule 22). `ModHost::call(api, ctx, hook, args, view)` first checks the host's slots against the set's compiled modules (count, pack ids, names, module hashes) and faults every live mod with kind `Host` on any difference, so a mismatched save never indexes blindly; then it runs `hook` on each live mod that exports it, in load order. Each call gets a fresh `wasmi::Store` with `StoreLimits` (memory at most `memory_pages`, one instance, one memory, one table of at most 10,000 elements), fuel of `fuel_per_call` minus the instantiation charge, and the ABI functions bound to that call's buffers; on success the store writes commit, the hook's value joins `results` and the fuel spent (charge plus consumed) is recorded for the tick; on failure (instantiation, a trap, out of fuel, a host function's refusal, with the refusal's own kind and reason) the buffers are discarded, the call's whole fuel is recorded, the mod faults at that tick, a `mod_fault` event with the slot as id and the kind code as value is emitted, and the slot joins `faulted`. A game bug (an unknown hook or the wrong argument count) panics with a message. This step binds `tick`, `get`, `set` (0 removes a key; a new key past `store_keys` refuses with `Limit`), facts and table lengths; `rand`, `emit`, `log`, table cells and commands trap until MD-10b binds them. The per-mod and shared tick budgets come in MD-11.
+
+First failing test: `crates/mods/tests/mod_call_basics.rs` and `crates/mods/tests/golden_fuel.rs` (fail on the parent: `ModHost::call` does not exist). `golden_fuel` pins the fuel of a reference loop module (2,045 units for no iterations, the 2,024 charge included; 3,645 for 100) and where it runs out (1,122 iterations fit in 20,000 units, 1,123 do not).
+
+Results: `cargo test -p mods` (31 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: none.

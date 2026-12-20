@@ -3,7 +3,9 @@
 //! refused, fuel limits and a narrow host API that each game shapes (contract
 //! `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`).
 
+mod abi;
 pub mod api;
+mod call;
 mod host;
 mod module;
 mod scan;

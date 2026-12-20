@@ -1,9 +1,11 @@
 //! The mods of a session, kept in the game's state at `/mods` (rules 20 and 22).
 
 use crate::api::ModApi;
-use crate::module::{FaultKind, ModuleSet, check};
+use crate::call::{CallData, run};
+use crate::module::{FaultKind, ModuleSet, Rejection, check};
+use crate::view::{ModView, Outcome};
 use content::ContentSet;
-use game::{HashState, StateHasher};
+use game::{HashState, StateHasher, TickCtx};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -89,6 +91,99 @@ impl ModHost {
     /// The tick of a mod's last call and the fuel it spent in that tick.
     pub fn fuel(&self, slot: usize) -> Option<(u32, u64)> {
         Some(self.slots.get(slot)?.fuel)
+    }
+
+    fn stop(&mut self, ctx: &mut TickCtx, out: &mut Outcome, i: usize, r: Rejection) {
+        let fault = Fault {
+            tick: ctx.tick(),
+            kind: r.kind,
+            reason: r.reason,
+        };
+        ctx.emit("mod_fault", i as u32, fault.kind.code() as i32);
+        self.slots[i].fault = Some(fault);
+        out.faulted.push(i);
+    }
+
+    /// Runs `hook` on every live mod that exports it, in load order (rule 22). Panics if the API has no such hook
+    /// or `args` does not match it, which is a bug in the game.
+    pub fn call(
+        &mut self,
+        api: &ModApi,
+        ctx: &mut TickCtx,
+        hook: &str,
+        args: &[i64],
+        view: &ModView,
+    ) -> Outcome {
+        let spec = api.hooks.iter().find(|h| h.name == hook);
+        let spec = spec.unwrap_or_else(|| panic!("the mod API has no hook {hook:?}"));
+        assert_eq!(
+            args.len(),
+            spec.params.len(),
+            "the hook {hook:?} takes {} arguments",
+            spec.params.len()
+        );
+        let mut out = Outcome::default();
+        if self.slots.is_empty() {
+            return out;
+        }
+        let set = ModuleSet::of(ctx.content());
+        let same = |(s, m): (&ModSlot, &crate::module::Compiled)| {
+            (&s.slot.pack, &s.slot.name, &s.slot.module_hash) == (&m.pack, &m.name, &m.hash)
+        };
+        if self.slots.len() != set.mods.len() || !self.slots.iter().zip(&set.mods).all(same) {
+            for i in 0..self.slots.len() {
+                if self.slots[i].fault.is_some() {
+                    continue;
+                }
+                let reason = "the saved mods do not match the loaded ones".to_string();
+                self.stop(
+                    ctx,
+                    &mut out,
+                    i,
+                    Rejection {
+                        kind: FaultKind::Host,
+                        reason,
+                    },
+                );
+            }
+            return out;
+        }
+        let tick = ctx.tick();
+        for (i, m) in set.mods.iter().enumerate() {
+            let Ok((module, scan)) = &m.module else {
+                continue;
+            };
+            if self.slots[i].fault.is_some() || module.get_export(hook).is_none() {
+                continue;
+            }
+            if self.slots[i].fuel.0 != tick {
+                self.slots[i].fuel = (tick, 0);
+            }
+            let mut data = CallData::new(api, view, tick);
+            data.store = self.slots[i].store.clone();
+            let fuel = api.limits.fuel_per_call.saturating_sub(scan.charge());
+            match run(&set.engine, (module, scan), api, data, (hook, args), fuel) {
+                Ok(done) => {
+                    let slot = &mut self.slots[i];
+                    slot.fuel.1 = slot.fuel.1.saturating_add(done.spent);
+                    slot.store = done.data.store;
+                    out.results.extend(done.value.map(|v| (i, v)));
+                    out.commands.extend(done.data.commands);
+                    for (id, value) in done.data.events {
+                        ctx.emit("mod", id, value);
+                    }
+                    for line in done.data.logs {
+                        ctx.mod_log(i, line);
+                    }
+                }
+                Err(rejection) => {
+                    let slot = &mut self.slots[i];
+                    slot.fuel.1 = slot.fuel.1.saturating_add(api.limits.fuel_per_call);
+                    self.stop(ctx, &mut out, i, rejection);
+                }
+            }
+        }
+        out
     }
 }
 
