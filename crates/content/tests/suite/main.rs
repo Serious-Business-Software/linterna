@@ -1,3 +1,5 @@
+#[path = "../content_library.rs"]
+mod content_library;
 #[path = "../content_sets.rs"]
 mod content_sets;
 #[path = "../folder_packs.rs"]

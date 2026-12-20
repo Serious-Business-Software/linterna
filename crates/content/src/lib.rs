@@ -6,6 +6,7 @@ pub mod error;
 #[cfg(not(target_arch = "wasm32"))]
 mod folder;
 pub mod hash;
+pub mod library;
 pub mod limits;
 pub mod lpak;
 pub mod manifest;
@@ -15,6 +16,7 @@ pub mod set;
 
 pub use error::ContentError;
 pub use hash::PackHash;
+pub use library::{ContentLibrary, Mismatch, compare};
 pub use limits::Limits;
 pub use manifest::{ModEntry, PACK_FORMAT, PackManifest, pack_schema};
 pub use pack::Pack;

@@ -10466,3 +10466,13 @@ First failing test: `crates/content/tests/content_sets.rs` (fails on the parent:
 Results: `cargo test -p content` (25 passed); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-5b] content: the content library and manifest comparison
+
+Plan: `ContentLibrary` (contract rule 13) holds the packs a host has, by hash; `resolve` checks the manifest's pack count against `Limits::packs` and refuses a repeated id before resolving anything (a crafted manifest cannot make it clone a pack many times), then takes for each recorded pack the library's pack with that exact hash, reporting `Mismatch::Changed` when only the id is present and `Mismatch::Missing` when neither is, requires the resolved packs to form a valid set (`Mismatch::Invalid`), and compares the result's manifest with the recorded one. `compare` reports the first difference in the order Missing, Changed, Extra, Order, Runtime. Nothing is substituted, reordered or dropped. Each `Mismatch` displays as one sentence with the pack id and 12-digit hash prefixes, ready for the session and save errors of MD-6 and MD-7.
+
+First failing test: `crates/content/tests/content_library.rs` (fails on the parent: `ContentLibrary`, `Mismatch` and `compare` do not exist).
+
+Results: `cargo test -p content` (27 passed); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: none.
