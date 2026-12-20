@@ -10,7 +10,8 @@ pub mod sounds;
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::text::{Align, FontId};
 use game::{
-    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Space, StateHasher, TickCtx, View,
+    Color, ConfigError, DrawItem, DrawList, Game, Inputs, Netplay, Space, StateHasher, TickCtx,
+    View,
 };
 use rules::Params;
 use schemars::JsonSchema;
@@ -87,6 +88,17 @@ impl Game for Pong {
     type State = PongState;
     const NAME: &'static str = "pong";
     const TICK_RATE: u32 = rules::TICK_RATE;
+    /// Two players online, one paddle each (slot 0 the left paddle, slot 1 the right).
+    const NETPLAY: Netplay = Netplay::players(2, 2);
+
+    /// Online, both paddles are people: each slot's owner moves its own paddle.
+    fn online_config(config: PongConfig) -> PongConfig {
+        PongConfig {
+            p1: Controller::Human,
+            p2: Controller::Human,
+            ..config
+        }
+    }
 
     fn init(c: &PongConfig, _seed: u32) -> Result<PongState, ConfigError> {
         let tick = Fx::from_int(Self::TICK_RATE as i32);

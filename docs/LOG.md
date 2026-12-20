@@ -10145,3 +10145,11 @@ Plan: `RelayTransport` (`lobby/relay.rs`), the relay as a `Transport` (`kind() =
 First failing test: `crates/netplay/tests/relay_memory.rs` did not compile on `OP-3a` (no `MemoryRelay`, no `RoomConnection::transport`). It runs contract test 18 (`conformance::transport`) over the relay, with the spoof sent by another member of the same room.
 
 Results: `cargo test -p netplay --test netplay_tests` (135 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-4] Pong plays online with two human slots
+
+Plan: Pong declares `NETPLAY = Netplay::players(2, 2)` and an `online_config` that makes both paddles human (a bot paddle has no place in a two-person match; the rest of the host's config is kept). Done here rather than in RN-31 so the online lane has a game; RN-31 keeps its manual checks and picks a new first failing test (recorded in the OP spec).
+
+First failing test: `crates/pong/tests/pong_netplay.rs` failed both tests on `OP-3b` (`NETPLAY` was `OFF`; `online_config` returned the config unchanged).
+
+Results: `cargo test -p pong --test pong_tests` (21 passed), `cargo clippy -p pong --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

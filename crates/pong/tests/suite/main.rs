@@ -4,6 +4,8 @@ mod determinism;
 mod edge;
 #[path = "../limits.rs"]
 mod limits;
+#[path = "../pong_netplay.rs"]
+mod pong_netplay;
 #[path = "../ring.rs"]
 mod ring;
 #[path = "../rules.rs"]
