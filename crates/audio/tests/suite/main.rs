@@ -70,5 +70,7 @@ mod sound_reload_stops_the_old_copies;
 mod stream_fades;
 #[path = "../streaming_playback.rs"]
 mod streaming_playback;
+#[path = "../video_captions.rs"]
+mod video_captions;
 #[path = "../web_audio_policy.rs"]
 mod web_audio_policy;

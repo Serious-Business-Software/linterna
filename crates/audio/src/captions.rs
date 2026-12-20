@@ -25,13 +25,16 @@ pub fn side_for_pan(pan: f32) -> Option<Side> {
     }
 }
 
-/// One caption on screen.
+/// One caption on screen. A video line has `side: None`, `left_ns: u64::MAX` (a sentinel `advance` skips, so
+/// it never decays) and comes from `Captions::set_video` rather than a sound.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caption {
     pub text: String,
     pub side: Option<Side>,
     /// Wall time left, in nanoseconds.
     pub left_ns: u64,
+    /// True for a video line, false for a sound caption.
+    video: bool,
 }
 
 impl Caption {
@@ -74,18 +77,26 @@ impl Captions {
         self.skip = kinds;
     }
 
-    /// Adds a resolved caption line, refreshing its timer when the same `(text, side)` is already shown.
+    /// Adds a resolved caption line, refreshing its timer when the same `(text, side)` is already shown. Sound
+    /// captions stay oldest first at the front of `shown`, before any video lines.
     pub fn push_line(&mut self, text: String, side: Option<Side>) {
         self.shown
-            .retain(|c| (c.text.as_str(), c.side) != (text.as_str(), side));
-        self.shown.push(Caption {
-            text,
-            side,
-            left_ns: CAPTION_NS,
-        });
-        if self.shown.len() > MAX_CAPTIONS {
-            self.shown.remove(0);
-        }
+            .retain(|c| c.video || (c.text.as_str(), c.side) != (text.as_str(), side));
+        let at = self
+            .shown
+            .iter()
+            .position(|c| c.video)
+            .unwrap_or(self.shown.len());
+        self.shown.insert(
+            at,
+            Caption {
+                text,
+                side,
+                left_ns: CAPTION_NS,
+                video: false,
+            },
+        );
+        self.trim();
     }
 
     /// Adds a caption for each of a tick's `events` whose sound has a plain-text `caption` and is audible.
@@ -145,10 +156,41 @@ impl Captions {
         }
     }
 
-    /// `ns` of wall time passes; captions whose time is up go.
+    /// Replaces the video caption block for this tick. The stored order is always `[sound captions, oldest
+    /// first][video lines, in cue order]`: the old video block goes, empty lines are dropped, repeated lines
+    /// within the video block are kept once (a video line with the same text as a sound caption still shows),
+    /// and the remaining lines follow the sound block. Video lines have `side: None` and `left_ns: u64::MAX`,
+    /// which `advance` skips so they never decay. `set_video(&[])` clears only the video lines.
+    pub fn set_video(&mut self, lines: &[String]) {
+        self.shown.retain(|c| !c.video);
+        for line in lines {
+            if line.is_empty() || self.shown.iter().any(|c| c.video && c.text == *line) {
+                continue;
+            }
+            self.shown.push(Caption {
+                text: line.clone(),
+                side: None,
+                left_ns: u64::MAX,
+                video: true,
+            });
+        }
+        self.trim();
+    }
+
+    /// While more than `MAX_CAPTIONS` show, drops the oldest sound caption first, then the oldest video line.
+    fn trim(&mut self) {
+        while self.shown.len() > MAX_CAPTIONS {
+            let oldest_sound = self.shown.iter().position(|c| !c.video);
+            self.shown.remove(oldest_sound.unwrap_or(0));
+        }
+    }
+
+    /// `ns` of wall time passes; captions whose time is up go. A video line (`left_ns` `u64::MAX`) never decays.
     pub fn advance(&mut self, ns: u64) {
         for caption in &mut self.shown {
-            caption.left_ns = caption.left_ns.saturating_sub(ns);
+            if caption.left_ns != u64::MAX {
+                caption.left_ns = caption.left_ns.saturating_sub(ns);
+            }
         }
         self.shown.retain(|c| c.left_ns > 0);
     }
