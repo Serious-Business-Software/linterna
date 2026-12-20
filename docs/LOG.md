@@ -10556,3 +10556,13 @@ First failing test: `crates/mods/tests/module_validation.rs` (fails on the paren
 Results: `cargo test -p mods` (21 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-10a1] mods: the mod view and import resolution
+
+Plan: the first part of the contract's MD-10a, split three ways to stay under 300 lines. `ModView` holds one call's facts and tables by API index (every fact 0 and every table empty to start; `push_row` fills missing columns with 0, ignores extra values and drops and counts rows past `max_rows`), shares its data behind an `Arc` so a host can hand it to each call cheaply, and reads back with `fact`, `rows` and `cell` (bounds-checked by table, row and column). `Command` and `Outcome` are the contract's call results. The API check now resolves each import to an `Import` (a `linterna` function, or a fact, table length, table cell or command by index) whose `signature` is the exact ABI 1 type, which the host functions bind in MD-10a3; validation behaves as before.
+
+First failing test: `crates/mods/tests/mod_view.rs` (fails on the parent: `ModView` does not exist).
+
+Results: `cargo test -p mods` (24 passed; it caught `cell` reading past the last column, fixed before the commit); `cargo clippy -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: none.

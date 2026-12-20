@@ -117,32 +117,64 @@ fn signature(ty: &FuncType) -> String {
     format!("({}) -> ({})", list(ty.params()), list(ty.results()))
 }
 
-/// The signature ABI 1 or the API gives an import, if it names anything.
-fn expected(api: &ModApi, module: &str, name: &str) -> Option<(Vec<ValType>, Vec<ValType>)> {
-    use ValType::{I32, I64};
-    let i64s = |n: usize| vec![I64; n];
-    Some(match (module, name) {
-        ("linterna", "tick") => (vec![], vec![I32]),
-        ("linterna", "rand") => (vec![I32, I32], vec![I32]),
-        ("linterna", "get") => (vec![I32], vec![I64]),
-        ("linterna", "set") => (vec![I32, I64], vec![]),
-        ("linterna", "emit" | "log") => (vec![I32, I32], vec![]),
-        ("fact", f) => (api.fact_index(f).map(|_| vec![])?, vec![I64]),
-        ("command", c) => (
-            i64s(api.commands[api.command_index(c)?].params.len()),
-            vec![],
-        ),
-        ("table", cell) => {
-            let (table, column) = cell.split_once('.')?;
-            let spec = &api.tables[api.table_index(table)?];
-            match column {
-                "len" => (vec![], vec![I32]),
-                c if spec.columns.iter().any(|n| n == c) => (vec![I32], vec![I64]),
-                _ => return None,
+/// What an import names in ABI 1 or the game's API (indexes into the API's lists).
+#[derive(Clone, Copy, Debug)]
+#[allow(dead_code)] // the indexes are read by the host functions
+pub(crate) enum Import {
+    Tick,
+    Rand,
+    Get,
+    Set,
+    Emit,
+    Log,
+    Fact(usize),
+    Len(usize),
+    Cell(usize, usize),
+    Command(usize, usize),
+}
+
+impl Import {
+    pub fn resolve(api: &ModApi, module: &str, name: &str) -> Option<Import> {
+        Some(match (module, name) {
+            ("linterna", "tick") => Import::Tick,
+            ("linterna", "rand") => Import::Rand,
+            ("linterna", "get") => Import::Get,
+            ("linterna", "set") => Import::Set,
+            ("linterna", "emit") => Import::Emit,
+            ("linterna", "log") => Import::Log,
+            ("fact", f) => Import::Fact(api.fact_index(f)?),
+            ("command", c) => {
+                let i = api.command_index(c)?;
+                Import::Command(i, api.commands[i].params.len())
             }
-        }
-        _ => return None,
-    })
+            ("table", cell) => {
+                let (table, column) = cell.split_once('.')?;
+                let t = api.table_index(table)?;
+                match api.tables[t].columns.iter().position(|n| n == column) {
+                    Some(c) => Import::Cell(t, c),
+                    None if column == "len" => Import::Len(t),
+                    None => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// The exact signature ABI 1 gives it.
+    pub fn signature(self) -> FuncType {
+        use ValType::{I32, I64};
+        let (params, results) = match self {
+            Import::Tick | Import::Len(_) => (vec![], vec![I32]),
+            Import::Rand => (vec![I32, I32], vec![I32]),
+            Import::Get => (vec![I32], vec![I64]),
+            Import::Set => (vec![I32, I64], vec![]),
+            Import::Emit | Import::Log => (vec![I32, I32], vec![]),
+            Import::Fact(_) => (vec![], vec![I64]),
+            Import::Cell(..) => (vec![I32], vec![I64]),
+            Import::Command(_, n) => (vec![I64; n], vec![]),
+        };
+        FuncType::new(params, results)
+    }
 }
 
 /// Checks a compiled mod against the game's API (rules 19 and 21).
@@ -164,13 +196,13 @@ pub(crate) fn check(api: &ModApi, m: &Compiled) -> Result<(), Rejection> {
                 "imports {md}.{name}, which is not a function; mods may only import functions"
             )));
         };
-        let Some((params, results)) = expected(api, md, name) else {
+        let Some(found) = Import::resolve(api, md, name) else {
             return Err(invalid(format!(
                 "imports {md}.{name}, which is not part of the Linterna mod API"
             )));
         };
-        if ty.params() != params.as_slice() || ty.results() != results.as_slice() {
-            let want = signature(&FuncType::new(params, results));
+        if *ty != found.signature() {
+            let want = signature(&found.signature());
             return Err(invalid(format!(
                 "imports {md}.{name} as {}, but it is {want}",
                 signature(ty)

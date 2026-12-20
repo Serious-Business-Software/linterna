@@ -2,6 +2,8 @@
 mod api_schema;
 #[path = "../mod_api_names.rs"]
 mod mod_api_names;
+#[path = "../mod_view.rs"]
+mod mod_view;
 #[path = "../module_scan.rs"]
 mod module_scan;
 #[path = "../module_validation.rs"]
