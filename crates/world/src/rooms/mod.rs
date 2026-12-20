@@ -6,10 +6,12 @@
 //! the same level.
 
 mod check;
+mod graph;
 mod recipe;
 mod template;
 
 pub use check::TemplateSet;
+pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
 pub use recipe::{
     Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
     Platformer, Range, Recipe, Step, TableEntry,
@@ -55,3 +57,21 @@ impl fmt::Display for RoomError {
 }
 
 impl std::error::Error for RoomError {}
+
+/// Why one attempt failed; the next attempt retries with another sub-seed (rule 25).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Failure {
+    Graph(String),
+    Placement(String),
+    Reach(String),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Graph(why) => write!(f, "graph: {why}"),
+            Self::Placement(why) => write!(f, "placement: {why}"),
+            Self::Reach(why) => write!(f, "reach: {why}"),
+        }
+    }
+}

@@ -9986,3 +9986,13 @@ First failing test: `crates/world/tests/rooms_recipe.rs` (the fixture parses wit
 Results: `cargo test -p world --test world_tests rooms_` (12 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-3] The room graph
+
+Plan: room generator contract rules 9 (against a template set), 10, 10a and 11. `Recipe::tags`, `Recipe::usable` (templates with a tag and every `require_tags` tag, in id order) and `Recipe::check_templates` (every tag the recipe can ask for has a usable template, and every table a usable template's objects name exists). The draw primitives `draw_range` (an inclusive range, always one draw) and `pick_weighted` (one `below(sum)` draw, then the first running total above it) are public, so games can match them. `build_graph(recipe, templates, sub_seed)` draws on stream 1: each main step's count, then for each main edge in order a corridor chance and run length (corridor nodes are appended and the edge's child is re-parented to the last of them), then each branch's count, depth and parent, chosen uniformly among existing nodes with a `from` tag and spare door capacity (the most doors of any usable template for their tag, less their degree), with filler nodes then the tagged node as a chain. Depths are graph distances from the entrance; main and corridor nodes are required and on the main path, branch nodes take the branch's `required`. A branch with nowhere to attach and a `require` count outside its range are `Failure::Graph`, the first of the per-attempt failures (`Failure` is new here).
+
+First failing test: `crates/world/tests/rooms_graph.rs` (the main chain and its draws, determinism per sub-seed, corridors only on main edges, branch chains on spare doors, graph failures, template checks, the draw primitives). On the parent it does not compile (`E0432`, no `build_graph` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (19 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
