@@ -10,11 +10,23 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
 [dependencies]
+content = { path = "../content" }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+wasmi = { version = "=2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch"] }
+wasmparser = { version = "=0.228.0", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+proptest = "1"
+wat = "1"
+
+[[test]]
+name = "mods_tests"
+path = "tests/suite/main.rs"

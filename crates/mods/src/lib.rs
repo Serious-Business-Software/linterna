@@ -4,8 +4,11 @@
 //! `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`).
 
 pub mod api;
+mod module;
+mod scan;
 
 pub use api::{CommandSpec, FactSpec, HookSpec, ModApi, ModLimits, TableSpec};
+pub use module::{FaultKind, Rejection, check_all};
 
 /// The mod runtime: the ABI, the interpreter version and the `wasmi::Config` revision (rule 23). Equal to
 /// `content::MODS_RUNTIME`, which replays and saves record; a replay recorded under another runtime is refused.

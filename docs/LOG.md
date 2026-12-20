@@ -10536,3 +10536,13 @@ First failing test: `crates/mods/tests/api_schema.rs` and `crates/mods/tests/mod
 Results: `cargo test -p mods` (11 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean; `workspace_passes_float_check` passes with `mods` scanned.
 
 Gate flags: `--allow-new-member mods`.
+
+## [MD-9b1] mods: scan and compile modules once per set
+
+Plan: the first half of contract rule 21. `scan` reads a module's bytes with `wasmparser` 0.228.0's non-validating `Parser` (the version `wasmi` 2.0.6 uses), refusing a version other than 1, a component, an unknown or repeated section (the non-validating parser accepts a section twice, which would let a module pass every per-section cap), a duplicate import, more than one table or a table past 1,024 elements, and more than 256 imports, 4,096 functions, 1,000 globals, 4,096 element items or 1,000 data segments; unreadable bytes name the parser's offset. The global and data segment caps are 1,000, not the contract's 1,024, because `EnforcedLimits::strict()` refuses more and its fields cannot be changed (the contract fixup records it). `ModuleSet::of` compiles every mod of a set with the one `wasmi::Config` of revision `cfg1` (floats off, SIMD and memory64 not compiled in, multi-memory, tail calls, wide arithmetic, custom page sizes and extended constants off, reference types, bulk memory, multi-value, sign extension, mutable globals and saturating conversions on, start functions refused, eager compilation, fuel on, recursion depth 512, strict limits), cached with `ContentSet::cached` so the `Engine` lives and dies with the set; each module records its pack, name, API version and SHA-256. `check_all(api, content)` gives each mod's verdict; this step refuses what does not scan or compile ("uses floating point, which mods may not"), and MD-9b2 adds the API checks. The crate adopts the merged test harness.
+
+First failing test: `crates/mods/tests/module_scan.rs` (fails on the parent: `check_all`, `FaultKind` and `Rejection` do not exist).
+
+Results: `cargo test -p mods` (18 passed: a valid mod and one shaped as Rust emits it, with reference types, bulk memory and sign extension, load; floats, an `f64` parameter, SIMD and a start function are refused; tables are capped; each scan cap loads at the cap and is refused one past it; a repeated section and bytes that are not WebAssembly are refused; 256 cases of random flips and truncations never panic); `cargo clippy -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/mods/Cargo.toml`.
