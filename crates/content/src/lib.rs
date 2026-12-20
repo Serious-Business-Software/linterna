@@ -3,11 +3,15 @@
 //! and the manifest replays and saves record (contract `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`).
 
 pub mod error;
+pub mod hash;
 pub mod limits;
 pub mod manifest;
+pub mod pack;
 pub mod path;
 
 pub use error::ContentError;
+pub use hash::PackHash;
 pub use limits::Limits;
 pub use manifest::{ModEntry, PACK_FORMAT, PackManifest, pack_schema};
+pub use pack::Pack;
 pub use path::LogicalPath;

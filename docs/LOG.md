@@ -10426,3 +10426,13 @@ First failing test: `crates/content/tests/pack_manifest.rs` (fails on the parent
 Results: `cargo test -p content` (7 passed); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/content/Cargo.toml`.
+
+## [MD-3b] content: the pack hash and Pack::from_files
+
+Plan: `PackHash` (SHA-256 through the approved `sha2`, 64 lowercase hex digits, 12 shown) and the canonical pack hash of contract rule 6: the tag `linterna-pack-1\n`, the length and bytes of the re-serialized manifest (so key order and whitespace in `pack.json` do not matter), then each file's path, size and SHA-256 in logical-path order, so compression and container layout never change it. `Pack` holds the manifest, shared file bytes with their digests and the hash; `Pack::from_files` builds one through a `Builder` that checks every limit before a file is kept (file count, file size, pack total, duplicates) and checks each mod's module is a `.wasm` file in the pack within `module_bytes`.
+
+First failing test: `crates/content/tests/pack_hash.rs` (fails on the parent: `Pack` and `PackHash` do not exist).
+
+Results: `cargo test -p content` (11 passed; the hash of the test pack equals `175ec1dd6794abb03f43ff2e75fb785335043828a13e0f94b62eb8719a39fab0`, computed independently with Python's `hashlib` and committed); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: none.
