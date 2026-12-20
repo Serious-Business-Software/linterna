@@ -10526,3 +10526,13 @@ First failing test: `crates/game/tests/shell_content.rs` (fails on the parent: `
 Results: `cargo test -p game -p runtime -p app` (all passed; 3 new: the inner game gets the content in `init_content`, every tick and a new run, with its mod logs; a slot with content reloads only with its library; a shell without content has the same hashes, state JSON and slot as before); `cargo clippy --workspace --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/runtime/tests/save_write_failure_cleans_up.rs`.
+
+## [MD-9a] mods: the mod API and its schema
+
+Plan: the new `mods` crate (float-free from MD-1) starts with what a game declares (contract rules 18, 19 and 30): `ModApi` with hooks, facts, tables and commands, built once (usually in a `LazyLock`) with builders that panic on a name outside `[a-z][a-z0-9_]{0,31}`, a duplicate within its kind, the reserved column `len` or hook `memory`, more than 4 parameters or 16 columns, or limits outside `1..=ModLimits::MAX`; `ModLimits` with the contract's defaults and maxima (the maxima let a saved fuel record be checked without the game); index lookups by name; `schema()`, which lists every import and export signature, the `linterna` functions, the limits, `RUNTIME` and the state pointer `/mods`. `RUNTIME` names the ABI, the interpreter and the config revision. The first manifest has plain test files, since the gate refuses harness keys in a new member; MD-9b adopts the merged harness.
+
+First failing test: `crates/mods/tests/api_schema.rs` and `crates/mods/tests/mod_api_names.rs` (fail on the parent: the `mods` crate does not exist).
+
+Results: `cargo test -p mods` (11 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean; `workspace_passes_float_check` passes with `mods` scanned.
+
+Gate flags: `--allow-new-member mods`.

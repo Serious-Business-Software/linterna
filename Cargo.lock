@@ -1727,6 +1727,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "mods"
+version = "0.7.0"
+dependencies = [
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "naga"
 version = "30.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
