@@ -9710,3 +9710,13 @@ Plan: main-session review findings. `on_hello` answered every `Hello` with a ful
 First failing test: `crates/netplay/tests/rn14_review_r3_amplification.rs` failed both tests on `RN-14-r2` (`hostile_dropped` was 0 after three `Hello`s and after four `RecordDigest`s).
 
 Results: `cargo test -p netplay --test netplay_tests` (111 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass).
+
+## [RQ-0] Replay queries contract
+
+Plan: `docs/superpowers/specs/2026-12-19-replay-queries-contract.md`. An agent asks questions of recorded play with one `query` command (library, REPL, MCP): the replay is re-run from tick 0 by a walker shared with `verify` (and with the rewind, change, branch lane), every tick's hash and events are checked against the recording so a query can never change the simulation unnoticed, and each question answers with its matches (ticks and values) plus a one-line summary. Questions: `changed` (every tick a value changed), `stuck` (a value that stayed put for at least N seconds, with a tolerance, a `while` condition and `/@input` for the recorded inputs), `when` (spans where a condition holds), `events`, `probes` (decision details a game publishes with `TickCtx::probe`, whose closure runs only while a query asks for that probe, so play pays one `Option` check) and `values` (the state at chosen ticks). Memory and answer size are bounded: an unrecorded walk, at most 10,000 matches and a share of 1 MiB per question, values over 4 KiB replaced, and at most 1,000,000 observed ticks for a question that reads state.
+
+Results: three adversarial review rounds by fresh subagents given the files, not the author's conclusions, capped there. Round 1 (13 findings) fixed the two tick conventions (the walker reports input indexes, the query state ticks), walker memory (the walk is unrecorded), state reads and spans relative to `from`, unbounded answers, probes crowding each other out, probe purity (an `Fn` closure, and what rule 5 can and cannot catch), Pong's `/scores` and its restart without an event, and the step split; it also added `/@input` and kindless `probes` so the three example questions are answerable. Round 2 (9 findings) fixed per-question memory (a share of the budget and a value cap), the `ProbeLog` type moved through `TickCtx`, the walker's tick-0 callback, the exact `/@input` form, and red-before-green placement of tests. Round 3 (1 blocker) gave each validation test file an owning step, and fixed the summary nouns, the byte count of the budget and probe closures for full questions.
+
+Docs only.
+
+Gate flags: `--no-test-reason "docs only: the replay queries contract"`.
