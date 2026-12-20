@@ -10388,3 +10388,11 @@ Plan: two notes from the security review. `OnlineOptions::random` and `app::onli
 First failing test: none (doc comments and docs only).
 
 Results: `cargo fmt --check` clean.
+
+## [MD-0] Contract: mods and runtime content
+
+Plan: `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`. Content packs (a folder holding `pack.json` or one `.lpak` file, hashed with SHA-256 over a canonical form, strict lowercase logical paths, limits checked before every allocation, links refused) and gameplay mods (WebAssembly modules run by the pure-Rust `wasmi` interpreter with floats refused at validation, fuel per call, per mod per tick and for all mods per tick, an instantiation charge, a fresh instance per call and a narrow ABI in which a game publishes facts and tables and accepts commands, all by name). Content is session identity, like the launch context: `Game::init_content`, `TickCtx::content`, replay version 3 and save format 3 record the manifest (pack ids, versions and hashes in load order, plus the mod runtime), and every load resolves it in a `ContentLibrary` or refuses with a `Mismatch` sentence. Mod state lives in a `ModHost` in the game's state, so snapshots, saves, hashes and the agent see it. The decisions weigh data-only packs, Rhai and Lua against WebAssembly, zip against `.lpak`, and a config field against session identity. Steps MD-1 to MD-14 are serial; lanes R, A, H, W, M, G, S, N and D follow in parallel. Reviewed adversarially by a fresh subagent; the rounds are in the contract's review notes.
+
+First failing test: none (docs only).
+
+Gate flags: `--no-test-reason "docs only: the mods and runtime content contract"`.
