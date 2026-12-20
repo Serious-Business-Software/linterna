@@ -85,6 +85,16 @@ pub enum Command {
         path: Option<PathBuf>,
         goals: Option<Value>,
     },
+    /// Ask questions of a recorded replay: re-run it from tick 0, checking every tick's hash and events against the
+    /// recording, and answer each question with its matches (ticks and values) and a one-line summary. `from` and
+    /// `to` bound the state ticks observed (the whole replay by default). See the replay-queries contract.
+    Query {
+        path: PathBuf,
+        #[schemars(with = "Vec<crate::query::Question>")]
+        questions: Vec<Value>,
+        from: Option<u32>,
+        to: Option<u32>,
+    },
     /// Close a session.
     Close { session: String },
     /// List a session's widgets: one line each with its role, id, rectangle, text, value and flags, laid out for
@@ -257,5 +267,16 @@ pub enum Response {
         stop: Option<String>,
         kept: Vec<KeptReplay>,
         warnings: Vec<String>,
+    },
+    /// The answer to `query`: the replay's game, length and tick rate, the range observed, one result per question
+    /// in order, and the summary, one line per question.
+    Queried {
+        game: String,
+        ticks: u32,
+        tick_rate: u32,
+        from: u32,
+        to: u32,
+        results: Vec<crate::query::QueryResult>,
+        summary: String,
     },
 }

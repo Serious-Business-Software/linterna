@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 16] = [
+const TOOLS: [(&str, &str); 17] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -35,6 +35,7 @@ const TOOLS: [(&str, &str); 16] = [
     ("close", "closed"),
     ("ui", "ui"),
     ("goals", "goals"),
+    ("query", "queried"),
 ];
 
 /// What the server tells a client about itself when it connects, so an agent can start without other docs.
@@ -54,7 +55,8 @@ the report reproduces bit for bit, then writes a test that pins its hash, or wit
 drives them with an optional `ui` action such as {\"activate\": \"menu.play\"} (a widget named by key or key#index) or \
 {\"navigate\": \"down\"}, and `step` answers list any dropped action in `ui_rejected`. `goals` evaluates or tunes a \
 goals file (by `path` or inline as `goals`) with a game's bots (listed by `games`) and answers with the report's goal \
-table and kept replays, which `load` opens at their `tick`. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+table and kept replays, which `load` opens at their `tick`. `query` asks questions of a replay file, such as \
+{\"changed\": \"/scores\"} for every tick a value changed, and answers with ticks and values and a summary. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
 
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.
@@ -270,6 +272,7 @@ fn summary(r: &Response) -> String {
             kept.len(),
             report.display()
         ),
+        Response::Queried { summary, .. } => summary.clone(),
     }
 }
 

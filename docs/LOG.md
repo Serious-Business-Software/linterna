@@ -9740,3 +9740,13 @@ First failing test: `query_validation` (fails on the parent with missing symbols
 Results: `cargo test -p agent --test agent_tests -- query_validation` (5 passed); `cargo clippy -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [RQ-2b] The query command, with changed
+
+Plan: replay-queries contract rules 1 to 7, 11, 18 and 19 for the first kind. The agent command `query` (library, REPL, MCP tool `query` answering `queried`) checks its questions, reads the replay, checks `from` and `to` against its length and the state-range limit (1,000,000 observed ticks for a question that reads state), then walks it once with the RQ-1 walker, reading the state JSON at most once per tick and only from `from - 1`. A divergence answers nothing and is a `replay` error naming the state tick and `verify`'s tick. `changed` lists every tick a value changed, with `before` and `after` (`null` when missing). Each result counts every match, lists the first 10,000 within its share of the 1 MiB budget (the first match that does not fit ends the list), replaces values over 4 KiB with their size, and gives a summary line whose first and last ticks cover unlisted matches. The guide gains the `query` section with a Pong example the parity test runs through all three front ends, and the MCP instructions name it.
+
+First failing test: `query_changed` (fails on the parent with missing symbols: `Command::Query`, `Response::Queried`).
+
+Results: `cargo test -p agent` (114 passed: `query_changed`, `query_diverged`, `query_truncated`, `query_progress_cancel`, `query_validation_run` and the bumped `ui_command_count` included); `cargo test -p app` (all passed, `front_end_parity` and the bumped `mcp_ui_tool` included); `cargo clippy -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs crates/app/tests/mcp_ui_tool.rs` (the count bumps 16/16/13/16 to 17/17/14/17, counts only).

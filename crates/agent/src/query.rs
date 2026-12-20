@@ -58,6 +58,19 @@ impl Ask {
     }
 }
 
+/// One question's answer (rule 18).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct QueryResult {
+    pub name: String,
+    pub kind: String,
+    /// How many matches there were, listed or not.
+    pub count: u64,
+    /// Whether some matches were left out of `matches`.
+    pub truncated: bool,
+    /// The first matches, in tick order.
+    pub matches: Vec<Value>,
+}
+
 pub(crate) fn bad(message: String) -> AgentError {
     AgentError {
         code: ErrorCode::BadInputs,

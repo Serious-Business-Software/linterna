@@ -9,6 +9,7 @@
 //! not parse is reported by path, line and column, never by its contents.
 
 pub mod goals;
+mod query;
 mod repro;
 pub mod walk;
 
@@ -243,6 +244,12 @@ impl Engine {
             }
             Command::Load { path, tick } => self.load(&path, tick, progress),
             Command::Verify { path } => self.verify(&path, progress),
+            Command::Query {
+                path,
+                questions,
+                from,
+                to,
+            } => self.query(&path, &questions, from, to, progress),
             Command::Repro {
                 path,
                 tests,

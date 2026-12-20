@@ -183,6 +183,22 @@ Re-runs a replay file from tick 0 and compares every tick's hash and events with
 {"response": "verified", "ok": true, "tick": null, "what": null}
 ```
 
+### query
+
+Asks questions of a recorded replay. It re-runs the replay from tick 0, checks every tick's hash and events against the recording, and answers each question with its matches and a one-line summary. A replay that does not match its recording answers nothing: it is a `replay` error naming the first state tick that differed (one past `verify`'s tick, which counts inputs). Ticks in answers are state ticks, the ones `load`, `seek` and `hash` use, so `load` at a reported tick opens that moment. `questions` lists 1 to 32 questions, each with an optional `name` (`q0`, `q1`, ... by default) and one kind:
+
+- `{"changed": "/pointer"}` lists every tick whose value at the pointer differs from the tick before, with `before` and `after`. A missing value reads as `null`.
+
+`from` and `to` limit the ticks observed (the whole replay by default). A query that reads state observes at most 1,000,000 ticks. Each result has `count`, all the matches, and `matches`, the first of them: at most 10,000, and at most 1 MiB in total, shared equally by the questions. `truncated` says some were left out, and a value over 4,096 bytes is replaced by `"too large (<n> bytes)"`. The full rules are in `docs/superpowers/specs/2026-12-19-replay-queries-contract.md`. Here, every tick the score changed in the replay saved above:
+
+```json
+{"command": "query", "path": "left-up.json", "questions": [{"name": "score", "changed": "/scores"}]}
+```
+
+```json
+{"response": "queried", "game": "pong", "ticks": 600, "tick_rate": 60, "from": 0, "to": 600, "results": [{"name": "score", "kind": "changed", "count": 3, "truncated": false, "matches": [{"tick": 308, "before": [0, 0], "after": [0, 1]}, {"tick": 435, "before": [0, 1], "after": [0, 2]}, {"tick": 566, "before": [0, 2], "after": [0, 3]}]}], "summary": "score: 3 changes, ticks 308..566"}
+```
+
 ### repro
 
 Turns a bug report into a regression test. `path` is an F9 report folder, its `bundle.json`, or a plain replay (such as one `save` wrote), which counts as a report at its last tick. It re-runs the report to its tick and checks every state's hash; when one differs, `reproduced` is `false`, `diverged_at` is that tick and nothing is written. Otherwise it writes `bug_<game>_t<tick>.rs` and `data/bug_<game>_t<tick>.json` into `tests` (default `tests`, inside the root), never overwriting a file. Without `expect` the test pins the report's hash and asks for the expected behavior; with `expect`, a replay query such as `"/alive == true"`, it asserts the query at the report tick, so it fails until the bug is fixed, and `fails_now` says whether it fails now. `message` says all of it in words, and `warnings` lists version differences between the report and this build. The test uses the `linterna` facade (`linterna::repro`), so `message` also warns when `tests` is not a package's `tests/` folder or its package does not depend on `linterna` (the example below runs in an empty root, so it warns). The test names the game by `std::any::type_name`, its defining path, so a game type defined in a private module and re-exported elsewhere, or defined in a binary, needs that line of the test edited.
@@ -268,9 +284,9 @@ A failed command returns an error with a `code`, a `message` that names the prob
 | `unknown_session` | No open session has that id (it was never opened, or was closed); `valid` lists the open ids |
 | `bad_pointer` | The pointer misses. The message names the deepest prefix that exists; `valid` lists its keys for an object, or `"0..N"` for an array of N items (so `"0..2"` means indices 0 and 1) |
 | `bad_config` | A config or override value the game refuses, named in the message |
-| `bad_inputs` | Every malformed command: JSON that does not parse, a missing or unknown command name (`valid` lists the names), a missing or mistyped field, inputs of neither shape, or a per-tick list whose length is not `ticks` |
-| `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, `verify` of more than 10,000,000 ticks, or `load` past 1,000,000 ticks |
-| `replay` | A replay file that does not parse (reported by path, line and column only), has another version (or version 2 without a launch context, or 1 with one), names a game that is not registered, or is shorter than the `load` tick; or a `seek` past the session's recording |
+| `bad_inputs` | Every malformed command (a malformed `query` question names its field, such as `questions[2].changed`): JSON that does not parse, a missing or unknown command name (`valid` lists the names), a missing or mistyped field, inputs of neither shape, or a per-tick list whose length is not `ticks` |
+| `limit` | `step` over 1,000,000 ticks or past session tick 10,000,000, `seek` past tick 10,000,000, `verify` or `query` of more than 10,000,000 ticks, a `query` that reads state over more than 1,000,000 ticks, or `load` past 1,000,000 ticks |
+| `replay` | A replay file that does not parse (reported by path, line and column only), has another version (or version 2 without a launch context, or 1 with one), names a game that is not registered, or is shorter than the `load` tick; a `seek` past the session's recording; or a `query` whose replay differs from its recording |
 | `capture` | The headless GPU could not render the frame |
 | `io` | A file could not be read or written |
 | `path` | A path outside the root, one that cannot be resolved, a `save` path not ending in `.json`, or a `save` over a file that is not a replay |
@@ -278,7 +294,7 @@ A failed command returns an error with a `code`, a `message` that names the prob
 
 ## Long calls: progress and cancellation
 
-`step`, `load`, `verify` and `seek` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. For `seek` the ticks counted are the ones it re-runs from the nearest snapshot; `verify` that finds a divergence ends its progress at the tick after it. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`.
+`step`, `load`, `verify`, `query` and `seek` report progress every 1,000 ticks and at the end, and check for a cancel before every tick. For `seek` the ticks counted are the ones it re-runs from the nearest snapshot; `verify` that finds a divergence ends its progress at the tick after it. Over MCP, a call that carries a progress token gets `notifications/progress` with `progress` (ticks done) and `total`.
 
 - A cancelled `step` keeps the session at its last whole tick. Its recorded inputs match its hashes, so `save` then `verify` still passes. The events of the ticks that ran are not in the error; they are in the session's replay (`save` writes them).
 - A cancelled `seek` changes nothing: the session stays at the tick it was at. A cancelled `verify` reports no result, only the cancel.

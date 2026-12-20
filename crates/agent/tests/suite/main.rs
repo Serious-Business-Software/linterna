@@ -50,8 +50,18 @@ mod inputs_unknown_fields;
 mod mouse_inputs_parse;
 #[path = "../pointer_and_parse.rs"]
 mod pointer_and_parse;
+#[path = "../query_changed.rs"]
+mod query_changed;
+#[path = "../query_diverged.rs"]
+mod query_diverged;
+#[path = "../query_progress_cancel.rs"]
+mod query_progress_cancel;
+#[path = "../query_truncated.rs"]
+mod query_truncated;
 #[path = "../query_validation.rs"]
 mod query_validation;
+#[path = "../query_validation_run.rs"]
+mod query_validation_run;
 #[path = "../registry.rs"]
 mod registry;
 #[path = "../sessions_expose_the_ui_tree.rs"]
