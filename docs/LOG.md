@@ -10068,3 +10068,13 @@ First failing test: `crates/world/tests/rooms_decor.rs` (each `on` mode writes e
 Results: `cargo test -p world --test world_tests rooms_` (54 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-9] Level previews
+
+Plan: room generator contract rule 30, the picture. `Level::preview_rgba(templates, scale)` returns `[width, height]` and RGBA pixels, `scale` by `scale` (at least 1) per tile over `bounds`: solid tiles dark grey, open room cells light, cells in no room black, each room's doors from its template green when a link uses them and brown when sealed, a 1-pixel outline per room, spawns orange, loot yellow, markers purple (at rule 24's object cell), the start blue and the exit red. The colours are public constants. It takes the template set because the level does not keep its doors; the contract's signature gains that argument. The `linterna rooms` command that writes it as a PNG is PG-9b, since both together pass 300 lines.
+
+First failing test: `crates/world/tests/rooms_preview.rs` (image size; the start, exit, used doors and objects in their colours; every cell in no room black, seals, solid and open cells in theirs; the room outline; scale 0 drawn as 1; repeatable). On the parent it does not compile (`E0432`, no `PREVIEW_*` constants in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (56 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

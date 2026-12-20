@@ -10,6 +10,7 @@ mod decor;
 mod generate;
 mod graph;
 mod place;
+mod preview;
 mod reach;
 mod recipe;
 mod report;
@@ -22,6 +23,10 @@ pub use decor::{DECOR_STREAM, HOOK_STREAM, decorate, generate_with};
 pub use generate::{GenError, ROOMS_SALT, attempt, generate, sub_seed};
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
 pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};
+pub use preview::{
+    PREVIEW_DOOR, PREVIEW_EXIT, PREVIEW_LOOT, PREVIEW_MARKER, PREVIEW_OPEN, PREVIEW_OUTLINE,
+    PREVIEW_OUTSIDE, PREVIEW_SEAL, PREVIEW_SOLID, PREVIEW_SPAWN, PREVIEW_START,
+};
 pub use reach::{MAX_REACH_MOVES, Reach, ReachGrid};
 pub use recipe::{
     Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
