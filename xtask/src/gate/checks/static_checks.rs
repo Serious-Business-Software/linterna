@@ -5,7 +5,7 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif jiff ureq tungstenite rustls getrandom sha2 wasmi wasmparser";
+const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif jiff ureq tungstenite rustls getrandom sha2 wasmi wasmparser accesskit accesskit_winit";
 /// Crates allowed only as dev-dependencies: test tools that must never reach a shipped build.
 const DEV_ONLY: &str = "proptest wat";
 /// Native bridge crates allowed `unsafe` code (guarded by `#![deny(unsafe_op_in_unsafe_fn)]`), matched strictly

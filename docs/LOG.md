@@ -10959,3 +10959,11 @@ First failing tests: `crates/ui/tests/a11y_actions_map_and_suppress_echo.rs` and
 Results: both new tests and full `ui` test suite pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-5] Approve accesskit and accesskit_winit dependencies
+
+Plan: add `accesskit` and `accesskit_winit` to `APPROVED` in `xtask/src/gate/checks/static_checks.rs`. Per `docs/PROCESS.md` 6.1h, this step must merge to `develop` before `SR-6a` so the gate accepts the new crates in `crates/runtime/Cargo.toml`.
+
+Results: `xtask` clippy and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--no-test-reason "approve accesskit and accesskit_winit before SR-6a"`.
