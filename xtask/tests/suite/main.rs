@@ -84,6 +84,8 @@ mod gate_approves_naga;
 mod gate_approves_tungstenite;
 #[path = "../gate_approves_ureq.rs"]
 mod gate_approves_ureq;
+#[path = "../gate_approves_video.rs"]
+mod gate_approves_video;
 #[path = "../gate_approves_vorbis_enc.rs"]
 mod gate_approves_vorbis_enc;
 #[path = "../gate_cached_stage.rs"]
