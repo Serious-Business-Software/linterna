@@ -16,6 +16,8 @@ mod agents_list_and_drive_widgets;
 mod agents_query_widgets;
 #[path = "../branch_run.rs"]
 mod branch_run;
+#[path = "../branch_state.rs"]
+mod branch_state;
 #[path = "../branch_ui.rs"]
 mod branch_ui;
 #[path = "../command_types.rs"]

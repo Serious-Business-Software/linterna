@@ -3,6 +3,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// Changes kept per diff by default.
 pub const MAX_DIFF_ENTRIES: usize = 64;
@@ -42,7 +43,7 @@ pub struct StateDiff {
 }
 
 struct Walk<'a> {
-    ignore: &'a [String],
+    ignore: BTreeSet<&'a str>,
     limit: usize,
     out: StateDiff,
 }
@@ -74,7 +75,7 @@ impl Walk<'_> {
     }
 
     fn node(&mut self, path: &str, base: Option<&Value>, branch: Option<&Value>) {
-        if self.ignore.iter().any(|p| p == path) {
+        if self.ignore.contains(path) {
             return;
         }
         match (base, branch) {
@@ -112,7 +113,7 @@ pub fn diff(
     let whole = [String::new()];
     let roots = if watch.is_empty() { &whole[..] } else { watch };
     let mut walk = Walk {
-        ignore,
+        ignore: ignore.iter().map(String::as_str).collect(),
         limit,
         out: StateDiff::default(),
     };

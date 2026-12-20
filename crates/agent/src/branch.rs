@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// The most ticks `diff_at` may name.
+/// The most ticks `diff_at` may name, and the most pointers `watch` and `ignore` may each hold.
 pub const MAX_DIFF_TICKS: usize = 16;
 
 /// What to change and what to report (contract rules 2 to 9): config overrides present from tick 0, replacement
@@ -26,6 +26,11 @@ pub struct BranchSpec {
     pub ticks: Option<u32>,
     pub until: Option<u32>,
     pub diff_at: Vec<u32>,
+    /// State mode (rule 8a): compare only these subtrees, never the ignored ones, and with `ignore_initial` never
+    /// what already differs at tick 0 (rule 8b).
+    pub watch: Vec<String>,
+    pub ignore: Vec<String>,
+    pub ignore_initial: bool,
 }
 
 /// A tick where two runs differ, and in what: `hash`, `events` or `state`.
@@ -141,10 +146,21 @@ fn bounds(spec: &BranchSpec, length: usize) -> Result<(u32, u32), AgentError> {
             format!("replay and until: at most {limit} ticks"),
         );
     }
-    if spec.diff_at.len() > d {
+    let lists = [spec.diff_at.len(), spec.watch.len(), spec.ignore.len()];
+    if lists.iter().any(|l| *l > d) {
         return refuse(
             ErrorCode::Limit,
-            format!("diff_at may name at most {d} ticks"),
+            format!("diff_at, watch and ignore hold at most {d} each"),
+        );
+    }
+    let pointers = spec.watch.iter().chain(&spec.ignore);
+    if let Some(p) = pointers
+        .into_iter()
+        .find(|p| !p.is_empty() && !p.starts_with('/'))
+    {
+        return refuse(
+            ErrorCode::BadPointer,
+            format!("pointer {p:?} must be empty or start with '/'"),
         );
     }
     let bad = |m: String| refuse(ErrorCode::BadInputs, m);
@@ -179,14 +195,75 @@ fn bounds(spec: &BranchSpec, length: usize) -> Result<(u32, u32), AgentError> {
     }
 }
 
-/// What the lockstep run has found so far.
+/// What the lockstep run has found so far, and how it compares: in state mode by `watch` and `ignore`, the latter
+/// grown by rule 8b.
 struct Found<'a> {
     spec: &'a BranchSpec,
+    state: bool,
+    ignore: Vec<String>,
     first: Option<Divergence>,
     diffs: Vec<TickDiff>,
 }
 
 impl Found<'_> {
+    fn diff(
+        &self,
+        base: &dyn DynSession,
+        branch: &dyn DynSession,
+        limit: usize,
+    ) -> Result<StateDiff, AgentError> {
+        let (a, b) = (base.state_json()?, branch.state_json()?);
+        Ok(diff(&a, &b, &self.spec.watch, &self.ignore, limit))
+    }
+
+    /// Checks the watched pointers on the tick-0 states and, under rule 8b, ignores what differs there.
+    fn initial(
+        &mut self,
+        base: &dyn DynSession,
+        branch: Option<&dyn DynSession>,
+    ) -> Result<(), AgentError> {
+        let a = base.state_json()?;
+        let b = branch.map_or_else(|| Ok(a.clone()), |b| b.state_json())?;
+        if let Some(w) = self
+            .spec
+            .watch
+            .iter()
+            .find(|w| a.pointer(w).is_none() && b.pointer(w).is_none())
+        {
+            let valid = a
+                .as_object()
+                .map(|o| o.keys().map(|k| format!("/{k}")).collect())
+                .unwrap_or_default();
+            let message = format!("watch pointer {w:?} names nothing in either tick-0 state");
+            return Err(AgentError {
+                code: ErrorCode::BadPointer,
+                message,
+                valid,
+            });
+        }
+        if !self.spec.ignore_initial {
+            return Ok(());
+        }
+        let (watch, ignore) = (&self.spec.watch, &self.spec.ignore);
+        let all = diff(&a, &b, watch, ignore, usize::MAX);
+        let covers =
+            |w: &String, p: &str| w == p || p.is_empty() || w.starts_with(&format!("{p}/"));
+        if let Some(w) = watch
+            .iter()
+            .find(|w| all.changes.iter().any(|c| covers(w, &c.pointer)))
+        {
+            return refuse(
+                ErrorCode::BadInputs,
+                format!("ignore_initial ignores all of watch pointer {w:?}"),
+            );
+        }
+        self.ignore
+            .extend(all.changes.into_iter().map(|c| c.pointer));
+        let diff = diff(&a, &b, watch, ignore, MAX_DIFF_ENTRIES);
+        self.diffs.push(TickDiff { tick: 0, diff });
+        Ok(())
+    }
+
     /// Compares both runs at `tick` and takes the diffs asked for there; `branch` is `None` while they are one run.
     fn compare(
         &mut self,
@@ -196,21 +273,23 @@ impl Found<'_> {
     ) -> Result<(), AgentError> {
         let mut wanted = self.spec.diff_at.contains(&tick);
         if let (None, Some(b)) = (&self.first, branch) {
-            let events = || tick > 0 && base.last_events() != b.last_events();
-            self.first = differ(tick, base.hash() != b.hash(), events);
+            let hashes = base.hash() != b.hash();
+            self.first = match self.state {
+                true if hashes && self.diff(base, b, 0)?.count > 0 => Some("state"),
+                true => None,
+                false if hashes => Some("hash"),
+                false => (tick > 0 && base.last_events() != b.last_events()).then_some("events"),
+            }
+            .map(|what| Divergence {
+                tick,
+                what: what.to_string(),
+            });
             wanted |= self.first.is_some();
         }
-        if wanted {
-            let diff = match branch {
-                Some(b) => diff(
-                    &base.state_json()?,
-                    &b.state_json()?,
-                    &[],
-                    &[],
-                    MAX_DIFF_ENTRIES,
-                ),
-                None => StateDiff::default(),
-            };
+        if wanted && !(tick == 0 && self.spec.ignore_initial) {
+            let diff = branch.map_or(Ok(StateDiff::default()), |b| {
+                self.diff(base, b, MAX_DIFF_ENTRIES)
+            })?;
             self.diffs.push(TickDiff { tick, diff });
         }
         Ok(())
@@ -232,11 +311,18 @@ pub fn run(
         false => Some(changed(entry, replay, &spec.sets)?),
     };
     let mut base = open_replay(entry, replay)?;
+    let state = !spec.watch.is_empty() || !spec.ignore.is_empty() || spec.ignore_initial;
+    let (ignore, first, diffs) = (spec.ignore.clone(), None, Vec::new());
     let mut found = Found {
         spec,
-        first: None,
-        diffs: Vec::new(),
+        state,
+        ignore,
+        first,
+        diffs,
     };
+    if state {
+        found.initial(base.as_ref(), branch.as_deref())?;
+    }
     found.compare(0, base.as_ref(), branch.as_deref())?;
     let (mut base_diverged, mut ui_rejected, mut failed) = (None, Vec::new(), None);
     run_ticks(base.as_mut(), until, progress, |base, done| {
