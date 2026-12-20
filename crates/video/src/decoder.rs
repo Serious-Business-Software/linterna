@@ -10,6 +10,7 @@ use crate::demux::{PageState, Piece};
 use crate::error::VideoError;
 use crate::headers::{ClipHeaders, Headers, scan};
 use crate::plane::{ChromaFormat, PlaneFrame};
+use crate::ycbcr::rgba;
 
 /// The decoding state of one clip: the frame decoder with its references, the display frame index it holds
 /// and the packet being joined across pages.
@@ -65,6 +66,8 @@ pub struct VideoDecoder {
     gop: (u32, u64),
     /// Target, keyframe frame and keyframe page offset to replay after a `Pending` read.
     resume: Option<(u32, u32, u64)>,
+    /// Planes of the last `frame_planes` call, reused by `frame`.
+    scratch: PlaneFrame,
     play: Play,
 }
 
@@ -96,6 +99,7 @@ impl VideoDecoder {
             eof: false,
             gop: (0, data_start),
             resume: None,
+            scratch: PlaneFrame::default(),
             play: Play {
                 frames,
                 current: None,
@@ -133,6 +137,17 @@ impl VideoDecoder {
             }
             other => other,
         }
+    }
+
+    /// Decodes display frame `frame` into `out` as RGBA8 (`width * height * 4`, alpha 255), reusing `out`'s
+    /// allocation: `frame_planes` followed by the integer BT.601 conversion. A frame at or past the end of the
+    /// clip clamps to the last display frame.
+    pub fn frame(&mut self, frame: u32, out: &mut Vec<u8>) -> Result<(), VideoError> {
+        let mut planes = std::mem::take(&mut self.scratch);
+        let decoded = self.frame_planes(frame, &mut planes);
+        rgba(&planes, out);
+        self.scratch = planes;
+        decoded
     }
 
     fn fill(&mut self, frame: u32, out: &mut PlaneFrame) -> Result<(), VideoError> {
@@ -280,21 +295,17 @@ impl VideoDecoder {
         let store = self.play.frames.reference_store();
         let chroma = ChromaFormat::of(self.theora.pf);
         let (sx, sy) = chroma.subsampling();
-        let (y_dims, c_dims) = self.theora.picture_plane_dims();
+        let y_dims = self.theora.picture_plane_dims().0;
         let (px, py) = (self.theora.picx as usize, self.theora.picy as usize);
-        let y = (px, py, y_dims.width as usize, y_dims.height as usize);
-        let c = (
-            px / sx,
-            py / sy,
-            c_dims.width as usize,
-            c_dims.height as usize,
-        );
+        let (w, h) = (y_dims.width as usize, y_dims.height as usize);
+        let y = (px, py, w, h);
+        let c = (px / sx, py / sy, w.div_ceil(sx), h.div_ceil(sy));
         let (sy_w, sc_w) = (store.dims_y.width as usize, store.dims_c.width as usize);
         crop_plane(&store.previous_y, sy_w, y, &mut out.y)?;
         crop_plane(&store.previous_cb, sc_w, c, &mut out.u)?;
         crop_plane(&store.previous_cr, sc_w, c, &mut out.v)?;
-        out.width = y_dims.width as u16;
-        out.height = y_dims.height as u16;
+        out.width = w as u16;
+        out.height = h as u16;
         out.chroma = chroma;
         Ok(())
     }

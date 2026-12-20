@@ -18,6 +18,7 @@ mod plane;
 mod probe;
 mod sha256;
 mod store;
+mod ycbcr;
 
 pub use bytes::{ClipBytes, sha256_bytes};
 pub use caps::*;
@@ -30,3 +31,4 @@ pub use plane::{ChromaFormat, PlaneFrame};
 pub use probe::{ClipProbe, probe};
 pub use sha256::sha256;
 pub use store::{ClipStore, verify_hash};
+pub use ycbcr::rgba;
