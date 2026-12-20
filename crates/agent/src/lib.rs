@@ -27,5 +27,7 @@ pub use registry::{DynSession, GameEntry, Registry, SNAPSHOT_EVERY, entry};
 
 /// The most ticks one `step` call may run.
 pub const MAX_STEP_TICKS: u32 = 1_000_000;
+/// The most sessions one engine keeps open at once; `open`, `fork`, `load` and a kept `branch` are refused past it.
+pub const MAX_SESSIONS: usize = 16;
 /// The highest tick `seek` accepts.
 pub const MAX_SEEK_TICK: u32 = 10_000_000;

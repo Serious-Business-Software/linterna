@@ -18,6 +18,8 @@ mod dragonbones_import_review_anim;
 mod dragonbones_import_review_r2;
 #[path = "../dragonbones_import_skins.rs"]
 mod dragonbones_import_skins;
+#[path = "../os9_android_backup_off.rs"]
+mod os9_android_backup_off;
 #[path = "../review_spine.rs"]
 mod review_spine;
 #[path = "../skel_assets.rs"]

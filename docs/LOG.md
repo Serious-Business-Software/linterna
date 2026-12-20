@@ -11098,3 +11098,10 @@ Plan: (1) the wasm-bindgen version read from a candidate's Cargo.lock reaches ro
 First failing test: `xtask/tests/gate_inputs_validated.rs` (`a_hostile_bindgen_version_is_refused`); failed with E0432 (unresolved imports) before implementation.
 
 Gate flags: `--allow-protected-edits xtask/src/gate/remote.rs --allow-protected-edits xtask/src/gate/env.rs --allow-protected-edits xtask/modal/gate.py` (judge code); `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
+## [OS-9] Security audit hardening
+
+Plan: (1) `runtime::saves::write_atomic` creates every slot file with mode 0600 on Unix, so the cloud device token in `linterna-cloud-auth.json` is owner-only, also when overwritten (the temporary file is renamed over the old one). (2) `agent::MAX_SESSIONS` (16): `open`, `fork`, `load` and a kept `branch` return `ErrorCode::Limit` naming the limit when 16 sessions are open. (3) The generated Android manifest sets `android:allowBackup="false"`. (6) The Cloudflare relay's `nameOk` rejects lone surrogates (`isWellFormed()`), and `docs/netplay-protocol.md` says so. Not done: (5) `ios_native::scene::set_view` still takes a raw pointer in a safe function (the fix needs `raw-window-handle` approved as a dependency of `ios_native` first, which is its own gated step), and (4) the iOS Run Script still forwards `SSH_AUTH_SOCK`, because the frozen `xtask/tests/ios_fixture_project.rs` asserts it.
+
+Tests: `crates/runtime/tests/os9_save_slot_mode.rs` (`a_new_slot_file_is_owner_only`, `an_overwritten_slot_file_stays_owner_only`, red on the parent by assertion), `crates/agent/tests/os9_session_cap.rs` (`the_session_limit_is_sixteen`, `open_past_the_session_limit_is_refused_with_the_limit_named`, `fork_past_the_session_limit_is_refused_and_close_makes_room`, red on the parent by missing `MAX_SESSIONS`), `crates/devtools/tests/os9_android_backup_off.rs` (`the_generated_manifest_turns_auto_backup_off`, red on the parent by assertion), `cloud/netplay-relay/test/names.test.ts` (not run under vitest, no node dependencies installed; `nameOk` checked directly with Node).
+
+Results: see the commit; See the commit.

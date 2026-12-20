@@ -16,6 +16,9 @@ impl Engine {
         keep: bool,
         progress: &dyn Progress,
     ) -> Result<Response, AgentError> {
+        if keep {
+            self.room_for_session()?;
+        }
         let replay = match (path, session) {
             (Some(path), None) => read_replay(&self.resolve(path)?)?,
             (None, Some(id)) => self.session(id)?.record(),

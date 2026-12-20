@@ -36,7 +36,7 @@ Within 5 seconds of the socket opening, the client sends `hello`. Until the serv
 
 - `protocol`: 1. A server that speaks another version answers `protocol`.
 - `game`: the game's name, 1 to 32 bytes of `a` to `z`, `0` to `9`, `_` and `-`. A joiner whose game differs from the room's is refused with `wrong_game`.
-- `name`: the display name, 1 to 24 characters counted in Unicode scalar values (Rust `chars()`, JavaScript `[...name].length`), no characters of general category Cc (U+0000 to U+001F and U+007F to U+009F), not unique, shown only to the room.
+- `name`: the display name, 1 to 24 characters counted in Unicode scalar values (Rust `chars()`, JavaScript `[...name].length`), no characters of general category Cc (U+0000 to U+001F and U+007F to U+009F), no lone surrogates (a JSON escape such as `\ud800` is refused; JavaScript relays check `isWellFormed()`), not unique, shown only to the room.
 - `slots`: how many player slots this member wants, 1 to 4. Version 1 refuses 0 (a spectator) with `spectators_unsupported`.
 - `max_slots`: the game's most player slots (its `Netplay` maximum), 1 to 4, at least `slots`. The room keeps its creator's value and refuses a join that would take the room past it with `room_full`. A joiner's value is checked for range only.
 - `links`: the direct links this build can open (bit 0 WebRTC, bit 1 UDP on the LAN). Version 1 uses the relay only and passes the value on to the other members unchanged.

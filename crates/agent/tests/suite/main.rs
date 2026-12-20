@@ -56,6 +56,8 @@ mod goals_tick_cap;
 mod inputs_unknown_fields;
 #[path = "../mouse_inputs_parse.rs"]
 mod mouse_inputs_parse;
+#[path = "../os9_session_cap.rs"]
+mod os9_session_cap;
 #[path = "../pointer_and_parse.rs"]
 mod pointer_and_parse;
 #[path = "../query_changed.rs"]

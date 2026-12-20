@@ -53,8 +53,10 @@ export function randomCode(): string {
 
 const isInt = (v: unknown, max: number): v is number => typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max;
 
-/** A display name: 1 to 24 scalar values, none of general category Cc. */
+/** A display name: 1 to 24 scalar values, none of general category Cc, and no lone surrogate (JSON text can carry one,
+ * but the Rust clients reject its re-serialised escape and would drop out of the room). */
 export function nameOk(name: string): boolean {
+  if (!name.isWellFormed()) return false;
   const chars = [...name];
   return chars.length >= 1 && chars.length <= MAX_NAME_CHARS && !chars.some((c) => /\p{Cc}/u.test(c));
 }

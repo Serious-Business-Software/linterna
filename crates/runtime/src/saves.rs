@@ -103,9 +103,12 @@ fn write_atomic(dir: &Path, path: &Path, stem: &str, bytes: &[u8]) -> std::io::R
     let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     let temp = dir.join(format!(".{stem}.{}.{seq}.tmp", std::process::id()));
     // The file closes at the end of this block, before the rename.
-    let result = OpenOptions::new()
-        .write(true)
-        .create_new(true)
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    // Slots can hold a credential (the cloud device token), so only the owner may read them.
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let result = options
         .open(&temp)
         .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
         .and_then(|()| fs::rename(&temp, path));

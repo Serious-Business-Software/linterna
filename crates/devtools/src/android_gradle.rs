@@ -185,7 +185,7 @@ const ANDROID_MANIFEST: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>
     <uses-feature android:name=\"android.hardware.gamepad\" android:required=\"false\" />
 
     <application
-        android:allowBackup=\"true\"
+        android:allowBackup=\"false\"
         android:icon=\"@mipmap/ic_launcher\"
         android:label=\"@string/app_name\"
         android:roundIcon=\"@mipmap/ic_launcher_round\"

@@ -25,7 +25,7 @@ use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
 use crate::{
     AgentError, BotInfo, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK,
-    MAX_STEP_TICKS, Registry, Response, StepInputs, UiRejected,
+    MAX_SESSIONS, MAX_STEP_TICKS, Registry, Response, StepInputs, UiRejected,
 };
 
 /// How often, in ticks, a long `step` reports progress (it also reports at the end).
@@ -172,7 +172,10 @@ impl Engine {
                 seed,
                 config,
                 sets,
-            } => self.open(&game, seed, config, &sets),
+            } => {
+                self.room_for_session()?;
+                self.open(&game, seed, config, &sets)
+            }
             Command::Step {
                 session,
                 ticks,
@@ -224,6 +227,7 @@ impl Engine {
                 Ok(Response::Closed)
             }
             Command::Fork { session } => {
+                self.room_for_session()?;
                 let fork = self.session(&session)?.fork();
                 let response = Response::Opened {
                     session: String::new(),
@@ -348,6 +352,18 @@ impl Engine {
         })
     }
 
+    /// Refuses a new session when [`MAX_SESSIONS`] are already open, so repeated `open` or `fork` cannot use up memory.
+    pub(crate) fn room_for_session(&self) -> Result<(), AgentError> {
+        if self.sessions.len() >= MAX_SESSIONS {
+            let message = format!(
+                "{} sessions are open, which is the limit of {MAX_SESSIONS}; close one first",
+                self.sessions.len()
+            );
+            return Err(error(ErrorCode::Limit, message));
+        }
+        Ok(())
+    }
+
     /// Stores `session` under a fresh id and returns `response` with that id filled in.
     fn adopt(&mut self, session: Box<dyn DynSession>, mut response: Response) -> Response {
         let id = format!("s{}", self.next_id);
@@ -382,6 +398,7 @@ impl Engine {
         tick: Option<u32>,
         progress: &dyn Progress,
     ) -> Result<Response, AgentError> {
+        self.room_for_session()?;
         let replay = read_replay(&self.resolve(path)?)?;
         supported(&replay)?;
         let entry = self.replay_entry(&replay)?;
