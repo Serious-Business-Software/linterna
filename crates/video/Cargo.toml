@@ -22,6 +22,7 @@ thiserror = "2"
 oxideav-theora = "0.0.14"
 oxideav-core = "0.1.44"
 ogg = "0.9.2"
+lewton = "0.10"
 
 [dev-dependencies]
 # The test clip's Vorbis sound track; a dev-dependency because only the generator and tests encode.

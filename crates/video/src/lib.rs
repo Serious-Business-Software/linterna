@@ -6,6 +6,7 @@
 //! streamed in `READ_BUFFER` chunks and never loaded whole.
 #![forbid(unsafe_code)]
 
+mod audio;
 mod bytes;
 mod caps;
 mod cursor;
@@ -20,6 +21,7 @@ mod sha256;
 mod store;
 mod ycbcr;
 
+pub use audio::AudioDecoder;
 pub use bytes::{ClipBytes, sha256_bytes};
 pub use caps::*;
 pub use cursor::BytesCursor;
