@@ -18,6 +18,8 @@ pub mod goals_tune;
 pub mod mcp;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod online;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod online_window;
 pub mod overrides;
 pub mod particles_preview;
 pub mod registry;

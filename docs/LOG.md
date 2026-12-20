@@ -10212,3 +10212,11 @@ Plan: `linterna netplay-server [--bind ADDR] [--port N]` runs the development re
 First failing test: `crates/app/tests/online_cli.rs` failed both tests on `OP-6c`: `netplay-server` and `online` were unknown subcommands, so no `listening` line arrived (the test's reader ends at once when the process exits) and the unknown game was not refused with "does not play online".
 
 Results: `cargo test -p app --test app_tests online_` (2 passed: two `linterna online --headless` processes through a `linterna netplay-server` process print the same confirmed hash after tick 180), `cargo test -p netplay --test netplay_tests` (139 passed), `cargo clippy -p app -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-8a] Online window keys and title
+
+Plan: the online window's pure parts (`app::online_window`): `online_inputs` maps the keyboard onto the one slot this member owns (rule 11) so either W/S or the arrows play, player 1's keys winning when both are held; `online_title` shows `connecting`, then the code as `K7M-Q2X` while waiting, then tick, round trip and input delay, then how the match ended.
+
+First failing test: `crates/app/tests/online_runner.rs` did not compile on `OP-7` (no `app::online_window`).
+
+Results: `cargo test -p app --test app_tests online_` (4 passed), `cargo clippy -p app --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
