@@ -6,9 +6,9 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// Every command name, as the `command` field spells it.
-pub const COMMAND_NAMES: [&str; 17] = [
+pub const COMMAND_NAMES: [&str; 18] = [
     "games", "schema", "open", "step", "seek", "state", "capture", "hash", "fork", "save", "load",
-    "verify", "repro", "close", "ui", "goals", "query",
+    "verify", "repro", "close", "ui", "goals", "query", "branch",
 ];
 
 const INPUT_SHAPES: &str =
@@ -37,11 +37,16 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
         }
     };
     let mut navigate = Vec::new();
-    if name == "step"
+    if (name == "step" || name == "branch")
         && let Some(inputs) = value.get_mut("inputs")
     {
         navigate = sugar(inputs)?;
         check_inputs(inputs)?;
+    }
+    if name == "branch" && navigate.iter().any(Option::is_some) {
+        let message =
+            "branch inputs cannot navigate (it needs each tick's state); activate a widget by key";
+        return Err(bad(message.to_string(), Vec::new()));
     }
     let command = Command::deserialize(&value)
         .map_err(|e| bad(format!("command {name:?}: {e}"), Vec::new()))?;

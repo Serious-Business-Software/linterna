@@ -68,6 +68,33 @@ pub enum Command {
     Load { path: PathBuf, tick: Option<u32> },
     /// Re-run a replay file and report the first tick that differs.
     Verify { path: PathBuf },
+    /// Rewind, change, branch: re-run a replay (a file by `path`, or an open `session`'s recording) beside a copy
+    /// with its config changed by `sets` (from tick 0) and/or its inputs replaced from tick `at` for `ticks` ticks,
+    /// to `until`, and report the first tick the two runs differ and diffs of their states at the divergence and at
+    /// `diff_at`. `watch` and `ignore` (JSON pointers) or `ignore_initial` judge the runs by chosen state instead of
+    /// the whole state's hash, which a config change needs to be judged by its effects. `keep` keeps the branch as a
+    /// new session.
+    Branch {
+        path: Option<PathBuf>,
+        session: Option<String>,
+        #[serde(default)]
+        sets: Vec<String>,
+        #[serde(default)]
+        at: u32,
+        inputs: Option<StepInputs>,
+        ticks: Option<u32>,
+        until: Option<u32>,
+        #[serde(default)]
+        diff_at: Vec<u32>,
+        #[serde(default)]
+        watch: Vec<String>,
+        #[serde(default)]
+        ignore: Vec<String>,
+        #[serde(default)]
+        ignore_initial: bool,
+        #[serde(default)]
+        keep: bool,
+    },
     /// Turn a bug report (an F9 report folder or its bundle.json) into a regression test: check it reproduces bit
     /// for bit, then write `bug_<game>_t<tick>.rs` and its bundle into `tests` (default `tests`). With `expect`, a
     /// replay query such as "/alive == true", the test asserts it at the report tick and fails until the bug is
@@ -236,6 +263,12 @@ pub enum Response {
         ok: bool,
         tick: Option<u32>,
         what: Option<String>,
+    },
+    /// The answer to `branch`: where the runs part and how their states differ, and the kept branch's id.
+    Branched {
+        #[serde(flatten)]
+        report: crate::branch::BranchReport,
+        session: Option<String>,
     },
     /// The answer to `repro`. When a state's hash differs from the report's, `reproduced` is false, `diverged_at`
     /// names that tick and nothing is written. `fails_now` says whether the expectation fails at the report tick

@@ -14,6 +14,8 @@ mod agents_lay_out_portrait_games;
 mod agents_list_and_drive_widgets;
 #[path = "../agents_query_widgets.rs"]
 mod agents_query_widgets;
+#[path = "../branch_command.rs"]
+mod branch_command;
 #[path = "../branch_run.rs"]
 mod branch_run;
 #[path = "../branch_state.rs"]

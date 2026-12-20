@@ -18,7 +18,7 @@ use tokio::runtime::Handle;
 use tokio::sync::Mutex;
 
 /// Each command's tool name and the response tag it answers with.
-const TOOLS: [(&str, &str); 17] = [
+const TOOLS: [(&str, &str); 18] = [
     ("games", "games"),
     ("schema", "schema"),
     ("open", "opened"),
@@ -31,6 +31,7 @@ const TOOLS: [(&str, &str); 17] = [
     ("save", "saved"),
     ("load", "opened"),
     ("verify", "verified"),
+    ("branch", "branched"),
     ("repro", "reproduced"),
     ("close", "closed"),
     ("ui", "ui"),
@@ -48,6 +49,9 @@ slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick
 pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. \
 `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
 `save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
+`branch` re-runs a replay (a `path` or an open `session`) beside a copy with its config changed by `sets` and/or its \
+inputs replaced from tick `at`, and reports the first tick they differ and diffs of named state; a config change needs \
+`watch`, `ignore` or `ignore_initial` to be judged by its effects, since games keep their tuning in their state. \
 `repro` turns a bug report (a report folder or its bundle.json) into a regression test in a tests folder: it checks \
 the report reproduces bit for bit, then writes a test that pins its hash, or with `expect` (a query such as \
 \"/alive == true\") one that asserts it at the report tick and fails until the bug is fixed. \
@@ -258,6 +262,16 @@ fn summary(r: &Response) -> String {
             tick.unwrap_or(0),
             what.as_deref().unwrap_or("")
         ),
+        Response::Branched { report, session } => {
+            let parted = match &report.first_divergence {
+                Some(d) => format!("the runs part at tick {} ({})", d.tick, d.what),
+                None => format!("the runs agree through tick {}", report.until),
+            };
+            match session {
+                Some(id) => format!("{parted}; the branch is {id}"),
+                None => parted,
+            }
+        }
         Response::Reproduced { message, .. } => message.lines().collect::<Vec<_>>().join("; "),
         Response::Closed => "closed".into(),
         Response::Ui { tick, widgets, .. } => {

@@ -17,7 +17,7 @@ fn the_ui_command_brings_the_protocol_to_fifteen_commands_and_twelve_responses()
         env: None,
     };
     assert!(matches!(ui, Command::Ui { .. }));
-    assert_eq!(variants(&schemars::schema_for!(Command)), 17);
-    assert_eq!(variants(&schemars::schema_for!(Response)), 14);
-    assert_eq!(agent::parse::COMMAND_NAMES.len(), 17);
+    assert_eq!(variants(&schemars::schema_for!(Command)), 18);
+    assert_eq!(variants(&schemars::schema_for!(Response)), 15);
+    assert_eq!(agent::parse::COMMAND_NAMES.len(), 18);
 }

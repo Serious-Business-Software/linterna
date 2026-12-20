@@ -128,6 +128,8 @@ mod launch_replays;
 mod legacy_physics_baseline;
 #[path = "../mcp.rs"]
 mod mcp;
+#[path = "../mcp_branch_tool.rs"]
+mod mcp_branch_tool;
 #[path = "../mcp_error_text.rs"]
 mod mcp_error_text;
 #[path = "../mcp_lantern_acceptance.rs"]

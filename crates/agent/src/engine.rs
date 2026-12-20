@@ -8,6 +8,7 @@
 //! game replay, new files are written through a `create_new` temporary file and a rename, and a replay that does
 //! not parse is reported by path, line and column, never by its contents.
 
+mod branch;
 pub mod goals;
 mod query;
 mod repro;
@@ -250,6 +251,33 @@ impl Engine {
                 from,
                 to,
             } => self.query(&path, &questions, from, to, progress),
+            Command::Branch {
+                path,
+                session,
+                sets,
+                at,
+                inputs,
+                ticks,
+                until,
+                diff_at,
+                watch,
+                ignore,
+                ignore_initial,
+                keep,
+            } => {
+                let spec = crate::branch::BranchSpec {
+                    sets,
+                    at,
+                    inputs,
+                    ticks,
+                    until,
+                    diff_at,
+                    watch,
+                    ignore,
+                    ignore_initial,
+                };
+                self.branch(path.as_deref(), session.as_deref(), &spec, keep, progress)
+            }
             Command::Repro {
                 path,
                 tests,
@@ -324,8 +352,10 @@ impl Engine {
     fn adopt(&mut self, session: Box<dyn DynSession>, mut response: Response) -> Response {
         let id = format!("s{}", self.next_id);
         self.next_id += 1;
-        if let Response::Opened { session: slot, .. } = &mut response {
-            slot.clone_from(&id);
+        match &mut response {
+            Response::Opened { session: slot, .. } => slot.clone_from(&id),
+            Response::Branched { session: slot, .. } => *slot = Some(id.clone()),
+            _ => {}
         }
         self.sessions.push((id, session));
         response
