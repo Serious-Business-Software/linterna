@@ -55,11 +55,29 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         driver: Option<LaunchDriver<S, C>>,
         snapshot_every: u32,
     ) -> Result<Self, SessionError> {
+        LiveSession::live_at(config, seed, driver, snapshot_every, 0)
+    }
+
+    /// [`LiveSession::live`] with the first session at `entry`, as a link asks (a page's `?entry=`): its launch
+    /// context, and so its replay, records the entry. Later sessions start as usual. An entry other than 0 needs a
+    /// driver (a game with launch contexts).
+    pub fn live_at(
+        config: serde_json::Value,
+        seed: u32,
+        driver: Option<LaunchDriver<S, C>>,
+        snapshot_every: u32,
+        entry: u32,
+    ) -> Result<Self, SessionError> {
+        if driver.is_none() && entry != 0 {
+            return Err(SessionError::Config(format!(
+                "entry {entry} needs a game with launch contexts"
+            )));
+        }
         let session = Session::from_json(config.clone(), seed, snapshot_every)?;
         let mut live = LiveSession::with(session, config, seed, snapshot_every);
         if let Some(driver) = driver {
             live.driver = Some(driver);
-            live.session = live.launch(0)?;
+            live.session = live.launch(entry)?;
         }
         Ok(live)
     }
@@ -71,9 +89,19 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         driver: Option<LaunchDriver<S, C>>,
         snapshot_every: u32,
     ) -> Result<Self, SessionError> {
+        LiveSession::from_session_at(session, driver, snapshot_every, 0)
+    }
+
+    /// [`LiveSession::from_session`] with the first session at `entry` (see [`LiveSession::live_at`]).
+    pub fn from_session_at(
+        session: Session<G>,
+        driver: Option<LaunchDriver<S, C>>,
+        snapshot_every: u32,
+        entry: u32,
+    ) -> Result<Self, SessionError> {
         let record = session.record();
-        if driver.is_some() {
-            return LiveSession::live(record.config, record.seed, driver, snapshot_every);
+        if driver.is_some() || entry != 0 {
+            return LiveSession::live_at(record.config, record.seed, driver, snapshot_every, entry);
         }
         Ok(LiveSession::with(
             session,

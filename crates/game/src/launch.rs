@@ -195,6 +195,32 @@ pub const PROFILE: &str = "launch.profile";
 /// The event kind [`TickCtx::end_session`] emits: `id` is the next session's entry point.
 pub const END_SESSION: &str = "launch.end_session";
 
+/// The entry point `name` stands for among `G::LAUNCH_ENTRIES`, for a host starting a session from a link. Refused,
+/// with the reason and the valid names, for a game without `LAUNCH_CONTEXT` or a name it does not declare.
+pub fn entry_named<G: crate::Game>(name: &str) -> Result<u32, String> {
+    if !G::LAUNCH_CONTEXT {
+        return Err(format!(
+            "{} has no launch context, so it cannot start at entry {name:?}",
+            G::NAME
+        ));
+    }
+    if let Some(&(_, entry)) = G::LAUNCH_ENTRIES.iter().find(|(n, _)| *n == name) {
+        return Ok(entry);
+    }
+    let names: Vec<&str> = G::LAUNCH_ENTRIES.iter().map(|(n, _)| *n).collect();
+    Err(match names.is_empty() {
+        true => format!(
+            "unknown entry {name:?}: {} declares no entries (Game::LAUNCH_ENTRIES)",
+            G::NAME
+        ),
+        false => format!(
+            "unknown entry {name:?} for {}; valid entries: {}",
+            G::NAME,
+            names.join(", ")
+        ),
+    })
+}
+
 impl TickCtx {
     /// Asks the host to save `Game::profile(state)` after this tick. Replays and headless runs save nothing.
     pub fn save_profile(&mut self) {

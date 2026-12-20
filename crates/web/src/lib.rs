@@ -231,10 +231,53 @@ pub fn start_online(
     result
 }
 
+/// [`start`] with the first session at the launch entry `entry` names among the game's `Game::LAUNCH_ENTRIES`, for
+/// a link that starts a mode (a page passes its `?entry=` query parameter). The entry is in the session's launch
+/// context, so its replay holds it, as on the desktop. An entry the game does not declare, or any entry for a game
+/// without launch contexts, is refused with the valid names and nothing starts.
+#[wasm_bindgen]
+pub fn start_at_entry(
+    canvas_id: &str,
+    game: &str,
+    seed: u32,
+    sets: Vec<String>,
+    entry: &str,
+) -> Result<(), wasm_bindgen::JsValue> {
+    launch_entry(game, entry)?;
+    #[cfg(target_arch = "wasm32")]
+    let result = player::start_at_entry(canvas_id, game, seed, sets, entry)
+        .map_err(|e| format!("{e:#}").into());
+    #[cfg(not(target_arch = "wasm32"))]
+    let result = {
+        let _ = (canvas_id, seed, sets);
+        Err("the browser build only runs on wasm32".into())
+    };
+    result
+}
+
 /// The online match's status as JSON (`online::status_json`): `{"phase": "idle", ...}` before `start_online`.
 #[wasm_bindgen]
 pub fn online_status() -> String {
     online::online_status()
+}
+
+/// The entry point `entry` names for the game called `game_name` (see [`start_at_entry`]), or why it is refused.
+pub fn launch_entry(game_name: &str, entry: &str) -> Result<u32, String> {
+    use game::launch::entry_named;
+    match game_name {
+        #[cfg(feature = "pong")]
+        "pong" => entry_named::<pong::Pong>(entry),
+        #[cfg(feature = "lantern")]
+        "lantern" => entry_named::<lantern::Lantern>(entry),
+        #[cfg(feature = "playground")]
+        "playground" => entry_named::<playground::Playground>(entry),
+        #[cfg(feature = "teatime")]
+        "teatime" => entry_named::<teatime::Teatime>(entry),
+        other => match registry::registered(other) {
+            Some(g) => (g.entry_named)(entry),
+            None => Err(registry::unknown(other)),
+        },
+    }
 }
 
 /// Teatime's built-in default config.

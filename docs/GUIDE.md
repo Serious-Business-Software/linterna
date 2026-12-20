@@ -679,6 +679,24 @@ The profile is a JSON document the engine keeps but never reads. `ctx.save_profi
 
 `ctx.end_session(entry)` ends the session after this tick: the host saves first, then starts a new session with that entry, today's date, the latest profile and a new seed. The game must make sense when a host keeps playing the same session instead (the agent tools and headless runs do). The host also starts a new session with entry 0 by itself when the date changes or after a background of at least `BACKGROUND_RESTART_SECS` (30 minutes by default, counting device sleep), but only while `restartable(state)` is true, so a run in progress is never cut short: it restarts at the first restartable moment after the run ends.
 
+A link can start the first session at an entry point. Name the entries a host may start at in `LAUNCH_ENTRIES` (entry 0 needs no name):
+
+```rust
+const LAUNCH_ENTRIES: &'static [(&'static str, u32)] = &[("daily", DAILY)];
+```
+
+A web page then starts the game with `start_at_entry` instead of `start`, passing the name, for example from its address (`play.html?entry=daily`):
+
+```js
+import init, { start, start_at_entry } from "./linterna_web.js";
+await init();
+const entry = new URLSearchParams(location.search).get("entry");
+if (entry) start_at_entry("game", "coin-rush", seed, [], entry);
+else start("game", "coin-rush", seed, []);
+```
+
+The name is checked against `LAUNCH_ENTRIES` before anything starts: an unknown name, or any entry for a game without `LAUNCH_CONTEXT`, throws an error that lists the valid names (`web::launch_entry(game, name)` gives the same answer, and `linterna::game::launch::entry_named::<G>(name)` for a type). The entry is in the first session's launch context, so its replay holds it; sessions after it start as usual (entry 0 after a date change or a long background, or whatever `end_session` names).
+
 Each new session gets a fresh seed from the device, unless `linterna::play(config).seed(n)` sets one (then every session gets `n`); `linterna play` keeps its `--seed`. Capabilities are `Capabilities::none()` (no motion, no haptic patterns, microphone `Absent`) until the engine reads real sensors and permissions; `linterna::play(config).capabilities(caps)` tells the game a set for trying its paths on a development machine. The web always reports none.
 
 The profile lives where the achievements do: the `linterna-profile-<name>` slot in the saves folder (`progress_saves` moves it, `None` keeps nothing), beside the config for `linterna play`, and `localStorage` under `linterna.profile.<name>` on the web. Set-aside copies are kept, never replaced: in `localStorage` they accumulate under `linterna.profile.<name>.unreadable`, `.unreadable-2` and so on until the page's storage is cleared, and on desktop and iOS beside the save, up to 1,000. Replays, headless runs and the agent tools never write it. A game under `Shell` does not get a launch context. A replay of a launched session is version 2 and carries the context in its `launch` field; replays of other games stay version 1, byte for byte as before.

@@ -60,6 +60,22 @@ thread_local! {
     static BINDINGS: RefCell<(u64, ActionMap)> = RefCell::new((0, ActionMap::default()));
     static RUNNING_GAME: RefCell<Option<String>> = const { RefCell::new(None) };
     static RESTART: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
+    /// The launch entry `start_at_entry` asked for, by name, taken by `run`.
+    static ENTRY: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+/// [`start`] with the first session at the launch entry `entry` names (checked against the game's entries).
+pub fn start_at_entry(
+    canvas_id: &str,
+    game: &str,
+    seed: u32,
+    sets: Vec<String>,
+    entry: &str,
+) -> anyhow::Result<()> {
+    ENTRY.with(|e| *e.borrow_mut() = Some(entry.to_string()));
+    let started = start(canvas_id, game, seed, sets);
+    ENTRY.with(|e| e.borrow_mut().take());
+    started
 }
 
 /// Validates restart overrides against the running game and queues them for the next frame.
@@ -899,6 +915,11 @@ fn run_with<G: Game + 'static>(
     (audio, audio_unlock, use_shell_bindings, force_unattended): ShellArgs,
     saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
 ) -> anyhow::Result<()> {
+    let entry = ENTRY.with(|e| e.borrow_mut().take());
+    let entry = entry
+        .map(|name| game::launch::entry_named::<G>(&name))
+        .transpose()
+        .map_err(|e| anyhow::anyhow!(e))?;
     let mut attended = !force_unattended && crate::attended(&sets);
     let common = Common {
         seed,
@@ -916,7 +937,9 @@ fn run_with<G: Game + 'static>(
         }
         None => {
             let session = session_at::<G>(default_config, &common, 0)?;
-            let live = Live::<G>::from_session(session, web_driver::<G>(), SNAPSHOT_EVERY)?;
+            let entry = entry.unwrap_or(0);
+            let live =
+                Live::<G>::from_session_at(session, web_driver::<G>(), SNAPSHOT_EVERY, entry)?;
             (live, crate::moment::MomentPlay::live())
         }
     };

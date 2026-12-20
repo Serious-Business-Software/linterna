@@ -143,6 +143,11 @@ pub trait Game: Sized {
     /// A background of at least this many seconds lets a host start a new session at the next restartable point
     /// ([`Game::restartable`]). 30 minutes by default. Sessions never read it.
     const BACKGROUND_RESTART_SECS: u32 = 1800;
+    /// The entry points a host may start the first session at by name, besides entry 0, for a link such as a web
+    /// page's `?entry=daily` (`web::start_at_entry`): `&[("daily", DAILY)]`. Empty by default; only games with
+    /// `LAUNCH_CONTEXT` take one ([`launch::entry_named`]). The entry is in the session's launch context, so its
+    /// replay holds it. Sessions never read this list.
+    const LAUNCH_ENTRIES: &'static [(&'static str, u32)] = &[];
     /// Online play. Off by default; sessions, hashing and replays never read it.
     const NETPLAY: Netplay = Netplay::OFF;
     /// The config an online match uses, given the room host's config (rule 2). Identity by default; a game whose

@@ -72,6 +72,8 @@ mod touch_capture;
 mod web_audio_unlock;
 #[path = "../web_build_resolves_like_desktop.rs"]
 mod web_build_resolves_like_desktop;
+#[path = "../web_launch_entry.rs"]
+mod web_launch_entry;
 #[path = "../web_pad_resync.rs"]
 mod web_pad_resync;
 #[path = "../web_pad_snapshots.rs"]

@@ -30,6 +30,7 @@ pub struct GameEntry {
     pub(crate) replay_hash: fn(&str) -> Result<String, String>,
     pub(crate) save_hash: fn(&str) -> Result<String, String>,
     pub(crate) open_moment: OpenMomentFn,
+    pub(crate) entry_named: fn(&str) -> Result<u32, String>,
 }
 
 /// Opens a moment link (with the fetched file's text for a `file` link) for one game type.
@@ -54,6 +55,7 @@ impl GameEntry {
             replay_hash: crate::replay_hash::<G>,
             save_hash: crate::shell_save_hash::<G>,
             open_moment: crate::moment::moment_report::<G>,
+            entry_named: game::launch::entry_named::<G>,
         }
     }
 
@@ -81,6 +83,7 @@ impl GameEntry {
             run: crate::player::run::<game::Shell<G>>,
             validate_restart: crate::validate_restart::<game::Shell<G>>,
             open_moment: crate::moment::moment_report::<game::Shell<G>>,
+            entry_named: game::launch::entry_named::<game::Shell<G>>,
             ..GameEntry::new::<G>(name, config)
         }
     }

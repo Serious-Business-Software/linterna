@@ -10773,3 +10773,13 @@ Changed tests: `crates/render/tests/text_frame.rs` asserted that 17 px text draw
 Results: `cargo test -p render --test render_tests` (380 passed); `cargo test -p game -p ui` (491 and 199 passed); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/render/tests/text_frame.rs --allow-protected-edits crates/render/tests/describe_text.rs` (both asserted the silent drop this step removes).
+
+## [WG-3] A web page starts a game at a launch entry
+
+Plan: a page could not pass a launch `entry`, so a "daily run" link could not start a mode (Saltmarrow's engine gap). A game names the entries a host may start at with `Game::LAUNCH_ENTRIES` (`&[("daily", DAILY)]`, empty by default; entry 0 needs no name), and `game::launch::entry_named::<G>(name)` resolves a name, refusing a game without `LAUNCH_CONTEXT` or an undeclared name with the valid names. `LiveSession::live_at` and `from_session_at` start the first session at an entry through the driver's `next_launch(entry)`, so the launch context, and the replay, record it; later sessions cycle as before, and an entry other than 0 without a driver is refused. The web crate gains `start_at_entry(canvas, game, seed, sets, entry)` (a JS API; the page reads `?entry=` from its address) and `launch_entry(game, name)`; `GameEntry` keeps its game's `entry_named`, and the player checks the name against the game type before the session starts, so an unknown name throws and nothing starts. GUIDE: the daily runs section shows the declaration and the page code.
+
+First failing test: `crates/web/tests/web_launch_entry.rs` (declared names resolve and others are refused listing `daily, practice`; a game without launch contexts and an unknown game are refused; a session started at `daily` has entry 1 in its state, its launch context and its replay, which replays at entry 1; entry 0 starts normally; an entry without a driver is refused). On the parent it does not compile (`E0432`/`E0407`: no `entry_named`, `LAUNCH_ENTRIES`, `launch_entry` or `from_session_at`).
+
+Results: `cargo test -p web --test web_tests web_launch_entry` (3 passed); `cargo test --workspace` with `LINTERNA_NO_DEVICES=1` over WG-1 to WG-3 (245 test binaries, all ok); `cargo clippy -p web -p runtime -p game --all-targets -- -D warnings` (pass); `cargo clippy -p web --target wasm32-unknown-unknown` (builds; only the older `return` warning); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
