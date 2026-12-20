@@ -10026,3 +10026,13 @@ First failing test: `crates/world/tests/rooms_reach.rs` (on hand-drawn maps: a l
 Results: `cargo test -p world --test world_tests rooms_` (32 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-6b] Start, exit, two-way and the template fit checks
+
+Plan: room generator contract rules 9 (fit part), 24 and 24a. `object_cell` gives an object's cell, `(floor(x + width / 2), ceil(y + height) - 1)`. `check_level(level, movement, two_way)` builds the `ReachGrid` over `bounds` with the rooms as the mask, takes the start from the entrance's (node 0) first `player` spawn, else its first `waypoint`, else its first node in row order, searches, and takes the exit nodes from the exit room (the main-path node with no main-path child): its first `waypoint`'s node, else every node in it. `Level::exit` is the exit node with the fewest steps (row order on ties), `path_steps` that count and `reachable_cells` the reached nodes. Every required room (and the exit room) needs a reached node, or every waypoint node when it has waypoints; with `two_way` the node must also reach the exit, found by a breadth-first search over the kept moves reversed (a counting sort by target). Failures name the room by node and template and say whether it is not reached or cannot get back. Under `Movement::None` only the entrance and exit rooms are read, top-down, so a 4,096 by 4,096 level costs nothing. `check_spots` (called from `Recipe::check_templates` for usable templates, as `RoomError::Recipe { field: "movement" }`) refuses a `player` spawn or `waypoint` whose cell does not fit the player or, in a platformer, whose landing leaves the template, checked against the non-variant collision layers plus the object's own option with the cells around the template open.
+
+First failing test: `crates/world/tests/rooms_reach_rooms.rs` (object cells; top-down equals `TileMap::reachable` with no-room cells solid; start, exit, path steps and reached cells of a three-room level; an unreached required room fails naming it and an optional one does not; `Movement::None` checks nothing but finds the start and exit; every waypoint must be reached and the exit's waypoint is the exit; the start order; a one-way drop into a required room fails `two_way` and passes without it; spots that do not fit or fall out of their template are refused, a spot in mid-air that lands inside is fine). On the parent it does not compile (`E0432`, no `check_level`, `check_spots` or `object_cell` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (41 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

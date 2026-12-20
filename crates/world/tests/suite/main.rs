@@ -110,6 +110,8 @@ mod rooms_graph;
 mod rooms_place;
 #[path = "../rooms_reach.rs"]
 mod rooms_reach;
+#[path = "../rooms_reach_rooms.rs"]
+mod rooms_reach_rooms;
 #[path = "../rooms_recipe.rs"]
 mod rooms_recipe;
 #[path = "../rooms_stitch.rs"]

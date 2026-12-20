@@ -12,6 +12,7 @@ mod reach;
 mod recipe;
 mod stitch;
 mod template;
+mod traverse;
 
 pub use check::TemplateSet;
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
@@ -29,6 +30,7 @@ pub use template::{
     Door, MAX_DOOR_WIDTH, MAX_TEMPLATE_SIDE, MIN_TEMPLATE_SIDE, ObjectKind, RoomTemplate, Side,
     TemplateLayer, TemplateObject,
 };
+pub use traverse::{check_level, check_spots, object_cell};
 
 use std::fmt;
 

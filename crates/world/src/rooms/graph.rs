@@ -76,6 +76,10 @@ impl Recipe {
                     let message = format!("template {:?} names the missing table {table:?}", t.id);
                     return Err(RoomError::recipe("tables", message));
                 }
+                if let Err(why) = super::check_spots(t, self.movement) {
+                    let message = format!("template {:?}: {why}", t.id);
+                    return Err(RoomError::recipe("movement", message));
+                }
             }
         }
         Ok(())

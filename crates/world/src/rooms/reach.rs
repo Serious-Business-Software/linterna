@@ -250,7 +250,7 @@ impl Reach {
     }
 }
 
-fn index(area: TileRect, at: TileCoord) -> Option<usize> {
+pub(super) fn index(area: TileRect, at: TileCoord) -> Option<usize> {
     let x = usize::try_from(i64::from(at.x) - i64::from(area.min.x)).ok()?;
     let y = usize::try_from(i64::from(at.y) - i64::from(area.min.y)).ok()?;
     (x < area.size[0] as usize && y < area.size[1] as usize).then(|| y * area.size[0] as usize + x)
