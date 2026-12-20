@@ -9936,3 +9936,13 @@ First failing tests: `crates/game/tests/color_rgba_api.rs` (palette entries keep
 Results: `cargo test -p game -p render` (game 488, render 371 passed, every golden unchanged; the 13 colour tests among them); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/render/tests/frame_build.rs --allow-protected-edits crates/render/tests/draw_list.rs --allow-protected-edits crates/render/tests/transformed_list.rs --allow-protected-edits crates/render/tests/text_frame.rs --allow-protected-edits crates/render/tests/text_quads.rs --allow-protected-edits crates/render/tests/light_frame.rs --allow-protected-edits crates/render/tests/text_effects.rs --allow-protected-edits crates/render/tests/occluder_frame.rs --allow-protected-edits crates/render/tests/palette_dim.rs`.
+
+## [CL-5] Plain shapes, digits and backgrounds in any colour
+
+Plan: CL contract decision 3a and rule 7. The shape pipelines draw without blending, so a `Rect`, `Circle`, `RectEx` or `Number` in `Color::Rgba` is lowered in the frame builder (`frame::push_lowered_shape`) instead of taking a colour buffer: `Rect` becomes a `Fill` rectangle, `Circle` a `Fill` ellipse at 15/16 of its radius (the palette disc's drawn size), `Number` one `Fill` rectangle per lit cell of the 3x5 digit font laid out as the digit quads are (`sprites::digit_cell`), and `RectEx` two mesh triangles turned by the same 16-bit angle the shape shader reads. They stay in the item's list position at layer 0, so the draw order is unchanged, and the material choice is still made on the original item, so a lowered shape never takes a material. `build_draw_list` leaves them out (`draw_list::push` takes only a non-`Clear` palette index), which also fixes the CL-4 fallback drawing an alpha-0 custom colour as an untinted white shape. `clear_color` takes `Color::Rgba` as an opaque linear clear. Palette shapes take exactly the old path.
+
+First failing test: `crates/render/tests/shape_colors_draw.rs` (`Rect` and `Circle` opaque in `#3a7f20`, the circle at 15/16 of its radius; a half-alpha `Rect` blends in linear light over white; a 45 degree `RectEx` covers its turned box only; a `Number` 8 lights its cells and not the gaps; a `Color::Rgba` background clears to it; alpha 0 draws nothing); all six fail on the parent (the nearest-palette fallback draws `Dim`, and alpha 0 draws white).
+
+Results: `cargo test -p render -p game` (render 377, game 488 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

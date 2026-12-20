@@ -59,6 +59,11 @@ const FONT: [[u8; 5]; 10] = [
     [7, 5, 7, 1, 7],
 ];
 
+/// Whether cell (`col`, `row`) of `digit` is lit in the 3x5 digit font, the top row 0 and the left column 0.
+pub(crate) fn digit_cell(digit: u8, col: usize, row: usize) -> bool {
+    FONT[usize::from(digit)][row] >> (2 - col) & 1 == 1
+}
+
 /// Layers for the shape kinds (`Square`, `Disc` and the ten digits), in kind order. They use frame 0 only, and
 /// the other frames repeat it so the layer index stays `kind * SPRITE_FRAMES + frame`.
 pub fn generate_shape_layers() -> Vec<[u8; N * N * 4]> {

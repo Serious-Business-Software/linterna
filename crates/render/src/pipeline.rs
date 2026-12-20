@@ -952,7 +952,13 @@ const PALETTE_SRGB: [[u8; 3]; 16] = {
 pub fn clear_color(background: Option<game::Color>) -> [f64; 4] {
     match background {
         None => CLEAR_COLOR,
-        Some(c) => palette_linear()[usize::from(palette_tint(c))].map(f64::from),
+        Some(c) => match c.palette_index() {
+            Some(n) => palette_linear()[usize::from(n)].map(f64::from),
+            None => {
+                let [r, g, b] = c.srgb().map(srgb_to_linear);
+                [r, g, b, 1.0].map(f64::from)
+            }
+        },
     }
 }
 
@@ -982,15 +988,17 @@ pub fn palette_tint(color: game::Color) -> u8 {
 }
 
 fn palette_linear() -> [[f32; 4]; 16] {
-    let lin = |b: u8| {
-        let s = f32::from(b) / 255.0;
-        if s <= 0.04045 {
-            s / 12.92
-        } else {
-            ((s + 0.055) / 1.055).powf(2.4)
-        }
-    };
+    let lin = srgb_to_linear;
     PALETTE_SRGB.map(|[r, g, b]| [lin(r), lin(g), lin(b), 1.0])
+}
+
+fn srgb_to_linear(b: u8) -> f32 {
+    let s = f32::from(b) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn instance_buffer(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {

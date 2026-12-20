@@ -2,20 +2,21 @@
 //! (world, then screen), then layer, then list order, plus the world lights and the ambient level they add to.
 
 use crate::draw_list::{
-    fx_units, interpolated_mesh_points, place, place_angle, push_shape, q4, visible,
+    decimal_digits, fx_units, interpolated_mesh_points, place, place_angle, push_shape, q4, visible,
 };
 use crate::instance::SpriteInstance;
+use crate::mesh::MeshVertex;
 use crate::pipeline::palette_tint;
 use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;
-use crate::sprites::SpriteKind;
+use crate::sprites::{SpriteKind, digit_cell};
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::render::{AmbientScale, MaterialId, MaterialUse, TargetId};
 use game::text::{Align, FontId};
 use game::{
-    Atlas, BlendMode, ClipRect, Color, DrawItem, DrawList, OccluderShape, SCREEN_SIZE, Space,
+    Atlas, BlendMode, ClipRect, Color, DrawItem, DrawList, OccluderShape, Rgba, SCREEN_SIZE, Space,
     TextEffect,
 };
 use std::ops::Range;
@@ -487,7 +488,10 @@ fn fill(
             }
             continue;
         }
+        let lowered = lowered_color(item);
         let pipe = match item {
+            DrawItem::RectEx { .. } if lowered.is_some() => Pipe::Mesh,
+            _ if lowered.is_some() => Pipe::Atlas,
             DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
             DrawItem::Target { target, .. } => Pipe::Target(*target),
@@ -502,6 +506,10 @@ fn fill(
         };
         let start = out.len(pipe);
         match item {
+            _ if let Some(color) = lowered => {
+                let angle = place_angle(prev, curr, i, t).unwrap_or_default();
+                push_lowered_shape(cam, out, rel, item, color, angle)
+            }
             DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } => {
                 push_sprite(cam, out, rel, item)
             }
@@ -687,6 +695,107 @@ fn push_target(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem,
         packed,
         tint: tint.packed(),
     });
+}
+
+/// The custom colour of a plain shape (`Rect`, `Circle`, `RectEx` or `Number`) in `Color::Rgba`, which is drawn by
+/// `push_lowered_shape` instead of the shape pipelines (CL contract decision 3a: those draw without blending).
+fn lowered_color(item: &DrawItem) -> Option<Rgba> {
+    match item {
+        DrawItem::Rect { color, .. }
+        | DrawItem::Circle { color, .. }
+        | DrawItem::RectEx { color, .. }
+        | DrawItem::Number { color, .. } => match color {
+            Color::Rgba(c) => Some(*c),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Draws a plain shape in a custom colour as fills: `Rect` as a rectangle, `Circle` as an ellipse at 15/16 of its
+/// radius (the palette disc's drawn size), and `Number` as one rectangle per lit cell of the 3x5 digit font, laid out
+/// as the digit quads are; `RectEx` becomes two mesh triangles turned as the shape pipeline turns its quad.
+fn push_lowered_shape(
+    camera: &Camera,
+    out: &mut Frame,
+    rel: [f32; 2],
+    item: &DrawItem,
+    color: Rgba,
+    angle: Angle,
+) {
+    if color.a == 0 {
+        return;
+    }
+    let mut fill = |at: [f32; 2], half: [f32; 2], ellipse: bool| {
+        if half[0] <= 0.0 || half[1] <= 0.0 || !visible(camera, at, half) {
+            return;
+        }
+        out.sprites.push(AtlasInstance {
+            pos: at,
+            half,
+            rect: [color.packed(), u32::from(ellipse)],
+            packed: FILL_BIT,
+        });
+    };
+    match item {
+        DrawItem::Rect { half, .. } => fill(rel, [fx_units(half.x), fx_units(half.y)], false),
+        DrawItem::Circle { radius, .. } => {
+            let r = fx_units(*radius) * 15.0 / 16.0;
+            fill(rel, [r, r], true);
+        }
+        DrawItem::Number {
+            value,
+            digit_height,
+            ..
+        } => {
+            let h = fx_units(*digit_height);
+            let (digits, n) = decimal_digits(*value);
+            let step = h * 0.8;
+            let first = -step * (n - 1) as f32 / 2.0;
+            let cell = h / 5.0;
+            for (i, &d) in digits[..n].iter().enumerate() {
+                let x = rel[0] + first + step * i as f32;
+                for row in 0..5 {
+                    for col in 0..3 {
+                        if digit_cell(d, col, row) {
+                            let at = [
+                                x + (col as f32 - 1.0) * cell,
+                                rel[1] + (2.0 - row as f32) * cell,
+                            ];
+                            fill(at, [cell / 2.0; 2], false);
+                        }
+                    }
+                }
+            }
+        }
+        DrawItem::RectEx { half, scale, .. } => {
+            let half = scaled_half(half, scale);
+            let r = reach(half);
+            if half[0] <= 0.0 || half[1] <= 0.0 || !visible(camera, rel, [r, r]) {
+                return;
+            }
+            // The top 16 bits of the binary angle, as the shape shader reads them.
+            let a = (angle.bits() >> 16) as f32 * std::f32::consts::TAU / 65536.0;
+            let (sn, cs) = a.sin_cos();
+            let corner = |x: f32, y: f32| {
+                let (lx, ly) = (x * half[0], y * half[1]);
+                [rel[0] + lx * cs - ly * sn, rel[1] + lx * sn + ly * cs]
+            };
+            let c = [
+                corner(-1.0, -1.0),
+                corner(1.0, -1.0),
+                corner(1.0, 1.0),
+                corner(-1.0, 1.0),
+            ];
+            for k in [0, 1, 2, 0, 2, 3] {
+                out.meshes.push(MeshVertex {
+                    pos: c[k],
+                    color: color.packed(),
+                });
+            }
+        }
+        _ => {}
+    }
 }
 
 fn push_fill(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {

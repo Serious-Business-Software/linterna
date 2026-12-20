@@ -186,6 +186,8 @@ mod shader_modules_compose_parse_and_validate;
 mod shader_rules_reject_bindings_entry_points_and_reserved_names;
 #[path = "../shader_set_replaces_keeps_and_reverts.rs"]
 mod shader_set_replaces_keeps_and_reverts;
+#[path = "../shape_colors_draw.rs"]
+mod shape_colors_draw;
 #[path = "../shape_goldens.rs"]
 mod shape_goldens;
 #[path = "../snapped_screen_items_rasterise_without_ties.rs"]

@@ -259,7 +259,7 @@ pub(crate) fn push_shape(
 }
 
 /// The decimal digits of `v`, most significant first, and how many there are (0 gives one digit).
-fn decimal_digits(mut v: u32) -> ([u8; 10], usize) {
+pub(crate) fn decimal_digits(mut v: u32) -> ([u8; 10], usize) {
     let mut rev = [0u8; 10];
     let mut n = 0;
     loop {
@@ -285,13 +285,18 @@ fn push(
     kind: u8,
     color: Color,
 ) {
-    if color == Color::Clear || !visible(camera, rel, half) {
+    // A `Color::Rgba` shape is drawn as fills instead (`frame::push_lowered_shape`), so it has no shape instance.
+    let tint = match color.palette_index() {
+        Some(n) if n != 0 => n,
+        _ => return,
+    };
+    if !visible(camera, rel, half) {
         return;
     }
     out.push(SpriteInstance::with_half(
         rel,
         kind,
-        crate::pipeline::palette_tint(color),
+        tint,
         [q4(half[0]), q4(half[1])],
     ));
 }
