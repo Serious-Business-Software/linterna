@@ -23,6 +23,8 @@ mod path;
 mod ray;
 mod regions;
 #[cfg(feature = "import")]
+pub mod rooms;
+#[cfg(feature = "import")]
 mod serde_fx;
 mod shape_cut;
 mod shape_draw;

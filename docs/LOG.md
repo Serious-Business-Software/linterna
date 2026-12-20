@@ -9956,3 +9956,13 @@ First failing test: none; docs only.
 Results: as above.
 
 Gate flags: `--no-test-reason "docs only: the room generator contract and its LOG entry"`.
+
+## [PG-1] Room templates from Tiled maps
+
+Plan: room generator contract rules 1 to 3, 5 and 6. New module `world::rooms` (behind `import`): `RoomTemplate::from_tiled(id, &TiledMap)` reads an orthogonal Tiled map into a template: its size, `tags`, `weight` and `seal_tile` map properties; its tile layers as dense `w * h` grids, collision when named `solid` or with `solid = true`, art layers written into their own name or `into`; doors from `door` rectangles (side inferred from the edge, a corner door needs `side`, offset and width along the edge, optional `kind`); and spawns, loot and markers with their table and properties. It refuses non-orthogonal maps, more than one tileset, layers that are not finite and full size, flipped or rotated tiles, rotated objects, objects outside the room, missing tags, out-of-range weights and seal tiles, and malformed doors, naming the template and the layer or object. Variants, the full validation and `TemplateSet` follow in PG-1b.
+
+First failing test: `crates/world/tests/rooms_templates.rs` (a template's size, tags, layers, doors and objects; door side inference and corners; refusals). On the parent it does not compile (`E0432`, no `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (3 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

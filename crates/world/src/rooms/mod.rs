@@ -1,0 +1,42 @@
+//! Levels stitched from hand-made room templates (room generator contract,
+//! `docs/superpowers/specs/2026-12-20-room-generator-contract.md`).
+//!
+//! Templates are Tiled maps with doors, objects and tags; a recipe says which rooms a level
+//! needs. Everything is integer and ordered, so a seed, a recipe and a template set always give
+//! the same level.
+
+mod template;
+
+pub use template::{
+    Door, MAX_DOOR_WIDTH, MAX_TEMPLATE_SIDE, MIN_TEMPLATE_SIDE, ObjectKind, RoomTemplate, Side,
+    TemplateLayer, TemplateObject,
+};
+
+use std::fmt;
+
+/// A template or recipe that breaks the contract, named by template id or recipe field.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RoomError {
+    Template { id: String, message: String },
+    Recipe { field: String, message: String },
+}
+
+impl RoomError {
+    pub(crate) fn template(id: &str, message: impl Into<String>) -> Self {
+        Self::Template {
+            id: id.to_owned(),
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for RoomError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Template { id, message } => write!(f, "template {id:?}: {message}"),
+            Self::Recipe { field, message } => write!(f, "recipe field {field}: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for RoomError {}
