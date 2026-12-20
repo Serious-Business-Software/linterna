@@ -25,6 +25,15 @@ pub enum Side {
 }
 
 impl Side {
+    pub fn opposite(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+            Self::Top => Self::Bottom,
+            Self::Bottom => Self::Top,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         ["left", "right", "top", "bottom"][self as usize]
     }

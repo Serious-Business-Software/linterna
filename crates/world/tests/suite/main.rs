@@ -106,6 +106,8 @@ mod ray;
 mod residency;
 #[path = "../rooms_graph.rs"]
 mod rooms_graph;
+#[path = "../rooms_place.rs"]
+mod rooms_place;
 #[path = "../rooms_recipe.rs"]
 mod rooms_recipe;
 #[path = "../rooms_template_set.rs"]

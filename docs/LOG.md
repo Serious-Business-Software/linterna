@@ -9996,3 +9996,13 @@ First failing test: `crates/world/tests/rooms_graph.rs` (the main chain and its 
 Results: `cargo test -p world --test world_tests rooms_` (19 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-4] Placing rooms at matching doors
+
+Plan: room generator contract rule 12. `place_rooms(recipe, templates, graph, sub_seed)` places every graph node breadth first from the root on stream 2. The root takes `pick_weighted` among its usable templates (its tag, every `require_tags` tag, at least as many doors as its degree) at (0, 0). For each child every draw comes first, in the contract's order: the parent's free doors shuffled, the child's usable templates ordered by repeated weighted picks without replacement, each of those templates' doors shuffled. The candidates are then scanned in that order, keeping only doors on the opposite side with equal width and kind; the child's position follows from the two doors, and the first candidate that overlaps no placed room (half-open rectangles) and keeps the bounding box of all rooms within `bounds` wins. No winner is `Failure::Placement`; there is no backtracking, the next attempt retries. Each node gets a `Placement` (template index, rectangle, used doors) and each edge a `RoomLink` with the parent's door cells in level tiles, in child order. `Side::opposite` is new.
+
+First failing test: `crates/world/tests/rooms_place.rs` (over 300 seeds: no overlaps, every link's parent door cells face a used child door cell across the shared edge, equal kinds only, links in child order, bounds kept, the root at the origin, determinism; bounds too small fail as placement failures). On the parent it does not compile (`E0432`, no `place_rooms` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (21 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

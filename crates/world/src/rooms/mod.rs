@@ -7,11 +7,13 @@
 
 mod check;
 mod graph;
+mod place;
 mod recipe;
 mod template;
 
 pub use check::TemplateSet;
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
+pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};
 pub use recipe::{
     Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
     Platformer, Range, Recipe, Step, TableEntry,
