@@ -2,6 +2,8 @@
 
 Implements `docs/superpowers/specs/2026-12-14-rollback-netcode-contract.md` ("the contract"; "rule N" and "test N" below are its fixed rules and conformance tests). Every step follows `docs/PROCESS.md`: one branch `step/RN-<n>-<slug>` from the tip of `develop`, at most 300 changed lines of non-test source (600 for a game crate that depends on the facade), the failing test written first and seen to fail on the parent, a `## [RN-n] ...` LOG entry with the plan, the first failing test and the results, the gate on the step's commit, fast-forward on `GATE: PASS`.
 
+**Online play lane (OP), 2026-12-19.** `docs/superpowers/specs/2026-12-19-online-play-design.md` builds a thin relay-only slice of RN-23 to RN-31 ahead of the order below (lobby frames and rooms, the room client and relay transport, the development server, `linterna online`, the web page's online controls and a Cloudflare adapter in `cloud/netplay-relay/`). Its section "Changes to the RN plan and contract" lists every name it takes and how the later RN steps build on them; read it before starting RN-23 or later.
+
 ## Shape
 
 - **`game`** gains the only game-facing surface: `Game::NETPLAY`, `Netplay`, the additive `Inputs::net` field with three helpers, and `prepare_inputs`, which `Session::step` and the timeline share. Nothing changes for a game that leaves `NETPLAY` off, and every existing replay, save and agent input stays byte-identical.

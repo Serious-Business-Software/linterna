@@ -10098,3 +10098,10 @@ Figures (release build, Apple M4 Pro, fixture recipe of 7 to 16 rooms with the p
 First failing test: none (docs only).
 
 Gate flags: `--no-test-reason "docs only: the room generator GUIDE section, contract corrections and bench figures"`.
+## [OP-0] Online play design and lobby protocol version 1
+
+Plan: the online play lane (owner approval 2026-12-19): two people play Pong over the internet with rollback netplay, joining by a six-character code through a relay. `docs/superpowers/specs/2026-12-19-online-play-design.md` is the design and step list; it passed three rounds of adversarial review (recorded at its end), and its section "Changes to the RN plan and contract" records how OP's names fit the contract's lobby (RN-23 and later build on OP's `netplay::lobby`, `RoomConnection`, `MemoryRelay`, `RelayTransport` and `netplay_native` rather than reusing their names; rule 29's adapter location is amended to `cloud/netplay-relay/` until it moves to `linterna-cloud`). `docs/netplay-protocol.md` writes the lobby and relay protocol's version 1 (connect, `hello`, `joined`, `member_joined`, `member_left`, `start`, `starting`, `error`, relay frames, rooms, trust). The RN plan gets a pointer to the changes section.
+
+First failing test: none (docs only).
+
+Results: docs only.
