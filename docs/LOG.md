@@ -10088,3 +10088,13 @@ First failing test: `crates/app/tests/rooms_cli.rs` (the printed summary equals 
 Results: `cargo test -p app --test app_tests rooms_cli` (3 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/app/Cargo.toml` (the `world` dependency; `Cargo.lock` gains the one matching line).
+
+## [PG-10] Room generator guide and figures
+
+Plan: room generator contract step PG-10. A GUIDE section, "Procedural levels from room templates" (templates in Tiled, the recipe, `generate` and `generate_with`, retries and errors, digests, and the `linterna rooms` commands), and the contract brought in line with what was built: the steps table shows the PG-1b, PG-6b, PG-7b and PG-9b splits, `preview_rgba` takes the template set, decision 10 keeps `png` a dev-dependency, rule 24 names the entrance and exit rooms and how `Level::exit` is chosen, rule 18 says scatter skips cells in no room, rule 29 describes the object `cell`, and PG-T13 accepts a mid-air waypoint that lands inside its template.
+
+Figures (release build, Apple M4 Pro, fixture recipe of 7 to 16 rooms with the platformer check and both decoration passes): `linterna rooms bench` over seeds 0 to 199, three runs: median 735 to 744 microseconds per seed, 95th percentile 1,033 to 1,055, max 1.2 to 1.9 ms, 681 attempts and 2,127 rooms in all, no failures. `linterna rooms sweep --seeds 0..1000`: 1,000 of 1,000 succeed in 0.76 s (attempts 1 to 20, total 3,218; rooms 7 to 16; dead ends 2 to 3; path steps 15 to 45). Both are well under rule 32's budget (median 5 ms, 95th percentile 20 ms, 20 s per 1,000 seeds).
+
+First failing test: none (docs only).
+
+Gate flags: `--no-test-reason "docs only: the room generator GUIDE section, contract corrections and bench figures"`.

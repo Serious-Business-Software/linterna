@@ -799,6 +799,64 @@ draw_hex_tiles(&map, grid, min, max, &sheet, art, out)?;        // HexArt can ri
 
 `Hex` also has `neighbors`, `distance`, `ring`, `within` and `line_to`, and `HexGrid` has `center` and `corners`. `TiledMap` reads isometric and hexagonal maps: check `map.orientation`, then build the grid with `map.iso_grid()` or `map.hex_grid()` (in Tiled pixels, side length included). Staggered isometric maps are not supported.
 
+## Procedural levels from room templates
+
+`world::rooms` builds a level from rooms you draw by hand: you make room templates in Tiled, write a recipe that says which rooms a level needs, and `generate` stitches a level from a seed. The same seed, recipe and templates always give the same level, on every platform, so a seed is enough to share a level or reproduce a bug. The rules are in `docs/superpowers/specs/2026-12-20-room-generator-contract.md`; the fixtures in `crates/world/tests/data/rooms` are a small working set to copy from.
+
+A template is an orthogonal Tiled map saved as `.tmj` (or `.tmj.json`):
+
+- Map properties: `tags` (comma-separated, required, such as `crypt,combat`), `weight` (how often it is picked, default 1) and `seal_tile` (the tile written over a door no room uses, default 1).
+- The tile layer named `solid` (or any tile layer with the bool property `solid`) is collision; every other tile layer is art, copied into the level's art layer of the same name (or the string property `into`). The template's edge must be solid everywhere except at doors, so rooms only meet through doors.
+- Doors are rectangle objects of class `door`, one tile thick, on an edge. Two rooms connect where doors on facing sides have the same width and the same optional `kind` string. Give a corner door the string property `side`.
+- Objects of class `spawn` and `loot` (each with an optional `table`) and anything else (a marker) are copied into the level with their properties. A spawn with `kind` set to `player` is the start; `waypoint` markers name the cells the player must be able to reach, and the exit room's first waypoint is the exit. Tile objects are not supported.
+- Variants: tile and object layers with the string property `variant` (a group name) and optionally `option` and `variant_weight`; each placed room keeps one option per group.
+
+A recipe is JSON:
+
+```json
+{
+  "version": 1,
+  "name": "crypt",
+  "require_tags": ["crypt"],
+  "movement": {"mode": "platformer", "jump_height": 3, "jump_distance": 4, "dash": 0, "wall_jump": false, "height": 2},
+  "main": [{"tag": "entrance"}, {"tag": "combat", "count": [3, 5]}, {"tag": "exit"}],
+  "corridors": {"tag": "corridor", "chance": [1, 3], "max_run": 1},
+  "branches": [{"tag": "shop", "count": [1, 1], "from": ["combat"], "depth": [1, 2], "filler": "corridor"}],
+  "bounds": [512, 256],
+  "max_attempts": 64,
+  "tables": {"crypt_enemies": [{"value": "skeleton", "weight": 3}, {"value": "", "weight": 1}]},
+  "decor": [{"pass": "scatter", "layer": "decor", "tiles": [40, 41], "chance": [1, 6], "on": "floor"},
+            {"pass": "autotile", "layer": "terrain", "mask": "blob", "first": 16}]
+}
+```
+
+The main path runs from its first step to its last (each a single room), with optional corridors on its edges; branches hang off rooms with the listed tags; `require` can demand a count of a tag. Rooms connect as a tree (no loops), are never rotated or mirrored, and are placed door to door with no overlap within `bounds`. `movement` says how the player moves, so the generator can check that every required room can be reached and left again (`two_way`, on by default): `platformer` (jump height and gap distance in tiles, an optional dash and wall jump, the player's height), `top_down`, or `none` to skip the check. The check is a box model of a jump, so give it the distance a jump really clears at its top; if a game moves in ways it cannot describe (ladders, one-way platforms), use `none` and check with the game's own bot.
+
+```rust
+use linterna::world::rooms::{GenError, Recipe, TemplateSet, generate, generate_with};
+let templates = TemplateSet::load_dir(Path::new("assets/rooms"))?;   // or TemplateSet::from_tiled_json on the web
+let recipe = Recipe::from_json(&std::fs::read_to_string("assets/crypt.recipe.json")?)?;
+let level = generate(&templates, &recipe, seed)?;
+// level.tiles is the collision TileMap, level.layers the art TileMaps by name,
+// level.rooms the placed rooms (a graph for a minimap), level.objects the spawns, loot and markers
+// (with `pick` from their table), and level.start and level.exit cells.
+let level = generate_with(&templates, &recipe, seed, &mut |level, rng| {
+    // place what the recipe cannot say, with this level's own random stream
+})?;
+```
+
+A seed that fails tries again with the next sub-seed, up to `max_attempts`; when all fail, `GenError::NoLayout` says how many failed at each stage and why the last one did, and `GenError::Invalid` reports a recipe that cannot work with the templates before any attempt. `level.digest()` hashes the whole level and `level.summary()` describes it as JSON.
+
+From the command line, headless:
+
+```
+linterna rooms generate --templates assets/rooms --recipe assets/crypt.recipe.json --seed 7 --png level.png
+linterna rooms sweep --templates assets/rooms --recipe assets/crypt.recipe.json --seeds 0..1000
+linterna rooms bench --templates assets/rooms --recipe assets/crypt.recipe.json
+```
+
+`generate` prints the summary and draws the preview (solid dark grey, open cells light, doors green or brown when sealed, spawns orange, loot yellow, markers purple, the start blue and the exit red); `sweep` reports the seeds that fail and the spread of rooms, dead ends and path lengths, which is how to tune a recipe; `bench` times generation per seed.
+
 ## A title screen
 
 `game::Shell<G>` wraps a game in a title screen, pause, settings and an end screen. By default the title is the game's name; implement `Game::draw_title` to draw your own logo, art or world behind the Play and Settings buttons (they sit in the middle of the screen from y 280 down, and use draw ids below 100). `game::shell::draw_heading` writes a heading the way the shell does.

@@ -173,7 +173,7 @@ pub struct PlacedObject {
 }
 pub struct LevelStats {
     pub rooms: u32, pub rooms_by_tag: BTreeMap<String, u32>,
-    pub main_rooms: u32, pub dead_ends: u32, pub max_depth: u32,
+    pub main_rooms: u32, pub dead_ends: u32, pub max_depth: u32,   // dead ends: rooms other than the entrance and the exit with one link
     pub path_steps: Option<u32>,   // moves from start to the exit in rule 22's graph; None for Movement::None
     pub reachable_cells: u32, pub attempts: u32,
 }
@@ -191,7 +191,7 @@ pub struct Level {
 impl Level {
     pub fn digest(&self) -> StateHash;               // rule 27
     pub fn summary(&self) -> serde_json::Value;      // rule 29
-    pub fn preview_rgba(&self, scale: u32) -> ([u32; 2], Vec<u8>); // rule 30
+    pub fn preview_rgba(&self, templates: &TemplateSet, scale: u32) -> ([u32; 2], Vec<u8>); // rule 30; the doors come from the templates
 }
 
 pub enum RoomError { Template { id: String, message: String }, Recipe { field: String, message: String } }
@@ -237,7 +237,7 @@ Rule 16. Selection tables: an object with a `table` gets `pick` from one `pick_w
 Rule 17. Bounds: `Level::bounds` is the smallest rectangle holding every room.
 
 Rule 18. Decoration passes run after rule 24 succeeds (they never change collision, so they cannot break traversability) and before the `generate_with` hook, in order:
-- `scatter`: for every cell in `bounds` in row order, place one of `tiles` into art layer `layer` where the cell is open in `Level::tiles`, empty in that layer, matches `on` (`floor`: the cell below is solid; `ceiling`: the cell above is solid; `wall`: the cell left or right is solid; `open`: any open cell) and `fixed::rand(sub_seed, x as u32, y as u32, 0x2_0000 + pass index)` (two's complement casts) passes the `chance` (`rand_below(r, chance[1]) < chance[0]`), choosing the tile by `rand_below(mix32(r), tiles.len())`. It uses no `Rng` draws, so a pass is a pure function of the cell.
+- `scatter`: for every cell of every room (cells in no room are skipped and, for `on` and for `autotile`, count as solid like cells outside `bounds`), place one of `tiles` into art layer `layer` where the cell is open in `Level::tiles`, empty in that layer, matches `on` (`floor`: the cell below is solid; `ceiling`: the cell above is solid; `wall`: the cell left or right is solid; `open`: any open cell) and `fixed::rand(sub_seed, x as u32, y as u32, 0x2_0000 + pass index)` (two's complement casts) passes the `chance` (`rand_below(r, chance[1]) < chance[0]`), choosing the tile by `rand_below(mix32(r), tiles.len())`. It uses no `Rng` draws, so a pass is a pure function of the cell.
 - `autotile`: for every solid cell of `Level::tiles`, write `first + index` into art layer `layer`, where `index` is `blob_index(blob_mask(..))` for `"mask": "blob"` or `edge_mask(..)` for `"mask": "edge"` over solid neighbours (cells outside `bounds` count as solid), using the existing `world` helpers.
 - The `generate_with` hook may change anything; a game that edits collision there owns its traversability.
 
@@ -253,7 +253,7 @@ Rule 22. A cell `(x, y)` **fits** when `(x, y - height + 1)` to `(x, y)` are all
 
 Rule 23. Moves. Let `reach = jump_distance + dash + 1`. The **landing** of a fitting cell is the first standing cell at or below it in its column reached through fitting cells, or none when the fall leaves `bounds` or hits a cell that does not fit; the **catch** of a fitting cell is the same but also stops at the first wall cell (with `wall_jump`; without it, catch equals landing). Both are computed once per attempt, bottom-up per column, in O(cells). From a node `(x, y)`, for each rise `u` in `0..=jump_height` (outer loop) and each travel `d` in the order `0, 1, -1, 2, -2, ..., reach, -reach` (inner loop): the path rises from `(x, y)` to `(x, y - u)` (every cell fits), travels along row `y - u` to `(x + d, y - u)` (every cell fits), and the move's target is the catch of `(x + d, y - u)` (a target equal to the node itself is ignored). From a wall cell, the moves allowed are letting go, whose target is the landing of `(x, y + 1)`, and moves whose `d` is at least 1 and points away from a solid side of its feet cell; a wall cell with solid on both sides can only let go. Rises and travels are checked incrementally, so a blocked cell ends every longer move in that direction. A gap of `g` empty columns between two ledges is crossed when `g <= jump_distance + dash`. Wall jumps therefore need a wall to push off and another to land on: a single wall cannot be climbed, a shaft two or more tiles wide between two walls can. This is a box model of a jump arc: conservative around obstacles (it needs a clear column and a clear row), and it treats `jump_distance` as reachable at any rise, so the game must give the distance a jump reaches at its top. Breadth-first search over moves gives each reached node its step count; neighbours are visited in the loop order above, so the result is deterministic. Work per attempt is at most `MAX_REACH_CELLS * (jump_height + 1) * (2 * reach + 1)` move checks of O(1) each, and is in practice proportional to the level's open area. The forward moves of reached nodes are kept (as start offsets plus targets) for rule 24a; more than `MAX_REACH_MOVES` (2^24) of them fails the attempt as a reach failure with that reason.
 
-Rule 24. Start, targets and success. An object's **cell** is `(floor(x + width / 2), ceil(y + height) - 1)`, level-relative: the cell above its bottom edge, so a point placed on the floor's top edge names the cell standing on it. Its **node** is the landing of its cell (platformer) or its cell (top-down, where the player is 1 tile high). The start is the node of the entrance room's first `spawn` with the string property `kind` set to `player`, else of its first `waypoint` marker, else the entrance room's first node in row order (top row first); no start is a reach failure. A room is reached when any reached node lies inside its rectangle, or, if the room has `waypoint` markers, when every waypoint's node is reached. The exit is the exit room's (the last main node's) first `waypoint` node, else every node inside its rectangle. Every `required` room and the exit must be reached; otherwise the attempt fails as a reach failure naming the first unreached room by node and template. `path_steps` is the smallest step count among the exit nodes; `reachable_cells` the number of reached nodes. Under `Movement::None` the start and exit are still computed as for top-down, and nothing is checked.
+Rule 24. Start, targets and success. An object's **cell** is `(floor(x + width / 2), ceil(y + height) - 1)`, level-relative: the cell above its bottom edge, so a point placed on the floor's top edge names the cell standing on it. Its **node** is the landing of its cell (platformer) or its cell (top-down, where the player is 1 tile high). The start is the node of the entrance room's first `spawn` with the string property `kind` set to `player`, else of its first `waypoint` marker, else the entrance room's first node in row order (top row first); no start is a reach failure. A room is reached when any reached node lies inside its rectangle, or, if the room has `waypoint` markers, when every waypoint's node is reached. The entrance room is node 0; the exit room is the last main node (the main-path node with no main-path child). The exit nodes are the exit room's first `waypoint` node, else every node inside its rectangle; `Level::exit` is the exit node with the fewest steps (row order on ties), and an exit room with no reached exit node fails first, naming the exit room. Every `required` room and the exit must be reached; otherwise the attempt fails as a reach failure naming the first unreached room by node and template. `path_steps` is the smallest step count among the exit nodes; `reachable_cells` the number of reached nodes. Under `Movement::None` the start and exit are still computed as for top-down, and nothing is checked.
 
 Rule 24a. Two-way. With `two_way` (the default), a breadth-first search over the reversed kept moves, starting from every exit node (rule 24), marks the nodes that can reach the exit, and every required room must hold a node that is both reached and can reach the exit; otherwise it is a reach failure naming the room (a one-way drop into a dead end).
 
@@ -269,7 +269,7 @@ Rule 28. The fixture set's golden digests for seeds 1, 2 and 3 are pinned as lit
 
 ## Agent surface
 
-Rule 29. `Level::summary` returns JSON: `recipe`, `seed`, `attempt`, `sub_seed`, `digest` (16 hex digits), `bounds`, `start`, `exit`, `stats`, `rooms` (node, template, tag, rect, parent, depth, required, main path, variants), `links`, and `objects` (room, kind, class, name, position, pick). Object properties are left out to keep it small. Keys are in alphabetical order (`serde_json` without `preserve_order`, which `world` does not turn on).
+Rule 29. `Level::summary` returns JSON: `recipe`, `seed`, `attempt`, `sub_seed`, `digest` (16 hex digits), `bounds`, `start`, `exit`, `stats`, `rooms` (node, template, tag, rect, parent, depth, required, main path, variants), `links`, and `objects` (room, kind, class, name, `cell` (rule 24's object cell, so the JSON holds no fractions), pick). Rectangles are `[x, y, width, height]`, cells `[x, y]`. Object properties are left out to keep it small. Keys are in alphabetical order (`serde_json` without `preserve_order`, which `world` does not turn on).
 
 Rule 30. `linterna rooms` (in `app`), headless only:
 - `linterna rooms generate --templates <dir> --recipe <file> --seed <n> [--png <file>] [--scale <n>] [--json <file>]` prints the summary (or writes it) and optionally a PNG preview: one `scale` by `scale` block per tile (default 4): solid tiles dark grey, open cells inside a room light, outside rooms black, unused-door seals brown, doors in use green, the start blue, the exit red, spawns orange, loot yellow, markers purple, and a 1-pixel room outline; colours are fixed constants. A failure prints the error and exits 1.
@@ -298,7 +298,7 @@ Rule 32. Budget: on the conformance fixture recipe (about 10 to 14 rooms of up t
 7. **Orthogonal only.** Isometric layouts are the square grid drawn differently and work as is (the template is orthogonal in Tiled); hex is refused.
 8. **Box model for jumps.** An exact arc simulation would tie the check to one game's physics. The box model (rule 23) is conservative around obstacles, fast and integer, and the parameters come from the game's own jump. Games needing more use `Movement::None` and check with their own bot in `generate_with` or with design by goals.
 9. **Movement model limits.** No one-way platforms, ladders, water or vertical dashes in v1; templates that rely on them should mark their rooms with `waypoint`s only where the box model applies, or the recipe uses `Movement::None`.
-10. **CLI in `app`.** The command line already hosts headless tools; the PNG writer comes from the already-approved `png` crate, moved from a dev-dependency of `app` to a normal one.
+10. **CLI in `app`.** The command line already hosts headless tools; the PNG is written with `render::readback::RgbaImage`, which `app` already has, so `png` stays a dev-dependency (as built in PG-9b).
 
 ## Steps
 
@@ -309,8 +309,8 @@ Each step is one commit with its tests and a LOG entry, at most 300 changed line
 | PG-0 | This contract | none (docs only, `--no-test-reason`) |
 | PG-1 | Template model and `RoomTemplate::from_tiled` (rules 1 to 3, 5, 6) | `rooms_templates.rs` |
 | PG-1b | Variants (rule 4), `validate` (rules 5a, 7) and `TemplateSet` | `rooms_template_set.rs` |
-| PG-2 | `Recipe::from_json` and validation (rules 8 and 9) | `rooms_recipe.rs` |
-| PG-3 | Graph (rules 10 and 11) | `rooms_graph.rs` |
+| PG-2 | `Recipe::from_json` and its own checks (rule 8, rule 9 except the template parts) | `rooms_recipe.rs` |
+| PG-3 | Graph (rules 10 and 11) and `Recipe::check_templates` (rule 9's template parts) | `rooms_graph.rs` |
 | PG-4 | Placement (rule 12) | `rooms_place.rs` |
 | PG-5 | Stitching, seals, variants, objects, tables (rules 13 to 17) | `rooms_stitch.rs` |
 | PG-6 | Moves and search (rules 19 to 23) | `rooms_reach.rs` |
@@ -318,7 +318,8 @@ Each step is one commit with its tests and a LOG entry, at most 300 changed line
 | PG-7 | `generate`, retries and stats (rule 25) on the fixture set | `rooms_generate.rs` |
 | PG-7b | Digest, summary, sweep and golden digests (rules 27 to 29) | `rooms_digest.rs` |
 | PG-8 | Decoration passes and the hook (rule 18) | `rooms_decor.rs` |
-| PG-9 | Preview and `linterna rooms generate`, `sweep`, `bench` (rule 30) | `crates/app/tests/rooms_cli.rs` |
+| PG-9 | `Level::preview_rgba` (rule 30, the picture) | `rooms_preview.rs` |
+| PG-9b | `linterna rooms generate`, `sweep`, `bench` (rule 30) | `crates/app/tests/rooms_cli.rs` |
 | PG-10 | GUIDE section and LOG figures from the bench | none (docs only) |
 
 ## Conformance tests
@@ -337,7 +338,7 @@ Test files are new files under `crates/world/tests/` (and `crates/app/tests/` fo
 10. PG-T10: variants pick one option per group per room, include that option's tile and object layers and no other; changing one room's variant weights does not change another room's picks (per-room streams).
 11. PG-T11: objects are translated by their room's offset in room then template order; table picks follow the weights over many seeds (each value appears; an all-weight-one table of two values splits within 40% to 60% over 1,000 picks) and are reproducible.
 12. PG-T12 (`rooms_reach`): on hand-built maps, the platformer model reaches a ledge `jump_height` up and not one higher, crosses a gap of `jump_distance + dash` empty columns and not one wider, needs headroom for `height`, falls any distance within bounds and nowhere outside them, climbs a two-tile shaft only with `wall_jump`, never climbs a single wall, falls down a 1-wide shaft and slides down beside a wall with `wall_jump` on, and counts steps by breadth-first search; a dead-end drop fails `two_way` and passes without it.
-13. PG-T13 (`rooms_reach_rooms`): top-down mode matches `TileMap::reachable` on a map with no-room cells solid; a waypoint in mid-air or falling out of its template is refused; `Movement::None` skips the check; an unreached required room is a reach failure naming it; an unreached optional room is not; waypoints, when present, must all be reached; the start follows rule 24's order.
+13. PG-T13 (`rooms_reach_rooms`): top-down mode matches `TileMap::reachable` on a map with no-room cells solid; a waypoint inside a wall or falling out of its template is refused, and one in mid-air that lands inside it is accepted; `Movement::None` skips the check; an unreached required room is a reach failure naming it; an unreached optional room is not; waypoints, when present, must all be reached; the start follows rule 24's order.
 14. PG-T14 (`rooms_generate`): `generate` on the fixture set and recipe succeeds for at least 95 of seeds 0 to 99, and the number of failing seeds is pinned as a literal (each failure is `NoLayout` with counts that sum to its attempts); every level meets the recipe's counts and `require`, has every required room reachable and a start and exit.
 15. PG-T15: generating the same seed twice gives equal digests and summaries; seeds 1, 2 and 3 match pinned golden digests (rule 28).
 16. PG-T16: a recipe over a dedicated fixture whose only exit sits behind a ledge one tile higher than `jump_height` returns `NoLayout` after exactly `max_attempts` with the reach count equal to it and the last failure naming a room; sub-seeds follow rule 10.
