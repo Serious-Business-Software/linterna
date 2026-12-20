@@ -1,9 +1,11 @@
 use super::harness::is_harness_path;
 use crate::gate::git::{git, git_bytes, verify_checkout, worktree};
+use crate::gate::limit::{DEFAULT_PARENT_RUN_LIMIT, hang_detail, run_limited, unfinished};
 use crate::gate::report::{Report, Status};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum RedResult {
@@ -111,14 +113,7 @@ pub fn coverage_only_violations(name_status: &str) -> Vec<String> {
 
 /// Runs cargo in `dir` (optionally with its own target directory); returns success and combined output.
 pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, String) {
-    let mut cmd = Command::new("cargo");
-    cmd.current_dir(dir).args(args);
-    crate::gate::env::scrub(&mut cmd);
-    // Never inherit a target directory: a gate run inside a gate (a test) must build in its own.
-    match target {
-        Some(t) => cmd.env("CARGO_TARGET_DIR", t),
-        None => cmd.env_remove("CARGO_TARGET_DIR"),
-    };
+    let mut cmd = cargo_command(dir, args, target);
     let started = std::time::Instant::now();
     let ran = cmd.output();
     let label = crate::gate::report::command_label("cargo", args, dir);
@@ -137,6 +132,56 @@ pub(crate) fn cargo(dir: &Path, args: &[&str], target: Option<&Path>) -> (bool, 
         }
         Err(e) => (false, format!("cargo: {e}")),
     }
+}
+
+/// The scrubbed cargo command `cargo` runs.
+fn cargo_command(dir: &Path, args: &[&str], target: Option<&Path>) -> Command {
+    let mut cmd = Command::new("cargo");
+    cmd.current_dir(dir).args(args);
+    crate::gate::env::scrub(&mut cmd);
+    // Never inherit a target directory: a gate run inside a gate (a test) must build in its own.
+    match target {
+        Some(t) => cmd.env("CARGO_TARGET_DIR", t),
+        None => cmd.env_remove("CARGO_TARGET_DIR"),
+    };
+    cmd
+}
+
+/// Builds the new test on the parent without a limit, then runs it for at most `limit` (GG-1). A run the limit ends
+/// is an error naming the tests that never finished, read from a `--list` of the same binary.
+fn parent_run(
+    pw: &Path,
+    args: &[String],
+    target: Option<&Path>,
+    path: &str,
+    limit: Duration,
+) -> Result<(bool, String)> {
+    let split = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let mut build: Vec<&str> = args[..split].iter().map(String::as_str).collect();
+    build.push("--no-run");
+    let (built, out) = cargo(pw, &build, target);
+    if !built {
+        return Ok((false, out));
+    }
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let started = std::time::Instant::now();
+    let run = run_limited(&mut cargo_command(pw, &refs, target), limit)?;
+    let label = crate::gate::report::command_label("cargo", &refs, pw);
+    println!(
+        "{}",
+        crate::gate::report::timed_line(&label, started.elapsed().as_secs_f64())
+    );
+    if !run.timed_out {
+        return Ok((run.ok, run.output));
+    }
+    let mut list = refs.clone();
+    if split == args.len() {
+        list.push("--");
+    }
+    list.push("--list");
+    let listed = run_limited(&mut cargo_command(pw, &list, target), limit)?;
+    let names = unfinished(&listed.output, &run.output);
+    bail!("{}", hang_detail(path, &names, limit.as_secs()))
 }
 
 /// Runs `sh -c script sh args..` in `dir` as a scrubbed child, so file changes in a checkout are made with the
@@ -182,7 +227,16 @@ pub fn red_then_green(
     f: &TestFile,
     support: &[(String, String)],
 ) -> Result<String> {
-    run_both(repo, parent, candidate, f, support, Parent::Red, None)
+    let limit = DEFAULT_PARENT_RUN_LIMIT;
+    run_both(
+        repo,
+        parent,
+        candidate,
+        f,
+        support,
+        (Parent::Red, limit),
+        None,
+    )
 }
 
 /// Runs the new test `f` on the parent (with the candidate's test files copied in), then on the candidate. The parent
@@ -193,7 +247,7 @@ fn run_both(
     candidate: &str,
     f: &TestFile,
     support: &[(String, String)],
-    want: Parent,
+    (want, limit): (Parent, Duration),
     suffix: Option<&str>,
 ) -> Result<String> {
     let (pw, cw) = (worktree(repo, parent)?, worktree(repo, candidate)?);
@@ -244,9 +298,9 @@ fn run_both(
         let parent_name = package_name(&pw, &f.krate)?;
         let parent_features = crate::gate::features::package_extras(&pw, &parent_name)?;
         let parent_args = run_args(&parent_name, f, harness.then_some(true), &parent_features);
-        let refs: Vec<&str> = parent_args.iter().map(String::as_str).collect();
-        let (ok, out) = cargo(&pw, &refs, parent_target);
+        let ran = parent_run(&pw, &parent_args, parent_target, &f.path, limit);
         drop(restore);
+        let (ok, out) = ran?;
         verify_checkout(repo, &pw, parent)?;
         let new_feature = features.iter().any(|f| !parent_features.contains(f));
         let ran_none = out.contains("test result: ok.") && super::tests::passed(&out) == 0;
@@ -451,7 +505,8 @@ pub fn check_with_target(
     suffix: Option<&str>,
 ) {
     let c = (parent, candidate);
-    plain(report, repo, c, no_test_reason, &[], suffix)
+    let limit = DEFAULT_PARENT_RUN_LIMIT;
+    plain(report, repo, c, (no_test_reason, limit), &[], suffix)
 }
 
 /// Plain red/green: every changed test file fails on the parent and passes on the candidate, except that a file in
@@ -461,7 +516,7 @@ fn plain(
     report: &mut Report,
     repo: &Path,
     (parent, candidate): (&str, &str),
-    no_test_reason: Option<&str>,
+    (no_test_reason, limit): (Option<&str>, Duration),
     allowed: &[String],
     suffix: Option<&str>,
 ) {
@@ -507,7 +562,7 @@ fn plain(
         } else {
             Parent::Red
         };
-        match run_both(repo, parent, candidate, f, &support, want, suffix) {
+        match run_both(repo, parent, candidate, f, &support, (want, limit), suffix) {
             Ok(line) => {
                 red += usize::from(!line.ends_with("(passes on both)"));
                 done.push(line);
@@ -559,6 +614,28 @@ pub fn check_flags_allowing(
     allowed: &[String],
     suffix: Option<&str>,
 ) {
+    let limit = DEFAULT_PARENT_RUN_LIMIT;
+    check_flags_limited(
+        report,
+        repo,
+        (parent, candidate),
+        flags,
+        allowed,
+        suffix,
+        limit,
+    )
+}
+
+/// [`check_flags_allowing`], where each run of a changed test on the parent may take at most `limit` (GG-1).
+pub fn check_flags_limited(
+    report: &mut Report,
+    repo: &Path,
+    (parent, candidate): (&str, &str),
+    flags: &RedFlags,
+    allowed: &[String],
+    suffix: Option<&str>,
+    limit: Duration,
+) {
     let no_test = flags.no_test_reason.as_deref();
     match (&flags.coverage_only, &flags.refactor) {
         (Some(_), Some(_)) => report.add(
@@ -572,7 +649,7 @@ pub fn check_flags_allowing(
             (parent, candidate),
             Kind::Coverage,
             why,
-            no_test,
+            (no_test, limit),
             suffix,
         ),
         (None, Some(why)) => passing_both(
@@ -581,10 +658,17 @@ pub fn check_flags_allowing(
             (parent, candidate),
             Kind::Refactor,
             why,
-            no_test,
+            (no_test, limit),
             suffix,
         ),
-        (None, None) => plain(report, repo, (parent, candidate), no_test, allowed, suffix),
+        (None, None) => plain(
+            report,
+            repo,
+            (parent, candidate),
+            (no_test, limit),
+            allowed,
+            suffix,
+        ),
     }
     remove_candidate_checkout(repo, candidate, suffix);
 }
@@ -600,7 +684,8 @@ pub fn check_coverage_only(
     no_test_reason: Option<&str>,
 ) {
     let c = (parent, candidate);
-    passing_both(report, repo, c, Kind::Coverage, why, no_test_reason, None)
+    let limits = (no_test_reason, DEFAULT_PARENT_RUN_LIMIT);
+    passing_both(report, repo, c, Kind::Coverage, why, limits, None)
 }
 
 /// What a changed test must do on the parent.
@@ -632,7 +717,7 @@ fn passing_both(
     (parent, candidate): (&str, &str),
     kind: Kind,
     why: &str,
-    no_test_reason: Option<&str>,
+    (no_test_reason, limit): (Option<&str>, Duration),
     suffix: Option<&str>,
 ) {
     let (flag, label, needs) = match kind {
@@ -684,7 +769,7 @@ fn passing_both(
             Kind::Coverage => Parent::Green,
             Kind::Refactor => Parent::Either,
         };
-        match run_both(repo, parent, candidate, f, &support, want, suffix) {
+        match run_both(repo, parent, candidate, f, &support, (want, limit), suffix) {
             Ok(line) => done.push(line),
             Err(e) => return report.add("red_green", Status::Fail, &format!("{e:#}")),
         }

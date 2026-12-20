@@ -5,6 +5,7 @@ pub mod disk;
 pub mod env;
 pub mod features;
 pub mod git;
+pub mod limit;
 pub mod parallel;
 pub mod remote;
 pub mod report;
@@ -54,6 +55,9 @@ pub struct GateArgs {
     /// Reviewer override: accept new scorecard baselines.
     #[arg(long)]
     pub rebaseline: bool,
+    /// Seconds one run of a new test file on the parent may take before red_green kills it and fails (default 300).
+    #[arg(long)]
+    pub parent_run_limit: Option<u64>,
     /// Debugging only: leave old gate worktrees in place instead of pruning them after the run.
     #[arg(long)]
     pub keep_worktrees: bool,
@@ -129,6 +133,8 @@ pub struct CheckLists {
     pub red_green_allowed: Vec<String>,
     pub answer_failures: Vec<String>,
     pub answer_kept: Vec<String>,
+    /// How long red_green lets one run of a new test file take on the parent (GG-1).
+    pub parent_run_limit: std::time::Duration,
 }
 
 pub fn check_lists(args: &GateArgs) -> CheckLists {
@@ -136,6 +142,10 @@ pub fn check_lists(args: &GateArgs) -> CheckLists {
         red_green_allowed: args.allow_protected_edits.clone(),
         answer_failures: args.allow_answer_key_failure.clone(),
         answer_kept: args.allow_protected_edits.clone(),
+        parent_run_limit: args.parent_run_limit.map_or(
+            limit::DEFAULT_PARENT_RUN_LIMIT,
+            std::time::Duration::from_secs,
+        ),
     }
 }
 
@@ -181,16 +191,18 @@ fn run_stage(
         candidate.to_string(),
     );
     let (flags, allowed_red) = (flags.clone(), lists.red_green_allowed.clone());
+    let red_limit = lists.parent_run_limit;
     let red_job: Box<dyn FnOnce() -> Vec<StageRow> + Send> = Box::new(move || {
         let mut local = Report::default();
         local.start_clock();
-        checks::red_green::check_flags_allowing(
+        checks::red_green::check_flags_limited(
             &mut local,
             &repo_red,
             (&parent_red, &candidate_red),
             &flags,
             &allowed_red,
             Some("red_green"),
+            red_limit,
         );
         report_rows(local)
     });
@@ -432,13 +444,14 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 candidate,
                 args.allow_large_step.as_deref(),
             ),
-            ("red_green", ..) => checks::red_green::check_flags_allowing(
+            ("red_green", ..) => checks::red_green::check_flags_limited(
                 &mut report,
                 &repo,
                 (parent, candidate),
                 &red_flags,
                 &lists.red_green_allowed,
                 None,
+                lists.parent_run_limit,
             ),
             ("tests", ..) => checks::tests::check(
                 &mut report,
