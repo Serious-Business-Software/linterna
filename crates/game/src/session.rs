@@ -2,6 +2,7 @@
 
 use crate::ctx::TickEvents;
 use crate::launch::LaunchContext;
+use crate::probe::ProbeLog;
 use crate::profile::ScopeRecorder;
 use crate::replay::{
     EventRecord, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay, supported_version,
@@ -259,16 +260,27 @@ impl<G: Game> Session<G> {
     /// canonical, or dropped with the reason kept for [`Session::ui_rejection`]. The clamped and checked inputs are
     /// what is recorded. After a `seek` this replaces the recorded future from the current tick on.
     pub fn step(&mut self, inputs: &Inputs) -> StateHash {
-        self.step_with(inputs, None)
+        self.step_with(inputs, None, None)
+    }
+
+    /// Like [`Session::step`], offering the game's probes to `log`'s filters (replay-queries rule 9). The state,
+    /// events, hash and replay are the same as `step` gives, as long as the probes only read.
+    pub fn step_probed(&mut self, inputs: &Inputs, log: &mut ProbeLog) -> StateHash {
+        self.step_with(inputs, None, Some(log))
     }
 
     /// Like [`Session::step`], attaching `recorder` to `TickCtx` out of band so the game's profile
     /// scopes record into it without touching the state, events, hash or replay.
     pub fn step_profiled(&mut self, inputs: &Inputs, recorder: &mut ScopeRecorder) -> StateHash {
-        self.step_with(inputs, Some(recorder))
+        self.step_with(inputs, Some(recorder), None)
     }
 
-    fn step_with(&mut self, inputs: &Inputs, recorder: Option<&mut ScopeRecorder>) -> StateHash {
+    fn step_with(
+        &mut self,
+        inputs: &Inputs,
+        recorder: Option<&mut ScopeRecorder>,
+        probes: Option<&mut ProbeLog>,
+    ) -> StateHash {
         let clamped = inputs.clamped();
         let candidate = clamped.ui.map(|action| (clamped.ui_player(), action));
         let (prepared, rejection) =
@@ -279,9 +291,14 @@ impl<G: Game> Session<G> {
             self.truncate_future();
         }
         let mut ctx = TickCtx::new(self.seed, self.tick);
-        match recorder {
-            Some(rec) => ctx.with_profiler(rec, |ctx| G::tick(&mut self.state, inputs, ctx)),
-            None => G::tick(&mut self.state, inputs, &mut ctx),
+        let state = &mut self.state;
+        let run = |ctx: &mut TickCtx| match recorder {
+            Some(rec) => ctx.with_profiler(rec, |ctx| G::tick(state, inputs, ctx)),
+            None => G::tick(state, inputs, ctx),
+        };
+        match probes {
+            Some(log) => ctx.with_probes(log, run),
+            None => run(&mut ctx),
         }
         self.tick += 1;
         let hash = self.hash();

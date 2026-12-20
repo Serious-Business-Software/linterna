@@ -86,6 +86,8 @@ mod platform_api;
 mod platformer_jump;
 #[path = "../points_convert_at_the_smallest_screen.rs"]
 mod points_convert_at_the_smallest_screen;
+#[path = "../probe_log.rs"]
+mod probe_log;
 #[path = "../profile_scopes.rs"]
 mod profile_scopes;
 #[path = "../progress_reports.rs"]

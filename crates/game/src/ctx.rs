@@ -1,5 +1,6 @@
 //! The per-tick context and the ordered state hasher.
 
+use crate::probe::ProbeLog;
 use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
 use crate::{EventPosition, EventPositions};
 use fixed::{Fx, StateHash, WorldPos, mix32};
@@ -25,6 +26,7 @@ pub struct TickCtx {
     tick: u32,
     output: TickEvents,
     profiler: Option<Box<ScopeRecorderInner>>,
+    probes: Option<ProbeLog>,
 }
 
 impl TickCtx {
@@ -34,23 +36,28 @@ impl TickCtx {
             tick,
             output: TickEvents::default(),
             profiler: None,
+            probes: None,
         }
     }
 
     pub(crate) fn at_seed_tick(&mut self, seed: u32, tick: u32, run: impl FnOnce(&mut Self)) {
         struct Restore<'a> {
             outer: &'a mut Option<Box<ScopeRecorderInner>>,
+            outer_probes: &'a mut Option<ProbeLog>,
             inner: TickCtx,
         }
         impl Drop for Restore<'_> {
             fn drop(&mut self) {
                 *self.outer = self.inner.profiler.take();
+                *self.outer_probes = self.inner.probes.take();
             }
         }
         let mut inner = Self::new(seed, tick);
         inner.profiler = self.profiler.take();
+        inner.probes = self.probes.take();
         let mut guard = Restore {
             outer: &mut self.profiler,
+            outer_probes: &mut self.probes,
             inner,
         };
         run(&mut guard.inner);
@@ -86,6 +93,33 @@ impl TickCtx {
 
     pub fn tick(&self) -> u32 {
         self.tick
+    }
+
+    /// Publishes a decision detail for replay queries: `kind` such as `"wanderer.step"`, `id` (which one) and a
+    /// closure building its JSON, run only while a query asks about it. Otherwise this is one `Option` check. The
+    /// closure must only read: a probe that changes state gives wrong answers (or fails the query when the change
+    /// reaches the hash or the events).
+    pub fn probe(
+        &mut self,
+        kind: &'static str,
+        id: u32,
+        value: impl FnOnce() -> serde_json::Value,
+    ) {
+        if let Some(log) = &mut self.probes {
+            log.offer(kind, id, value);
+        }
+    }
+
+    /// Runs `f` with `log` attached, then hands it back with what the probes left in it.
+    pub(crate) fn with_probes<R>(
+        &mut self,
+        log: &mut ProbeLog,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.probes = Some(std::mem::take(log));
+        let r = f(self);
+        *log = self.probes.take().unwrap_or_default();
+        r
     }
 
     /// A random `u32` that depends only on the seed, this tick, `id` and `stream`.

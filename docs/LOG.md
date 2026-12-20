@@ -9770,3 +9770,13 @@ First failing test: `query_when`, which fails on the parent because `when` is an
 Results: `cargo test -p agent -p app` passes (agent suite 133, app 240), clippy with `-D warnings` passes, `cargo fmt --all --check` passes. 187 changed engine lines.
 
 Gate flags: none.
+
+## [RQ-4a] Probes in the game crate
+
+Plan: replay-queries rules 8 to 10 on the game side. `game::probe::ProbeLog` holds up to 32 filters (kind and id, either left out for any), each keeping at most 1,024 probes per step and counting the rest as `dropped`, or as `unlisted` while its query cannot list more. `TickCtx::probe(kind, id, closure)` offers a probe to the log and runs the closure once only when some matching filter has room and is listing; without a log it is one `Option` check. `Session::step_probed(inputs, &mut log)` moves the log into the tick context and back, and `at_seed_tick` carries it into a shell's inner game as it carries the profiler.
+
+First failing test: `probe_log`, which fails to build on the parent (no `game::probe`, no `Session::step_probed`).
+
+Results: `cargo test -p game` passes (suite 463), clippy with `-D warnings` passes for game and agent, `cargo fmt --all --check` passes. 178 changed engine lines.
+
+Gate flags: none.
