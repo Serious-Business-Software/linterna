@@ -636,7 +636,7 @@ pub fn check_flags_limited(
     suffix: Option<&str>,
     limit: Duration,
 ) {
-    if let Some(detail) = shared_temp_path(repo, (parent, candidate)) {
+    if let Some(detail) = static_test_finding(repo, (parent, candidate)) {
         return report.add("red_green", Status::Fail, &detail);
     }
     let no_test = flags.no_test_reason.as_deref();
@@ -676,10 +676,11 @@ pub fn check_flags_limited(
     remove_candidate_checkout(repo, candidate, suffix);
 }
 
-/// The first added or changed test file of the candidate whose tests share a temp path built only from the process
-/// id (GG-2), as the red_green failure. Checked before anything builds; an unreadable listing or file is left to the
-/// runs that follow, which fail on it themselves.
-fn shared_temp_path(repo: &Path, (parent, candidate): (&str, &str)) -> Option<String> {
+/// The first static finding in an added or changed test file of the candidate, as the red_green failure: a path into a
+/// sibling test module (GG-4), or a temp path its tests share because it is built only from the process id (GG-2).
+/// Checked before anything builds; an unreadable listing or file is left to the runs that follow, which fail on it
+/// themselves.
+fn static_test_finding(repo: &Path, (parent, candidate): (&str, &str)) -> Option<String> {
     let args = [
         "diff",
         "--name-status",
@@ -691,7 +692,13 @@ fn shared_temp_path(repo: &Path, (parent, candidate): (&str, &str)) -> Option<St
     let listing = String::from_utf8_lossy(&git_bytes(repo, &args).ok()?).into_owned();
     changed_test_files(&listing).iter().find_map(|f| {
         let raw = git_bytes(repo, &["show", &format!("{candidate}:{}", f.path)]).ok()?;
-        let shared = super::temp_paths::shared_temp_paths(&String::from_utf8_lossy(&raw));
+        let text = String::from_utf8_lossy(&raw);
+        if let Some((line, what)) = super::test_imports::sibling_imports(&text).first() {
+            return Some(super::test_imports::sibling_import_detail(
+                &f.path, *line, what,
+            ));
+        }
+        let shared = super::temp_paths::shared_temp_paths(&text);
         let literal = shared.first()?;
         Some(super::temp_paths::shared_temp_path_detail(&f.path, literal))
     })

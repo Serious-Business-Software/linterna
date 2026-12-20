@@ -192,6 +192,8 @@ mod gate_run_exe_busy;
 mod gate_server_stage;
 #[path = "../gate_shared_temp_path.rs"]
 mod gate_shared_temp_path;
+#[path = "../gate_sibling_import.rs"]
+mod gate_sibling_import;
 #[path = "../gate_size.rs"]
 mod gate_size;
 #[path = "../gate_size_game_kind.rs"]

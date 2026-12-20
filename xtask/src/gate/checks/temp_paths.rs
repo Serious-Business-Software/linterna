@@ -69,7 +69,7 @@ pub fn shared_temp_path_detail(path: &str, literal: &str) -> String {
 
 /// `text` with every comment and the contents of every string and char literal replaced by spaces, byte for byte, so
 /// offsets match `text`. String quotes stay, so a literal's bounds can be found in the result.
-fn mask(text: &str) -> String {
+pub(crate) fn mask(text: &str) -> String {
     let b = text.as_bytes();
     let mut out = b.to_vec();
     let blank = |out: &mut Vec<u8>, from: usize, to: usize| {

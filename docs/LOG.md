@@ -9886,3 +9886,11 @@ Plan: last step of the gate-guards lane. `docs/PROCESS.md` gains section 6.1j, t
 First failing test: none, docs only.
 
 Gate flags: `--no-test-reason "docs only: PROCESS.md 6.1j states the test rules GG-1 and GG-2 enforce"`.
+
+## [GG-4] red_green refuses a path from a test file into a sibling test module
+
+Plan: a third guard for the lane, asked for by the main session on 2026-12-20. RQ-4b's `crates/agent/tests/query_probe_limits.rs` began with `use super::query_probes::{..}`. In agent's merged harness that path reaches the sibling module and compiles, but red_green builds each changed file alone in a one-module harness, so the file failed with E0432 there, and it showed only after a whole gate run (about 15 minutes). red_green now scans each added or changed top-level test file before it builds anything (with GG-2's scan, which this step moves into one pre-check) and fails on any `super::` path that climbs above the file: comments and literals are masked with GG-2's masker, inline `mod` blocks are counted by their braces, and a path is flagged when it has more `super::` steps than the `mod` blocks around it, so `use super::*` in a file's own `mod tests` passes. The row fails with `<file>:<line>: super::<name> reaches a sibling test module through the merged harness root; ... Keep shared helpers in the same file, or move them to the crate's test support module (tests/support/mod.rs, declared in each file with mod support;)`. It fails rather than warns because the build it predicts always fails. Over all 1284 tracked top-level test files on develop it flags none, and it flags RQ-4b's file at line 5. `crate::<sibling>::` paths reach a sibling the same way but are not checked (PROCESS.md 6.1j says so). `docs/PROCESS.md` 6.1j gains the rule. First failing test: `xtask/tests/gate_sibling_import.rs`, which does not compile on the parent (`checks::test_imports` is missing).
+
+Results: `gate_sibling_import` passes (4 tests), with `gate_shared_temp_path` (7) and `gate_hang_guard` (5); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
