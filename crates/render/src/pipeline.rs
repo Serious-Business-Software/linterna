@@ -328,7 +328,7 @@ impl SpriteRenderer {
         let lighting = Lighting::new(
             device,
             &pipeline_layout,
-            &layout,
+            [&layout, &target_layout],
             [target_format, light_format],
         );
         let shape_groups = bind_groups(device, &layout, &uniforms, &view, &sampler);
@@ -605,9 +605,15 @@ impl SpriteRenderer {
         let soft = self.quality == Quality::Full;
         let sources = NormalSources {
             world: &self.atlas_groups[0],
+            shape_world: &self.shape_groups[0],
             sprites: &self.atlas_instances.buffer,
             colors: &self.sprite_colors.buffer,
             layers: self.atlas_view.texture().depth_or_array_layers(),
+            shapes: &self.shape_instances.buffer,
+            targets: &self.target_instances.buffer,
+            meshes: &self.mesh_vertices.buffer,
+            textured: &self.textured_vertices.buffer,
+            target_groups: &self.target_groups,
         };
         let groups = (group, &sources);
         self.lighting

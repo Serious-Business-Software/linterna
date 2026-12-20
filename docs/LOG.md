@@ -10655,3 +10655,13 @@ First failing test: `crates/render/tests/normal_buffer_atlas.rs` (CL contract te
 Results: `cargo test -p render` (render 410 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-13] The normal pass for shapes, meshes, textured meshes, targets and material items
+
+Plan: the contract's CL-12 (rule 14's flat writers and rule 13's coverage for every other world item). The normal pass gains pipelines for plain and turned shapes, polygons and strokes, textured meshes and targets, built from each item's own colour shader with its fragment stage renamed `colour_of` and a new `fs` that keeps only the alpha it would draw with and writes the flat normal, mapped 0, premultiplied by it (`(128, 128, 0, 255)` at full coverage, blended `One, OneMinusSrcAlpha`). So coverage is exactly the colour pass's: the shape texture's alpha test, the vertex alpha of polygons and strokes, texture alpha times vertex alpha for textured meshes and texture alpha times tint alpha for targets. A material batch writes what the same item drawn plainly would (`Family::plain`), so a target with a material writes the plain target's coverage and atlas families keep CL-12's mapping. The recording loop moves into `NormalPass::draw`, one world batch at a time, still skipping every batch drawn with `Add`, `Multiply` or `Screen`; it reads the shape, target, mesh and textured mesh buffers and the target bind groups through `NormalSources`, and `Lighting::new` takes the target pipelines' bind group layout. Frames without a normal-mapped world sprite still record no normal pass.
+
+First failing test: `crates/render/tests/normal_buffer_flat_items.rs` (CL contract test 16: over a normal-mapped sprite, a palette `Rect`, a polygon, a textured mesh whose corner texels are transparent, a target and a target with a material each write `(128, 128, 0, 255)` where they cover and leave the sprite's normals beside them and under the mesh's transparent corners), which fails on the parent (those items write nothing there).
+
+Results: `cargo test -p render` (render 415 passed, every golden unchanged); `cargo clippy -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

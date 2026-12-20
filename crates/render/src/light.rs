@@ -69,7 +69,7 @@ impl Lighting {
     pub(crate) fn new(
         device: &wgpu::Device,
         world: &wgpu::PipelineLayout,
-        world_layout: &wgpu::BindGroupLayout,
+        [world_layout, target_layout]: [&wgpu::BindGroupLayout; 2],
         [target_format, format]: [wgpu::TextureFormat; 2],
     ) -> Lighting {
         use wgpu::BlendFactor::{Dst, One, Zero};
@@ -174,7 +174,7 @@ impl Lighting {
             }),
             keep_normals: false,
             normals_recorded: false,
-            normal_pass: NormalPass::new(device, world_layout),
+            normal_pass: NormalPass::new(device, world_layout, target_layout),
         }
     }
 
