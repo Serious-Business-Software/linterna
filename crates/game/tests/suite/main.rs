@@ -244,6 +244,8 @@ mod ui_panel;
 mod ui_state_turns_actions_into_events;
 #[path = "../unrecorded_session.rs"]
 mod unrecorded_session;
+#[path = "../video_commands.rs"]
+mod video_commands;
 #[path = "../video_timeline.rs"]
 mod video_timeline;
 #[path = "../widget_ids_are_fixed_names.rs"]

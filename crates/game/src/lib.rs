@@ -255,6 +255,13 @@ pub trait Game: Sized {
         false
     }
     /// Optional audio volumes for the player to apply outside the game simulation.
+    /// The game's clips, generated as `static VIDEOS: VideoSet` in its `src/videos.rs`. The default is
+    /// `VideoSet::EMPTY`, so a game without video compiles and draws as before. Presentation only: sessions,
+    /// hashing and replays never read it.
+    fn videos() -> &'static video::VideoSet {
+        &video::VideoSet::EMPTY
+    }
+
     fn audio_settings(_state: &Self::State) -> Option<Settings> {
         None
     }

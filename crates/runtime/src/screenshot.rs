@@ -30,10 +30,12 @@ fn capture_ctx(
     setup: game::ScreenSetup,
     size: [u32; 2],
     platform: Platform,
+    tick: u32,
 ) -> game::progress::DrawCtx<'static> {
     game::progress::DrawCtx {
         platform,
         screen: Some(setup.place(size).view),
+        tick,
         ..game::progress::DrawCtx::plain()
     }
 }
@@ -117,7 +119,7 @@ impl Screenshots {
         size: [u32; 2],
         platform: &Platform,
     ) -> anyhow::Result<RgbaImage> {
-        let ctx = capture_ctx(self.setup::<G>(), size, *platform);
+        let ctx = capture_ctx(self.setup::<G>(), size, *platform, session.tick_index());
         let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
         Ok(self.drawn_with(session, size, draw)?.0)
     }
@@ -129,7 +131,12 @@ impl Screenshots {
         session: &Session<G>,
         size: [u32; 2],
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
-        let ctx = capture_ctx(self.setup::<G>(), size, self.device_platform::<G>(size));
+        let ctx = capture_ctx(
+            self.setup::<G>(),
+            size,
+            self.device_platform::<G>(size),
+            session.tick_index(),
+        );
         self.drawn_with(
             session,
             size,

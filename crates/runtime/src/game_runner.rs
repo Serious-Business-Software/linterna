@@ -1011,6 +1011,7 @@ impl<G: Game> GameRunner<G> {
             record: record(&self.progress),
             screen: self.screen_view,
             services: self.live.service_text(),
+            tick: self.live.session().tick_index(),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
         self.plans.advance::<G>(self.live.session().state());
@@ -1026,6 +1027,7 @@ impl<G: Game> GameRunner<G> {
             record: record(&self.progress),
             screen: self.screen_view,
             services: self.live.service_text(),
+            tick: self.live.session().tick_index(),
         };
         let state = self.live.session().state();
         self.curr
@@ -1687,6 +1689,7 @@ fn play_configured<G: Game>(
         record: record(&progress),
         screen: None,
         services: live.service_text(),
+        tick: session.tick_index(),
     };
     let mut curr = DrawList::default();
     G::draw_with(session.state(), &ctx, &mut curr);

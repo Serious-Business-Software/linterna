@@ -341,8 +341,21 @@ impl<G: Game> Player<G> {
             self.progress.progress(),
             (self.platform, self.screen_view, self.live.service_text()),
         );
-        draw::<G>(self.live.session().state(), record, on, &mut self.prev);
-        draw::<G>(self.live.session().state(), record, on, &mut self.curr);
+        let tick = self.live.session().tick_index();
+        draw::<G>(
+            self.live.session().state(),
+            record,
+            on,
+            tick,
+            &mut self.prev,
+        );
+        draw::<G>(
+            self.live.session().state(),
+            record,
+            on,
+            tick,
+            &mut self.curr,
+        );
         self.plans = Plans::new::<G>(self.live.session().state());
         self.ends = crate::EndHistory::default();
         if let Some(rewind) = self.rewind.as_mut() {
@@ -378,9 +391,10 @@ impl<G: Game> Player<G> {
             (self.platform, self.screen_view, self.live.service_text()),
         );
         let state = self.live.session().state();
+        let tick = self.live.session().tick_index();
         for out in [&mut self.prev, &mut self.curr] {
             out.clear();
-            draw::<G>(state, record, on, out);
+            draw::<G>(state, record, on, tick, out);
         }
         self.plans = Plans::new::<G>(state);
         let (tick, hash) = (self.live.session().tick_index(), self.live.session().hash());
@@ -604,8 +618,9 @@ impl<G: Game> Player<G> {
             let state = self.live.session().state();
             let record = self.progress.progress();
             let on = (self.platform, self.screen_view, self.live.service_text());
+            let tick = self.live.session().tick_index();
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
-                draw::<G>(state, record, on, out)
+                draw::<G>(state, record, on, tick, out)
             });
             self.dev.recorder.exit(draw_tok);
             self.plans.advance::<G>(self.live.session().state());
@@ -1118,8 +1133,20 @@ fn run_with<G: Game + 'static>(
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
     let on = (Platform::default(), None, live.service_text());
-    draw::<G>(session.state(), progress.progress(), on, &mut prev);
-    draw::<G>(session.state(), progress.progress(), on, &mut curr);
+    draw::<G>(
+        session.state(),
+        progress.progress(),
+        on,
+        session.tick_index(),
+        &mut prev,
+    );
+    draw::<G>(
+        session.state(),
+        progress.progress(),
+        on,
+        session.tick_index(),
+        &mut curr,
+    );
     let plans = Plans::new::<G>(session.state());
     STATUS.with(|s| {
         *s.borrow_mut() = Status {
@@ -1264,6 +1291,7 @@ fn draw<G: Game>(
     state: &G::State,
     record: &dyn Record,
     (platform, screen, services): OnPage,
+    tick: u32,
     out: &mut DrawList,
 ) {
     let ctx = DrawCtx {
@@ -1271,6 +1299,7 @@ fn draw<G: Game>(
         platform,
         screen,
         services,
+        tick,
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);

@@ -203,6 +203,12 @@ impl TickCtx {
         }
     }
 
+    /// Records `cmd` as this tick's reserved `video.*` event through `emit`, so it lands in `Session::events`,
+    /// the replay and the event log exactly like any other event.
+    pub fn video(&mut self, cmd: crate::video::VideoCmd) {
+        self.emit(cmd.kind(), cmd.id(), cmd.value());
+    }
+
     /// Emits an event with a world position for presentation, such as positional audio.
     pub fn emit_at(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos) {
         let index = self.output.events.len();

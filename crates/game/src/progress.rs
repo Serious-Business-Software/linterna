@@ -236,6 +236,9 @@ pub struct DrawCtx<'a> {
     pub screen: Option<crate::ScreenView>,
     /// What the host's services know, such as the store's prices; `None` without services.
     pub services: Option<&'a dyn crate::signal::ServiceText>,
+    /// The state tick the frame is drawn for: the number `Session::tick_index` returns after the step, the
+    /// same number `GameFrame.tick` carries. 0 before any step and in [`DrawCtx::plain`].
+    pub tick: u32,
 }
 
 impl DrawCtx<'_> {
@@ -247,6 +250,7 @@ impl DrawCtx<'_> {
             record: &NoRecord,
             screen: None,
             services: None,
+            tick: 0,
         }
     }
 
