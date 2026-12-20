@@ -4,6 +4,7 @@
 pub mod bench_frames;
 pub use runtime::{clock, game_keys, game_runner, gamepad, gfx, input_state, keys, stats, view};
 pub mod bindings;
+pub mod branch_cmd;
 pub use agent;
 pub use registry::Catalog;
 pub mod capture;
@@ -61,6 +62,7 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::Play(a) => catalog.dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameCapture(a) => catalog.dispatch(&a.game.clone(), a.into()),
         cli::Subcommands::GameVerify(a) => catalog.verify_command(&a.replay),
+        cli::Subcommands::GameBranch(a) => branch_cmd::run(catalog, a),
         cli::Subcommands::Repl(a) => repl::run_repl_with_registry(
             &a.root,
             std::io::stdin().lock(),

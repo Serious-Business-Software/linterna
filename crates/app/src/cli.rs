@@ -63,6 +63,8 @@ pub enum Subcommands {
     GameState(GameStateArgs),
     /// Re-run a game replay and report the first tick that differs.
     GameVerify(GameVerifyArgs),
+    /// Branch a replay: change config values or inputs from a tick, re-run, and print where the two futures part.
+    GameBranch(GameBranchArgs),
     /// Read one JSON agent command per stdin line and print one JSON answer per line, until end of input.
     Repl(RootArgs),
     /// Serve the agent commands as MCP tools over stdin and stdout, for an MCP client to launch.
@@ -251,6 +253,40 @@ pub struct GameStateArgs {
 #[derive(Args, Debug)]
 pub struct GameVerifyArgs {
     pub replay: PathBuf,
+}
+
+/// `linterna game-branch`: the agent's `branch` command with the root at the current directory.
+#[derive(Args, Debug, Default)]
+pub struct GameBranchArgs {
+    /// The replay to branch, inside the current directory.
+    pub replay: PathBuf,
+    /// The tick the change starts at.
+    #[arg(long, default_value_t = 0)]
+    pub at: u32,
+    /// A config override `/pointer=json`, applied from tick 0; repeatable.
+    #[arg(long)]
+    pub set: Vec<String>,
+    /// A JSON file holding the replacement `inputs` (one object, or one per tick).
+    #[arg(long)]
+    pub inputs: Option<PathBuf>,
+    /// How many ticks the replacement inputs cover.
+    #[arg(long)]
+    pub ticks: Option<u32>,
+    /// The last tick compared (the replay's length by default).
+    #[arg(long)]
+    pub until: Option<u32>,
+    /// A tick to diff the two states at; repeatable.
+    #[arg(long)]
+    pub diff_at: Vec<u32>,
+    /// A JSON pointer to compare; repeatable. Any of watch, ignore or ignore-initial compares states, not hashes.
+    #[arg(long)]
+    pub watch: Vec<String>,
+    /// A JSON pointer left out of the comparison; repeatable.
+    #[arg(long)]
+    pub ignore: Vec<String>,
+    /// Ignore every pointer that already differs at tick 0, so a config change is judged by its effects.
+    #[arg(long)]
+    pub ignore_initial: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

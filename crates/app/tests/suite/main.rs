@@ -52,6 +52,8 @@ mod fixture_ui_path_unchanged;
 mod front_end_parity;
 #[path = "../game_background.rs"]
 mod game_background;
+#[path = "../game_branch_cli.rs"]
+mod game_branch_cli;
 #[path = "../game_capture.rs"]
 mod game_capture;
 #[path = "../game_cmd.rs"]
