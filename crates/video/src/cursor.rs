@@ -58,6 +58,7 @@ pub struct BytesCursor<B: ClipBytes> {
     src: Window<B>,
     pos: u64,
     page: Vec<u8>,
+    page_len: usize,
 }
 
 impl<B: ClipBytes> BytesCursor<B> {
@@ -74,6 +75,7 @@ impl<B: ClipBytes> BytesCursor<B> {
             },
             pos: 0,
             page: vec![0u8; MAX_OGG_PAGE_BYTES],
+            page_len: 0,
         }
     }
 
@@ -90,6 +92,12 @@ impl<B: ClipBytes> BytesCursor<B> {
     /// Current byte position.
     pub fn position(&self) -> u64 {
         self.pos
+    }
+
+    /// The page most recently read by [`BytesCursor::next_page`], whole: its 27-byte header, lacing table and
+    /// body. Empty before the first page.
+    pub fn page(&self) -> &[u8] {
+        &self.page[..self.page_len]
     }
 
     /// Moves to `offset`, clamped to the clip length.
@@ -134,6 +142,7 @@ impl<B: ClipBytes> BytesCursor<B> {
     /// page starts at the position, and `Pending` with the position unchanged when the bytes are not
     /// fetched yet.
     pub fn next_page(&mut self) -> Result<Option<&[u8]>, VideoError> {
+        self.page_len = 0;
         if self.pos >= self.src.len {
             return Ok(None);
         }
@@ -156,6 +165,7 @@ impl<B: ClipBytes> BytesCursor<B> {
             self.pos + 27 + segments as u64,
             &mut self.page[27 + segments..total],
         )?;
+        self.page_len = total;
         self.pos += total as u64;
         Ok(Some(&self.page[..total]))
     }

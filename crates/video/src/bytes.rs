@@ -16,6 +16,16 @@ pub trait ClipBytes: std::fmt::Debug + Send {
     fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize, VideoError>;
 }
 
+impl ClipBytes for &mut dyn ClipBytes {
+    fn len(&self) -> u64 {
+        (**self).len()
+    }
+
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize, VideoError> {
+        (**self).read_at(offset, out)
+    }
+}
+
 /// Lowercase hex SHA-256 of the whole clip, read in `READ_BUFFER` chunks.
 pub fn sha256_bytes(bytes: &mut dyn ClipBytes) -> Result<String, VideoError> {
     let len = bytes.len();
