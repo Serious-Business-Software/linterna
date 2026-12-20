@@ -5,6 +5,7 @@
 pub mod error;
 pub mod hash;
 pub mod limits;
+pub mod lpak;
 pub mod manifest;
 pub mod pack;
 pub mod path;

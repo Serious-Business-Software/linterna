@@ -10436,3 +10436,13 @@ First failing test: `crates/content/tests/pack_hash.rs` (fails on the parent: `P
 Results: `cargo test -p content` (11 passed; the hash of the test pack equals `175ec1dd6794abb03f43ff2e75fb785335043828a13e0f94b62eb8719a39fab0`, computed independently with Python's `hashlib` and committed); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-4a] content: the .lpak container
+
+Plan: `Pack::from_lpak` and `Pack::to_lpak` (contract rule 7, container version 1): magic `LPAK`, version, manifest, a file table in strictly increasing path order with method (stored or raw DEFLATE through the approved `miniz_oxide`), uncompressed size, stored length and SHA-256, then the data and nothing after. Every length is checked against the remaining bytes and the limits before allocating; inflating uses `decompress_to_vec_with_limit` at the declared size, so a DEFLATE bomb costs at most what it declares; a digest mismatch names the path. `to_lpak` deflates a file at level 6 only when that is smaller. The pack hash is the same as `from_files` gives.
+
+First failing test: `crates/content/tests/lpak.rs` (fails on the parent: `Pack::from_lpak` and `to_lpak` do not exist).
+
+Results: `cargo test -p content` (16 passed, including a table whose declared sizes together pass `pack_bytes` refused before anything inflates, truncation at every byte offset and a proptest of random byte flips that never panics); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: none.

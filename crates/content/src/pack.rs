@@ -64,6 +64,10 @@ impl Pack {
     pub fn bytes(&self) -> u64 {
         self.files.values().map(|f| f.bytes.len() as u64).sum()
     }
+
+    pub(crate) fn files(&self) -> &BTreeMap<LogicalPath, File> {
+        &self.files
+    }
 }
 
 /// Collects files while checking the limits as they arrive (rule 4), then checks the manifest against them.
