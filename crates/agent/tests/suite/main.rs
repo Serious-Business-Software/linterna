@@ -54,20 +54,32 @@ mod pointer_and_parse;
 mod query_changed;
 #[path = "../query_diverged.rs"]
 mod query_diverged;
+#[path = "../query_events.rs"]
+mod query_events;
 #[path = "../query_progress_cancel.rs"]
 mod query_progress_cancel;
+#[path = "../query_range.rs"]
+mod query_range;
 #[path = "../query_stuck.rs"]
 mod query_stuck;
 #[path = "../query_stuck_while.rs"]
 mod query_stuck_while;
+#[path = "../query_summary.rs"]
+mod query_summary;
 #[path = "../query_truncated.rs"]
 mod query_truncated;
 #[path = "../query_validation.rs"]
 mod query_validation;
+#[path = "../query_validation_more.rs"]
+mod query_validation_more;
 #[path = "../query_validation_run.rs"]
 mod query_validation_run;
 #[path = "../query_validation_stuck.rs"]
 mod query_validation_stuck;
+#[path = "../query_values.rs"]
+mod query_values;
+#[path = "../query_when.rs"]
+mod query_when;
 #[path = "../registry.rs"]
 mod registry;
 #[path = "../sessions_expose_the_ui_tree.rs"]

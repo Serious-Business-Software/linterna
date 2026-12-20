@@ -31,6 +31,37 @@ pub struct Question {
     /// Spans where the value at a pointer stayed put for at least a duration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stuck: Option<Stuck>,
+    /// Spans where a condition such as `/alive == true` holds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// With `when`: the least ticks a span lasts, 1 to 10,000,000 (default 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub for_ticks: Option<u32>,
+    /// Every event of a kind, and of an id and value when given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub events: Option<Events>,
+    /// The values at pointers on chosen ticks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub values: Option<Values>,
+}
+
+/// An `events` question (rule 14).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Events {
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i32>,
+}
+
+/// A `values` question (rule 16): 1 to 16 pointers (`""` is the whole state) read at 1 to 64 increasing ticks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Values {
+    pub pointers: Vec<String>,
+    pub at: Vec<u32>,
 }
 
 /// A `stuck` question (rule 12): give exactly one of `seconds` and `ticks`.
@@ -84,6 +115,10 @@ pub enum Ask {
         within: u64,
         while_: Option<Cond>,
     },
+    /// A condition and the least ticks its spans last.
+    When(Cond, u32),
+    Events(Events),
+    Values(Values),
 }
 
 impl Ask {
@@ -92,6 +127,9 @@ impl Ask {
         match self {
             Ask::Changed(_) => "changed",
             Ask::Stuck { .. } => "stuck",
+            Ask::When(..) => "when",
+            Ask::Events(_) => "events",
+            Ask::Values(_) => "values",
         }
     }
 
@@ -102,6 +140,9 @@ impl Ask {
             Ask::Stuck {
                 pointer, while_, ..
             } => on_input(pointer) || while_.as_ref().is_some_and(|c| c.on_input),
+            Ask::When(c, _) => c.on_input,
+            Ask::Events(_) => false,
+            Ask::Values(v) => v.pointers.iter().any(|p| on_input(p)),
         }
     }
 
@@ -112,6 +153,9 @@ impl Ask {
             Ask::Stuck {
                 pointer, while_, ..
             } => !on_input(pointer) || while_.as_ref().is_some_and(|c| !c.on_input),
+            Ask::When(c, _) => !c.on_input,
+            Ask::Events(_) => false,
+            Ask::Values(v) => v.pointers.iter().any(|p| !on_input(p)),
         }
     }
 }
@@ -194,6 +238,28 @@ fn stuck(at: &str, s: Stuck) -> Result<Ask, AgentError> {
     })
 }
 
+fn values(at: &str, v: Values) -> Result<Ask, AgentError> {
+    let n = v.pointers.len();
+    if !(1..=16).contains(&n) {
+        return Err(bad(format!(
+            "{at}.pointers: {n} given; there must be 1 to 16"
+        )));
+    }
+    for (j, p) in v.pointers.iter().enumerate() {
+        if !p.is_empty() {
+            pointer(&format!("{at}.pointers[{j}]"), p)?;
+        }
+    }
+    let n = v.at.len();
+    if !(1..=64).contains(&n) {
+        return Err(bad(format!("{at}.at: {n} given; there must be 1 to 64")));
+    }
+    if v.at.windows(2).any(|w| w[0] >= w[1]) {
+        return Err(bad(format!("{at}.at: ticks must increase without repeats")));
+    }
+    Ok(Ask::Values(v))
+}
+
 /// Checks the questions of a `query` (rules 1, 3, 11): their count, each one's shape, kind and fields, and their
 /// names. Every error is `bad_inputs` naming the field by path.
 pub fn check_questions(questions: &[Value]) -> Result<Vec<Asked>, AgentError> {
@@ -217,11 +283,32 @@ pub fn check_questions(questions: &[Value]) -> Result<Vec<Asked>, AgentError> {
         if asked.iter().any(|a| a.name == name) {
             return Err(bad(format!("{at}.name: {name:?} is already used")));
         }
-        let ask = match (q.changed, q.stuck) {
-            (Some(p), None) => Ask::Changed(pointer(&format!("{at}.changed"), &p)?),
-            (None, Some(s)) => stuck(&format!("{at}.stuck"), s)?,
-            _ => return Err(bad(format!("{at}: give exactly one of: changed, stuck"))),
+        let stray_for = q.for_ticks.is_some() && q.when.is_none();
+        let ask = match (q.changed, q.stuck, q.when, q.events, q.values) {
+            (Some(p), None, None, None, None) => {
+                Ask::Changed(pointer(&format!("{at}.changed"), &p)?)
+            }
+            (None, Some(s), None, None, None) => stuck(&format!("{at}.stuck"), s)?,
+            (None, None, Some(text), None, None) => {
+                let least = match q.for_ticks.unwrap_or(1) {
+                    n @ 1..=10_000_000 => n,
+                    _ => return Err(bad(format!("{at}.for_ticks: must be 1 to 10000000"))),
+                };
+                Ask::When(condition(&format!("{at}.when"), &text)?, least)
+            }
+            (None, None, None, Some(e), None) if e.kind.is_empty() => {
+                return Err(bad(format!("{at}.events.kind: must not be empty")));
+            }
+            (None, None, None, Some(e), None) => Ask::Events(e),
+            (None, None, None, None, Some(v)) => values(&format!("{at}.values"), v)?,
+            _ => {
+                let kinds = "changed, stuck, when, events, values";
+                return Err(bad(format!("{at}: give exactly one of: {kinds}")));
+            }
         };
+        if stray_for {
+            return Err(bad(format!("{at}.for_ticks: goes only with when")));
+        }
         asked.push(Asked { name, ask });
     }
     Ok(asked)

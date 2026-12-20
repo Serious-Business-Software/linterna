@@ -9760,3 +9760,13 @@ First failing test: `query_stuck`, which fails to build on the parent (no `agent
 Results: `cargo test -p agent -p app` passes (agent suite 124, app 240), clippy with `-D warnings` passes, `cargo fmt --all --check` passes. 293 changed engine lines.
 
 Gate flags: none.
+
+## [RQ-3] when, events and values, and from and to across kinds
+
+Plan: the remaining state and event question kinds from the replay queries contract: `when` (rule 13, spans with `for_ticks`), `events` (rule 14, read from the recording the walker has just matched) and `values` (rule 16, with `values.at` checked against `from` and `to` after the replay is read, as rule 3 orders), their summary lines (rule 19), and the guide's kind list. Conformance tests 4, 5, 6, 12 and 15, plus `query_validation_more.rs`.
+
+First failing test: `query_when`, which fails on the parent because `when` is an unknown question field there (the query answers `bad_inputs`).
+
+Results: `cargo test -p agent -p app` passes (agent suite 133, app 240), clippy with `-D warnings` passes, `cargo fmt --all --check` passes. 187 changed engine lines.
+
+Gate flags: none.

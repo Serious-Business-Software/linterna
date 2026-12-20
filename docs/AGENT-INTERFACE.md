@@ -189,6 +189,9 @@ Asks questions of a recorded replay. It re-runs the replay from tick 0, checks e
 
 - `{"changed": "/pointer"}` lists every tick whose value at the pointer differs from the tick before, with `before` and `after`. A missing value reads as `null`.
 - `{"stuck": {"pointer": "/player/pos", "seconds": 5}}` (or `"ticks"`) lists the spans `{"from", "to", "ticks", "value"}` where the value stayed put for at least that long. `within` lets each integer in it drift that far from where the span started, and `while`, a condition such as `"/alive == true"`, must hold on every tick of a span. A pointer starting `/@input` reads the recorded inputs that led to the tick instead of the state, so `"while": "/@input/players/0/axis/0 == 1"` keeps only the ticks the player pushed right.
+- `{"when": "/alive == true", "for_ticks": 30}` lists the spans `{"from", "to", "ticks"}` where the condition held for at least `for_ticks` ticks (default 1).
+- `{"events": {"kind": "score", "id": 0, "value": 3}}` lists every event of that kind, and of that `id` and `value` when given, as `{"tick", "kind", "id", "value"}`.
+- `{"values": {"pointers": ["/ball", ""], "at": [0, 300]}}` reads up to 16 pointers (`""` is the whole state) at up to 64 increasing ticks, as `{"tick", "values": {"<pointer>": value}}`, the same values `load` at that tick and then `state` give.
 
 `from` and `to` limit the ticks observed (the whole replay by default). A query that reads state observes at most 1,000,000 ticks. Each result has `count`, all the matches, and `matches`, the first of them: at most 10,000, and at most 1 MiB in total, shared equally by the questions. `truncated` says some were left out, and a value over 4,096 bytes is replaced by `"too large (<n> bytes)"`. The full rules are in `docs/superpowers/specs/2026-12-19-replay-queries-contract.md`. Here, every tick the score changed in the replay saved above:
 

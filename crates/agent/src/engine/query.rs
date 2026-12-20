@@ -6,6 +6,7 @@ use crate::query::{
     QueryResult, bad, check_questions, on_input,
 };
 use crate::{AgentError, ErrorCode, Response};
+use game::replay::EventRecord;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -68,6 +69,8 @@ struct Seen<'a> {
     tick: u32,
     state: Option<&'a Value>,
     input: Option<&'a Value>,
+    /// The events of the step that led here (none at tick 0).
+    events: &'a [EventRecord],
 }
 
 impl Seen<'_> {
@@ -126,8 +129,8 @@ struct Spans {
 }
 
 impl Spans {
-    /// Ends the open span, reporting it when it is longer than `least` ticks.
-    fn close(&mut self, found: &mut Matches) {
+    /// Ends the open span, reporting it when it is longer than `least` ticks, with its anchor value for `stuck`.
+    fn close(&mut self, found: &mut Matches, stuck: bool) {
         let Some((from, value, to)) = self.open.take() else {
             return;
         };
@@ -136,11 +139,11 @@ impl Spans {
             if self.longest.is_none_or(|(n, ..)| ticks > n) {
                 self.longest = Some((ticks, from, to));
             }
-            let value = capped(value);
-            found.push(
-                from,
-                json!({"from": from, "to": to, "ticks": ticks, "value": value}),
-            );
+            let mut m = json!({"from": from, "to": to, "ticks": ticks});
+            if stuck {
+                m["value"] = capped(value);
+            }
+            found.push(from, m);
         }
     }
 }
@@ -189,12 +192,45 @@ impl Watch {
                         }
                     }
                     Some(v) => {
-                        self.spans.close(&mut self.found);
+                        self.spans.close(&mut self.found, true);
                         self.spans.open = Some((tick, v.clone(), tick));
                     }
-                    None => self.spans.close(&mut self.found),
+                    None => self.spans.close(&mut self.found, true),
                 }
             }
+            _ if tick < from => {}
+            Ask::When(c, _) => match seen.holds(c, &self.asked.name)? {
+                true if self.spans.open.is_some() => {
+                    if let Some(span) = self.spans.open.as_mut() {
+                        span.2 = tick;
+                    }
+                }
+                true => self.spans.open = Some((tick, Value::Null, tick)),
+                false => self.spans.close(&mut self.found, false),
+            },
+            Ask::Events(q) => {
+                for e in seen.events {
+                    let id = q.id.is_none_or(|id| id == e.id);
+                    if e.kind == q.kind && id && q.value.is_none_or(|v| v == e.value) {
+                        let m = json!({"tick": tick, "kind": e.kind, "id": e.id, "value": e.value});
+                        self.found.push(tick, m);
+                    }
+                }
+            }
+            Ask::Values(q) if q.at.binary_search(&tick).is_ok() => {
+                let values: serde_json::Map<String, Value> = (q.pointers.iter())
+                    .map(|p| {
+                        let v = match p.is_empty() {
+                            true => seen.state.cloned(),
+                            false => seen.at(p).cloned(),
+                        };
+                        (p.clone(), capped(v.unwrap_or(Value::Null)))
+                    })
+                    .collect();
+                self.found
+                    .push(tick, json!({"tick": tick, "values": values}));
+            }
+            Ask::Values(_) => {}
         }
         Ok(())
     }
@@ -205,8 +241,12 @@ impl Watch {
         let noun = match (&self.asked.ask, n) {
             (Ask::Changed(_), 1) => "change",
             (Ask::Changed(_), _) => "changes",
-            (Ask::Stuck { .. }, 1) => "span",
-            (Ask::Stuck { .. }, _) => "spans",
+            (Ask::Stuck { .. } | Ask::When(..), 1) => "span",
+            (Ask::Stuck { .. } | Ask::When(..), _) => "spans",
+            (Ask::Events(_), 1) => "event",
+            (Ask::Events(_), _) => "events",
+            (Ask::Values(_), 1) => "tick",
+            (Ask::Values(_), _) => "ticks",
         };
         if let Some((ticks, a, b)) = self.spans.longest {
             let tenths = (u64::from(ticks) * 10 + u64::from(rate / 2)) / u64::from(rate.max(1));
@@ -252,6 +292,16 @@ impl Engine {
             );
             return Err(error(ErrorCode::Limit, message));
         }
+        for (i, a) in asked.iter().enumerate() {
+            if let Ask::Values(v) = &a.ask
+                && let Some(t) = v.at.iter().find(|t| !(from..=to).contains(*t))
+            {
+                let at = format!("questions[{i}].values.at");
+                return Err(bad(format!(
+                    "{at}: tick {t} is outside from..=to, {from}..={to}"
+                )));
+            }
+        }
         let share = MATCH_BUDGET / asked.len();
         let mut watches: Vec<Watch> = (asked.into_iter())
             .map(|asked| {
@@ -260,7 +310,8 @@ impl Engine {
                         Duration::Seconds(n) => n.saturating_mul(entry.tick_rate),
                         Duration::Ticks(n) => n,
                     },
-                    Ask::Changed(_) => 0,
+                    Ask::When(_, n) => n - 1,
+                    _ => 0,
                 };
                 let spans = Spans {
                     least,
@@ -293,7 +344,16 @@ impl Engine {
                     _ => None,
                 };
                 let (state, input) = (state.as_ref(), input.as_ref());
-                let seen = Seen { tick, state, input };
+                let events = match tick {
+                    t if t > 0 => &replay.events[t as usize - 1][..],
+                    _ => &[],
+                };
+                let seen = Seen {
+                    tick,
+                    state,
+                    input,
+                    events,
+                };
                 for w in &mut watches {
                     w.observe(&seen, from)?;
                 }
@@ -311,7 +371,8 @@ impl Engine {
             return Err(error(ErrorCode::Replay, message));
         }
         for w in &mut watches {
-            w.spans.close(&mut w.found);
+            let stuck = matches!(w.asked.ask, Ask::Stuck { .. });
+            w.spans.close(&mut w.found, stuck);
         }
         let rate = entry.tick_rate;
         let summary: Vec<String> = watches.iter().map(|w| w.summary(rate)).collect();
