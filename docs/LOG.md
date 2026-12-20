@@ -11977,3 +11977,15 @@ First failing test: `crates/devtools/tests/ios_store_upgraded.rs` finds no upgra
 Results: reproduced in an iOS 27.1 simulator with both levels bought while the game was closed, then checked again with the fix.
 
 Gate flags: none (the harness pair line needs none).
+
+## [VP-0] Video playback contract
+
+Plan: `docs/superpowers/specs/2026-12-20-video-playback-contract.md`. Video playback for cutscenes, intros, attract-mode loops and in-world screens, presentation only: which frame shows is an integer function of the simulation tick (`ClipMeta::frame_at`), never wall time, so replays, headless runs, `linterna::screenshot`, clips, bug reports and captures pick the same frame at the same tick. Play, pause, resume, seek, stop and volume are recorded game events through `TickCtx::video(VideoCmd)` (`video.play`, `video.pause`, `video.resume`, `video.stop`, `video.seek`, `video.volume`), skip is game policy over recorded `Inputs`, and the end is computed by the game from `ClipMeta::ticks` with the host reporting `VideoNotice::Ended` once. The format is Ogg Theora with optional Ogg Vorbis audio (`.ogv`): video decode with `oxideav-theora` 0.0.14 and its dependency `oxideav-core` 0.1.44 (MIT, pure Rust, third-party arena-allocator unsafe documented in the contract), Ogg pages with `ogg` 0.9.2, Vorbis with the already approved `lewton` 0.10.2 through its low-level API, `js-sys` 0.3 for web typed arrays and dev-only `vorbis-enc` 0.1.2 for the clip generator; H.264, HEVC, VP9, AV1, Opus and Matroska/WebM are rejected with evidence. A new `video` crate (Ogg demux, Theora decode, Vorbis audio decode, integer BT.601 to RGBA, keyframe seek, streaming caps, in-crate SHA-256, headless bench), `game::video` timeline types, `DrawCtx::tick`, `DrawItem::Video` with `render::video` frame providers and `Pipe::Video`, `audio::stream::PcmSource` and directed voices in the existing `Mixer`, `Captions::set_video`, `runtime::video` (store, director, worker, failures, captions) on the desktop/iOS/Android runner and a single-threaded bounded-slice web path, `assets.json` `videos` with generated `src/videos.rs` and loose `.ogv` files copied per target (never embedded), and the CC0-1.0 synthetic `crates/samples/videos/intro.ogv` test clip. 39 gated steps (VP-0 to VP-38) with the dependency approvals (VP-1) landing in develop first.
+
+Hypothesis: none.
+
+First failing test: none (docs only).
+
+Results: docs only. The contract holds the decisions at a glance, the seam definitions per crate, fixed rules 1 to 24, the step table with the gate flags per step, conformance tests 1 to 22 and the open decisions for the owner (third-party unsafe in `oxideav-core`, web single-thread decode, save and load mid-cutscene, Windows, caps, captions default, the committed CC0 test clip, the end event shape, and the runtime without the `audio` feature).
+
+Gate flags: `--no-test-reason "docs only: VP video playback contract"`.
