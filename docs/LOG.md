@@ -10909,3 +10909,13 @@ First failing test: `crates/ui/tests/a11y_layout_metadata.rs` (failed to compile
 Results: `a11y_layout_metadata` and `sliders_tabs_lists_and_slots_draw` pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-2a3] A11yTree::build, modal trapping, Tabs expansion, and collision probing
+
+Plan: add `crates/ui/src/a11y/tree.rs` implementing `A11yTree::build` with modal scoping (live announcement nodes nested inside active modal), `a11y_hidden` override protection for active modal/focused/ancestor-of-focusable nodes, decorative image/spacer omission, `Tabs` expansion to `TabList` + `Tab` children, `Slot` held/incompatible/alternate rules, `Role::Element` unprojected bounds (`None`), RTL direction/locale, and build-wide collision probing for unnamed IDs. Remove temporary `#[allow(dead_code)]` attributes from `defaults.rs`.
+
+First failing tests: `crates/ui/tests/a11y_tree_roles_names_and_defaults.rs` and `crates/ui/tests/a11y_tree_focus_order_and_modal_trap.rs` (failed to compile on parent: no `A11yTree::build`).
+
+Results: both new test files pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

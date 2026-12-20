@@ -63,17 +63,14 @@ pub fn fallback_text(strings: &Strings, key: &str) -> String {
         .to_string()
 }
 
-#[allow(dead_code)]
 pub(crate) fn valid_range(range: Option<SliderRange>) -> Option<SliderRange> {
     range.filter(|r| r.step.raw() > 0 && r.min.raw() <= r.max.raw())
 }
 
-#[allow(dead_code)]
 pub(crate) fn fx_f64(raw: i32) -> f64 {
     f64::from(raw) / 65536.0
 }
 
-#[allow(dead_code)]
 pub(crate) fn rich_text(w: &Widget, env: &UiEnv, strings: &Strings) -> String {
     let mut out = String::new();
     for span in &w.spans {
@@ -86,7 +83,6 @@ pub(crate) fn rich_text(w: &Widget, env: &UiEnv, strings: &Strings) -> String {
     out
 }
 
-#[allow(dead_code)]
 fn label_text(w: &Widget, idx: usize, layout: &Layout, strings: &Strings) -> String {
     if let Some(name) = &w.a11y_name {
         return strings.text(name);
@@ -98,7 +94,6 @@ fn label_text(w: &Widget, idx: usize, layout: &Layout, strings: &Strings) -> Str
         .unwrap_or_default()
 }
 
-#[allow(dead_code)]
 fn modal_heading(
     tree: &UiTree,
     kids: &[Vec<usize>],
@@ -130,7 +125,7 @@ fn modal_heading(
     first_label
 }
 
-#[allow(dead_code, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn node_name(
     w: &Widget,
     idx: usize,
@@ -185,7 +180,6 @@ pub(crate) fn node_name(
     }
 }
 
-#[allow(dead_code)]
 pub(crate) fn node_value(
     w: &Widget,
     view: &UiView,
@@ -220,7 +214,6 @@ pub(crate) fn node_value(
     (text, nums)
 }
 
-#[allow(dead_code)]
 pub(crate) fn node_description(w: &Widget, held: bool, strings: &Strings) -> Option<String> {
     let mut desc = w
         .a11y_description
@@ -237,7 +230,6 @@ pub(crate) fn node_description(w: &Widget, held: bool, strings: &Strings) -> Opt
     desc
 }
 
-#[allow(dead_code)]
 pub(crate) fn node_actions(
     w: &Widget,
     disabled: bool,

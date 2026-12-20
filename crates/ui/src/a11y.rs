@@ -2,6 +2,7 @@
 //! Nothing in this module enters simulation state, `StateHash`, or `UiTree::describe`.
 
 mod defaults;
+mod tree;
 mod types;
 
 pub use defaults::{default_role, fallback_text};

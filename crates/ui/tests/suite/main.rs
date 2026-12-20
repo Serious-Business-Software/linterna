@@ -2,6 +2,10 @@
 mod a11y_defaults;
 #[path = "../a11y_layout_metadata.rs"]
 mod a11y_layout_metadata;
+#[path = "../a11y_tree_focus_order_and_modal_trap.rs"]
+mod a11y_tree_focus_order_and_modal_trap;
+#[path = "../a11y_tree_roles_names_and_defaults.rs"]
+mod a11y_tree_roles_names_and_defaults;
 #[path = "../a11y_tree_types_and_strings.rs"]
 mod a11y_tree_types_and_strings;
 #[path = "../anchors_follow_screen_safe_area_and_world.rs"]
