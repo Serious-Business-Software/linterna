@@ -11104,4 +11104,10 @@ Plan: (1) `runtime::saves::write_atomic` creates every slot file with mode 0600 
 
 Tests: `crates/runtime/tests/os9_save_slot_mode.rs` (`a_new_slot_file_is_owner_only`, `an_overwritten_slot_file_stays_owner_only`, red on the parent by assertion), `crates/agent/tests/os9_session_cap.rs` (`the_session_limit_is_sixteen`, `open_past_the_session_limit_is_refused_with_the_limit_named`, `fork_past_the_session_limit_is_refused_and_close_makes_room`, red on the parent by missing `MAX_SESSIONS`), `crates/devtools/tests/os9_android_backup_off.rs` (`the_generated_manifest_turns_auto_backup_off`, red on the parent by assertion), `cloud/netplay-relay/test/names.test.ts` (not run under vitest, no node dependencies installed; `nameOk` checked directly with Node).
 
-Results: see the commit; See the commit.
+Results: see the commit.
+
+## [OS-11] Version 0.8.0 for the first public preview
+
+Plan: set the workspace version to 0.8.0 (the first public tag; v0.7.0 has no license files) and update `Cargo.lock`. The launch checklist's history command now lists the private games and plan documents to drop and says to push only the `v0.8.0` tag.
+
+Results: see the commit.
