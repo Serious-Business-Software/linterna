@@ -145,7 +145,11 @@ fn malformed_recipes_are_refused_naming_the_field() {
         ),
         "main[1].count",
     );
-    refused(with("/main", json!([{"tag": "entrance"}])), "main");
+    refused(with("/main", json!([])), "main");
+    refused(
+        with("/main", json!([{"tag": "boss", "count": [1, 2]}])),
+        "main[0].count",
+    );
     let mut branch = minimal();
     branch["branches"] = json!([{"tag": "shop", "from": ["entrance"], "depth": [1, 3]}]);
     refused(branch, "branches[0].filler");

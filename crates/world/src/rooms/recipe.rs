@@ -176,9 +176,10 @@ impl Recipe {
         if self.version != 1 {
             return fail("version", "must be 1");
         }
+        // One step is a one-room level: the room is both the entrance and the exit.
         let last = self.main.len().wrapping_sub(1);
-        if self.main.len() < 2 {
-            return fail("main", "needs an entrance and an exit step");
+        if self.main.is_empty() {
+            return fail("main", "needs at least one step");
         }
         let mut nodes = 0u64;
         for (i, step) in self.main.iter().enumerate() {

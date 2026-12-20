@@ -10733,3 +10733,12 @@ First failing test: none (docs only).
 Results: docs only.
 
 Gate flags: `--no-test-reason "docs only: folder loading's trust limit and lower limits on the web and phones"`.
+## [PG-11] One-room recipes
+
+Plan: Saltmarrow could not make its boss arena from the generator because a recipe needed separate entrance and exit steps (docs/ENGINE-GAPS.md in the game). A recipe may now have a single main step (count exactly 1): the level is that one room, which is both the entrance and the exit. Nothing else changes: rule 24 already takes the start from the entrance room's `player` spawn and the exit from the exit room's first waypoint, so the check still proves the way from start to exit inside the room; with no waypoint every node is an exit (path 0), with no spawn the first waypoint is both. An empty `main` is refused naming `main`. Contract rules 8 and 24, PG-T5 and the new PG-T20 updated; GUIDE paragraph on recipes says how to draw an arena. Golden digests unchanged (multi-step recipes take the same path).
+
+First failing test: `crates/world/tests/rooms_one_room.rs` fails on `OP-5b` (the one-step recipe is refused, so `Recipe::from_json(..).expect` panics in two tests). It generates a 16 by 10 arena with a `player` spawn on the floor and a waypoint on a ledge 3 up: one room, no links, start and exit at those cells, positive `path_steps`, no dead ends; with a jump height of 2 every attempt is a reach failure naming room 0.
+
+Results: `cargo test -p world --test world_tests rooms_` (59 passed).
+
+Gate flags: `--allow-protected-edits crates/world/tests/rooms_recipe.rs` (the one-step `main` refusal becomes an empty-`main` refusal plus a one-step count of `[1, 2]` refused naming `main[0].count`).
