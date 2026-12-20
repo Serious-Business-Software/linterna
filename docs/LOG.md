@@ -10803,3 +10803,13 @@ First failing test: `crates/render/tests/sprite_flash_frames.rs` (a flashed spri
 Results: `cargo test -p render --test render_tests sprite_` (22 passed).
 
 Gate flags: none.
+
+## [FX-3] Flashed sprites draw toward their flash colour
+
+Plan: the plain and the transformed atlas pipelines read each instance's flash word (`Frame::sprite_flashes`, zero-padded like the colour words) from a new vertex slot 2 at location 5, and both shaders (`atlas.wgsl`, `atlas_transform.wgsl`) pass it on flat and apply it after the tint: `rgb = mix(texel.rgb * tint.rgb, linear(flash.rgb), flash.a)`, in linear light, keeping the texel's alpha times the tint's (then premultiplied as before). A word of 0 returns the tinted colour untouched, so a frame without flashes draws exactly as before and every golden image and digest is unchanged. The flash is unpacked by hand, as the custom tint is, so both shaders stay inside the WebGL2 profile (`atlas_transform.wgsl` has no `portable_violations`; `atlas.wgsl` has only the two it already had, `textureNumLayers` and `unpack4x8unorm`, and both translate to GLSL ES 3.00). Glyphs, fills and material items never carry a flash word, and the material and normal-buffer pipelines are untouched. GUIDE: a "Tint and flash" paragraph after the sprite example says how to make a hit flash.
+
+First failing test: `crates/render/tests/sprite_flash_draw.rs` (a full white flash turns a red sprite white on both pipelines; a half flash over a custom green tint lands on the linear midpoint; a flash keeps transparent texels transparent; only the flashed sprite changes, and alpha 0 flashes draw byte for byte as a plain list). On the parent it compiles and fails by assertion in three of its four tests (the shaders ignore the flash words), in well under a second.
+
+Results: `cargo test -p game -p render -p web` (521, 435 and 130 passed; existing golden and capture tests unchanged); `cargo clippy --workspace --all-targets -- -D warnings` (pass); `cargo check -p web --target wasm32-unknown-unknown` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

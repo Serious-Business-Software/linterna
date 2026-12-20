@@ -1181,6 +1181,8 @@ out.push(
 
 Save the file in Aseprite and run `cargo xtask assets <game>` again to pick up the change. Like PNGs, Aseprite art is built into the game; a debug build started with `.asset_dir("crates/mygame")` draws the repacked pages without restarting, unless a frame changed size.
 
+**Tint and flash.** A sprite's `tint` multiplies its colours, so it can only darken them (`Color::White` keeps them). To make a sprite go white for a hit flash, or any other colour, push it with a flash: `out.push_flashed(Space::World, 20, true, hero, Rgba::rgb(255, 255, 255))`. After the tint, the sprite's colour moves toward the flash colour by the flash's alpha (255 is solid white, 128 about half way, 0 no flash), in linear light, and its own alpha is kept, so the outline of the art stays the same. Fade a flash out by lowering its alpha over a few ticks. It works on `Sprite`, `SpriteRect` and `SpriteEx`, in the world or on the screen, on desktop and the web (WebGPU and WebGL2), and a flashed sprite still takes the lights. Any other item, and a sprite drawn with a material, draws as if pushed plainly. A flash and a blend mode or material cannot both be given to one item; write a material for that.
+
 ## Skeletal animation
 
 A skeleton is a tree of bones with images hung on them, animated by turning and moving the bones. It suits characters with many moves made from few images. Linterna plays skeletons deterministically in fixed point, so they replay, roll back and hash like everything else; `crates/samples/src/skel_demo.rs` is a working example, which agents reach as the preview game `skel_demo` (`linterna repl --previews` or `linterna mcp --previews`).

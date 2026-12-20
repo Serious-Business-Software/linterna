@@ -120,6 +120,8 @@ pub struct SpriteRenderer {
     /// The atlas instances' colour words (`Frame::sprite_colors`, zero-padded), vertex slot 1 of the atlas pipelines
     /// and slot 2 of the atlas material families.
     sprite_colors: Instances,
+    /// The atlas instances' flash words (`Frame::sprite_flashes`, zero-padded), vertex slot 2 of the atlas pipelines.
+    sprite_flashes: Instances,
     lighting: Lighting,
     /// Quality tier for lighting effects: `Full` draws soft shadow edges, `Reduced` draws hard shadows only.
     quality: Quality,
@@ -274,8 +276,10 @@ impl SpriteRenderer {
                     make_pipeline_stepped(device, layout, &module, step, attributes, target)
                 })
             };
-        // The atlas pipelines also read each instance's colour word (`Frame::sprite_colors`) from slot 1.
+        // The atlas pipelines also read each instance's colour word (`Frame::sprite_colors`) from slot 1 and its
+        // flash word (`Frame::sprite_flashes`) from slot 2.
         let color_attr = color_word_attribute(4);
+        let flash_attr = color_word_attribute(5);
         let tinted = |module: wgpu::ShaderModule| {
             BLEND_MODES.map(|mode| {
                 let buffers = [
@@ -285,6 +289,7 @@ impl SpriteRenderer {
                         attributes: atlas,
                     }),
                     Some(color_word_layout(&color_attr)),
+                    Some(color_word_layout(&flash_attr)),
                 ];
                 let target = blend_target(target_format, mode, false);
                 make_pipeline_buffers(device, &pipeline_layout, &module, &buffers, target)
@@ -365,6 +370,7 @@ impl SpriteRenderer {
             shape_instances: Instances::new(device, INSTANCE_BYTES),
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
             sprite_colors: Instances::new(device, COLOR_WORD_BYTES),
+            sprite_flashes: Instances::new(device, COLOR_WORD_BYTES),
             lighting,
             quality: Quality::Full,
             target_size: [0, 0],
@@ -543,6 +549,9 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.textured));
         let words = padded_words(&frame.sprite_colors, frame.sprites.len());
         self.sprite_colors.upload(gpu, bytemuck::cast_slice(&words));
+        let flashes = padded_words(&frame.sprite_flashes, frame.sprites.len());
+        self.sprite_flashes
+            .upload(gpu, bytemuck::cast_slice(&flashes));
         let sets = [(&frame.sprite_params, frame.sprites.len())];
         let sets = sets
             .into_iter()
@@ -741,6 +750,7 @@ impl SpriteRenderer {
             pass.set_vertex_buffer(0, buffer.buffer.slice(..));
             if matches!(pipe, Pipe::Atlas | Pipe::TransformedAtlas) {
                 pass.set_vertex_buffer(1, self.sprite_colors.buffer.slice(..));
+                pass.set_vertex_buffer(2, self.sprite_flashes.buffer.slice(..));
             }
             pass.draw(0..6, range.clone());
         }
