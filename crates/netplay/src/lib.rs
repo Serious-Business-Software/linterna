@@ -15,6 +15,7 @@ pub mod input;
 pub mod links;
 pub mod lobby;
 pub mod merge;
+pub mod online;
 pub mod peer;
 pub mod reliable;
 pub mod roster;

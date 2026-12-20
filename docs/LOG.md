@@ -10153,3 +10153,11 @@ Plan: Pong declares `NETPLAY = Netplay::players(2, 2)` and an `online_config` th
 First failing test: `crates/pong/tests/pong_netplay.rs` failed both tests on `OP-3b` (`NETPLAY` was `OFF`; `online_config` returned the config unchanged).
 
 Results: `cargo test -p pong --test pong_tests` (21 passed), `cargo clippy -p pong --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-5a] OnlineMatch in the room
+
+Plan: `netplay::online::OnlineMatch<G>`, one member of an online match behind one `frame` call (a stand-in for the contract's `NetSession` until RN-18), room half: `host` (checks the config parses) and `join` refuse a game with `NETPLAY` off and connect with `(1, G::NETPLAY.max_players())` slots; phases `Connecting`, `Waiting { code }`, `Playing`, `Ended(reason)`; the host sends `start` with a random match id once the room holds enough players; the host checks `joined` names it as host and a joiner that it does not; a non-fatal error, a close, the host leaving before the start, or a `starting` with too few players ends the match. The peer and its clock arrive in OP-5b.
+
+First failing test: `crates/netplay/tests/online_lobby.rs` did not compile on `OP-4` (no `netplay::online`).
+
+Results: `cargo test -p netplay --test netplay_tests` (138 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

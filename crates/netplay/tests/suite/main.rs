@@ -20,6 +20,8 @@ mod links;
 mod match_start;
 #[path = "../merge.rs"]
 mod merge;
+#[path = "../online_lobby.rs"]
+mod online_lobby;
 #[path = "../peer_checksums.rs"]
 mod peer_checksums;
 #[path = "../peer_desync.rs"]
