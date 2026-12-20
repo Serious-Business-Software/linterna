@@ -11066,3 +11066,11 @@ First failing test: `crates/samples/tests/tactics_and_portrait_a11y_snapshots.rs
 Results: `tactics_and_portrait_a11y_snapshots`, `tactics`, `tactics_bag`, `portrait_ui_matches_goldens`, `ui_frame_budget_benchmark`, `cargo clippy -p samples --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-9a] Headless inactive-cost benchmark for screen-reader API
+
+Plan: add `crates/samples/tests/a11y_inactive_cost_benchmark.rs` (sorted entry in `crates/samples/tests/suite/main.rs`) measuring median and worst `Tactics` frame (tree + layout + draw) time with screen-reader support inactive (`active == false`) versus active (`active == true`, running `Announcer::observe` and `A11yTree::build`).
+
+Results: `a11y_inactive_cost_benchmark`, `cargo clippy -p samples --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--coverage-only "inactive-cost benchmark for screen-reader API"`.

@@ -1,3 +1,5 @@
+#[path = "../a11y_inactive_cost_benchmark.rs"]
+mod a11y_inactive_cost_benchmark;
 #[path = "../bug_dodge_t120.rs"]
 mod bug_dodge_t120;
 #[path = "../bug_reports_reproduce_the_menu.rs"]
