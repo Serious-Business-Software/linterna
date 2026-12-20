@@ -1404,7 +1404,8 @@ fn play_configured<G: Game>(
     let live = match opts.replay {
         Some(_) => LiveSession::playback(session),
         None => {
-            let driver = opts.launch.filter(|_| G::LAUNCH_CONTEXT);
+            let mut driver = opts.launch.filter(|_| G::LAUNCH_CONTEXT);
+            crate::game_saves::list_saves_at_launch(driver.as_mut(), saves.as_deref());
             LiveSession::from_session(session, driver, crate::config::SNAPSHOT_EVERY)?
         }
     };

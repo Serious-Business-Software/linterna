@@ -180,6 +180,24 @@ pub trait SaveHook<G: Game> {
     fn sync_task(&mut self) -> Option<SyncTask> {
         None
     }
+    /// Something that lists the game's filled slots (`Saves::filled`), for the launch driver's
+    /// `LaunchContext::saves` ([`list_saves_at_launch`]).
+    fn lister(&self) -> crate::launch::SlotLister;
+}
+
+/// Gives a launch game's driver the slots of `hook`, so each new session's `LaunchContext::saves` lists the filled
+/// ones. Both hosts call it before the first session starts; without a driver or a hook nothing changes.
+pub fn list_saves_at_launch<
+    G: Game,
+    S: crate::launch::ProfileStore,
+    C: crate::launch::HostClock,
+>(
+    driver: Option<&mut crate::launch::LaunchDriver<S, C>>,
+    hook: Option<&dyn SaveHook<G>>,
+) {
+    if let (Some(driver), Some(hook)) = (driver, hook) {
+        driver.set_saves(hook.lister());
+    }
 }
 
 struct Hook<G, S> {
@@ -205,7 +223,7 @@ pub fn hook_shared<G: SaveGame + 'static, S: SaveStore + Send + 'static>(
     })
 }
 
-impl<G: SaveGame, S: SaveStore + Send + 'static> SaveHook<G> for Hook<G, S> {
+impl<G: SaveGame + 'static, S: SaveStore + Send + 'static> SaveHook<G> for Hook<G, S> {
     fn slots(&self) -> &'static [&'static str] {
         G::SLOTS
     }
@@ -239,6 +257,11 @@ impl<G: SaveGame, S: SaveStore + Send + 'static> SaveHook<G> for Hook<G, S> {
 
     fn sync_task(&mut self) -> Option<SyncTask> {
         self.sync.take()
+    }
+
+    fn lister(&self) -> crate::launch::SlotLister {
+        let saves = Saves::<G, _>::new(self.saves.store().clone());
+        Box::new(move || saves.filled().map_err(|e| e.to_string()))
     }
 }
 

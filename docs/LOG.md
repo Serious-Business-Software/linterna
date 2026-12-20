@@ -10822,3 +10822,13 @@ First failing test: `crates/game/tests/save_slot_listing.rs` (the store's loadab
 Results: `cargo test -p game` (522 passed in `game_tests`).
 
 Gate flags: `--allow-protected-edits crates/game/tests/launch_dates.rs crates/game/tests/launch_decimal_profiles.rs crates/game/tests/launch_sessions.rs crates/game/tests/save_launch.rs crates/app/tests/launch_replays.rs` (each full `LaunchContext` literal gains `saves: Vec::new()`, nothing else).
+
+## [SV-15b] Live hosts fill the launch context's save list
+
+Plan: the window (desktop and iOS) and the web player put the game's filled slots in every new session's `LaunchContext::saves`, read from the store their saves go to. `LaunchDriver::set_saves(SlotLister)` keeps a lister the driver calls in `next_launch`; a lister that fails gives an empty list and a driver warning ("save slots not read (...)"), never a refused session. `SaveHook::lister()` lists through `Saves::filled` over a clone of the hook's shared store, so it sees every write the frame or writer thread made. `runtime::game_saves::list_saves_at_launch(driver, hook)` joins the two and both hosts call it before the first session starts (`play_configured` in `game_runner`, `run_with` in the web player), so the first session at boot already knows. A running session's context never changes: a save during the session shows in the next one (after `end_session`, a date change or a long background), and the game notes its own saves meanwhile.
+
+First failing test: `crates/runtime/tests/launch_save_slots.rs` (a session started with an empty store lists nothing; a save written through the hook during the session leaves that session's context alone and shows, with tick, time and label, in the next session after `end_session`, whose replay verifies; a failing lister lists nothing with a warning; no hook lists nothing). On the parent it does not compile (`E0432`, no `list_saves_at_launch`).
+
+Results: `cargo test -p runtime --test launch_save_slots` (3 passed); `cargo check -p web --target wasm32-unknown-unknown` (pass).
+
+Gate flags: none.

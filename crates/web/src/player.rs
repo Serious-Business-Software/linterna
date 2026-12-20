@@ -938,8 +938,9 @@ fn run_with<G: Game + 'static>(
         None => {
             let session = session_at::<G>(default_config, &common, 0)?;
             let entry = entry.unwrap_or(0);
-            let live =
-                Live::<G>::from_session_at(session, web_driver::<G>(), SNAPSHOT_EVERY, entry)?;
+            let mut driver = web_driver::<G>();
+            runtime::game_saves::list_saves_at_launch(driver.as_mut(), saves.as_deref());
+            let live = Live::<G>::from_session_at(session, driver, SNAPSHOT_EVERY, entry)?;
             (live, crate::moment::MomentPlay::live())
         }
     };

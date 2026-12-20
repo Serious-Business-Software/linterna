@@ -2,7 +2,7 @@
 
 use super::ProfileStore;
 use game::Game;
-use game::launch::{Capabilities, HostProfile, LaunchContext, LocalDate};
+use game::launch::{Capabilities, HostProfile, LaunchContext, LocalDate, SavedSlot};
 
 /// The largest profile written, in bytes of JSON (1 MiB). A larger one still reaches the next context.
 pub const MAX_PROFILE_BYTES: usize = 1 << 20;
@@ -64,6 +64,9 @@ enum Saving {
     },
 }
 
+/// Lists the game's filled save slots for each new session's `LaunchContext::saves` (`SaveHook::lister`).
+pub type SlotLister = Box<dyn FnMut() -> Result<Vec<SavedSlot>, String> + Send>;
+
 /// The profile, seeds and capabilities a live host keeps across sessions.
 pub struct LaunchDriver<S, C> {
     store: Option<S>,
@@ -74,6 +77,7 @@ pub struct LaunchDriver<S, C> {
     pending_write: bool,
     capabilities: Capabilities,
     seeds: SeedPolicy,
+    saves: Option<SlotLister>,
     warnings: Vec<String>,
 }
 
@@ -98,6 +102,7 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
             pending_write: false,
             capabilities,
             seeds,
+            saves: None,
             warnings: Vec::new(),
         };
         if driver.store.is_some() {
@@ -173,9 +178,27 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
             capabilities: self.capabilities,
             entry,
             profile: self.profile.clone(),
-            saves: Vec::new(),
+            saves: self.list_saves(),
         };
         (seed, context)
+    }
+
+    /// Lists the game's save slots in every later session's context (`LaunchContext::saves`), read when each
+    /// session starts. Without a lister the list is empty.
+    pub fn set_saves(&mut self, lister: SlotLister) {
+        self.saves = Some(lister);
+    }
+
+    fn list_saves(&mut self) -> Vec<SavedSlot> {
+        let Some(list) = self.saves.as_mut() else {
+            return Vec::new();
+        };
+        list().unwrap_or_else(|why| {
+            self.warn(format!(
+                "save slots not read ({why}); the game is told there are none"
+            ));
+            Vec::new()
+        })
     }
 
     /// Takes the profile a tick asked to save (rule 7): it becomes the latest profile and is written while saving
