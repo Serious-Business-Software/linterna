@@ -190,29 +190,86 @@ impl Resolver {
         self.queue.len()
     }
 
-    /// The focus once every queued action has applied: the last queued action that sets it, else the tree's.
-    fn focus(&self, tree: &UiTree) -> Option<WidgetId> {
-        let queued = self.queue.iter().rev().find_map(|a| match *a {
+    /// Matches `Resolver::focus`: the target of the last queued `Focus`, `Activate`, or `Alternate` action.
+    pub fn pending_focus(&self) -> Option<WidgetId> {
+        self.queue.iter().rev().find_map(|a| match *a {
             UiAction::Focus(id) | UiAction::Activate(id) | UiAction::Alternate(id) => Some(id),
             _ => None,
-        });
-        queued.or(tree.focus())
+        })
     }
 
-    /// Queues `action` by Fixed rule 12: a `Focus` replaces a queued `Focus`, a `Set` a queued `Set` on the same
-    /// widget, in place; anything else goes last, or is dropped with a cue when 16 are waiting.
-    fn push(&mut self, action: UiAction) {
-        let merges = |queued: &UiAction| match (*queued, action) {
-            (UiAction::Focus(_), UiAction::Focus(_)) => true,
-            (UiAction::Set(a, _), UiAction::Set(b, _)) => a == b,
-            _ => false,
-        };
-        if let Some(queued) = self.queue.iter_mut().find(|a| merges(a)) {
-            *queued = action;
+    /// The focus once every queued action has applied: the last queued action that sets it, else the tree's.
+    fn focus(&self, tree: &UiTree) -> Option<WidgetId> {
+        self.pending_focus().or(tree.focus())
+    }
+
+    /// Index of a queued action `action` may overwrite in place (keeping `Focus` clear fences before `Text`).
+    fn merge_index(&self, action: UiAction) -> Option<usize> {
+        match action {
+            UiAction::Focus(_) => {
+                let start = self
+                    .queue
+                    .iter()
+                    .rposition(|a| matches!(a, UiAction::Text { .. }))
+                    .map_or(0, |t| t + 1);
+                self.queue
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .find_map(|(i, a)| matches!(a, UiAction::Focus(_)).then_some(i))
+            }
+            UiAction::Set(id, _) => self
+                .queue
+                .iter()
+                .position(|a| matches!(a, UiAction::Set(b, _) if *b == id)),
+            _ => None,
+        }
+    }
+
+    /// Queues a non-text action, returning `DropRejected` directly when the 16-entry queue is full.
+    pub fn queue_a11y_action(&mut self, action: UiAction) -> Option<UiCue> {
+        if let Some(i) = self.merge_index(action) {
+            self.queue[i] = action;
         } else if self.queue.len() < QUEUE {
             self.queue.push_back(action);
         } else {
-            self.dropped.push(UiCue::DropRejected(target(action)));
+            return Some(UiCue::DropRejected(target(action)));
+        }
+        None
+    }
+
+    /// Replaces a text field's text atomically; returns `DropRejected` without mutating state if full.
+    pub fn queue_a11y_text(
+        &mut self,
+        field: WidgetId,
+        chunks: &[UiAction],
+        clear_pending: bool,
+        view: &mut UiView,
+    ) -> Option<UiCue> {
+        let is_field_text =
+            |a: &UiAction| matches!(a, UiAction::Text { field: f, .. } if *f == field);
+        let kept = self.queue.iter().filter(|a| !is_field_text(a)).count();
+        if kept + chunks.len() + usize::from(clear_pending) > QUEUE {
+            return Some(UiCue::DropRejected(field));
+        }
+        self.queue.retain(|a| !is_field_text(a));
+        if clear_pending {
+            self.queue.push_back(UiAction::Focus(field));
+        }
+        self.queue.extend(chunks.iter().copied());
+        if self.editing == Some(field) {
+            self.editing = None;
+        }
+        if view.edit.as_ref().is_some_and(|(id, _, _)| *id == field) {
+            view.edit = None;
+        }
+        None
+    }
+
+    /// Queues `action` by Fixed rule 12, recording `DropRejected` into `self.dropped` when full.
+    fn push(&mut self, action: UiAction) {
+        if let Some(cue) = self.queue_a11y_action(action) {
+            self.dropped.push(cue);
         }
     }
 }

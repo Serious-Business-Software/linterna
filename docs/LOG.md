@@ -10949,3 +10949,13 @@ First failing test: `crates/ui/tests/a11y_announcements_priority_and_spatial.rs`
 Results: `a11y_announcements_priority_and_spatial` and full `ui` test suite pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-4] Screen-reader action translation, Focus fence, and replay determinism
+
+Plan: add `crates/ui/src/a11y/action.rs` (`TranslatedAction`, `translate_action`), re-export from `crates/ui/src/a11y.rs`, and update `crates/ui/src/input.rs` with `pending_focus`, `queue_a11y_action`, `queue_a11y_text`, and shared `merge_index` `Focus` fence protection so a queued `Focus` is never overwritten in place when a `UiAction::Text` follows it. Checks ancestor `enabled` flags, handles `Tabs` cursor vs `Set`, `Slider` valid/invalid ranges, `Toggle`, `Slot`, `Element`, `Dismiss` (always `UiAction::Back`), `Scroll` (40px axis-matched ancestor walk-up), `ScrollIntoView` (`view::reveal_index`), and atomic UTF-8 `SetText` replacement clearing `view.edit` and `self.editing`.
+
+First failing tests: `crates/ui/tests/a11y_actions_map_and_suppress_echo.rs` and `crates/ui/tests/screen_reader_actions_replay_identically.rs` (failed to compile on parent: missing `TranslatedAction`, `translate_action`, `pending_focus`, `queue_a11y_action`, `queue_a11y_text`).
+
+Results: both new tests and full `ui` test suite pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

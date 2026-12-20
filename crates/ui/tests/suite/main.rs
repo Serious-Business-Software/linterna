@@ -1,3 +1,5 @@
+#[path = "../a11y_actions_map_and_suppress_echo.rs"]
+mod a11y_actions_map_and_suppress_echo;
 #[path = "../a11y_announcements_priority_and_spatial.rs"]
 mod a11y_announcements_priority_and_spatial;
 #[path = "../a11y_defaults.rs"]
@@ -68,6 +70,8 @@ mod root_panels_sit_on_their_anchor;
 mod rows_and_columns_fit_and_fill;
 #[path = "../rows_columns_and_grids_split_space_exactly.rs"]
 mod rows_columns_and_grids_split_space_exactly;
+#[path = "../screen_reader_actions_replay_identically.rs"]
+mod screen_reader_actions_replay_identically;
 #[path = "../scroll_bars_draw_where_layout_reserved.rs"]
 mod scroll_bars_draw_where_layout_reserved;
 #[path = "../scroll_bars_reserve_room_when_overflowing.rs"]
