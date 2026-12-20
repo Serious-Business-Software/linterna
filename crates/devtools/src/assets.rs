@@ -60,12 +60,16 @@ pub enum Image {
     Path(String),
     /// Frames of `frame` size, read row by row.
     Strip(Strip),
-    /// An Aseprite file with only some of its layers drawn.
+    /// An image with its normal map, or a path-only object (read as the plain string form).
+    Mapped(Mapped),
+    /// An Aseprite file with only some of its layers drawn, or with layers that are its normal map.
     Layered(Layered),
 }
 
 /// An Aseprite file drawn from the layers named in `layers` (hidden in the file or not; a group with its visible
-/// layers), or from its visible layers but those in `hide_layers` (a guide or a reference sketch). Name one of the two.
+/// layers), or from its visible layers but those in `hide_layers` (a guide or a reference sketch). Name one of the two,
+/// or neither (its visible layers) when `normal_layers` names the layers flattened as its normal map (CL contract rule
+/// 10), which the colour image always leaves out.
 #[derive(Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Layered {
@@ -74,6 +78,8 @@ pub struct Layered {
     pub layers: Vec<String>,
     #[serde(default)]
     pub hide_layers: Vec<String>,
+    #[serde(default)]
+    pub normal_layers: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Deserialize)]
@@ -83,11 +89,25 @@ pub struct Strip {
     pub frame: [u32; 2],
 }
 
+/// A PNG cut into frames of `frame` size (one whole-image frame without it) with `normal`, a PNG of the same size
+/// packed as its normal map (CL contract rule 10). With neither `frame` nor `normal` it is the plain string form, an
+/// Aseprite file included.
+#[derive(Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mapped {
+    pub path: String,
+    #[serde(default)]
+    pub frame: Option<[u32; 2]>,
+    #[serde(default)]
+    pub normal: Option<String>,
+}
+
 impl Image {
     pub fn path(&self) -> &str {
         match self {
             Image::Path(p) => p,
             Image::Strip(s) => &s.path,
+            Image::Mapped(m) => &m.path,
             Image::Layered(l) => &l.path,
         }
     }
@@ -98,17 +118,45 @@ impl Image {
         let Image::Layered(l) = self else {
             return Ok(Layers::Visible);
         };
+        if let Some(both) = l.layers.iter().find(|n| l.normal_layers.contains(n)) {
+            bail!(
+                "{}: layer {both:?} is in both layers and normal_layers",
+                l.path
+            );
+        }
+        // The colour image leaves the normal layers out.
+        let normals = &l.normal_layers;
         Ok(match (l.layers.is_empty(), l.hide_layers.is_empty()) {
             (false, true) => Layers::Only(l.layers.clone()),
-            (true, false) => Layers::Hide(l.hide_layers.clone()),
+            (true, false) => Layers::Hide([&l.hide_layers[..], normals].concat()),
+            (true, true) if !normals.is_empty() => Layers::Hide(normals.clone()),
             _ => bail!("{}: name one of layers and hide_layers", l.path),
         })
+    }
+
+    /// The layers flattened as an Aseprite image's normal map, if it names any.
+    pub fn normal_layers(&self) -> Option<crate::aseprite::Layers> {
+        match self {
+            Image::Layered(l) if !l.normal_layers.is_empty() => {
+                Some(crate::aseprite::Layers::Only(l.normal_layers.clone()))
+            }
+            _ => None,
+        }
+    }
+
+    /// The PNG normal map's path, if it names one.
+    pub fn normal(&self) -> Option<&str> {
+        match self {
+            Image::Mapped(m) => m.normal.as_deref(),
+            _ => None,
+        }
     }
 
     pub fn frame(&self) -> Option<[u32; 2]> {
         match self {
             Image::Path(_) | Image::Layered(_) => None,
             Image::Strip(s) => Some(s.frame),
+            Image::Mapped(m) => m.frame,
         }
     }
 }
@@ -394,14 +442,27 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         .with_context(|| format!("read {}/assets.json", dir.display()))?;
     let manifest = read_manifest(&text)?;
     let (mut frames, mut sprites, mut file_clips) = (Vec::new(), Vec::new(), Vec::new());
+    // Normal maps (CL contract rule 11), packed as `<name>#normal` after every ordinary image.
+    let mut normals: Vec<(String, Vec<Rgba>)> = Vec::new();
     for (name, image) in &manifest.images {
         let split = if is_aseprite(image.path()) {
             ensure!(
                 image.frame().is_none(),
                 "image {name}: an Aseprite file has its own frames"
             );
+            ensure!(
+                image.normal().is_none(),
+                "image {name}: an Aseprite file names its normal map with normal_layers, not normal"
+            );
             let layers = image.layers().with_context(|| format!("image {name}"))?;
-            let (split, clips) = read_aseprite(&dir.join(image.path()), name, &layers)?;
+            let path = dir.join(image.path());
+            let (split, clips) =
+                read_aseprite(&path, name, &layers).with_context(|| format!("image {name}"))?;
+            if let Some(normal_layers) = image.normal_layers() {
+                let (normal, _) = read_aseprite(&path, name, &normal_layers)
+                    .with_context(|| format!("image {name}: normal map"))?;
+                normals.push((name.clone(), normal));
+            }
             file_clips.extend(clips);
             split
         } else {
@@ -409,8 +470,25 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
                 !matches!(image, Image::Layered(_)),
                 "image {name}: only an Aseprite file has layers to pick"
             );
-            let img = read_png(&dir.join(image.path()))?;
-            split_frames(&img, image.frame()).with_context(|| format!("image {name}"))?
+            let img = read_png(&dir.join(image.path())).with_context(|| format!("image {name}"))?;
+            let split =
+                split_frames(&img, image.frame()).with_context(|| format!("image {name}"))?;
+            if let Some(normal) = image.normal() {
+                let map = read_png(&dir.join(normal))
+                    .with_context(|| format!("image {name}: normal map {normal}"))?;
+                ensure!(
+                    [map.w, map.h] == [img.w, img.h],
+                    "image {name}: normal map {}x{} does not match the image's {}x{}",
+                    map.w,
+                    map.h,
+                    img.w,
+                    img.h
+                );
+                let maps =
+                    split_frames(&map, image.frame()).with_context(|| format!("image {name}"))?;
+                normals.push((name.clone(), maps));
+            }
+            split
         };
         sprites.push((name.clone(), frames.len() as u32, split.len() as u32));
         frames.extend(split);
@@ -423,6 +501,14 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
             frames.push(pixels.clone());
         }
         skeletons.push(built);
+    }
+    for (name, maps) in normals {
+        sprites.push((
+            format!("{name}#normal"),
+            frames.len() as u32,
+            maps.len() as u32,
+        ));
+        frames.extend(maps);
     }
     for (i, clip) in file_clips.iter().enumerate() {
         if let Some(other) = file_clips[..i].iter().find(|c| c.name == clip.name) {
@@ -500,7 +586,7 @@ pub fn rust_table(p: &Packed) -> String {
     }
     s += "    ],\n};\n\n";
     for (i, (name, _, _)) in p.sprites.iter().enumerate() {
-        if name.contains('/') {
+        if name.contains(['/', '#']) {
             continue;
         }
         let upper = name.to_uppercase();

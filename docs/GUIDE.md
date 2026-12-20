@@ -995,6 +995,8 @@ List your images in an `assets.json` and run `cargo xtask assets <game>` (the cr
 
 To pick layers, give the image as an object: `{ "path": "art/stage.aseprite", "layers": ["mid"] }` draws only the named layers (even ones hidden in the file; a named group draws its visible layers), and `{ "path": "art/hero.aseprite", "hide_layers": ["guide", "sketch"] }` draws the visible layers but those. Name one of the two; a name no layer has is an error that lists the file's layers.
 
+An image may carry a normal map, so lights shade its relief once the renderer reads them: for a PNG, `{ "path": "art/wall.png", "frame": [16, 16], "normal": "art/wall_n.png" }` names a normal map the same size as the image (tangent space, green up, as Laigter or SpriteIlluminator export it), and for an Aseprite file `"normal_layers": ["normals"]` names the layers that are its normal map, which the colour image then leaves out (with `normal_layers`, `layers` and `hide_layers` may both be left out to draw the other visible layers). A normal map is packed as the image `wall#normal`, with no constant of its own; `ATLAS.normal_of(WALL)` finds it.
+
 With tags `walk` and `Hit Back` in `hero.aseprite`, `cargo xtask assets <game>` writes `sprites::clip_hero_walk` and `sprites::clip_hero_hit_back`. They take your game's tick rate, because Aseprite times frames in milliseconds and the clip turns them into ticks without drifting:
 
 ```rust

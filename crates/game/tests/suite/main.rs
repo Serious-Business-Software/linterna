@@ -2,6 +2,8 @@
 mod anim;
 #[path = "../anim_frame_durations.rs"]
 mod anim_frame_durations;
+#[path = "../atlas_normal_of.rs"]
+mod atlas_normal_of;
 #[path = "../button_edges.rs"]
 mod button_edges;
 #[path = "../camera.rs"]

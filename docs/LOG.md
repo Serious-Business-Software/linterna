@@ -10310,3 +10310,15 @@ First failing test: `crates/game/tests/particle_colors.rs` (stepwise stops uncha
 Results: `cargo test -p game` (494 passed); `cargo test --workspace` (pass); `cargo clippy -p game -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-9] Normal maps in the manifest and the atlas
+
+Plan: CL contract decision 4 and rules 10 to 12. A PNG image names its normal map with `normal` (`{ "path", "frame"?, "normal"? }`, a PNG the same size, so the same frames), and an Aseprite image with `normal_layers` (flattened per frame as the normal map, hidden or not, and always left out of the colour image; with them, `layers` and `hide_layers` may both be omitted to mean the visible layers). A layer in both `layers` and `normal_layers`, `normal` on an Aseprite file, `normal_layers` on a PNG, a missing or undecodable normal file, a size mismatch (`normal map 6x4 does not match the image's 8x4`) and an unknown layer are errors naming the image; `{"path", "hide_layers": []}` is still refused. Normal maps pack as images `<name>#normal` after every ordinary image and skeleton image, so existing sprite indices and manifests without normal maps pack exactly as before, and `sprites.rs` gains no constant for them. `game::Atlas::normal_of` finds `<name>#normal` with the same frame count (`None` for a mismatch, an atlas without one or a sprite of another atlas), and `Atlas::sprite` refuses names with `#`. The guide's asset section names both forms.
+
+One departure from the contract's wording, not its behaviour: rather than making `Strip::frame` optional and adding `normal` to `Strip` (which would break the protected `xtask/tests/assets_pack.rs`, which builds a `Strip` literal), the untagged `Image` gains a `Mapped { path, frame?, normal? }` form after `Strip`. Every JSON form reads as the contract says: a strip with `normal` and a path-only object (the plain string form, an Aseprite path included) are `Mapped`.
+
+First failing tests: `xtask/tests/normal_manifest.rs` (a PNG `normal` packs `strip#normal` with the strip's frames and the right pixels, after every ordinary image, with no constant; Aseprite `normal_layers` pack the named layers as the normal map and leave them out of the colour image, a hidden layer included, beside `layers`; six errors name the image and the problem; manifests without normal maps pack without `#` images, the empty `hide_layers` refusal stands and a path-only object packs as the string form), all four failing on the parent; `crates/game/tests/atlas_normal_of.rs` (lookups, a frame-count mismatch, an atlas without normals, another atlas's sprite, `sprite` refusing `#`), which fails to compile on the parent (no `normal_of`).
+
+Results: `cargo test -p game -p devtools -p xtask` (game 497, xtask 532 passed); `cargo test --workspace` (pass); `cargo clippy -p game -p devtools -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

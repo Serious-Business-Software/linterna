@@ -242,6 +242,8 @@ mod ios_fixture_project;
 mod new_game;
 #[path = "../new_game_agnostic_tests.rs"]
 mod new_game_agnostic_tests;
+#[path = "../normal_manifest.rs"]
+mod normal_manifest;
 #[path = "../repro_command.rs"]
 mod repro_command;
 #[path = "../repro_command_written.rs"]

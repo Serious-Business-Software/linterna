@@ -526,8 +526,26 @@ pub struct Atlas {
 }
 
 impl Atlas {
-    /// The image called `name` in the manifest.
+    /// The image called `name` in the manifest. Names with `#` are the engine's own (a normal map is packed as
+    /// `<name>#normal`), so they find nothing, and a game never draws a normal map by accident.
     pub fn sprite(&'static self, name: &str) -> Option<SpriteId> {
+        if name.contains('#') {
+            return None;
+        }
+        self.find(name)
+    }
+
+    /// The normal map of `sprite`, an image of this atlas: the image `<name>#normal` with the same frame count, or
+    /// `None` when there is none, the counts differ, or `sprite` belongs to another atlas.
+    pub fn normal_of(&'static self, sprite: SpriteId) -> Option<SpriteId> {
+        if !std::ptr::eq(sprite.atlas(), self) {
+            return None;
+        }
+        let normal = self.find(&format!("{}#normal", sprite.name()))?;
+        (normal.frames() == sprite.frames()).then_some(normal)
+    }
+
+    fn find(&'static self, name: &str) -> Option<SpriteId> {
         let index = self.sprites.iter().position(|s| s.name == name)?;
         Some(SpriteId::new(self, index as u16))
     }
