@@ -4,11 +4,13 @@
 //! `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`).
 
 pub mod api;
+mod host;
 mod module;
 mod scan;
 mod view;
 
 pub use api::{CommandSpec, FactSpec, HookSpec, ModApi, ModLimits, TableSpec};
+pub use host::{Fault, ModHost, Slot};
 pub use module::{FaultKind, Rejection, check_all};
 pub use view::{Command, ModView, Outcome};
 

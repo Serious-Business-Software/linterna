@@ -10566,3 +10566,13 @@ First failing test: `crates/mods/tests/mod_view.rs` (fails on the parent: `ModVi
 Results: `cargo test -p mods` (24 passed; it caught `cell` reading past the last column, fixed before the commit); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-10a2] mods: the mod host's state
+
+Plan: the second part of the contract's MD-10a. `ModHost` (built by `ModHost::new(api, content)`, which never fails, or `ModHost::none()`) keeps one record per mod in load order: its `Slot` (pack id, mod name, module SHA-256), its store (`BTreeMap<i32, i64>`), its `Fault` (tick, kind, reason) and its fuel record (the tick of its last call and the fuel spent in it). A mod that fails the checks of MD-9b starts faulted at tick 0 with that rejection's kind and reason. It serializes and clones; `HashState` writes each slot's identity, store entries in key order, fault tick and kind code (never the reason) and fuel record, and nothing at all for a host with no slots, so a game that adds a `mods` field keeps its hashes when no mod is loaded. `FaultKind::code` is the hashed number. `mods` now depends on `game` for `HashState` (and, from MD-10a3, `TickCtx`).
+
+First failing test: `crates/mods/tests/mod_host.rs` (fails on the parent: `ModHost` does not exist).
+
+Results: `cargo test -p mods` (27 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/mods/Cargo.toml`.

@@ -35,7 +35,6 @@ fn invalid(reason: String) -> Rejection {
 }
 
 /// One mod of a set, compiled or refused.
-#[allow(dead_code)] // the identity fields are read by the mod host
 pub(crate) struct Compiled {
     pub pack: String,
     pub name: String,
