@@ -3,6 +3,7 @@
 use super::Shell;
 use crate::session::{Session, SessionError};
 use crate::{ConfigError, Game, Inputs, StateHasher};
+use content::{ContentLibrary, ContentManifest, ContentSet, Limits, Mismatch};
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -18,6 +19,10 @@ pub struct SaveSlot {
     pub inputs: Vec<Inputs>,
     pub tick: u32,
     pub hash: String,
+    /// The content packs the shell ran with (mods and runtime content, rule 16a), written only when there are some,
+    /// so an older reader refuses such a slot as an unknown field and a slot without content is unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<ContentManifest>,
 }
 
 impl SaveSlot {
@@ -85,10 +90,20 @@ pub(super) struct SaveHistory {
     seed: u32,
     config: Arc<Value>,
     log: InputLog,
+    /// The session's content manifest when it has packs; never serialized or hashed, like the seed and config.
+    content: Option<Arc<ContentManifest>>,
 }
 
 impl SaveHistory {
     pub(super) fn new<G: Game>(config: &G::Config, seed: u32) -> Result<Self, ConfigError> {
+        Self::with_content::<G>(config, seed, ContentSet::empty_ref())
+    }
+
+    pub(super) fn with_content<G: Game>(
+        config: &G::Config,
+        seed: u32,
+        content: &ContentSet,
+    ) -> Result<Self, ConfigError> {
         let config = serde_json::to_value(config).map_err(|err| ConfigError::Invalid {
             field: "config".into(),
             problem: err.to_string(),
@@ -97,6 +112,7 @@ impl SaveHistory {
             seed,
             config: Arc::new(config),
             log: InputLog::default(),
+            content: (!content.is_empty()).then(|| Arc::new(content.manifest())),
         })
     }
 
@@ -126,19 +142,56 @@ impl<G: Game> Shell<G> {
             tick: inputs.len() as u32,
             inputs,
             hash: hasher.finish().to_hex(),
+            content: self.history.content.as_deref().cloned(),
         }
     }
 
-    /// Loads and verifies a saved shell by replaying from its title screen.
+    /// Loads and verifies a saved shell by replaying from its title screen. A slot with content is refused.
     pub fn load(slot: SaveSlot) -> Result<Self, SessionError> {
         Self::load_session(slot, u32::MAX).map(Session::into_state)
     }
 
-    /// Loads into a session that can continue ticking and seeking from the restored history.
+    /// Loads into a session that can continue ticking and seeking from the restored history. A slot with content
+    /// is refused with the needs-content error; [`Shell::load_session_in`] resolves it.
     pub fn load_session(
         slot: SaveSlot,
         snapshot_every: u32,
     ) -> Result<Session<Self>, SessionError> {
+        if let Some(first) = slot.content.as_ref().and_then(|c| c.packs.first()) {
+            return Err(SessionError::Content(Mismatch::Missing {
+                id: first.id.clone(),
+                version: first.version.clone(),
+                hash: first.hash.clone(),
+            }));
+        }
+        Self::load_with(slot, ContentSet::empty(), snapshot_every)
+    }
+
+    /// [`Shell::load_session`] for a slot with content, whose packs are resolved in `library` (rule 13).
+    pub fn load_session_in(
+        slot: SaveSlot,
+        library: &ContentLibrary,
+        snapshot_every: u32,
+    ) -> Result<Session<Self>, SessionError> {
+        let content = match &slot.content {
+            Some(manifest) => library
+                .resolve(G::NAME, manifest, &Limits::DEFAULT)
+                .map_err(SessionError::Content)?,
+            None => ContentSet::empty(),
+        };
+        Self::load_with(slot, content, snapshot_every)
+    }
+
+    fn load_with(
+        slot: SaveSlot,
+        content: ContentSet,
+        snapshot_every: u32,
+    ) -> Result<Session<Self>, SessionError> {
+        if slot.content.as_ref().is_some_and(|c| c.packs.is_empty()) {
+            return Err(SessionError::Parse(
+                "the save names content but no packs".into(),
+            ));
+        }
         if slot.game != G::NAME {
             return Err(SessionError::WrongGame {
                 expected: G::NAME.to_owned(),
@@ -154,7 +207,8 @@ impl<G: Game> Shell<G> {
         }
         let expected = StateHash::from_hex(&slot.hash)
             .ok_or_else(|| SessionError::Parse("save hash is not 16 hex digits".into()))?;
-        let mut session = Session::<Self>::from_json(slot.config, slot.seed, snapshot_every)?;
+        let mut session =
+            Session::<Self>::from_json_in(slot.config, slot.seed, None, content, snapshot_every)?;
         for input in &slot.inputs {
             session.step(input);
         }

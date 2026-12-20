@@ -10516,3 +10516,13 @@ First failing test: `crates/game/tests/moment_links_refuse_content.rs` and `crat
 Results: `cargo test -p game` (all passed; 4 new); `cargo clippy --workspace --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-8] game: Shell runs with content
+
+Plan: `Session<Shell<G>>` with content behaves like `Session<G>` with it (contract rule 16a). `Shell::init_content` builds the wrapped game with `G::init_content` and the same set (ignoring a launch context, as `Shell::init` does) and keeps the manifest in its save history, which is never serialized or hashed, so every existing `Shell` game's state and hash are unchanged; with the empty set it is exactly `Shell::init`. `start_new_run` restarts with `G::init_content` and the tick's content (the private `tick_ended` passes it down). `TickCtx::at_seed_tick` already carries the set in and the mod logs out (MD-6a). `SaveSlot` gains `content`, written only when present, so a slot without content is byte-identical and an older reader refuses one with content through `deny_unknown_fields`. `Shell::load_session_in` resolves a slot's manifest in a library; `load_session` and `load` refuse a slot with content with the needs-content error, and a slot naming content with no packs is refused. The protected test `crates/runtime/tests/save_write_failure_cleans_up.rs` builds a `SaveSlot` literal, which gains `content: None`.
+
+First failing test: `crates/game/tests/shell_content.rs` (fails on the parent: `Session::with_content`, `SaveSlot::content` and `Shell::load_session_in` do not exist).
+
+Results: `cargo test -p game -p runtime -p app` (all passed; 3 new: the inner game gets the content in `init_content`, every tick and a new run, with its mod logs; a slot with content reloads only with its library; a shell without content has the same hashes, state JSON and slot as before); `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/runtime/tests/save_write_failure_cleans_up.rs`.

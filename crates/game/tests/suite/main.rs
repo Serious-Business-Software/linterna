@@ -172,6 +172,8 @@ mod session_drops_actions_the_tree_rejects;
 mod session_edit;
 #[path = "../session_resume.rs"]
 mod session_resume;
+#[path = "../shell_content.rs"]
+mod shell_content;
 #[path = "../shell_phases.rs"]
 mod shell_phases;
 #[path = "../shell_save_json.rs"]

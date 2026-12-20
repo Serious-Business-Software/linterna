@@ -14,6 +14,7 @@ fn slot() -> SaveSlot {
         inputs: Vec::new(),
         tick: 0,
         hash: "0".into(),
+        content: None,
     }
 }
 

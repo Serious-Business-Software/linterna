@@ -5,6 +5,7 @@ use crate::{
     Color, ConfigError, DrawItem, DrawList, Game, Inputs, RenderPlan, ShaderSource, Space,
     StateHasher, TickCtx, Ui, UiDraw, UiRect, View, buttons, mouse_buttons,
 };
+use content::ContentSet;
 use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
 
@@ -196,6 +197,26 @@ impl<G: Game> Shell<G> {
         self.ui = Ui::default();
     }
 
+    /// A shell at its title screen around `inner`, the wrapped game's first state.
+    fn around(inner: G::State, seed: u32, history: SaveHistory) -> Self {
+        Self {
+            initial: inner.clone(),
+            inner,
+            inner_tick: 0,
+            run_seed: seed,
+            run_number: 0,
+            phase: ShellPhase::Title,
+            settings_from: ShellPhase::Title,
+            settings: Settings::default(),
+            run_end: None,
+            replay_index: 0,
+            ui: Ui::default(),
+            previous: Inputs::default(),
+            run_inputs: InputLog::default(),
+            history,
+        }
+    }
+
     fn tick_menu(&mut self, inputs: &Inputs) {
         let (_, items) = self.menu();
         let mut order = [0; 3];
@@ -225,7 +246,7 @@ impl<G: Game> Shell<G> {
         }
     }
 
-    fn tick_ended(&mut self, inputs: &Inputs) {
+    fn tick_ended(&mut self, inputs: &Inputs, content: &ContentSet) {
         let order = [ENDED[0].0, ENDED[1].0];
         let mut ui = self.ui.tick(inputs, &self.previous, &order);
         let chosen = ENDED
@@ -239,18 +260,18 @@ impl<G: Game> Shell<G> {
                 self.replay_index = 0;
                 self.set_phase(ShellPhase::Replaying);
             }
-            Some(2) => self.start_new_run(),
+            Some(2) => self.start_new_run(content),
             _ => {}
         }
     }
 
-    fn start_new_run(&mut self) {
+    fn start_new_run(&mut self, content: &ContentSet) {
         let next_seed = self.run_seed.wrapping_add(1);
         let Ok(config) = serde_json::from_value::<G::Config>(self.history.config_value().clone())
         else {
             return;
         };
-        let Ok(fresh) = G::init(&config, next_seed) else {
+        let Ok(fresh) = G::init_content(&config, next_seed, None, content) else {
             return;
         };
         self.run_seed = next_seed;
@@ -323,22 +344,26 @@ impl<G: Game> Game for Shell<G> {
 
     fn init(config: &Self::Config, seed: u32) -> Result<Self, ConfigError> {
         let inner = G::init(config, seed)?;
-        Ok(Self {
-            initial: inner.clone(),
+        Ok(Self::around(
             inner,
-            inner_tick: 0,
-            run_seed: seed,
-            run_number: 0,
-            phase: ShellPhase::Title,
-            settings_from: ShellPhase::Title,
-            settings: Settings::default(),
-            run_end: None,
-            replay_index: 0,
-            ui: Ui::default(),
-            previous: Inputs::default(),
-            run_inputs: InputLog::default(),
-            history: SaveHistory::new::<G>(config, seed)?,
-        })
+            seed,
+            SaveHistory::new::<G>(config, seed)?,
+        ))
+    }
+
+    /// The wrapped game starts with the same content; a launch context is ignored, as `init` ignores it.
+    fn init_content(
+        config: &Self::Config,
+        seed: u32,
+        _launch: Option<&crate::launch::LaunchContext>,
+        content: &ContentSet,
+    ) -> Result<Self, ConfigError> {
+        if content.is_empty() {
+            return Self::init(config, seed);
+        }
+        let inner = G::init_content(config, seed, None, content)?;
+        let history = SaveHistory::with_content::<G>(config, seed, content)?;
+        Ok(Self::around(inner, seed, history))
     }
 
     fn tick(state: &mut Self, inputs: &Inputs, ctx: &mut TickCtx) {
@@ -379,7 +404,7 @@ impl<G: Game> Game for Shell<G> {
                     state.set_phase(ShellPhase::Ended);
                 }
             }
-            ShellPhase::Ended => state.tick_ended(inputs),
+            ShellPhase::Ended => state.tick_ended(inputs, ctx.content()),
             ShellPhase::Paused if back => state.set_phase(ShellPhase::Playing),
             ShellPhase::Settings if back => state.set_phase(state.settings_from),
             ShellPhase::Settings => state.tick_settings(inputs),
