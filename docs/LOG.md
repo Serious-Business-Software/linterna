@@ -9914,3 +9914,13 @@ First failing test: `crates/render/tests/ambient_scale.rs` (the default is `Line
 Results: `cargo test -p render` (371 passed, every light golden and `light_draw` unchanged); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). 60 changed engine lines plus the guide.
 
 Gate flags: none.
+
+## [CL-3] The full colour and normal-mapped lighting contract
+
+Plan: `docs/superpowers/specs/2026-12-20-color-lighting-contract.md`, Saltmarrow gaps 1 and 2. Colour was palette only because of GPU packing, not determinism: palette indexes ride in spare instance bits (`AtlasInstance`, `SpriteInstance`, `LightInstance`) and the material families read the same bits, while colours never enter a hash. So `Color` gains one variant, `Color::Rgba(Rgba)`, which every `Color` field then accepts with no new item kinds; palette colours keep their exact packing (existing captures unchanged by construction), custom colours travel in parallel per-instance `u32` buffers for sprites, glyphs, fills and lights, and plain shapes in a custom colour are lowered to fills and polygons (the shape pipelines do not blend). Palette names serialize as before; `Color::Rgba` is `"#rrggbbaa"`. Particles gain `smooth_colors` with integer interpolation. Normal maps are ordinary atlas images named `<name>#normal` (so `game::Atlas` and the 51 test files that build it stay as they are), named in `assets.json` by `normal` (PNG) or `normal_layers` (Aseprite); a normal pass draws world normals into an `Rgba8Unorm` buffer only when a mapped item is lit, and lights scale by `n·L / flat·L`, so flat and unmapped pixels light exactly as before. No specular (reserved). Light height is per frame in the plan. Steps CL-4 to CL-13.
+
+Results: three adversarial review rounds by fresh subagents given the files, not the author's conclusions, capped there. Round 1 (16 findings) found the `Color as u32` casts in nine immutable render tests (now named for protected edits in CL-4), CL-10 too big (split), no data path for the normal frame (`sprite_normals`), the shared world uniform (height gets its own), the light reorder, unblended shape pipelines (lowering), `From<Color>` dropping alpha, hot reload limits, blend modes in the normal pass, the particle arithmetic and serialization, the manifest grammar and the flat-normal decode. Round 2 (14) found a protected Aseprite manifest test, negative scale, flat-normal storage, stale colour buffers, the material params slot, the portable check's scope, overflow, mesh coverage and smaller gaps. Round 3 (2 blockers) split test files shared between steps and folded tests that could not fail on their parents.
+
+Docs only.
+
+Gate flags: `--no-test-reason "docs only: the CL contract"`.
