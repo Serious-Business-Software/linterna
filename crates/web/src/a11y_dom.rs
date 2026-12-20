@@ -18,7 +18,6 @@ type EventQueue = Rc<RefCell<Vec<(A11yId, DomEvent)>>>;
 
 /// Manages the hidden DOM/ARIA mirror tree and delegated event listeners on `wasm32`.
 #[derive(Default)]
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct DomMirror {
     mirror: AriaMirror,
     root: Option<HtmlElement>,
@@ -32,7 +31,6 @@ pub(crate) struct DomMirror {
     logged_once: bool,
 }
 
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl DomMirror {
     pub(crate) fn is_focused(&self) -> bool {
         self.focused.get()

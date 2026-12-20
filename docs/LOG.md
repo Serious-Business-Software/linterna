@@ -11048,3 +11048,11 @@ Plan: add `crates/web/src/a11y_dom.rs` (`DomMirror` with fixed `opacity: 0.001; 
 Results: `cargo check -p web --target wasm32-unknown-unknown`, `cargo clippy -p web --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: `--no-test-reason "wasm32 DOM applier verified by wasm32 compile; diff planner tested in SR-7a"`.
+
+## [SR-7c] Web player wiring for DomMirror, Announcer, CaptionBuffer, and set_screen_reader
+
+Plan: export `set_screen_reader`/`screen_reader_on` in `crates/web/src/lib.rs`, remove temporary `dead_code` allows in `crates/web/src/a11y_dom.rs`, and wire `DomMirror`, `Announcer`, `CaptionBuffer`, `merge_announcements`, `Captions::skip_events`/`hear_with`, `listener_camera_in`, `mirror_focused` OR'd into `runs`, browser locale initialization (`<html lang>` -> `navigator.language` -> `"en"`), wall-time `Announcer::advance`, and `linterna-text` coordination in `crates/web/src/player.rs`.
+
+Results: `cargo check -p web --target wasm32-unknown-unknown`, `cargo clippy -p web --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--no-test-reason "wasm32 player wiring verified by wasm32 compile; pure logic tested in SR-7a"`.

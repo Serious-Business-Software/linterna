@@ -62,6 +62,7 @@ pub fn set_bindings(json: &str) -> Result<(), wasm_bindgen::JsValue> {
 
 thread_local! {
     static CAPTIONS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SCREEN_READER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static PAUSED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LINK_WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static LINK: std::cell::RefCell<Option<Result<String, String>>> = const { std::cell::RefCell::new(None) };
@@ -135,6 +136,17 @@ pub fn set_captions(on: bool) {
 /// Whether sound captions are on ([`set_captions`]).
 pub fn captions_on() -> bool {
     CAPTIONS.with(|c| c.get())
+}
+
+/// Enables (`true`) or disables (`false`, the default) the browser DOM/ARIA screen-reader mirror.
+#[wasm_bindgen]
+pub fn set_screen_reader(on: bool) {
+    SCREEN_READER.with(|s| s.set(on));
+}
+
+/// Whether the browser screen-reader mirror is on ([`set_screen_reader`]).
+pub fn screen_reader_on() -> bool {
+    SCREEN_READER.with(|s| s.get())
 }
 
 /// Games that can be played in the browser: those this build has a feature for (every one by default).

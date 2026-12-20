@@ -14,7 +14,7 @@ use audio::{AudioBackend, AudioPlayer};
 use game::platform::Platform;
 use game::progress::{DrawCtx, Record};
 use game::{DrawList, Game};
-use render::plan::{listener_camera, pointer_camera};
+use render::plan::{listener_camera_in, pointer_camera};
 use runtime::bindings::ActionMap;
 use runtime::clock::TickClock;
 use runtime::config::{Common, SNAPSHOT_EVERY, load_config, session_at};
@@ -25,7 +25,7 @@ use runtime::launch::{LaunchDriver, LiveSession, SeedPolicy};
 use runtime::overlay::OverlayMeter;
 use runtime::plans::Plans;
 use runtime::progress::ProgressKeeper;
-use runtime::runner_ui::RunnerUi;
+use runtime::runner_ui::{RunnerUi, merge_announcements};
 use runtime::toast::Toasts;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -225,6 +225,11 @@ struct Player<G: Game> {
     overlay: DrawList,
     /// Sound captions, kept while `crate::captions_on()` (QW-4); none without audio.
     captions: Option<audio::captions::Captions>,
+    caption_buf: runtime::captions::CaptionBuffer,
+    announcer: ui::a11y::Announcer,
+    audio_owned: std::collections::BTreeSet<String>,
+    a11y: crate::a11y_dom::DomMirror,
+    a11y_was_on: bool,
     /// The game's achievements and high scores in `localStorage`, and toasts for new unlocks.
     progress: ProgressKeeper<WebProgress<LocalStorage>>,
     toasts: Toasts,
@@ -269,8 +274,10 @@ impl<G: Game> Player<G> {
             }
         }
         let mut text = self.text_queue.borrow_mut();
+        let skip_hidden_text =
+            suppress_controls || crate::screen_reader_on() || self.a11y.is_focused();
         for event in text.drain(..) {
-            if suppress_controls && matches!(event, runtime::input::HostEvent::Text(_)) {
+            if skip_hidden_text && matches!(event, runtime::input::HostEvent::Text(_)) {
                 continue;
             }
             self.host.push(event);
@@ -338,6 +345,7 @@ impl<G: Game> Player<G> {
             rewind.close();
         }
         self.clock = TickClock::new(G::TICK_RATE);
+        self.announcer.clear();
         self.last_frame = Instant::now();
         if let Some(capture) = self.ui.new_session() {
             self.host.push(runtime::input::HostEvent::Capture(capture));
@@ -475,8 +483,14 @@ impl<G: Game> Player<G> {
         let now = Instant::now();
         let elapsed = now.duration_since(self.last_frame);
         self.last_frame = now;
-        let ns = if crate::runs(self.attended, self.focused) && !crate::paused() {
-            u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX)
+        let wall_ns = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
+        self.announcer
+            .advance(u32::try_from(wall_ns / 1_000_000).unwrap_or(u32::MAX));
+        self.caption_buf.advance(wall_ns);
+        let ns = if crate::runs(self.attended, self.focused || self.a11y.is_focused())
+            && !crate::paused()
+        {
+            wall_ns
         } else {
             0
         };
@@ -486,6 +500,10 @@ impl<G: Game> Player<G> {
                 false => captions.clear(),
             }
         }
+        if !crate::captions_on() {
+            self.caption_buf = runtime::captions::CaptionBuffer::default();
+        }
+        self.drain_a11y_events(scrubbing);
         let (ticks, frac) = self
             .clock
             .advance(ns.min(Duration::from_secs(1).as_nanos() as u64));
@@ -498,7 +516,7 @@ impl<G: Game> Player<G> {
             let (plan, view) = (&self.plans.curr, G::view(state));
             let (camera, listener) = (
                 pointer_camera(plan, &view, size),
-                listener_camera(plan, &view, size),
+                listener_camera_in(plan, &view, size, [0.0; 4]),
             );
             let mut inputs = self
                 .input
@@ -554,15 +572,21 @@ impl<G: Game> Player<G> {
                     listener.half_extent_units[0],
                 );
                 if let Some(captions) = self.captions.as_mut().filter(|_| crate::captions_on()) {
-                    captions.hear(
+                    let strings = self.ui.strings();
+                    captions.hear_with(
                         self.live.session().events(),
                         self.live.session().event_positions(),
                         listener.center,
                         listener.half_extent_units[0],
+                        |k, ev| strings.optional_event(k, ev),
                     );
+                    let errs = strings.errors();
+                    drop(strings);
+                    self.ui.log_string_errors(errs);
                 }
                 self.meter.audio(nanos_since(started));
             }
+            self.observe_announcements(&listener);
             let started = Instant::now();
             std::mem::swap(&mut self.prev, &mut self.curr);
             self.curr.clear();
@@ -626,11 +650,11 @@ impl<G: Game> Player<G> {
                 self.host.push(runtime::input::HostEvent::Capture(capture));
             }
             let started = Instant::now();
-            let captions = self
-                .captions
-                .as_ref()
-                .map(|c| c.lines())
-                .unwrap_or_default();
+            let captions = match (&self.captions, crate::captions_on()) {
+                (Some(c), true) => c.lines(),
+                (None, true) => self.caption_buf.lines(),
+                _ => Vec::new(),
+            };
             if !self.dev.overlay.is_shown() || !self.dev.overlay.is_profiler() {
                 self.dev.profiler.invalidate_cache();
             }
@@ -684,11 +708,112 @@ impl<G: Game> Player<G> {
             for line in g.composer.take_messages() {
                 web_sys::console::warn_1(&line.into());
             }
+            let sr_on = crate::screen_reader_on();
+            if sr_on {
+                let tree = self.ui.a11y_tree::<G>(state, self.announcer.active());
+                self.a11y.update(&self.canvas, &tree, G::SCREEN.size);
+            } else if self.a11y_was_on {
+                self.a11y.clear();
+            }
+            self.a11y_was_on = sr_on;
         } else {
             self.meter.skip_frame();
         }
         g.window.request_redraw();
     }
+
+    fn drain_a11y_events(&mut self, scrubbing: bool) {
+        let events = self.a11y.take_events();
+        if events.is_empty()
+            || !crate::screen_reader_on()
+            || self.moment.is_playback()
+            || self.dev.console.is_open()
+            || scrubbing
+        {
+            return;
+        }
+        let state = self.live.session().state();
+        let tree = self.ui.a11y_tree::<G>(state, self.announcer.active());
+        for (id, ev) in events {
+            let Some(node) = tree.node(id) else { continue };
+            if let Some(act) = crate::a11y::translate_dom_event(node, &ev) {
+                let _ = self.ui.queue_a11y::<G>(state, node, &act);
+            }
+        }
+    }
+
+    fn observe_announcements(&mut self, listener: &render::present::Camera) {
+        let emit_live = crate::screen_reader_on();
+        let capture_captions = crate::captions_on();
+        if !emit_live && !capture_captions {
+            return;
+        }
+        let events = self.live.session().events();
+        let positions = self.live.session().event_positions();
+        let hw_f = listener.half_extent_units[0];
+        let half_width = if hw_f.is_finite() && hw_f > 0.0 {
+            fixed::Fx(
+                (f64::from(hw_f) * 65536.0)
+                    .round()
+                    .clamp(0.0, f64::from(i32::MAX)) as i32,
+            )
+        } else {
+            fixed::Fx::ZERO
+        };
+        let overrides: Vec<Option<Result<Option<game::a11y::SoundSide>, ()>>> = events
+            .iter()
+            .enumerate()
+            .map(|(i, ev)| {
+                let sound = self
+                    .audio_owned
+                    .contains(ev.kind)
+                    .then(|| self.audio.as_ref()?.config().events.get(ev.kind))
+                    .flatten()?;
+                Some(
+                    sound
+                        .spatial_gain_pan(ev.id, positions.get(&i), listener.center, hw_f)
+                        .map(|(_, pan)| audio::captions::side_for_pan(pan))
+                        .ok_or(()),
+                )
+            })
+            .collect();
+        let strings = self.ui.strings();
+        self.announcer.observe(
+            events,
+            positions,
+            listener.center,
+            half_width,
+            &strings,
+            &overrides,
+            emit_live,
+            capture_captions,
+        );
+        let errs = strings.errors();
+        drop(strings);
+        self.ui.log_string_errors(errs);
+        for (text, side) in self.announcer.drain_captions() {
+            match (&mut self.captions, capture_captions) {
+                (Some(c), true) => c.push_line(text, side),
+                (None, true) => self.caption_buf.push_line(text, side),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Picks the browser locale from `<html lang>`, else `navigator.language`, else `"en"`.
+fn browser_locale() -> locale::Locale {
+    let win = web_sys::window();
+    let tag = win
+        .as_ref()
+        .and_then(|w| w.document())
+        .and_then(|d| d.document_element())
+        .and_then(|el| el.get_attribute("lang"))
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| win.and_then(|w| w.navigator().language()))
+        .filter(|s| !s.trim().is_empty());
+    tag.and_then(|t| locale::Locale::parse(&t).ok())
+        .unwrap_or_else(|| locale::Locale::parse("en").expect("static locale"))
 }
 
 /// Wall time since `start` in nanoseconds.
@@ -935,7 +1060,6 @@ fn run_with<G: Game + 'static>(
         .map(|name| game::launch::entry_named::<G>(&name))
         .transpose()
         .map_err(|e| anyhow::anyhow!(e))?;
-    let _ = (catalog, announcements);
     let mut attended = !force_unattended && crate::attended(&sets);
     let common = Common {
         seed,
@@ -990,11 +1114,49 @@ fn run_with<G: Game + 'static>(
         }
         audio
     });
-    let captions = audio
+    let mut captions = audio
         .as_ref()
         .map(|a| audio::captions::Captions::new(a.config()));
+    let mut audio_rules = Vec::new();
+    if let Some(a) = audio.as_ref() {
+        for (kind, s) in &a.config().events {
+            if let Some(politeness) = s.announce {
+                audio_rules.push(ui::a11y::AnnouncementSpec {
+                    event: kind.clone(),
+                    politeness,
+                    key: s.caption_key.clone().unwrap_or_default(),
+                    key_left: None,
+                    key_right: None,
+                    fallback_text: s.caption.clone(),
+                    cooldown_ms: None,
+                    range: None,
+                    emit_caption: s.caption.is_some() || s.caption_key.is_some(),
+                });
+            }
+        }
+    }
+    let (merged, audio_owned) =
+        merge_announcements(&audio_rules, G::announcements(), &announcements);
+    let announcer = ui::a11y::Announcer::new(merged);
+    if let (Some(caps), Some(a)) = (captions.as_mut(), audio.as_ref()) {
+        caps.skip_events(
+            a.config()
+                .events
+                .keys()
+                .filter(|k| announcer.handles(k))
+                .cloned()
+                .collect(),
+        );
+    }
+    let mut env = ui::UiEnv::headless();
+    env.locale = browser_locale();
     let player = Player {
         captions,
+        caption_buf: runtime::captions::CaptionBuffer::default(),
+        announcer,
+        audio_owned,
+        a11y: crate::a11y_dom::DomMirror::default(),
+        a11y_was_on: false,
         canvas,
         live,
         background_since: None,
@@ -1026,12 +1188,7 @@ fn run_with<G: Game + 'static>(
         progress,
         toasts: Toasts::default(),
         ui: RunnerUi::new(
-            ui::Host::new(
-                ui::Theme::default(),
-                None,
-                ui::UiEnv::headless(),
-                G::TICK_RATE,
-            ),
+            ui::Host::new(ui::Theme::default(), catalog, env, G::TICK_RATE),
             [1280, 720],
         ),
         moment,
