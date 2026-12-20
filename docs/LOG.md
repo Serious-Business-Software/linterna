@@ -10496,3 +10496,13 @@ First failing test: `crates/game/tests/content_replays.rs` (fails on the parent:
 Results: `cargo test -p game -p agent -p netplay -p teatime` (all passed; 466 in `game`, 3 new: version 3 with its manifest verifies with its library, with or without a launch context; without the library it refuses with the needs-content sentence, and a missing or changed pack is named; version and content must agree); `cargo clippy --workspace --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/game/tests/moment_link.rs`.
+
+## [MD-7a] game: saves record their content
+
+Plan: save format 3 (contract rule 16). `SaveFile::of` records the session's content manifest and writes format 3 (`SAVE_CONTENT_FORMAT_VERSION`) when the set is non-empty; a save without content stays format 2 (`SAVE_FORMAT_VERSION` keeps its value) and is byte-identical to before. `SaveFile::from_json` reads up to format 3 and refuses as `Corrupt` a format 3 save without `content` or with no packs in it, and an older format with it. `into_session` refuses a save with content with `SaveError::Content(Mismatch::Missing)` ("the save needs content that is not loaded: ..."); `into_session_in` and `Saves::load_in` resolve the save's own manifest in a `ContentLibrary`, so an unrelated installed pack never breaks an old save, and resume with `Session::resume_in`, checking the config with that set. `runtime::game_saves` gives the new error its short reason ("Needs content that is not installed"). The protected test `crates/game/tests/save_files.rs` checked a newer envelope at `SAVE_FORMAT_VERSION + 1`, which is now the content format; it moves to `+ 2` with `supported` 3.
+
+First failing test: `crates/game/tests/content_saves.rs` and `crates/game/tests/content_save_formats.rs` (fail on the parent: `SAVE_CONTENT_FORMAT_VERSION`, `SaveFile.content`, `Saves::load_in` and `SaveError::Content` do not exist).
+
+Results: `cargo test -p game -p runtime` (all passed; 4 new: a save with content is format 3 and plays on from `load_in` with the original hashes, an unrelated pack does not matter, `load` and changed or missing packs refuse, a save without content is unchanged, format and content must agree); `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/game/tests/save_files.rs`.

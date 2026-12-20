@@ -20,6 +20,10 @@ mod color_serde;
 mod config_range;
 #[path = "../content_replays.rs"]
 mod content_replays;
+#[path = "../content_save_formats.rs"]
+mod content_save_formats;
+#[path = "../content_saves.rs"]
+mod content_saves;
 #[path = "../content_sessions.rs"]
 mod content_sessions;
 #[path = "../core.rs"]

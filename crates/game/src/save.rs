@@ -4,6 +4,7 @@
 use crate::Game;
 use crate::launch::LaunchContext;
 use crate::session::{Session, SessionError};
+use content::{ContentLibrary, ContentManifest, ContentSet, Limits, Mismatch};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,8 +17,12 @@ pub use slots::{
 
 /// The `format` every save document carries.
 pub const SAVE_FORMAT: &str = "linterna-save";
-/// The newest envelope version this engine writes and reads. Version 2 added `launch`; version 1 saves still load.
+/// The envelope version this engine writes for a save without content. Version 2 added `launch`; version 1 saves
+/// still load.
 pub const SAVE_FORMAT_VERSION: u32 = 2;
+/// The envelope version of a save with content packs, the newest this engine reads (mods and runtime content, rule
+/// 16).
+pub const SAVE_CONTENT_FORMAT_VERSION: u32 = 3;
 
 /// A game whose state can be saved and loaded. Its state must deserialize back to an equal state. The saved config
 /// is part of the save too, so [`SaveGame::STATE_VERSION`] covers changes to the config's shape as well.
@@ -113,6 +118,9 @@ pub enum SaveError {
     Store(String),
     #[error("the save cannot be loaded here: {0}")]
     Refused(String),
+    /// The save names content packs that are missing, changed or ordered differently (rules 16 and 17).
+    #[error("the save needs content that is not loaded: {0}")]
+    Content(Mismatch),
 }
 
 /// What a list of saves shows about one, without loading it.
@@ -147,6 +155,9 @@ pub struct SaveFile {
     /// without one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<LaunchContext>,
+    /// The content packs the saved session ran with (version 3 only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<ContentManifest>,
 }
 
 /// What ends every save document: `,"checksum":"` and 16 hex digits of the checksum of the text before it (with
@@ -170,9 +181,13 @@ impl SaveFile {
                 "it reads back different (a skipped or lossy field?)".into(),
             ));
         }
+        let content = (!session.content().is_empty()).then(|| session.content().manifest());
         Ok(SaveFile {
             format: SAVE_FORMAT.into(),
-            format_version: SAVE_FORMAT_VERSION,
+            format_version: match content {
+                Some(_) => SAVE_CONTENT_FORMAT_VERSION,
+                None => SAVE_FORMAT_VERSION,
+            },
             game: G::NAME.into(),
             game_version: G::GAME_VERSION.into(),
             state_version: G::STATE_VERSION,
@@ -187,6 +202,7 @@ impl SaveFile {
                 profile: None,
                 ..l.clone()
             }),
+            content,
         })
     }
 
@@ -198,11 +214,11 @@ impl SaveFile {
             return Err(SaveError::NotASave);
         }
         if let Some(v) = value.get("format_version").and_then(Value::as_u64)
-            && v > u64::from(SAVE_FORMAT_VERSION)
+            && v > u64::from(SAVE_CONTENT_FORMAT_VERSION)
         {
             return Err(SaveError::NewerFormat {
                 found: u32::try_from(v).unwrap_or(u32::MAX),
-                supported: SAVE_FORMAT_VERSION,
+                supported: SAVE_CONTENT_FORMAT_VERSION,
             });
         }
         let Some((body, sum)) = split_sealed(text) else {
@@ -216,6 +232,14 @@ impl SaveFile {
         if file.format_version < 2 && file.launch.is_some() {
             return Err(SaveError::Corrupt(format!(
                 "format version {} has no launch context, but this save has one",
+                file.format_version
+            )));
+        }
+        let packs = file.content.as_ref().map(|c| c.packs.len());
+        let content_format = file.format_version == SAVE_CONTENT_FORMAT_VERSION;
+        if packs == Some(0) || content_format != packs.is_some() {
+            return Err(SaveError::Corrupt(format!(
+                "format version {} does not match its content",
                 file.format_version
             )));
         }
@@ -244,6 +268,37 @@ impl SaveFile {
     /// catches damage and saving proved the state reads back, while a field added later with `#[serde(default)]`
     /// changes the hash of a state that loads correctly.
     pub fn into_session<G: SaveGame>(self, snapshot_every: u32) -> Result<Session<G>, SaveError> {
+        let first = self.content.as_ref().and_then(|c| c.packs.first());
+        if let Some(first) = first.filter(|_| self.game == G::NAME) {
+            return Err(SaveError::Content(Mismatch::Missing {
+                id: first.id.clone(),
+                version: first.version.clone(),
+                hash: first.hash.clone(),
+            }));
+        }
+        self.resume(ContentSet::empty(), snapshot_every)
+    }
+
+    /// [`SaveFile::into_session`] for a save with content, whose packs are resolved in `library` (rule 13).
+    pub fn into_session_in<G: SaveGame>(
+        self,
+        library: &ContentLibrary,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SaveError> {
+        let content = match &self.content {
+            Some(manifest) => library
+                .resolve(G::NAME, manifest, &Limits::DEFAULT)
+                .map_err(SaveError::Content)?,
+            None => ContentSet::empty(),
+        };
+        self.resume(content, snapshot_every)
+    }
+
+    fn resume<G: SaveGame>(
+        self,
+        content: ContentSet,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SaveError> {
         G::prepare();
         if self.game != G::NAME {
             return Err(SaveError::WrongGame {
@@ -267,12 +322,13 @@ impl SaveFile {
         }
         let state = read_state::<G>(save.state)?;
         let launch = self.launch;
-        Session::<G>::resume_launched(
+        Session::<G>::resume_in(
             save.config,
             self.seed,
             self.tick,
             state,
             launch,
+            content,
             snapshot_every,
         )
         .map_err(|e| match e {

@@ -93,15 +93,16 @@ fn other_json_is_not_a_save() {
 
 #[test]
 fn a_newer_envelope_is_named_not_called_damaged() {
+    // Format 3 is a save with content packs (mods and runtime content, rule 16), so the newest readable is one more.
     let newer = format!(
         "{{\"format\":\"linterna-save\",\"format_version\":{},\"whatever\":true}}",
-        SAVE_FORMAT_VERSION + 1
+        SAVE_FORMAT_VERSION + 2
     );
     assert_eq!(
         SaveFile::from_json(&newer),
         Err(SaveError::NewerFormat {
-            found: SAVE_FORMAT_VERSION + 1,
-            supported: SAVE_FORMAT_VERSION
+            found: SAVE_FORMAT_VERSION + 2,
+            supported: SAVE_FORMAT_VERSION + 1
         })
     );
 }

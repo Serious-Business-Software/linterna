@@ -138,6 +138,17 @@ impl<G: SaveGame, S: SaveStore> Saves<G, S> {
         self.file(slot)?.into_session(snapshot_every)
     }
 
+    /// Loads `slot`, resolving the save's own content manifest in `library` (mods and runtime content, rule 16), so
+    /// installing an unrelated pack never breaks an old save.
+    pub fn load_in(
+        &self,
+        slot: &str,
+        library: &content::ContentLibrary,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SaveError> {
+        self.file(slot)?.into_session_in(library, snapshot_every)
+    }
+
     /// The details of the save in `slot`, without loading it.
     pub fn info(&self, slot: &str) -> Result<SaveInfo, SaveError> {
         let file = self.file(slot)?;
