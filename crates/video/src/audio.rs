@@ -3,6 +3,8 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use audio::stream::PcmSource;
+
 use lewton::audio::{PreviousWindowRight, read_audio_packet_generic};
 use lewton::header::{
     IdentHeader, SetupHeader, read_header_comment, read_header_ident, read_header_setup,
@@ -33,6 +35,14 @@ pub struct AudioDecoder {
     at: usize,
     position: u64,
     eof: bool,
+    /// The generation `fill` is producing for, once it has seen one.
+    fill_generation: Option<u64>,
+    /// Interleaved stereo samples decoded but not yet pushed into the ring: at most one Vorbis packet.
+    pending: Vec<f32>,
+    /// The decoder reached the end of the sound track and the source does not loop.
+    fill_ended: bool,
+    /// `end()` was called on the source.
+    fill_end_called: bool,
 }
 
 impl AudioDecoder {
@@ -56,6 +66,10 @@ impl AudioDecoder {
             at: 0,
             position: 0,
             eof: false,
+            fill_generation: None,
+            pending: Vec::new(),
+            fill_ended: false,
+            fill_end_called: false,
         };
         let Some(serial) = audio_serial else {
             decoder.eof = true;
@@ -252,6 +266,75 @@ impl AudioDecoder {
             copied += pad;
         }
         Ok(copied)
+    }
+
+    /// Fills `source` without blocking and returns the stereo frames pushed. It reads `source.generation()`;
+    /// when that differs from the generation it last produced for (on the first call and whenever a new source
+    /// or a host seek changes it), it seeks the decoder to `source.origin_sample()` and drops its pending
+    /// samples, which belonged to the old origin. While the generation matches it keeps a pending remainder of
+    /// at most one Vorbis packet and pushes it with the all-or-nothing `push_if(samples, generation)`; a push
+    /// that takes nothing (a full ring, or a seek between the check and the push) leaves the samples pending
+    /// for the next call. At the end of a looping source it starts the decoder over with the same generation;
+    /// otherwise it calls `source.end()` once everything is pushed and stops until a new generation. A silent
+    /// clip ends the source on its first fill.
+    pub fn fill(&mut self, source: &PcmSource) -> Result<usize, VideoError> {
+        let generation = source.generation();
+        if self.fill_generation != Some(generation) {
+            self.fill_generation = Some(generation);
+            self.pending.clear();
+            self.fill_ended = false;
+            self.fill_end_called = false;
+            if self.ident.is_none() {
+                source.end();
+                self.fill_end_called = true;
+                return Ok(0);
+            }
+            self.seek(source.origin_sample())?;
+        }
+        if self.fill_end_called {
+            return Ok(0);
+        }
+        let mut pushed = 0usize;
+        loop {
+            if self.pending.is_empty() {
+                if self.fill_ended {
+                    source.end();
+                    self.fill_end_called = true;
+                    break;
+                }
+                self.fill_decode(source)?;
+                if self.pending.is_empty() {
+                    continue;
+                }
+            }
+            let sent = source.push_if(&self.pending, generation);
+            if sent == 0 {
+                break;
+            }
+            pushed += sent;
+            self.pending.clear();
+        }
+        Ok(pushed / 2)
+    }
+
+    /// Reads at most one packet's worth of stereo frames into `pending`, starting the decoder over when a
+    /// looping source reaches the end of the sound track and noting the end when it does not loop.
+    fn fill_decode(&mut self, source: &PcmSource) -> Result<(), VideoError> {
+        const FILL_FRAMES: usize = 8192;
+        let mut buf = std::mem::take(&mut self.pending);
+        buf.clear();
+        buf.resize(2 * FILL_FRAMES, 0.0);
+        let mut n = self.read(&mut buf, FILL_FRAMES)?;
+        if n == 0 && source.looping() && self.frames > 0 {
+            self.seek(0)?;
+            n = self.read(&mut buf, FILL_FRAMES)?;
+        }
+        buf.truncate(n * 2);
+        if n == 0 {
+            self.fill_ended = true;
+        }
+        self.pending = buf;
+        Ok(())
     }
 
     /// Seeks to stereo frame `frame`, clamped to `frames()`, dropping packets and samples up to it. A seek
