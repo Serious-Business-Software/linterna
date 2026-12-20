@@ -3,7 +3,9 @@
 
 use crate::input::{Capture, HostEvent};
 use crate::ui_feed::UiFeed;
-use game::{DrawList, Game, Inputs, UiTree};
+use game::{DrawList, Game, Inputs, UiTree, WidgetId};
+use std::collections::{BTreeMap, BTreeSet};
+use ui::a11y::{A11yAction, A11yNode, A11yTree, AnnouncementSpec, LiveEntry};
 
 /// A runner's UI: the feed and the host, with the tree of the state last drawn. Both runners keep one and call
 /// `ingest` once a frame after `LiveInput` has read the frame's events, `tick` on each due tick's live sample, and
@@ -16,6 +18,10 @@ pub struct RunnerUi {
     capture: bool,
     /// True after `clear_pointer` until the next frame's `ingest` so ticks do not re-hover widgets.
     pointer_suppressed: bool,
+    /// Presentation-only tab child cursor so screen-reader focus can sit on an unselected tab.
+    tab_focus: Option<(WidgetId, u16)>,
+    /// Locale format-error keys already logged once.
+    logged_errors: BTreeSet<String>,
 }
 
 impl RunnerUi {
@@ -26,7 +32,51 @@ impl RunnerUi {
             tree: UiTree::default(),
             capture: false,
             pointer_suppressed: false,
+            tab_focus: None,
+            logged_errors: BTreeSet::new(),
         }
+    }
+
+    pub fn tab_focus(&self) -> Option<(WidgetId, u16)> {
+        self.tab_focus
+    }
+
+    pub fn strings(&self) -> ui::Strings<'_> {
+        self.host.strings()
+    }
+
+    pub fn log_string_errors(&mut self, errors: Vec<String>) {
+        for key in errors {
+            if self.logged_errors.insert(key.clone()) {
+                let msg = format!("locale format error for key {key:?}");
+                eprintln!("{msg}");
+                #[cfg(target_os = "android")]
+                android_native::app::log_error(&msg);
+            }
+        }
+    }
+
+    /// Builds the semantic accessibility tree for `state` and logs any new locale format errors once.
+    pub fn a11y_tree<G: Game>(&mut self, state: &G::State, live: &[LiveEntry]) -> A11yTree {
+        let tree = UiTree::of::<G>(state);
+        let mut errors = Vec::new();
+        let built = self
+            .host
+            .a11y_tree(&tree, &G::view(state), self.tab_focus, live, |e| errors = e);
+        self.log_string_errors(errors);
+        built
+    }
+
+    /// Translates and queues one screen-reader action against the current state's UI tree.
+    pub fn queue_a11y<G: Game>(
+        &mut self,
+        state: &G::State,
+        target: &A11yNode,
+        action: &A11yAction,
+    ) -> Option<ui::UiCue> {
+        let tree = UiTree::of::<G>(state);
+        self.host
+            .dispatch_a11y(&tree, &G::view(state), target, action, &mut self.tab_focus)
     }
 
     /// Lays out on `setup`'s screen and maps pointers through its frame from now on (E5 rules 7 and 12).
@@ -96,6 +146,7 @@ impl RunnerUi {
     /// last tree is dropped. Returns the capture to send to the input when a text field was being edited.
     pub fn new_session(&mut self) -> Option<Capture> {
         self.pointer_suppressed = false;
+        self.tab_focus = None;
         self.host.blur();
         self.tree = UiTree::default();
         std::mem::take(&mut self.capture).then_some(Capture::Play)
@@ -110,4 +161,35 @@ impl RunnerUi {
     pub fn draw<G: Game>(&mut self, state: &G::State, out: &mut DrawList) -> Vec<ui::UiWarning> {
         self.host.draw(&self.tree, &G::view(state), out)
     }
+}
+
+/// Merges announcement specs with precedence `AudioConfig < Game::announcements() < Play::announcements`.
+/// Preserves `emit_caption = true` when a higher-precedence rule overrides a captioned `AudioConfig` sound.
+/// Also returns the set of event kinds whose winning rule came from `AudioConfig`.
+pub fn merge_announcements(
+    audio_rules: &[AnnouncementSpec],
+    game_rules: &[game::a11y::Announcement],
+    play_rules: &[AnnouncementSpec],
+) -> (Vec<AnnouncementSpec>, BTreeSet<String>) {
+    let mut map: BTreeMap<String, AnnouncementSpec> = BTreeMap::new();
+    let mut audio_owned = BTreeSet::new();
+    for rule in audio_rules {
+        audio_owned.insert(rule.event.clone());
+        map.insert(rule.event.clone(), rule.clone());
+    }
+    let mut insert_override = |mut rule: AnnouncementSpec| {
+        if audio_owned.remove(&rule.event)
+            && map.get(&rule.event).is_some_and(|prev| prev.emit_caption)
+        {
+            rule.emit_caption = true;
+        }
+        map.insert(rule.event.clone(), rule);
+    };
+    for rule in game_rules {
+        insert_override(AnnouncementSpec::from(rule));
+    }
+    for rule in play_rules {
+        insert_override(rule.clone());
+    }
+    (map.into_values().collect(), audio_owned)
 }

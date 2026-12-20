@@ -56,6 +56,70 @@ impl Host {
         &self.view
     }
 
+    /// String resolver using this host's catalog and locale.
+    pub fn strings(&self) -> Strings<'_> {
+        Strings::new(self.catalog.as_ref(), &self.env.locale)
+    }
+
+    /// Builds the semantic accessibility tree for `tree` with live announcements (and logs `Strings::errors()` via `on_errors`).
+    pub fn a11y_tree(
+        &self,
+        tree: &UiTree,
+        camera: &View,
+        tab_focus: Option<(game::WidgetId, u16)>,
+        live: &[crate::a11y::LiveEntry],
+        on_errors: impl FnOnce(Vec<String>),
+    ) -> crate::a11y::A11yTree {
+        let strings = self.strings();
+        let (laid, _) = layout(
+            tree,
+            self.theme(),
+            &self.env,
+            &strings,
+            &self.view,
+            Some(camera),
+        );
+        let built = crate::a11y::A11yTree::build(
+            tree, &laid, &self.env, &strings, &self.view, tab_focus, live,
+        );
+        on_errors(strings.errors());
+        built
+    }
+
+    /// Translates and queues a screen-reader action into the resolver queue (Fixed rule 12).
+    pub fn dispatch_a11y(
+        &mut self,
+        tree: &UiTree,
+        camera: &View,
+        target: &crate::a11y::A11yNode,
+        action: &crate::a11y::A11yAction,
+        tab_focus: &mut Option<(game::WidgetId, u16)>,
+    ) -> Option<UiCue> {
+        let strings = Strings::new(self.catalog.as_ref(), &self.env.locale);
+        let theme = self.watch.as_ref().map_or(&self.theme, ThemeWatch::theme);
+        let (laid, _) = layout(tree, theme, &self.env, &strings, &self.view, Some(camera));
+        let translated = crate::a11y::translate_action(
+            tree,
+            target,
+            action,
+            &mut self.view,
+            &laid,
+            self.resolver.pending_focus(),
+            tab_focus,
+        );
+        match translated {
+            crate::a11y::TranslatedAction::None => None,
+            crate::a11y::TranslatedAction::Single(a) => self.resolver.queue_a11y_action(a),
+            crate::a11y::TranslatedAction::Text {
+                field,
+                chunks,
+                clear_pending,
+            } => self
+                .resolver
+                .queue_a11y_text(field, &chunks, clear_pending, &mut self.view),
+        }
+    }
+
     /// Whether a text field is being edited, so the runner sends Escape, Enter and Backspace to it.
     pub fn editing(&self) -> bool {
         self.view.edit().is_some()

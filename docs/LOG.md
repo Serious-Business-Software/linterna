@@ -11002,3 +11002,13 @@ Plan: add `screen_reader: bool` and `announcements: Vec<ui::a11y::AnnouncementSp
 Results: `cargo clippy -p runtime -p linterna -p app --all-targets -- -D warnings`, `cargo check -p linterna --no-default-features`, `cargo check -p runtime --no-default-features`, `cargo check -p linterna --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --no-test-reason "event loop and PlayOptions wiring tested by compile and manual checklist"`.
+
+## [SR-6c1] CaptionBuffer, Host and RunnerUi a11y helpers, and merge_announcements
+
+Plan: add `CaptionBuffer` (`CAPTION_NS`, `MAX_CAPTIONS`, `push_line`, `advance`, `lines`, `is_empty`) in `crates/runtime/src/captions.rs`; add `Host::strings`, `Host::a11y_tree`, and `Host::dispatch_a11y` in `crates/ui/src/host.rs`; and add `tab_focus`, `strings`, `log_string_errors`, `a11y_tree`, `queue_a11y`, and `merge_announcements` in `crates/runtime/src/runner_ui.rs`.
+
+First failing test: `crates/runtime/tests/runtime_captions_and_runner_ui_a11y.rs` (failed to compile on parent: missing `CAPTION_NS`, `CaptionBuffer`, `merge_announcements`, `a11y_tree`, `tab_focus`, `queue_a11y`).
+
+Results: `runtime_captions_and_runner_ui_a11y`, `cargo clippy -p ui -p runtime --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

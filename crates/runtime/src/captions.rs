@@ -3,9 +3,66 @@
 //! the session. It uses no audio types, so it builds without the `audio` feature.
 
 use fixed::{Fx, Vec2Fx, WorldPos};
+use game::a11y::SoundSide;
 use game::text::{Align, FontId};
 use game::{Color, DrawItem, DrawList, FillShape, Rgba, Space};
 use ui::{Insets, TextScale, packed_px};
+
+/// How long a caption stays, in nanoseconds of wall time (matches `audio::captions::CAPTION_NS`).
+pub const CAPTION_NS: u64 = 3_000_000_000;
+/// Most captions shown at once (matches `audio::captions::MAX_CAPTIONS`).
+pub const MAX_CAPTIONS: usize = 3;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BufferLine {
+    text: String,
+    side: Option<SoundSide>,
+    left_ns: u64,
+}
+
+/// Audio-free caption buffer used when `feature = "audio"` is off, audio is absent, or a web game is silent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CaptionBuffer {
+    shown: Vec<BufferLine>,
+}
+
+impl CaptionBuffer {
+    /// Adds a resolved caption line, refreshing TTL when the same `(text, side)` is already shown.
+    pub fn push_line(&mut self, text: String, side: Option<SoundSide>) {
+        self.shown
+            .retain(|c| (c.text.as_str(), c.side) != (text.as_str(), side));
+        self.shown.push(BufferLine {
+            text,
+            side,
+            left_ns: CAPTION_NS,
+        });
+        if self.shown.len() > MAX_CAPTIONS {
+            self.shown.remove(0);
+        }
+    }
+
+    pub fn advance(&mut self, dt_ns: u64) {
+        for line in &mut self.shown {
+            line.left_ns = line.left_ns.saturating_sub(dt_ns);
+        }
+        self.shown.retain(|c| c.left_ns > 0);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shown.is_empty()
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.shown
+            .iter()
+            .map(|c| match c.side {
+                Some(SoundSide::Left) => format!("< {}", c.text),
+                Some(SoundSide::Right) => format!("{} >", c.text),
+                None => c.text.clone(),
+            })
+            .collect()
+    }
+}
 
 /// The first draw id of the captions: per line, a backing then the text.
 pub const DRAW_ID: u32 = 0x7d00_0000;
