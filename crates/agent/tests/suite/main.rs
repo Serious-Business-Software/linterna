@@ -56,3 +56,5 @@ mod registry;
 mod sessions_expose_the_ui_tree;
 #[path = "../ui_command_count.rs"]
 mod ui_command_count;
+#[path = "../walk_replay_verify.rs"]
+mod walk_replay_verify;

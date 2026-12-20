@@ -10,8 +10,8 @@
 
 pub mod goals;
 mod repro;
+pub mod walk;
 
-use fixed::StateHash;
 use game::DrawList;
 use game::replay::{GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay};
 use render::capture::{Capturer, describe, describe_plan};
@@ -383,41 +383,11 @@ impl Engine {
     fn verify(&self, path: &Path, progress: &dyn Progress) -> Result<Response, AgentError> {
         let replay = read_replay(&self.resolve(path)?)?;
         let entry = self.replay_entry(&replay)?;
-        supported(&replay)?;
-        let total = replay.inputs.len();
-        if replay.hashes.len() != total || replay.events.len() != total {
-            let message = "inputs, hashes and events have different lengths".to_string();
-            return Err(error(ErrorCode::Replay, message));
-        }
-        if total > MAX_SEEK_TICK as usize {
-            let message = format!("verify of {total} ticks is over the limit of {MAX_SEEK_TICK}");
-            return Err(error(ErrorCode::Limit, message));
-        }
-        let hashes = (replay.hashes.iter().enumerate())
-            .map(|(t, h)| {
-                StateHash::from_hex(h).ok_or_else(|| {
-                    error(
-                        ErrorCode::Replay,
-                        format!("hashes[{t}] is not 16 hex digits"),
-                    )
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut session = open_replay(entry, &replay)?;
-        let mut found = None;
-        run_ticks(session.as_mut(), total as u32, progress, |s, t| {
-            let i = t as usize;
-            if s.step(&replay.inputs[i]) != hashes[i] {
-                found = Some((t, "hash"));
-            } else if s.last_events() != replay.events[i] {
-                found = Some((t, "events"));
-            }
-            found.is_none()
-        })?;
+        let found = walk::walk_replay(entry, &replay, progress, |_| Ok(true))?;
         Ok(Response::Verified {
             ok: found.is_none(),
-            tick: found.map(|(t, _)| t),
-            what: found.map(|(_, what)| what.to_string()),
+            tick: found.map(|d| d.index),
+            what: found.map(|d| d.what.to_string()),
         })
     }
 

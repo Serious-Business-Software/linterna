@@ -9720,3 +9720,13 @@ Results: three adversarial review rounds by fresh subagents given the files, not
 Docs only.
 
 Gate flags: `--no-test-reason "docs only: the replay queries contract"`.
+
+## [RQ-1] The shared replay walker
+
+Plan: replay-queries contract rule 4. `agent::walk_replay` re-runs a replay file's inputs from tick 0 with its config, seed and launch context, checks each tick's hash, then its events, against the recording, and calls back with the session at tick 0 and after each matching step (the callback may stop the walk or fail it). It reports a divergence by input index (`agent::Divergence { index, what }`, `verify`'s tick). `Engine::verify` now walks with it and answers as before. The walk is unrecorded: the new `Session::stop_recording` (and the required `DynSession::stop_recording`) drops the logs and snapshots and keeps only the last tick's events, so a 10,000,000-tick walk no longer holds every tick's inputs, hashes and events, as `verify` did. The rewind, change, branch lane can walk original runs with it too.
+
+First failing test: `walk_replay_verify` (fails on the parent with missing symbols: `walk_replay`, `Divergence`, `stop_recording`).
+
+Results: `cargo test -p agent` (95 passed, the existing `verify` tests in `engine_replays` and `engine_verify_seek_progress` included); `cargo clippy -p agent -p game -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--refactor "verify moves onto the shared replay walker and its walk stops recording; its answers are unchanged, which the existing verify tests check"`.

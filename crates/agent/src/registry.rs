@@ -27,6 +27,9 @@ pub trait DynSession: Send {
     fn state_json(&self) -> Result<serde_json::Value, AgentError>;
     fn record(&self) -> GameReplay;
     fn fork(&self) -> Box<dyn DynSession>;
+    /// Stops recording (`Session::stop_recording`): later steps keep only the last tick's events, and the session can
+    /// no longer seek or record. The replay walker calls it so a long walk costs no memory for its length.
+    fn stop_recording(&mut self);
     fn draw(&self, out: &mut DrawList);
     fn view(&self) -> View;
     /// The colour behind everything drawn; `None` keeps the renderer's default.
@@ -150,6 +153,9 @@ where
     }
     fn fork(&self) -> Box<dyn DynSession> {
         Box::new(self.clone())
+    }
+    fn stop_recording(&mut self) {
+        Session::stop_recording(self);
     }
     fn draw(&self, out: &mut DrawList) {
         G::draw(self.state(), out);

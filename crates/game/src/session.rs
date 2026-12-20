@@ -87,6 +87,17 @@ impl<G: Game> Session<G> {
         Ok(session)
     }
 
+    /// Turns this session into an unrecorded one from now on (as [`Session::unrecorded`]): its logs and snapshots are
+    /// dropped and later steps keep only the last tick's events, so a long walk over a replay costs no memory for its
+    /// length. It can no longer record a replay or seek. Used by the agent's replay walker.
+    pub fn stop_recording(&mut self) {
+        let last = self.current_events().cloned().unwrap_or_default();
+        (self.inputs, self.hashes, self.events_log) = (Vec::new(), Vec::new(), Vec::new());
+        self.snapshots = Vec::new();
+        self.recorded = false;
+        self.last = last;
+    }
+
     /// Like `new`, with the host's launch context, which the session keeps and records.
     pub fn launched(
         config: G::Config,

@@ -16,6 +16,7 @@ pub use command::{
     UiEnvArgs, UiInputKind, UiRejected,
 };
 pub use engine::goals::{AGENT_MAX_RUNS, AGENT_MAX_TICKS, unknown_source};
+pub use engine::walk::{Divergence, walk_replay};
 pub use engine::{Engine, NoProgress, Progress, REPORT_EVERY, within_session_limit};
 pub use error::{AgentError, ErrorCode};
 pub use files::FileRoot;
