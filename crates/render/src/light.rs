@@ -6,7 +6,7 @@ use crate::gpu::Gpu;
 use crate::normals::{NormalPass, NormalSources};
 use crate::pipeline::{
     COLOR_WORD_BYTES, Instances, color_word_attribute, color_word_layout, make_pipeline_buffers,
-    make_pipeline_stepped, padded_words,
+    make_pipeline_entries, make_pipeline_stepped, padded_words,
 };
 use crate::shadow::{SHADOW_VERTEX_BYTES, build_shadow_volume};
 use game::render::AmbientScale;
@@ -38,6 +38,12 @@ pub(crate) struct Lighting {
     lights: wgpu::RenderPipeline,
     shadow_mask: wgpu::RenderPipeline,
     shadowed_lights: wgpu::RenderPipeline,
+    /// The plain and shadowed lights over normal-mapped items (rule 15), used only when the normal pass ran.
+    shaded: [wgpu::RenderPipeline; 2],
+    /// The shaded lights' third bind group (the normal buffer and the light height), and an empty second one for
+    /// the plain shaded lights, which read no shadow mask.
+    normal_layout: wgpu::BindGroupLayout,
+    no_mask: wgpu::BindGroup,
     composite: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     instances: Instances,
@@ -52,7 +58,7 @@ pub(crate) struct Lighting {
     /// The per-light shadow mask texture (`R8Unorm`), allocated lazily only when shadow-casting lights draw.
     mask: Option<([u32; 2], wgpu::TextureView, wgpu::BindGroup)>,
     /// The normal buffer (CL contract rule 13), the light buffer's size, allocated when first recorded.
-    normals: Option<([u32; 2], wgpu::Texture, wgpu::TextureView)>,
+    normals: Option<([u32; 2], wgpu::Texture, wgpu::TextureView, wgpu::BindGroup)>,
     /// The light shaders' own uniform beside the normal buffer (decision 8): the frame's light height.
     height: wgpu::Buffer,
     /// Record the normal buffer even when no normal pass is needed (`Capturer::capture_normals`).
@@ -138,6 +144,60 @@ impl Lighting {
             &buffers,
             target(format, add, add),
         );
+        let texture = |binding| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: false },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        };
+        let height_entry = wgpu::BindGroupLayoutEntry {
+            binding: 1,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let normal_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("normal buffer"),
+            entries: &[texture(0), height_entry],
+        });
+        let empty = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("no shadow mask"),
+            entries: &[],
+        });
+        let no_mask = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout: &empty,
+            entries: &[],
+        });
+        let shaded_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("shaded lights"),
+            source: wgpu::ShaderSource::Wgsl(crate::normals::LIGHT_NORMAL_WGSL.into()),
+        });
+        let shaded = [(&empty, "fs"), (&layout, "fs_shadowed")].map(|(second, fs)| {
+            let groups = [Some(world_layout), Some(second), Some(&normal_layout)];
+            let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: None,
+                bind_group_layouts: &groups,
+                immediate_size: 0,
+            });
+            let state = target(format, add, add);
+            make_pipeline_entries(
+                device,
+                &pipeline_layout,
+                &shaded_module,
+                &buffers,
+                state,
+                ["vs", fs],
+            )
+        });
         let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
             bind_group_layouts: &[Some(&layout)],
@@ -157,6 +217,9 @@ impl Lighting {
             lights,
             shadow_mask,
             shadowed_lights,
+            shaded,
+            normal_layout,
+            no_mask,
             composite,
             layout,
             instances: Instances::new(device, LIGHT_BYTES),
@@ -211,7 +274,7 @@ impl Lighting {
         &mut self,
         device: &wgpu::Device,
         size: [u32; 2],
-    ) -> &([u32; 2], wgpu::Texture, wgpu::TextureView) {
+    ) -> &([u32; 2], wgpu::Texture, wgpu::TextureView, wgpu::BindGroup) {
         if self.normals.as_ref().is_none_or(|n| n.0 != size) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("normal buffer"),
@@ -230,7 +293,21 @@ impl Lighting {
                 view_formats: &[],
             });
             let view = texture.create_view(&Default::default());
-            self.normals = Some((size, texture, view));
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: None,
+                layout: &self.normal_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: self.height.as_entire_binding(),
+                    },
+                ],
+            });
+            self.normals = Some((size, texture, view, group));
         }
         self.normals.as_ref().expect("made above")
     }
@@ -245,7 +322,7 @@ impl Lighting {
     ) -> &wgpu::Texture {
         let recorded = self.normals_recorded && self.normals.as_ref().is_some_and(|n| n.0 == size);
         if !recorded {
-            let (_, _, view) = self.normal_buffer(&gpu.device, size);
+            let (_, _, view, _) = self.normal_buffer(&gpu.device, size);
             begin(encoder, view, wgpu::LoadOp::Clear(FLAT_NORMAL), "normals");
         }
         &self.normals.as_ref().expect("made above").1
@@ -330,6 +407,8 @@ impl Lighting {
         let Some((_, view, group)) = &self.buffer else {
             return;
         };
+        // Lights shade normal-mapped items only when the normal pass drew this frame (decision 6).
+        let shading = self.normals.as_ref().map(|n| &n.3).filter(|_| mapped);
         let a = ambient_linear(frame.ambient, frame.ambient_scale);
         let clear = wgpu::Color {
             r: a,
@@ -343,6 +422,11 @@ impl Lighting {
             if plain_count > 0 {
                 pass.set_pipeline(&self.lights);
                 pass.set_bind_group(0, world, &[]);
+                if let Some(normals) = shading {
+                    pass.set_pipeline(&self.shaded[0]);
+                    pass.set_bind_group(1, &self.no_mask, &[]);
+                    pass.set_bind_group(2, normals, &[]);
+                }
                 pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
                 pass.set_vertex_buffer(1, self.colors.buffer.slice(..));
                 pass.draw(0..6, 0..plain_count);
@@ -363,6 +447,10 @@ impl Lighting {
                 pass.set_pipeline(&self.shadowed_lights);
                 pass.set_bind_group(0, world, &[]);
                 pass.set_bind_group(1, mask_group, &[]);
+                if let Some(normals) = shading {
+                    pass.set_pipeline(&self.shaded[1]);
+                    pass.set_bind_group(2, normals, &[]);
+                }
                 pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
                 pass.set_vertex_buffer(1, self.colors.buffer.slice(..));
                 pass.draw(0..6, inst..inst + 1);

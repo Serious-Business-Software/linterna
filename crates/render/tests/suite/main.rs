@@ -96,6 +96,8 @@ mod light_draw;
 mod light_frame;
 #[path = "../light_height_plan.rs"]
 mod light_height_plan;
+#[path = "../light_normal_portable.rs"]
+mod light_normal_portable;
 #[path = "../light_shadow_limits.rs"]
 mod light_shadow_limits;
 #[path = "../light_shadows.rs"]
@@ -136,8 +138,12 @@ mod nineslice_draw;
 mod normal_buffer_atlas;
 #[path = "../normal_buffer_flat_items.rs"]
 mod normal_buffer_flat_items;
+#[path = "../normal_lighting_occlusion.rs"]
+mod normal_lighting_occlusion;
 #[path = "../normal_lighting_portable.rs"]
 mod normal_lighting_portable;
+#[path = "../normal_lighting_relief.rs"]
+mod normal_lighting_relief;
 #[path = "../normal_map_frames.rs"]
 mod normal_map_frames;
 #[path = "../occluder_frame.rs"]

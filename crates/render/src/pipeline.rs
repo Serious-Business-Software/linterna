@@ -996,18 +996,30 @@ pub(crate) fn make_pipeline_buffers(
     buffers: &[Option<wgpu::VertexBufferLayout>],
     target: wgpu::ColorTargetState,
 ) -> wgpu::RenderPipeline {
+    make_pipeline_entries(device, layout, shader, buffers, target, ["vs", "fs"])
+}
+
+/// `make_pipeline_buffers` with the vertex and fragment entry points named.
+pub(crate) fn make_pipeline_entries(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout>],
+    target: wgpu::ColorTargetState,
+    [vs, fs]: [&str; 2],
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprites"),
         layout: Some(layout),
         vertex: wgpu::VertexState {
             module: shader,
-            entry_point: Some("vs"),
+            entry_point: Some(vs),
             compilation_options: Default::default(),
             buffers,
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,
-            entry_point: Some("fs"),
+            entry_point: Some(fs),
             compilation_options: Default::default(),
             targets: &[Some(target)],
         }),

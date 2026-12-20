@@ -16,6 +16,9 @@ use std::sync::{Arc, Mutex};
 /// `SpriteRect`, glyphs and fills), `vs_transformed` (`SpriteEx`) and `fs`.
 pub const NORMAL_ATLAS_WGSL: &str = include_str!("shaders/normal_atlas.wgsl");
 
+/// The plain and shadowed lights over normal-mapped items (rule 15): entry points `vs`, `fs` and `fs_shadowed`.
+pub const LIGHT_NORMAL_WGSL: &str = include_str!("shaders/light_normal.wgsl");
+
 /// The images of one atlas that have a normal map, by name, each with its normal map (`Atlas::normal_of`).
 pub(crate) type NormalTable = Arc<HashMap<&'static str, SpriteId>>;
 
