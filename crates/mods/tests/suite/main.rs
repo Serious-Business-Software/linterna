@@ -16,9 +16,13 @@ mod mod_host;
 mod mod_host_tampering;
 #[path = "../mod_limits.rs"]
 mod mod_limits;
+#[path = "../mod_runs_replay_exactly.rs"]
+mod mod_runs_replay_exactly;
 #[path = "../mod_view.rs"]
 mod mod_view;
 #[path = "../module_scan.rs"]
 mod module_scan;
 #[path = "../module_validation.rs"]
 mod module_validation;
+#[path = "../runtime_identity.rs"]
+mod runtime_identity;

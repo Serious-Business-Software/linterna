@@ -10606,3 +10606,13 @@ First failing test: `crates/mods/tests/mod_limits.rs` and `crates/mods/tests/mod
 Results: `cargo test -p mods` (42 passed: an endless loop runs out of fuel while the next mod runs; one call a tick fits every tick and two cross the mod's budget; a hungry mod leaves the honest mods after it skipped, through both the mid-call and the cannot-pay-the-charge paths, and they run the next tick; deep recursion, `memory.grow` past the limit (-1), too many commands, store keys past the limit, a table row out of range and `log` out of bounds each stop only their mod; a host that disagrees with the loaded mods by count, name or module hash faults them all with `Host`; zero values, too many keys, fuel records above the maxima and a tick past `u32` do not deserialize; a host whose spent fuel equals the largest budgets skips without overflow and runs the next tick; a save that clears an invalid mod's and a too-costly mod's faults sees them fault again with `Invalid` and `Limit`); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-12] Determinism proof
+
+Plan: contract tests 16 and 17, tests only. `mod_runs_replay_exactly` runs a test game whose score only its mods change, with two mods in one pack (one using `rand`, `get`, `set`, a fact and a command; one that adds through a command every tick and traps at tick 300), for 1,000 scripted ticks twice: the hash sequences are equal and the final hash `b1450848ba75fcdb` is committed so other platforms can compare. The run's replay verifies with `verify_in`; seeking back to tick 250 undoes the fault and replaying forward reproduces every hash; a save at tick 500 round-trips through JSON, loads with `into_session_in` and plays on to the same hashes; flipping one byte of either module refuses the replay with `Mismatch::Changed`. `runtime_identity` checks that `mods::RUNTIME` equals `content::MODS_RUNTIME` and that `Cargo.lock` locks `wasmi` 2.0.6 with `wasmi_collections`, `wasmi_core` and `wasmi_ir` 2.0.6 (one version each) and `wasmparser` 0.228.0.
+
+First failing test: none; both files pass on the parent, since they prove what MD-6 to MD-11 built.
+
+Results: `cargo test -p mods` (45 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: `--coverage-only`.
