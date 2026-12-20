@@ -10244,3 +10244,11 @@ Plan: `web::start_online(canvas, game, lobby_url, name, action, code)` (RN-30b's
 First failing test: `crates/web/tests/online_status.rs` did not compile on `OP-9a` (no `web::online_status`, `plan_start`, `OnlineView` or `status_json`).
 
 Results: `cargo test -p web --test web_tests` (117 passed), `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check --target wasm32-unknown-unknown -p web` with and without default features (pass, no warnings), `cargo fmt --all --check` (pass).
+
+## [OP-9c] The browser online loop
+
+Plan: the browser's online loop (`web::online::play`, wasm32 with Pong only): `start_online` builds an `OnlineMatch` through `BrowserLobby` with the seed and match ids from `crypto.getRandomValues`, refuses a second start on the page, and spawns a winit app on the canvas that runs `OnlineMatch::frame` on every animation frame, draws the speculative state through the game's render plans as the desktop window does, writes the view `online_status` reports, and logs a desync report to the console once. `online::online_inputs` (all targets) maps either player's keys onto the one slot this member owns, player 1's winning. Pong's default config, as the desktop command uses, so browser and desktop members can share a room.
+
+First failing test: `crates/web/tests/online_keys.rs` did not compile on `OP-9b` (no `web::online::online_inputs`). The loop itself runs only in a browser; it is checked by hand in OP-12.
+
+Results: `cargo test -p web --test web_tests` (119 passed), `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check --target wasm32-unknown-unknown -p web` with and without default features (pass, no warnings; wasm clippy reports only the existing `player.rs` lint), `cargo fmt --all --check` (pass).

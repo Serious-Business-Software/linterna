@@ -211,12 +211,16 @@ pub fn start_online(
     action: &str,
     code: &str,
 ) -> Result<(), wasm_bindgen::JsValue> {
-    // The checks run now; the online loop that plays the match is OP-9c.
-    #[cfg(target_arch = "wasm32")]
+    #[cfg(all(target_arch = "wasm32", feature = "pong"))]
+    let result = online::plan_start(game, lobby_url, name, action, code)
+        .and_then(|plan| online::play::start(canvas_id, plan))
+        .map_err(|e| e.into());
+    // Without Pong no game plays online, so the checks refuse every request.
+    #[cfg(all(target_arch = "wasm32", not(feature = "pong")))]
     let result = {
         let _ = canvas_id;
         online::plan_start(game, lobby_url, name, action, code)
-            .and_then(|_| Err("online play is not in this build yet".to_string()))
+            .map(drop)
             .map_err(|e| e.into())
     };
     #[cfg(not(target_arch = "wasm32"))]

@@ -1,16 +1,21 @@
 //! Online play in the browser (OP-9): the event queue a browser WebSocket's callbacks feed, the room URLs of any
 //! provider, the checks `start_online` makes and the JSON `online_status` reports; on wasm32 the `BrowserSocket`,
-//! and `BrowserLobby`.
+//! `BrowserLobby` and the online loop itself.
 
 use game::Game;
 use netplay::lobby::frames::{name_ok, normalize_code};
 use netplay::lobby::{RoomTarget, SocketEvent};
 use netplay::online::{OnlineMatch, OnlinePhase};
+use netplay::{SlotInput, local_slots};
+use runtime::game_keys::GameKeys;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
 #[cfg(target_arch = "wasm32")]
 mod browser;
+/// The online loop; only Pong plays online, so a build without it has none.
+#[cfg(all(target_arch = "wasm32", feature = "pong"))]
+pub(crate) mod play;
 #[cfg(target_arch = "wasm32")]
 pub use browser::{BrowserLobby, BrowserSocket};
 
@@ -153,6 +158,24 @@ pub fn plan_start(
     })
 }
 
+/// This member's slot inputs: W/S or the arrows (and the rest of either player's keys) all drive the one slot this
+/// member owns, as in the desktop `linterna online` window.
+pub fn online_inputs(keys: &GameKeys, owned_mask: u8) -> Vec<SlotInput> {
+    let mut inputs = keys.inputs();
+    let p2 = inputs.players[1];
+    for axis in 0..2 {
+        if inputs.players[0].axis[axis] == 0 {
+            inputs.players[0].axis[axis] = p2.axis[axis];
+        }
+    }
+    inputs.players[0].buttons |= p2.buttons;
+    inputs.players[1] = Default::default();
+    local_slots(&inputs, owned_mask)
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
 /// What the page shows about the online match; `phase` is `None` before a start.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OnlineView {
@@ -211,4 +234,9 @@ thread_local! {
 /// The page's online status as [`status_json`].
 pub fn online_status() -> String {
     VIEW.with(|v| status_json(&v.borrow()))
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "pong"))]
+pub(crate) fn set_view(view: OnlineView) {
+    VIEW.with(|v| *v.borrow_mut() = view);
 }

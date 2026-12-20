@@ -46,6 +46,8 @@ mod moment_playback_link;
 mod moment_review2_web;
 #[path = "../moment_web.rs"]
 mod moment_web;
+#[path = "../online_keys.rs"]
+mod online_keys;
 #[path = "../online_socket.rs"]
 mod online_socket;
 #[path = "../online_status.rs"]
