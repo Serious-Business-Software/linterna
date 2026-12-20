@@ -22,6 +22,8 @@ mod match_start;
 mod merge;
 #[path = "../online_lobby.rs"]
 mod online_lobby;
+#[path = "../online_match.rs"]
+mod online_match;
 #[path = "../peer_checksums.rs"]
 mod peer_checksums;
 #[path = "../peer_desync.rs"]

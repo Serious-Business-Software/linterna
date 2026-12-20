@@ -10161,3 +10161,11 @@ Plan: `netplay::online::OnlineMatch<G>`, one member of an online match behind on
 First failing test: `crates/netplay/tests/online_lobby.rs` did not compile on `OP-4` (no `netplay::online`).
 
 Results: `cargo test -p netplay --test netplay_tests` (138 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-5b] OnlineMatch plays a match through the relay
+
+Plan: the match half of `OnlineMatch` (`online/play.rs`). On `starting` it adds one `RelayTransport` to `Links` (`LinkVia::New` for the first other member, `Shared` for the rest) and builds `Peer::host` (the host's config, seed, `DelayPolicy`, `G::NETPLAY`, default prediction and checksum interval) or `Peer::join(.., JoinRole::Start, ..)`. Each frame: room events, `Links::poll` into `Peer::receive`, link events into `Peer::link` (tracking how long a member has been down), due ticks from `OwedTicks` (prediction set once from `MatchStart`, 0 before it), `Peer::update`, `consume`, roles into `Links::set_role`, `Peer::drain` into `Links::send_dest`. The match ends on `Update::ended` or after a member is down for 10 seconds. Accessors: `status`, `state`, `ticks`, `confirmed_hash`, `desync_report`, `record`, `owned_mask`. Determinism: `OnlineMatch` adds no input of its own; every tick's inputs come from the peer.
+
+First failing test: `crates/netplay/tests/online_match.rs` did not compile on `OP-5a` (no `OnlineMatch::ticks`, `confirmed_hash` or `record`). Two Pong peers through `MemoryRelay` on a virtual 16 ms clock agree on the confirmed hash after tick 600 and both records verify (done item 2, in-process).
+
+Results: `cargo test -p netplay --test netplay_tests` (139 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

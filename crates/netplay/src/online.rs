@@ -1,11 +1,16 @@
 //! `OnlineMatch`: one member of a two-to-four player match through a relay, from the room to the end, behind one
 //! `frame` call (a stand-in for the contract's `NetSession` until RN-18; it has no drops, joins or spectators).
 
+use crate::clock::OwedTicks;
+use crate::links::Links;
 use crate::lobby::{LobbyProvider, RoomConnection, RoomEvent, RoomTarget};
-use crate::peer::{RoomMember, Update};
-use crate::start::DelayPolicy;
+use crate::peer::{Peer, RoomMember, Update};
+use crate::start::{DEFAULT_PREDICTION, DelayPolicy};
 use crate::{PeerId, SlotInput};
 use game::Game;
+use std::collections::BTreeMap;
+
+mod play;
 
 /// How long a member may be unreachable before the match ends (there is no drop protocol before RN-15).
 pub const OPPONENT_GONE_MS: u64 = 10_000;
@@ -41,9 +46,13 @@ pub struct OnlineMatch<G: Game> {
     host: PeerId,
     members: Vec<RoomMember>,
     start_sent: bool,
+    peer: Option<Peer<G>>,
+    links: Links,
+    clock: OwedTicks,
+    prediction_set: bool,
+    stalled: bool,
     phase: OnlinePhase,
-    /// The match half (OP-5b) holds the game's peer; until then only the type.
-    game: std::marker::PhantomData<fn() -> G>,
+    down_since: BTreeMap<PeerId, u64>,
 }
 
 impl<G: Game> OnlineMatch<G> {
@@ -82,8 +91,13 @@ impl<G: Game> OnlineMatch<G> {
             host: PeerId(0),
             members: Vec::new(),
             start_sent: false,
+            peer: None,
+            links: Links::new(),
+            clock: OwedTicks::new(G::TICK_RATE, DEFAULT_PREDICTION),
+            prediction_set: false,
+            stalled: false,
             phase: OnlinePhase::Connecting,
-            game: std::marker::PhantomData,
+            down_since: BTreeMap::new(),
         })
     }
 
@@ -91,9 +105,9 @@ impl<G: Game> OnlineMatch<G> {
     /// tick (rule 4), and sends. `now_ms` is the caller's clock; `elapsed_ns` the time since the last frame.
     pub fn frame(
         &mut self,
-        _now_ms: u64,
-        _elapsed_ns: u64,
-        _sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
+        now_ms: u64,
+        elapsed_ns: u64,
+        sample: &mut dyn FnMut(&G::State) -> Vec<SlotInput>,
     ) -> Update {
         if matches!(self.phase, OnlinePhase::Ended(_)) {
             return Update::default();
@@ -101,7 +115,7 @@ impl<G: Game> OnlineMatch<G> {
         for event in self.client.poll() {
             self.on_room_event(event);
         }
-        Update::default()
+        self.play(now_ms, elapsed_ns, sample)
     }
 
     fn on_room_event(&mut self, event: RoomEvent) {
@@ -126,16 +140,14 @@ impl<G: Game> OnlineMatch<G> {
                     self.end("the host left before the match started".into());
                 }
             }
-            RoomEvent::Starting { members, .. }
+            RoomEvent::Starting { match_id, members }
                 if matches!(self.phase, OnlinePhase::Waiting { .. }) =>
             {
                 let slots: u32 = members.iter().map(|m| u32::from(m.slots)).sum();
                 if slots < u32::from(G::NETPLAY.min_players()) {
                     return self.end("the other player left before the start".into());
                 }
-                // The match itself starts in OP-5b.
-                self.members = members;
-                self.phase = OnlinePhase::Playing;
+                self.begin(match_id, members);
             }
             RoomEvent::Closed(reason) | RoomEvent::Error { reason, .. } => self.end(reason),
             RoomEvent::Starting { .. } => {}
