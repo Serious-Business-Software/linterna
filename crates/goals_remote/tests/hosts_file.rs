@@ -6,7 +6,7 @@ use serde_json::json;
 #[test]
 fn a_hosts_file_reads_as_json_and_refuses_unknown_fields() {
     let hosts: HostsFile = serde_json::from_value(json!({ "hosts": [
-        { "name": "imac", "destination": "user@host.local", "jobs": 14, "timeout_seconds": 600, "dir": "~/code/game",
+        { "name": "imac", "destination": "user@builder.local", "jobs": 14, "timeout_seconds": 600, "dir": "~/code/game",
           "command": "cargo run --release --locked -p app --bin linterna --" }
     ]}))
     .unwrap();

@@ -33,8 +33,8 @@ impl Drop for Scratch {
 
 #[test]
 fn slot_names_are_per_game_and_safe() {
-    assert_eq!(profile_slot("kat-vs-cat"), "linterna-profile-kat-vs-cat");
-    assert_eq!(profile_slot("Kat vs Cat!"), "linterna-profile-Kat_vs_Cat_");
+    assert_eq!(profile_slot("my-game"), "linterna-profile-my-game");
+    assert_eq!(profile_slot("My Game!"), "linterna-profile-My_Game_");
     assert_eq!(profile_slot("../up"), "linterna-profile-___up");
     assert_ne!(profile_slot("pong"), profile_slot("lantern"));
 }

@@ -26,7 +26,7 @@ pub fn css_insets(
 }
 
 /// Whether the browser is on a phone: a coarse primary pointer and a screen whose shorter side is under 600 CSS
-/// pixels (Kat vs Cat's E1 test). It aligns a portrait frame to the bottom and sets `Platform::mobile`.
+/// pixels (a portrait game's E1 test). It aligns a portrait frame to the bottom and sets `Platform::mobile`.
 pub fn is_phone(coarse_pointer: bool, short_side_css: f64) -> bool {
     coarse_pointer && short_side_css.is_finite() && short_side_css < 600.0
 }
