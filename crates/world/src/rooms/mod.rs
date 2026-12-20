@@ -9,6 +9,7 @@ mod check;
 mod graph;
 mod place;
 mod recipe;
+mod stitch;
 mod template;
 
 pub use check::TemplateSet;
@@ -17,6 +18,9 @@ pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};
 pub use recipe::{
     Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
     Platformer, Range, Recipe, Step, TableEntry,
+};
+pub use stitch::{
+    Level, LevelStats, PlacedObject, PlacedRoom, TABLE_STREAM, VARIANT_STREAM, stitch,
 };
 
 pub use template::{

@@ -10006,3 +10006,13 @@ First failing test: `crates/world/tests/rooms_place.rs` (over 300 seeds: no over
 Results: `cargo test -p world --test world_tests rooms_` (21 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-5] Stitching rooms into a level
+
+Plan: room generator contract rules 13 to 17. `Level` (seed, attempt, sub-seed, recipe name, bounds, the collision `TileMap`, art layers by name, `PlacedRoom`s, links, `PlacedObject`s, start, exit, `LevelStats`) and `stitch`, which walks the rooms in node order: each room picks one option per variant group (groups in name order, options in name order, `pick_weighted` on its own stream `0x100 + node`); its chosen collision layers write every non-empty tile at the room's offset into `Level::tiles` with `solid` and `opaque`, its chosen art layers into `Level::layers[name]` with the flags clear; every door no link uses gets the room's `seal_tile`, solid and opaque; its chosen objects are translated in template order, and each object with a table gets one `pick_weighted` on the room's table stream `0x1_0000 + node`. Maps are `TileMap::new(seed, 0, empty)` holding only edits, so they are chunked and save with `diff`. `bounds` is the rooms' bounding box. Start, exit and most stats are filled by later steps.
+
+First failing test: `crates/world/tests/rooms_stitch.rs` (stitched tiles equal the templates at their offsets, collision flags set and art flags clear, used doors open and unused ones sealed, bounds; variants from each room's stream with only the chosen option's tiles and objects; objects translated in room then template order; table picks reproduce the documented draws and split an even two-value table within 40 to 60 percent). On the parent it does not compile (`E0432`, no `stitch` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (24 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

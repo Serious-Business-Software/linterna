@@ -110,6 +110,8 @@ mod rooms_graph;
 mod rooms_place;
 #[path = "../rooms_recipe.rs"]
 mod rooms_recipe;
+#[path = "../rooms_stitch.rs"]
+mod rooms_stitch;
 #[path = "../rooms_template_set.rs"]
 mod rooms_template_set;
 #[path = "../rooms_templates.rs"]
