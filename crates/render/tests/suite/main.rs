@@ -216,6 +216,8 @@ mod snapped_screen_items_rasterise_without_ties;
 mod split_screen_draws_each_camera_in_its_viewport;
 #[path = "../sprite_draw.rs"]
 mod sprite_draw;
+#[path = "../sprite_flash_frames.rs"]
+mod sprite_flash_frames;
 #[path = "../sprite_tints_draw.rs"]
 mod sprite_tints_draw;
 #[path = "../sprites.rs"]

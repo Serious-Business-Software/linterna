@@ -10793,3 +10793,13 @@ First failing test: `crates/game/tests/draw_sprite_flash.rs` (a flashed sprite r
 Results: `cargo test -p game --test game_tests draw_` (23 passed).
 
 Gate flags: none.
+
+## [FX-2] Frames carry sprite flash words
+
+Plan: the frame builder reads each item's flash (FX-1) and records it in `Frame::sprite_flashes`, a new word list index for index with `Frame::sprites`, as `Rgba::packed` (0 for no flash), filled the way `sprite_params` is: zero-padded up to the item's first instance, so a frame without flashes leaves it empty and nothing else in the frame changes. Only `Sprite`, `SpriteRect` and `SpriteEx` take a flash; any other item pushed with `push_flashed` records nothing. `Frame::clear` empties it. The GPU reads the words in FX-3.
+
+First failing test: `crates/render/tests/sprite_flash_frames.rs` (a flashed sprite, sprite rect and transformed sprite carry their flash words, unflashed sprites 0; a frame without flashes, or with only an alpha 0 flash, leaves the words empty; a flashed fill records none; `clear` empties them). On the parent it does not compile (`E0609`, no `Frame::sprite_flashes`).
+
+Results: `cargo test -p render --test render_tests sprite_` (22 passed).
+
+Gate flags: none.

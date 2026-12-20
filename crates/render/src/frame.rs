@@ -232,6 +232,10 @@ pub struct Frame {
     /// glyph in `Color::Rgba`, 0 for "the palette index in `packed`" (fills carry their colour in `rect`). It may be
     /// shorter than `sprites`; missing words are 0.
     pub sprite_colors: Vec<u32>,
+    /// Sprite flashes (`DrawList::push_flashed`), index for index with `sprites`: `Rgba::packed` for a flashed atlas
+    /// sprite, whose colour moves toward the flash's colour by its alpha after the tint, 0 for no flash. It may be
+    /// shorter than `sprites`; missing words are 0, so a frame without flashes leaves it empty.
+    pub sprite_flashes: Vec<u32>,
     /// Where each atlas instance's normal map is (CL contract decision 4), index for index with `sprites`:
     /// `x | y << 16`, `w | h << 16`, page, and 1 when mapped. Only world sprites whose image has a normal map have
     /// an entry, so it is empty in a frame without one and may be shorter than `sprites`; missing entries are 0.
@@ -278,6 +282,7 @@ impl Default for Frame {
             lights: Vec::new(),
             light_colors: Vec::new(),
             sprite_colors: Vec::new(),
+            sprite_flashes: Vec::new(),
             sprite_normals: Vec::new(),
             light_height: 0.5,
             occluders: Vec::new(),
@@ -309,6 +314,7 @@ impl Frame {
         self.lights.clear();
         self.light_colors.clear();
         self.sprite_colors.clear();
+        self.sprite_flashes.clear();
         self.sprite_normals.clear();
         self.light_height = 0.5;
         self.occluders.clear();
@@ -581,6 +587,10 @@ fn fill(
         if end == start {
             continue;
         }
+        if let Some(flash) = curr.flash(i).filter(|_| is_sprite(item)) {
+            out.sprite_flashes.resize(start as usize, 0);
+            out.sprite_flashes.resize(end as usize, flash.packed());
+        }
         let pipe = match curr.material(i).filter(|_| takes_material(item)) {
             Some(m) => material_pipe(out, pipe, m, start as usize..end as usize),
             None => pipe,
@@ -610,6 +620,14 @@ fn fill(
             }
         }
     }
+}
+
+/// Whether `item` is an atlas sprite, the only kind a flash applies to.
+fn is_sprite(item: &DrawItem) -> bool {
+    matches!(
+        item,
+        DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } | DrawItem::SpriteEx { .. }
+    )
 }
 
 /// The material pipe of items `range` (the instances one item just pushed), whose plain pipe is `pipe`, with their
