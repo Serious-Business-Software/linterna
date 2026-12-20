@@ -2,8 +2,8 @@
 
 use super::{Engine, Progress, error, read_replay, walk::walk_replay};
 use crate::query::{
-    Ask, Asked, MATCH_BUDGET, MAX_MATCHES, MAX_STATE_TICKS, MAX_VALUE_BYTES, QueryResult, bad,
-    check_questions,
+    Ask, Asked, Cond, Duration, MATCH_BUDGET, MAX_MATCHES, MAX_STATE_TICKS, MAX_VALUE_BYTES,
+    QueryResult, bad, check_questions, on_input,
 };
 use crate::{AgentError, ErrorCode, Response};
 use serde_json::{Value, json};
@@ -62,43 +62,157 @@ fn capped(v: Value) -> Value {
     }
 }
 
+/// What the questions see at a tick: the state (when any question reads it) and the recorded inputs that led there
+/// (when any question reads them; none at tick 0).
+struct Seen<'a> {
+    tick: u32,
+    state: Option<&'a Value>,
+    input: Option<&'a Value>,
+}
+
+impl Seen<'_> {
+    /// The value at `p` in the state, or in the inputs for an `/@input` pointer (rule 7).
+    fn at(&self, p: &str) -> Option<&Value> {
+        match on_input(p) {
+            true => self.input?.pointer(&p["/@input".len()..]),
+            false => self.state?.pointer(p),
+        }
+    }
+
+    /// Whether `c` holds here; a missing value does not hold (rule 17 for the error).
+    fn holds(&self, c: &Cond, name: &str) -> Result<bool, AgentError> {
+        let Some(target) = (if c.on_input { self.input } else { self.state }) else {
+            return Ok(false);
+        };
+        let tick = self.tick;
+        (c.condition.eval(target))
+            .map_err(|e| bad(format!("question {name:?} at tick {tick}: {e}")))
+    }
+}
+
+/// Whether `b` is near `a`: equal, or with `within` the same shape with every integer at most `within` apart (rule 12).
+fn near(a: &Value, b: &Value, within: u64) -> bool {
+    if within == 0 {
+        return a == b;
+    }
+    let int = |v: &Value| {
+        v.as_i64()
+            .map(i128::from)
+            .or_else(|| v.as_u64().map(i128::from))
+    };
+    match (a, b) {
+        (Value::Array(x), Value::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| near(p, q, within))
+        }
+        (Value::Object(x), Value::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, p)| y.get(k).is_some_and(|q| near(p, q, within)))
+        }
+        _ => match (int(a), int(b)) {
+            (Some(p), Some(q)) => (p - q).unsigned_abs() <= u128::from(within),
+            _ => a == b,
+        },
+    }
+}
+
+/// A `stuck` question's open span (its anchor tick and value, and the last tick near it), its least length in ticks
+/// and the longest span reported as (ticks, from, to).
+#[derive(Default)]
+struct Spans {
+    open: Option<(u32, Value, u32)>,
+    least: u32,
+    longest: Option<(u32, u32, u32)>,
+}
+
+impl Spans {
+    /// Ends the open span, reporting it when it is longer than `least` ticks.
+    fn close(&mut self, found: &mut Matches) {
+        let Some((from, value, to)) = self.open.take() else {
+            return;
+        };
+        let ticks = to - from + 1;
+        if ticks > self.least {
+            if self.longest.is_none_or(|(n, ..)| ticks > n) {
+                self.longest = Some((ticks, from, to));
+            }
+            let value = capped(value);
+            found.push(
+                from,
+                json!({"from": from, "to": to, "ticks": ticks, "value": value}),
+            );
+        }
+    }
+}
+
 /// One question being answered: what it asks, what it has seen and what it found.
 struct Watch {
     asked: Asked,
     /// `changed`: the value at the tick before, once one has been observed (`null` when missing).
     before: Option<Value>,
+    spans: Spans,
     found: Matches,
 }
 
 impl Watch {
-    fn observe(&mut self, tick: u32, from: u32, state: Option<&Value>) {
+    fn observe(&mut self, seen: &Seen, from: u32) -> Result<(), AgentError> {
+        let tick = seen.tick;
         match &self.asked.ask {
             Ask::Changed(p) => {
-                let now = state
-                    .and_then(|s| s.pointer(p))
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let now = seen.at(p).cloned().unwrap_or(Value::Null);
                 if let Some(before) = self.before.replace(now.clone())
                     && tick >= from
                     && before != now
                 {
                     let (before, after) = (capped(before), capped(now));
-                    self.found.push(
-                        tick,
-                        json!({"tick": tick, "before": before, "after": after}),
-                    );
+                    let m = json!({"tick": tick, "before": before, "after": after});
+                    self.found.push(tick, m);
+                }
+            }
+            Ask::Stuck { .. } if tick < from => {}
+            Ask::Stuck {
+                pointer,
+                within,
+                while_,
+                ..
+            } => {
+                let ok = match while_ {
+                    Some(c) => seen.holds(c, &self.asked.name)?,
+                    None => true,
+                };
+                let now = if ok { seen.at(pointer) } else { None };
+                let open = self.spans.open.as_ref();
+                match now {
+                    Some(v) if open.is_some_and(|(_, a, _)| near(a, v, *within)) => {
+                        if let Some(span) = self.spans.open.as_mut() {
+                            span.2 = tick;
+                        }
+                    }
+                    Some(v) => {
+                        self.spans.close(&mut self.found);
+                        self.spans.open = Some((tick, v.clone(), tick));
+                    }
+                    None => self.spans.close(&mut self.found),
                 }
             }
         }
+        Ok(())
     }
 
     /// The summary line (rule 19).
-    fn summary(&self) -> String {
+    fn summary(&self, rate: u32) -> String {
         let (name, n) = (&self.asked.name, self.found.count);
-        let noun = match &self.asked.ask {
-            Ask::Changed(_) if n == 1 => "change",
-            Ask::Changed(_) => "changes",
+        let noun = match (&self.asked.ask, n) {
+            (Ask::Changed(_), 1) => "change",
+            (Ask::Changed(_), _) => "changes",
+            (Ask::Stuck { .. }, 1) => "span",
+            (Ask::Stuck { .. }, _) => "spans",
         };
+        if let Some((ticks, a, b)) = self.spans.longest {
+            let tenths = (u64::from(ticks) * 10 + u64::from(rate / 2)) / u64::from(rate.max(1));
+            let secs = format!("{}.{}", tenths / 10, tenths % 10);
+            return format!("{name}: {n} {noun}, longest {ticks} ticks ({secs} s) at {a}..{b}");
+        }
         match (self.found.first, self.found.last) {
             (Some(a), Some(b)) => format!("{name}: {n} {noun}, ticks {a}..{b}"),
             _ => format!("{name}: {n} {noun}"),
@@ -130,6 +244,7 @@ impl Engine {
             return Err(bad(format!("from: tick {from} is after to, tick {to}")));
         }
         let reads_state = asked.iter().any(|a| a.ask.reads_state());
+        let reads_input = asked.iter().any(|a| a.ask.reads_input());
         if reads_state && to - from > MAX_STATE_TICKS {
             let message = format!(
                 "a query that reads state observes at most {MAX_STATE_TICKS} ticks; from {from} to {to} is {}",
@@ -139,10 +254,25 @@ impl Engine {
         }
         let share = MATCH_BUDGET / asked.len();
         let mut watches: Vec<Watch> = (asked.into_iter())
-            .map(|asked| Watch {
-                asked,
-                before: None,
-                found: Matches::new(share),
+            .map(|asked| {
+                let least = match &asked.ask {
+                    Ask::Stuck { least, .. } => match *least {
+                        Duration::Seconds(n) => n.saturating_mul(entry.tick_rate),
+                        Duration::Ticks(n) => n,
+                    },
+                    Ask::Changed(_) => 0,
+                };
+                let spans = Spans {
+                    least,
+                    ..Spans::default()
+                };
+                let found = Matches::new(share);
+                Watch {
+                    asked,
+                    before: None,
+                    spans,
+                    found,
+                }
             })
             .collect();
         let found = walk_replay(entry, &replay, progress, |s| {
@@ -156,8 +286,16 @@ impl Engine {
                 } else {
                     None
                 };
+                let input = match tick {
+                    t if t > 0 && reads_input => {
+                        serde_json::to_value(replay.inputs[t as usize - 1]).ok()
+                    }
+                    _ => None,
+                };
+                let (state, input) = (state.as_ref(), input.as_ref());
+                let seen = Seen { tick, state, input };
                 for w in &mut watches {
-                    w.observe(tick, from, state.as_ref());
+                    w.observe(&seen, from)?;
                 }
             }
             Ok(tick < to)
@@ -172,7 +310,11 @@ impl Engine {
             );
             return Err(error(ErrorCode::Replay, message));
         }
-        let summary: Vec<String> = watches.iter().map(Watch::summary).collect();
+        for w in &mut watches {
+            w.spans.close(&mut w.found);
+        }
+        let rate = entry.tick_rate;
+        let summary: Vec<String> = watches.iter().map(|w| w.summary(rate)).collect();
         let results = (watches.into_iter())
             .map(|w| QueryResult {
                 name: w.asked.name,

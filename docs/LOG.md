@@ -9750,3 +9750,13 @@ First failing test: `query_changed` (fails on the parent with missing symbols: `
 Results: `cargo test -p agent` (114 passed: `query_changed`, `query_diverged`, `query_truncated`, `query_progress_cancel`, `query_validation_run` and the bumped `ui_command_count` included); `cargo test -p app` (all passed, `front_end_parity` and the bumped `mcp_ui_tool` included); `cargo clippy -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs crates/app/tests/mcp_ui_tool.rs` (the count bumps 16/16/13/16 to 17/17/14/17, counts only).
+
+## [RQ-2c] stuck, with within, while and /@input
+
+Plan: the `stuck` question kind from the replay queries contract (rules on spans, `within`, `while` and `/@input`), with conformance tests 2 and 3 and the stuck checks.
+
+First failing test: `query_stuck`, which fails to build on the parent (no `agent::query::Duration`, no `stuck` field).
+
+Results: `cargo test -p agent -p app` passes (agent suite 124, app 240), clippy with `-D warnings` passes, `cargo fmt --all --check` passes. 293 changed engine lines.
+
+Gate flags: none.
