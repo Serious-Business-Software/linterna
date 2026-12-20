@@ -39,7 +39,7 @@ pub fn run(args: &OnlineArgs) -> Result<()> {
     }
 }
 
-/// Unpredictable 64-bit values from the operating system's randomness, for match ids, seeds and rejoin tokens.
+/// Unpredictable 64-bit values from the operating system's randomness, for the match id and the host's seed.
 pub fn random_source() -> Box<dyn FnMut() -> u64> {
     Box::new(|| getrandom::u64().expect("the operating system's random source failed"))
 }

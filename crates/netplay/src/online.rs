@@ -21,7 +21,7 @@ pub struct OnlineOptions {
     pub config: serde_json::Value,
     pub seed: u32,
     pub delay: DelayPolicy,
-    /// Unpredictable 64-bit values: the match id and rejoin tokens.
+    /// Unpredictable 64-bit values, for the match id.
     pub random: Box<dyn FnMut() -> u64>,
 }
 

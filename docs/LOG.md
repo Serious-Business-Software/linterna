@@ -10380,3 +10380,11 @@ Plan: the security review found two gaps in `WsSocket::connect`: a relay URL wit
 First failing test: `crates/netplay_native/tests/relay_url_addresses.rs` (2 tests: default ports for IPv6 literals; a refused address is skipped for the next). On the parent it fails to compile: `host_port` and `connect_any` do not exist.
 
 Results: `cargo test -p netplay_native --test netplay_native_tests` 15 passed; clippy `-D warnings` clean.
+
+## [OP-19] Who online play trusts, in the guide
+
+Plan: two notes from the security review. `OnlineOptions::random` and `app::online::random_source` mentioned rejoin tokens, which do not exist yet (no drop-in or rejoin); they now name what the values are for (the match id, and the host's seed). The GUIDE's "Online play" section gains "Who can be trusted": players do not authenticate each other, so a hostile relay or anyone on a plain `ws://` path can read and forge inputs; play over `wss://` through trusted relays, treat `ws://` as for one machine or a trusted LAN, a join code is the room's only key, and the abuse limits from OP-13 to OP-18.
+
+First failing test: none (doc comments and docs only).
+
+Results: `cargo fmt --check` clean.
