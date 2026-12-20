@@ -18,6 +18,7 @@ pub(crate) struct ChecksumState {
     remote: BTreeMap<(PeerId, u32), StateHash>,
     agreed_by: BTreeMap<u32, BTreeSet<PeerId>>,
     pub(crate) last_agreed: Option<u32>,
+    digest_from: BTreeSet<PeerId>,
     pub(crate) exchange: Option<DesyncExchange>,
     pub(crate) report: Option<DesyncReport>,
 }
@@ -90,8 +91,16 @@ impl<G: Game> Peer<G> {
         self.check_pending_checksums(now_ms);
     }
 
-    pub(crate) fn on_record_digest(&mut self, _from: PeerId, blocks: &[(u32, u64)], now_ms: u64) {
+    pub(crate) fn on_record_digest(&mut self, from: PeerId, blocks: &[(u32, u64)], now_ms: u64) {
         if self.outcome.is_some() {
+            return;
+        }
+        // Each member sends one digest at the agreed end; a repeat would rehash the whole history.
+        if !self.checksums.digest_from.insert(from) {
+            self.count_hostile(from, now_ms);
+            return;
+        }
+        if blocks.is_empty() {
             return;
         }
         let Some(ms) = self.match_start.clone() else {

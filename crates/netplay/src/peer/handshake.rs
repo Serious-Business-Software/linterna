@@ -133,7 +133,7 @@ impl<G: Game> Peer<G> {
         }
         match msg {
             ControlMessage::Hello { protocol, game, .. } if self.is_host => {
-                self.on_hello(from, protocol, &game);
+                self.on_hello(from, protocol, &game, now_ms);
             }
             ControlMessage::Welcome {
                 config,
@@ -177,8 +177,13 @@ impl<G: Game> Peer<G> {
         }
     }
 
-    fn on_hello(&mut self, from: PeerId, protocol: u16, game: &str) {
+    fn on_hello(&mut self, from: PeerId, protocol: u16, game: &str, now_ms: u64) {
         if self.outcome.is_some() {
+            return;
+        }
+        // One answer per peer: the reply travels reliably, so a repeat only grows the send queue.
+        if !self.hello_answered.insert(from) {
+            self.count_hostile(from, now_ms);
             return;
         }
         if protocol != PROTOCOL_VERSION {

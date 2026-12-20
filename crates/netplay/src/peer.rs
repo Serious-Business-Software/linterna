@@ -53,6 +53,8 @@ pub struct Peer<G: Game> {
     pub(crate) sync: TimeSync,
     pub(crate) checksums: ChecksumState,
     pub(crate) hostile: HostileTracker,
+    /// Peers whose `Hello` was answered: a repeat is counted hostile, never answered again.
+    pub(crate) hello_answered: BTreeSet<PeerId>,
     pub(crate) budget: SendBudget,
     pub(crate) engine_version: String,
     pub(crate) channels: BTreeMap<PeerId, ReliableChannel>,
@@ -199,6 +201,7 @@ impl<G: Game> Peer<G> {
             sync: TimeSync::default(),
             checksums: ChecksumState::default(),
             hostile: HostileTracker::default(),
+            hello_answered: BTreeSet::new(),
             budget: SendBudget::default(),
             engine_version: ENGINE_VERSION.to_string(),
             channels: BTreeMap::new(),

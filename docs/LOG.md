@@ -9702,3 +9702,11 @@ Plan: address adversarial review round 2 findings 1, 2, and 3. Add `MIN_INPUT_SE
 First failing test: `crates/netplay/tests/rn14_review_r2_hardening.rs` failed all 3 tests on `RN-14-r1c` (120 Hz `Inputs` gap hit 500 ms > 100 ms keep-alive, silent non-member attackers still received ACK segments, and p3's 1100 future-tick checksum flood blinded p1 to p2's confirmed-tick mismatch).
 
 Results: `cargo test -p netplay --test rn14_review_r2_hardening` (3 passed), `cargo test -p netplay --quiet` (all 48 test binaries passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass), `cargo check -p netplay --target wasm32-unknown-unknown` (pass). Engine source delta: 167 lines.
+
+## [RN-14-r3] Count repeated Hello and RecordDigest messages hostile
+
+Plan: main-session review findings. `on_hello` answered every `Hello` with a full `Welcome` (or `Refused`), and the reliable send queue has no cap, so a peer repeating `Hello` grew the host's queue without bound; `on_record_digest` rehashed the whole confirmed history for every `RecordDigest`, and the out-of-order window can release 512 at once. The host now answers one `Hello` per peer (`Peer::hello_answered`), each member's first `RecordDigest` is the only one compared (`ChecksumState::digest_from`), an empty digest is ignored, and every repeat goes through `count_hostile` (rule 36).
+
+First failing test: `crates/netplay/tests/rn14_review_r3_amplification.rs` failed both tests on `RN-14-r2` (`hostile_dropped` was 0 after three `Hello`s and after four `RecordDigest`s).
+
+Results: `cargo test -p netplay --test netplay_tests` (111 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass).

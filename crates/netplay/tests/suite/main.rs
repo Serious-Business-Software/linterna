@@ -64,6 +64,8 @@ mod rn14_review_r1b_handshake_sync;
 mod rn14_review_r1c_checksum_desync;
 #[path = "../rn14_review_r2_hardening.rs"]
 mod rn14_review_r2_hardening;
+#[path = "../rn14_review_r3_amplification.rs"]
+mod rn14_review_r3_amplification;
 #[path = "../roster.rs"]
 mod roster;
 #[path = "../sim_link.rs"]
