@@ -10506,3 +10506,13 @@ First failing test: `crates/game/tests/content_saves.rs` and `crates/game/tests/
 Results: `cargo test -p game -p runtime` (all passed; 4 new: a save with content is format 3 and plays on from `load_in` with the original hashes, an unrelated pack does not matter, `load` and changed or missing packs refuse, a save without content is unchanged, format and content must agree); `cargo clippy --workspace --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/game/tests/save_files.rs`.
+
+## [MD-7b] game: moment links refuse content; query and repro take a library
+
+Plan: a moment link carries a config, seed and inputs, never packs (contract rule 17a), so `moment::run_of` refuses a session with content and `MomentRun::from_json` refuses a replay file with a `content` key, both with `MomentError::Content` ("moment links cannot carry content packs yet"); `MomentRun::from_replay` keeps its signature and links of runs without content are unchanged. `query::first_tick_in`, `spans_in` and `count_in` and `repro::reproduce_in` and `session_at_in` take a `ContentLibrary` and build their sessions with `Session::from_replay_in`; the forms without a library refuse a content replay with the needs-content sentence (rule 15).
+
+First failing test: `crates/game/tests/moment_links_refuse_content.rs` and `crates/game/tests/replay_consumers_in.rs` (fail on the parent: `MomentError::Content`, the `_in` functions and `Session::with_content` do not exist).
+
+Results: `cargo test -p game` (all passed; 4 new); `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+Gate flags: none.

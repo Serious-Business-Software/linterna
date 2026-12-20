@@ -62,6 +62,8 @@ mod light_occluders;
 mod moment_bounds;
 #[path = "../moment_link.rs"]
 mod moment_link;
+#[path = "../moment_links_refuse_content.rs"]
+mod moment_links_refuse_content;
 #[path = "../moment_open.rs"]
 mod moment_open;
 #[path = "../moment_pack.rs"]
@@ -116,6 +118,8 @@ mod render_never_touches_the_simulation;
 mod render_plan;
 #[path = "../render_types.rs"]
 mod render_types;
+#[path = "../replay_consumers_in.rs"]
+mod replay_consumers_in;
 #[path = "../replay_query.rs"]
 mod replay_query;
 #[path = "../replay_query_spans.rs"]

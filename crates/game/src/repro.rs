@@ -6,6 +6,7 @@ use crate::Game;
 use crate::query::{Condition, QueryError};
 use crate::replay::GameReplay;
 use crate::session::{Session, SessionError};
+use content::ContentLibrary;
 use fixed::StateHash;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -214,7 +215,25 @@ pub enum Reproduction<G: Game> {
 /// report's, and stops at the first that differs.
 pub fn reproduce<G: Game>(bundle: &BugBundle) -> Result<Reproduction<G>, SessionError> {
     bundle.check()?;
-    let mut session = Session::<G>::from_replay(&bundle.replay, u32::MAX)?;
+    reproduce_from(bundle, Session::<G>::from_replay(&bundle.replay, u32::MAX)?)
+}
+
+/// [`reproduce`] for a report whose replay has content, whose packs are resolved in `library`.
+pub fn reproduce_in<G: Game>(
+    bundle: &BugBundle,
+    library: &ContentLibrary,
+) -> Result<Reproduction<G>, SessionError> {
+    bundle.check()?;
+    reproduce_from(
+        bundle,
+        Session::<G>::from_replay_in(&bundle.replay, library, u32::MAX)?,
+    )
+}
+
+fn reproduce_from<G: Game>(
+    bundle: &BugBundle,
+    mut session: Session<G>,
+) -> Result<Reproduction<G>, SessionError> {
     let diverged = |tick: u32, expected: &str, found: StateHash| {
         Reproduction::Diverged(Divergence {
             tick,
@@ -239,7 +258,25 @@ pub fn reproduce<G: Game>(bundle: &BugBundle) -> Result<Reproduction<G>, Session
 /// loads once the game has changed (for example after the bug is fixed).
 pub fn session_at<G: Game>(bundle: &BugBundle) -> Result<Session<G>, SessionError> {
     bundle.check()?;
-    let mut session = Session::<G>::from_replay(&bundle.replay, u32::MAX)?;
+    session_from(bundle, Session::<G>::from_replay(&bundle.replay, u32::MAX)?)
+}
+
+/// [`session_at`] for a report whose replay has content, whose packs are resolved in `library`.
+pub fn session_at_in<G: Game>(
+    bundle: &BugBundle,
+    library: &ContentLibrary,
+) -> Result<Session<G>, SessionError> {
+    bundle.check()?;
+    session_from(
+        bundle,
+        Session::<G>::from_replay_in(&bundle.replay, library, u32::MAX)?,
+    )
+}
+
+fn session_from<G: Game>(
+    bundle: &BugBundle,
+    mut session: Session<G>,
+) -> Result<Session<G>, SessionError> {
     for inputs in &bundle.replay.inputs[..bundle.tick as usize] {
         session.step(inputs);
     }

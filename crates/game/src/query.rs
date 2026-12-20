@@ -3,6 +3,7 @@
 use crate::Game;
 use crate::replay::GameReplay;
 use crate::session::{Session, SessionError};
+use content::ContentLibrary;
 use fixed::StateHash;
 use serde_json::Value;
 use std::fmt;
@@ -250,10 +251,14 @@ fn eval_tick<G: Game>(s: &Session<G>, tick: u32, cond: &Condition) -> Result<boo
 fn eval_replay<G: Game>(
     replay: &GameReplay,
     cond: &Condition,
+    library: Option<&ContentLibrary>,
     mut on_tick: impl FnMut(u32, bool) -> ControlFlow<()>,
 ) -> Result<(), QueryError> {
     cond.check()?;
-    let mut session = Session::<G>::from_replay(replay, u32::MAX)?;
+    let mut session = match library {
+        Some(library) => Session::<G>::from_replay_in(replay, library, u32::MAX)?,
+        None => Session::<G>::from_replay(replay, u32::MAX)?,
+    };
     if !replay.hashes.is_empty() && replay.hashes.len() != replay.inputs.len() {
         return Err(step_failed(
             0,
@@ -293,8 +298,25 @@ pub fn first_tick<G: Game>(
     replay: &GameReplay,
     cond: &Condition,
 ) -> Result<Option<u32>, QueryError> {
+    first_tick_with::<G>(replay, cond, None)
+}
+
+/// [`first_tick`] for a replay with content, whose packs are resolved in `library`.
+pub fn first_tick_in<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+    library: &ContentLibrary,
+) -> Result<Option<u32>, QueryError> {
+    first_tick_with::<G>(replay, cond, Some(library))
+}
+
+fn first_tick_with<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+    library: Option<&ContentLibrary>,
+) -> Result<Option<u32>, QueryError> {
     let mut found = None;
-    eval_replay::<G>(replay, cond, |tick, matched| {
+    eval_replay::<G>(replay, cond, library, |tick, matched| {
         if matched {
             found = Some(tick);
             ControlFlow::Break(())
@@ -310,10 +332,27 @@ pub fn spans<G: Game>(
     replay: &GameReplay,
     cond: &Condition,
 ) -> Result<Vec<RangeInclusive<u32>>, QueryError> {
+    spans_with::<G>(replay, cond, None)
+}
+
+/// [`spans`] for a replay with content, whose packs are resolved in `library`.
+pub fn spans_in<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+    library: &ContentLibrary,
+) -> Result<Vec<RangeInclusive<u32>>, QueryError> {
+    spans_with::<G>(replay, cond, Some(library))
+}
+
+fn spans_with<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+    library: Option<&ContentLibrary>,
+) -> Result<Vec<RangeInclusive<u32>>, QueryError> {
     let mut runs = Vec::new();
     let mut start: Option<u32> = None;
     let mut last: u32 = 0;
-    eval_replay::<G>(replay, cond, |tick, matched| {
+    eval_replay::<G>(replay, cond, library, |tick, matched| {
         if matched {
             if start.is_none() {
                 start = Some(tick);
@@ -332,8 +371,25 @@ pub fn spans<G: Game>(
 
 /// Returns how many ticks from 0 through the replay's last tick satisfy `cond`.
 pub fn count<G: Game>(replay: &GameReplay, cond: &Condition) -> Result<u32, QueryError> {
+    count_with::<G>(replay, cond, None)
+}
+
+/// [`count`] for a replay with content, whose packs are resolved in `library`.
+pub fn count_in<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+    library: &ContentLibrary,
+) -> Result<u32, QueryError> {
+    count_with::<G>(replay, cond, Some(library))
+}
+
+fn count_with<G: Game>(
+    replay: &GameReplay,
+    cond: &Condition,
+    library: Option<&ContentLibrary>,
+) -> Result<u32, QueryError> {
     let mut total: u64 = 0;
-    eval_replay::<G>(replay, cond, |_, matched| {
+    eval_replay::<G>(replay, cond, library, |_, matched| {
         if matched {
             total += 1;
         }

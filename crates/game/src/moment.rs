@@ -51,6 +51,9 @@ pub enum MomentError {
     Unsupported(String),
     #[error("{0}")]
     Session(String),
+    /// The run used content packs, which a link cannot carry yet (mods and runtime content, rule 17a).
+    #[error("moment links cannot carry content packs yet")]
+    Content,
 }
 
 fn malformed(why: impl Into<String>) -> MomentError {
@@ -85,11 +88,16 @@ struct ReplayRun {
     _event_positions: Option<serde::de::IgnoredAny>,
     #[serde(default)]
     launch: Option<Box<RawValue>>,
+    #[serde(default)]
+    content: Option<serde::de::IgnoredAny>,
 }
 
 impl ReplayRun {
     fn into_run(self) -> Result<MomentRun, MomentError> {
         check_game(&self.game)?;
+        if self.content.is_some() {
+            return Err(MomentError::Content);
+        }
         let (config, launch) = settings(&self.config, self.launch.as_deref())?;
         let replay = GameReplay {
             version: self.version,

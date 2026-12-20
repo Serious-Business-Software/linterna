@@ -99,6 +99,9 @@ pub fn run_of<G: Game>(session: &Session<G>) -> Result<(MomentRun, StateHash), M
             "the state was edited at tick {tick}, so the run cannot be replayed"
         )));
     }
+    if !session.content().is_empty() {
+        return Err(MomentError::Content);
+    }
     let replay = session
         .try_record()
         .map_err(|e| MomentError::Session(e.to_string()))?;
