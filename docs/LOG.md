@@ -10137,3 +10137,11 @@ Plan: the provider-agnostic client seam and the room client. `LobbySocket` (one 
 First failing test: `crates/netplay/tests/relay_client.rs` (a fake socket written in the test) did not compile on `OP-2b` (no `netplay::lobby::RoomConnection` or the seam traits).
 
 Results: `cargo test -p netplay --test netplay_tests` (131 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-3b] Relay transport and the in-process MemoryRelay
+
+Plan: `RelayTransport` (`lobby/relay.rs`), the relay as a `Transport` (`kind() == "relay"`) sharing the room client's socket: `send` and `send_group` write relay frames (the server fans groups out, rule 31), `poll` returns datagrams from members only (the sender is the server's stamp, rule 36a; anything else is counted as malformed), at most 1024 held. Link events: `Up` on `joined` and `member_joined`; at `starting` the pending link events are replaced by `Up` for each starting member, so a `member_left` later in the same socket batch still reaches the match as `Down`; `Failed` on a close. `MemoryRelay` (`lobby/memory.rs`) is the in-process provider over `Rooms` with an explicit clock (`set_now`) for tests.
+
+First failing test: `crates/netplay/tests/relay_memory.rs` did not compile on `OP-3a` (no `MemoryRelay`, no `RoomConnection::transport`). It runs contract test 18 (`conformance::transport`) over the relay, with the spoof sent by another member of the same room.
+
+Results: `cargo test -p netplay --test netplay_tests` (135 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

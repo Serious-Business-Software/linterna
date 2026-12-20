@@ -48,6 +48,8 @@ mod peer_types;
 mod relay_client;
 #[path = "../relay_frames.rs"]
 mod relay_frames;
+#[path = "../relay_memory.rs"]
+mod relay_memory;
 #[path = "../relay_rooms.rs"]
 mod relay_rooms;
 #[path = "../relay_traffic.rs"]

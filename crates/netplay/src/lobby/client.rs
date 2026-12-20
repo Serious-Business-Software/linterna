@@ -3,12 +3,13 @@
 
 use crate::PeerId;
 use crate::lobby::frames::{
-    ClientFrame, MAX_ROOM_SLOTS, RELAY_PROTOCOL, ServerFrame, member_ok, parse_server, roster_ok,
-    to_text,
+    ClientFrame, MAX_ROOM_SLOTS, RELAY_PROTOCOL, ServerFrame, decode_relay, member_ok,
+    parse_server, roster_ok, to_text,
 };
 use crate::peer::{LinkCaps, RoomMember};
+use crate::transport::LinkEvent;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::rc::Rc;
 
 /// What happened on a [`LobbySocket`].
@@ -64,21 +65,28 @@ pub enum RoomEvent {
     Closed(String),
 }
 
-/// The room client's state.
-struct Shared {
-    socket: Box<dyn LobbySocket>,
+/// Datagrams held for the match before anyone reads them; more are dropped.
+const MAX_INBOX: usize = 1024;
+
+/// The state one [`RoomConnection`] shares with its [`RelayTransport`](super::RelayTransport).
+pub(super) struct Shared {
+    pub(super) socket: Box<dyn LobbySocket>,
     hello: String,
-    me: Option<PeerId>,
+    pub(super) me: Option<PeerId>,
     host: Option<PeerId>,
     members: BTreeSet<PeerId>,
     started: bool,
-    closed: bool,
+    pub(super) closed: bool,
     events: Vec<RoomEvent>,
+    pub(super) links: Vec<LinkEvent>,
+    pub(super) inbox: VecDeque<(PeerId, Vec<u8>)>,
+    pub(super) oversize_refused: u64,
+    pub(super) malformed: u64,
 }
 
 impl Shared {
     /// Reads the socket. Stops at the first failure: nothing a server sends after that is believed.
-    fn pump(&mut self) {
+    pub(super) fn pump(&mut self) {
         let mut got = Vec::new();
         self.socket.poll(&mut got);
         for event in got {
@@ -91,11 +99,22 @@ impl Shared {
                     Ok(frame) => self.on_frame(frame),
                     Err(e) => self.fail(format!("bad server frame: {e:?}")),
                 },
-                // Datagrams are the relay transport's (OP-3b); the room client reads only text frames.
-                SocketEvent::Binary(_) => {}
+                SocketEvent::Binary(bytes) => match decode_relay(&bytes) {
+                    Ok((from, data)) if self.is_member(PeerId(from)) => {
+                        if self.inbox.len() < MAX_INBOX {
+                            self.inbox.push_back((PeerId(from), data.to_vec()));
+                        }
+                    }
+                    _ => self.malformed += 1,
+                },
                 SocketEvent::Closed(reason) => self.fail(reason),
             }
         }
+    }
+
+    /// A sender the server may stamp: another member of the room, never a group id or this member (rule 36a).
+    fn is_member(&self, peer: PeerId) -> bool {
+        self.me.is_some_and(|me| me != peer) && self.members.contains(&peer)
     }
 
     fn on_frame(&mut self, frame: ServerFrame) {
@@ -112,6 +131,8 @@ impl Shared {
             } => {
                 (self.me, self.host) = (Some(me), Some(host));
                 self.members = members.iter().map(|m| m.peer).collect();
+                let others = members.iter().filter(|m| m.peer != me);
+                self.links.extend(others.map(|m| LinkEvent::Up(m.peer)));
                 self.events.push(RoomEvent::Joined {
                     me,
                     host,
@@ -121,14 +142,22 @@ impl Shared {
             }
             ServerFrame::MemberJoined { member } => {
                 self.members.insert(member.peer);
+                self.links.push(LinkEvent::Up(member.peer));
                 self.events.push(RoomEvent::MemberJoined(member));
             }
             ServerFrame::MemberLeft { peer } => {
                 self.members.remove(&peer);
+                self.links.push(LinkEvent::Down(peer));
                 self.events.push(RoomEvent::MemberLeft(peer));
             }
             ServerFrame::Starting { match_id, members } => {
+                // The match's link history starts here, so a member leaving later in this same batch still reaches
+                // it as `Down` (anything earlier is replaced by `Up` for the starting roster).
                 self.started = true;
+                self.links.clear();
+                let me = self.me;
+                let others = members.iter().filter(|m| Some(m.peer) != me);
+                self.links.extend(others.map(|m| LinkEvent::Up(m.peer)));
                 self.events.push(RoomEvent::Starting { match_id, members });
             }
             ServerFrame::Error { reason, fatal } => {
@@ -182,6 +211,7 @@ impl Shared {
         if !self.closed {
             self.closed = true;
             self.socket.close();
+            self.links.push(LinkEvent::Failed(reason.clone()));
             self.events.push(RoomEvent::Closed(reason));
         }
     }
@@ -190,7 +220,7 @@ impl Shared {
 /// The sans-IO room client over one [`LobbySocket`]: sends `hello` when the socket opens and turns server frames into
 /// [`RoomEvent`]s.
 pub struct RoomConnection {
-    shared: Rc<RefCell<Shared>>,
+    pub(super) shared: Rc<RefCell<Shared>>,
 }
 
 impl RoomConnection {
@@ -220,6 +250,10 @@ impl RoomConnection {
             started: false,
             closed: false,
             events: Vec::new(),
+            links: Vec::new(),
+            inbox: VecDeque::new(),
+            oversize_refused: 0,
+            malformed: 0,
         };
         Ok(Self {
             shared: Rc::new(RefCell::new(shared)),

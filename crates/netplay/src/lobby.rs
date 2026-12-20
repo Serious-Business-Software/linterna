@@ -3,6 +3,10 @@
 
 pub mod client;
 pub mod frames;
+pub mod memory;
+pub mod relay;
 pub mod rooms;
 
 pub use client::{LobbyProvider, LobbySocket, RoomConnection, RoomEvent, RoomTarget, SocketEvent};
+pub use memory::MemoryRelay;
+pub use relay::RelayTransport;
