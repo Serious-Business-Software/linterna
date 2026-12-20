@@ -173,6 +173,7 @@ impl<S: ProfileStore, C: HostClock> LaunchDriver<S, C> {
             capabilities: self.capabilities,
             entry,
             profile: self.profile.clone(),
+            saves: Vec::new(),
         };
         (seed, context)
     }

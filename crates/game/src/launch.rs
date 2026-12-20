@@ -165,9 +165,35 @@ pub struct LaunchContext {
     pub entry: u32,
     /// The game's saved profile after `Game::read_profile`, or `None` when nothing is saved.
     pub profile: Option<serde_json::Value>,
+    /// The game's save slots holding a save it can load when the session started, by index in
+    /// `SaveGame::SLOTS` and in that order: what a title screen needs to offer "Continue". Empty for a game
+    /// without saves, on a host that keeps none, and in a session loaded from a save. It never changes during the
+    /// session; a game that saves or deletes later keeps its own note of that.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub saves: Vec<SavedSlot>,
+}
+
+/// One filled save slot in [`LaunchContext::saves`], as the host read it when the session started.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SavedSlot {
+    /// The slot's index in `SaveGame::SLOTS`, as `TickCtx::save_to` and `TickCtx::load_from` name it.
+    pub slot: u32,
+    /// The tick the save was made at.
+    pub tick: u32,
+    /// When it was saved, in Unix milliseconds by the saving device's clock.
+    pub saved_at_ms: u64,
+    /// `SaveGame::label` of the saved state.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub label: String,
 }
 
 impl LaunchContext {
+    /// The save in the slot at `slot` in `SaveGame::SLOTS` when the session started, if there was one.
+    pub fn saved(&self, slot: u32) -> Option<&SavedSlot> {
+        self.saves.iter().find(|s| s.slot == slot)
+    }
+
     /// The profile read as `P`: `None` without one, an error if it does not match `P`.
     pub fn profile_as<P: DeserializeOwned>(&self) -> Result<Option<P>, String> {
         self.profile

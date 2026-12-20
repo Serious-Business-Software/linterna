@@ -84,6 +84,7 @@ fn contexts_round_trip_and_refuse_what_they_do_not_know() {
         },
         entry: 3,
         profile: Some(serde_json::json!({"best": 12, "seen": [1, 2]})),
+        saves: Vec::new(),
     };
     let json = serde_json::to_value(&context).unwrap();
     assert_eq!(

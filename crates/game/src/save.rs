@@ -151,8 +151,8 @@ pub struct SaveFile {
     pub config: Value,
     pub hash: String,
     pub state: Value,
-    /// The launch context the saved session started with, without its profile (version 2; `None` for a session
-    /// without one).
+    /// The launch context the saved session started with, without its profile or its list of saves (version 2;
+    /// `None` for a session without one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<LaunchContext>,
     /// The content packs the saved session ran with (version 3 only).
@@ -200,6 +200,7 @@ impl SaveFile {
             state,
             launch: session.launch().map(|l| LaunchContext {
                 profile: None,
+                saves: Vec::new(),
                 ..l.clone()
             }),
             content,

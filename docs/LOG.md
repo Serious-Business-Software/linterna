@@ -10813,3 +10813,12 @@ First failing test: `crates/render/tests/sprite_flash_draw.rs` (a full white fla
 Results: `cargo test -p game -p render -p web` (521, 435 and 130 passed; existing golden and capture tests unchanged); `cargo clippy --workspace --all-targets -- -D warnings` (pass); `cargo check -p web --target wasm32-unknown-unknown` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+## [SV-15a] A launch context lists the game's filled save slots
+
+Plan: Saltmarrow could not tell whether its `run` slot held a save, so its title screen could not decide whether to offer "Continue". The answer reaches the game through the channel it already gets host facts from: `LaunchContext` gains `saves: Vec<SavedSlot>`, each with the slot's index in `SaveGame::SLOTS` (as `save_to` and `load_from` name it), the saved tick, `saved_at_ms` and the label, in `SLOTS` order, plus `LaunchContext::saved(slot)`. The launch context is fixed at session start and stored in the replay, so the list is deterministic and a replay, `verify` or a bug report starts exactly as the session did; the field is omitted from JSON when empty, so every existing replay and save reads and writes byte for byte as before. `Saves::filled()` builds the list from a store, leaving out saves that would be refused on load (damaged, another game's, a newer state version) and failing only when the store cannot be read. `SaveFile::of` and `Session::resume_in` drop the list from a saved or loaded context, like the profile, since it would be stale. Hosts fill it in SV-15b.
+
+First failing test: `crates/game/tests/save_slot_listing.rs` (the store's loadable saves listed by index with tick, time and label; newer, damaged and unlisted slots left out; an unreadable store is `SaveError::Store`; the list reaches `init_launched` and the replay, which verifies; a save and a loaded session carry no list; a context without the field reads and writes as before, and an unknown field in an entry is refused). On the parent it does not compile (`E0432`, no `game::launch::SavedSlot`).
+
+Results: `cargo test -p game` (522 passed in `game_tests`).
+
+Gate flags: `--allow-protected-edits crates/game/tests/launch_dates.rs crates/game/tests/launch_decimal_profiles.rs crates/game/tests/launch_sessions.rs crates/game/tests/save_launch.rs crates/app/tests/launch_replays.rs` (each full `LaunchContext` literal gains `saves: Vec::new()`, nothing else).

@@ -314,7 +314,13 @@ impl<G: Game> Session<G> {
         snapshot_every: u32,
     ) -> Result<Session<G>, SessionError> {
         let launch = launch
-            .map(|l| settled(LaunchContext { profile: None, ..l }))
+            .map(|l| {
+                settled(LaunchContext {
+                    profile: None,
+                    saves: Vec::new(),
+                    ..l
+                })
+            })
             .transpose()
             .map_err(|e| SessionError::Config(e.to_string()))?;
         let mut session = Session::from_json_in(config, seed, None, content, snapshot_every)?;

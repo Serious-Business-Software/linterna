@@ -80,6 +80,7 @@ fn context() -> LaunchContext {
         capabilities: Capabilities::none(),
         entry: 99,
         profile: Some(serde_json::json!(4)),
+        saves: Vec::new(),
     }
 }
 

@@ -1,6 +1,7 @@
 //! Where save documents live ([`SaveStore`]) and one game's named slots in a store ([`Saves`]).
 
 use super::{SaveError, SaveFile, SaveGame, SaveInfo};
+use crate::launch::SavedSlot;
 use crate::session::Session;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
@@ -175,6 +176,30 @@ impl<G: SaveGame, S: SaveStore> Saves<G, S> {
                 (slot, info)
             })
             .collect())
+    }
+
+    /// The slots of `SaveGame::SLOTS` holding a save this game can load, in that order, for a host's
+    /// `LaunchContext::saves`. A save that is damaged, another game's or from a newer state version is left out, as
+    /// loading it would be refused; only a store that cannot be read is an error.
+    pub fn filled(&self) -> Result<Vec<SavedSlot>, SaveError> {
+        let mut out = Vec::new();
+        for (index, slot) in G::SLOTS.iter().enumerate() {
+            let info = match self.info(slot) {
+                Ok(info) => info,
+                Err(SaveError::Store(why)) => return Err(SaveError::Store(why)),
+                Err(_) => continue,
+            };
+            if info.state_version > G::STATE_VERSION {
+                continue;
+            }
+            out.push(SavedSlot {
+                slot: u32::try_from(index).unwrap_or(u32::MAX),
+                tick: info.tick,
+                saved_at_ms: info.saved_at_ms,
+                label: info.label,
+            });
+        }
+        Ok(out)
     }
 
     /// Empties `slot`; `false` if it held no save.

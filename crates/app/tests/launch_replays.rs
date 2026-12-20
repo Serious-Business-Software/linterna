@@ -77,6 +77,7 @@ fn launched_replay() -> GameReplay {
         capabilities: Capabilities::none(),
         entry: 3,
         profile: Some(json!(5)),
+        saves: Vec::new(),
     };
     let mut session = Session::<Dated>::launched(0, 9, context, 60).unwrap();
     for t in 0..40u16 {

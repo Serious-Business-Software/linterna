@@ -124,6 +124,7 @@ fn context() -> LaunchContext {
         },
         entry: 2,
         profile: Some(serde_json::json!(5)),
+        saves: Vec::new(),
     }
 }
 

@@ -82,6 +82,7 @@ fn a_replay_of_a_session_with_decimal_numbers_verifies() {
         capabilities: Capabilities::none(),
         entry: 0,
         profile: Some(json!(awkward_numbers())),
+        saves: Vec::new(),
     };
     let mut session = Session::<Floats>::launched(0, 1, context, 60).unwrap();
     session.step(&Inputs::default());

@@ -152,6 +152,8 @@ mod save_files;
 mod save_launch;
 #[path = "../save_prepare.rs"]
 mod save_prepare;
+#[path = "../save_slot_listing.rs"]
+mod save_slot_listing;
 #[path = "../save_slots.rs"]
 mod save_slots;
 #[path = "../scene_transitions.rs"]
