@@ -85,6 +85,10 @@ pub struct PlayOptions {
     pub debug_overlay: bool,
     /// Shows captions for the sounds the audio config captions (QW-4). Needs `audio` and an audio player.
     pub captions: bool,
+    /// Enables the native screen-reader bridge (default `true`; stays lazy until AT attaches).
+    pub screen_reader: bool,
+    /// Host-side announcement specs overriding or extending `G::announcements()`.
+    pub announcements: Vec<ui::a11y::AnnouncementSpec>,
     /// The save slots that keep the game's achievements and high scores (Q-8); `None` keeps nothing. A replay
     /// never writes them.
     pub progress: Option<crate::saves::SaveSlots>,
@@ -266,7 +270,27 @@ struct GameRunner<G: Game> {
     ui: crate::runner_ui::RunnerUi,
     /// The game's progress saves (a `SaveGame` played with `linterna::play(..).saves()`), or `None`.
     saves: Option<RunnerSaves<G>>,
+    #[cfg_attr(
+        not(all(feature = "screen-reader", not(target_arch = "wasm32"))),
+        allow(dead_code)
+    )]
+    a11y: crate::a11y::Bridge,
+    #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+    a11y_proxy: Option<winit::event_loop::EventLoopProxy<RunnerEvent>>,
     error: Option<anyhow::Error>,
+}
+
+/// Custom event-loop messages delivered to `GameRunner`.
+enum RunnerEvent {
+    #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+    AccessKit(accesskit_winit::Event),
+}
+
+#[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+impl From<accesskit_winit::Event> for RunnerEvent {
+    fn from(event: accesskit_winit::Event) -> Self {
+        RunnerEvent::AccessKit(event)
+    }
 }
 
 /// The window's save slots: the game's hook, the writer thread, and a quick-save key waiting for the frame.
@@ -1122,7 +1146,7 @@ impl<G: Game> GameRunner<G> {
     }
 }
 
-impl<G: Game> ApplicationHandler for GameRunner<G> {
+impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
     fn resumed(&mut self, el: &ActiveEventLoop) {
         if self.gfx.is_some() {
             self.suspended = false;
@@ -1138,7 +1162,8 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         let returning = std::mem::replace(&mut self.suspended, false);
         let attrs = Window::default_attributes()
             .with_title(G::NAME)
-            .with_resizable(true);
+            .with_resizable(true)
+            .with_visible(false);
         // On iOS and Android the window is the whole screen; a requested size would shrink or overflow it.
         #[cfg(not(any(target_os = "ios", target_os = "android")))]
         let attrs = {
@@ -1168,8 +1193,15 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
             .map_err(anyhow::Error::from)
             .and_then(|w| {
                 let w = Arc::new(w);
-                w.set_visible(true);
-                w.focus_window();
+                #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+                if let Some(proxy) = self.a11y_proxy.clone() {
+                    self.a11y.attach(el, &w, proxy);
+                }
+                #[cfg(not(any(target_os = "ios", target_os = "android")))]
+                {
+                    w.set_visible(true);
+                    w.focus_window();
+                }
                 Gfx::with_shaders(w, false, G::shaders(), self.quality)
             });
         match made {
@@ -1245,14 +1277,20 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         self.audio_session(Some(audio::SessionEvent::Background));
         #[cfg(all(target_os = "android", feature = "audio"))]
         self.android_audio_session(Some(audio::SessionEvent::Background));
-        // Android destroys the ANativeWindow on TerminateWindow; drop the surface before returning.
+        // Android destroys the ANativeWindow on TerminateWindow; drop the surface and adapter before returning.
         #[cfg(target_os = "android")]
         {
+            #[cfg(feature = "screen-reader")]
+            self.a11y.detach_window();
             self.gfx = None;
         }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+        if let Some(gfx) = self.gfx.as_ref() {
+            self.a11y.process_event(&gfx.window, &event);
+        }
         match &event {
             WindowEvent::Touch(t) => {
                 if self.console.is_open() {
@@ -1302,6 +1340,28 @@ impl<G: Game> ApplicationHandler for GameRunner<G> {
         self.push_desktop_event(el, &event);
         #[cfg(target_arch = "wasm32")]
         let _ = (&event, self.escape_quits);
+    }
+
+    fn user_event(&mut self, _el: &ActiveEventLoop, event: RunnerEvent) {
+        #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+        {
+            let RunnerEvent::AccessKit(event) = event;
+            let Some(gfx) = self.gfx.as_ref() else {
+                return;
+            };
+            if event.window_id != gfx.window.id() {
+                return;
+            }
+            match event.window_event {
+                accesskit_winit::WindowEvent::InitialTreeRequested => self.a11y.set_active(true),
+                accesskit_winit::WindowEvent::AccessibilityDeactivated => {
+                    self.a11y.set_active(false)
+                }
+                accesskit_winit::WindowEvent::ActionRequested(_) => {}
+            }
+        }
+        #[cfg(not(all(feature = "screen-reader", not(target_arch = "wasm32"))))]
+        match event {}
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -1572,8 +1632,16 @@ fn play_configured<G: Game>(
         bug_reports: opts.bug_reports,
         ui: crate::runner_ui::RunnerUi::new(ui, [1280, 720]),
         saves,
+        a11y: if opts.screen_reader {
+            crate::a11y::Bridge::new()
+        } else {
+            crate::a11y::Bridge::new_disabled()
+        },
+        #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+        a11y_proxy: None,
         error: None,
     };
+    let _ = &opts.announcements;
     #[cfg(target_os = "ios")]
     ios_scene_setup();
     #[cfg(target_os = "android")]
@@ -1581,10 +1649,16 @@ fn play_configured<G: Game>(
         use winit::platform::android::EventLoopBuilderExtAndroid;
         let app = android_native::app::take_android_app()
             .ok_or_else(|| anyhow::anyhow!("android_main did not provide an AndroidApp"))?;
-        EventLoop::builder().with_android_app(app).build()?
+        EventLoop::<RunnerEvent>::with_user_event()
+            .with_android_app(app)
+            .build()?
     };
     #[cfg(not(target_os = "android"))]
-    let el = EventLoop::new()?;
+    let el = EventLoop::<RunnerEvent>::with_user_event().build()?;
+    #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+    {
+        runner.a11y_proxy = Some(el.create_proxy());
+    }
     el.set_control_flow(ControlFlow::Poll);
     el.run_app(&mut runner)?;
     runner
@@ -1793,6 +1867,8 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             bug_reports: Some(crate::bug_report::DEFAULT_DIR.into()),
             debug_overlay: false,
             captions: false,
+            screen_reader: true,
+            announcements: Vec::new(),
             progress: None,
             #[cfg(feature = "audio")]
             audio: None,

@@ -10994,3 +10994,11 @@ First failing test: `crates/runtime/tests/runtime_accesskit_bridge_panic_guard.r
 Results: `runtime_accesskit_bridge_panic_guard`, `cargo clippy -p runtime --all-targets -- -D warnings`, `cargo check -p runtime --no-default-features`, `cargo check -p runtime --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-6b] PlayOptions, Play builders, RunnerEvent, and window ordering
+
+Plan: add `screen_reader: bool` and `announcements: Vec<ui::a11y::AnnouncementSpec>` (not cfg-gated) to `PlayOptions` and all three struct literals (`game_runner.rs`, `app/game_cmd.rs`, `linterna/src/lib.rs`); add `Play::screen_reader` and `Play::announcements` and forward `screen-reader` in `crates/linterna/Cargo.toml`; switch `GameRunner` to `EventLoop::<RunnerEvent>::with_user_event()` with `From<accesskit_winit::Event>`; create windows with `.with_visible(false)`, attach the AccessKit adapter before showing on desktop (keeping iOS `scene::set_view` after `Gfx::with_shaders`), detach the adapter on Android `suspended()`, call `process_event` before `Touch`/`Resized` early returns, and filter `user_event` by `window_id`.
+
+Results: `cargo clippy -p runtime -p linterna -p app --all-targets -- -D warnings`, `cargo check -p linterna --no-default-features`, `cargo check -p runtime --no-default-features`, `cargo check -p linterna --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --no-test-reason "event loop and PlayOptions wiring tested by compile and manual checklist"`.

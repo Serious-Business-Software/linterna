@@ -213,6 +213,8 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         binds: Vec::new(),
         debug_overlay: false,
         captions: false,
+        screen_reader: true,
+        announcements: Vec::new(),
         progress: runtime::platform::data_dir(G::NAME).map(|dir| dir.join("saves")),
         ui_theme: UiTheme::Default,
         ui_strings: None,
@@ -257,6 +259,8 @@ pub struct Play<G: game::Game> {
     binds: Vec<(usize, bindings::Action, String)>,
     debug_overlay: bool,
     captions: bool,
+    screen_reader: bool,
+    announcements: Vec<ui::a11y::AnnouncementSpec>,
     progress: Option<std::path::PathBuf>,
     ui_theme: UiTheme,
     ui_strings: Option<locale::Catalog>,
@@ -408,6 +412,18 @@ impl<G: game::Game> Play<G> {
     /// Whether `run` shows sound captions ([`Play::captions`]).
     pub fn shows_captions(&self) -> bool {
         self.captions
+    }
+
+    /// Enables or disables the native screen-reader bridge (default `true`; lazy until assistive tech attaches).
+    pub fn screen_reader(mut self, on: bool) -> Self {
+        self.screen_reader = on;
+        self
+    }
+
+    /// Adds host-side announcement specs overriding or extending `G::announcements()`.
+    pub fn announcements(mut self, rules: Vec<ui::a11y::AnnouncementSpec>) -> Self {
+        self.announcements = rules;
+        self
     }
 
     /// The debug overlay `run` starts with: shown as [`Play::debug_overlay`] says, with the game's F3 setting.
@@ -602,6 +618,8 @@ impl<G: game::Game> Play<G> {
             bug_reports: self.bug_reports.clone(),
             debug_overlay: self.debug_overlay,
             captions: self.captions,
+            screen_reader: self.screen_reader,
+            announcements: self.announcements.clone(),
             progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
             ui: Some(self.ui_host()),
             launch: self.launch_driver(),

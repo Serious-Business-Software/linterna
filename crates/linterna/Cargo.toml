@@ -16,11 +16,12 @@ autotests = false
 workspace = true
 
 [features]
-default = ["window", "audio", "gamepad", "cloud", "skel", "goals"]
+default = ["window", "audio", "gamepad", "cloud", "skel", "goals", "screen-reader"]
 # Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
 window = ["dep:runtime", "dep:serde_json"]
 audio = ["dep:audio", "runtime?/audio"]
 gamepad = ["runtime?/gamepad"]
+screen-reader = ["runtime?/screen-reader"]
 # Cloud saves for any provider (`linterna::saves::cloud`), and `Play::cloud` in the window. On by default: it adds no
 # network code, and a game syncs only when it calls `Play::cloud`.
 cloud = ["dep:cloud_saves"]

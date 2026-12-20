@@ -217,6 +217,8 @@ pub fn execute_with_audio<G: Game>(
                     bug_reports: Some(runtime::bug_report::DEFAULT_DIR.into()),
                     debug_overlay: false,
                     captions: false,
+                    screen_reader: true,
+                    announcements: Vec::new(),
                     progress: Some(SaveSlots::next_to_config(common.config.as_deref())),
                     audio: player,
                     ui: None,
