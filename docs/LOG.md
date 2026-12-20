@@ -10783,3 +10783,13 @@ First failing test: `crates/web/tests/web_launch_entry.rs` (declared names resol
 Results: `cargo test -p web --test web_tests web_launch_entry` (3 passed); `cargo test --workspace` with `LINTERNA_NO_DEVICES=1` over WG-1 to WG-3 (245 test binaries, all ok); `cargo clippy -p web -p runtime -p game --all-targets -- -D warnings` (pass); `cargo clippy -p web --target wasm32-unknown-unknown` (builds; only the older `return` warning); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [FX-1] Draw lists carry sprite flashes
+
+Plan: a sprite tint only multiplies, so it can darken a sprite but never make it go white for a hit flash. This step adds the flash to the draw list, following the side tables of materials, clips and blends so no `DrawItem` variant changes and no game's sprite code breaks: `DrawList::push_flashed(space, id, snap, item, flash: Rgba)` records the flash by item index (alpha 0 records nothing) and `DrawList::flash(index)` reads it. The flash's alpha is the mix amount. Flashes take part in `Clone`, `PartialEq`, `Debug` (printed only when there are any, so other lists print as before) and `clear`. The renderer reads them in FX-2 and FX-3.
+
+First failing test: `crates/game/tests/draw_sprite_flash.rs` (a flashed sprite reports its flash by index, plain items and an alpha 0 flash report none; flashes clone, compare, print and clear). On the parent it does not compile (`E0599`, no `DrawList::push_flashed` or `DrawList::flash`).
+
+Results: `cargo test -p game --test game_tests draw_` (23 passed).
+
+Gate flags: none.

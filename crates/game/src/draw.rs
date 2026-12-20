@@ -689,6 +689,8 @@ pub struct DrawList {
     clips: Vec<(usize, ClipRect)>,
     /// The items drawn with a blend mode other than `Alpha`, by index, in ascending order.
     blends: Vec<(usize, BlendMode)>,
+    /// The sprites drawn with a flash colour, by index, in ascending order.
+    flashes: Vec<(usize, Rgba)>,
     profiler: Option<Box<ScopeRecorderInner>>,
 }
 
@@ -700,6 +702,7 @@ impl Clone for DrawList {
             materials: self.materials.clone(),
             clips: self.clips.clone(),
             blends: self.blends.clone(),
+            flashes: self.flashes.clone(),
             profiler: None,
         }
     }
@@ -712,6 +715,7 @@ impl PartialEq for DrawList {
             && self.materials == other.materials
             && self.clips == other.clips
             && self.blends == other.blends
+            && self.flashes == other.flashes
     }
 }
 
@@ -727,6 +731,9 @@ impl std::fmt::Debug for DrawList {
         }
         if !self.blends.is_empty() {
             d.field("blends", &self.blends);
+        }
+        if !self.flashes.is_empty() {
+            d.field("flashes", &self.flashes);
         }
         d.finish()
     }
@@ -770,6 +777,7 @@ impl DrawList {
         self.materials.clear();
         self.clips.clear();
         self.blends.clear();
+        self.flashes.clear();
     }
 
     /// Each space and id that more than one item of the same kind uses, once, in order of the first repeat.
@@ -846,6 +854,23 @@ impl DrawList {
             self.blends.push((self.items.len(), blend));
         }
         self.push_in(space, id, snap, item);
+    }
+
+    /// Adds a sprite (`Sprite`, `SpriteRect` or `SpriteEx`) drawn with a flash in `space`: after its tint, its
+    /// colour moves toward `flash.rgb` by `flash.a` (0 keeps the sprite, 255 is solid `flash`), in linear light,
+    /// keeping the sprite's own alpha, so a hit flash is `Rgba::rgb(255, 255, 255)`. A flash with alpha 0 is no
+    /// flash; any other item draws as if pushed plainly, and so does a sprite drawn with a material.
+    pub fn push_flashed(&mut self, space: Space, id: u32, snap: bool, item: DrawItem, flash: Rgba) {
+        if flash.a != 0 {
+            self.flashes.push((self.items.len(), flash));
+        }
+        self.push_in(space, id, snap, item);
+    }
+
+    /// The flash of item `index`: `None` for an item pushed any other way or past the end.
+    pub fn flash(&self, index: usize) -> Option<Rgba> {
+        let i = self.flashes.binary_search_by_key(&index, |f| f.0).ok()?;
+        Some(self.flashes[i].1)
     }
 
     /// The blend mode of item `index`: `Alpha` for an item pushed any other way or past the end.

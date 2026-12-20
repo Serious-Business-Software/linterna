@@ -38,6 +38,8 @@ mod draw_ids;
 mod draw_list_materials;
 #[path = "../draw_mesh.rs"]
 mod draw_mesh;
+#[path = "../draw_sprite_flash.rs"]
+mod draw_sprite_flash;
 #[path = "../focus_repairs_deterministically.rs"]
 mod focus_repairs_deterministically;
 #[path = "../game_overrides.rs"]
