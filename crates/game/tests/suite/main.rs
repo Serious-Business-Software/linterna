@@ -72,6 +72,8 @@ mod nineslice;
 mod parallax;
 #[path = "../parallax_cover.rs"]
 mod parallax_cover;
+#[path = "../particle_colors.rs"]
+mod particle_colors;
 #[path = "../particles.rs"]
 mod particles;
 #[path = "../particles_config.rs"]

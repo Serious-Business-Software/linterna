@@ -86,6 +86,11 @@ pub struct EmitterConfig {
     pub size: [String; 2],
     /// Colour stops sampled across the lifetime. At least one is required.
     pub colors: Vec<Color>,
+    /// `true` blends each particle's colour smoothly between the two neighbouring stops (integer arithmetic on the
+    /// sRGB bytes and alpha, age 0 the first stop and the last age the last stop); `false`, the default, steps from
+    /// one stop to the next. Written only when `true`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub smooth_colors: bool,
     /// Maximum live particles. New particles are dropped when every slot is full.
     pub cap: u32,
     /// Ticks each sprite frame lasts when a sprite is configured.
@@ -127,6 +132,7 @@ impl Default for EmitterConfig {
             drag: text("0.98"),
             size: [text("0.25"), text("0")],
             colors: vec![Color::Yellow, Color::Orange, Color::Red],
+            smooth_colors: false,
             cap: 256,
             sprite_ticks: 1,
             sprite: None,
@@ -217,6 +223,7 @@ impl EmitterConfig {
             drag,
             size,
             colors: self.colors.clone(),
+            smooth_colors: self.smooth_colors,
             cap: self.cap,
             sprite_ticks: self.sprite_ticks,
             sprite: self.sprite,
@@ -270,6 +277,7 @@ struct Params {
     drag: Fx,
     size: [Fx; 2],
     colors: Vec<Color>,
+    smooth_colors: bool,
     cap: u32,
     sprite_ticks: u32,
     sprite: Option<SpriteId>,
@@ -588,10 +596,14 @@ impl Emitter {
     }
 
     fn color_for(&self, particle: &Particle) -> Color {
-        let count = self.params.colors.len() as u64;
+        let stops = &self.params.colors;
+        let count = stops.len() as u64;
+        if self.params.smooth_colors && count >= 2 {
+            return smooth_color(stops, particle.age, particle.lifetime);
+        }
         let index = (u64::from(particle.age) * count / u64::from(particle.lifetime.max(1)))
             .min(count.saturating_sub(1));
-        self.params.colors[index as usize]
+        stops[index as usize]
     }
 
     fn size_for(&self, particle: &Particle) -> Fx {
@@ -703,4 +715,29 @@ fn random_unit(seed: u32, tick: u32, id: u32, stream: u32) -> Vec2Fx {
         }
     }
     Vec2Fx::new(Fx::ONE, Fx::ZERO)
+}
+
+/// The colour at `age` of a particle living `lifetime` ticks, blended between neighbouring `stops` (at least two) by
+/// CL contract rule 4: `L = max(lifetime - 1, 1)`, `p = min(age, L) * (n - 1)`, `i = min(p / L, n - 2)`,
+/// `t = p - i * L`, each sRGB byte and alpha `(stop[i] * (L - t) + stop[i + 1] * t) / L` rounding down, in `u64`.
+/// Where `t` is 0 the particle draws `stop[i]` itself, so a palette stop stays a palette colour.
+fn smooth_color(stops: &[Color], age: u32, lifetime: u32) -> Color {
+    let n = stops.len() as u64;
+    let l = u64::from(lifetime.saturating_sub(1).max(1));
+    let p = u64::from(age).min(l) * (n - 1);
+    let i = (p / l).min(n - 2);
+    let t = p - i * l;
+    let i = i as usize;
+    if t == 0 {
+        return stops[i];
+    }
+    let (a, b) = (stops[i].rgba(), stops[i + 1].rgba());
+    // At most 255 * L / L, so the result fits a byte.
+    let mix = |x: u8, y: u8| ((u64::from(x) * (l - t) + u64::from(y) * t) / l) as u8;
+    Color::Rgba(Rgba::new(
+        mix(a.r, b.r),
+        mix(a.g, b.g),
+        mix(a.b, b.b),
+        mix(a.a, b.a),
+    ))
 }

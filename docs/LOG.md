@@ -10300,3 +10300,13 @@ First failing tests: `crates/render/tests/sprite_tints_draw.rs` (a white sprite 
 Results: `cargo test -p render -p game` (render 394, game 488 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-8] Particle colours that blend: smooth_colors
+
+Plan: CL contract decision 10 and rules 4 and 9. `EmitterConfig` gains `smooth_colors` (default `false`, written only when `true`, so existing configs, saves and replays read, write and draw byte for byte as before). With it and at least two stops, `particles::smooth_color` blends each sRGB byte and alpha between the neighbouring stops in `u64` arithmetic exactly as rule 4 writes it, so age 0 is the first stop and age `lifetime - 1` the last; where the blend lands on a stop (`t == 0`) the particle draws that stop itself, so a palette stop stays a palette colour, and otherwise it draws `Color::Rgba` of the blended bytes. One stop is constant, and stepwise stops are unchanged. Stops already accept any colour since CL-4 (`"#rrggbb"` in JSON) and saved emitters store them as integers. The guide's particle paragraph names the option.
+
+First failing test: `crates/game/tests/particle_colors.rs` (stepwise stops unchanged; smooth stops match rule 4 exactly for five stop sets and lifetimes 1 to 13, `Clear` included; age 0 and the middle stop draw the stops themselves and a blend is a custom colour at the byte midpoint; one smooth stop is constant; `smooth_colors` is written only when set and reads back; an emitter with RGBA stops saves, restores and re-serializes identically and draws the same); fails to compile on the parent (no `smooth_colors`).
+
+Results: `cargo test -p game` (494 passed); `cargo test --workspace` (pass); `cargo clippy -p game -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
