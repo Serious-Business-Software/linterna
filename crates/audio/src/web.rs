@@ -1,10 +1,10 @@
 //! Browser Web Audio playback backend built on `web-sys`.
 
-use crate::backend::AudioBackend;
+use crate::backend::{AudioBackend, DirectedCmd};
 use crate::effects::{BusEffectSpecs, Effect};
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams, render_planar};
 use crate::sound::{AudioError, SoundData, clamp_finite};
-use crate::stream::StreamedSound;
+use crate::stream::{PcmSource, StreamedSound};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -476,6 +476,18 @@ impl AudioBackend for WebBackend {
 
     fn volume(&self, bus: Bus) -> f32 {
         self.volumes.get(bus)
+    }
+
+    fn play_directed(&mut self, id: u32, source: PcmSource, params: PlayParams) {
+        if let Some(m) = self.stream_mixer() {
+            m.borrow_mut().play_directed(id, source, params);
+        }
+    }
+
+    fn control_directed(&mut self, id: u32, cmd: DirectedCmd) {
+        if let Some(s) = &self.streams {
+            s.mixer.borrow_mut().control_directed(id, cmd);
+        }
     }
 
     fn set_effects(&mut self, bus: Bus, effects: &[Effect]) {

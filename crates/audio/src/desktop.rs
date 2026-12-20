@@ -1,10 +1,10 @@
 //! Desktop audio output backend powered by `cpal` and the pure-Rust `Mixer`.
 
-use crate::backend::AudioBackend;
+use crate::backend::{AudioBackend, DirectedCmd};
 use crate::effects::{BusEffectSpecs, BusEffects, Effect};
 use crate::mixer::{Bus, BusVolumes, Mixer, PlayParams};
 use crate::sound::{AudioError, SoundData};
-use crate::stream::StreamedSound;
+use crate::stream::{PcmSource, StreamedSound};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{Arc, Mutex};
 
@@ -218,6 +218,12 @@ impl AudioBackend for DesktopBackend {
         if let Ok(dec) = sound.decoder(true) {
             self.with_mixer(|m| m.crossfade_music_stream(dec, volume, seconds));
         }
+    }
+    fn play_directed(&mut self, id: u32, source: PcmSource, params: PlayParams) {
+        self.with_mixer(|m| m.play_directed(id, source, params));
+    }
+    fn control_directed(&mut self, id: u32, cmd: DirectedCmd) {
+        self.with_mixer(|m| m.control_directed(id, cmd));
     }
     /// Drops the old stream first (an output can refuse a second stream) and opens one on the current default
     /// output; the mixer, and so every playing voice and volume, carries over.

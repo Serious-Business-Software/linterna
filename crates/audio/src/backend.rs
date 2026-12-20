@@ -377,4 +377,18 @@ impl AudioBackend for NullBackend {
         self.restarts += 1;
         Ok(())
     }
+    fn play_directed(&mut self, id: u32, _source: PcmSource, params: PlayParams) {
+        let cmd = DirectedCmd::Start {
+            bus: params.bus,
+            volume: params.volume,
+            looping: params.looping,
+        };
+        self.command(AudioCommand::Directed { id, cmd });
+    }
+    fn control_directed(&mut self, id: u32, cmd: DirectedCmd) {
+        if matches!(cmd, DirectedCmd::Start { .. }) {
+            return;
+        }
+        self.command(AudioCommand::Directed { id, cmd });
+    }
 }
