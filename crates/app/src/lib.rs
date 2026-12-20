@@ -20,6 +20,7 @@ pub mod overrides;
 pub mod particles_preview;
 pub mod registry;
 pub mod repl;
+pub mod rooms_cmd;
 pub mod runner;
 pub mod sim_thread;
 pub mod skel_bench;
@@ -74,5 +75,6 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         #[cfg(target_arch = "wasm32")]
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
         cli::Subcommands::Goals(a) => goals_cmd::run(catalog, a),
+        cli::Subcommands::Rooms(a) => rooms_cmd::run(a),
     }
 }

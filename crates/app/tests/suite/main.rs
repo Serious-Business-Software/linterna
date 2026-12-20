@@ -180,6 +180,8 @@ mod repl;
 mod repl_utf8;
 #[path = "../replay_compat.rs"]
 mod replay_compat;
+#[path = "../rooms_cli.rs"]
+mod rooms_cli;
 #[path = "../root_flag.rs"]
 mod root_flag;
 #[path = "../runner.rs"]

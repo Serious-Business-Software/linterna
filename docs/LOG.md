@@ -10078,3 +10078,13 @@ First failing test: `crates/world/tests/rooms_preview.rs` (image size; the start
 Results: `cargo test -p world --test world_tests rooms_` (56 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-9b] The `linterna rooms` command
+
+Plan: room generator contract rule 30, the command line. `linterna rooms generate --templates <dir> --recipe <file> --seed <n> [--png <file>] [--scale <n>] [--json <file>]` prints the level's summary (or writes it) and writes the preview as a PNG through `render::readback::RgbaImage`, so `app` needs no new `png` dependency (decision 10's move of `png` is not needed); an error exits 1. `rooms sweep --seeds a..b [--json <file>]` prints the `SweepReport` JSON (at most 1,000,000 seeds) and exits 0 when seeds fail. `rooms bench [--seeds a..b]` (default `0..200`) prints per-seed wall time (min, median, 95th percentile, max, in microseconds), total attempts, rooms and failures as JSON. `app` gains a dependency on `world`.
+
+First failing test: `crates/app/tests/rooms_cli.rs` (the printed summary equals the library's for the same seed; the PNG is the bounds times the scale and the start pixel is blue; `--json` writes the same summary and prints nothing; a version 2 recipe exits 1 naming `version`; `sweep --seeds 0..20` reports 20 seeds all successful; `bench --seeds 0..5` prints its figures; a backwards range is refused). On the parent it does not compile (`E0432`, `world` is not yet a dependency of `app`).
+
+Results: `cargo test -p app --test app_tests rooms_cli` (3 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/app/Cargo.toml` (the `world` dependency; `Cargo.lock` gains the one matching line).

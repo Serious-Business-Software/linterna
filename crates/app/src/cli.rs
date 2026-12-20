@@ -71,6 +71,8 @@ pub enum Subcommands {
     Mcp(RootArgs),
     /// Design by goals: evaluate or tune a goals file with a game's bots, reproduce a report or query its replays.
     Goals(GoalsArgs),
+    /// Generate levels from room templates headlessly: one seed with a preview, a sweep of seeds, or a benchmark.
+    Rooms(crate::rooms_cmd::RoomsArgs),
 }
 
 #[derive(Args, Debug)]
