@@ -270,6 +270,8 @@ mod transition_post_pass;
 mod unknown_names_and_ignored_materials_report_once;
 #[path = "../unset_size.rs"]
 mod unset_size;
+#[path = "../video_items.rs"]
+mod video_items;
 #[path = "../viewports_tile_without_gaps_or_overlap.rs"]
 mod viewports_tile_without_gaps_or_overlap;
 #[path = "../virtual_pixel_sizes_follow_the_output_height.rs"]

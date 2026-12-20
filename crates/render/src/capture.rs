@@ -343,7 +343,8 @@ fn extent(item: &DrawItem) -> (WorldPos, [f64; 2]) {
         | DrawItem::SpriteRect { center, half, .. }
         | DrawItem::SpriteEx { center, half, .. }
         | DrawItem::Fill { center, half, .. }
-        | DrawItem::Target { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
+        | DrawItem::Target { center, half, .. }
+        | DrawItem::Video { center, half, .. } => (*center, [fx(half.x), fx(half.y)]),
         DrawItem::Circle { center, radius, .. }
         | DrawItem::Light { center, radius, .. }
         | DrawItem::LightEx { center, radius, .. } => (*center, [fx(*radius), fx(*radius)]),

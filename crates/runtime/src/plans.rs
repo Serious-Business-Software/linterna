@@ -43,6 +43,7 @@ impl Plans {
             tick,
             tick_rate: G::TICK_RATE,
             alpha,
+            videos: None,
         }
     }
 

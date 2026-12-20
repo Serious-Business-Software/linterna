@@ -18,6 +18,8 @@ pub struct GameFrame<'a> {
     pub tick: u32,
     pub tick_rate: u32,
     pub alpha: f32,
+    /// Pixels for `DrawItem::Video`; `None` draws no video items.
+    pub videos: Option<&'a dyn crate::video::VideoFrames>,
 }
 
 impl<'a> GameFrame<'a> {
@@ -42,7 +44,14 @@ impl<'a> GameFrame<'a> {
             tick,
             tick_rate,
             alpha: 1.0,
+            videos: None,
         }
+    }
+
+    /// The same frame with `frames` as its video pixel source; `still` leaves `videos` as `None`.
+    pub fn with_videos(mut self, frames: &'a dyn crate::video::VideoFrames) -> GameFrame<'a> {
+        self.videos = Some(frames);
+        self
     }
 
     /// Whether the frame takes the legacy path (Fixed rule 2): a plain plan (`RenderPlan::is_plain`, at most an
@@ -50,7 +59,8 @@ impl<'a> GameFrame<'a> {
     pub fn is_legacy(&self) -> bool {
         let plain = |l: &DrawList| {
             let new = |(i, e): (usize, &(u32, bool, DrawItem))| {
-                l.material(i).is_some() || matches!(e.2, DrawItem::Target { .. })
+                l.material(i).is_some()
+                    || matches!(e.2, DrawItem::Target { .. } | DrawItem::Video { .. })
             };
             !l.items().iter().enumerate().any(new)
         };

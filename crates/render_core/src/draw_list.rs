@@ -81,7 +81,8 @@ fn item_pos(item: &DrawItem) -> WorldPos {
         | DrawItem::Fill { center, .. }
         | DrawItem::Light { center, .. }
         | DrawItem::LightEx { center, .. }
-        | DrawItem::Target { center, .. } => *center,
+        | DrawItem::Target { center, .. }
+        | DrawItem::Video { center, .. } => *center,
         DrawItem::Polygon { origin, .. }
         | DrawItem::Polyline { origin, .. }
         | DrawItem::Mesh { origin, .. }
@@ -171,7 +172,8 @@ fn angle_of(item: &DrawItem) -> Option<Angle> {
     match item {
         DrawItem::RectEx { angle, .. }
         | DrawItem::SpriteEx { angle, .. }
-        | DrawItem::Target { angle, .. } => Some(*angle),
+        | DrawItem::Target { angle, .. }
+        | DrawItem::Video { angle, .. } => Some(*angle),
         _ => None,
     }
 }
@@ -252,6 +254,7 @@ pub(crate) fn push_shape(
         | DrawItem::LightEx { .. }
         | DrawItem::Occluder { .. }
         | DrawItem::Target { .. }
+        | DrawItem::Video { .. }
         | DrawItem::Polygon { .. }
         | DrawItem::Polyline { .. }
         | DrawItem::Mesh { .. } => {}

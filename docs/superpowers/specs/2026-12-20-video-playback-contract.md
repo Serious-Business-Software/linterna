@@ -834,10 +834,11 @@ impl Captions {
 ### `render` additions
 
 ```rust
-// crates/render/src/video.rs
+// crates/render_core/src/video.rs, re-exported as `render::video` (the frame builder lives in `render_core`,
+// which other renderers build on directly)
 /// One decoded RGBA8 frame ready for upload; `pixels.len() == width * height * 4`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FrameRgba { pub width: u16, pub height: u16, pub pixels: Vec<u8> }
+pub struct FrameRgba { pub width: u16, pub height: u16, pub pixels: std::sync::Arc<Vec<u8>> }
 
 /// The key of one video texture slot: a clip and one of its frames. Two items with the same clip and different
 /// frames get different keys and different slots.
@@ -859,7 +860,7 @@ pub trait VideoFrames: std::fmt::Debug {
     fn error(&self, _video: VideoId, _frame: u32) -> Option<String> { None }
 }
 
-// crates/render/src/compose.rs
+// crates/render_core/src/game_frame.rs, re-exported from `render::compose`
 pub struct GameFrame<'a> {
     // ... existing fields ...
     /// Pixels for `DrawItem::Video`; `None` draws no video items.
@@ -893,7 +894,7 @@ impl FrameReport {
 /// items in the current list's draw order (items only in `prev` and not drawn are not listed).
 pub fn describe_with(draw: &DrawList, set: &VideoSet, report: &FrameReport) -> String;
 
-// crates/render/src/frame.rs
+// crates/render_core/src/frame.rs, re-exported as `render::frame`
 pub enum Pipe {
     // ... existing variants ...
     /// `DrawItem::Video` quads for one distinct key, sampling the 2D video texture bound to its slot
@@ -903,6 +904,8 @@ pub enum Pipe {
 ```
 
 The `MAX_VIDEO_TEXTURES` (4) slots are reset per frame and assigned in draw order: slot `n` is the `n`th distinct `VideoKey` in the current list. A fifth distinct key in the same frame draws nothing and gets `VideoDraw { omitted: Some("more than MAX_VIDEO_TEXTURES distinct video frames") }`; nothing is evicted within a frame, and a key that appears in a later frame gets a fresh slot in that frame's order (a fifth key in a later frame draws normally). For each assigned slot `Composer` asks `videos.frame(video, frame)`; `Some(frame_rgba)` is uploaded through `SpriteRenderer::set_video_textures` when `(slot, key)` differs from the upload table for that slot (or the pixels changed), and `None` leaves the item omitted with `videos.error(video, frame)` or `"no video pixels"` as the reason. `frame.rs::push_video` batches the quads by `Pipe::Video(VideoKey)` with the same transform, source rect, flip and tint rules as `Target`; texture slots are looked up from the key. `GameFrame::is_legacy` is false when either list contains a `DrawItem::Video`. Every exhaustive `DrawItem` match (`render/src/frame.rs`, `capture.rs::extent`, `plan.rs`, `plan/select.rs`, `pipeline.rs`, `game`, `ui`, `app`) gains the variant and every `Pipe` match handles `Pipe::Video`; `push_material` on video items is out of scope for VP (materials do not apply to `DrawItem::Video`).
+
+The whole-frame canvas renderers in `crates/port` pass no video provider, so they draw no video items; video on a ported system is outside VP.
 
 `Plans::frame` keeps its current signature and leaves `GameFrame.videos` at `None` (no provider exists when VP-20 lands); the provider is attached through `GameFrame::with_videos` at the call sites that have a `VideoCache`: `Screenshots`/`Capturer` in VP-23, the desktop runner in VP-27 and the web player in VP-34. `Plans::frame` callers were checked: only `runtime/src/game_runner.rs` and `crates/web/src/player.rs` call it (source, updated in their steps); no test calls `Plans::frame` directly, so no protected test edits arise. `Screenshots::described` returns `Some` whenever the plan is not default OR `report.videos` has any omitted entry: it calls `describe_with(&list, G::videos(), &report)` (plus the plan description) so a default-plan game with a failed or over-limit clip still gets the `video <name> frame <n>: <reason>` line.
 

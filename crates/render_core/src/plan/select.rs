@@ -24,6 +24,7 @@ pub fn kind_name(item: &DrawItem) -> &'static str {
         DrawItem::LightEx { .. } => "LightEx",
         DrawItem::Occluder { .. } => "Occluder",
         DrawItem::Target { .. } => "Target",
+        DrawItem::Video { .. } => "Video",
         DrawItem::Polygon { .. } => "Polygon",
         DrawItem::Polyline { .. } => "Polyline",
         DrawItem::Mesh { .. } => "Mesh",

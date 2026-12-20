@@ -18,3 +18,4 @@ pub mod present;
 pub mod scissor;
 pub mod sprites;
 pub mod text;
+pub mod video;

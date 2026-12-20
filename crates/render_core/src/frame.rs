@@ -11,6 +11,7 @@ use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;
 use crate::sprites::{SpriteKind, digit_cell};
+use crate::video::{VideoFrames, VideoKey};
 use bytemuck::{Pod, Zeroable};
 use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use game::render::{AmbientScale, MaterialId, MaterialUse, TargetId};
@@ -123,6 +124,22 @@ pub const FILL_BIT: u32 = 1 << 18;
 /// pixels and breaks texel ties one way (`atlas.wgsl`), so it rasterises the same on every conforming GPU.
 pub const SNAP_BIT: u32 = 1 << 19;
 
+/// One video quad (`DrawItem::Video`) drawn by a `Pipe::Video(VideoKey)` batch, sampling the texture bound to
+/// the batch's slot; the fields match a `TargetInstance`.
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug, PartialEq)]
+pub struct VideoInstance {
+    /// Centre relative to the camera, and half size, in units.
+    pub pos: [f32; 2],
+    pub half: [f32; 2],
+    /// The source rectangle `[x0, y0, x1, y1]` in clip pixels; the shader clamps it to the frame.
+    pub source: [f32; 4],
+    /// The top 16 bits of the angle, then `flip_x | flip_y << 1` in the low bits.
+    pub packed: u32,
+    /// The tint, `Rgba::packed`.
+    pub tint: u32,
+}
+
 /// Which pipeline draws a batch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pipe {
@@ -136,6 +153,9 @@ pub enum Pipe {
     TransformedAtlas,
     /// Render target `TargetId` drawn as sprites (`TargetInstance`).
     Target(TargetId),
+    /// `DrawItem::Video` quads for one distinct key (`VideoInstance`, a quad per item), sampling the 2D video
+    /// texture bound to its slot.
+    Video(crate::video::VideoKey),
     /// Polygons and strokes as coloured triangles (`MeshVertex`, three per triangle); a batch's
     /// range indexes `Frame::meshes`.
     Mesh,
@@ -209,6 +229,8 @@ pub struct Frame {
     pub shapes: Vec<SpriteInstance>,
     pub sprites: Vec<AtlasInstance>,
     pub targets: Vec<TargetInstance>,
+    /// The video quads (`Pipe::Video`), one per drawn `DrawItem::Video` whose provider had the frame.
+    pub videos: Vec<VideoInstance>,
     /// The triangle corners of polygon and stroke items (`Pipe::Mesh`).
     pub meshes: Vec<crate::mesh::MeshVertex>,
     /// The triangle corners of textured mesh items (`Pipe::TexturedMesh`).
@@ -274,6 +296,7 @@ impl Default for Frame {
             shapes: Vec::new(),
             sprites: Vec::new(),
             targets: Vec::new(),
+            videos: Vec::new(),
             meshes: Vec::new(),
             textured: Vec::new(),
             sprite_params: Vec::new(),
@@ -306,6 +329,7 @@ impl Frame {
         self.shapes.clear();
         self.sprites.clear();
         self.targets.clear();
+        self.videos.clear();
         self.meshes.clear();
         self.textured.clear();
         self.sprite_params.clear();
@@ -368,6 +392,7 @@ impl Frame {
                 family: Family::Target,
                 ..
             } => self.targets.len() as u32,
+            Pipe::Video(_) => self.videos.len() as u32,
             Pipe::Material { .. } => self.sprites.len() as u32,
             Pipe::Mesh => self.meshes.len() as u32,
             Pipe::TexturedMesh => self.textured.len() as u32,
@@ -418,7 +443,20 @@ pub fn build_frame_on(
     prev: &DrawList,
     curr: &DrawList,
     t: f32,
+    cameras: [&Camera; 2],
+    out: &mut Frame,
+) {
+    build_frame_on_with(prev, curr, t, cameras, None, out);
+}
+
+/// [`build_frame_on`] with the host's video pixels: `videos` supplies the frames `DrawItem::Video` items sample,
+/// and `None` draws no video items.
+pub fn build_frame_on_with(
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
     [camera, screen]: [&Camera; 2],
+    videos: Option<&dyn VideoFrames>,
     out: &mut Frame,
 ) {
     out.clear();
@@ -430,7 +468,15 @@ pub fn build_frame_on(
     let items = curr.items().iter().enumerate();
     order.extend(items.map(|(i, e)| (curr.space(i), layer(&e.2), i)));
     order.sort_unstable();
-    fill(prev, curr, t, camera, order.iter().map(|o| o.2), out);
+    fill(
+        prev,
+        curr,
+        t,
+        camera,
+        order.iter().map(|o| o.2),
+        videos,
+        out,
+    );
     out.order = order;
 }
 
@@ -467,6 +513,18 @@ pub fn build_frame(prev: &DrawList, curr: &DrawList, t: f32, camera: &Camera, ou
     build_frame_on(prev, curr, t, [camera, &screen_camera()], out);
 }
 
+/// [`build_frame`] with the host's video pixels (`None` draws no video items).
+pub fn build_frame_with(
+    prev: &DrawList,
+    curr: &DrawList,
+    t: f32,
+    camera: &Camera,
+    videos: Option<&dyn VideoFrames>,
+    out: &mut Frame,
+) {
+    build_frame_on_with(prev, curr, t, [camera, &screen_camera()], videos, out);
+}
+
 /// Clears `out` and fills it with items `indices` of `curr` (in draw order: space, layer, then list order, as
 /// `render::plan::items` gives them), each moved from its match in `prev` as `build_frame` moves it. Lights among them
 /// are added to the frame's lights.
@@ -479,7 +537,7 @@ pub fn build_frame_items(
     out: &mut Frame,
 ) {
     out.clear();
-    fill(prev, curr, t, camera, indices.iter().copied(), out);
+    fill(prev, curr, t, camera, indices.iter().copied(), None, out);
 }
 
 /// `build_frame_items` with screen items placed through `screen` instead of the virtual screen.
@@ -490,17 +548,31 @@ pub fn build_frame_items_on(
     [camera, screen]: [&Camera; 2],
     out: &mut Frame,
 ) {
-    out.clear();
-    out.screen = Some(*screen);
-    fill(prev, curr, t, camera, indices.iter().copied(), out);
+    build_frame_items_on_with([prev, curr], indices, t, [camera, screen], None, out);
 }
 
+/// [`build_frame_items_on`] with the host's video pixels (`None` draws no video items).
+pub fn build_frame_items_on_with(
+    [prev, curr]: [&DrawList; 2],
+    indices: &[usize],
+    t: f32,
+    [camera, screen]: [&Camera; 2],
+    videos: Option<&dyn VideoFrames>,
+    out: &mut Frame,
+) {
+    out.clear();
+    out.screen = Some(*screen);
+    fill(prev, curr, t, camera, indices.iter().copied(), videos, out);
+}
+
+#[allow(clippy::too_many_arguments)]
 fn fill(
     prev: &DrawList,
     curr: &DrawList,
     t: f32,
     camera: &Camera,
     indices: impl Iterator<Item = usize>,
+    videos: Option<&dyn VideoFrames>,
     out: &mut Frame,
 ) {
     let screen = out.screen.unwrap_or_else(screen_camera);
@@ -535,6 +607,10 @@ fn fill(
             DrawItem::SpriteEx { .. } => Pipe::TransformedAtlas,
             DrawItem::RectEx { .. } => Pipe::TransformedShapes,
             DrawItem::Target { target, .. } => Pipe::Target(*target),
+            DrawItem::Video { video, frame, .. } => Pipe::Video(VideoKey {
+                video: *video,
+                frame: *frame,
+            }),
             DrawItem::Polygon { .. } | DrawItem::Polyline { .. } => Pipe::Mesh,
             DrawItem::Mesh { .. } => Pipe::TexturedMesh,
             DrawItem::Sprite { .. }
@@ -577,6 +653,10 @@ fn fill(
             DrawItem::Target { .. } => {
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
                 push_target(cam, out, rel, item, angle)
+            }
+            DrawItem::Video { .. } => {
+                let angle = place_angle(prev, curr, i, t).unwrap_or_default();
+                push_video(cam, out, rel, item, angle, videos)
             }
             _ => push_shape(cam, &mut out.shapes, rel, item),
         }
@@ -751,6 +831,52 @@ fn push_target(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem,
     let flips = u32::from(*flip_x) | u32::from(*flip_y) << 1;
     let packed = (angle.bits() & 0xffff_0000) | flips;
     out.targets.push(TargetInstance {
+        pos: rel,
+        half,
+        source: s,
+        packed,
+        tint: tint.packed(),
+    });
+}
+
+/// Pushes the quad of one `DrawItem::Video` when the provider has its pixels: no provider, no pixels, a clear
+/// tint or an off-camera item draws nothing, and the item is then omitted from the frame.
+fn push_video(
+    camera: &Camera,
+    out: &mut Frame,
+    rel: [f32; 2],
+    item: &DrawItem,
+    angle: Angle,
+    videos: Option<&dyn VideoFrames>,
+) {
+    let DrawItem::Video {
+        half,
+        video,
+        frame,
+        source,
+        flip_x,
+        flip_y,
+        tint,
+        ..
+    } = item
+    else {
+        return;
+    };
+    let half = [fx_units(half.x), fx_units(half.y)];
+    if tint.a == 0 || !visible(camera, rel, [reach(half); 2]) {
+        return;
+    }
+    let Some(videos) = videos else { return };
+    if videos.frame(*video, *frame).is_none() {
+        return;
+    }
+    let s = source.map_or([0.0, 0.0, 65535.0, 65535.0], |s| {
+        let [x, y, w, h] = [s.x, s.y, s.w, s.h].map(f32::from);
+        [x, y, x + w, y + h]
+    });
+    let flips = u32::from(*flip_x) | u32::from(*flip_y) << 1;
+    let packed = (angle.bits() & 0xffff_0000) | flips;
+    out.videos.push(VideoInstance {
         pos: rel,
         half,
         source: s,

@@ -4,7 +4,9 @@
 
 use crate::chain::Chain;
 use crate::draw_list::camera_for_view_in;
-use crate::frame::{Frame, build_frame_items_on, build_frame_on, screen_camera, screen_camera_in};
+use crate::frame::{
+    Frame, build_frame_items_on_with, build_frame_on_with, screen_camera, screen_camera_in,
+};
 use crate::gpu::Gpu;
 use crate::light::begin;
 use crate::material::Materials;
@@ -321,7 +323,14 @@ impl Composer {
             let camera = camera_for_view_in(&frame.view, aspect, self.safe);
             let (screen, _) = screen_camera_in(&self.screen, size);
             let (prev, curr) = (frame.prev, frame.curr);
-            build_frame_on(prev, curr, frame.alpha, [&camera, &screen], &mut self.frame);
+            build_frame_on_with(
+                prev,
+                curr,
+                frame.alpha,
+                [&camera, &screen],
+                frame.videos,
+                &mut self.frame,
+            );
             let undrawn = std::mem::take(&mut self.frame.undrawn_text);
             self.report_undrawn(&undrawn);
             self.frame.ambient = frame.ambient;
@@ -534,7 +543,14 @@ impl Composer {
     ) {
         let mut f = std::mem::take(&mut self.frame);
         let cameras = [&job.cameras[0], &job.cameras[1]];
-        build_frame_items_on(job.lists, &job.idx, game.alpha, cameras, &mut f);
+        build_frame_items_on_with(
+            job.lists,
+            &job.idx,
+            game.alpha,
+            cameras,
+            game.videos,
+            &mut f,
+        );
         let undrawn = std::mem::take(&mut f.undrawn_text);
         self.report_undrawn(&undrawn);
         let chain = &mut self.chain;

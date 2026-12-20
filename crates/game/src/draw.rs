@@ -384,6 +384,23 @@ pub enum DrawItem {
         tint: Rgba,
         layer: i8,
     },
+    /// One decoded video frame drawn like [`DrawItem::Target`] or a sprite: stretched to `half` on each side of
+    /// `center`, sampling `source` in clip pixels (`None` draws the whole frame), turned by `angle`, flipped,
+    /// tinted (straight alpha, as `Sprite`; `Clear` draws nothing), in `layer` with sprites and fills, in
+    /// whichever [`Space`] the item is pushed with. A `frame` at or past the clip's frame count draws nothing
+    /// and is reported as omitted; pass the playhead's frame, never a raw unfolded frame offset.
+    Video {
+        center: WorldPos,
+        half: Vec2Fx,
+        video: crate::video::VideoId,
+        frame: u32,
+        source: Option<SourceRect>,
+        angle: Angle,
+        flip_x: bool,
+        flip_y: bool,
+        tint: Rgba,
+        layer: i8,
+    },
     /// Filled triangles in world space: `indices` index `points`, which are offsets from `origin`,
     /// three per counterclockwise triangle. Drawn with fills by `layer`.
     Polygon {

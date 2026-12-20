@@ -343,7 +343,7 @@ impl NormalPass {
                 pass.draw(range.clone(), 0..1);
                 return;
             }
-            Pipe::Material { .. } => return,
+            Pipe::Material { .. } | Pipe::Video(_) => return,
         };
         pass.set_pipeline(pipeline);
         pass.set_bind_group(0, group, &[]);

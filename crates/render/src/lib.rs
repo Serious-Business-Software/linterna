@@ -23,5 +23,5 @@ pub mod shadow;
 
 pub use render_core::draw_list::interpolated_mesh_points;
 pub use render_core::{
-    draw_list, frame, instance, mesh, mesh_textured, plan, present, sprites, text,
+    draw_list, frame, instance, mesh, mesh_textured, plan, present, sprites, text, video,
 };

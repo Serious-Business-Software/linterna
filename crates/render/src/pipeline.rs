@@ -742,7 +742,7 @@ impl SpriteRenderer {
                     pass.draw(range.clone(), 0..1);
                     continue;
                 }
-                Pipe::Material { .. } => continue,
+                Pipe::Material { .. } | Pipe::Video(_) => continue,
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
