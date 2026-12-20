@@ -10889,3 +10889,13 @@ First failing test: `crates/ui/tests/a11y_tree_types_and_strings.rs` (failed to 
 Results: `a11y_tree_types_and_strings` passes; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-2a2] Default semantic roles, fallback strings, values, and actions
+
+Plan: add `crates/ui/src/a11y/defaults.rs` implementing `default_role`, `fallback_text` (13 warning-free `a11y.*` keys), and internal helpers for names (including DFS modal heading lookup and rich text prompt resolution), values/clamped numeric bounds (`Slider` and `Progress`), descriptions (with `"; "` held-slot suffix), and role-specific action lists (`Slot` empty/held/incompatible rules, `Slider` invalid range guard, `Tabs` non-empty guard).
+
+First failing test: `crates/ui/tests/a11y_defaults.rs` (failed to compile on parent: unresolved `ui::a11y::default_role` and `ui::a11y::fallback_text`).
+
+Results: `a11y_defaults` passes; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.
