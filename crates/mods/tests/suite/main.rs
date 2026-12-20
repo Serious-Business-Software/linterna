@@ -12,6 +12,10 @@ mod mod_call_basics;
 mod mod_calls;
 #[path = "../mod_host.rs"]
 mod mod_host;
+#[path = "../mod_host_tampering.rs"]
+mod mod_host_tampering;
+#[path = "../mod_limits.rs"]
+mod mod_limits;
 #[path = "../mod_view.rs"]
 mod mod_view;
 #[path = "../module_scan.rs"]

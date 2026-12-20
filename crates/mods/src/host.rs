@@ -1,6 +1,6 @@
 //! The mods of a session, kept in the game's state at `/mods` (rules 20 and 22).
 
-use crate::api::ModApi;
+use crate::api::{ModApi, ModLimits};
 use crate::call::{CallData, run};
 use crate::module::{FaultKind, ModuleSet, Rejection, check};
 use crate::view::{ModView, Outcome};
@@ -44,8 +44,43 @@ struct ModSlot {
 
 /// Every mod of a session in load order, with its store, its fault and its fuel record. Hashes nothing when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Unchecked")]
 pub struct ModHost {
     slots: Vec<ModSlot>,
+    /// The tick of the last call and the fuel all mods spent in that tick.
+    total: (u32, u64),
+}
+
+/// A host as read, before the checks that keep a tampered save from breaking the budget arithmetic (rule 20).
+#[derive(Deserialize)]
+struct Unchecked {
+    slots: Vec<ModSlot>,
+    total: (u32, u64),
+}
+
+impl TryFrom<Unchecked> for ModHost {
+    type Error = String;
+
+    fn try_from(u: Unchecked) -> Result<ModHost, String> {
+        let max = ModLimits::MAX;
+        if u.total.1 > max.fuel_per_tick_total
+            || u.slots.iter().any(|s| s.fuel.1 > max.fuel_per_tick)
+        {
+            return Err("a mod fuel record is above the largest budget".into());
+        }
+        for s in &u.slots {
+            if s.store.len() > 65_536 || s.store.values().any(|&v| v == 0) {
+                return Err(format!(
+                    "the store of mod {} has a zero value or too many keys",
+                    s.slot.name
+                ));
+            }
+        }
+        Ok(ModHost {
+            slots: u.slots,
+            total: u.total,
+        })
+    }
 }
 
 impl ModHost {
@@ -73,6 +108,7 @@ impl ModHost {
         });
         ModHost {
             slots: slots.collect(),
+            total: (0, 0),
         }
     }
 
@@ -148,7 +184,11 @@ impl ModHost {
             }
             return out;
         }
-        let tick = ctx.tick();
+        let (tick, limits) = (ctx.tick(), &api.limits);
+        if self.total.0 != tick {
+            self.total = (tick, 0);
+        }
+        let mut exhausted = false;
         for (i, m) in set.mods.iter().enumerate() {
             let Ok((module, scan)) = &m.module else {
                 continue;
@@ -159,14 +199,50 @@ impl ModHost {
             if self.slots[i].fuel.0 != tick {
                 self.slots[i].fuel = (tick, 0);
             }
+            // A save may clear a refused mod's fault; the checks run again so it can never reach the interpreter.
+            if let Err(rejection) = check(api, m) {
+                self.stop(ctx, &mut out, i, rejection);
+                continue;
+            }
+            let charge = scan.charge();
+            let own = limits.fuel_per_tick.saturating_sub(self.slots[i].fuel.1);
+            let shared = limits.fuel_per_tick_total.saturating_sub(self.total.1);
+            // A hungry early mod spends the shared budget, never an honest later mod's life (rule 22).
+            exhausted |= shared < charge;
+            if exhausted {
+                out.skipped.push(i);
+                continue;
+            }
+            if own < charge {
+                let reason = format!("spent its fuel for this tick ({})", limits.fuel_per_tick);
+                self.stop(
+                    ctx,
+                    &mut out,
+                    i,
+                    Rejection {
+                        kind: FaultKind::TickBudget,
+                        reason,
+                    },
+                );
+                continue;
+            }
+            let budget = limits.fuel_per_call.min(own).min(shared);
             let mut data = CallData::new(api, view, ctx.randomness(), tick, i);
             data.store = self.slots[i].store.clone();
-            let fuel = api.limits.fuel_per_call.saturating_sub(scan.charge());
-            match run(&set.engine, (module, scan), api, data, (hook, args), fuel) {
+            let result = run(
+                &set.engine,
+                (module, scan),
+                api,
+                data,
+                (hook, args),
+                budget.saturating_sub(charge),
+            );
+            let spent = result.as_ref().map_or(budget, |done| done.spent);
+            self.slots[i].fuel.1 = self.slots[i].fuel.1.saturating_add(spent);
+            self.total.1 = self.total.1.saturating_add(spent);
+            match result {
                 Ok(done) => {
-                    let slot = &mut self.slots[i];
-                    slot.fuel.1 = slot.fuel.1.saturating_add(done.spent);
-                    slot.store = done.data.store;
+                    self.slots[i].store = done.data.store;
                     out.results.extend(done.value.map(|v| (i, v)));
                     out.commands.extend(done.data.commands);
                     for (id, value) in done.data.events {
@@ -176,11 +252,24 @@ impl ModHost {
                         ctx.mod_log(i, line);
                     }
                 }
-                Err(rejection) => {
-                    let slot = &mut self.slots[i];
-                    slot.fuel.1 = slot.fuel.1.saturating_add(api.limits.fuel_per_call);
-                    self.stop(ctx, &mut out, i, rejection);
+                Err(r)
+                    if r.kind == FaultKind::OutOfFuel && budget < limits.fuel_per_call.min(own) =>
+                {
+                    out.skipped.push(i);
                 }
+                Err(r) if r.kind == FaultKind::OutOfFuel && budget < limits.fuel_per_call => {
+                    let reason = format!("spent its fuel for this tick ({})", limits.fuel_per_tick);
+                    self.stop(
+                        ctx,
+                        &mut out,
+                        i,
+                        Rejection {
+                            kind: FaultKind::TickBudget,
+                            reason,
+                        },
+                    );
+                }
+                Err(rejection) => self.stop(ctx, &mut out, i, rejection),
             }
         }
         out
@@ -200,6 +289,9 @@ impl HashState for ModHost {
             }
             h.write(&s.fault.as_ref().map(|f| (f.tick, f.kind.code())));
             h.write(&s.fuel);
+        }
+        if !self.slots.is_empty() {
+            h.write(&self.total);
         }
     }
 }
