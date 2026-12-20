@@ -11082,3 +11082,11 @@ Plan: add `docs/accessibility-checklist.md` covering manual checks for macOS Voi
 Results: docs-only step; style verified (no em dashes, no emojis, unwrapped prose).
 
 Gate flags: `--no-test-reason "docs only: accessibility checklist and guide"`.
+
+## [SR-9c] Sync Cargo.lock for web locale dependency
+
+Plan: commit the single `"locale"` entry in `Cargo.lock` under `web` generated when `SR-7b1` added `locale` to `crates/web/Cargo.toml`.
+
+Results: `git status` clean; no source changes.
+
+Gate flags: `--no-test-reason "Cargo.lock sync for web locale dependency added in SR-7b1"`.
