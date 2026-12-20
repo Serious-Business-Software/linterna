@@ -10048,3 +10048,13 @@ First failing test: `crates/world/tests/rooms_generate.rs` (seeds 0 to 99 all ge
 Results: `cargo test -p world --test world_tests rooms_` (45 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-7b] Digests, summaries and sweeps
+
+Plan: room generator contract rules 27 to 29. `Level::digest` folds with `game::StateHasher`, in order, the seed, attempt and sub-seed, the bounds, the collision map's `HashState`, each art layer (name, map), each room (node, template, tag, rect, parent or `u32::MAX`, variants as a map), each link (parent, child, side index, cells), each object (room, kind, class, name, raw position and size, pick, properties in key order with the documented tags) and the start and exit, with strings as their length then 4-byte little-endian words. `Level::summary` is JSON with alphabetical keys (`attempt`, `bounds`, `digest`, `exit`, `links`, `objects`, `recipe`, `rooms`, `seed`, `start`, `stats`, `sub_seed`), rectangles as `[x, y, width, height]`, cells as `[x, y]`, and each object's rule 24 `cell` instead of its raw position (no floats in the JSON). `sweep(templates, recipe, seeds)` generates every seed and returns a `SweepReport`: seeds, successes, up to 100 `(seed, error)` failures in seed order, and `[min, max, total]` over successes of attempts, rooms, dead ends, path steps and the count of each recipe tag; `SweepReport::summary` gives it as JSON.
+
+First failing test: `crates/world/tests/rooms_digest.rs` (golden digests for seeds 1 to 3 of the fixture recipe without its decoration passes, which PG-8 pins separately so this file never changes; digests and summaries repeat and change with a tile, a pick or a property; the summary's keys and nested keys in order, round-tripping through JSON; a sweep over seeds 0 to 49 matching statistics computed by hand, and a cramped recipe whose three seeds all fail in order). On the parent it does not compile (`E0432`, no `sweep` or `SweepReport` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (49 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

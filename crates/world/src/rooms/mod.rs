@@ -11,6 +11,7 @@ mod graph;
 mod place;
 mod reach;
 mod recipe;
+mod report;
 mod stitch;
 mod template;
 mod traverse;
@@ -24,6 +25,7 @@ pub use recipe::{
     Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
     Platformer, Range, Recipe, Step, TableEntry,
 };
+pub use report::{MAX_SWEEP_FAILURES, SweepReport, sweep};
 pub use stitch::{
     Level, LevelStats, PlacedObject, PlacedRoom, TABLE_STREAM, VARIANT_STREAM, stitch,
 };
