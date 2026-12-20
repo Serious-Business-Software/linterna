@@ -45,6 +45,7 @@ pub mod widget;
 
 pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
+pub use content::{self, ContentLibrary, ContentSet};
 pub use ctx::{Event, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, BlendMode, ClipRect, Color, DrawIds, DrawItem, DrawList,
@@ -159,6 +160,22 @@ pub trait Game: Sized {
     ) -> Result<Self::State, ConfigError> {
         let _ = launch;
         Self::init(config, seed)
+    }
+    /// Builds the first state with the session's content packs (mods and runtime content contract, rule 14). By
+    /// default it ignores the content and calls `init_launched` with the launch context, or `init` without one, so a
+    /// game that never mentions content behaves exactly as before. A game that reads packs uses its embedded assets
+    /// wherever the set has no file.
+    fn init_content(
+        config: &Self::Config,
+        seed: u32,
+        launch: Option<&launch::LaunchContext>,
+        content: &ContentSet,
+    ) -> Result<Self::State, ConfigError> {
+        let _ = content;
+        match launch {
+            Some(launch) => Self::init_launched(config, seed, launch),
+            None => Self::init(config, seed),
+        }
     }
     /// Turns a saved profile into the current format: the game's migration and validation. An error means the save
     /// is unreadable, so the host sets it aside and launches with no profile. By default the save is used as it is.

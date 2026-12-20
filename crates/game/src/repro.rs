@@ -201,7 +201,8 @@ pub struct Divergence {
     pub found: String,
 }
 
-/// What re-running a bundle found.
+/// What re-running a bundle found. Made once per reproduction and matched at once, so the session is not boxed.
+#[allow(clippy::large_enum_variant)]
 pub enum Reproduction<G: Game> {
     /// Every hash matched; the session is at the report tick.
     Reproduced(Session<G>),

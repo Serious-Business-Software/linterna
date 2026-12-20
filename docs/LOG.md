@@ -10476,3 +10476,13 @@ First failing test: `crates/content/tests/content_library.rs` (fails on the pare
 Results: `cargo test -p content` (27 passed); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-6a] game: sessions run with content
+
+Plan: a session's content set is part of its identity (contract rule 14). `Game::init_content(config, seed, launch, content)` builds the first state; its default calls `init_launched` or `init`, so existing games are unchanged. `Session::with_content`, `from_json_in`, `unrecorded_in` and `resume_in` keep a `ContentSet` and check the config with `init_content` and that set (never the empty set); every existing constructor passes the empty set. Every `TickCtx` the session makes, in `step` and in `seek`, carries the set (`TickCtx::with_content`, `content()`), holding nothing for the empty set, so a tick without content allocates nothing; `relaunched` keeps the set. `TickCtx::mod_log` collects presentation-only lines that `Session::mod_logs` returns for the last step and `seek` clears; `at_seed_tick` passes the set in and the lines out. `game` re-exports `content`. `Reproduction` allows `clippy::large_enum_variant`, since `Session` grew past the lint's threshold. Recording content in replays comes in MD-6b; until then a session with content records a replay without it.
+
+First failing test: `crates/game/tests/content_sessions.rs` (fails on the parent: `Session::with_content`, `Game::init_content` and `TickCtx::content` do not exist).
+
+Results: `cargo test -p game` (463 passed, 5 new: content reaches `init_content` and every tick, seeking and relaunching reproduce the hashes, the empty set gives the old constructors' hashes and an identical replay without a `content` key, `resume_in` checks the config with the set, mod logs stay out of the replay and clear on seek); `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/game/Cargo.toml`.

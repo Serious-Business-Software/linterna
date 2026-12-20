@@ -3,6 +3,7 @@
 use crate::probe::ProbeLog;
 use crate::profile::{ScopeRecorder, ScopeRecorderInner, run_attached, run_scope};
 use crate::{EventPosition, EventPositions};
+use content::ContentSet;
 use fixed::{Fx, StateHash, WorldPos, mix32};
 
 /// A notable thing that happened during a tick: what (`kind`), who or where (`id`) and a number.
@@ -20,13 +21,17 @@ pub(crate) struct TickEvents {
 }
 
 /// What a game may use besides its own state during a tick: the tick number, stateless random
-/// numbers and an event log.
+/// numbers, the session's content packs and an event log.
 pub struct TickCtx {
     seed: u32,
     tick: u32,
     output: TickEvents,
     profiler: Option<Box<ScopeRecorderInner>>,
     probes: Option<ProbeLog>,
+    /// The session's content; `None` stands for the empty set, so a tick without content allocates nothing.
+    content: Option<ContentSet>,
+    /// Presentation-only lines from mods: never hashed, recorded or replayed (contract rule 24).
+    mod_logs: Vec<(usize, String)>,
 }
 
 impl TickCtx {
@@ -37,7 +42,31 @@ impl TickCtx {
             output: TickEvents::default(),
             profiler: None,
             probes: None,
+            content: None,
+            mod_logs: Vec::new(),
         }
+    }
+
+    /// This context with the session's content set.
+    pub fn with_content(mut self, content: ContentSet) -> TickCtx {
+        self.content = (!content.is_empty()).then_some(content);
+        self
+    }
+
+    /// The session's content packs: the empty set unless the session was given some.
+    pub fn content(&self) -> &ContentSet {
+        self.content.as_ref().unwrap_or(ContentSet::empty_ref())
+    }
+
+    /// A presentation-only line from the mod in `slot` (contract rule 24): kept beside the events for hosts and
+    /// agents, never hashed, recorded or replayed.
+    pub fn mod_log(&mut self, slot: usize, line: String) {
+        self.mod_logs.push((slot, line));
+    }
+
+    /// The mod log lines of this tick so far.
+    pub fn mod_logs(&self) -> &[(usize, String)] {
+        &self.mod_logs
     }
 
     pub(crate) fn at_seed_tick(&mut self, seed: u32, tick: u32, run: impl FnOnce(&mut Self)) {
@@ -55,6 +84,7 @@ impl TickCtx {
         let mut inner = Self::new(seed, tick);
         inner.profiler = self.profiler.take();
         inner.probes = self.probes.take();
+        inner.content = self.content.clone();
         let mut guard = Restore {
             outer: &mut self.profiler,
             outer_probes: &mut self.probes,
@@ -62,7 +92,9 @@ impl TickCtx {
         };
         run(&mut guard.inner);
         let mut output = std::mem::take(&mut guard.inner.output);
+        let mut logs = std::mem::take(&mut guard.inner.mod_logs);
         drop(guard);
+        self.mod_logs.append(&mut logs);
         if self.output.events.is_empty() {
             self.output = output;
         } else {
@@ -156,8 +188,9 @@ impl TickCtx {
         &self.output.positions
     }
 
-    pub(crate) fn into_output(self) -> TickEvents {
-        self.output
+    /// The tick's events and its mod log lines.
+    pub(crate) fn into_parts(self) -> (TickEvents, Vec<(usize, String)>) {
+        (self.output, self.mod_logs)
     }
 }
 

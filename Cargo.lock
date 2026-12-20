@@ -1093,6 +1093,7 @@ dependencies = [
 name = "game"
 version = "0.7.0"
 dependencies = [
+ "content",
  "fixed",
  "miniz_oxide 0.8.9",
  "schemars",

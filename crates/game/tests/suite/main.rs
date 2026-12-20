@@ -18,6 +18,8 @@ mod color_rgba_api;
 mod color_serde;
 #[path = "../config_range.rs"]
 mod config_range;
+#[path = "../content_sessions.rs"]
+mod content_sessions;
 #[path = "../core.rs"]
 mod core;
 #[path = "../default_font_has_the_ui_sizes.rs"]

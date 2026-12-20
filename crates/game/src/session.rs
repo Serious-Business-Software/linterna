@@ -11,6 +11,7 @@ use crate::widget::Rejection;
 use crate::{
     ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiAction, UiTree,
 };
+use content::ContentSet;
 use fixed::StateHash;
 
 /// Why a session or replay operation failed.
@@ -41,6 +42,8 @@ pub struct Session<G: Game> {
     config: serde_json::Value,
     seed: u32,
     launch: Option<LaunchContext>,
+    /// The content packs the session runs with (contract rule 14): part of its identity, never changed.
+    content: ContentSet,
     start: u32,
     every: u32,
     state: G::State,
@@ -55,6 +58,8 @@ pub struct Session<G: Game> {
     recorded: bool,
     /// The last tick's events and positions, kept only when unrecorded (the logs hold them otherwise).
     last: TickEvents,
+    /// The last step's mod log lines (contract rule 24); `seek` clears them.
+    mod_logs: Vec<(usize, String)>,
 }
 
 /// Snapshots kept at most; past this every other one is dropped and the interval doubles.
@@ -71,7 +76,29 @@ impl<G: Game> Session<G> {
             field: "config".into(),
             problem: e.to_string(),
         })?;
-        Session::build(json, &config, seed, None, snapshot_every)
+        Session::build(
+            json,
+            &config,
+            seed,
+            None,
+            ContentSet::empty(),
+            snapshot_every,
+        )
+    }
+
+    /// Like [`Session::launched`] (or [`Session::new`] without a launch context), running with `content`, which the
+    /// session keeps and checks the config with through [`Game::init_content`].
+    pub fn with_content(
+        config: G::Config,
+        seed: u32,
+        launch: Option<LaunchContext>,
+        content: ContentSet,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
+        let json =
+            serde_json::to_value(&config).map_err(|e| SessionError::Config(e.to_string()))?;
+        Session::build(json, &config, seed, launch, content, snapshot_every)
+            .map_err(|e| SessionError::Config(e.to_string()))
     }
 
     /// A session that keeps only the current state, tick, hash and the last tick's events (design-by-goals rule 8a):
@@ -79,10 +106,16 @@ impl<G: Game> Session<G> {
     /// its length. Its states, hashes and events equal a recorded session's for the same inputs. It cannot record a
     /// replay or seek ([`SessionError::Unrecorded`]).
     pub fn unrecorded(config: G::Config, seed: u32) -> Result<Session<G>, SessionError> {
-        let json =
-            serde_json::to_value(&config).map_err(|e| SessionError::Config(e.to_string()))?;
-        let mut session = Session::build(json, &config, seed, None, u32::MAX)
-            .map_err(|e| SessionError::Config(e.to_string()))?;
+        Session::unrecorded_in(config, seed, ContentSet::empty())
+    }
+
+    /// [`Session::unrecorded`] running with `content`.
+    pub fn unrecorded_in(
+        config: G::Config,
+        seed: u32,
+        content: ContentSet,
+    ) -> Result<Session<G>, SessionError> {
+        let mut session = Session::with_content(config, seed, None, content, u32::MAX)?;
         session.snapshots = Vec::new();
         session.recorded = false;
         Ok(session)
@@ -110,7 +143,14 @@ impl<G: Game> Session<G> {
             field: "config".into(),
             problem: e.to_string(),
         })?;
-        Session::build(json, &config, seed, Some(launch), snapshot_every)
+        Session::build(
+            json,
+            &config,
+            seed,
+            Some(launch),
+            ContentSet::empty(),
+            snapshot_every,
+        )
     }
 
     /// Like `new`, from config JSON (what a replay or a config file holds). A config that does not
@@ -130,9 +170,20 @@ impl<G: Game> Session<G> {
         launch: Option<LaunchContext>,
         snapshot_every: u32,
     ) -> Result<Session<G>, SessionError> {
+        Session::from_json_in(config, seed, launch, ContentSet::empty(), snapshot_every)
+    }
+
+    /// Like `from_json_launched`, running with `content`.
+    pub fn from_json_in(
+        config: serde_json::Value,
+        seed: u32,
+        launch: Option<LaunchContext>,
+        content: ContentSet,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
         let parsed: G::Config = serde_json::from_value(config.clone())
             .map_err(|e| SessionError::Config(e.to_string()))?;
-        Session::build(config, &parsed, seed, launch, snapshot_every)
+        Session::build(config, &parsed, seed, launch, content, snapshot_every)
             .map_err(|e| SessionError::Config(e.to_string()))
     }
 
@@ -153,13 +204,30 @@ impl<G: Game> Session<G> {
     }
 
     /// A new session at tick 0 with this session's config, seed and snapshot interval and the given context.
+    /// The content set is kept.
     pub fn relaunched(&self, launch: Option<LaunchContext>) -> Result<Session<G>, SessionError> {
-        Session::from_json_launched(self.config.clone(), self.seed, launch, self.every)
+        Session::from_json_in(
+            self.config.clone(),
+            self.seed,
+            launch,
+            self.content.clone(),
+            self.every,
+        )
     }
 
     /// The launch context the session started with, if any.
     pub fn launch(&self) -> Option<&LaunchContext> {
         self.launch.as_ref()
+    }
+
+    /// The content packs the session runs with: the empty set unless it was given some.
+    pub fn content(&self) -> &ContentSet {
+        &self.content
+    }
+
+    /// The mod log lines of the last step (contract rule 24): presentation only, empty after a seek.
+    pub fn mod_logs(&self) -> &[(usize, String)] {
+        &self.mod_logs
     }
 
     /// Continues a game from a saved `state` at `tick`, as if it had been played there from `config` and `seed`:
@@ -187,11 +255,33 @@ impl<G: Game> Session<G> {
         launch: Option<LaunchContext>,
         snapshot_every: u32,
     ) -> Result<Session<G>, SessionError> {
+        Session::resume_in(
+            config,
+            seed,
+            tick,
+            state,
+            launch,
+            ContentSet::empty(),
+            snapshot_every,
+        )
+    }
+
+    /// [`Session::resume_launched`] running with `content`: the config is checked with `init_content` and this set,
+    /// never with the empty set.
+    pub fn resume_in(
+        config: serde_json::Value,
+        seed: u32,
+        tick: u32,
+        state: G::State,
+        launch: Option<LaunchContext>,
+        content: ContentSet,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
         let launch = launch
             .map(|l| settled(LaunchContext { profile: None, ..l }))
             .transpose()
             .map_err(|e| SessionError::Config(e.to_string()))?;
-        let mut session = Session::from_json(config, seed, snapshot_every)?;
+        let mut session = Session::from_json_in(config, seed, None, content, snapshot_every)?;
         session.launch = launch;
         session.start = tick;
         session.tick = tick;
@@ -220,6 +310,7 @@ impl<G: Game> Session<G> {
         config: &G::Config,
         seed: u32,
         mut launch: Option<LaunchContext>,
+        content: ContentSet,
         every: u32,
     ) -> Result<Session<G>, ConfigError> {
         // A `null` profile is no profile (a replay would read it back as `None`).
@@ -232,14 +323,12 @@ impl<G: Game> Session<G> {
         // The context the game starts from is exactly what a replay of this session reads back: serde_json does not
         // round-trip every decimal number exactly, so settle it as JSON text first.
         let launch = launch.map(settled).transpose()?;
-        let state = match &launch {
-            Some(launch) => G::init_launched(config, seed, launch)?,
-            None => G::init(config, seed)?,
-        };
+        let state = G::init_content(config, seed, launch.as_ref(), &content)?;
         Ok(Session {
             config: json,
             seed,
             launch,
+            content,
             start: 0,
             every: every.max(1),
             snapshots: vec![(0, state.clone())],
@@ -252,7 +341,13 @@ impl<G: Game> Session<G> {
             rejection: None,
             recorded: true,
             last: TickEvents::default(),
+            mod_logs: Vec::new(),
         })
+    }
+
+    /// A context for tick `tick` carrying the session's content.
+    fn ctx(&self, tick: u32) -> TickCtx {
+        TickCtx::new(self.seed, tick).with_content(self.content.clone())
     }
 
     /// Runs one tick and records its inputs, hash and events. Each axis is clamped to `-1..=1` first, and a UI
@@ -290,7 +385,7 @@ impl<G: Game> Session<G> {
         if ((self.tick - self.start) as usize) < self.inputs.len() {
             self.truncate_future();
         }
-        let mut ctx = TickCtx::new(self.seed, self.tick);
+        let mut ctx = self.ctx(self.tick);
         let state = &mut self.state;
         let run = |ctx: &mut TickCtx| match recorder {
             Some(rec) => ctx.with_profiler(rec, |ctx| G::tick(state, inputs, ctx)),
@@ -302,13 +397,15 @@ impl<G: Game> Session<G> {
         }
         self.tick += 1;
         let hash = self.hash();
+        let (output, mod_logs) = ctx.into_parts();
+        self.mod_logs = mod_logs;
         if !self.recorded {
-            self.last = ctx.into_output();
+            self.last = output;
             return hash;
         }
         self.inputs.push(*inputs);
         self.hashes.push(hash);
-        self.events_log.push(ctx.into_output());
+        self.events_log.push(output);
         if self.tick.is_multiple_of(self.every) {
             self.snapshots.push((self.tick, self.state.clone()));
             self.thin_snapshots();
@@ -457,7 +554,7 @@ impl<G: Game> Session<G> {
             if !keep_going(t - from, tick - from) {
                 return Ok(None);
             }
-            let mut ctx = TickCtx::new(self.seed, t);
+            let mut ctx = self.ctx(t);
             G::tick(
                 &mut state,
                 &self.inputs[(t - self.start) as usize],
@@ -466,6 +563,7 @@ impl<G: Game> Session<G> {
         }
         self.state = state;
         self.tick = tick;
+        self.mod_logs.clear();
         Ok(Some(self.hash()))
     }
 
@@ -522,6 +620,7 @@ impl<G: Game> Clone for Session<G> {
             config: self.config.clone(),
             seed: self.seed,
             launch: self.launch.clone(),
+            content: self.content.clone(),
             start: self.start,
             every: self.every,
             state: self.state.clone(),
@@ -534,6 +633,7 @@ impl<G: Game> Clone for Session<G> {
             rejection: self.rejection,
             recorded: self.recorded,
             last: self.last.clone(),
+            mod_logs: self.mod_logs.clone(),
         }
     }
 }
