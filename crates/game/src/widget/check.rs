@@ -20,7 +20,13 @@ pub enum Rejection {
 fn focusable(role: Role) -> bool {
     matches!(
         role,
-        Role::Button | Role::Toggle | Role::Slider | Role::Tabs | Role::Slot | Role::TextField
+        Role::Button
+            | Role::Toggle
+            | Role::Slider
+            | Role::Tabs
+            | Role::Slot
+            | Role::TextField
+            | Role::Element
     )
 }
 
@@ -133,12 +139,15 @@ impl UiTree {
                 if focusable(w.role) { Ok(action) } else { wrong }
             }
             UiAction::Activate(id) => match self.target(id)?.role {
-                Role::Button | Role::Toggle | Role::Slot | Role::TextField => Ok(action),
+                Role::Button | Role::Toggle | Role::Slot | Role::TextField | Role::Element => {
+                    Ok(action)
+                }
                 _ => wrong,
             },
             UiAction::Alternate(id) => {
                 let w = self.target(id)?;
-                let takes = matches!(w.role, Role::Button | Role::Slot) && w.alternate;
+                let takes =
+                    matches!(w.role, Role::Button | Role::Slot | Role::Element) && w.alternate;
                 if takes { Ok(action) } else { wrong }
             }
             UiAction::Set(id, v) => {

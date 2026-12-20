@@ -14,6 +14,7 @@ pub use check::Rejection;
 pub use state::{UiEvent, ui_tick};
 pub use tree::{MAX_DEPTH, MAX_WIDGETS, TreeWarning, UiState, UiTree};
 
+use crate::a11y::A11yRole;
 use crate::{SpriteId, WidgetId};
 use fixed::{Fx, WorldPos};
 
@@ -39,6 +40,7 @@ pub enum Role {
     Slot,
     TextField,
     Spacer,
+    Element,
 }
 
 impl Role {
@@ -65,6 +67,7 @@ impl Role {
             Slot => "slot",
             TextField => "text_field",
             Spacer => "spacer",
+            Element => "element",
         }
     }
 }
@@ -280,6 +283,13 @@ pub struct Widget {
     /// 0 for no limit.
     pub max_lines: u8,
     pub image: Option<(SpriteId, u16)>,
+    /// Accessibility overrides (never printed in `UiTree::describe`, never hashed).
+    pub a11y_name: Option<TextRef>,
+    pub a11y_value: Option<TextRef>,
+    pub a11y_description: Option<TextRef>,
+    pub a11y_role: Option<A11yRole>,
+    pub expanded: Option<bool>,
+    pub a11y_hidden: bool,
 }
 
 impl Widget {
@@ -320,6 +330,12 @@ impl Widget {
             class: None,
             max_lines: 0,
             image: None,
+            a11y_name: None,
+            a11y_value: None,
+            a11y_description: None,
+            a11y_role: None,
+            expanded: None,
+            a11y_hidden: false,
         }
     }
 }

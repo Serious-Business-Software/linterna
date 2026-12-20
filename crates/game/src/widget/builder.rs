@@ -2,8 +2,10 @@
 //! a [`Decl`] whose modifiers chain.
 
 use super::{
-    Anchor, Axis, Justify, Role, Size, SliderRange, SlotContent, Span, TextRef, UiTree, Widget,
+    Anchor, Axis, Justify, Place, Role, Size, SliderRange, SlotContent, Span, TextRef, UiTree,
+    Widget,
 };
+use crate::a11y::A11yRole;
 use crate::{SpriteId, UiDir, WidgetId};
 use fixed::Fx;
 
@@ -70,6 +72,29 @@ impl Decl<'_> {
     }
     pub fn order(&mut self, n: u16) -> &mut Self {
         self.set(|w| w.order = Some(n))
+    }
+    pub fn a11y_name(&mut self, name: impl Into<TextRef>) -> &mut Self {
+        self.set(|w| w.a11y_name = Some(name.into()))
+    }
+    pub fn a11y_value(&mut self, value: impl Into<TextRef>) -> &mut Self {
+        self.set(|w| w.a11y_value = Some(value.into()))
+    }
+    pub fn a11y_description(&mut self, desc: impl Into<TextRef>) -> &mut Self {
+        self.set(|w| w.a11y_description = Some(desc.into()))
+    }
+    pub fn a11y_role(&mut self, role: A11yRole) -> &mut Self {
+        self.set(|w| w.a11y_role = Some(role))
+    }
+    pub fn expanded(&mut self, on: bool) -> &mut Self {
+        self.set(|w| w.expanded = Some(on))
+    }
+    pub fn a11y_hidden(&mut self, hidden: bool) -> &mut Self {
+        self.set(|w| w.a11y_hidden = hidden)
+    }
+    /// Optional placement override for a `Role::Element` inside a root panel (for example `Place::world(...)`).
+    /// Ignored by `ui::layout` on every role other than `Role::Element`.
+    pub fn place(&mut self, place: Place) -> &mut Self {
+        self.set(|w| w.place = Some(place))
     }
 }
 
@@ -211,5 +236,10 @@ impl Node<'_> {
         w.text = Some(value.to_string());
         w.max_bytes = max_bytes;
         self.leaf(w)
+    }
+    /// Declares a focusable non-UI element (drawn by the game, not by `ui::draw`).
+    /// Accepts `Focus`, `Activate`, and (with `.alternate()`) `Alternate`.
+    pub fn element(&mut self, id: WidgetId, label: impl Into<TextRef>) -> Decl<'_> {
+        self.leaf(named(Role::Element, id, Some(label.into())))
     }
 }

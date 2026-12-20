@@ -44,6 +44,8 @@ mod draw_sprite_flash;
 mod focus_repairs_deterministically;
 #[path = "../game_a11y_announcements_and_spatial.rs"]
 mod game_a11y_announcements_and_spatial;
+#[path = "../game_a11y_element_and_overrides.rs"]
+mod game_a11y_element_and_overrides;
 #[path = "../game_overrides.rs"]
 mod game_overrides;
 #[path = "../games_choose_their_screen.rs"]

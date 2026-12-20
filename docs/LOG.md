@@ -10869,3 +10869,13 @@ First failing test: `crates/game/tests/game_a11y_announcements_and_spatial.rs` (
 Results: all 3 tests in `game_a11y_announcements_and_spatial` pass; `cargo clippy -p game --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-1b] Widget semantic overrides, Role::Element, and has_pending_text
+
+Plan: add optional accessibility fields (`a11y_name`, `a11y_value`, `a11y_description`, `a11y_role`, `expanded`, `a11y_hidden`) on `Widget`, matching `Decl` modifiers plus `Decl::place`, `Role::Element` with `Node::element`, `UiTree::has_pending_text`, and `UiTree::check` support (`Focus`, `Activate`, optional `Alternate`; `Set`/`Text` return `WrongRole`; `Move` returns `SameSlot` when `from == to`, else `WrongRole`). `UiTree::describe` stays byte-identical for non-`Element` widgets even when `a11y_*` fields are set.
+
+First failing test: `crates/game/tests/game_a11y_element_and_overrides.rs` (failed to compile on parent: missing `a11y_name`, `element`, `Role::Element`, `a11y_role`, `a11y_hidden`, `expanded`, `has_pending_text`).
+
+Results: `game_a11y_element_and_overrides` and `game` suite pass; `cargo clippy -p game -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

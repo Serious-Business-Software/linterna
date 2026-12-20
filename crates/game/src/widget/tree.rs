@@ -120,6 +120,11 @@ impl UiTree {
         self.ids.get(&id).copied()
     }
 
+    /// Whether `UiState::text` currently holds uncommitted chunks for `field`.
+    pub fn has_pending_text(&self, field: WidgetId) -> bool {
+        matches!(&self.state.text, Some((id, _)) if *id == field)
+    }
+
     /// One line per widget in tree order: its role, id, text and whatever differs from a new widget. Stable text.
     pub fn describe(&self) -> String {
         super::describe::describe(self)
