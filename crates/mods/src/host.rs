@@ -159,7 +159,7 @@ impl ModHost {
             if self.slots[i].fuel.0 != tick {
                 self.slots[i].fuel = (tick, 0);
             }
-            let mut data = CallData::new(api, view, tick);
+            let mut data = CallData::new(api, view, ctx.randomness(), tick, i);
             data.store = self.slots[i].store.clone();
             let fuel = api.limits.fuel_per_call.saturating_sub(scan.charge());
             match run(&set.engine, (module, scan), api, data, (hook, args), fuel) {

@@ -2,10 +2,14 @@
 mod api_schema;
 #[path = "../golden_fuel.rs"]
 mod golden_fuel;
+#[path = "../host_functions_never_panic.rs"]
+mod host_functions_never_panic;
 #[path = "../mod_api_names.rs"]
 mod mod_api_names;
 #[path = "../mod_call_basics.rs"]
 mod mod_call_basics;
+#[path = "../mod_calls.rs"]
+mod mod_calls;
 #[path = "../mod_host.rs"]
 mod mod_host;
 #[path = "../mod_view.rs"]

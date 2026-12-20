@@ -4,17 +4,22 @@ use crate::api::ModApi;
 use crate::module::{FaultKind, Import, Rejection};
 use crate::scan::Scan;
 use crate::view::{Command, ModView};
+use game::Randomness;
 use std::collections::BTreeMap;
 use wasmi::{
-    Engine, Error, Extern, Instance, Module, Store, StoreLimits, StoreLimitsBuilder, TrapCode, Val,
+    Caller, Engine, Error, Extern, Instance, Module, Store, StoreLimits, StoreLimitsBuilder,
+    TrapCode, Val,
 };
 
 /// A call's inputs and its buffers, which commit only when the call succeeds.
 pub(crate) struct CallData {
     pub view: ModView,
+    pub rand: Randomness,
     pub tick: u32,
+    pub slot: usize,
     pub store: BTreeMap<i32, i64>,
     pub store_keys: u32,
+    pub max_commands: u32,
     pub commands: Vec<Command>,
     pub events: Vec<(u32, i32)>,
     pub logs: Vec<String>,
@@ -23,7 +28,7 @@ pub(crate) struct CallData {
 }
 
 impl CallData {
-    pub fn new(api: &ModApi, view: &ModView, tick: u32) -> CallData {
+    pub fn new(api: &ModApi, view: &ModView, rand: Randomness, tick: u32, slot: usize) -> CallData {
         let limits = StoreLimitsBuilder::new()
             .memory_size(api.limits.memory_pages as usize * 65_536)
             .instances(1)
@@ -33,9 +38,12 @@ impl CallData {
             .build();
         CallData {
             view: view.clone(),
+            rand,
             tick,
+            slot,
             store: BTreeMap::new(),
             store_keys: api.limits.store_keys,
+            max_commands: api.limits.commands_per_call,
             commands: Vec::new(),
             events: Vec::new(),
             logs: Vec::new(),
@@ -111,4 +119,9 @@ pub(crate) fn run(
         spent,
         data: store.into_data(),
     })
+}
+
+/// The `memory` export of the calling instance, if it has one.
+pub(crate) fn memory(caller: &Caller<'_, CallData>) -> Option<wasmi::Memory> {
+    caller.get_export("memory").and_then(Extern::into_memory)
 }

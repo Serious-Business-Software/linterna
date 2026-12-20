@@ -46,7 +46,7 @@ pub mod widget;
 pub use anim::{Clip, ClipFrame, Playback, millis_to_ticks};
 pub use camera::Camera;
 pub use content::{self, ContentLibrary, ContentSet};
-pub use ctx::{Event, StateHasher, TickCtx};
+pub use ctx::{Event, Randomness, StateHasher, TickCtx};
 pub use draw::{
     Atlas, AtlasRect, AtlasSprite, BlendMode, ClipRect, Color, DrawIds, DrawItem, DrawList,
     FillShape, OccluderShape, Rgba, SCREEN_SIZE, SourceRect, Space, SpriteId, StrokeRing,

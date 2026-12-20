@@ -10586,3 +10586,13 @@ First failing test: `crates/mods/tests/mod_call_basics.rs` and `crates/mods/test
 Results: `cargo test -p mods` (31 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-10b] mods: the rest of ABI 1
+
+Plan: the remaining host functions of the contract's ABI table, each checking its arguments and trapping instead of panicking. `rand(stream, id)` is the session's random number in the stream `0x8000_0000 | slot << 16 | (stream & 0xffff)` (rule 25), through the new `game::Randomness` (`TickCtx::randomness()`, a copy of the tick's seed and number that a host can carry into a call without exposing the seed itself); `emit(id, value)` buffers a `"mod"` event, at most 64 per call (`Limit` past that); `log(ptr, len)` reads up to 256 bytes of the exported `memory` (invalid UTF-8 replaced), at most 16 lines per call, and traps on a negative length, a missing memory or bytes out of bounds; `<table>.<column>(row)` traps on a row out of range; each command buffers its arguments, at most `commands_per_call` (`Limit` past that). Events reach the context and log lines `TickCtx::mod_log` only when the call commits.
+
+First failing test: `crates/mods/tests/mod_calls.rs` and `crates/mods/tests/host_functions_never_panic.rs` (fail on the parent: the functions trap, so the committed commands, events and logs are missing).
+
+Results: `cargo test -p mods -p game` (all passed; `mods` 34, among them 256 cases of arbitrary arguments to every ABI function, each committing or faulting); `cargo clippy -p mods -p game --all-targets -- -D warnings` clean.
+
+Gate flags: none.

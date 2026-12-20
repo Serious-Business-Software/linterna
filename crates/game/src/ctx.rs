@@ -20,6 +20,19 @@ pub(crate) struct TickEvents {
     pub positions: EventPositions,
 }
 
+/// One tick's random numbers (see [`TickCtx::randomness`]).
+#[derive(Clone, Copy, Debug)]
+pub struct Randomness {
+    seed: u32,
+    tick: u32,
+}
+
+impl Randomness {
+    pub fn rand(&self, stream: u32, id: u32) -> u32 {
+        fixed::rand(self.seed, self.tick, id, stream)
+    }
+}
+
 /// What a game may use besides its own state during a tick: the tick number, stateless random
 /// numbers, the session's content packs and an event log.
 pub struct TickCtx {
@@ -165,6 +178,15 @@ impl TickCtx {
     /// A random `u32` that depends only on the seed, this tick, `id` and `stream`.
     pub fn rand(&self, stream: u32, id: u32) -> u32 {
         fixed::rand(self.seed, self.tick, id, stream)
+    }
+
+    /// This tick's random numbers as a value that outlives the borrow, for code (such as a mod host) that cannot
+    /// hold the context: `randomness().rand(stream, id) == rand(stream, id)`.
+    pub fn randomness(&self) -> Randomness {
+        Randomness {
+            seed: self.seed,
+            tick: self.tick,
+        }
     }
 
     pub fn emit(&mut self, kind: &'static str, id: u32, value: i32) {
