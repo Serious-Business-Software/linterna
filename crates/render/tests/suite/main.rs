@@ -172,6 +172,8 @@ mod renderer_draws_items_into_a_rectangle;
 mod renderer_draws_target_items;
 #[path = "../resolved_plans_describe_stably.rs"]
 mod resolved_plans_describe_stably;
+#[path = "../rgba_tints_reach_materials.rs"]
+mod rgba_tints_reach_materials;
 #[path = "../safe_area_camera.rs"]
 mod safe_area_camera;
 #[path = "../safe_area_plan_cameras.rs"]
@@ -198,12 +200,16 @@ mod snapped_screen_items_rasterise_without_ties;
 mod split_screen_draws_each_camera_in_its_viewport;
 #[path = "../sprite_draw.rs"]
 mod sprite_draw;
+#[path = "../sprite_tints_draw.rs"]
+mod sprite_tints_draw;
 #[path = "../sprites.rs"]
 mod sprites;
 #[path = "../surface_copy_equals_the_readback.rs"]
 mod surface_copy_equals_the_readback;
 #[path = "../targets_render_in_id_order_and_never_cycle.rs"]
 mod targets_render_in_id_order_and_never_cycle;
+#[path = "../text_colors_draw.rs"]
+mod text_colors_draw;
 #[path = "../text_draw.rs"]
 mod text_draw;
 #[path = "../text_effects.rs"]

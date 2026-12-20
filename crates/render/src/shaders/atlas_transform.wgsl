@@ -15,10 +15,12 @@ struct VOut {
     @location(0) uv: vec2<f32>,
     @location(1) @interpolate(flat) page: u32,
     @location(2) @interpolate(flat) tint: u32,
+    // A custom tint as `Rgba::packed`, 0 for the palette tint.
+    @location(3) @interpolate(flat) rgba: u32,
 };
 
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32) -> VOut {
+fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(4) color: u32) -> VOut {
     var c = array<vec2<f32>, 6>(
         vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0),
         vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
@@ -39,11 +41,23 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1)
     o.uv = (xy + t * wh) / vec2<f32>(textureDimensions(pages));
     o.page = packed & 0xffu;
     o.tint = (packed >> 8u) & 0xfu;
+    o.rgba = color;
     return o;
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
 }
 
 @fragment
 fn fs(i: VOut) -> @location(0) vec4<f32> {
     let c = textureSample(pages, samp, i.uv, i.page);
+    if (i.rgba != 0u) {
+        // A custom tint (CL contract rule 6), unpacked by hand: linear, with its alpha multiplying coverage.
+        let x = i.rgba;
+        let t = vec4<f32>(vec4<u32>(x & 0xffu, (x >> 8u) & 0xffu, (x >> 16u) & 0xffu, x >> 24u)) / 255.0;
+        let a = c.a * t.a;
+        return vec4(c.rgb * srgb_to_linear(t.rgb) * a, a);
+    }
     return vec4(c.rgb * u.palette[i.tint & 15u].rgb * c.a, c.a);
 }

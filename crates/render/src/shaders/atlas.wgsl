@@ -24,11 +24,12 @@ struct VOut {
     @location(3) local: vec2<f32>,
     // 0 for an atlas sprite or glyph, 1 for a rectangle fill, 2 for an ellipse fill.
     @location(4) @interpolate(flat) fill: u32,
+    // A fill's colour, or a sprite's or glyph's custom tint (0 for its palette tint), as `Rgba::packed`.
     @location(5) @interpolate(flat) rgba: u32,
 };
 
 @vertex
-fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32) -> VOut {
+fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(4) color: u32) -> VOut {
     var c = array<vec2<f32>, 6>(
         vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(1.0, 1.0),
         vec2(-1.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, 1.0));
@@ -56,13 +57,19 @@ fn vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1)
     o.tint = (packed >> 8u) & 0xffu;
     o.local = corner;
     // A fill carries its colour in `rect.x` and its shape in `rect.y`.
-    o.fill = select(0u, 1u + min(rect.y, 1u), ((packed >> 18u) & 1u) == 1u);
-    o.rgba = rect.x;
+    let fill = ((packed >> 18u) & 1u) == 1u;
+    o.fill = select(0u, 1u + min(rect.y, 1u), fill);
+    o.rgba = select(color, rect.x, fill);
     return o;
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
     return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+
+// `r | g << 8 | b << 16 | a << 24` as 0 to 1, unpacked by hand (the portable profile denies `unpack4x8unorm`).
+fn unpack_rgba(x: u32) -> vec4<f32> {
+    return vec4<f32>(vec4<u32>(x & 0xffu, (x >> 8u) & 0xffu, (x >> 16u) & 0xffu, x >> 24u)) / 255.0;
 }
 
 // Premultiplies in linear space; the pipeline blends with `One, OneMinusSrcAlpha`.
@@ -75,6 +82,12 @@ fn fs(i: VOut) -> @location(0) vec4<f32> {
         let f = unpack4x8unorm(i.rgba);
         let a = f.a * select(1.0, edge, i.fill == 2u);
         return vec4(srgb_to_linear(f.rgb) * a, a);
+    }
+    if (i.rgba != 0u) {
+        // A custom tint (CL contract rule 6): linear, with its alpha multiplying coverage.
+        let t = unpack_rgba(i.rgba);
+        let a = c.a * t.a;
+        return vec4(c.rgb * srgb_to_linear(t.rgb) * a, a);
     }
     return vec4(c.rgb * u.palette[i.tint & 15u].rgb * c.a, c.a);
 }

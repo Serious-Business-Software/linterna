@@ -6,7 +6,6 @@ use crate::draw_list::{
 };
 use crate::instance::SpriteInstance;
 use crate::mesh::MeshVertex;
-use crate::pipeline::palette_tint;
 use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;
@@ -225,6 +224,10 @@ pub struct Frame {
     /// Custom light colours (CL contract decision 3), index for index with `lights`: `Rgba::packed` for a light in
     /// `Color::Rgba`, 0 for "the palette index in `packed`". It may be shorter than `lights`; missing words are 0.
     pub light_colors: Vec<u32>,
+    /// Custom tints (CL contract decision 3), index for index with `sprites`: `Rgba::packed` for an atlas sprite or
+    /// glyph in `Color::Rgba`, 0 for "the palette index in `packed`" (fills carry their colour in `rect`). It may be
+    /// shorter than `sprites`; missing words are 0.
+    pub sprite_colors: Vec<u32>,
     /// The world occluder edges, relative to the camera in units, capped at `MAX_OCCLUDER_EDGES`.
     pub occluders: Vec<OccluderEdge>,
     /// Set when the frame drew more than `MAX_OCCLUDER_EDGES` edges. The frame's lights then render without
@@ -260,6 +263,7 @@ impl Default for Frame {
             font: None,
             lights: Vec::new(),
             light_colors: Vec::new(),
+            sprite_colors: Vec::new(),
             occluders: Vec::new(),
             occluders_overflowed: false,
             ambient: 255,
@@ -286,6 +290,7 @@ impl Frame {
         self.font = None;
         self.lights.clear();
         self.light_colors.clear();
+        self.sprite_colors.clear();
         self.occluders.clear();
         self.occluders_overflowed = false;
         self.ambient = 255;
@@ -813,6 +818,24 @@ fn push_lowered_shape(
     }
 }
 
+/// The palette index an atlas sprite or glyph packs for `color` and its colour word (CL contract rule 5: a custom
+/// colour packs `White` and its `Rgba::packed`), or `None` when it draws nothing (`Clear`, or alpha 0).
+fn atlas_tint(color: Color) -> Option<(u8, u32)> {
+    match color {
+        Color::Rgba(c) if c.a == 0 => None,
+        Color::Rgba(c) => Some((1, c.packed())),
+        c => c.palette_index().filter(|&n| n != 0).map(|n| (n, 0)),
+    }
+}
+
+/// Records the colour word of the atlas instance about to be pushed; a palette word (0) needs no entry.
+fn push_sprite_color(out: &mut Frame, word: u32) {
+    if word != 0 {
+        out.sprite_colors.resize(out.sprites.len(), 0);
+        out.sprite_colors.push(word);
+    }
+}
+
 fn push_fill(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
     let DrawItem::Fill {
         half, shape, color, ..
@@ -855,9 +878,9 @@ fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem)
         _ => return,
     };
     let half = [fx_units(half.x), fx_units(half.y)];
-    if *tint == Color::Clear || !visible(camera, rel, half) {
+    let Some((index, word)) = atlas_tint(*tint).filter(|_| visible(camera, rel, half)) else {
         return;
-    }
+    };
     let atlas = *out.atlas.get_or_insert(sprite.atlas());
     let Some(r) = sprite
         .rect(*frame)
@@ -883,11 +906,12 @@ fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem)
         return;
     }
     let pair = |a: u16, b: u16| u32::from(a) | u32::from(b) << 16;
+    push_sprite_color(out, word);
     out.sprites.push(AtlasInstance {
         pos: rel,
         half,
         rect: [pair(x, y), pair(w, h)],
-        packed: u32::from(r.page) | u32::from(palette_tint(*tint)) << 8 | u32::from(*flip_x) << 16,
+        packed: u32::from(r.page) | u32::from(index) << 8 | u32::from(*flip_x) << 16,
     });
 }
 
@@ -917,7 +941,7 @@ fn push_rect_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem
     out.shapes.push(SpriteInstance::transformed(
         rel,
         SpriteKind::Square as u8,
-        palette_tint(*color),
+        color.palette_index().unwrap_or(0),
         [q4(half[0]), q4(half[1])],
         angle,
         false,
@@ -941,9 +965,9 @@ fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawIt
     };
     let half = scaled_half(half, scale);
     let r = reach(half);
-    if *tint == Color::Clear || !visible(camera, rel, [r, r]) {
+    let Some((index, word)) = atlas_tint(*tint).filter(|_| visible(camera, rel, [r, r])) else {
         return;
-    }
+    };
     let atlas = *out.atlas.get_or_insert(sprite.atlas());
     let Some(rect) = sprite
         .rect(*frame)
@@ -952,12 +976,13 @@ fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawIt
         return;
     };
     let pair = |a: u16, b: u16| u32::from(a) | u32::from(b) << 16;
+    push_sprite_color(out, word);
     out.sprites.push(AtlasInstance::transformed(
         rel,
         half,
         [pair(rect.x, rect.y), pair(rect.w, rect.h)],
         rect.page,
-        palette_tint(*tint),
+        index,
         angle,
         [*flip_x, *flip_y],
     ));
@@ -988,7 +1013,7 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
         } => (text, font, px, color, align, max_width, Some(*effect)),
         _ => return,
     };
-    if *color == Color::Clear || *out.font.get_or_insert(*font) != *font {
+    if atlas_tint(*color).is_none() || *out.font.get_or_insert(*font) != *font {
         return;
     }
     let Some(laid) = font.layout(*px, text, *max_width, *align) else {
@@ -1030,9 +1055,9 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
     };
     passes[count] = ([0.0; 2], *color);
     for &(shift, tint) in &passes[..=count] {
-        if tint == Color::Clear {
+        let Some((index, word)) = atlas_tint(tint) else {
             continue;
-        }
+        };
         for g in &laid.glyphs {
             let half = [g.width as f32 / 2.0, g.height as f32 / 2.0];
             let corner = [
@@ -1044,11 +1069,12 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
                 continue;
             }
             let pair = |a: u32, b: u32| (a & 0xffff) | (b & 0xffff) << 16;
+            push_sprite_color(out, word);
             out.sprites.push(AtlasInstance {
                 pos: center,
                 half,
                 rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
-                packed: u32::from(palette_tint(tint)) << 8 | GLYPH_PAGE_BIT | u32::from(g.font),
+                packed: u32::from(index) << 8 | GLYPH_PAGE_BIT | u32::from(g.font),
             });
         }
     }

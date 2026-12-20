@@ -116,6 +116,9 @@ pub struct SpriteRenderer {
     pages_stale: bool,
     shape_instances: Instances,
     atlas_instances: Instances,
+    /// The atlas instances' colour words (`Frame::sprite_colors`, zero-padded), vertex slot 1 of the atlas pipelines
+    /// and slot 2 of the atlas material families.
+    sprite_colors: Instances,
     lighting: Lighting,
     /// Quality tier for lighting effects: `Full` draws soft shadow edges, `Reduced` draws hard shadows only.
     quality: Quality,
@@ -270,6 +273,22 @@ impl SpriteRenderer {
                     make_pipeline_stepped(device, layout, &module, step, attributes, target)
                 })
             };
+        // The atlas pipelines also read each instance's colour word (`Frame::sprite_colors`) from slot 1.
+        let color_attr = color_word_attribute(4);
+        let tinted = |module: wgpu::ShaderModule| {
+            BLEND_MODES.map(|mode| {
+                let buffers = [
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: ATLAS_INSTANCE_BYTES,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: atlas,
+                    }),
+                    Some(color_word_layout(&color_attr)),
+                ];
+                let target = blend_target(target_format, mode, false);
+                make_pipeline_buffers(device, &pipeline_layout, &module, &buffers, target)
+            })
+        };
         let instance = wgpu::VertexStepMode::Instance;
         let shapes = blended(
             shader(wgpu::include_wgsl!("shaders/sprite.wgsl")),
@@ -277,24 +296,15 @@ impl SpriteRenderer {
             quad,
             true,
         );
-        let sprites = blended(
-            shader(wgpu::include_wgsl!("shaders/atlas.wgsl")),
-            (ATLAS_INSTANCE_BYTES, instance),
-            atlas,
-            false,
-        );
+        let sprites = tinted(shader(wgpu::include_wgsl!("shaders/atlas.wgsl")));
         let transformed_shapes = blended(
             shader(wgpu::include_wgsl!("shaders/shape_transform.wgsl")),
             (INSTANCE_BYTES, instance),
             quad,
             true,
         );
-        let transformed_sprites = blended(
-            shader(wgpu::include_wgsl!("shaders/atlas_transform.wgsl")),
-            (ATLAS_INSTANCE_BYTES, instance),
-            atlas,
-            false,
-        );
+        let transformed_sprites =
+            tinted(shader(wgpu::include_wgsl!("shaders/atlas_transform.wgsl")));
         let targets = blended(
             shader(wgpu::include_wgsl!("shaders/target.wgsl")),
             (TARGET_INSTANCE_BYTES, instance),
@@ -353,6 +363,7 @@ impl SpriteRenderer {
             pages_stale: false,
             shape_instances: Instances::new(device, INSTANCE_BYTES),
             atlas_instances: Instances::new(device, ATLAS_INSTANCE_BYTES),
+            sprite_colors: Instances::new(device, COLOR_WORD_BYTES),
             lighting,
             quality: Quality::Full,
             target_size: [0, 0],
@@ -524,6 +535,8 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.meshes));
         self.textured_vertices
             .upload(gpu, bytemuck::cast_slice(&frame.textured));
+        let words = padded_words(&frame.sprite_colors, frame.sprites.len());
+        self.sprite_colors.upload(gpu, bytemuck::cast_slice(&words));
         let sets = [(&frame.sprite_params, frame.sprites.len())];
         let sets = sets
             .into_iter()
@@ -707,6 +720,9 @@ impl SpriteRenderer {
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
             pass.set_vertex_buffer(0, buffer.buffer.slice(..));
+            if matches!(pipe, Pipe::Atlas | Pipe::TransformedAtlas) {
+                pass.set_vertex_buffer(1, self.sprite_colors.buffer.slice(..));
+            }
             pass.draw(0..6, range.clone());
         }
     }
@@ -771,6 +787,9 @@ impl SpriteRenderer {
         pass.set_bind_group(2, &shade.camera(gpu, &self.uniforms[s]), &[]);
         pass.set_vertex_buffer(0, instances.buffer.slice(..));
         pass.set_vertex_buffer(1, extra.buffer.slice(..));
+        if family != Family::Target {
+            pass.set_vertex_buffer(2, self.sprite_colors.buffer.slice(..));
+        }
         pass.draw(0..6, range.clone());
         true
     }

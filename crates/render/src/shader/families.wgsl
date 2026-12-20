@@ -42,7 +42,7 @@ fn ln_srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
 
 // Atlas sprites and fills (`AtlasInstance`), placed and snapped as `atlas.wgsl` places them.
 @vertex
-fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>) -> LnFamilyVary {
+fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>, @location(6) color: u32) -> LnFamilyVary {
     let corner = ln_corner(vi);
     var t = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
     if (((packed >> 16u) & 1u) == 1u) { t.x = 1.0 - t.x; }
@@ -62,7 +62,12 @@ fn ln_atlas_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @lo
     o.pos = vec4(p, 0.0, 1.0);
     o.uv = t;
     o.source_uv = select(texel / vec2<f32>(textureDimensions(ln_source_tex)), t, fill);
-    o.tint = select(vec4(ln_camera.palette[(packed >> 8u) & 15u].rgb, 1.0), vec4(ln_srgb_to_linear(f.rgb) * f.a, f.a), fill);
+    // A fill's colour, a custom tint (the instance's colour word, CL contract rule 6) or the palette tint, as
+    // premultiplied linear.
+    let k = ln_unpack(color);
+    let custom_tint = vec4(ln_srgb_to_linear(k.rgb) * k.a, k.a);
+    let tint = select(vec4(ln_camera.palette[(packed >> 8u) & 15u].rgb, 1.0), custom_tint, color != 0u);
+    o.tint = select(tint, vec4(ln_srgb_to_linear(f.rgb) * f.a, f.a), fill);
     o.custom = custom;
     o.local = corner;
     o.shape = select(0u, 2u * min(rect.y, 1u), fill);
@@ -87,7 +92,7 @@ fn ln_turn(v: vec2<f32>, angle: u32) -> vec2<f32> {
 
 // Turned and scaled atlas sprites (`AtlasInstance` with the transformed packing), as `atlas_transform.wgsl`.
 @vertex
-fn ln_transformed_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>) -> LnFamilyVary {
+fn ln_transformed_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32>, @location(1) half: vec2<f32>, @location(2) rect: vec2<u32>, @location(3) packed: u32, @location(5) custom: vec4<f32>, @location(6) color: u32) -> LnFamilyVary {
     let corner = ln_corner(vi);
     var t = vec2(corner.x * 0.5 + 0.5, 0.5 - corner.y * 0.5);
     if (((packed >> 12u) & 1u) == 1u) { t.x = 1.0 - t.x; }
@@ -99,7 +104,8 @@ fn ln_transformed_vs(@builtin(vertex_index) vi: u32, @location(0) ipos: vec2<f32
     o.pos = vec4((ipos + local) * ln_camera.scale, 0.0, 1.0);
     o.uv = t;
     o.source_uv = (xy + t * wh) / vec2<f32>(textureDimensions(ln_source_tex));
-    o.tint = vec4(ln_camera.palette[(packed >> 8u) & 0xfu].rgb, 1.0);
+    let k = ln_unpack(color);
+    o.tint = select(vec4(ln_camera.palette[(packed >> 8u) & 0xfu].rgb, 1.0), vec4(ln_srgb_to_linear(k.rgb) * k.a, k.a), color != 0u);
     o.custom = custom;
     o.local = corner;
     o.shape = 0u;
