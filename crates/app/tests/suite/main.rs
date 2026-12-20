@@ -166,6 +166,8 @@ mod pong_audio_live_pan;
 mod pong_audio_proof;
 #[path = "../pong_sounds.rs"]
 mod pong_sounds;
+#[path = "../query_front_ends.rs"]
+mod query_front_ends;
 #[path = "../render_goldens_and_capture_plan.rs"]
 mod render_goldens_and_capture_plan;
 #[path = "../repl.rs"]

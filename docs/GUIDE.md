@@ -398,6 +398,27 @@ An agent does the same in one call: the `repro` command of `linterna repl` and `
 
 In code, `linterna::repro` has the same pieces: `BugBundle`, `reproduce` and `check`, and `state_at`, `hash_at` and `expect`, which generated tests call.
 
+## Asking questions of a replay
+
+A saved replay can answer questions without anyone watching it: where the player was stuck, every tick the score changed, why an enemy turned left at tick 1200. The `query` command of `linterna repl` and `linterna mcp` re-runs the replay from tick 0, checks every tick against the recording (a query never changes the simulation, and a replay that no longer matches answers nothing) and answers each question with ticks and values plus a one-line summary per question:
+
+```json
+{"command": "query", "path": "run.json", "questions": [{"name": "stuck", "stuck": {"pointer": "/player/pos", "seconds": 5}}, {"name": "score", "changed": "/scores"}]}
+```
+
+A question is one of `changed`, `stuck`, `when`, `events`, `values` and `probes`, with optional `from` and `to` ticks around them all; `docs/AGENT-INTERFACE.md` lists each one's fields and answer. A reported tick is the one `load` opens, so `load` at a match's tick shows that moment.
+
+What the state does not hold, such as what an enemy saw before it chose, a game publishes as a probe. `ctx.probe(kind, id, closure)` names the decision (`"wanderer.step"`), which one made it (the wanderer's index) and a closure building its JSON. The closure runs only while a query asks about that probe; in play, tests and every other run the call does one check and nothing else, and a probe is never hashed or recorded. Lantern's wanderers do this:
+
+```rust
+let to = wanderer_step(&s.maze, at, came_from, target, r);
+ctx.probe("wanderer.step", i as u32, || {
+    json!({"at": at, "came_from": came_from, "target": target, "roll": r, "chose": to})
+});
+```
+
+`json` is `linterna::game::probe::json` (the `serde_json` macro), so a game needs no other dependency for it. A probe must only read: capture shared references and touch no global or interior-mutable state. A probe that changes the state makes the query fail as a replay that no longer matches. Ask for `{"probes": {}}` to see every kind a game probes, then narrow by `kind` and `id`.
+
 ## The debug overlay
 
 Every game gets a debug overlay for free. Press F3 in the window or the web player to show a small panel in the top-left corner with the frame time (median and 99th percentile), the time one sim tick takes, ticks run per second, the number of items the game drew, the current tick and the first eight hex digits of the state hash. Press F3 again to hide it. `linterna::play(config).debug_overlay(true)` starts it shown.

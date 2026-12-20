@@ -57,7 +57,8 @@ drives them with an optional `ui` action such as {\"activate\": \"menu.play\"} (
 goals file (by `path` or inline as `goals`) with a game's bots (listed by `games`) and answers with the report's goal \
 table and kept replays, which `load` opens at their `tick`. `query` asks questions of a replay file, such as \
 {\"changed\": \"/scores\"} for every tick a value changed or {\"stuck\": {\"pointer\": \"/pos\", \"seconds\": 5}} \
-for where a value stayed put, and answers with ticks and values and a summary. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
+for where a value stayed put (also `when`, `events`, `values`, and `probes` for the decision details a game \
+publishes), and answers with ticks and values and a summary. Every path resolves inside the server's root. Errors name the problem and list the valid choices.";
 
 /// The variant of a tagged-enum schema whose `tag` property is the constant `name`, with the enum's `$defs` added
 /// so its references resolve.

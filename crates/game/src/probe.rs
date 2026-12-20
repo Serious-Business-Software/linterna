@@ -7,6 +7,9 @@
 
 use serde_json::Value;
 
+/// So a game can build probe values without depending on `serde_json` itself.
+pub use serde_json::json;
+
 /// The most filters one log holds (one per `probes` question).
 pub const MAX_PROBE_FILTERS: usize = 32;
 /// The most probes a filter keeps per tick; the rest are counted as dropped.

@@ -1,6 +1,7 @@
 //! Lantern's state and rules. Positions are maze cells (`y * width + x`, from the top-left).
 
 use crate::maze::{EAST, Maze, NORTH, SOUTH, WEST};
+use game::probe::json;
 use game::{Inputs, TickCtx, buttons};
 use serde::Serialize;
 
@@ -282,12 +283,20 @@ pub fn wanderer_step(
         .copied()
 }
 
-fn move_wanderer(s: &mut LanternState, i: usize, ctx: &TickCtx) {
+fn move_wanderer(s: &mut LanternState, i: usize, ctx: &mut TickCtx) {
     let w = &s.wanderers[i];
     if w.mover.next.is_none() {
         let at = w.mover.at;
         let r = ctx.rand(WANDER, i as u32);
-        let to = wanderer_step(&s.maze, at, w.came_from, w.target, r);
+        let (came_from, target) = (w.came_from, w.target);
+        let to = wanderer_step(&s.maze, at, came_from, target, r);
+        // What a replay query sees of this choice (`{"probes": {"kind": "wanderer.step"}}`): where it stood, the cell
+        // it avoids, the noise it heads for, its random roll and the cell it chose (null when it stays).
+        ctx.probe(
+            "wanderer.step",
+            i as u32,
+            || json!({"at": at, "came_from": came_from, "target": target, "roll": r, "chose": to}),
+        );
         let w = &mut s.wanderers[i];
         if w.target == Some(at) {
             w.target = None;
