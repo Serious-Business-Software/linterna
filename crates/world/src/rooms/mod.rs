@@ -8,6 +8,7 @@
 mod check;
 mod graph;
 mod place;
+mod reach;
 mod recipe;
 mod stitch;
 mod template;
@@ -15,6 +16,7 @@ mod template;
 pub use check::TemplateSet;
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
 pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};
+pub use reach::{MAX_REACH_MOVES, Reach, ReachGrid};
 pub use recipe::{
     Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
     Platformer, Range, Recipe, Step, TableEntry,

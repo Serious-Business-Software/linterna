@@ -10016,3 +10016,13 @@ First failing test: `crates/world/tests/rooms_stitch.rs` (stitched tiles equal t
 Results: `cargo test -p world --test world_tests rooms_` (24 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-6] Moves and search for traversability
+
+Plan: room generator contract rules 20 to 23. `ReachGrid::new(tiles, rooms, area, movement)` classifies every cell of `area` (cells outside the room rectangles count as solid, over 2^20 cells is a `Failure::Reach`): `fits` when the player's `height` cells are open, a node when it stands on solid (platformer) or fits (top-down), a wall cell when `wall_jump` and it touches solid on a side, and per column the landing and catch cell below each cell. `search(start)` is a breadth-first search over rule 23's moves (top-down: up, left, right, down; platformer: a wall cell first lets go to the landing below it and only pushes away from its wall, then for each rise `u` up to `jump_height` the catch straight up for non-wall sources and the catches `d = 1..=jump_distance + dash + 1` tiles to each side while the row stays open), keeping every move (capped at 2^24) and the step count of each reached node. Start, targets, `two_way` and the fit checks against rooms are PG-6b.
+
+First failing test: `crates/world/tests/rooms_reach.rs` (on hand-drawn maps: a ledge exactly `jump_height` up is reached and one higher is not; a gap of `jump_distance + dash` columns is crossed and one wider is not; headroom for `height`; falls of any depth; cells outside the rooms are solid; a two-tile shaft climbs only with `wall_jump`; a single wall never climbs; narrow shafts and wall slides still fall with `wall_jump`; breadth-first step counts, kept moves, top-down neighbours and the cell limit). On the parent it does not compile (`E0432`, no `ReachGrid` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (32 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
