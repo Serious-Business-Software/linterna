@@ -1,8 +1,9 @@
 //! Pure-Rust stereo bus mixer with linear resampling, mono equal-power panning, and stereo balance.
 
+use crate::backend::DirectedCmd;
 use crate::effects::{BusEffects, Effect, bus_index};
 use crate::sound::{SoundData, clamp_finite};
-use crate::stream::{StreamDecoder, StreamedSound};
+use crate::stream::{PcmSource, StreamDecoder, StreamedSound};
 use serde::{Deserialize, Serialize};
 use std::{f32::consts::FRAC_PI_4, sync::Arc};
 
@@ -260,6 +261,84 @@ impl StreamVoice {
     }
 }
 
+/// A voice reading a directed `PcmSource` at the source's own rate, resampled to the mixer's rate with the
+/// `StreamVoice` step logic. The source's ring fills silence on underrun and ends only when it is ended and
+/// drained, so an empty ring keeps the voice alive.
+struct DirectedVoice {
+    id: u32,
+    source: PcmSource,
+    params: PlayParams,
+    frac: f64,
+    a: Option<[f32; 2]>,
+    b: Option<[f32; 2]>,
+}
+
+impl DirectedVoice {
+    fn new(id: u32, source: PcmSource, params: PlayParams) -> DirectedVoice {
+        source.set_looping(params.looping);
+        let mut voice = DirectedVoice {
+            id,
+            source,
+            params,
+            frac: 0.0,
+            a: None,
+            b: None,
+        };
+        voice.prime();
+        voice
+    }
+
+    /// Reads the next stereo frame from the source, or `None` once it is ended and drained.
+    fn next_frame(&mut self) -> Option<[f32; 2]> {
+        let mut pair = [0.0f32; 2];
+        match self.source.read(&mut pair) {
+            2 => Some([
+                clamp_finite(pair[0], -1.0, 1.0),
+                clamp_finite(pair[1], -1.0, 1.0),
+            ]),
+            _ => None,
+        }
+    }
+
+    /// Drops the interpolation state and reads two fresh frames, as at the start and after a seek.
+    fn prime(&mut self) {
+        self.frac = 0.0;
+        self.a = self.next_frame();
+        self.b = match self.a {
+            Some(_) => self.next_frame(),
+            None => None,
+        };
+    }
+
+    /// Mixes into `out` like `StreamVoice` mixes a streamed sound; false once the source is ended and drained.
+    /// A paused source plays silence and consumes nothing.
+    fn mix(&mut self, out: &mut [f32], out_rate: u32, volumes: BusVolumes) -> bool {
+        if self.source.paused() {
+            return true;
+        }
+        let step = f64::from(self.source.sample_rate().max(1)) / f64::from(out_rate.max(1));
+        let gain = volumes.effective(self.params.bus) * clamp_unit(self.params.volume);
+        let pan = stereo_balance_gains(self.params.pan).map(|p| p * gain);
+        for chunk in out.chunks_exact_mut(2) {
+            let Some(a) = self.a else { return false };
+            let (b, f) = (self.b.unwrap_or(a), self.frac as f32);
+            for c in 0..2 {
+                chunk[c] += (a[c] + (b[c] - a[c]) * f) * pan[c];
+            }
+            self.frac += step;
+            while self.frac >= 1.0 && self.a.is_some() {
+                self.frac -= 1.0;
+                self.a = self.b;
+                self.b = match self.b {
+                    Some(_) => self.next_frame(),
+                    None => None,
+                };
+            }
+        }
+        self.a.is_some()
+    }
+}
+
 pub struct Mixer {
     sample_rate: u32,
     volumes: BusVolumes,
@@ -268,6 +347,7 @@ pub struct Mixer {
     next_voice_seq: u64,
     streams: Vec<StreamVoice>,
     music_stream: Option<StreamVoice>,
+    directed: Vec<DirectedVoice>,
     effects: [BusEffects; 3],
 }
 
@@ -287,6 +367,7 @@ impl Mixer {
             next_voice_seq: 0,
             streams: Vec::with_capacity(MAX_STREAMS),
             music_stream: None,
+            directed: Vec::with_capacity(Self::MAX_DIRECTED),
             effects: std::array::from_fn(|_| BusEffects::default()),
         }
     }
@@ -322,6 +403,53 @@ impl Mixer {
     /// Streamed voices playing, music included.
     pub fn active_streams(&self) -> usize {
         self.streams.len() + usize::from(self.music_stream.is_some())
+    }
+
+    /// The most directed voices the mixer plays at once; a new id beyond this evicts the oldest.
+    pub const MAX_DIRECTED: usize = 4;
+
+    /// Starts or replaces directed voice `id`: `params.bus` routes it, `params.volume` scales it and
+    /// `params.looping` sets the source's looping. When every directed voice is in use and `id` is new, the
+    /// oldest directed voice is evicted and its source dropped.
+    pub fn play_directed(&mut self, id: u32, source: PcmSource, params: PlayParams) {
+        let voice = DirectedVoice::new(id, source, params);
+        if let Some(slot) = self.directed.iter_mut().find(|v| v.id == id) {
+            *slot = voice;
+            return;
+        }
+        if self.directed.len() >= Self::MAX_DIRECTED {
+            self.directed.remove(0);
+        }
+        self.directed.push(voice);
+    }
+
+    /// Applies a control to directed voice `id`: `Start` is ignored, `Stop` removes the voice, `Seek` drops the
+    /// voice's interpolation state so the next block starts at the new origin, and the rest reach the source or
+    /// the voice's volume.
+    pub fn control_directed(&mut self, id: u32, cmd: DirectedCmd) {
+        if cmd == DirectedCmd::Stop {
+            self.directed.retain(|v| v.id != id);
+            return;
+        }
+        let Some(voice) = self.directed.iter_mut().find(|v| v.id == id) else {
+            return;
+        };
+        match cmd {
+            DirectedCmd::Start { .. } | DirectedCmd::Stop => {}
+            DirectedCmd::Pause => voice.source.pause(),
+            DirectedCmd::Resume => voice.source.resume(),
+            DirectedCmd::Seek(frame) => {
+                voice.source.seek(frame);
+                voice.prime();
+            }
+            DirectedCmd::Loop(looping) => voice.source.set_looping(looping),
+            DirectedCmd::Volume(volume) => voice.params.volume = clamp_unit(volume),
+        }
+    }
+
+    /// Directed voices playing.
+    pub fn active_directed(&self) -> usize {
+        self.directed.len()
     }
     /// Current output sample rate in Hz.
     pub fn sample_rate(&self) -> u32 {
@@ -536,7 +664,10 @@ impl Mixer {
         self.volumes.get(bus)
     }
     pub fn active_voices(&self) -> usize {
-        self.voices.len() + usize::from(self.music.is_some()) + self.active_streams()
+        self.voices.len()
+            + usize::from(self.music.is_some())
+            + self.active_streams()
+            + self.directed.len()
     }
     pub fn voice_capacity(&self) -> usize {
         self.voices.capacity()
@@ -556,6 +687,7 @@ impl Mixer {
             self.music_stream = None;
         }
         self.streams.retain_mut(|s| s.mix(out, r, v));
+        self.directed.retain_mut(|d| d.mix(out, r, v));
         let mut i = 0;
         while i < self.voices.len() {
             if mix_voice(&mut self.voices[i], out, r, v) {
@@ -586,6 +718,8 @@ impl Mixer {
             }
             self.streams
                 .retain_mut(|s| s.mix(bus_buf(s.params.bus, chunk, mb, sb), r, unit_vols));
+            self.directed
+                .retain_mut(|d| d.mix(bus_buf(d.params.bus, chunk, mb, sb), r, unit_vols));
             let mut i = 0;
             while i < self.voices.len() {
                 let dst = bus_buf(self.voices[i].params.bus, chunk, mb, sb);

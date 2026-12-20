@@ -16,6 +16,8 @@ mod decode;
 mod decode_panic_guard;
 #[path = "../devices_disabled_delegation.rs"]
 mod devices_disabled_delegation;
+#[path = "../directed_stream.rs"]
+mod directed_stream;
 #[path = "../events.rs"]
 mod events;
 #[path = "../mixer.rs"]
