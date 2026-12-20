@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! The game API: a deterministic `Game` trait, its inputs, tick context, state hasher and draw list.
 
+pub mod a11y;
 pub mod anim;
 pub mod camera;
 pub mod ctx;
@@ -309,6 +310,11 @@ pub trait Game: Sized {
     /// The game's high-score tables, reported from `tick` by index with `TickCtx::submit_score`. The default is
     /// none. Sessions never read it.
     fn score_tables() -> &'static [progress::ScoreTable] {
+        &[]
+    }
+    /// Declares event-to-announcement rules resolved by the host via `locale::Catalog`. When the same `event`
+    /// appears more than once, the last entry wins. Sessions, hashing and replays never read it.
+    fn announcements() -> &'static [a11y::Announcement] {
         &[]
     }
 }

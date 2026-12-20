@@ -10859,3 +10859,13 @@ First failing test: none (documentation only). Reviewed adversarially across 3 r
 Results: verified `accesskit 0.25.2`, `accesskit_winit 0.34.3`, `accesskit_macos ^0.27.3`, `accesskit_windows ^0.35.3`, `accesskit_unix ^0.24.2`, `accesskit_ios ^0.3.0`, and `accesskit_android ^0.10.0` against crates.io metadata and upstream source; all MIT or Apache-2.0 licensed, MSRV 1.87, matching `winit = "=0.30.13"`. Web has no AccessKit adapter and uses a custom DOM/ARIA mirror. Neither `ios_native` nor `android_native` needs changes or new `unsafe` code.
 
 Gate flags: `--no-test-reason "docs only: screen reader contract"`.
+
+## [SR-1a] Announcement types, spatial_side, and Game::announcements
+
+Plan: add `crates/game/src/a11y.rs` defining `Politeness`, `A11yRole`, `SpatialRange`, `SoundSide`, `OutOfRange`, `Announcement`, and `spatial_side` (exact integer `u128` distance check before `half_width <= 0`, `unsigned_abs()` avoiding `i64::MIN` overflow, `34 / 100` pan ratio matching `SIDE_PAN`), and add optional `Game::announcements() -> &'static [a11y::Announcement]` defaulting to `&[]`. Zero changes to sim state, hashing, or replay format.
+
+First failing test: `crates/game/tests/game_a11y_announcements_and_spatial.rs` (failed to compile on parent: `E0432` unresolved import `game::a11y`, `E0407` method `announcements` not a member of `Game`).
+
+Results: all 3 tests in `game_a11y_announcements_and_spatial` pass; `cargo clippy -p game --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.
