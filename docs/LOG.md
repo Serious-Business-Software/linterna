@@ -9878,3 +9878,11 @@ Fail, not warn: a shared temp path does not fail the step that adds it. It fails
 Results: `gate_shared_temp_path` passes (7 tests) and `gate_hang_guard` still passes (5); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [GG-3] The test rules in PROCESS.md
+
+Plan: last step of the gate-guards lane. `docs/PROCESS.md` gains section 6.1j, the two test rules GG-1 and GG-2 enforce: a new test must fail fast on the parent, not hang (the limit, its flag, what makes a test hang and how to bound a wait), and each test gets its own temp path (why the process id is not enough, what the check flags, how to build a path, what the check cannot see, and why it fails rather than warns). Docs only.
+
+First failing test: none, docs only.
+
+Gate flags: `--no-test-reason "docs only: PROCESS.md 6.1j states the test rules GG-1 and GG-2 enforce"`.
