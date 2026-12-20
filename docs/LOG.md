@@ -9946,3 +9946,13 @@ First failing test: `crates/render/tests/shape_colors_draw.rs` (`Rect` and `Circ
 Results: `cargo test -p render -p game` (render 377, game 488 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-0] Room generator contract
+
+Plan: a deterministic level generator that stitches hand-made Tiled room templates into one level from a seed and a per-biome JSON recipe, as a reusable engine feature for roguelites and metroidvanias (the next showcase game, in its own repository, will consume it). The contract, `docs/superpowers/specs/2026-12-20-room-generator-contract.md`, puts it in `world::rooms` behind the existing `import` feature (no new crate or dependency): the template format (tags, collision and art layers, variant layers, doors on closed edges, spawns, loot and markers), the recipe (main path, corridors, branches, required counts, selection tables, decoration passes, movement profile), the algorithm (graph, eager-draw placement of rooms abutting at matching doors, stitching into chunked `TileMap`s, seals, per-room streams), a box-model platformer traversability check (rise, travel, landing or wall catch, two-way reach), bounded retries with derived sub-seeds and a clear `NoLayout` error, the digest with exact encodings, the JSON summary, the `linterna rooms generate`, `sweep` and `bench` commands, limits, a performance budget and 19 conformance tests over steps PG-1 to PG-10. Three adversarial review rounds by a fresh subagent: round 1 found 12 issues (draw order ambiguity, edge leaks between rooms, jump model off-by-ones, unbounded work, JSON key order, external tilesets, step sizes), round 2 found a wall-jump bug (a player caught on a wall could never come down) and a memory bound for the reverse search, round 3 passed it with two clarifications, applied.
+
+First failing test: none; docs only.
+
+Results: as above.
+
+Gate flags: `--no-test-reason "docs only: the room generator contract and its LOG entry"`.
