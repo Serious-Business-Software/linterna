@@ -373,6 +373,7 @@ fn template(objects: Vec<TemplateObject>) -> RoomTemplate {
             variant: None,
             tiles,
         }],
+        one_way: Default::default(),
         doors: Vec::new(),
         objects,
         variant_weights: BTreeMap::new(),

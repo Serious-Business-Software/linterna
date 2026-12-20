@@ -54,6 +54,7 @@ fn template(id: &str, tag: &str, sides: &[Side]) -> RoomTemplate {
         seal_tile: 7,
         tileset: None,
         layers: vec![],
+        one_way: Default::default(),
         doors,
         objects: vec![
             object(ObjectKind::Spawn, "spawn", 2, Some("foes"), None),

@@ -24,6 +24,7 @@ fn template(
         seal_tile: 1,
         tileset: None,
         layers: vec![],
+        one_way: Default::default(),
         doors: doors
             .iter()
             .map(|&(side, offset, width, kind)| Door {

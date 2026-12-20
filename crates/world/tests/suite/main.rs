@@ -114,6 +114,8 @@ mod rooms_generate;
 mod rooms_graph;
 #[path = "../rooms_one_room.rs"]
 mod rooms_one_room;
+#[path = "../rooms_one_way.rs"]
+mod rooms_one_way;
 #[path = "../rooms_place.rs"]
 mod rooms_place;
 #[path = "../rooms_preview.rs"]

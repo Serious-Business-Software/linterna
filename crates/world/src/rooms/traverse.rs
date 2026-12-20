@@ -197,8 +197,8 @@ fn empty(_: u32, _: ChunkCoord) -> Chunk {
 
 /// Rule 9's fit check for one template: its `player` spawns and `waypoint`s must fit the
 /// player and, in a platformer, land inside the template. Each object is checked against the
-/// collision layers that are not variants plus those of its own option; cells outside the
-/// template are open.
+/// collision layers that are not variants plus those of its own option, one-way ledges as
+/// ledges; cells outside the template are open.
 pub fn check_spots(t: &RoomTemplate, movement: Movement) -> Result<(), String> {
     let height = match movement {
         Movement::None => return Ok(()),
@@ -217,19 +217,16 @@ pub fn check_spots(t: &RoomTemplate, movement: Movement) -> Result<(), String> {
             .iter()
             .filter(|l| l.collision && (l.variant.is_none() || l.variant == o.variant));
         for l in layers {
-            for (i, _) in l.tiles.iter().enumerate().filter(|&(_, &id)| id != 0) {
+            for (i, &id) in l.tiles.iter().enumerate().filter(|&(_, &id)| id != 0) {
                 let at = TileCoord {
                     x: (i as u32 % w) as i32,
                     y: (i as u32 / w) as i32,
                 };
-                tiles.set(
-                    at,
-                    Tile {
-                        id: 1,
-                        solid: true,
-                        opaque: true,
-                    },
-                );
+                let solid = !t.one_way.contains(&id);
+                if solid || !tiles.get(at).solid {
+                    let opaque = solid;
+                    tiles.set(at, Tile { id, solid, opaque });
+                }
             }
         }
         let min = TileCoord { x: -1, y: -height };

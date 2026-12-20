@@ -6,6 +6,7 @@ use std::path::Path;
 use super::template::MAX_WEIGHT;
 use super::{
     Door, MAX_DOOR_WIDTH, MAX_TEMPLATE_SIDE, MIN_TEMPLATE_SIDE, RoomError, RoomTemplate, Side,
+    TemplateLayer,
 };
 use crate::import::TiledMap;
 
@@ -14,6 +15,7 @@ const MAX_OBJECTS: usize = 1024;
 const MAX_LAYERS: usize = 64;
 const MAX_GROUPS: usize = 16;
 const MAX_TEMPLATES: usize = 1024;
+const MAX_ONE_WAY: usize = 256;
 
 impl RoomTemplate {
     /// Checks rules 2 to 7 on a template built in code.
@@ -55,6 +57,12 @@ impl RoomTemplate {
         let weight_ok = |v: u32| (1..=MAX_WEIGHT as u32).contains(&v);
         if !weight_ok(self.weight) || self.seal_tile == 0 {
             return Err("weight must be 1 to 1000 and seal_tile 1 to 65535".into());
+        }
+        if self.one_way.len() > MAX_ONE_WAY || self.one_way.contains(&0) {
+            return Err("one_way_tiles lists at most 256 tile ids, none 0".into());
+        }
+        if self.one_way.contains(&self.seal_tile) {
+            return Err("seal_tile cannot be a one-way tile".into());
         }
         if self.layers.len() > MAX_LAYERS
             || self.doors.len() > MAX_DOORS
@@ -102,7 +110,8 @@ impl RoomTemplate {
         self.check_edges(&doors)
     }
 
-    /// Rule 5a: edges are closed except at doors, and no collision layer covers a door.
+    /// Rule 5a: edges are closed (by tiles that are not one-way) except at doors, and no
+    /// collision layer covers a door.
     fn check_edges(&self, doors: &BTreeSet<[u32; 2]>) -> Result<(), String> {
         let [w, h] = self.size;
         let at = |[x, y]: [u32; 2]| (y * w + x) as usize;
@@ -116,7 +125,9 @@ impl RoomTemplate {
             .flat_map(|x| [[x, 0], [x, h - 1]])
             .chain((1..h - 1).flat_map(|y| [[0, y], [w - 1, y]]));
         for cell in edge.filter(|c| !doors.contains(c)) {
-            let solid = collision().any(|l| l.variant.is_none() && l.tiles[at(cell)] != 0);
+            let id = |l: &&TemplateLayer| l.tiles[at(cell)];
+            let solid = collision()
+                .any(|l| l.variant.is_none() && id(&l) != 0 && !self.one_way.contains(&id(&l)));
             if !solid {
                 return Err(format!("edge cell {cell:?} is open outside a door"));
             }

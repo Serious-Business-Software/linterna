@@ -31,6 +31,11 @@ pub fn decorate(level: &mut Level, passes: &[DecorPass]) {
         let out = x < 0 || y < 0 || x >= w as i64 || y >= i64::from(b.size[1]);
         out || !inside[y as usize * w + x as usize] || level.tiles.get(c).solid
     };
+    // One-way ledges take no scatter and count as floor for the cell above them.
+    let ledge = |c: TileCoord| {
+        let t = level.tiles.get(c);
+        !t.solid && t.id != 0
+    };
     let near = |c: TileCoord, dx: i32, dy: i32| {
         solid(TileCoord {
             x: c.x + dx,
@@ -49,14 +54,14 @@ pub fn decorate(level: &mut Level, passes: &[DecorPass]) {
                 let map = level.layers.get(layer);
                 for c in level.rooms.iter().flat_map(|r| cells(r.rect)) {
                     let fits = match on {
-                        DecorOn::Floor => near(c, 0, 1),
+                        DecorOn::Floor => near(c, 0, 1) || ledge(TileCoord { y: c.y + 1, ..c }),
                         DecorOn::Ceiling => near(c, 0, -1),
                         DecorOn::Wall => near(c, -1, 0) || near(c, 1, 0),
                         DecorOn::Open => true,
                     };
                     // Rooms never overlap, so a pass meets each cell once.
                     let taken = map.is_some_and(|m| m.get(c).id != 0);
-                    if solid(c) || !fits || taken {
+                    if solid(c) || ledge(c) || !fits || taken {
                         continue;
                     }
                     let r = rand(

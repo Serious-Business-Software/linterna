@@ -96,6 +96,9 @@ pub struct RoomTemplate {
     pub seal_tile: u16,
     pub tileset: Option<String>,
     pub layers: Vec<TemplateLayer>,
+    /// Collision tile ids that are one-way ledges: passable from below and from the side,
+    /// standable from above, droppable through.
+    pub one_way: BTreeSet<u16>,
     pub doors: Vec<Door>,
     pub objects: Vec<TemplateObject>,
     /// The weight of each `(group, option)`.
@@ -114,6 +117,25 @@ fn int(props: &PropertyMap, key: &str, default: i64, max: i64) -> Result<i64, St
         None => Ok(default),
         Some(PropertyValue::Int(v)) if (1..=max).contains(v) => Ok(*v),
         Some(_) => Err(format!("property {key:?} must be an int from 1 to {max}")),
+    }
+}
+
+/// The one-way tile ids: the map's `one_way_tiles` property, else the tileset's, as an int or a
+/// comma-separated string of ids 1 to 65535.
+fn one_way(map: &TiledMap) -> Result<BTreeSet<u16>, String> {
+    let key = "one_way_tiles";
+    let tileset = map.tilesets.first().and_then(|t| t.properties.get(key));
+    let bad = || format!("property {key:?} lists tile ids 1 to 65535, comma-separated");
+    let id = |v: i64| u16::try_from(v).ok().filter(|&id| id != 0).ok_or_else(bad);
+    match map.properties.get(key).or(tileset) {
+        None => Ok(BTreeSet::new()),
+        Some(PropertyValue::Int(v)) => Ok(BTreeSet::from([id(*v)?])),
+        Some(PropertyValue::String(s)) if s.trim().is_empty() => Ok(BTreeSet::new()),
+        Some(PropertyValue::String(s)) => s
+            .split(',')
+            .map(|p| p.trim().parse::<i64>().map_err(|_| bad()).and_then(id))
+            .collect(),
+        Some(_) => Err(bad()),
     }
 }
 
@@ -203,6 +225,7 @@ impl RoomTemplate {
             seal_tile: int(&map.properties, "seal_tile", 1, 65535)? as u16,
             tileset: map.tilesets.first().map(|t| t.name.clone()),
             layers,
+            one_way: one_way(map)?,
             doors,
             objects,
             variant_weights: weights,

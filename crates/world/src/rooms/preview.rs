@@ -6,6 +6,7 @@ use crate::{TileCoord, TileRect};
 /// Preview colours, RGB.
 pub const PREVIEW_SOLID: [u8; 3] = [64, 64, 72];
 pub const PREVIEW_OPEN: [u8; 3] = [208, 204, 196];
+pub const PREVIEW_LEDGE: [u8; 3] = [150, 120, 80];
 pub const PREVIEW_OUTSIDE: [u8; 3] = [0, 0, 0];
 pub const PREVIEW_SEAL: [u8; 3] = [128, 80, 40];
 pub const PREVIEW_DOOR: [u8; 3] = [40, 180, 80];
@@ -62,7 +63,7 @@ fn cells(r: TileRect) -> impl Iterator<Item = TileCoord> {
 
 impl Level {
     /// Draws the level as RGBA, `scale` by `scale` pixels per tile (at least 1), rows from the
-    /// top: solid tiles, open cells, doors in use and sealed doors (from the rooms' templates in
+    /// top: solid tiles, open cells, one-way ledges, doors in use and sealed doors (from the rooms' templates in
     /// `templates`), a 1-pixel outline per room, objects, the start and the exit. Returns the
     /// image's `[width, height]` and its pixels.
     pub fn preview_rgba(&self, templates: &TemplateSet, scale: u32) -> ([u32; 2], Vec<u8>) {
@@ -82,8 +83,13 @@ impl Level {
         };
         for room in &self.rooms {
             for c in cells(room.rect) {
-                let solid = self.tiles.get(c).solid;
-                canvas.cell(c, if solid { PREVIEW_SOLID } else { PREVIEW_OPEN });
+                let tile = self.tiles.get(c);
+                let rgb = match (tile.solid, tile.id) {
+                    (true, _) => PREVIEW_SOLID,
+                    (false, 0) => PREVIEW_OPEN,
+                    (false, _) => PREVIEW_LEDGE,
+                };
+                canvas.cell(c, rgb);
             }
         }
         for room in &self.rooms {

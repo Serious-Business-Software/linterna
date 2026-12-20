@@ -27,6 +27,7 @@ fn template(id: &str, tags: &[&str], sides: &[Side]) -> RoomTemplate {
         seal_tile: 1,
         tileset: None,
         layers: vec![],
+        one_way: Default::default(),
         doors,
         objects: vec![],
         variant_weights: BTreeMap::new(),

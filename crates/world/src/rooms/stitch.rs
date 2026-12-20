@@ -66,7 +66,8 @@ pub struct Level {
     pub sub_seed: u32,
     pub recipe: String,
     pub bounds: TileRect,
-    /// The collision map: `solid` and `opaque` on every non-empty tile.
+    /// The collision map: `solid` and `opaque` on every non-empty tile, except one-way ledges,
+    /// which are neither (a game treats a non-solid, non-empty tile here as a ledge).
     pub tiles: TileMap,
     /// Art layers by name.
     pub layers: BTreeMap<String, TileMap>,
@@ -129,6 +130,11 @@ pub fn stitch(
                 ),
             };
             for (i, &id) in layer.tiles.iter().enumerate().filter(|(_, id)| **id != 0) {
+                // A one-way ledge never replaces a solid tile; a solid tile replaces a ledge.
+                let solid = solid && !t.one_way.contains(&id);
+                if layer.collision && !solid && map.get(at(i)).solid {
+                    continue;
+                }
                 map.set(
                     at(i),
                     Tile {

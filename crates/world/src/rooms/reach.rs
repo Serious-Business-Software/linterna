@@ -17,6 +17,7 @@ pub struct ReachGrid {
     area: TileRect,
     movement: Movement,
     solid: Vec<bool>,
+    ledge: Vec<bool>,
     fits: Vec<bool>,
     node: Vec<bool>,
     wall: Vec<bool>,
@@ -47,12 +48,15 @@ impl ReachGrid {
             )));
         }
         let mut solid = vec![true; w * h];
+        let mut ledge = vec![false; w * h];
         for r in rooms {
             for y in r.min.y..r.min.y + r.size[1] as i32 {
                 for x in r.min.x..r.min.x + r.size[0] as i32 {
                     let at = TileCoord { x, y };
                     if let Some(i) = index(area, at) {
-                        solid[i] = tiles.get(at).solid;
+                        let tile = tiles.get(at);
+                        solid[i] = tile.solid;
+                        ledge[i] = !tile.solid && tile.id != 0;
                     }
                 }
             }
@@ -69,13 +73,15 @@ impl ReachGrid {
                 || y >= h as isize
                 || solid[y as usize * w + x as usize]
         };
+        // A one-way ledge is open, except that feet can rest on it.
+        let floor = |x: isize, y: isize| is_solid(x, y) || ledge[y as usize * w + x as usize];
         let mut fits = vec![false; w * h];
         let (mut node, mut wall) = (vec![false; w * h], vec![false; w * h]);
         for y in 0..h as isize {
             for x in 0..w as isize {
                 let i = y as usize * w + x as usize;
                 fits[i] = (0..height as isize).all(|k| !is_solid(x, y - k));
-                let standing = fits[i] && is_solid(x, y + 1);
+                let standing = fits[i] && floor(x, y + 1);
                 wall[i] =
                     wall_jump && fits[i] && !standing && (is_solid(x - 1, y) || is_solid(x + 1, y));
                 node[i] = if platformer {
@@ -105,6 +111,7 @@ impl ReachGrid {
             area,
             movement,
             solid,
+            ledge,
             fits,
             node,
             wall,
@@ -203,6 +210,9 @@ impl ReachGrid {
             }
             pos = x == 0 || self.solid[i - 1];
             neg = x + 1 == w || self.solid[i + 1];
+        } else if y + 1 < h && self.ledge[i + w] && self.landing[i + w] != NONE {
+            // Dropping through the one-way ledge underfoot.
+            out.push(self.landing[i + w]);
         }
         let reach = (p.jump_distance + p.dash + 1) as usize;
         for u in 0..=p.jump_height as usize {

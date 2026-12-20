@@ -24,8 +24,8 @@ pub use generate::{GenError, ROOMS_SALT, attempt, generate, sub_seed};
 pub use graph::{GRAPH_STREAM, GraphNode, build_graph, draw_range, pick_weighted};
 pub use place::{PLACE_STREAM, Placement, RoomLink, place_rooms};
 pub use preview::{
-    PREVIEW_DOOR, PREVIEW_EXIT, PREVIEW_LOOT, PREVIEW_MARKER, PREVIEW_OPEN, PREVIEW_OUTLINE,
-    PREVIEW_OUTSIDE, PREVIEW_SEAL, PREVIEW_SOLID, PREVIEW_SPAWN, PREVIEW_START,
+    PREVIEW_DOOR, PREVIEW_EXIT, PREVIEW_LEDGE, PREVIEW_LOOT, PREVIEW_MARKER, PREVIEW_OPEN,
+    PREVIEW_OUTLINE, PREVIEW_OUTSIDE, PREVIEW_SEAL, PREVIEW_SOLID, PREVIEW_SPAWN, PREVIEW_START,
 };
 pub use reach::{MAX_REACH_MOVES, Reach, ReachGrid};
 pub use recipe::{
