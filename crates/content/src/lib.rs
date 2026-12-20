@@ -3,6 +3,8 @@
 //! and the manifest replays and saves record (contract `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`).
 
 pub mod error;
+#[cfg(not(target_arch = "wasm32"))]
+mod folder;
 pub mod hash;
 pub mod limits;
 pub mod lpak;

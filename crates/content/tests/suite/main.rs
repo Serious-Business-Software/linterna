@@ -1,3 +1,5 @@
+#[path = "../folder_packs.rs"]
+mod folder_packs;
 #[path = "../logical_paths.rs"]
 mod logical_paths;
 #[path = "../lpak.rs"]

@@ -88,6 +88,12 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Only the folder loader needs it, which does not exist on the web.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    pub(crate) fn limits(&self) -> &Limits {
+        self.limits
+    }
+
     /// Checks that one more file of `size` bytes at `path` fits, before its bytes are read.
     pub(crate) fn admit(&self, path: &LogicalPath, size: u64) -> Result<(), ContentError> {
         let too_large = |what: String, limit: u64| Err(ContentError::TooLarge { what, limit });

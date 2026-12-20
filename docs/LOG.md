@@ -10446,3 +10446,13 @@ First failing test: `crates/content/tests/lpak.rs` (fails on the parent: `Pack::
 Results: `cargo test -p content` (16 passed, including a table whose declared sizes together pass `pack_bytes` refused before anything inflates, truncation at every byte offset and a proptest of random byte flips that never panics); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-4b] content: pack folders
+
+Plan: `Pack::from_folder` (contract rule 8, not built for `wasm32`): a sorted walk that never follows a link (`symlink_metadata` on every entry, the root included, so a link at any depth is `ContentError::Symlink`), refuses anything but regular files and folders, skips names starting with `.`, requires every other name to form a valid logical path, counts files against `files` exactly as an `.lpak` does and every walked entry against the new `entries` cap, refuses folders past 16 components, and checks each opened file's handle is the same regular file (same device and inode on Unix) before reading it through a cap of its checked size plus one byte. A folder pack equals its `.lpak`, hash included.
+
+First failing test: `crates/content/tests/folder_packs.rs` (fails on the parent: `Pack::from_folder` does not exist).
+
+Results: `cargo test -p content` (20 passed: links to a file outside, to a folder, inside a subfolder and a linked root are each refused; a wide tree of empty folders stops at the `entries` cap while its files fit a tight `files` cap); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: none.
