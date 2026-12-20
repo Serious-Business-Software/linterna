@@ -168,7 +168,10 @@ fn hello_timeout_and_expiry() {
         Some(("hello_timeout".into(), true))
     );
     let code = create(&mut r);
+    r.open(ConnId(2), Intent::Join(code.clone()), 0);
+    r.text(ConnId(2), &hello("pong", "Bo", 1), 0);
     r.closed(ConnId(1), 1_000);
+    r.closed(ConnId(2), 1_000);
     r.tick(1_000 + EMPTY_ROOM_MS - 1);
     assert_eq!(r.room_count(), 1);
     r.tick(1_000 + EMPTY_ROOM_MS);

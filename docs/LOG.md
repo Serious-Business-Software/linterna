@@ -10340,3 +10340,11 @@ Plan: the security review found that the development server drew join codes from
 First failing test: `crates/netplay_native/tests/relay_os_random.rs` (3 tests: 256 draws never repeat, consecutive draws share no fixed relation, 64 codes are distinct). On the parent it fails to compile: `os_random` does not exist.
 
 Results: `cargo test -p netplay_native --test netplay_native_tests` 11 passed; clippy `-D warnings` clean. New dependency: `getrandom = "0.4"` in `netplay_native` (protected Cargo.toml edit).
+
+## [OP-14] A room cap per address, and rooms left alone go at once
+
+Plan: the security review found that anyone could fill `MAX_ROOMS` by opening rooms, which only expired after 10 minutes. `Rooms::open_from(conn, intent, from, now)` records the client address; a create from an address that already made `MAX_ROOMS_PER_ADDRESS` (8) live rooms gets `busy`. A room whose creator leaves before anyone else joined is removed at once instead of waiting out the 10-minute empty-room timer. `Rooms::open` keeps working without an address (no per-address cap, for `MemoryRelay` and tests). `docs/netplay-protocol.md` says both. `relay_traffic.rs`'s expiry test now has a second member join before both leave, so it still tests the 10-minute timer.
+
+First failing test: `crates/netplay/tests/relay_room_limits.rs` (4 tests). On the parent it fails to compile: `open_from` and `MAX_ROOMS_PER_ADDRESS` do not exist.
+
+Results: `cargo test -p netplay --test netplay_tests` 143 passed; clippy `-D warnings` clean.

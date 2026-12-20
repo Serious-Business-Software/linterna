@@ -95,7 +95,7 @@ Every member, the host included, then receives `starting` with the same id and t
 | `bad_hello` | A field of `hello` is out of range | yes |
 | `hello_timeout` | No `hello` within 5 seconds | yes |
 | `bad_frame` | Malformed JSON, an unknown type or field, a frame before `joined`, a binary frame of the wrong size | yes |
-| `busy` | No free code was found for a new room, or the server holds its most rooms | yes |
+| `busy` | No free code was found for a new room, the server holds its most rooms, or this address already made its most live rooms | yes |
 | `expired` | The room reached its 6-hour lifetime | yes |
 | `not_host` | `start` from a member that is not the host | no |
 | `already_starting` | A second `start` | no |
@@ -122,7 +122,8 @@ Each connection's frames are delivered in the order the server produced them, te
 - A room belongs to one game, the one named in its creator's `hello`.
 - It holds at most 4 slots of players (version 1 has no spectators).
 - When a member's socket closes, the others get `member_left`. If the host leaves before `start`, no one can start the room: the members still in it stay connected (and should leave and make a new room), and anyone who joins afterwards is refused with `host_left`. (Host hand-over is a later version.)
-- A room expires 10 minutes after its last member leaves or 6 hours after it was made, whichever comes first, and stores nothing afterwards. Its code may then be drawn again.
+- A room expires 10 minutes after its last member leaves or 6 hours after it was made, whichever comes first, and stores nothing afterwards. Its code may then be drawn again. A room whose creator leaves before anyone else joined is removed at once.
+- A server may limit the live rooms one client address has made (the reference server allows 8) and answers `busy` past it.
 
 ## Trust
 

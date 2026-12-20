@@ -54,6 +54,8 @@ mod relay_client;
 mod relay_frames;
 #[path = "../relay_memory.rs"]
 mod relay_memory;
+#[path = "../relay_room_limits.rs"]
+mod relay_room_limits;
 #[path = "../relay_rooms.rs"]
 mod relay_rooms;
 #[path = "../relay_traffic.rs"]

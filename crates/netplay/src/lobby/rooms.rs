@@ -17,6 +17,8 @@ pub use upkeep::{EMPTY_ROOM_MS, HELLO_TIMEOUT_MS, RELAY_FRAMES_PER_SEC, ROOM_LIF
 pub const CODE_TRIES: u32 = 8;
 /// Live rooms one server holds; a create past this gets `busy`.
 pub const MAX_ROOMS: usize = 4096;
+/// Live rooms one address may have made; a create past this gets `busy`.
+pub const MAX_ROOMS_PER_ADDRESS: usize = 8;
 
 /// One client connection, named by the provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -41,6 +43,7 @@ pub enum Out {
 
 struct Conn {
     intent: Intent,
+    from: Option<String>,
     opened_ms: u64,
     joined: Option<(String, PeerId)>,
     sent: VecDeque<u64>,
@@ -55,6 +58,7 @@ struct Room {
     created_ms: u64,
     emptied_ms: Option<u64>,
     match_id: Option<u64>,
+    creator: Option<String>,
 }
 
 /// Every room of one provider.
@@ -80,13 +84,26 @@ impl Rooms {
 
     /// A socket opened on `/v1/rooms/new` (`Intent::Create`) or `/v1/rooms/<code>`.
     pub fn open(&mut self, conn: ConnId, intent: Intent, now_ms: u64) {
-        if let Intent::Join(code) = &intent
-            && !normalize_code(code).is_some_and(|c| self.rooms.contains_key(&c))
-        {
-            self.conns.insert(conn, Conn::new(intent, now_ms));
-            return self.fatal(conn, "no_such_room", now_ms);
+        self.open_conn(conn, intent, None, now_ms);
+    }
+
+    /// [`Rooms::open`] for a connection from the client address `from` (its IP, as the provider sees it): one
+    /// address may hold at most [`MAX_ROOMS_PER_ADDRESS`] live rooms it made.
+    pub fn open_from(&mut self, conn: ConnId, intent: Intent, from: &str, now_ms: u64) {
+        self.open_conn(conn, intent, Some(from.to_string()), now_ms);
+    }
+
+    fn open_conn(&mut self, conn: ConnId, intent: Intent, from: Option<String>, now_ms: u64) {
+        let missing = match &intent {
+            Intent::Join(code) => {
+                !normalize_code(code).is_some_and(|c| self.rooms.contains_key(&c))
+            }
+            Intent::Create => false,
+        };
+        self.conns.insert(conn, Conn::new(intent, from, now_ms));
+        if missing {
+            self.fatal(conn, "no_such_room", now_ms);
         }
-        self.conns.insert(conn, Conn::new(intent, now_ms));
     }
 
     /// A text frame from `conn`.
@@ -138,6 +155,11 @@ impl Rooms {
         };
         if let Some(room) = self.rooms.get_mut(&code) {
             room.members.retain(|(id, _)| *id != conn);
+            if room.members.is_empty() && room.next_id == 2 && room.match_id.is_none() {
+                // The creator left before anyone joined: nobody can use the room, so it goes at once.
+                self.rooms.remove(&code);
+                return;
+            }
             if room.members.is_empty() {
                 room.emptied_ms = Some(now_ms);
             }
@@ -170,10 +192,16 @@ impl Rooms {
         let (game, max_slots) = game;
         let code = match intent {
             Intent::Create => {
+                let from = self.conns.get(&conn).and_then(|c| c.from.clone());
+                let made = |r: &&Room| from.is_some() && r.creator == from;
+                if self.rooms.values().filter(made).count() >= MAX_ROOMS_PER_ADDRESS {
+                    return self.fatal(conn, "busy", now);
+                }
                 let Some(code) = self.free_code() else {
                     return self.fatal(conn, "busy", now);
                 };
-                let room = Room::new(game.clone(), max_slots, now);
+                let mut room = Room::new(game.clone(), max_slots, now);
+                room.creator = from;
                 self.rooms.insert(code.clone(), room);
                 code
             }
@@ -266,9 +294,10 @@ impl Rooms {
 }
 
 impl Conn {
-    fn new(intent: Intent, opened_ms: u64) -> Self {
+    fn new(intent: Intent, from: Option<String>, opened_ms: u64) -> Self {
         Self {
             intent,
+            from,
             opened_ms,
             joined: None,
             sent: VecDeque::new(),
@@ -287,6 +316,7 @@ impl Room {
             created_ms: now_ms,
             emptied_ms: None,
             match_id: None,
+            creator: None,
         }
     }
 }
