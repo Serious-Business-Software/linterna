@@ -46,6 +46,8 @@ mod peer_time_sync;
 mod peer_types;
 #[path = "../relay_frames.rs"]
 mod relay_frames;
+#[path = "../relay_rooms.rs"]
+mod relay_rooms;
 #[path = "../reliable.rs"]
 mod reliable;
 #[path = "../reliable_send.rs"]

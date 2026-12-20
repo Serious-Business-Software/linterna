@@ -2,3 +2,4 @@
 //! provider-agnostic client seam and the relay `Transport`.
 
 pub mod frames;
+pub mod rooms;

@@ -10113,3 +10113,11 @@ Plan: `netplay::lobby::frames`, the vocabulary of `docs/netplay-protocol.md`: th
 First failing test: `crates/netplay/tests/relay_frames.rs` did not compile on `OP-0` (no `netplay::lobby`). It also parses every `<!-- frame -->` example in the protocol document.
 
 Results: `cargo test -p netplay --test netplay_tests` (118 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-2a] Reference room server: rooms, joins and starts
+
+Plan: `netplay::lobby::rooms::Rooms`, the reference room server every provider follows, pure and driven by connection events: `open` (a join to no live room is refused at once with `no_such_room`), `text` (`hello` creates or joins: refusals `already_started`, `host_left`, `wrong_game`, `room_full` past the creator's `max_slots` or the id space, and the `hello` checks; `start` from the host sends `starting` to every member, otherwise `not_host` or `already_starting`), `closed` (`member_left` to the others), `drain`. Codes come from an injected `FnMut() -> u64`, drawn again on a collision at most 8 times, then `busy`; at most 4096 rooms. Relay delivery, the rate limit, timeouts and expiry are OP-2b.
+
+First failing test: `crates/netplay/tests/relay_rooms.rs` did not compile on `OP-1` (no `netplay::lobby::rooms`).
+
+Results: `cargo test -p netplay --test netplay_tests` (123 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
