@@ -9894,3 +9894,13 @@ Plan: a third guard for the lane, asked for by the main session on 2026-12-20. R
 Results: `gate_sibling_import` passes (4 tests), with `gate_shared_temp_path` (7) and `gate_hang_guard` (5); `cargo clippy -p xtask --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [CL-1] The run seed in a tick
+
+Plan: Saltmarrow gap 3. A game that generates mid-run (the next floor, a reroll) needs the run's seed inside `tick`, and had to copy it into its state from `init`. `TickCtx` already holds the seed it draws `rand` from: the session's seed in a plain session (`Session::step`, `play_to`), the run's seed inside a `Shell` (`at_seed_tick` hands the inner game `run_seed`, the seed its `init` received), and the timeline's seed in netplay. `TickCtx::seed()` returns it; nothing else changes, and it is in every replay already, so reading it is deterministic. The launch context stays out of `tick` on purpose (anything that changes arrives as input); a daily run keeps its date-derived course seed in its state, which the guide now says.
+
+First failing test: `crates/game/tests/tick_ctx_seed.rs` (a new context reports its seed; a session tick sees the session seed and `ctx.rand` equals `fixed::rand(ctx.seed(), ctx.tick(), ..)`; a `Shell` run's ticks see the seed its inner `init` got, which is `run_seed()`); fails to compile on the parent (`E0599` no method `seed` on `TickCtx`).
+
+Results: `cargo test -p game --test game_tests -- tick_ctx_seed::` (3 passed); `cargo clippy -p game --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass). 8 changed engine lines plus the guide.
+
+Gate flags: none.

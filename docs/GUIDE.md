@@ -125,6 +125,8 @@ fn init(config: &Config, seed: u32) -> Result<State, ConfigError> {
 
 The same four numbers always give the same result, so pass a different `stream` for each kind of draw and a different `id` for each thing drawn.
 
+Inside a tick, `ctx.seed()` gives the same seed `init` received (inside a `Shell`, the current run's), so generation that happens mid-run, such as building the next floor when the player takes the stairs, can use `Rng::new(ctx.seed() ^ floor)` or `rand(ctx.seed(), floor, cell, 1)` without keeping the seed in the state. A daily run that seeds its course from the date in `init_launched` (see "Daily runs" below) should keep that course seed in its state, since the launch context is not available in `tick`.
+
 ## Light and background
 
 Two optional `Game` methods set the scene's base look. `background` is the colour wherever nothing is drawn (`None`, the default, keeps the renderer's). `ambient` is the world's base light level, from 0 (dark) to 255 (full daylight, the default):

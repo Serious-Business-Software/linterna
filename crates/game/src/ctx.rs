@@ -95,6 +95,14 @@ impl TickCtx {
         self.tick
     }
 
+    /// The seed this tick's random numbers come from: the session's seed, the one `init` received. Inside a `Shell`
+    /// it is the current run's seed, the one the inner game's `init` received. It is part of every replay, so reading
+    /// it keeps the game deterministic; use it for generation inside a tick (a new floor, a reroll) with
+    /// `fixed::rand` or `Rng::new`.
+    pub fn seed(&self) -> u32 {
+        self.seed
+    }
+
     /// Publishes a decision detail for replay queries: `kind` such as `"wanderer.step"`, `id` (which one) and a
     /// closure building its JSON, run only while a query asks about it. Otherwise this is one `Option` check. The
     /// closure must only read: a probe that changes state gives wrong answers (or fails the query when the change
