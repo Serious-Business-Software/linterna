@@ -7,4 +7,5 @@ pub mod red_green;
 pub mod size;
 pub mod static_checks;
 pub mod targets;
+pub mod temp_paths;
 pub mod tests;

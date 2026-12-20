@@ -636,6 +636,9 @@ pub fn check_flags_limited(
     suffix: Option<&str>,
     limit: Duration,
 ) {
+    if let Some(detail) = shared_temp_path(repo, (parent, candidate)) {
+        return report.add("red_green", Status::Fail, &detail);
+    }
     let no_test = flags.no_test_reason.as_deref();
     match (&flags.coverage_only, &flags.refactor) {
         (Some(_), Some(_)) => report.add(
@@ -671,6 +674,27 @@ pub fn check_flags_limited(
         ),
     }
     remove_candidate_checkout(repo, candidate, suffix);
+}
+
+/// The first added or changed test file of the candidate whose tests share a temp path built only from the process
+/// id (GG-2), as the red_green failure. Checked before anything builds; an unreadable listing or file is left to the
+/// runs that follow, which fail on it themselves.
+fn shared_temp_path(repo: &Path, (parent, candidate): (&str, &str)) -> Option<String> {
+    let args = [
+        "diff",
+        "--name-status",
+        "-z",
+        "--no-renames",
+        parent,
+        candidate,
+    ];
+    let listing = String::from_utf8_lossy(&git_bytes(repo, &args).ok()?).into_owned();
+    changed_test_files(&listing).iter().find_map(|f| {
+        let raw = git_bytes(repo, &["show", &format!("{candidate}:{}", f.path)]).ok()?;
+        let shared = super::temp_paths::shared_temp_paths(&String::from_utf8_lossy(&raw));
+        let literal = shared.first()?;
+        Some(super::temp_paths::shared_temp_path_detail(&f.path, literal))
+    })
 }
 
 /// `--coverage-only <why>`: the commit adds only new test-dir files (and may edit `docs/LOG.md`), and every new test

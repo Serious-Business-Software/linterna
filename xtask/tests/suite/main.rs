@@ -190,6 +190,8 @@ mod gate_remote_wiring;
 mod gate_run_exe_busy;
 #[path = "../gate_server_stage.rs"]
 mod gate_server_stage;
+#[path = "../gate_shared_temp_path.rs"]
+mod gate_shared_temp_path;
 #[path = "../gate_size.rs"]
 mod gate_size;
 #[path = "../gate_size_game_kind.rs"]
