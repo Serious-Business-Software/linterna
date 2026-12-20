@@ -75,6 +75,14 @@ impl<'a> Strings<'a> {
         }
     }
 
+    /// Looks up `key` with `value` and `id` event arguments without recording a missing key.
+    pub fn optional_event(&self, key: &str, event: &game::Event) -> Option<String> {
+        let mut args = Args::new();
+        args.insert("value", i64::from(event.value));
+        args.insert("id", i64::from(event.id));
+        self.optional(key, &args)
+    }
+
     /// Keys asked for and found in no table, in ascending order.
     pub fn missing(&self) -> Vec<String> {
         self.missing.borrow().iter().cloned().collect()

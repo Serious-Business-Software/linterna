@@ -30,7 +30,6 @@ use game::session::Session;
 use game::{DrawList, EscapeKey, Game, Inputs, Shell, View};
 use render::draw_list::camera_for_view;
 use render::frame::{Frame, build_frame};
-#[cfg(feature = "audio")]
 use render::plan::listener_camera_in;
 use render::plan::pointer_camera_in;
 use render::present::Camera;
@@ -221,6 +220,15 @@ struct GameRunner<G: Game> {
     /// Sound captions, when they are on and there is an audio player.
     #[cfg(feature = "audio")]
     captions: Option<audio::captions::Captions>,
+    /// Audio-free caption buffer used when `audio` is off or absent and captions are enabled.
+    caption_buf: crate::captions::CaptionBuffer,
+    captions_on: bool,
+    /// Screen-reader and caption announcement tracker, decoupled from audio hardware.
+    announcer: ui::a11y::Announcer,
+    /// Event kinds whose winning announcement rule came from `AudioConfig`.
+    audio_owned: std::collections::BTreeSet<String>,
+    #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+    pending_a11y: Vec<accesskit::ActionRequest>,
     /// The game's achievements and high scores, recorded after each live tick.
     progress: Option<ProgressKeeper<crate::saves::SaveSlots>>,
     /// Toasts for achievements unlocked while playing.
@@ -402,6 +410,10 @@ impl<G: Game> GameRunner<G> {
         if let Some(captions) = self.captions.as_mut() {
             captions.advance(elapsed_ns);
         }
+        self.caption_buf.advance(elapsed_ns);
+        let ms = u32::try_from(elapsed_ns / 1_000_000).unwrap_or(u32::MAX);
+        self.announcer.advance(ms);
+        self.drain_a11y_actions(scrubbing);
         let (ticks, frac) = self.clock.advance(elapsed_ns);
         let scale = G::tick_scale(self.live.session().state()).max(1);
         let due = self.replay.as_ref().map_or(ticks, |r| r.ticks_for(ticks));
@@ -411,7 +423,6 @@ impl<G: Game> GameRunner<G> {
             let state = self.live.session().state();
             let (plan, view) = (&self.plans.curr, G::view(state));
             let camera = pointer_camera_in(plan, &view, viewport, self.safe);
-            #[cfg(feature = "audio")]
             let listener = listener_camera_in(plan, &view, viewport, self.safe);
             let mut live = self.input.take_tick_inputs(&camera, G::mouse_space(state));
             if std::mem::take(&mut self.resume_pending) {
@@ -470,15 +481,21 @@ impl<G: Game> GameRunner<G> {
                     listener.half_extent_units[0],
                 );
                 if let Some(captions) = self.captions.as_mut() {
-                    captions.hear(
+                    let strings = self.ui.strings();
+                    captions.hear_with(
                         self.live.session().events(),
                         self.live.session().event_positions(),
                         listener.center,
                         listener.half_extent_units[0],
+                        |key, ev| strings.optional_event(key, ev),
                     );
+                    let errs = strings.errors();
+                    drop(strings);
+                    self.ui.log_string_errors(errs);
                 }
                 self.meter.audio(nanos_since(started));
             }
+            self.observe_announcements(&listener);
             let started = Instant::now();
             let draw_tok = self.recorder.enter("draw");
             self.redraw_profiled();
@@ -511,10 +528,10 @@ impl<G: Game> GameRunner<G> {
         }
         self.toasts.advance(elapsed_ns);
         self.ui.host_mut().env.last_input = self.platform.last_input;
-        let ms = u32::try_from(elapsed_ns / 1_000_000).unwrap_or(u32::MAX);
         if let Some(capture) = self.ui.frame::<G>(self.live.session().state(), ms) {
             self.input.push(input::HostEvent::Capture(capture));
         }
+        self.push_a11y_tree();
         let started = Instant::now();
         match self.draw(frac) {
             Ok(true) => {
@@ -768,7 +785,129 @@ impl<G: Game> GameRunner<G> {
         if let Some(captions) = self.captions.as_ref() {
             return captions.lines();
         }
+        if self.captions_on {
+            return self.caption_buf.lines();
+        }
         Vec::new()
+    }
+
+    fn drain_a11y_actions(&mut self, scrubbing: bool) {
+        #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+        {
+            let requests = std::mem::take(&mut self.pending_a11y);
+            if requests.is_empty()
+                || self.replay.is_some()
+                || self.console.is_open()
+                || self.suspended
+                || scrubbing
+            {
+                return;
+            }
+            let state = self.live.session().state();
+            let tree = self.ui.a11y_tree::<G>(state, self.announcer.active());
+            for req in requests {
+                let Some(node) = tree.node(ui::a11y::A11yId(req.target_node.0)) else {
+                    continue;
+                };
+                if let Some(act) = crate::a11y::map_action_request(&req, node) {
+                    let _ = self.ui.queue_a11y::<G>(state, node, &act);
+                }
+            }
+        }
+        #[cfg(not(all(feature = "screen-reader", not(target_arch = "wasm32"))))]
+        let _ = scrubbing;
+    }
+
+    fn observe_announcements(&mut self, listener: &Camera) {
+        let emit_live = self.a11y.is_active();
+        let capture_captions = self.captions_on;
+        if !emit_live && !capture_captions {
+            return;
+        }
+        let events = self.live.session().events();
+        let positions = self.live.session().event_positions();
+        let hw_f = listener.half_extent_units[0];
+        let half_width = if hw_f.is_finite() && hw_f > 0.0 {
+            fixed::Fx(
+                (f64::from(hw_f) * 65536.0)
+                    .round()
+                    .clamp(0.0, f64::from(i32::MAX)) as i32,
+            )
+        } else {
+            fixed::Fx::ZERO
+        };
+        let overrides: Vec<Option<Result<Option<game::a11y::SoundSide>, ()>>> = events
+            .iter()
+            .enumerate()
+            .map(|(i, ev)| {
+                if !self.audio_owned.contains(ev.kind) {
+                    return None;
+                }
+                #[cfg(not(feature = "audio"))]
+                let _ = i;
+                #[cfg(feature = "audio")]
+                if let Some(sound) = self
+                    .audio
+                    .as_ref()
+                    .and_then(|a| a.config().events.get(ev.kind))
+                {
+                    return Some(
+                        sound
+                            .spatial_gain_pan(ev.id, positions.get(&i), listener.center, hw_f)
+                            .map(|(_, pan)| audio::captions::side_for_pan(pan))
+                            .ok_or(()),
+                    );
+                }
+                None
+            })
+            .collect();
+        let strings = self.ui.strings();
+        self.announcer.observe(
+            events,
+            positions,
+            listener.center,
+            half_width,
+            &strings,
+            &overrides,
+            emit_live,
+            capture_captions,
+        );
+        let errs = strings.errors();
+        drop(strings);
+        self.ui.log_string_errors(errs);
+        for (text, side) in self.announcer.drain_captions() {
+            #[cfg(feature = "audio")]
+            if let Some(captions) = self.captions.as_mut() {
+                captions.push_line(text, side);
+                continue;
+            }
+            if self.captions_on {
+                self.caption_buf.push_line(text, side);
+            }
+        }
+    }
+
+    fn push_a11y_tree(&mut self) {
+        #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+        {
+            let Some(size) = self.gfx.as_ref().map(|g| g.size) else {
+                return;
+            };
+            let phone = cfg!(any(target_os = "ios", target_os = "android"));
+            let insets = self.insets;
+            let state = self.live.session().state();
+            let ui = &mut self.ui;
+            let active = self.announcer.active();
+            self.a11y.update_if_active(|| {
+                let [x, y, bw, bh] = screen_setup::<G>(size, insets, phone).place(size).rect;
+                let [fw, fh] = G::SCREEN.size.map(|v| f64::from(v.max(1)));
+                let xform = (
+                    [f64::from(x), f64::from(y)],
+                    [f64::from(bw) / fw, f64::from(bh) / fh],
+                );
+                (ui.a11y_tree::<G>(state, active), xform)
+            });
+        }
     }
 
     /// Sends the rumbles the last tick asked for to the players' pads; on iOS a rumble for player one with no pad to
@@ -822,6 +961,7 @@ impl<G: Game> GameRunner<G> {
         self.redraw();
         self.redraw();
         self.clock = TickClock::new(G::TICK_RATE);
+        self.announcer.clear();
         if let Some(capture) = self.ui.new_session() {
             self.input.push(input::HostEvent::Capture(capture));
         }
@@ -1357,7 +1497,16 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 accesskit_winit::WindowEvent::AccessibilityDeactivated => {
                     self.a11y.set_active(false)
                 }
-                accesskit_winit::WindowEvent::ActionRequested(_) => {}
+                accesskit_winit::WindowEvent::ActionRequested(req) => {
+                    let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
+                    if self.replay.is_none()
+                        && !self.console.is_open()
+                        && !self.suspended
+                        && !scrubbing
+                    {
+                        self.pending_a11y.push(req);
+                    }
+                }
             }
         }
         #[cfg(not(all(feature = "screen-reader", not(target_arch = "wasm32"))))]
@@ -1565,6 +1714,48 @@ fn play_configured<G: Game>(
     input.add_adapter(desktop.clone());
     #[cfg(target_arch = "wasm32")]
     let _ = &mut input;
+    #[cfg(feature = "audio")]
+    let mut captions = audio
+        .as_ref()
+        .filter(|_| opts.captions)
+        .map(|a| audio::captions::Captions::new(a.config()));
+    #[cfg_attr(not(feature = "audio"), allow(unused_mut))]
+    let mut audio_rules = Vec::new();
+    #[cfg(feature = "audio")]
+    if let Some(a) = audio.as_ref() {
+        for (kind, sound) in &a.config().events {
+            if let Some(politeness) = sound.announce {
+                audio_rules.push(ui::a11y::AnnouncementSpec {
+                    event: kind.clone(),
+                    politeness,
+                    key: sound.caption_key.clone().unwrap_or_default(),
+                    key_left: None,
+                    key_right: None,
+                    fallback_text: sound.caption.clone(),
+                    cooldown_ms: None,
+                    range: None,
+                    emit_caption: sound.caption.is_some() || sound.caption_key.is_some(),
+                });
+            }
+        }
+    }
+    let (merged_rules, audio_owned) = crate::runner_ui::merge_announcements(
+        &audio_rules,
+        G::announcements(),
+        &opts.announcements,
+    );
+    let announcer = ui::a11y::Announcer::new(merged_rules);
+    #[cfg(feature = "audio")]
+    if let (Some(caps), Some(a)) = (captions.as_mut(), audio.as_ref()) {
+        let skip = a
+            .config()
+            .events
+            .keys()
+            .filter(|k| announcer.handles(k))
+            .cloned()
+            .collect();
+        caps.skip_events(skip);
+    }
     let mut runner = GameRunner {
         live,
         background_since: None,
@@ -1590,10 +1781,13 @@ fn play_configured<G: Game>(
         console: DevConsole::for_game::<G>(),
         console_opened: false,
         #[cfg(feature = "audio")]
-        captions: audio
-            .as_ref()
-            .filter(|_| opts.captions)
-            .map(|a| audio::captions::Captions::new(a.config())),
+        captions,
+        caption_buf: crate::captions::CaptionBuffer::default(),
+        captions_on: opts.captions,
+        announcer,
+        audio_owned,
+        #[cfg(all(feature = "screen-reader", not(target_arch = "wasm32")))]
+        pending_a11y: Vec::new(),
         progress,
         toasts: Toasts::default(),
         suspended: false,
@@ -1641,7 +1835,6 @@ fn play_configured<G: Game>(
         a11y_proxy: None,
         error: None,
     };
-    let _ = &opts.announcements;
     #[cfg(target_os = "ios")]
     ios_scene_setup();
     #[cfg(target_os = "android")]

@@ -11012,3 +11012,11 @@ First failing test: `crates/runtime/tests/runtime_captions_and_runner_ui_a11y.rs
 Results: `runtime_captions_and_runner_ui_a11y`, `cargo clippy -p ui -p runtime --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-6c2] Wire Announcer, CaptionBuffer, captions, and AccessKit actions in GameRunner
+
+Plan: add `Strings::optional_event` in `crates/ui/src/strings.rs` so `runtime` resolves `caption_key` event templates without depending on `locale`; wire `Announcer`, `CaptionBuffer`, `merge_announcements`, `Captions::skip_events`, `Captions::hear_with`, `emit_live` vs `capture_captions`, unconditional `listener_camera_in`, `ActionRequested` guards (replay/console/suspended/scrubbing), dirty `update_if_active` with physical drawable `BoundsTransform`, wall-time `Announcer::advance`, and `announcer.clear()` on session reset in `crates/runtime/src/game_runner.rs`.
+
+Results: `cargo clippy -p ui -p runtime --all-targets -- -D warnings`, `cargo check -p runtime --no-default-features`, `cargo check -p runtime --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--no-test-reason "window runner wiring; converter and CaptionBuffer unit tested in SR-6a1/SR-6a2/SR-6c1"`.
