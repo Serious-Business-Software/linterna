@@ -1,0 +1,24 @@
+[package]
+name = "netplay_native"
+description = "Native sockets for Linterna netplay: the development lobby and relay server and a WebSocket client for any provider."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+netplay = { path = "../netplay" }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+
+[dev-dependencies]
+game = { path = "../game" }
+pong = { path = "../pong", default-features = false }
+serde_json = "1"

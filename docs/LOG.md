@@ -10177,3 +10177,12 @@ Plan: the gate's approved-dependency list comes from the trusted gate code on `d
 First failing tests: `xtask/tests/gate_approves_getrandom.rs`, `gate_approves_mod_runtime.rs` and `gate_wat_is_dev_only.rs` fail on the parent (each crate is reported unapproved, and `wat` as a dev-dependency is refused).
 
 Results: `cargo test -p xtask --test xtask_tests -- gate_approves gate_wat` (pass), `cargo clippy -p xtask --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+## [OP-6a] netplay_native crate with the development relay server
+
+Plan: a new crate `netplay_native` (native sockets for netplay; RN-24 later adds its WebRTC half to it) with `devserver`, the development lobby and relay server: `Rooms` behind a `Mutex` over plain `ws://` on a `TcpListener`, one thread per connection (a 5 ms read slice so each thread also writes its outbox in order), a ticker every 100 ms for timeouts and expiry, `/v1/rooms/new` and `/v1/rooms/<code>` (percent-decoded; other paths 404), 16 KiB message and frame limits, a bounded outbox per connection (1024 frames: relayed frames past that are dropped, a member too far behind for a text frame is disconnected), 5-second write timeouts, at most 256 connections, and a back-off after accept errors.
+
+New dependency: `tungstenite` 0.30 (`handshake` only), already on the gate's approved list since RN-22 and in the lock through no other crate yet; it adds `tungstenite`, `sha1` and `data-encoding` to the lock. The dev-dependencies (`game`, `pong`, `serde_json`) are listed now for OP-6b.
+
+First failing test: `crates/netplay_native/tests/relay_devserver.rs` (a minimal `tungstenite` client written in the test) cannot build on `OP-5b`: the crate does not exist.
+
+Results: `cargo test -p netplay_native --test netplay_native_tests` (3 passed), `cargo clippy -p netplay_native --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
