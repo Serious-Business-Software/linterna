@@ -10186,3 +10186,11 @@ New dependency: `tungstenite` 0.30 (`handshake` only), already on the gate's app
 First failing test: `crates/netplay_native/tests/relay_devserver.rs` (a minimal `tungstenite` client written in the test) cannot build on `OP-5b`: the crate does not exist.
 
 Results: `cargo test -p netplay_native --test netplay_native_tests` (3 passed), `cargo clippy -p netplay_native --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-6b] WebSocket client and URL lobby provider
+
+Plan: `netplay_native::ws`: `WsSocket`, a `LobbySocket` over a `tungstenite` client (`ws://` here): a blocking connect and handshake within 5 seconds, then non-blocking; `poll` reads at most 4096 frames per call (an untrusted relay cannot keep it from returning); sends queue at most 256 frames (more are dropped and counted) and flush; 16 KiB limits. `UrlLobby`, the `LobbyProvider` for any provider's base URL (the development server, `wrangler dev`, a deployment), normalizes and checks a typed code before it reaches the path.
+
+First failing test: `crates/netplay_native/tests/relay_localhost.rs` did not compile on `OP-6a` (no `UrlLobby` or `WsSocket`). It runs contract test 18 over the localhost development server and plays two Pong peers through it (`DelayPolicy::Auto`) to the same confirmed hash after tick 240 with both records verifying (done items 1 and 2), each network wait bounded by 45 seconds.
+
+Results: `cargo test -p netplay_native --test netplay_native_tests` (6 passed), `cargo clippy -p netplay_native --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

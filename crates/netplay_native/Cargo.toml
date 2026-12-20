@@ -10,6 +10,7 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -22,3 +23,7 @@ tungstenite = { version = "0.30", default-features = false, features = ["handsha
 game = { path = "../game" }
 pong = { path = "../pong", default-features = false }
 serde_json = "1"
+
+[[test]]
+name = "netplay_native_tests"
+path = "tests/suite/main.rs"
