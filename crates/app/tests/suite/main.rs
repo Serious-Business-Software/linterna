@@ -152,6 +152,8 @@ mod mcp_ui_tool;
 mod online_cli;
 #[path = "../online_runner.rs"]
 mod online_runner;
+#[path = "../online_window_args.rs"]
+mod online_window_args;
 #[path = "../overrides.rs"]
 mod overrides;
 #[path = "../overrides_reexport.rs"]

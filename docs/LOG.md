@@ -10220,3 +10220,11 @@ Plan: the online window's pure parts (`app::online_window`): `online_inputs` map
 First failing test: `crates/app/tests/online_runner.rs` did not compile on `OP-7` (no `app::online_window`).
 
 Results: `cargo test -p app --test app_tests online_` (4 passed), `cargo clippy -p app --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-8b] The online window
+
+Plan: the window itself: `linterna online` without `--headless` connects first (so a malformed code or an unreachable relay fails before anything opens), then opens a winit window drawing the speculative state through `Gfx::present_game` with the game's render plans, the keys from OP-8a driving the owned slot, the title refreshed every 15 frames, `desync.json` written to the working directory after a desync, and closing the window leaving the match. No game sounds online yet (presenting events under rollback is `NetSession`'s job, RN-18).
+
+First failing test: `crates/app/tests/online_window_args.rs` failed both tests on `OP-8a`: without `--headless` the command refused with "pass --headless" before connecting, so neither the bad code nor the unreachable relay was reported. The tests never open a window: every case fails before one could.
+
+Results: `cargo test -p app --test app_tests online_` (6 passed), `cargo clippy -p app --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass). The window itself is checked by hand in OP-12.

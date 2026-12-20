@@ -1,5 +1,5 @@
 //! `linterna online` and `linterna netplay-server`: rollback netplay through a relay (native only). The window is
-//! not built yet; this module holds the headless runner agents and tests use, and the development server command.
+//! [`crate::online_window`]; this module holds the headless runner agents and tests use, and the development server command.
 
 use crate::cli::{NetplayServerArgs, OnlineArgs};
 use anyhow::{Context, Result, bail};
@@ -64,10 +64,12 @@ pub fn connect<G: Game>(args: &OnlineArgs, config: serde_json::Value) -> Result<
 }
 
 fn play<G: Game>(args: &OnlineArgs, config: serde_json::Value) -> Result<()> {
-    if !args.headless {
-        bail!("the online window is not available yet: pass --headless");
+    if args.headless {
+        return headless::<G>(args, config);
     }
-    headless::<G>(args, config)
+    // Connect first, so a bad code or an unreachable relay fails before any window opens.
+    let m = connect::<G>(args, config)?;
+    crate::online_window::run_window(m)
 }
 
 /// The headless runner: scripted inputs for this member's slot, a JSON line with the code once the host waits, and
