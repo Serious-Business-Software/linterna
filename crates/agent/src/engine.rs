@@ -496,7 +496,7 @@ pub fn within_session_limit(tick: u32, ticks: u32) -> Result<(), AgentError> {
 
 /// Runs `tick(session, done)` for `done` in `0..ticks`, reporting every `REPORT_EVERY` ticks and at the end. A cancel
 /// is checked before each tick and stops at the whole tick reached; `tick` returning `false` ends the run early.
-fn run_ticks(
+pub(crate) fn run_ticks(
     s: &mut dyn DynSession,
     ticks: u32,
     progress: &dyn Progress,
@@ -538,7 +538,7 @@ fn io_error(what: &str, path: &Path, e: &std::io::Error) -> AgentError {
 
 /// Reads a replay file. A parse failure names the file, line and column but quotes nothing from it.
 /// Refuses a replay this build cannot read: version 1 without a launch context, or version 2 with one (E4).
-fn supported(replay: &GameReplay) -> Result<(), AgentError> {
+pub(crate) fn supported(replay: &GameReplay) -> Result<(), AgentError> {
     game::replay::supported_version(replay).map_err(|_| {
         let message = format!(
             "replay version {} is not supported (this build reads version {GAME_REPLAY_VERSION}, and version \
@@ -550,7 +550,10 @@ fn supported(replay: &GameReplay) -> Result<(), AgentError> {
 }
 
 /// A replay's session at tick 0: its game, config and seed, with its launch context when it has one.
-fn open_replay(entry: &GameEntry, replay: &GameReplay) -> Result<Box<dyn DynSession>, AgentError> {
+pub(crate) fn open_replay(
+    entry: &GameEntry,
+    replay: &GameReplay,
+) -> Result<Box<dyn DynSession>, AgentError> {
     let session = (entry.open)(replay.config.clone(), replay.seed)?;
     match &replay.launch {
         Some(launch) => session.relaunch(launch),

@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! The agent interface: one typed command set over any registered game.
 
+pub mod branch;
 pub mod command;
 pub mod engine;
 pub mod error;
