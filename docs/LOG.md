@@ -12013,3 +12013,15 @@ First failing test: `crates/video/tests/bytes_hash.rs` on the parent, where `cra
 Results: `cargo test --offline -p video` gives 6 passed, 0 failed in `tests/bytes_hash.rs`: the FIPS 180-4 vectors including the 1,000,000 `a` vector, the streaming hash over a 200,000-byte source that serves 7 bytes per read and never asks for more than `READ_BUFFER`, `Pending` propagation with no wrong digest, a source shorter than it claims is `Corrupt`, every cap value, and every error's display text. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. `Cargo.lock` gains the `video` package entry (dependencies `audio` and `thiserror`); the library source is 263 added lines.
 
 Gate flags: `--allow-new-member video`.
+
+## [VP-3] Add clip byte sources
+
+Plan: `FileBytes` opens a clip file bounded at `MAX_CLIP_BYTES` (`NotFound` for a missing file, `LimitExceeded` for a file over 256 MiB, `Io` otherwise) and reads it with `seek` and `read`, short at the end of the file. `BytesCursor<B: ClipBytes>` wraps any byte source with a `READ_BUFFER` window and a `MAX_OGG_PAGE_BYTES` page buffer: `new`, `len`, `is_empty`, `position`, `seek` (clamped to the clip length), `read_exact` (`Corrupt` at the end of the clip), `read_some` (short at the end, 0 there) and `next_page`, which reads the 27-byte Ogg header, the lacing table and the body into the page buffer before the position moves, so a `Pending` read leaves the position and the pending page unchanged and the retried call reads the page whole. `next_page` returns `Ok(None)` at the end of the clip and `Corrupt` when no Ogg page starts at the position; container sniffing and the typed `UnsupportedContainer` and `UnsupportedCodec` errors belong to VP-6.
+
+Hypothesis: none.
+
+First failing test: `crates/video/tests/bytes_cursor.rs` on the parent (`92d5c66f`), where it does not compile: `error[E0432]: unresolved imports `video::BytesCursor`, `video::FileBytes``.
+
+Results: `cargo test --offline -p video` gives 15 passed, 0 failed: 9 in `tests/bytes_cursor.rs` (FileBytes reads whole clips and short tails, a missing file is `NotFound` and a 256 MiB + 1 byte file is `LimitExceeded`, cursor short chunks and clamped seeks and `Corrupt` at the end, reads never ask the source for more than `READ_BUFFER`, `next_page` frames three pages and two `Pending` retries leave the position unchanged, a 65,052-byte page that starts before and ends after the read buffer is read whole, a bad capture pattern is `Corrupt` with the position unchanged, `Send` assertions for `BytesCursor`, `Box<dyn ClipBytes>` and `FileBytes`) and 6 in `tests/bytes_hash.rs` unchanged. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source adds 229 lines.
+
+Gate flags: none.
