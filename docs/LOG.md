@@ -11020,3 +11020,13 @@ Plan: add `Strings::optional_event` in `crates/ui/src/strings.rs` so `runtime` r
 Results: `cargo clippy -p ui -p runtime --all-targets -- -D warnings`, `cargo check -p runtime --no-default-features`, `cargo check -p runtime --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: `--no-test-reason "window runner wiring; converter and CaptionBuffer unit tested in SR-6a1/SR-6a2/SR-6c1"`.
+
+## [SR-7a] Pure-Rust web AriaMirror diff planner and DOM event translator
+
+Plan: add `crates/web/src/a11y.rs` (`MirrorTag`, `MirrorSpec`, `AriaOp`, `AriaMirror`, `DomEvent`, `translate_dom_event`) emitting native HTML elements for interactive controls, CSS-scaled bounds, `dir`/`lang`, `aria-modal`, distinct `<p>` live-region entries for polite (`role="status"`) and assertive (`role="alert"`), and IME-safe event translation.
+
+First failing test: `crates/web/tests/web_aria_mirror_diff_and_live.rs` (failed to compile on parent: missing `web::a11y`).
+
+Results: `web_aria_mirror_diff_and_live`, `cargo clippy -p web --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.
