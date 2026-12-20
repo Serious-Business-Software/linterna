@@ -910,6 +910,54 @@ pub(crate) fn make_pipeline_stepped(
     attributes: &[wgpu::VertexAttribute],
     target: wgpu::ColorTargetState,
 ) -> wgpu::RenderPipeline {
+    let buffers = [(stride > 0).then_some(wgpu::VertexBufferLayout {
+        array_stride: stride,
+        step_mode,
+        attributes,
+    })];
+    make_pipeline_buffers(device, layout, shader, &buffers, target)
+}
+
+/// The colour word of a parallel per-instance colour buffer (CL contract rule 6) at shader `location`: one `u32`
+/// per instance, `Rgba::packed` or 0 for "the palette index".
+pub(crate) const fn color_word_attribute(location: u32) -> [wgpu::VertexAttribute; 1] {
+    [wgpu::VertexAttribute {
+        format: wgpu::VertexFormat::Uint32,
+        offset: 0,
+        shader_location: location,
+    }]
+}
+
+/// The per-instance layout of a parallel colour buffer whose attribute is `attribute`.
+pub(crate) fn color_word_layout(
+    attribute: &[wgpu::VertexAttribute],
+) -> wgpu::VertexBufferLayout<'_> {
+    wgpu::VertexBufferLayout {
+        array_stride: COLOR_WORD_BYTES,
+        step_mode: wgpu::VertexStepMode::Instance,
+        attributes: attribute,
+    }
+}
+
+/// Size in bytes of one colour word.
+pub(crate) const COLOR_WORD_BYTES: u64 = 4;
+
+/// `count` colour words from `words`, zero-padded (a missing word is 0), so a pipeline never reads an earlier
+/// frame's words.
+pub(crate) fn padded_words(words: &[u32], count: usize) -> Vec<u32> {
+    let mut all = words[..words.len().min(count)].to_vec();
+    all.resize(count, 0);
+    all
+}
+
+/// A render pipeline over vertex `buffers` (slot by slot), with entry points `vs` and `fs`.
+pub(crate) fn make_pipeline_buffers(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    buffers: &[Option<wgpu::VertexBufferLayout>],
+    target: wgpu::ColorTargetState,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sprites"),
         layout: Some(layout),
@@ -917,11 +965,7 @@ pub(crate) fn make_pipeline_stepped(
             module: shader,
             entry_point: Some("vs"),
             compilation_options: Default::default(),
-            buffers: &[(stride > 0).then_some(wgpu::VertexBufferLayout {
-                array_stride: stride,
-                step_mode,
-                attributes,
-            })],
+            buffers,
         },
         fragment: Some(wgpu::FragmentState {
             module: shader,

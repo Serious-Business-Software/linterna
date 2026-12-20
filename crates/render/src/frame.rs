@@ -222,6 +222,9 @@ pub struct Frame {
     pub font: Option<FontId>,
     /// The world lights, drawn into the light buffer that multiplies the world batches when `ambient` is below 255.
     pub lights: Vec<LightInstance>,
+    /// Custom light colours (CL contract decision 3), index for index with `lights`: `Rgba::packed` for a light in
+    /// `Color::Rgba`, 0 for "the palette index in `packed`". It may be shorter than `lights`; missing words are 0.
+    pub light_colors: Vec<u32>,
     /// The world occluder edges, relative to the camera in units, capped at `MAX_OCCLUDER_EDGES`.
     pub occluders: Vec<OccluderEdge>,
     /// Set when the frame drew more than `MAX_OCCLUDER_EDGES` edges. The frame's lights then render without
@@ -256,6 +259,7 @@ impl Default for Frame {
             atlas: None,
             font: None,
             lights: Vec::new(),
+            light_colors: Vec::new(),
             occluders: Vec::new(),
             occluders_overflowed: false,
             ambient: 255,
@@ -281,6 +285,7 @@ impl Frame {
         self.atlas = None;
         self.font = None;
         self.lights.clear();
+        self.light_colors.clear();
         self.occluders.clear();
         self.occluders_overflowed = false;
         self.ambient = 255;
@@ -626,11 +631,21 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
     if *color == Color::Clear || *intensity == 0 || r <= 0.0 || !visible(camera, rel, [r, r]) {
         return;
     }
+    // A custom colour packs palette index 1 (`White`) and carries its colour in `light_colors` (rule 5).
+    let (index, word) = match color {
+        Color::Rgba(c) if c.a == 0 => return,
+        Color::Rgba(c) => (1, c.packed()),
+        c => (c.palette_index().unwrap_or(0), 0),
+    };
+    if word != 0 {
+        out.light_colors.resize(out.lights.len(), 0);
+        out.light_colors.push(word);
+    }
     let shadow_bit = if shadows { SHADOW_LIGHT_BIT } else { 0 };
     out.lights.push(LightInstance {
         pos: rel,
         radius: r,
-        packed: u32::from(palette_tint(*color)) | u32::from(*intensity) << 8 | shadow_bit,
+        packed: u32::from(index) | u32::from(*intensity) << 8 | shadow_bit,
     });
 }
 

@@ -3,7 +3,10 @@
 
 use crate::frame::{Frame, LightInstance, MAX_SHADOW_LIGHTS, SHADOW_LIGHT_BIT};
 use crate::gpu::Gpu;
-use crate::pipeline::{Instances, make_pipeline, make_pipeline_stepped};
+use crate::pipeline::{
+    COLOR_WORD_BYTES, Instances, color_word_attribute, color_word_layout, make_pipeline_buffers,
+    make_pipeline_stepped, padded_words,
+};
 use crate::shadow::{SHADOW_VERTEX_BYTES, build_shadow_volume};
 use game::render::AmbientScale;
 use std::ops::Range;
@@ -28,6 +31,8 @@ pub(crate) struct Lighting {
     composite: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     instances: Instances,
+    /// The lights' colour words (`Frame::light_colors`), in the order `instances` holds the lights, vertex slot 1.
+    colors: Instances,
     shadow_verts: Instances,
     /// The light buffer's format: half floats keep the smooth falloff free of banding and let lights add past 1
     /// before the composite caps them; `Rgba8Unorm` on a device that cannot render to them (`effect_format`).
@@ -64,12 +69,20 @@ impl Lighting {
             write_mask: wgpu::ColorWrites::ALL,
         };
         let attrs = wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32, 2 => Uint32];
-        let lights = make_pipeline(
+        let color_attr = color_word_attribute(3);
+        let buffers = [
+            Some(wgpu::VertexBufferLayout {
+                array_stride: LIGHT_BYTES,
+                step_mode: wgpu::VertexStepMode::Instance,
+                attributes: &attrs,
+            }),
+            Some(color_word_layout(&color_attr)),
+        ];
+        let lights = make_pipeline_buffers(
             device,
             world,
             &device.create_shader_module(wgpu::include_wgsl!("shaders/light.wgsl")),
-            LIGHT_BYTES,
-            &attrs,
+            &buffers,
             target(format, add, add),
         );
         let shadow_mask = make_pipeline_stepped(
@@ -98,12 +111,11 @@ impl Lighting {
             bind_group_layouts: &[Some(world_layout), Some(&layout)],
             immediate_size: 0,
         });
-        let shadowed_lights = make_pipeline(
+        let shadowed_lights = make_pipeline_buffers(
             device,
             &shadowed_layout,
             &device.create_shader_module(wgpu::include_wgsl!("shaders/light_shadowed.wgsl")),
-            LIGHT_BYTES,
-            &attrs,
+            &buffers,
             target(format, add, add),
         );
         let composite_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -113,7 +125,7 @@ impl Lighting {
         });
         // The result is the source (the light) times what is already drawn; the target's alpha is kept.
         let (multiply, keep) = (factors(Dst, Zero), factors(Zero, One));
-        let composite = make_pipeline(
+        let composite = crate::pipeline::make_pipeline(
             device,
             &composite_layout,
             &device.create_shader_module(wgpu::include_wgsl!("shaders/light_composite.wgsl")),
@@ -128,6 +140,7 @@ impl Lighting {
             composite,
             layout,
             instances: Instances::new(device, LIGHT_BYTES),
+            colors: Instances::new(device, COLOR_WORD_BYTES),
             shadow_verts: Instances::new(device, SHADOW_VERTEX_BYTES),
             format,
             buffer: None,
@@ -160,14 +173,18 @@ impl Lighting {
                 .iter()
                 .any(|l| l.packed & SHADOW_LIGHT_BIT != 0);
         let mut ranges: Vec<Range<u32>> = Vec::new();
+        // Every light's colour word, zero-padded, uploaded whenever lights draw (CL contract decision 3).
+        let words = padded_words(&frame.light_colors, frame.lights.len());
         let plain_count = if !has_shadows {
             self.instances
                 .upload(gpu, bytemuck::cast_slice(&frame.lights));
+            self.colors.upload(gpu, bytemuck::cast_slice(&words));
             frame.lights.len() as u32
         } else {
             let (mut plain, mut shadowed, mut verts) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut plain_words, mut shadowed_words) = (Vec::new(), Vec::new());
             let mut budget = 0usize;
-            for &light in &frame.lights {
+            for (&light, &word) in frame.lights.iter().zip(&words) {
                 if light.packed & SHADOW_LIGHT_BIT != 0 && budget < MAX_SHADOW_LIGHTS {
                     let start = verts.len() as u32;
                     build_shadow_volume(
@@ -181,15 +198,19 @@ impl Lighting {
                         // Only a light with an edge in reach uses a shadow slot.
                         budget += 1;
                         shadowed.push(light);
+                        shadowed_words.push(word);
                         ranges.push(start..verts.len() as u32);
                         continue;
                     }
                 }
                 plain.push(light);
+                plain_words.push(word);
             }
             let count = plain.len() as u32;
             plain.extend_from_slice(&shadowed);
+            plain_words.extend_from_slice(&shadowed_words);
             self.instances.upload(gpu, bytemuck::cast_slice(&plain));
+            self.colors.upload(gpu, bytemuck::cast_slice(&plain_words));
             self.shadow_verts.upload(gpu, bytemuck::cast_slice(&verts));
             count
         };
@@ -213,6 +234,7 @@ impl Lighting {
                 pass.set_pipeline(&self.lights);
                 pass.set_bind_group(0, world, &[]);
                 pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
+                pass.set_vertex_buffer(1, self.colors.buffer.slice(..));
                 pass.draw(0..6, 0..plain_count);
             }
         }
@@ -232,6 +254,7 @@ impl Lighting {
                 pass.set_bind_group(0, world, &[]);
                 pass.set_bind_group(1, mask_group, &[]);
                 pass.set_vertex_buffer(0, self.instances.buffer.slice(..));
+                pass.set_vertex_buffer(1, self.colors.buffer.slice(..));
                 pass.draw(0..6, inst..inst + 1);
             }
         }

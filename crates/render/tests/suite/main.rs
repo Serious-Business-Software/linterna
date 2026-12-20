@@ -88,6 +88,8 @@ mod images_compare_by_class;
 mod iso_hex_capture;
 #[path = "../layer_ranges_and_spaces_select_items.rs"]
 mod layer_ranges_and_spaces_select_items;
+#[path = "../light_colors_draw.rs"]
+mod light_colors_draw;
 #[path = "../light_draw.rs"]
 mod light_draw;
 #[path = "../light_frame.rs"]
