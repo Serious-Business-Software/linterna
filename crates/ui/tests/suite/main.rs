@@ -1,5 +1,7 @@
 #[path = "../a11y_defaults.rs"]
 mod a11y_defaults;
+#[path = "../a11y_element_layout_no_draw_no_hit.rs"]
+mod a11y_element_layout_no_draw_no_hit;
 #[path = "../a11y_layout_metadata.rs"]
 mod a11y_layout_metadata;
 #[path = "../a11y_tree_focus_order_and_modal_trap.rs"]

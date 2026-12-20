@@ -39,6 +39,12 @@ impl Ctx<'_> {
     }
 
     pub fn root(&mut self, i: usize) {
+        self.place_node(i);
+    }
+
+    pub(crate) fn place_node(&mut self, i: usize) {
+        let outer = self.clip;
+        self.clip = None;
         let [sw, sh] = self.screen();
         let screen = [0, 0, sw, sh];
         let place = self
@@ -73,5 +79,6 @@ impl Ctx<'_> {
             }
         }
         self.arrange(i, [at[0], at[1], size[0], size[1]]);
+        self.clip = outer;
     }
 }

@@ -71,6 +71,10 @@ pub fn describe_ui(tree: &UiTree, layout: &Layout, strings: &Strings) -> String 
         if let Some(t) = layout.text(i) {
             let sep = if w.role == Role::Tabs { " | " } else { " " };
             let _ = write!(out, " {:?}", t.lines.join(sep));
+        } else if w.role == Role::Element
+            && let Some(l) = &w.label
+        {
+            let _ = write!(out, " {:?}", strings.text(l));
         }
         let value = match w.role {
             Role::Toggle => Some(if w.value != 0 { "on" } else { "off" }.to_string()),

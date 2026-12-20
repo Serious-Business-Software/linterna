@@ -10919,3 +10919,13 @@ First failing tests: `crates/ui/tests/a11y_tree_roles_names_and_defaults.rs` and
 Results: both new test files pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-2b2] Role::Element layout, zero draw, hit exclusion, and reveal_index
+
+Plan: handle `Role::Element` across `crates/ui/src/layout/{flow,place,scroll,hit,describe}.rs`, `draw.rs`, and `view.rs`. Explicitly placed elements (`place: Some(_)`) are excluded from container child counts, gaps, `SpaceBetween`, grid tracks, scroll lengths, scroll clips, and `view::reveal_index`; projected via `place_node` with `unprojected` flagged when `camera == None`. All `Role::Element` nodes emit 0 draw items (including focus ring), are excluded from `ui::hit`, and show their `label` in `describe_ui`.
+
+First failing test: `crates/ui/tests/a11y_element_layout_no_draw_no_hit.rs` (failed assertion on parent: `[310, 0, 90, 90]` instead of `[775, 315, 90, 90]`).
+
+Results: `a11y_element_layout_no_draw_no_hit` and full `ui` suite pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

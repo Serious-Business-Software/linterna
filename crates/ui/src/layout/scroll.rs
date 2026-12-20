@@ -20,7 +20,7 @@ impl Ctx<'_> {
         let w = self.widget(i);
         let axis = usize::from(w.axis == Axis::Vertical);
         let (id, gap, room) = (w.id, px(w.gap), c[2 + axis]);
-        let kids = self.kids[i].clone();
+        let kids = self.flow_kids(i);
         let gaps = gap * (kids.len().max(1) as i64 - 1);
         let mut content = c;
         let mut long = self.lengths(&kids, axis, room) + gaps;

@@ -51,6 +51,7 @@ pub(crate) fn targets(
         .focus_order()
         .iter()
         .filter_map(|&id| tree.index(id))
+        .filter(|&i| widgets[i].role != Role::Element)
         .map(|i| (widgets[root(i)].role == Role::Modal, i))
         .collect();
     found.sort_unstable();

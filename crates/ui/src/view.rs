@@ -209,7 +209,23 @@ pub(crate) fn reveal(
     let Some(i) = tree.index(focus) else {
         return Vec::new();
     };
+    reveal_index(tree, layout, i, base)
+}
+
+/// Same as [`reveal`] for a widget index; placed `Role::Element` nodes never scroll ancestor containers.
+pub(crate) fn reveal_index(
+    tree: &UiTree,
+    layout: &Layout,
+    i: usize,
+    base: impl Fn(WidgetId) -> i64,
+) -> Vec<(WidgetId, usize, i64)> {
     let widgets = tree.widgets();
+    if widgets
+        .get(i)
+        .is_none_or(|w| w.role == Role::Element && w.place.is_some())
+    {
+        return Vec::new();
+    }
     let raw = |k: usize| {
         let r = layout.rect_at(k);
         [r.x, r.y, r.w, r.h].map(|v| i64::from(v.0))

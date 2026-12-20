@@ -34,6 +34,10 @@ pub(crate) struct Ctx<'a> {
     pub warnings: Vec<UiWarning>,
 }
 
+pub(crate) fn is_placed_element(w: &Widget) -> bool {
+    w.role == Role::Element && w.place.is_some()
+}
+
 pub(crate) fn px(n: impl Into<i64>) -> i64 {
     n.into() * PX
 }
@@ -129,6 +133,14 @@ impl Ctx<'_> {
         self.clamp(i, axis, v)
     }
 
+    pub(crate) fn flow_kids(&self, i: usize) -> Vec<usize> {
+        self.kids[i]
+            .iter()
+            .copied()
+            .filter(|&k| !is_placed_element(self.widget(k)))
+            .collect()
+    }
+
     /// The widget's outer fit size when `limit` is the width it may take.
     pub fn measure(&mut self, i: usize, limit: i64) -> [i64; 2] {
         let pad = self.padding(i);
@@ -146,7 +158,7 @@ impl Ctx<'_> {
             Role::Scroll if w.axis == game::widget::Axis::Horizontal => {
                 // A strip that overflows as `arrange_scroll` judges it fits its bar below its content.
                 let mut size = self.measure_line(i, 0, inner);
-                let kids = self.kids[i].clone();
+                let kids = self.flow_kids(i);
                 let gaps = px(self.widget(i).gap) * (kids.len().max(1) as i64 - 1);
                 if self.widget(i).id.is_some() && self.lengths(&kids, 0, inner) + gaps > inner {
                     size[1] += px(crate::SCROLL_BAR);
@@ -166,7 +178,7 @@ impl Ctx<'_> {
     }
 
     fn measure_line(&mut self, i: usize, axis: usize, inner: i64) -> [i64; 2] {
-        let kids = self.kids[i].clone();
+        let kids = self.flow_kids(i);
         let gap = px(self.widget(i).gap) * (kids.len().max(1) as i64 - 1);
         let mut size = [0; 2];
         size[axis] = gap;
@@ -180,7 +192,7 @@ impl Ctx<'_> {
 
     fn measure_stack(&mut self, i: usize, inner: i64) -> [i64; 2] {
         let mut size = [0; 2];
-        for k in self.kids[i].clone() {
+        for k in self.flow_kids(i) {
             let s = self.measure(k, inner);
             size = [size[0].max(s[0]), size[1].max(s[1])];
         }
@@ -188,9 +200,8 @@ impl Ctx<'_> {
     }
 
     /// The widest fit width of each column and the tallest fit height of each row.
-    fn grid_tracks(&self, i: usize) -> (Vec<i64>, Vec<i64>) {
+    fn grid_tracks(&self, i: usize, kids: &[usize]) -> (Vec<i64>, Vec<i64>) {
         let c = usize::from(self.widget(i).columns.max(1));
-        let kids = &self.kids[i];
         let mut cols = vec![0; c.min(kids.len().max(1))];
         let mut rows = vec![0; kids.len().div_ceil(c)];
         for (n, &k) in kids.iter().enumerate() {
@@ -201,10 +212,11 @@ impl Ctx<'_> {
     }
 
     fn measure_grid(&mut self, i: usize, inner: i64) -> [i64; 2] {
-        for k in self.kids[i].clone() {
+        let kids = self.flow_kids(i);
+        for &k in &kids {
             self.measure(k, inner);
         }
-        let (cols, rows) = self.grid_tracks(i);
+        let (cols, rows) = self.grid_tracks(i, &kids);
         let gap = px(self.widget(i).gap);
         let span = |t: &[i64]| t.iter().sum::<i64>() + gap * (t.len().max(1) as i64 - 1);
         [span(&cols), span(&rows)]
@@ -243,7 +255,7 @@ impl Ctx<'_> {
             Role::Row => self.arrange_line(i, 0, content),
             Role::Grid => self.arrange_grid(i, content),
             Role::Stack => {
-                for k in self.kids[i].clone() {
+                for k in self.flow_kids(i) {
                     let cell = self.cell(i, k, content);
                     self.arrange(k, cell);
                 }
@@ -259,6 +271,11 @@ impl Ctx<'_> {
             }
             r if is_leaf(r) => {}
             _ => self.arrange_line(i, 1, content),
+        }
+        for k in self.kids[i].clone() {
+            if is_placed_element(self.widget(k)) {
+                self.place_node(k);
+            }
         }
     }
 
@@ -283,7 +300,7 @@ impl Ctx<'_> {
     }
 
     pub fn arrange_line(&mut self, i: usize, axis: usize, c: [i64; 4]) {
-        let kids = self.kids[i].clone();
+        let kids = self.flow_kids(i);
         let (gap, justify) = (px(self.widget(i).gap), self.widget(i).justify);
         let room = c[2 + axis];
         let weight = |k: usize| match [self.widget(k).width, self.widget(k).height][axis] {
@@ -347,7 +364,8 @@ impl Ctx<'_> {
     }
 
     fn arrange_grid(&mut self, i: usize, c: [i64; 4]) {
-        let (mut cols, rows) = self.grid_tracks(i);
+        let kids = self.flow_kids(i);
+        let (mut cols, rows) = self.grid_tracks(i, &kids);
         let gap = px(self.widget(i).gap);
         let need = cols.iter().sum::<i64>() + gap * (cols.len() as i64 - 1);
         let extra = (c[2] - need).max(0);
@@ -356,7 +374,7 @@ impl Ctx<'_> {
             *col += extra / n + i64::from((k as i64) < extra % n);
         }
         let columns = cols.len();
-        for (n, k) in self.kids[i].clone().into_iter().enumerate() {
+        for (n, k) in kids.into_iter().enumerate() {
             let (col, row) = (n % columns, n / columns);
             let x = c[0] + cols[..col].iter().sum::<i64>() + gap * col as i64;
             let y = c[1] + rows[..row].iter().sum::<i64>() + gap * row as i64;

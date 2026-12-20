@@ -173,7 +173,7 @@ fn paint(
                 SCREEN_LAYER + (screens - 1).min(SCREEN_LAYER_COUNT)
             }
         };
-        if shown {
+        if shown && w.role != Role::Element {
             (p.layer, p.clip, p.shift) = (layers[i], clip(i), moves[i].0.round() as i32);
             widget(p, scene, i);
         }
@@ -194,6 +194,7 @@ fn paint(
     }
     // The focus ring, 3 wide outside the focused widget, over its neighbours in its root's layer.
     if let Some(i) = tree.focus().and_then(|id| tree.index(id))
+        && widgets[i].role != Role::Element
         && moved(p, i)
     {
         p.ring(scene.rect(i), 3, theme.focus_color(env.contrast));
