@@ -1,0 +1,21 @@
+[package]
+name = "content"
+description = "Runtime content for Linterna: versioned, hashed content packs (folders or .lpak files), content sets and the manifests replays and saves record."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"

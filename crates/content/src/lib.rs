@@ -1,0 +1,11 @@
+#![forbid(unsafe_code)]
+//! Runtime content: content packs loaded from folders or `.lpak` files, the ordered content set a session runs with,
+//! and the manifest replays and saves record (contract `docs/superpowers/specs/2026-12-20-mods-runtime-content-contract.md`).
+
+pub mod error;
+pub mod limits;
+pub mod path;
+
+pub use error::ContentError;
+pub use limits::Limits;
+pub use path::LogicalPath;

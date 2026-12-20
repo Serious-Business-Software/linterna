@@ -10406,3 +10406,13 @@ First failing test: `xtask/tests/gate_approves_mod_runtime.rs` (fails on the par
 Results: `cargo test -p xtask --test xtask_tests -- gate_approves_mod_runtime gate_content_and_mods gate_netplay_is_float_free` (4 passed, including `workspace_passes_float_check`).
 
 Gate flags: none (hardens the gate: `GATE_EPOCH` follow-up and one canary after merge).
+
+## [MD-2] content: logical paths, limits and errors
+
+Plan: the new `content` crate (float-free from MD-1) starts with what every reader needs: `LogicalPath` (contract rule 2: 1 to 200 bytes, at most 16 components of 1 to 64 lowercase ASCII letters, digits, `_`, `-` and `.`, no `.` or `..`, no leading or trailing `.`, no reserved device names, so no traversal, no `\`, no `:` and no case games), `Limits` (rule 4, with `Limits::new` clamping a host's caps to the engine's defaults) and `ContentError` (one message per failure naming the pack, path and problem). Nothing touches the filesystem. The crate's first manifest has no `autotests` or `[[test]]` keys, which the gate refuses in a new member; MD-3a adopts the merged harness.
+
+First failing test: `crates/content/tests/logical_paths.rs` (fails on the parent: the `content` crate does not exist).
+
+Results: `cargo test -p content` (4 passed, including a proptest that no accepted path has a `.`, `..` or empty component, a leading `/`, `\` or `:`); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-new-member content`.
