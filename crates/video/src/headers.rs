@@ -5,6 +5,9 @@ use oxideav_theora::{
 };
 
 use crate::bytes::ClipBytes;
+use crate::caps::{
+    MAX_AUDIO_CHANNELS, MAX_AUDIO_RATE, MAX_FPS, MAX_HEIGHT, MAX_PIXELS, MAX_WIDTH, MIN_AUDIO_RATE,
+};
 use crate::cursor::BytesCursor;
 use crate::demux::{PageState, Piece};
 use crate::error::VideoError;
@@ -39,6 +42,80 @@ pub(crate) struct Headers {
     pub(crate) video_serial: u32,
 }
 
+/// Refuses bytes that do not start with an Ogg capture pattern: a known container magic is
+/// `UnsupportedContainer`, anything else `Corrupt`.
+fn sniff<B: ClipBytes>(cursor: &mut BytesCursor<B>) -> Result<(), VideoError> {
+    let mut head = [0u8; 8];
+    let mut read = 0;
+    while read < head.len() {
+        let n = cursor.read_some(&mut head[read..])?;
+        if n == 0 {
+            break;
+        }
+        read += n;
+    }
+    if head[..read].starts_with(b"OggS") {
+        cursor.seek(0)?;
+        return Ok(());
+    }
+    let known: [(&[u8], &str); 3] = [
+        (&[0x1a, 0x45, 0xdf, 0xa3], "Matroska"),
+        (b"\x89PNG", "PNG"),
+        (b"RIFF", "RIFF"),
+    ];
+    for (magic, name) in known {
+        if head[..read].starts_with(magic) {
+            return Err(VideoError::UnsupportedContainer(name.to_string()));
+        }
+    }
+    if read >= 8 && &head[4..8] == b"ftyp" {
+        return Err(VideoError::UnsupportedContainer("MP4".to_string()));
+    }
+    Err(VideoError::Corrupt(format!(
+        "no Ogg capture pattern in the first {read} bytes"
+    )))
+}
+
+/// The caps the Theora and Vorbis headers carry, each failure naming the limit it broke.
+fn caps(width: u32, height: u32, fps_num: u32, fps_den: u32) -> Result<(), VideoError> {
+    if width == 0 || height == 0 {
+        return Err(VideoError::Corrupt(format!(
+            "Theora picture is {width}x{height}"
+        )));
+    }
+    if width > u32::from(MAX_WIDTH) || height > u32::from(MAX_HEIGHT) {
+        return Err(VideoError::LimitExceeded(format!(
+            "{width}x{height} exceeds the {MAX_WIDTH}x{MAX_HEIGHT} limit"
+        )));
+    }
+    if width * height > MAX_PIXELS {
+        return Err(VideoError::LimitExceeded(format!(
+            "{width}x{height} exceeds the {MAX_PIXELS} pixel limit"
+        )));
+    }
+    if fps_num == 0 || fps_den == 0 {
+        return Err(VideoError::Corrupt(format!(
+            "frame rate {fps_num}/{fps_den} is zero"
+        )));
+    }
+    if fps_den > 1_000_000 {
+        return Err(VideoError::LimitExceeded(format!(
+            "frame rate denominator {fps_den} exceeds the 1000000 limit"
+        )));
+    }
+    if fps_num < fps_den {
+        return Err(VideoError::LimitExceeded(format!(
+            "frame rate {fps_num}/{fps_den} is below the 1 fps limit"
+        )));
+    }
+    if u64::from(fps_num) > u64::from(MAX_FPS) * u64::from(fps_den) {
+        return Err(VideoError::LimitExceeded(format!(
+            "frame rate {fps_num}/{fps_den} exceeds the {MAX_FPS} fps limit"
+        )));
+    }
+    Ok(())
+}
+
 /// A header packet's type byte and six-byte stream magic.
 fn check_packet(packet: &[u8], kind: u8, magic: &[u8], name: &str) -> Result<(), VideoError> {
     if packet.first() == Some(&kind) && packet.get(1..7) == Some(magic) {
@@ -52,6 +129,7 @@ fn check_packet(packet: &[u8], kind: u8, magic: &[u8], name: &str) -> Result<(),
 /// Scans `cursor` from the first page through the header pages of both logical streams; on return the cursor
 /// is positioned at the first page after the last header page.
 pub(crate) fn scan<B: ClipBytes>(cursor: &mut BytesCursor<B>) -> Result<Headers, VideoError> {
+    sniff(cursor)?;
     let mut theora = None;
     let mut setup = None;
     let mut video_serial = None;
@@ -80,9 +158,11 @@ pub(crate) fn scan<B: ClipBytes>(cursor: &mut BytesCursor<B>) -> Result<Headers,
                 ));
             };
             if ident.first() == Some(&0x80) && ident.get(1..7) == Some(b"theora".as_slice()) {
-                theora = Some(decode_identification_header(ident).map_err(|e| {
+                let ident = decode_identification_header(ident).map_err(|e| {
                     VideoError::Corrupt(format!("Theora identification header: {e}"))
-                })?);
+                })?;
+                caps(ident.picw, ident.pich, ident.frn, ident.frd)?;
+                theora = Some(ident);
                 video_serial = Some(serial);
                 video_headers = 1;
             } else if ident.first() == Some(&0x01) && ident.get(1..7) == Some(b"vorbis".as_slice())
@@ -92,9 +172,34 @@ pub(crate) fn scan<B: ClipBytes>(cursor: &mut BytesCursor<B>) -> Result<Headers,
                         "Vorbis identification header is short".into(),
                     ));
                 }
+                let mut version = [0u8; 4];
+                version.copy_from_slice(&ident[7..11]);
+                if u32::from_le_bytes(version) != 0 {
+                    return Err(VideoError::UnsupportedCodec(format!(
+                        "Vorbis version {}",
+                        u32::from_le_bytes(version)
+                    )));
+                }
+                let channels = ident[11];
+                if channels == 0 || channels > MAX_AUDIO_CHANNELS {
+                    return Err(VideoError::UnsupportedCodec(format!(
+                        "{channels} Vorbis channels, at most {MAX_AUDIO_CHANNELS}"
+                    )));
+                }
                 let mut rate = [0u8; 4];
                 rate.copy_from_slice(&ident[12..16]);
-                audio = Some((u32::from_le_bytes(rate), ident[11]));
+                let rate = u32::from_le_bytes(rate);
+                if !(MIN_AUDIO_RATE..=MAX_AUDIO_RATE).contains(&rate) {
+                    return Err(VideoError::UnsupportedCodec(format!(
+                        "Vorbis rate {rate} Hz is outside {MIN_AUDIO_RATE} to {MAX_AUDIO_RATE}"
+                    )));
+                }
+                if ident[29] & 1 == 0 {
+                    return Err(VideoError::Corrupt(
+                        "Vorbis identification header framing bit is clear".into(),
+                    ));
+                }
+                audio = Some((rate, channels));
                 audio_serial = Some(serial);
                 audio_headers = 1;
             } else {
