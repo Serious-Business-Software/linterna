@@ -74,8 +74,8 @@ pub fn on_page(game: &str) -> WebSaves<crate::settings::LocalStorage> {
     WebSaves::new(crate::settings::LocalStorage, game)
 }
 
-/// A game's save slots as the browser player uses them: the save and load requests `TickCtx::save_to` and
-/// `TickCtx::load_from` make, and the quick-save keys (F5 saves to `quick`, F8 loads it), with the desktop window's
+/// A game's save slots as the browser player uses them: the requests `TickCtx::save_to`, `TickCtx::load_from` and
+/// `TickCtx::delete_save` make, and the quick-save keys (F5 saves to `quick`, F8 loads it), with the desktop window's
 /// rules. A save is written at once (the browser has no writer thread); a load replaces the session through the
 /// live session, so a launch game's load goes through `Game::adopt_profile` and a refused load keeps the session.
 pub struct PageSaves<G: Game> {
@@ -130,9 +130,10 @@ impl<G: Game> PageSaves<G> {
         self.quick.take()
     }
 
-    /// Acts on the save and load requests among a tick's `events`, then on `quick`, in order. A save holds the
-    /// session as it is now, stamped `now_ms`; a load replaces `live`'s session. Every request has an outcome, for a
-    /// toast ([`runtime::game_saves::toast_lines`]); nothing is guessed at.
+    /// Acts on the save, load and delete requests among a tick's `events`, then on `quick`, in order. A save holds
+    /// the session as it is now, stamped `now_ms`; a load replaces `live`'s session; a delete empties the slot. Every
+    /// save and load has an outcome, for a toast ([`runtime::game_saves::toast_lines`]), and a delete has one only
+    /// when it fails; nothing is guessed at.
     pub fn act<S: ProfileStore, C: HostClock>(
         &mut self,
         live: &mut LiveSession<G, S, C>,
@@ -156,6 +157,10 @@ impl<G: Game> PageSaves<G> {
                                 .map_err(|e| SaveError::Refused(refusal(e)))
                         })
                 }
+                SaveAction::Delete(slot) => match self.hook.delete(slot) {
+                    Ok(_) => continue,
+                    Err(e) => Err(e),
+                },
                 SaveAction::UnknownSlot(_) => Err(SaveError::BadSlotName),
             };
             out.push((action, outcome));

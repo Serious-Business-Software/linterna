@@ -78,6 +78,8 @@ mod web_launch_entry;
 mod web_pad_resync;
 #[path = "../web_pad_snapshots.rs"]
 mod web_pad_snapshots;
+#[path = "../web_page_save_delete.rs"]
+mod web_page_save_delete;
 #[path = "../web_page_saves.rs"]
 mod web_page_saves;
 #[path = "../web_rumble.rs"]

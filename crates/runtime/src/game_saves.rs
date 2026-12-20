@@ -4,7 +4,7 @@
 
 pub use game::save::SharedStore;
 use game::save::{
-    LOAD, SAVE, SaveError, SaveFile, SaveGame, SaveInfo, SaveStore, Saves, valid_slot,
+    DELETE, LOAD, SAVE, SaveError, SaveFile, SaveGame, SaveInfo, SaveStore, Saves, valid_slot,
 };
 use game::session::Session;
 use game::{Event, Game};
@@ -24,6 +24,8 @@ pub enum SaveAction {
     Save(&'static str),
     /// Replace the game with the save in this slot.
     Load(&'static str),
+    /// Empty this slot.
+    Delete(&'static str),
     /// The game named a slot index past its `SaveGame::SLOTS`.
     UnknownSlot(u32),
 }
@@ -75,7 +77,7 @@ pub fn quick_keys_free(map: &crate::bindings::ActionMap) -> bool {
     !binds(QUICK_SAVE_KEY) && !binds(QUICK_LOAD_KEY)
 }
 
-/// The save and load requests among a tick's `events`, in order, against the game's `slots`, then `quick` if a
+/// The save, load and delete requests among a tick's `events`, in order, against the game's `slots`, then `quick` if a
 /// quick-save key was pressed. A request naming an index past `slots` is [`SaveAction::UnknownSlot`].
 pub fn save_actions(
     events: &[Event],
@@ -93,6 +95,7 @@ pub fn save_actions(
         .filter_map(|e| match e.kind {
             SAVE => Some(slot(e.id).map_or_else(|a| a, SaveAction::Save)),
             LOAD => Some(slot(e.id).map_or_else(|a| a, SaveAction::Load)),
+            DELETE => Some(slot(e.id).map_or_else(|a| a, SaveAction::Delete)),
             _ => None,
         })
         .collect();
@@ -108,6 +111,7 @@ pub fn toast_lines(action: SaveAction, outcome: Result<&SaveInfo, &SaveError>) -
     let (title, slot) = match action {
         SaveAction::Save(slot) => ("Saved", slot),
         SaveAction::Load(slot) => ("Loaded", slot),
+        SaveAction::Delete(slot) => ("Deleted", slot),
         SaveAction::UnknownSlot(id) => {
             return [
                 "Not saved".into(),
@@ -115,10 +119,10 @@ pub fn toast_lines(action: SaveAction, outcome: Result<&SaveInfo, &SaveError>) -
             ];
         }
     };
-    let failed = if matches!(action, SaveAction::Save(_)) {
-        "Not saved"
-    } else {
-        "Not loaded"
+    let failed = match action {
+        SaveAction::Save(_) => "Not saved",
+        SaveAction::Delete(_) => "Not deleted",
+        _ => "Not loaded",
     };
     match outcome {
         Ok(info) if info.label.is_empty() => [title.into(), slot.into()],
@@ -180,6 +184,8 @@ pub trait SaveHook<G: Game> {
     fn sync_task(&mut self) -> Option<SyncTask> {
         None
     }
+    /// Empties `slot`; `false` if it held no save. Waits for nothing: a host finishes pending writes first.
+    fn delete(&self, slot: &str) -> Result<bool, SaveError>;
     /// Something that lists the game's filled slots (`Saves::filled`), for the launch driver's
     /// `LaunchContext::saves` ([`list_saves_at_launch`]).
     fn lister(&self) -> crate::launch::SlotLister;
@@ -257,6 +263,10 @@ impl<G: SaveGame + 'static, S: SaveStore + Send + 'static> SaveHook<G> for Hook<
 
     fn sync_task(&mut self) -> Option<SyncTask> {
         self.sync.take()
+    }
+
+    fn delete(&self, slot: &str) -> Result<bool, SaveError> {
+        Saves::<G, _>::new(self.saves.store().clone()).delete(slot)
     }
 
     fn lister(&self) -> crate::launch::SlotLister {

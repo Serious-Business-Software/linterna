@@ -548,8 +548,9 @@ impl<G: Game> GameRunner<G> {
         }
     }
 
-    /// Acts on the save and load requests among `events` and on a quick-save key: a save is made here and written
-    /// on the writer thread; a load waits for pending writes, then replaces the session.
+    /// Acts on the save, load and delete requests among `events` and on a quick-save key: a save is made here and
+    /// written on the writer thread; a load waits for pending writes, then replaces the session; a delete waits for
+    /// pending writes, then empties the slot, with a toast only if it fails.
     fn run_saves(&mut self, events: &[game::Event], quick: Option<QuickKey>) {
         let Some(mut saves) = self.saves.take() else {
             return;
@@ -581,6 +582,16 @@ impl<G: Game> GameRunner<G> {
                                 .map(|()| info)
                                 .map_err(|e| game::save::SaveError::Refused(refusal(e)))
                         })
+                }
+                SaveAction::Delete(slot) => {
+                    for (done, outcome) in saves.writer.finished(true) {
+                        let [title, line] = toast_lines(done, outcome.as_ref());
+                        self.toasts.push_message(title, line);
+                    }
+                    match saves.hook.delete(slot) {
+                        Ok(_) => continue,
+                        Err(e) => Err(e),
+                    }
                 }
                 SaveAction::UnknownSlot(_) => Err(game::save::SaveError::BadSlotName),
             };

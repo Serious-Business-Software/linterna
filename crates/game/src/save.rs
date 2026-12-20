@@ -63,6 +63,8 @@ pub trait SaveGame: Game<State: DeserializeOwned> {
 pub const SAVE: &str = "save";
 /// The event kind [`TickCtx::load_from`] emits: `id` is the slot's index in [`SaveGame::SLOTS`].
 pub const LOAD: &str = "load";
+/// The event kind [`TickCtx::delete_save`] emits: `id` is the slot's index in [`SaveGame::SLOTS`].
+pub const DELETE: &str = "save.delete";
 
 impl crate::TickCtx {
     /// Asks the host to save the game, as it is after this tick, to the slot at `slot` in [`SaveGame::SLOTS`]. Like
@@ -75,6 +77,13 @@ impl crate::TickCtx {
     /// tick. Ignored where saves are off, like [`TickCtx::save_to`](crate::TickCtx::save_to).
     pub fn load_from(&mut self, slot: u32) {
         self.emit(LOAD, slot, 0);
+    }
+
+    /// Asks the host to empty the slot at `slot` in [`SaveGame::SLOTS`] after this tick, such as a suspended run's
+    /// slot once the run is continued or over. Nothing is shown unless it fails; an empty slot stays empty. Ignored
+    /// where saves are off, like [`TickCtx::save_to`](crate::TickCtx::save_to).
+    pub fn delete_save(&mut self, slot: u32) {
+        self.emit(DELETE, slot, 0);
     }
 }
 

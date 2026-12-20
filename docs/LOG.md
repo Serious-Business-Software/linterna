@@ -10832,3 +10832,13 @@ First failing test: `crates/runtime/tests/launch_save_slots.rs` (a session start
 Results: `cargo test -p runtime --test launch_save_slots` (3 passed); `cargo check -p web --target wasm32-unknown-unknown` (pass).
 
 Gate flags: none.
+
+## [SV-15c] A game deletes a save slot from tick
+
+Plan: with SV-15a a title screen offers "Continue" while the `run` slot holds a save, so a roguelite must be able to empty that slot when the run is continued or ends, or the player could continue a finished run. `TickCtx::delete_save(slot)` emits `save.delete` (`game::save::DELETE`; namespaced so it never meets a game's own event names) with the slot's index in `SLOTS`, output like `save_to`: headless runs, replays and the agent tools ignore it. `runtime::game_saves::save_actions` names it `SaveAction::Delete(slot)` (an index past `SLOTS` is `UnknownSlot`), `SaveHook::delete` empties the slot through `Saves::delete` on the hook's shared store, and `toast_lines` says "Not deleted" with the usual reason. The window waits for pending writes first (so a save just before a delete never lands after it), then deletes; the web player deletes at once (its writes are already done). Both show nothing when a delete works, an empty slot included, and a toast when it fails, so a game can clear its suspend slot quietly.
+
+First failing test: `crates/web/tests/web_page_save_delete.rs` (a tick's delete removes only its slot's `localStorage` entry with no toast, deleting an empty slot is silent, a refused removal toasts "Not deleted" and keeps the save; `save_actions` names deletes and unknown indices). On the parent it does not compile (`E0432`, no `game::save::DELETE`).
+
+Results: `cargo test -p web --test web_tests web_page_save` (7 passed).
+
+Gate flags: none.
