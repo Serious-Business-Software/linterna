@@ -10268,3 +10268,16 @@ Plan: `cloud/netplay-relay/`, the Cloudflare adapter of the lobby and relay prot
 First failing test: none in the gate (TypeScript, outside the cargo workspace). `test/relay.test.ts` has 9 cases named after `relay_rooms.rs` and `relay_traffic.rs`.
 
 Results: `npm test` (9 passed, in a local workerd), `npm run typecheck` (pass), and `cargo run -p netplay_native --example relay_check -- ws://127.0.0.1:8799` against `npx wrangler dev --port 8799`: `{"code":"HW8UQZ","ok":true,"rtt_ms":12,"seconds":5.04,"ticks":240}` (two Pong members through the Worker agree on the confirmed hash after 240 ticks).
+
+## [OP-12] Online play in the guide and the agent interface
+
+Plan: `docs/GUIDE.md` gains "Online play" (opting a game in, trying Pong with `linterna netplay-server` and `linterna online`, the browser page and `?relay=`, the headless JSON lines, relays and the provider seam, `OnlineMatch` in code, the limits). `docs/AGENT-INTERFACE.md` gains "Online play without a window" for `linterna online --headless` (no `json` block, so `front_end_parity.rs` reads no new example).
+
+First failing test: none (docs only).
+
+Results: `cargo test -p app --test app_tests front_end_parity` (3 passed). Checks run by hand, headless:
+- Two `linterna online pong --headless --ticks 180` processes (`--script 1` hosting, `--script 2` joining) through a `linterna netplay-server --port 0` process both printed `{"hash":"83ad4af4e5355d3a","tick":180}`, and `linterna game-verify` answered `{"ok":true}` for both `--record` files.
+- `relay_check` through the Cloudflare adapter under `wrangler dev` (OP-11) and through `relay_check local` (OP-6c): `"ok":true` after 240 ticks.
+- `cargo xtask web pong` builds the page with `start_online` and `online_status` exported (wasm 5.4 MB).
+
+Not run here, because they open windows or a browser and this lane opens none: two browser tabs through `linterna netplay-server` for a full match, a browser against the native window (cross-play), and two native windows on two machines on a LAN. Each should end with both sides showing the same confirmed tick and hash.

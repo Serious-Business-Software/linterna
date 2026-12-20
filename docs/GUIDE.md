@@ -746,6 +746,61 @@ The window syncs on a thread of its own when the game starts, then after saves a
 
 Conflict copies never sync and never show in `list`. `saves.conflicts()` lists them with their slot and details, `saves.restore_conflict(name)` puts one back in its slot (the next sync sends it out), and `saves.delete_conflict(name)` drops it. A game can also sync itself, from any thread, with `cloud::sync(G::NAME, &shared_store, &mut backend, now_ms)`, which returns what moved; `cloud::try_sync` returns `SyncBusy` instead of waiting while another sync runs. Switching to another account (a backend with another `id()`) starts afresh: saves that differ on the two sides are kept as conflict copies.
 
+## Online play
+
+Two to four people can play one game over the internet with rollback netplay: each member simulates every tick from the same inputs, predicts the others' inputs until they arrive, and rolls back and re-simulates when a prediction was wrong. They find each other with a six-character code through a relay, which only forwards bytes; checksums catch any difference between members.
+
+A game opts in with its `Netplay` declaration, and can change the config an online match uses (Pong makes both paddles human):
+
+```rust
+const NETPLAY: Netplay = Netplay::players(2, 2); // at least 2, at most 2 players
+
+fn online_config(config: PongConfig) -> PongConfig {
+    PongConfig { p1: Controller::Human, p2: Controller::Human, ..config }
+}
+```
+
+Try it with Pong on one machine. Start a relay, then host in one terminal and join in another with the code the host's title shows:
+
+```bash
+linterna netplay-server
+```
+
+```bash
+linterna online pong --relay ws://127.0.0.1:9300 --host
+```
+
+```bash
+linterna online pong --relay ws://127.0.0.1:9300 --join K7M-Q2X
+```
+
+Either player's keys (W and S, or Up and Down) drive your own paddle. The title shows the code while the host waits, then the tick, round trip and input delay. Codes ignore case, spaces and dashes. `--name` sets the name the room shows; `netplay-server --bind 0.0.0.0 --port 9300` lets other machines on the network reach the relay (use the host machine's address in `--relay`). A desync writes `desync.json` with the first tick that differs.
+
+In the browser, `cargo xtask web pong` builds the page into `dist/web/pong`; served from `localhost` it shows a Play online button that uses the local relay at `ws://127.0.0.1:9300`. Elsewhere, give the page a relay: `index.html?relay=wss://relay.example.com`. A page served over `https` can only use a `wss://` relay. Browser and desktop members can share a room. Keep the tab in front: a hidden tab stops drawing, which pauses the match for everyone.
+
+Without a window, for scripts, tests and agents: `--headless --ticks 600 --script 1` plays scripted inputs (from `InputScript::new(1)`) and prints JSON lines, `{"code":"K7MQ2X"}` once the host waits and `{"hash":"...","tick":600}` when tick 600 is confirmed; `--record run.json` writes the match's replay, which `linterna game-verify run.json` re-runs. Two headless members with different `--script` seeds print the same hash.
+
+**Relays.** Any server that speaks `docs/netplay-protocol.md` works, through one seam: `netplay::lobby::LobbyProvider`. The engine has three: `netplay::lobby::MemoryRelay` (in the process, for tests), the development server (`linterna netplay-server`, `netplay_native::DevServer`) and a Cloudflare adapter in `cloud/netplay-relay/` (a Worker and one Durable Object per room; its README says what deploying it takes). `netplay_native::UrlLobby` connects to any of them by URL (`ws://` or `wss://`), and the web build's `web::online::BrowserLobby` does the same in a browser. To check a relay, `cargo run -p netplay_native --example relay_check -- wss://relay.example.com` plays 240 ticks through it and prints whether both members agree.
+
+In code, `netplay::online::OnlineMatch` is one member of a match behind one call a frame:
+
+```rust
+use netplay::online::{OnlineMatch, OnlineOptions};
+use netplay::start::DelayPolicy;
+use netplay_native::UrlLobby;
+
+let opts = OnlineOptions { name: "Ada".into(), config, seed, delay: DelayPolicy::Auto, random };
+let mut m = OnlineMatch::<Pong>::host(&mut UrlLobby::new("ws://127.0.0.1:9300"), opts)?;
+loop {
+    m.frame(now_ms, elapsed_ns, &mut |_state| my_slot_inputs(m.owned_mask()));
+    if let Some(state) = m.state() { /* draw it */ }
+}
+```
+
+`m.phase()` says where it is (connecting, waiting with the code, playing, ended and why), `m.status()` has the round trips and input delay, and `m.confirmed_hash(tick)` and `m.record()` give what a test compares.
+
+Limits for now: matches go through the relay only (no direct links), a player who leaves ends the match after 10 seconds (no drop-in or rejoin), there are no game sounds online, and only Pong is wired into `linterna online` and the web page (another game needs one line in each: `crates/app/src/online.rs` and `crates/web/src/online/play.rs`).
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:

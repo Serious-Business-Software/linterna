@@ -331,6 +331,18 @@ All sessions on a server live in one engine, and calls on one server never inter
 
 When the MCP client disconnects, the server exits, and its sessions are gone; `save` anything worth keeping.
 
+## Online play without a window
+
+`linterna online <game> --relay URL (--host | --join CODE) --headless --ticks N --script SEED` plays one member of an online match with scripted inputs and prints JSON lines on stdout: the host prints the code once it waits, and every member prints the confirmed hash once tick `N` is confirmed, then exits 0. An agent hands the code to the joiner and compares the two hashes; equal hashes mean both members simulated the same match. `linterna netplay-server --port 0` starts a local relay and prints the address it listens on first.
+
+```text
+{"listening":"ws://127.0.0.1:53817"}
+{"code":"K7MQ2X"}
+{"hash":"3f0c9a1d5e7b2468","tick":600}
+```
+
+A refusal (a malformed code, a room that does not exist, a relay that cannot be reached) exits non-zero with the reason on stderr. `--record PATH` writes the match's replay (for `game-verify`), and a desync writes `desync.json` beside it (or in the working directory).
+
 ## Motion helpers for game code
 
 - `fixed::ease(Ease, t)` shapes an `Fx` progress value in `0..=1`. The
