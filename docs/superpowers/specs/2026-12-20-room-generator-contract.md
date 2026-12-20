@@ -65,7 +65,7 @@ Rule 7. Limits: templates are 4 to 256 tiles on each side; at most 32 doors, 1,0
 
 ## Recipe format (JSON)
 
-Rule 8. A recipe is one JSON object; unknown fields are refused (`deny_unknown_fields`), as are numbers that are not integers.
+Rule 8. A recipe is one JSON object; unknown fields are refused (`deny_unknown_fields`, naming the field), as are numbers that are not integers (serde's message, which gives the line and column rather than the field).
 
 ```json
 {

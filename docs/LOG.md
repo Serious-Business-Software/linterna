@@ -9976,3 +9976,13 @@ First failing test: `crates/world/tests/rooms_template_set.rs` (variant groups, 
 Results: `cargo test -p world --test world_tests rooms_` (9 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none (PG-1's test file was changed by an autosquash fixup into the unmerged PG-1).
+
+## [PG-2] Room recipes
+
+Plan: room generator contract rule 8 and the template-free part of rule 9. `Recipe::from_json` parses a recipe with unknown fields refused at every level: `version` (must be 1), `name`, `require_tags`, `movement` (`none`, `top_down`, or `platformer` with `jump_height`, `jump_distance`, and `dash`, `wall_jump` and `height` defaulting to 0, false and 1), the `main` path steps, optional `corridors`, `branches`, `two_way` (default true), `require` counts, `bounds` (default 1024 by 1024), `max_attempts` (default 64), selection `tables` and `decor` passes (`scatter`, `autotile`). It refuses inverted or out-of-range counts, an entrance or exit step whose count is not exactly 1, a branch that can be deeper than 1 without a filler, an empty `from`, a corridor chance above 1 or with a zero denominator, recipes that can make more than 256 rooms, bounds over 4096 or over 2^20 cells when a movement check runs, movement values outside the contract's ranges, empty or overweight tables and empty scatter passes, naming the field (serde's own type errors give a line and column instead; the contract says so now). The checks against a template set move to PG-3, which needs them for the graph. The fixture recipe is `crates/world/tests/data/rooms/crypt.recipe.json`.
+
+First failing test: `crates/world/tests/rooms_recipe.rs` (the fixture parses with every field; defaults; refusals). On the parent it does not compile (`E0432`, no `Recipe` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (12 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

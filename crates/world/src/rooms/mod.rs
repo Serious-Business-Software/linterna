@@ -6,9 +6,14 @@
 //! the same level.
 
 mod check;
+mod recipe;
 mod template;
 
 pub use check::TemplateSet;
+pub use recipe::{
+    Branch, Corridors, DecorMask, DecorOn, DecorPass, MAX_NODES, MAX_REACH_CELLS, Movement,
+    Platformer, Range, Recipe, Step, TableEntry,
+};
 
 pub use template::{
     Door, MAX_DOOR_WIDTH, MAX_TEMPLATE_SIDE, MIN_TEMPLATE_SIDE, ObjectKind, RoomTemplate, Side,
@@ -28,6 +33,13 @@ impl RoomError {
     pub(crate) fn template(id: &str, message: impl Into<String>) -> Self {
         Self::Template {
             id: id.to_owned(),
+            message: message.into(),
+        }
+    }
+
+    pub(crate) fn recipe(field: &str, message: impl Into<String>) -> Self {
+        Self::Recipe {
+            field: field.to_owned(),
             message: message.into(),
         }
     }

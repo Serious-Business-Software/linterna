@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "name": "crypt",
+  "require_tags": ["crypt"],
+  "movement": {"mode": "platformer", "jump_height": 3, "jump_distance": 4, "dash": 0, "wall_jump": false, "height": 2},
+  "main": [
+    {"tag": "entrance"},
+    {"tag": "combat", "count": [3, 5]},
+    {"tag": "exit"}
+  ],
+  "corridors": {"tag": "corridor", "chance": [1, 3], "max_run": 1},
+  "branches": [
+    {"tag": "shop", "count": [1, 1], "from": ["combat"], "depth": [1, 2], "filler": "corridor"},
+    {"tag": "treasure", "count": [1, 1], "from": ["combat"], "depth": [1, 1]},
+    {"tag": "secret", "count": [0, 1], "from": ["combat", "corridor"], "depth": [1, 1], "required": false}
+  ],
+  "require": [{"tag": "combat", "count": [3, 5]}],
+  "bounds": [512, 256],
+  "max_attempts": 64,
+  "tables": {
+    "crypt_enemies": [{"value": "skeleton", "weight": 3}, {"value": "bat", "weight": 1}, {"value": "", "weight": 1}],
+    "crypt_loot": [{"value": "coin", "weight": 4}, {"value": "potion", "weight": 1}]
+  },
+  "decor": [
+    {"pass": "scatter", "layer": "decor", "tiles": [40, 41, 42], "chance": [1, 6], "on": "floor"},
+    {"pass": "autotile", "layer": "terrain", "mask": "blob", "first": 16}
+  ]
+}
