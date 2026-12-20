@@ -10121,3 +10121,11 @@ Plan: `netplay::lobby::rooms::Rooms`, the reference room server every provider f
 First failing test: `crates/netplay/tests/relay_rooms.rs` did not compile on `OP-1` (no `netplay::lobby::rooms`).
 
 Results: `cargo test -p netplay --test netplay_tests` (123 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [OP-2b] Room server relay delivery, rate limit, timeouts and expiry
+
+Plan: `rooms/upkeep.rs`: relay delivery (a binary frame from a joined member is re-addressed with the sender the server knows, rule 36a, and fanned out to one member or a group, never back to the sender; a malformed frame or one before `joined` closes with `bad_frame`), the rate limit (240 frames per member in any rolling second, text after `joined` and binary together, dropped silently and counted), the 5-second `hello` timeout, and expiry (10 minutes after a room empties, 6 hours after it was made, `expired` to anyone still in it). `rooms.rs` gains the timestamps these need.
+
+First failing test: `crates/netplay/tests/relay_traffic.rs` did not compile on `OP-2a` (no `Rooms::binary`, `Rooms::tick` or the timing constants).
+
+Results: `cargo test -p netplay --test netplay_tests` (128 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

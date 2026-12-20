@@ -8,7 +8,10 @@ use crate::lobby::frames::{
 };
 use crate::peer::RoomMember;
 use crate::transport::Group;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
+
+mod upkeep;
+pub use upkeep::{EMPTY_ROOM_MS, HELLO_TIMEOUT_MS, RELAY_FRAMES_PER_SEC, ROOM_LIFETIME_MS};
 
 /// Codes drawn before a create gives up with `busy`.
 pub const CODE_TRIES: u32 = 8;
@@ -38,7 +41,9 @@ pub enum Out {
 
 struct Conn {
     intent: Intent,
+    opened_ms: u64,
     joined: Option<(String, PeerId)>,
+    sent: VecDeque<u64>,
 }
 
 struct Room {
@@ -47,6 +52,8 @@ struct Room {
     host: PeerId,
     members: Vec<(ConnId, RoomMember)>,
     next_id: u16,
+    created_ms: u64,
+    emptied_ms: Option<u64>,
     match_id: Option<u64>,
 }
 
@@ -56,6 +63,7 @@ pub struct Rooms {
     conns: BTreeMap<ConnId, Conn>,
     out: Vec<(ConnId, Out)>,
     random: Box<dyn FnMut() -> u64 + Send>,
+    rate_dropped: u64,
 }
 
 impl Rooms {
@@ -66,6 +74,7 @@ impl Rooms {
             conns: BTreeMap::new(),
             out: Vec::new(),
             random,
+            rate_dropped: 0,
         }
     }
 
@@ -74,10 +83,10 @@ impl Rooms {
         if let Intent::Join(code) = &intent
             && !normalize_code(code).is_some_and(|c| self.rooms.contains_key(&c))
         {
-            self.conns.insert(conn, Conn::new(intent));
+            self.conns.insert(conn, Conn::new(intent, now_ms));
             return self.fatal(conn, "no_such_room", now_ms);
         }
-        self.conns.insert(conn, Conn::new(intent));
+        self.conns.insert(conn, Conn::new(intent, now_ms));
     }
 
     /// A text frame from `conn`.
@@ -111,14 +120,16 @@ impl Rooms {
                 self.hello(conn, intent, (game, max_slots), member, now_ms);
             }
             (Ok(ClientFrame::Start { match_id }), Some((code, me))) => {
-                self.start(conn, &code, me, match_id);
+                if self.within_rate(conn, now_ms) {
+                    self.start(conn, &code, me, match_id);
+                }
             }
             _ => self.fatal(conn, "bad_frame", now_ms),
         }
     }
 
     /// `conn`'s socket closed.
-    pub fn closed(&mut self, conn: ConnId, _now_ms: u64) {
+    pub fn closed(&mut self, conn: ConnId, now_ms: u64) {
         let Some(c) = self.conns.remove(&conn) else {
             return;
         };
@@ -127,6 +138,9 @@ impl Rooms {
         };
         if let Some(room) = self.rooms.get_mut(&code) {
             room.members.retain(|(id, _)| *id != conn);
+            if room.members.is_empty() {
+                room.emptied_ms = Some(now_ms);
+            }
             let left = to_text(&ServerFrame::MemberLeft { peer: me });
             let others: Vec<ConnId> = room.members.iter().map(|(id, _)| *id).collect();
             for id in others {
@@ -159,7 +173,7 @@ impl Rooms {
                 let Some(code) = self.free_code() else {
                     return self.fatal(conn, "busy", now);
                 };
-                let room = Room::new(game.clone(), max_slots);
+                let room = Room::new(game.clone(), max_slots, now);
                 self.rooms.insert(code.clone(), room);
                 code
             }
@@ -188,6 +202,7 @@ impl Rooms {
         }
         m.peer = PeerId(room.next_id);
         room.next_id += 1;
+        room.emptied_ms = None;
         let joined_msg = to_text(&ServerFrame::MemberJoined { member: m.clone() });
         let others: Vec<ConnId> = room.members.iter().map(|(id, _)| *id).collect();
         room.members.push((conn, m.clone()));
@@ -251,22 +266,26 @@ impl Rooms {
 }
 
 impl Conn {
-    fn new(intent: Intent) -> Self {
+    fn new(intent: Intent, opened_ms: u64) -> Self {
         Self {
             intent,
+            opened_ms,
             joined: None,
+            sent: VecDeque::new(),
         }
     }
 }
 
 impl Room {
-    fn new(game: String, max_slots: u8) -> Self {
+    fn new(game: String, max_slots: u8, now_ms: u64) -> Self {
         Self {
             game,
             max_slots,
             host: PeerId(1),
             members: Vec::new(),
             next_id: 1,
+            created_ms: now_ms,
+            emptied_ms: None,
             match_id: None,
         }
     }

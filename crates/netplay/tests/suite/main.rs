@@ -48,6 +48,8 @@ mod peer_types;
 mod relay_frames;
 #[path = "../relay_rooms.rs"]
 mod relay_rooms;
+#[path = "../relay_traffic.rs"]
+mod relay_traffic;
 #[path = "../reliable.rs"]
 mod reliable;
 #[path = "../reliable_send.rs"]
