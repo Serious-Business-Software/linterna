@@ -48,6 +48,9 @@ RUST = "1.95.0"
 DEP_BUILDER = "f81-1"  # Must equal xtask::gate::dep_cache::BUILDER.
 CARGO_DENY = "0.19.6"
 WASM_BINDGEN = os.environ.get("LINTERNA_WASM_BINDGEN") or "0.2.130"
+# The version reaches root shell commands in the image build below: digits and dots only, or refuse to build.
+if not re.fullmatch(r"\d+\.\d+\.\d+", WASM_BINDGEN):
+    sys.exit(f"refusing the wasm-bindgen version {WASM_BINDGEN!r}: it must look like 0.2.130")
 MUSL = "x86_64-unknown-linux-musl"
 RELEASES = "https://github.com"
 UID = 1000  # The unprivileged `gate` user every candidate process runs as.

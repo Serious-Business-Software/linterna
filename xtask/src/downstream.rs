@@ -51,6 +51,10 @@ pub fn parse_repos(text: &str) -> Result<Vec<Repo>> {
             "downstream list line {}: {url:?} is not a git URL",
             index + 1
         );
+        let branch = rest.first().unwrap_or(&"develop");
+        check_git_arg(url, "url").with_context(|| format!("downstream list line {}", index + 1))?;
+        check_git_arg(branch, "branch")
+            .with_context(|| format!("downstream list line {}", index + 1))?;
         repos.push(Repo {
             name: (*name).to_string(),
             url: (*url).to_string(),
@@ -58,6 +62,15 @@ pub fn parse_repos(text: &str) -> Result<Vec<Repo>> {
         });
     }
     Ok(repos)
+}
+
+/// Rejects a URL or branch that git would read as an option (a leading `-`) or that holds control characters.
+pub fn check_git_arg(value: &str, what: &str) -> Result<()> {
+    ensure!(
+        !value.is_empty() && !value.starts_with('-') && !value.chars().any(char::is_control),
+        "the {what} {value:?} must not start with `-` or hold control characters"
+    );
+    Ok(())
 }
 
 /// Where `repo` is cloned: `<root>/target/downstream/<name>`.
@@ -121,6 +134,7 @@ pub fn downstream(root: &Path, only: Option<&str>) -> Result<()> {
                 "fetch",
                 "-q",
                 "origin",
+                "--",
                 &repo.branch,
             ]))?;
             run(Command::new("git").arg("-C").arg(&dir).args([
@@ -131,7 +145,7 @@ pub fn downstream(root: &Path, only: Option<&str>) -> Result<()> {
             ]))?;
         } else {
             run(Command::new("git")
-                .args(["clone", "-q", "--branch", &repo.branch, &repo.url])
+                .args(["clone", "-q", "--branch", &repo.branch, "--", &repo.url])
                 .arg(&dir))?;
         }
         let manifest = std::fs::read_to_string(dir.join("Cargo.toml"))?;

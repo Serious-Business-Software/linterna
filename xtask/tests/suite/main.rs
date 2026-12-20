@@ -122,6 +122,8 @@ mod gate_image_linux_deps;
 mod gate_immutable_tests;
 #[path = "../gate_include_scope.rs"]
 mod gate_include_scope;
+#[path = "../gate_inputs_validated.rs"]
+mod gate_inputs_validated;
 #[path = "../gate_lean_builds.rs"]
 mod gate_lean_builds;
 #[path = "../gate_lock.rs"]

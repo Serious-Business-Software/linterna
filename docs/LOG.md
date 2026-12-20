@@ -11090,3 +11090,11 @@ Plan: commit the single `"locale"` entry in `Cargo.lock` under `web` generated w
 Results: `git status` clean; no source changes.
 
 Gate flags: `--no-test-reason "Cargo.lock sync for web locale dependency added in SR-7b1"`.
+
+## [OS-10] Validate gate inputs from candidates and the downstream list
+
+Plan: (1) the wasm-bindgen version read from a candidate's Cargo.lock reaches root shell commands in the Modal image build, so `checked_bindgen_version` (digits and dots, `MAJOR.MINOR.PATCH`) refuses anything else before it is sent, and `xtask/modal/gate.py` refuses it again with the same pattern before use; (2) `reap_children` skips any identity that is uid 0 or the current user's uid (`reap_allowed`), so `kill -9 -1` can never take the person's own session; (3) `downstream.txt` URLs and branches may not start with `-` or hold control characters (`check_git_arg`), and the git calls put `--` before the URL and branch. The Modal path stays.
+
+First failing test: `xtask/tests/gate_inputs_validated.rs` (`a_hostile_bindgen_version_is_refused`); failed with E0432 (unresolved imports) before implementation.
+
+Gate flags: `--allow-protected-edits xtask/src/gate/remote.rs --allow-protected-edits xtask/src/gate/env.rs --allow-protected-edits xtask/modal/gate.py` (judge code); `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.

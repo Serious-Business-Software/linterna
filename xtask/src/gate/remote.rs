@@ -26,6 +26,24 @@ pub enum Mode {
 /// Whether `xtask/gate.toml` selects Modal. Only blank lines, `#` comments and one `ENGINE_GATE_REMOTE = "<v>"`
 /// line with `<v>` either `modal` or `local` are accepted; anything else is an error (the file is protected, and a
 /// typo must not silently pick a mode).
+/// The wasm-bindgen version a candidate's Cargo.lock names, checked before it is sent to the Modal image build,
+/// where it reaches root shell commands. Empty means the lock has none (the app's default applies); anything else
+/// must be exactly `MAJOR.MINOR.PATCH` in digits, or the run fails closed.
+pub fn checked_bindgen_version(raw: &str) -> Result<String, String> {
+    let ok = !raw.is_empty()
+        && raw.split('.').count() == 3
+        && raw
+            .split('.')
+            .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()));
+    if ok || raw.is_empty() {
+        Ok(raw.to_string())
+    } else {
+        Err(format!(
+            "refusing the wasm-bindgen version {raw:?} from Cargo.lock: it must look like 0.2.130"
+        ))
+    }
+}
+
 pub fn parse_config(text: &str) -> Result<bool, String> {
     let mut found = None;
     for line in text.lines().map(str::trim) {
@@ -753,7 +771,9 @@ pub fn ship_with(
     let started = Instant::now();
     let work = repo.join(format!("target/gate/xp-{}", std::process::id()));
     let lock = git(repo, &["show", &format!("{candidate}:Cargo.lock")]).unwrap_or_default();
-    let bindgen = crate::web::locked_version(&lock, "wasm-bindgen").unwrap_or_default();
+    let bindgen = checked_bindgen_version(
+        &crate::web::locked_version(&lock, "wasm-bindgen").unwrap_or_default(),
+    );
     let exported = judged.clone().map(drop).and_then(|()| {
         git_bytes(repo, &["show", &format!("{gate}:xtask/modal/gate.py")])
             .map_err(|e| format!("the gate source {gate} has no Modal app: {e:#}"))
@@ -769,6 +789,7 @@ pub fn ship_with(
             ))
         })
         .and_then(|(app, stdin)| {
+            let bindgen = bindgen?;
             invoke(&ModalCall {
                 app,
                 stdin,

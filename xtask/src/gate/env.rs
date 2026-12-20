@@ -98,10 +98,31 @@ pub fn child_identity(uid: Option<&str>, gid: Option<&str>) -> Result<Option<(u3
 /// children run as the person's own user, and `kill -1` there would take their terminal with it.
 pub fn reap_children() {
     let ids = [child_identity_from_env(), held_identity_from_env()];
+    let me = Command::new("id")
+        .arg("-u")
+        .output()
+        .ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+        .and_then(|t| t.trim().parse::<u32>().ok());
     for (uid, gid) in ids.into_iter().filter_map(|i| i.ok().flatten()) {
+        if let Err(why) = reap_allowed(uid, me) {
+            eprintln!("not reaping: {why}");
+            continue;
+        }
         let mut cmd = Command::new("sh");
         scrub(&mut cmd);
         let _ = cmd.uid(uid).gid(gid).args(["-c", "kill -9 -1"]).output();
+    }
+}
+
+/// Whether `kill -9 -1` may run as `uid`: never as root and never as the current user (`me`; unknown fails closed),
+/// since it would kill the person's own session.
+pub fn reap_allowed(uid: u32, me: Option<u32>) -> Result<(), String> {
+    match me {
+        _ if uid == 0 => Err("the child uid is 0 (root)".into()),
+        None => Err("the current uid is unknown".into()),
+        Some(m) if m == uid => Err(format!("the child uid {uid} is the current user's own uid")),
+        Some(_) => Ok(()),
     }
 }
 
