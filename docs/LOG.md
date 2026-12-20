@@ -10456,3 +10456,13 @@ First failing test: `crates/content/tests/folder_packs.rs` (fails on the parent:
 Results: `cargo test -p content` (20 passed: links to a file outside, to a folder, inside a subfolder and a linked root are each refused; a wide tree of empty folders stops at the `entries` cap while its files fit a tight `files` cap); `cargo clippy -p content --all-targets -- -D warnings` clean.
 
 Gate flags: none.
+
+## [MD-5a] content: content sets and their manifest
+
+Plan: `ContentSet` (contract rules 9 to 12): packs in load order, refused with `ContentError::Set` for another game, a duplicate id, a `requires` id not loaded earlier, or past `packs`, `set_bytes` or `set_mods`. `file` returns the last pack's bytes at a path (later packs override earlier ones), `list` merges every pack's paths, `source` names the pack that supplies a path, `text` and `json` name the pack and path when bytes do not parse, and `mods` lists every mod with its module bytes in load order. Sets are immutable and cheap to clone; `empty()` and `empty_ref()` share one static allocation, and `cached` computes a value once per set and type for every clone. `manifest()` records each pack's id, version and hash in load order, plus `MODS_RUNTIME` when any pack declares a mod.
+
+First failing test: `crates/content/tests/content_sets.rs` (fails on the parent: `ContentSet` does not exist).
+
+Results: `cargo test -p content` (25 passed); `cargo clippy -p content --all-targets -- -D warnings` clean.
+
+Gate flags: none.

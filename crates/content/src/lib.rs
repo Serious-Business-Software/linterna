@@ -11,6 +11,7 @@ pub mod lpak;
 pub mod manifest;
 pub mod pack;
 pub mod path;
+pub mod set;
 
 pub use error::ContentError;
 pub use hash::PackHash;
@@ -18,3 +19,4 @@ pub use limits::Limits;
 pub use manifest::{ModEntry, PACK_FORMAT, PackManifest, pack_schema};
 pub use pack::Pack;
 pub use path::LogicalPath;
+pub use set::{ContentManifest, ContentRef, ContentSet, MODS_RUNTIME};
