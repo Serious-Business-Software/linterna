@@ -78,7 +78,10 @@ fn a_shadow_is_a_moved_copy_under_the_letters() {
     assert_eq!(both.len(), 2 * n);
     assert_eq!(both[n..], letters[..], "the letters come last, unmoved");
     for (copy, glyph) in both[..n].iter().zip(&letters) {
-        assert_eq!(tint(copy.packed), Color::Black as u32);
+        assert_eq!(
+            tint(copy.packed),
+            u32::from(Color::Black.palette_index().unwrap())
+        );
         assert_eq!(copy.pos, [glyph.pos[0] + 3.0, glyph.pos[1] - 4.0]);
     }
 }
@@ -109,7 +112,7 @@ fn an_outline_rings_the_letters_in_eight_directions() {
     assert!(
         rimmed[..8 * n]
             .iter()
-            .all(|c| tint(c.packed) == Color::Red as u32)
+            .all(|c| tint(c.packed) == u32::from(Color::Red.palette_index().unwrap()))
     );
 }
 

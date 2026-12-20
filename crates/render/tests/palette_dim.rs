@@ -3,8 +3,8 @@ use render::pipeline::color_srgb;
 
 #[test]
 fn dim_is_appended_so_existing_colours_keep_their_values() {
-    assert_eq!(Color::Black as u8, 11);
-    assert_eq!(Color::Dim as u8, 12);
+    assert_eq!(Color::Black.palette_index().unwrap(), 11);
+    assert_eq!(Color::Dim.palette_index().unwrap(), 12);
     assert_eq!(color_srgb(Color::Black), [10, 10, 12]);
     assert_eq!(color_srgb(Color::Gray), [140, 140, 150]);
     assert_eq!(color_srgb(Color::Orange), [245, 150, 50]);

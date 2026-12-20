@@ -952,13 +952,33 @@ const PALETTE_SRGB: [[u8; 3]; 16] = {
 pub fn clear_color(background: Option<game::Color>) -> [f64; 4] {
     match background {
         None => CLEAR_COLOR,
-        Some(c) => palette_linear()[c as usize].map(f64::from),
+        Some(c) => palette_linear()[usize::from(palette_tint(c))].map(f64::from),
     }
 }
 
 /// The sRGB value the renderer draws `color` with.
 pub fn color_srgb(color: game::Color) -> [u8; 3] {
-    PALETTE_SRGB[color as usize]
+    color.srgb()
+}
+
+/// The palette index `color` packs as: its own, or for `Color::Rgba` the nearest palette entry by sRGB distance
+/// (`Clear` when its alpha is 0). Paths that draw custom colours exactly carry them beside the index.
+pub fn palette_tint(color: game::Color) -> u8 {
+    if let Some(n) = color.palette_index() {
+        return n;
+    }
+    let c = color.rgba();
+    if c.a == 0 {
+        return 0;
+    }
+    let distance = |[r, g, b]: [u8; 3]| {
+        let d = |x: u8, y: u8| (i32::from(x) - i32::from(y)).pow(2);
+        d(r, c.r) + d(g, c.g) + d(b, c.b)
+    };
+    let named = &game::draw::PALETTE_SRGB;
+    (1..named.len())
+        .min_by_key(|&n| distance(named[n]))
+        .map_or(1, |n| n as u8)
 }
 
 fn palette_linear() -> [[f32; 4]; 16] {

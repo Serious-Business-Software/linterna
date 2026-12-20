@@ -47,7 +47,7 @@ pub fn glyph_quads(
                 (corner[0] + size[0]) / atlas[0],
                 (corner[1] + size[1]) / atlas[1],
             ],
-            tint: tint as u32,
+            tint: u32::from(crate::pipeline::palette_tint(tint)),
         });
     }
 }

@@ -68,7 +68,10 @@ fn uvs_are_the_glyph_rect_in_the_atlas() {
 #[test]
 fn tint_is_the_palette_index() {
     let q = quads(&two_letters(), [0.0, 0.0], 1.0);
-    assert!(q.iter().all(|q| q.tint == Color::Yellow as u32));
+    assert!(
+        q.iter()
+            .all(|q| q.tint == u32::from(Color::Yellow.palette_index().unwrap()))
+    );
 }
 
 #[test]

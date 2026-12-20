@@ -54,7 +54,7 @@ fn a_world_light_becomes_one_light_instance_and_no_shape() {
         vec![LightInstance {
             pos: [3.0, -2.0],
             radius: 4.0,
-            packed: Color::Yellow as u32 | 200 << 8,
+            packed: u32::from(Color::Yellow.palette_index().unwrap()) | 200 << 8,
         }]
     );
     assert_eq!(frame.shapes.len(), 1, "only the rect is a shape");

@@ -291,7 +291,7 @@ fn push(
     out.push(SpriteInstance::with_half(
         rel,
         kind,
-        color as u8,
+        crate::pipeline::palette_tint(color),
         [q4(half[0]), q4(half[1])],
     ));
 }

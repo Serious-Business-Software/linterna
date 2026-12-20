@@ -69,7 +69,10 @@ fn every_placed_glyph_becomes_a_glyph_page_instance() {
     assert_eq!(frame.font, Some(FontId::DEFAULT));
     for (g, p) in frame.sprites.iter().zip(&laid.glyphs) {
         assert_ne!(g.packed & GLYPH_PAGE_BIT, 0);
-        assert_eq!((g.packed >> 8) & 0xff, Color::Yellow as u32);
+        assert_eq!(
+            (g.packed >> 8) & 0xff,
+            u32::from(Color::Yellow.palette_index().unwrap())
+        );
         let pair = |a: u32, b: u32| a | b << 16;
         assert_eq!(
             g.rect,

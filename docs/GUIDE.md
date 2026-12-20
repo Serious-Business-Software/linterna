@@ -952,7 +952,7 @@ Tracks apply in order, each on top of the ones below; a higher track with `blend
 
 ## Colour and see-through shapes
 
-`Color` names the engine's thirteen palette colours. For any other colour, or one you can see through, use `Rgba` (sRGB bytes and alpha, 255 opaque): `Rgba::new(20, 30, 60, 160)`, or `Color::Black.with_alpha(128)` from a palette colour. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:
+`Color` names the engine's thirteen palette colours, and `Color::Rgba(..)` is any other colour, with alpha (sRGB bytes, 255 opaque), so a game with its own palette keeps it as constants: `const EMBER: Color = Color::Rgba(Rgba::rgb(240, 120, 40));`. In JSON configs a palette colour is its name (`"Yellow"`) and any other is `"#rrggbb"` or `"#rrggbbaa"`. `Rgba` on its own is the colour type of fills, polygons and render plans: `Rgba::new(20, 30, 60, 160)`, `Color::Black.with_alpha(128)` from a palette colour, or `color.rgba()` from any `Color`. `DrawItem::Fill` draws a rectangle or an ellipse (`FillShape::Rect` or `FillShape::Ellipse`) in an `Rgba`, in the world or on the screen, ordered by `layer` with sprites and text, so a dimmed band can sit between the level and the words over it:
 
 ```rust
 out.push_in(Space::Screen, 9000, true, DrawItem::Fill {

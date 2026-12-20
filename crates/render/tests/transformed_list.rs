@@ -85,7 +85,7 @@ fn transformed_sprites_interpolate_and_keep_frame_tint_scale_and_both_flips() {
     assert_eq!(s.half, [2.0, 2.0]);
     assert_eq!(s.rect, [10 | 20 << 16, 6 | 4 << 16]);
     assert_eq!(s.transformed_page(), 2);
-    assert_eq!(s.transformed_tint(), Color::Red as u8);
+    assert_eq!(s.transformed_tint(), Color::Red.palette_index().unwrap());
     assert!(!s.transformed_flip_x() && s.transformed_flip_y());
 }
 

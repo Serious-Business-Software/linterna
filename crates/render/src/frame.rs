@@ -5,6 +5,7 @@ use crate::draw_list::{
     fx_units, interpolated_mesh_points, place, place_angle, push_shape, q4, visible,
 };
 use crate::instance::SpriteInstance;
+use crate::pipeline::palette_tint;
 use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;
@@ -621,7 +622,7 @@ fn push_light(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) 
     out.lights.push(LightInstance {
         pos: rel,
         radius: r,
-        packed: *color as u32 | u32::from(*intensity) << 8 | shadow_bit,
+        packed: u32::from(palette_tint(*color)) | u32::from(*intensity) << 8 | shadow_bit,
     });
 }
 
@@ -762,7 +763,7 @@ fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem)
         pos: rel,
         half,
         rect: [pair(x, y), pair(w, h)],
-        packed: u32::from(r.page) | (*tint as u32) << 8 | u32::from(*flip_x) << 16,
+        packed: u32::from(r.page) | u32::from(palette_tint(*tint)) << 8 | u32::from(*flip_x) << 16,
     });
 }
 
@@ -792,7 +793,7 @@ fn push_rect_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem
     out.shapes.push(SpriteInstance::transformed(
         rel,
         SpriteKind::Square as u8,
-        *color as u8,
+        palette_tint(*color),
         [q4(half[0]), q4(half[1])],
         angle,
         false,
@@ -832,7 +833,7 @@ fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawIt
         half,
         [pair(rect.x, rect.y), pair(rect.w, rect.h)],
         rect.page,
-        *tint as u8,
+        palette_tint(*tint),
         angle,
         [*flip_x, *flip_y],
     ));
@@ -923,7 +924,7 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
                 pos: center,
                 half,
                 rect: [pair(g.atlas[0], g.atlas[1]), pair(g.width, g.height)],
-                packed: (tint as u32) << 8 | GLYPH_PAGE_BIT | u32::from(g.font),
+                packed: u32::from(palette_tint(tint)) << 8 | GLYPH_PAGE_BIT | u32::from(g.font),
             });
         }
     }

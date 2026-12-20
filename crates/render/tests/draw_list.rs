@@ -159,6 +159,6 @@ fn items_are_culled_ordered_and_clear_items_are_skipped() {
     assert_eq!(out.len(), 2);
     assert_eq!(out[0].pos, [-3.0, 0.0]);
     assert_eq!(out[1].pos, [3.0, 0.0]);
-    assert_eq!(out[0].tint(), Color::Red as u8);
-    assert_eq!(out[1].tint(), Color::Blue as u8);
+    assert_eq!(out[0].tint(), Color::Red.palette_index().unwrap());
+    assert_eq!(out[1].tint(), Color::Blue.palette_index().unwrap());
 }

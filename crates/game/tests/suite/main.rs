@@ -10,6 +10,10 @@ mod camera;
 mod camera_state;
 #[path = "../color_filter_setting.rs"]
 mod color_filter_setting;
+#[path = "../color_rgba_api.rs"]
+mod color_rgba_api;
+#[path = "../color_serde.rs"]
+mod color_serde;
 #[path = "../config_range.rs"]
 mod config_range;
 #[path = "../core.rs"]

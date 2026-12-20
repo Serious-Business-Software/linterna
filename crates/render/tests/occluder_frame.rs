@@ -66,12 +66,14 @@ fn light_ex_packs_shadow_bit_only_when_enabled() {
             LightInstance {
                 pos: [2.0, -1.0],
                 radius: 5.0,
-                packed: Color::Orange as u32 | (180 << 8),
+                packed: u32::from(Color::Orange.palette_index().unwrap()) | (180 << 8),
             },
             LightInstance {
                 pos: [-3.0, 2.0],
                 radius: 4.0,
-                packed: Color::Yellow as u32 | (200 << 8) | SHADOW_LIGHT_BIT,
+                packed: u32::from(Color::Yellow.palette_index().unwrap())
+                    | (200 << 8)
+                    | SHADOW_LIGHT_BIT,
             },
         ]
     );

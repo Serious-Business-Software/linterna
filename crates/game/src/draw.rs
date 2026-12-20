@@ -7,10 +7,12 @@ use fixed::{Angle, Fx, Vec2Fx, WorldPos};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// A named palette entry. The renderer owns the actual RGB values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+/// A colour: one of the engine's thirteen named palette entries, or any sRGB colour with alpha (`Color::Rgba`).
+/// Palette colours draw exactly as they always have; in JSON they are their names (`"Yellow"`), and a custom colour
+/// is `"#rrggbbaa"` (`"#rrggbb"` also reads, as opaque).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Color {
-    Clear = 0,
+    Clear,
     White,
     Gray,
     Red,
@@ -24,9 +26,11 @@ pub enum Color {
     Black,
     /// A dark slate between the background and `Gray`, for things remembered but not seen now.
     Dim,
+    /// Any colour: sRGB bytes with straight alpha. An item in a colour whose alpha is 0 draws nothing.
+    Rgba(Rgba),
 }
 
-/// The sRGB values the renderer draws each [`Color`] with, in its order (`Clear` is black, but never drawn).
+/// The sRGB values the renderer draws each palette [`Color`] with, in its order (`Clear` is black, but never drawn).
 pub const PALETTE_SRGB: [[u8; 3]; 13] = [
     [0, 0, 0],
     [255, 255, 255],
@@ -43,10 +47,62 @@ pub const PALETTE_SRGB: [[u8; 3]; 13] = [
     [42, 47, 58],
 ];
 
+/// The palette colours in palette order, with their JSON names.
+const NAMED: [(Color, &str); 13] = [
+    (Color::Clear, "Clear"),
+    (Color::White, "White"),
+    (Color::Gray, "Gray"),
+    (Color::Red, "Red"),
+    (Color::Orange, "Orange"),
+    (Color::Yellow, "Yellow"),
+    (Color::Green, "Green"),
+    (Color::Cyan, "Cyan"),
+    (Color::Blue, "Blue"),
+    (Color::Purple, "Purple"),
+    (Color::Pink, "Pink"),
+    (Color::Black, "Black"),
+    (Color::Dim, "Dim"),
+];
+
 impl Color {
+    /// The palette entry this colour is (`Clear` 0 to `Dim` 12), or `None` for `Color::Rgba`.
+    pub const fn palette_index(self) -> Option<u8> {
+        Some(match self {
+            Color::Clear => 0,
+            Color::White => 1,
+            Color::Gray => 2,
+            Color::Red => 3,
+            Color::Orange => 4,
+            Color::Yellow => 5,
+            Color::Green => 6,
+            Color::Cyan => 7,
+            Color::Blue => 8,
+            Color::Purple => 9,
+            Color::Pink => 10,
+            Color::Black => 11,
+            Color::Dim => 12,
+            Color::Rgba(_) => return None,
+        })
+    }
+
+    /// The colour the renderer draws this with: a palette entry opaque (`Clear` invisible), a custom colour as given.
+    pub const fn rgba(self) -> Rgba {
+        if let Color::Rgba(c) = self {
+            return c;
+        }
+        match self.palette_index() {
+            Some(0) | None => Rgba::new(0, 0, 0, 0),
+            Some(n) => {
+                let [r, g, b] = PALETTE_SRGB[n as usize];
+                Rgba::rgb(r, g, b)
+            }
+        }
+    }
+
     /// The sRGB value the renderer draws this colour with.
     pub const fn srgb(self) -> [u8; 3] {
-        PALETTE_SRGB[self as usize]
+        let c = self.rgba();
+        [c.r, c.g, c.b]
     }
 
     /// This colour with `alpha` (255 is opaque); `Clear` stays invisible.
@@ -58,6 +114,77 @@ impl Color {
             alpha
         };
         Rgba { r, g, b, a }
+    }
+}
+
+impl From<Rgba> for Color {
+    fn from(c: Rgba) -> Color {
+        Color::Rgba(c)
+    }
+}
+
+const COLOR_FORMS: &str = "a palette colour name (Clear, White, Gray, Red, Orange, Yellow, Green, Cyan, Blue, Purple, \
+     Pink, Black or Dim), \"#rrggbb\" or \"#rrggbbaa\"";
+
+impl Serialize for Color {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self.palette_index() {
+            Some(n) => s.serialize_unit_variant("Color", u32::from(n), NAMED[n as usize].1),
+            None => {
+                let c = self.rgba();
+                let hex = format!("#{:02x}{:02x}{:02x}{:02x}", c.r, c.g, c.b, c.a);
+                s.serialize_str(&hex)
+            }
+        }
+    }
+}
+
+/// Reads `#rrggbb` or `#rrggbbaa`, either case.
+fn parse_hex(text: &str) -> Option<Rgba> {
+    let digits = text.strip_prefix('#')?;
+    if !matches!(digits.len(), 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let byte = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok();
+    let a = if digits.len() == 8 { byte(6)? } else { 255 };
+    Some(Rgba::new(byte(0)?, byte(2)?, byte(4)?, a))
+}
+
+impl<'de> Deserialize<'de> for Color {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Color, D::Error> {
+        struct Visitor;
+        impl serde::de::Visitor<'_> for Visitor {
+            type Value = Color;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str(COLOR_FORMS)
+            }
+            fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Color, E> {
+                if let Some((color, _)) = NAMED.iter().find(|(_, name)| *name == text) {
+                    return Ok(*color);
+                }
+                parse_hex(text)
+                    .map(Color::Rgba)
+                    .ok_or_else(|| E::custom(format!("{text:?} is not {COLOR_FORMS}")))
+            }
+        }
+        d.deserialize_str(Visitor)
+    }
+}
+
+impl JsonSchema for Color {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Color".into()
+    }
+
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        let names: Vec<&str> = NAMED.iter().map(|(_, name)| *name).collect();
+        schemars::json_schema!({
+            "description": "A palette colour name, or any colour as \"#rrggbb\" or \"#rrggbbaa\".",
+            "anyOf": [
+                {"type": "string", "enum": names},
+                {"type": "string", "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"}
+            ]
+        })
     }
 }
 
@@ -93,7 +220,7 @@ impl Rgba {
 
 impl From<Color> for Rgba {
     fn from(color: Color) -> Rgba {
-        color.with_alpha(255)
+        color.rgba()
     }
 }
 

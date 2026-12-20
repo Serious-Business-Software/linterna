@@ -141,7 +141,10 @@ fn sprites_carry_rect_flip_tint_and_wrapped_frame() {
         [20 | 30 << 16, 4 | 4 << 16],
         "frame 3 of 2 is frame 1"
     );
-    assert_eq!(s.packed, 1 | (Color::Red as u32) << 8 | 1 << 16);
+    assert_eq!(
+        s.packed,
+        1 | (u32::from(Color::Red.palette_index().unwrap())) << 8 | 1 << 16
+    );
     assert_eq!(std::mem::size_of_val(&s), 28);
 }
 

@@ -9924,3 +9924,15 @@ Results: three adversarial review rounds by fresh subagents given the files, not
 Docs only.
 
 Gate flags: `--no-test-reason "docs only: the CL contract"`.
+
+## [CL-4] Any colour where a Color goes: Color::Rgba
+
+Plan: CL contract rules 1 and 2. `game::Color` gains `Color::Rgba(Rgba)` (the explicit `Clear = 0` discriminant goes), with `Color::rgba` (the sRGB value any colour draws with), `Color::palette_index` (`Some(n)` in declaration order, `None` for `Rgba`), `srgb` and `with_alpha` extended to `Rgba`, `From<Rgba> for Color`, and `From<Color> for Rgba` now `color.rgba()`, so a custom alpha survives. A palette colour serializes as its name exactly as before; `Color::Rgba` writes `"#rrggbbaa"` in lowercase, and reading takes a name, `"#rrggbb"` or `"#rrggbbaa"` in either case, failing with a message naming the forms. The schema is an `anyOf` of the name enum and the hex pattern. The engine's `as u8` casts move to `render::pipeline::palette_tint`, the palette index or, for `Color::Rgba`, the nearest palette entry by sRGB distance (`Clear` at alpha 0); that fallback is temporary, and CL-5 to CL-7 draw custom colours exactly. The guide's colour section names the new forms.
+
+Protected test edits: casts only (`Color::X as u8` to `Color::X.palette_index().unwrap()`, widened with `u32::from` or `usize::from` where the cast was wider) in nine render test files: `frame_build.rs`, `draw_list.rs`, `transformed_list.rs`, `text_frame.rs`, `text_quads.rs`, `light_frame.rs`, `text_effects.rs`, `occluder_frame.rs` and `palette_dim.rs`.
+
+First failing tests: `crates/game/tests/color_rgba_api.rs` (palette entries keep their indices and values; a custom colour passes through `rgba`, `srgb` and `with_alpha`; one equal to a palette entry stays its own value; colours are usable in constants) and `crates/game/tests/color_serde.rs` (every palette name round-trips byte for byte; both hex forms read in either case; output is lowercase 8-digit hex; bad strings fail naming the forms; the schema accepts names and hex; a particle config from before reads and writes back identically); both fail to compile on the parent (no `Color::Rgba`).
+
+Results: `cargo test -p game -p render` (game 488, render 371 passed, every golden unchanged; the 13 colour tests among them); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/render/tests/frame_build.rs --allow-protected-edits crates/render/tests/draw_list.rs --allow-protected-edits crates/render/tests/transformed_list.rs --allow-protected-edits crates/render/tests/text_frame.rs --allow-protected-edits crates/render/tests/text_quads.rs --allow-protected-edits crates/render/tests/light_frame.rs --allow-protected-edits crates/render/tests/text_effects.rs --allow-protected-edits crates/render/tests/occluder_frame.rs --allow-protected-edits crates/render/tests/palette_dim.rs`.
