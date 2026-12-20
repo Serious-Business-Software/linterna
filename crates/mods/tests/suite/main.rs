@@ -20,6 +20,8 @@ mod mod_limits;
 mod mod_runs_replay_exactly;
 #[path = "../mod_view.rs"]
 mod mod_view;
+#[path = "../module_exports.rs"]
+mod module_exports;
 #[path = "../module_scan.rs"]
 mod module_scan;
 #[path = "../module_validation.rs"]

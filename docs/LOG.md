@@ -10683,3 +10683,13 @@ Plan: the lane's documentation. `docs/GUIDE.md` gains a "Normal-mapped lighting"
 Results: documentation only.
 
 Gate flags: `--no-test-reason "documentation only: the guide's normal-mapped lighting section"`.
+
+## [MD-15] mods: cap and charge exports and types
+
+Plan: security review finding 1 (medium). Every call instantiates the module afresh and the interpreter builds each export and type again, but the scan capped neither and the charge counted neither, so a module with thousands of exports did unmetered work on every call. The scan now refuses more than 256 exports or 1,024 types, and the instantiation charge adds 8 fuel for each export and each type past the first 16 of each (the 2,000 base already covers a small module, so every existing module's charge, every golden fuel figure and every committed hash stay the same). Fuel accounting changed for larger modules, so the runtime identity becomes `abi1+wasmi2.0.6+cfg2` (`mods::RUNTIME` and `content::MODS_RUNTIME`); `golden_fuel` pins that string, so it is a protected edit of one line. The contract's rules 21 and 22 say so.
+
+First failing test: `crates/mods/tests/module_exports.rs` (fails fast on the parent: 257 exports are accepted and the 17th export costs nothing).
+
+Results: `cargo test -p mods` 47 passed (2 new: the caps at and past their limits; the charge for exports and types past 16).
+
+Gate flags: `--allow-protected-edits crates/mods/tests/golden_fuel.rs`.

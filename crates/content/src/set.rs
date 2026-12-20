@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 /// The mod runtime identity: the host ABI version and the pinned interpreter (rules 12 and 23). The `mods` crate's
 /// `RUNTIME` must equal it.
-pub const MODS_RUNTIME: &str = "abi1+wasmi2.0.6+cfg1";
+pub const MODS_RUNTIME: &str = "abi1+wasmi2.0.6+cfg2";
 
 /// What a replay or a save records about its content: each pack in load order, and the mod runtime when any pack
 /// declares a mod.

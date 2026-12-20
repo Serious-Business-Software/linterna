@@ -8,6 +8,8 @@ use wasmparser::{ElementItems, Encoding, Parser, Payload, TypeRef};
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Scan {
     pub imports: u32,
+    pub exports: u32,
+    pub types: u32,
     pub functions: u32,
     pub globals: u32,
     pub element_items: u32,
@@ -28,11 +30,20 @@ impl Scan {
             self.table_elements,
         ];
         let items: u64 = items.iter().map(|&n| u64::from(n)).sum();
-        2_000 + 512 * u64::from(self.pages) + self.data_bytes / 16 + 8 * items
+        // The interpreter builds every export and type again on each call; the base covers a small module's.
+        let extra = [self.exports, self.types].map(|n| u64::from(n.saturating_sub(FREE_PER_KIND)));
+        2_000
+            + 512 * u64::from(self.pages)
+            + self.data_bytes / 16
+            + 8 * (items + extra[0] + extra[1])
     }
 }
 
 pub(crate) const MAX_IMPORTS: u32 = 256;
+pub(crate) const MAX_EXPORTS: u32 = 256;
+pub(crate) const MAX_TYPES: u32 = 1024;
+/// Exports and types the charge's base already pays for, each.
+const FREE_PER_KIND: u32 = 16;
 pub(crate) const MAX_FUNCTIONS: u32 = 4096;
 /// `EnforcedLimits::strict()` allows 1,000 globals and data segments, so the scan matches it.
 pub(crate) const MAX_GLOBALS: u32 = 1000;
@@ -88,6 +99,8 @@ pub(crate) fn scan(bytes: &[u8]) -> Result<Scan, String> {
                 }
             }
             Payload::FunctionSection(r) => s.functions = r.count(),
+            Payload::TypeSection(r) => s.types = r.count(),
+            Payload::ExportSection(r) => s.exports = r.count(),
             Payload::GlobalSection(r) => s.globals = r.count(),
             Payload::TableSection(reader) => {
                 for table in reader {
@@ -136,5 +149,7 @@ pub(crate) fn scan(bytes: &[u8]) -> Result<Scan, String> {
     s.element_items = items as u32;
     cap("functions", u64::from(s.functions), MAX_FUNCTIONS)?;
     cap("globals", u64::from(s.globals), MAX_GLOBALS)?;
+    cap("exports", u64::from(s.exports), MAX_EXPORTS)?;
+    cap("types", u64::from(s.types), MAX_TYPES)?;
     Ok(s)
 }

@@ -62,7 +62,7 @@ fn run(n: i64) -> Option<u64> {
 
 #[test]
 fn the_reference_module_spends_exact_fuel() {
-    assert_eq!(RUNTIME, "abi1+wasmi2.0.6+cfg1");
+    assert_eq!(RUNTIME, "abi1+wasmi2.0.6+cfg2");
     assert_eq!(run(0), Some(GOLDEN_ZERO));
     assert_eq!(run(100), Some(GOLDEN_HUNDRED));
     assert!(run(LAST_FITTING).is_some());

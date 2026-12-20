@@ -18,4 +18,4 @@ pub use view::{Command, ModView, Outcome};
 
 /// The mod runtime: the ABI, the interpreter version and the `wasmi::Config` revision (rule 23). Equal to
 /// `content::MODS_RUNTIME`, which replays and saves record; a replay recorded under another runtime is refused.
-pub const RUNTIME: &str = "abi1+wasmi2.0.6+cfg1";
+pub const RUNTIME: &str = "abi1+wasmi2.0.6+cfg2";

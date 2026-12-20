@@ -49,7 +49,8 @@ pub(crate) struct ModuleSet {
     pub mods: Vec<Compiled>,
 }
 
-/// The one interpreter configuration, revision `cfg1` of [`crate::RUNTIME`].
+/// The one interpreter configuration, revision `cfg2` of [`crate::RUNTIME`] (`cfg2` also charges for exports and
+/// types past the first 16 of each).
 fn config() -> Config {
     let mut c = Config::default();
     c.floats(false)
