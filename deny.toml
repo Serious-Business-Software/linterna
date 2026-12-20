@@ -6,8 +6,14 @@ version = 2
 # RUSTSEC-2026-0192: ttf-parser is unmaintained. It reaches the workspace only through fontdue in xtask, which
 # rasterizes the engine's own bundled fonts at pack time; nothing that ships (runtime, games, web) parses fonts.
 # Revoke this ignore and move to skrifa before any font is parsed at runtime or from untrusted input.
+# RUSTSEC-2026-0370/0371/0372: zvariant, zbus_names, and zvariant_derive are merged into zbus 6.0 and marked
+# unmaintained as standalone crates. They enter only through Linux AT-SPI2 support (accesskit_unix 0.24.2 via
+# accesskit_winit 0.34.3); no upstream upgrade exists yet. Remove once accesskit_unix moves to zbus 6.
 ignore = [
     { id = "RUSTSEC-2026-0192", reason = "pack-time only (xtask), trusted bundled fonts; see the comment above" },
+    { id = "RUSTSEC-2026-0370", reason = "Linux AT-SPI2 only via accesskit_unix 0.24.2 -> zbus 5.19; no upgrade yet" },
+    { id = "RUSTSEC-2026-0371", reason = "Linux AT-SPI2 only via accesskit_unix 0.24.2 -> zbus 5.19; no upgrade yet" },
+    { id = "RUSTSEC-2026-0372", reason = "Linux AT-SPI2 only via accesskit_unix 0.24.2 -> zbus 5.19; no upgrade yet" },
 ]
 
 [licenses]

@@ -15,9 +15,10 @@ publish = false
 workspace = true
 
 [features]
-default = ["audio", "gamepad"]
+default = ["audio", "gamepad", "screen-reader"]
 audio = ["dep:audio"]
 gamepad = ["dep:gilrs"]
+screen-reader = ["dep:accesskit", "dep:accesskit_winit"]
 # Rewind and branch (F6) in an optimized build; debug builds always have it.
 rewind = []
 
@@ -50,6 +51,17 @@ ios_native = { path = "../ios_native" }
 [target.'cfg(target_os = "android")'.dependencies]
 android_native = { path = "../android_native" }
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "android-game-activity"] }
+accesskit = { version = "0.25.2", optional = true }
+accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06", "accesskit_android"], optional = true }
+
+# Native screen-reader bridges (mutually exclusive target blocks; web uses its own DOM/ARIA mirror).
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "ios"))'.dependencies]
+accesskit = { version = "0.25.2", optional = true }
+accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"], optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+accesskit = { version = "0.25.2", optional = true }
+accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06", "accesskit_unix", "async-io"], optional = true }
 
 [dev-dependencies]
 gif = { version = "0.13", default-features = false, features = ["std"] }

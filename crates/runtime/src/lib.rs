@@ -3,6 +3,7 @@
 
 #[cfg(target_os = "android")]
 pub use android_native;
+pub mod a11y;
 pub mod app_store;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub mod asset_watch;

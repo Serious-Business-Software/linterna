@@ -10974,3 +10974,13 @@ Plan: the web player sent canvas touches only to the position-less gesture recog
 The first failing test is `crates/web/tests/touch_pointer_web.rs`, which does not compile on the parent because `TouchQueue::pointer` is missing.
 
 Results: see the gate report below.
+
+## [SR-6a1] AccessKit conversion, action mapping, and cargo-deny verification
+
+Plan: add `accesskit` 0.25.2 and `accesskit_winit` 0.34.3 under three mutually exclusive target blocks in `crates/runtime/Cargo.toml` behind default-on feature `screen-reader`, ignore Linux-only AT-SPI2 unmaintained advisories `RUSTSEC-2026-0370`/`0371`/`0372` (no upgrade exists until `accesskit_unix` migrates to `zbus` 6) in `deny.toml`, and add `crates/runtime/src/a11y.rs` (`BoundsTransform`, `to_tree_update`, `minimal_tree_update`, `map_action_request`).
+
+First failing test: `crates/runtime/tests/runtime_accesskit_bridge_and_failures.rs` (failed to compile on parent: missing `runtime::a11y`).
+
+Results: `cargo deny check` passes (`advisories ok, bans ok, licenses ok, sources ok`); `runtime_accesskit_bridge_and_failures`, `cargo clippy -p runtime --all-targets -- -D warnings`, `cargo check -p runtime --no-default-features`, `cargo check -p runtime --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: `--allow-protected-edits crates/runtime/Cargo.toml --allow-protected-edits deny.toml`.
