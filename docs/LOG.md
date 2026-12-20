@@ -10842,3 +10842,11 @@ First failing test: `crates/web/tests/web_page_save_delete.rs` (a tick's delete 
 Results: `cargo test -p web --test web_tests web_page_save` (7 passed).
 
 Gate flags: none.
+
+## [SV-15d] GUIDE: suspend and continue
+
+Plan: document SV-15a to SV-15c in the Saves section: `ctx.delete_save` beside `save_to` and `load_from`, and a "Suspend and continue" part under "Saves in a game with launch contexts" with the title screen reading `launch.saved(RUN)`, a save-and-quit that saves on one tick and leaves for the title on the next (a save holds the state after its tick), continuing through `load_from` with `adopt_profile` marking the loaded run and putting the host's profile back, and `delete_save` once a run is continued or over. It says the list is as of the session's start, and that a loaded run never rolls back purchases kept in the profile: that was already true through `Game::adopt_profile` (LS-1, WG-1), so the second half of Saltmarrow's report needed no engine change.
+
+Docs only; no test.
+
+Gate flags: none.

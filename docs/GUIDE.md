@@ -723,7 +723,7 @@ impl SaveGame for CoinRush {
 }
 ```
 
-`linterna::play(config).saves().run()` turns saving on in the window, on the desktop and on iOS. In the browser, register the game with `web::GameEntry::with_saves::<MyGame>(name, config)` instead of `GameEntry::new`: the same requests and keys keep the slots in the page's `localStorage`, one entry per slot named `linterna.save.<game>.<slot>` (`web::saves::WebSaves`), with the same toasts and the same refusals; browsers allow about 5 MiB a site, and Safari clears it after seven days without a visit. F5 saves to the slot `quick` and F8 loads it (set `QUICK_SAVE_KEYS` to `false` to keep saving to the game's own menus; a game that binds F5 or F8 itself keeps them). From `tick`, `ctx.save_to(0)` saves to the first of `SLOTS` as the state is after that tick, and `ctx.load_from(0)` replaces the game with that save after the tick. Like achievements these are output, never state: headless runs, replays and the agent tools ignore them. A toast says "Saved", "Loaded" or why not ("No save in quick", "Made by a newer version of the game"). Saves are written off the frame thread, so a save never stalls a frame.
+`linterna::play(config).saves().run()` turns saving on in the window, on the desktop and on iOS. In the browser, register the game with `web::GameEntry::with_saves::<MyGame>(name, config)` instead of `GameEntry::new`: the same requests and keys keep the slots in the page's `localStorage`, one entry per slot named `linterna.save.<game>.<slot>` (`web::saves::WebSaves`), with the same toasts and the same refusals; browsers allow about 5 MiB a site, and Safari clears it after seven days without a visit. F5 saves to the slot `quick` and F8 loads it (set `QUICK_SAVE_KEYS` to `false` to keep saving to the game's own menus; a game that binds F5 or F8 itself keeps them). From `tick`, `ctx.save_to(0)` saves to the first of `SLOTS` as the state is after that tick, `ctx.load_from(0)` replaces the game with that save after the tick, and `ctx.delete_save(0)` empties that slot (silently, unless it fails). Like achievements these are output, never state: headless runs, replays and the agent tools ignore them. A toast says "Saved", "Loaded" or why not ("No save in quick", "Made by a newer version of the game"). Saves are written off the frame thread, so a save never stalls a frame.
 
 The saves sit in `saves/slots` inside the game's data folder (`linterna::data_dir`), one `<slot>.json` each. A save replaces its file all at once (a temporary file, flushed, renamed over the old one, then the folder flushed), so a crash or a full disk mid-save leaves the previous save. Slot names are 1 to 40 lowercase letters, digits, `_` and `-`; names starting with `linterna-` are the engine's.
 
@@ -792,6 +792,47 @@ fn adopt_profile(state: &mut State, host: HostProfile<'_>) -> Result<(), String>
 By default every load is refused (the toast says why), since the engine cannot tell whether a state holds a profile; a launch game with no profile copy returns `Ok(())`. Saves made before saves kept the context (format version 1) are refused in a launch game with a reason, and still load in any other. A loaded save from an earlier day plays on while its run lasts and restarts into today at the first restartable moment, like a session left open overnight; one saved at rest shows "Loaded" and restarts about a second later, which is intended. Quick-save keys are on by default (`SaveGame::QUICK_SAVE_KEYS`), so a daily-run game that must not be replayed from a save sets it to `false` and keeps its `SLOTS` away from the daily.
 
 Every new save is format version 2. A device still on Linterna 0.7 reports these saves as made by a newer Linterna, and cloud sync of those slots waits until it updates; nothing is lost.
+
+#### Suspend and continue
+
+A launch game can ask whether a slot holds a save, for a title screen that offers "Continue" only when there is a run to continue. Each session's `LaunchContext::saves` lists the game's filled slots when the session started, by index in `SLOTS`, with the saved tick, `saved_at_ms` and `label`; `launch.saved(i)` finds one. Saves that would be refused on load (damaged, another game's, a newer state version) are not listed. The window and the web player fill it for a game with saves (`.saves()`, `GameEntry::with_saves`); everywhere else, and in a session loaded from a save, it is empty. Like the rest of the context it is in the replay, so a replay starts with the same title screen.
+
+```rust
+const RUN: u32 = 0; // SLOTS = &["run"]
+
+fn init_launched(config: &Config, seed: u32, launch: &LaunchContext) -> Result<State, ConfigError> {
+    let profile = /* launch.profile_as(), as above */;
+    Ok(State::new(config, seed, profile, launch.saved(RUN).is_some()))
+}
+
+fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+    if state.picked_continue {
+        ctx.load_from(RUN);
+    } else if state.leaving {
+        state.leaving = false; // the tick after the save goes to the title, so the save holds the run
+        state.screen = Screen::Title;
+        state.can_continue = true; // the list is as of the session's start, so note your own saves
+    } else if state.picked_save_and_quit {
+        ctx.save_to(RUN); // saves the state as it is after this tick
+        state.leaving = true;
+    } else if state.continued || state.run_just_ended {
+        state.continued = false;
+        ctx.delete_save(RUN); // a run is continued once, and a finished run never
+        state.can_continue = false;
+    }
+}
+
+fn adopt_profile(state: &mut State, host: HostProfile<'_>) -> Result<(), String> {
+    // ... take the host's profile, as above; this runs on every loaded save before its first tick
+    state.leaving = false;
+    state.continued = true;
+    Ok(())
+}
+```
+
+The list never changes during a session: it is read again when the next one starts (after `end_session`, a date change or a long background). Meanwhile the game keeps its own note of what it saved and deleted, as above.
+
+Loading a suspended run never rolls back what the player bought or unlocked since: keep that in the profile, call `ctx.save_profile()` when it changes, and take the host's copy in `adopt_profile` (above). A load replaces the run's state, then `adopt_profile` puts the latest profile back into it before the first tick.
 
 ### Cloud saves
 
