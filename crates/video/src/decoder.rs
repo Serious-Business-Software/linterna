@@ -117,13 +117,16 @@ impl VideoDecoder {
     }
 
     /// Decodes display frame `frame` into `out` as top-down 8-bit planes, reusing `out`'s buffers. A frame at
-    /// or past the end of the clip clamps to the last display frame. A `Pending` byte read leaves the decoder
-    /// resumable: the next call replays from the keyframe at or before the target.
+    /// or past the end of the clip clamps to the last display frame. A `Pending` byte read commits nothing:
+    /// the frame the decoder held before the call stays current, and the next call replays from the nearest
+    /// keyframe at or before the target.
     pub fn frame_planes(&mut self, frame: u32, out: &mut PlaneFrame) -> Result<(), VideoError> {
+        let before = (self.play.current, self.play.next_frame, self.clip.frames);
         match self.fill(frame, out) {
             Err(VideoError::Pending(why)) => {
+                (self.play.current, self.play.next_frame, self.clip.frames) = before;
                 if self.resume.is_none() {
-                    let (keyframe, page_at) = self.gop;
+                    let (keyframe, page_at) = self.keyframe_page(frame).unwrap_or(self.gop);
                     self.resume = Some((frame, keyframe, page_at));
                 }
                 Err(VideoError::Pending(why))

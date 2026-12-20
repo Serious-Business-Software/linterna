@@ -12109,3 +12109,15 @@ First failing test: `crates/video/tests/seek.rs` on the parent (`25d51ae2`): 3 o
 Results: `cargo test --offline -p video` gives 49 passed, 0 failed, 4 of them in the new `tests/seek.rs`: frame 30 from a fresh decoder, then frame 5 (seeked back across the keyframe at 0) and frame 40 (forward across the keyframe at 24) equal straight sequential decode byte for byte, and asking for frame 40 again does not move; seeking back to 30, 24, 23, 0, 47, 46 and 12 from frame 40 matches sequential decode; past the end (1000) clamps to frame 47, then frame 12 seeks back and 999 clamps again; a fresh decoder on frames 0, 1, 23, 24, 25 and 47 matches sequential decode. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source changes 140 lines (+127, -13) in `decoder.rs`, `demux.rs` and `cursor.rs`.
 
 Gate flags: none. The determinism row runs because `crates/video` changed.
+
+## [VP-9] Resume a frame after a later Pending page
+
+Plan: a `Pending` byte read must commit nothing. `VideoDecoder::frame_planes` now saves the display frame index, the next frame index and `headers().frames` before decoding, and on `Pending` restores them, so `current_frame()` still reports the frame the decoder held before the call (or `None`) and a repeated call while the gate is still closed keeps returning `Pending` without committing anything. It then stores the resume target: the target frame and the nearest keyframe page at or before it (`keyframe_page`, falling back to the keyframe at the head of the current group if the scan itself is `Pending`), and the next call for any frame seeks to that keyframe and replays the bounded group to the target before continuing.
+
+Hypothesis: none.
+
+First failing test: `crates/video/tests/pending.rs` on the parent (`80ffa705`): `a_pending_page_commits_nothing_and_the_retry_decodes_exactly` and `a_closed_gate_keeps_pending_and_commits_nothing` fail with `left: Some(23), right: None`, because the parent left the decoder holding frame 23 after the `Pending` read; 1 passed.
+
+Results: `cargo test --offline -p video` gives 52 passed, 0 failed, 3 of them in the new `tests/pending.rs`: with a source that serves bytes up to 18,000 (the header pages end at 6,728, so frames 0 to 23 decode and the keyframe page of frame 24 is `Pending`), two calls for frame 30 both return `Pending` and leave `current_frame()` `None`; opening the gate lets frame 30 decode exactly equal to straight sequential decode and then frame 31 too; with the gate still closed a second call for frame 24 returns `Pending` with no frame committed, and after opening it frames 24, 30, 23, 47 and 0 all equal sequential decode; a gate at 6,900 cutting the first video page leaves `current_frame()` `None` and the retried frame 5 exact with `headers().frames` still 0. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source changes 9 lines (+6, -3) in `src/decoder.rs`.
+
+Gate flags: none. The determinism row runs because `crates/video` changed.
