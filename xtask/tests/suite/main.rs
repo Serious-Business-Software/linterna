@@ -262,6 +262,8 @@ mod web_lantern_page;
 mod web_moment_page;
 #[path = "../web_playground_page.rs"]
 mod web_playground_page;
+#[path = "../web_pong_online_page.rs"]
+mod web_pong_online_page;
 #[path = "../web_teatime_page.rs"]
 mod web_teatime_page;
 #[path = "../web_wasm_artifact.rs"]

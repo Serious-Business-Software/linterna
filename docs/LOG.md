@@ -10252,3 +10252,11 @@ Plan: the browser's online loop (`web::online::play`, wasm32 with Pong only): `s
 First failing test: `crates/web/tests/online_keys.rs` did not compile on `OP-9b` (no `web::online::online_inputs`). The loop itself runs only in a browser; it is checked by hand in OP-12.
 
 Results: `cargo test -p web --test web_tests` (119 passed), `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check --target wasm32-unknown-unknown -p web` with and without default features (pass, no warnings; wasm clippy reports only the existing `player.rs` lint), `cargo fmt --all --check` (pass).
+
+## [OP-10] Online controls on the Pong page
+
+Plan: the Pong page (`xtask/assets/pong.html`) gains a third picker button, Play online, shown only when the page knows a relay (`?relay=<url>`, or `ws://127.0.0.1:9300` on a `localhost` or `127.0.0.1` page). It opens a panel with the relay's host (shown, since `?relay=` arrives in links), a name, Host, a code field and Join, which call `start_online`; errors from the checks show in the panel. A status line fed by `online_status()` every 100 ms shows the code in large letters while waiting, then tick, round trip and input delay, then why the match ended. An `https` page refuses a `ws://` relay with a message (browsers block mixed content). The page says a hidden tab pauses the match. The offline modes and moment links are unchanged.
+
+First failing test: `xtask/tests/web_pong_online_page.rs` failed both tests on `OP-9c` (the page had no online controls).
+
+Results: `cargo test -p xtask --test xtask_tests` (530 passed), `node --check` on the page's module script (pass). Playing across two browsers is checked by hand in OP-12.

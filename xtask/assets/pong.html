@@ -22,6 +22,13 @@
   button { font: inherit; padding: 4px 12px; color: var(--fg); background: var(--line); border: 1px solid var(--dim); border-radius: 4px; cursor: pointer; }
   code { font-family: ui-monospace, monospace; color: var(--fg); }
   .ok { color: #8fd694; }
+  #online-panel { flex-direction: column; text-align: center; padding: 16px; }
+  #online-panel[hidden], #online-line[hidden] { display: none; }
+  #online-panel .row { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; }
+  input { font: inherit; padding: 4px 8px; color: var(--fg); background: var(--bg); border: 1px solid var(--dim); border-radius: 4px; }
+  #join-code { width: 7.5em; text-transform: uppercase; font-family: ui-monospace, monospace; }
+  #online-code { font: 700 3rem/1.2 ui-monospace, monospace; letter-spacing: 0.1em; }
+  #online-error { color: #ffb4a8; }
 </style>
 </head>
 <body>
@@ -31,12 +38,29 @@
     <div id="picker" class="overlay">
       <button id="play" type="button">Play against the computer</button>
       <button id="watch" type="button">Watch two computers (checks the hash at tick 3600)</button>
+      <button id="online" type="button" hidden>Play online</button>
+    </div>
+    <div id="online-panel" class="overlay" hidden>
+      <span class="small">Relay: <code id="relay-host"></code></span>
+      <label class="row">Your name <input id="online-name" maxlength="24" value="Player" autocomplete="off"></label>
+      <div class="row"><button id="host" type="button">Host a match</button></div>
+      <div class="row">
+        <input id="join-code" maxlength="7" placeholder="K7M-Q2X" autocomplete="off" spellcheck="false" aria-label="Code">
+        <button id="join" type="button">Join</button>
+      </div>
+      <div id="online-code"></div>
+      <span id="online-said"></span>
+      <span id="online-error"></span>
     </div>
     <div id="focus" class="overlay" hidden>Click to play<span class="small">The game is paused until you do.</span></div>
     <div id="ended" class="overlay" hidden></div>
   </div>
   <p id="fallback" hidden></p>
   <p class="keys" id="keys">Left paddle: W and S. Right paddle (the computer): Up and Down if you take it over. Space or Enter restarts after a win.</p>
+  <p class="hash" id="online-line" hidden>
+    <span id="online-figures"></span><br>
+    <span class="small">Keep this tab in front: a hidden tab stops drawing, which pauses the match for both players.</span>
+  </p>
   <p class="hash" id="watching" hidden>
     Tick <code id="tick">0</code> of 3600. State hash after 3600 ticks: <code id="hash">waiting</code>
     <span id="verdict"></span><br>
@@ -53,7 +77,7 @@
 </main>
 <script type="module">
   import init, {
-    start, status, pong_bot_hash, start_moment, moment_file, set_paused, request_moment_link, take_moment_link,
+    start, status, pong_bot_hash, start_online, online_status, start_moment, moment_file, set_paused, request_moment_link, take_moment_link,
   } from "./linterna_web.js";
   const $ = (id) => document.getElementById(id);
   const expected = $("expected").textContent;
@@ -164,6 +188,72 @@
   if (ready) {
     $("play").addEventListener("click", () => begin([], false));
     $("watch").addEventListener("click", () => begin(['/p1="bot"', '/p2="bot"'], true));
+  }
+  // Online play shows when the page knows a relay: ?relay=<url>, or the development relay on a local page.
+  const params = new URLSearchParams(location.search);
+  const local = ["localhost", "127.0.0.1"].includes(location.hostname);
+  const relay = params.get("relay") || (local ? "ws://127.0.0.1:9300" : "");
+  const relayProblem = (url) => {
+    if (!/^wss?:\/\//.test(url)) return "The relay must be a ws:// or wss:// address.";
+    if (location.protocol === "https:" && url.startsWith("ws://")) {
+      return "This page is served over https, so the browser blocks a ws:// relay. Use a wss:// relay.";
+    }
+    return "";
+  };
+  const hostOf = (url) => { try { return new URL(url.replace(/^ws/, "http")).host; } catch { return url; } };
+  const spaced = (code) => code.slice(0, 3) + "-" + code.slice(3);
+  function watchOnline() {
+    const timer = setInterval(() => {
+      const s = JSON.parse(online_status());
+      $("online-code").textContent = s.phase === "waiting" ? spaced(s.code) : "";
+      $("online-said").textContent = s.phase === "connecting" ? "Connecting to the relay..."
+        : s.phase === "waiting" ? "Tell the other player this code. The match starts when they join." : "";
+      if (s.phase === "playing") {
+        playing = true;
+        $("online-panel").hidden = true;
+        $("online-line").hidden = false;
+        if (document.activeElement !== $("game")) $("focus").hidden = false;
+        const rtt = s.rtt_ms === null ? "-" : s.rtt_ms + " ms";
+        $("online-figures").textContent = `Tick ${s.tick ?? 0}, round trip ${rtt}, input delay ${s.delay ?? 0}`;
+      }
+      if (s.phase === "ended") {
+        playing = false;
+        $("online-panel").hidden = true;
+        $("online-line").hidden = false;
+        $("online-figures").textContent = "The match ended: " + s.ended + ". Reload the page to play again.";
+        clearInterval(timer);
+      }
+    }, 100);
+  }
+  function goOnline(action) {
+    if (started) return;
+    const name = $("online-name").value.trim();
+    const code = $("join-code").value;
+    $("online-error").textContent = "";
+    try {
+      start_online("game", "pong", relay, name, action, code);
+    } catch (e) {
+      $("online-error").textContent = String(e);
+      return;
+    }
+    started = true;
+    $("host").disabled = $("join").disabled = true;
+    $("keys").textContent = "Your paddle: W and S, or Up and Down.";
+    watchOnline();
+  }
+  if (ready && relay) {
+    $("online").hidden = false;
+    $("online").addEventListener("click", () => {
+      $("picker").hidden = true;
+      $("online-panel").hidden = false;
+      $("relay-host").textContent = hostOf(relay);
+      const problem = relayProblem(relay);
+      $("online-error").textContent = problem;
+      $("host").disabled = $("join").disabled = Boolean(problem);
+    });
+    $("host").addEventListener("click", () => goOnline("host"));
+    $("join").addEventListener("click", () => goOnline("join"));
+    $("join-code").addEventListener("keydown", (e) => { if (e.key === "Enter") goOnline("join"); });
   }
   $("focus").addEventListener("click", () => { $("focus").hidden = true; $("game").focus(); });
   $("game").addEventListener("focus", () => { $("focus").hidden = true; });
