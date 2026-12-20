@@ -10939,3 +10939,13 @@ First failing test: `crates/audio/tests/audio_caption_key_and_announce.rs` (fail
 Results: `audio_caption_key_and_announce` and `sound_captions` pass; `cargo clippy -p audio --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-3b] Host announcer with spatial direction, cooldowns, preemption, and caption drain
+
+Plan: add `crates/ui/src/a11y/announce.rs` (`AnnouncementSpec`, `From<&game::a11y::Announcement>`, `Announcer`), re-export from `crates/ui/src/a11y.rs`, and expose `Strings::key` as `pub(crate)` so dynamic announcement keys record both missing keys and format errors. Enforces `(event, text, side)` cooldowns pruned in `advance`, queue cap 16 with assertive eviction of oldest polite, active cap 8, monotonic `A11yId::announcement(seq)`, `emit_live` isolation for caption-only mode, `capture_captions` gating, base non-directional caption drain capped at 3 newest, and spatial phrasing via `key_left`/`key_right` or optional `a11y.dir.left`/`right`.
+
+First failing test: `crates/ui/tests/a11y_announcements_priority_and_spatial.rs` (failed to compile on parent: missing `ui::a11y::AnnouncementSpec` and `ui::a11y::Announcer`).
+
+Results: `a11y_announcements_priority_and_spatial` and full `ui` test suite pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

@@ -48,7 +48,7 @@ impl<'a> Strings<'a> {
         }
     }
 
-    fn key(&self, key: &str, args: &Args) -> String {
+    pub(crate) fn key(&self, key: &str, args: &Args) -> String {
         match self.catalog.and_then(|c| c.lookup(self.locale, key, args)) {
             Some(Ok(text)) => text,
             Some(Err(_)) => {

@@ -1,3 +1,5 @@
+#[path = "../a11y_announcements_priority_and_spatial.rs"]
+mod a11y_announcements_priority_and_spatial;
 #[path = "../a11y_defaults.rs"]
 mod a11y_defaults;
 #[path = "../a11y_element_layout_no_draw_no_hit.rs"]
