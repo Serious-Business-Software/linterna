@@ -9,5 +9,11 @@ pub mod ws;
 /// far smaller).
 pub const MAX_MESSAGE: usize = 16 * 1024;
 
+/// 64-bit values straight from the operating system's random source, one draw each, for join codes, match ids and
+/// seeds: a code a client sees says nothing about the next one.
+pub fn os_random() -> Box<dyn FnMut() -> u64 + Send> {
+    Box::new(|| getrandom::u64().expect("the operating system's random source failed"))
+}
+
 pub use devserver::DevServer;
 pub use ws::{UrlLobby, WsSocket};

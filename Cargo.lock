@@ -1810,6 +1810,7 @@ name = "netplay_native"
 version = "0.7.0"
 dependencies = [
  "game",
+ "getrandom 0.4.3",
  "netplay",
  "pong",
  "rustls",

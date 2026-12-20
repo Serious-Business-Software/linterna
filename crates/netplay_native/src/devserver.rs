@@ -70,15 +70,8 @@ impl DevServer {
     /// Binds `addr` (`127.0.0.1:9300`, or port 0 for any free port).
     pub fn bind(addr: impl ToSocketAddrs) -> io::Result<DevServer> {
         let listener = TcpListener::bind(addr)?;
-        let mut seed = std::hash::BuildHasher::hash_one(&std::hash::RandomState::new(), 0u8);
-        let random = Box::new(move || {
-            seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let z = (seed ^ (seed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^ (z >> 31)
-        });
         let state = State {
-            rooms: Rooms::new(random),
+            rooms: Rooms::new(crate::os_random()),
             outboxes: BTreeMap::new(),
             next: 1,
             started: Instant::now(),

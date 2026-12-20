@@ -2,5 +2,7 @@
 mod relay_devserver;
 #[path = "../relay_localhost.rs"]
 mod relay_localhost;
+#[path = "../relay_os_random.rs"]
+mod relay_os_random;
 #[path = "../relay_wss.rs"]
 mod relay_wss;

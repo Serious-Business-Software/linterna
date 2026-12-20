@@ -10332,3 +10332,11 @@ First failing test: `crates/render/tests/light_height_plan.rs` (the default is o
 Results: `cargo test -p render -p game` (render 398, game 497 passed, every golden unchanged); `cargo test --workspace` (pass); `cargo clippy -p game -p render --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [OP-13] Join codes from the operating system's randomness
+
+Plan: the security review found that the development server drew join codes from SplitMix64 seeded once, so about 30 bits leak per code and a few codes recover the state (and with it every later code). `netplay_native::os_random()` draws each value from the operating system (`getrandom` 0.4, already in the lock through `app` and others), and `DevServer::bind` hands it to `Rooms`.
+
+First failing test: `crates/netplay_native/tests/relay_os_random.rs` (3 tests: 256 draws never repeat, consecutive draws share no fixed relation, 64 codes are distinct). On the parent it fails to compile: `os_random` does not exist.
+
+Results: `cargo test -p netplay_native --test netplay_native_tests` 11 passed; clippy `-D warnings` clean. New dependency: `getrandom = "0.4"` in `netplay_native` (protected Cargo.toml edit).
