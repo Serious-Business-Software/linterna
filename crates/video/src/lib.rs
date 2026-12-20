@@ -12,6 +12,7 @@ mod cursor;
 mod error;
 mod file_bytes;
 mod sha256;
+mod store;
 
 pub use bytes::{ClipBytes, sha256_bytes};
 pub use caps::*;
@@ -19,3 +20,4 @@ pub use cursor::BytesCursor;
 pub use error::VideoError;
 pub use file_bytes::FileBytes;
 pub use sha256::sha256;
+pub use store::{ClipStore, verify_hash};

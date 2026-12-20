@@ -12025,3 +12025,15 @@ First failing test: `crates/video/tests/bytes_cursor.rs` on the parent (`92d5c66
 Results: `cargo test --offline -p video` gives 15 passed, 0 failed: 9 in `tests/bytes_cursor.rs` (FileBytes reads whole clips and short tails, a missing file is `NotFound` and a 256 MiB + 1 byte file is `LimitExceeded`, cursor short chunks and clamped seeks and `Corrupt` at the end, reads never ask the source for more than `READ_BUFFER`, `next_page` frames three pages and two `Pending` retries leave the position unchanged, a 65,052-byte page that starts before and ends after the read buffer is read whole, a bad capture pattern is `Corrupt` with the position unchanged, `Send` assertions for `BytesCursor`, `Box<dyn ClipBytes>` and `FileBytes`) and 6 in `tests/bytes_hash.rs` unchanged. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source adds 229 lines.
 
 Gate flags: none.
+
+## [VP-4] Add the clip store and hash check
+
+Plan: `ClipStore::new(cap)` holds open clips keyed by clip index with a use clock: `insert` replaces the clip at the same key and returns the old one, or, when the store is full, closes and returns the least recently used clip; a `cap` of 0 stores nothing and returns the clip straight back. `get_mut` marks the clip most recently used, `remove` returns it, `len` and `is_empty` report the size. `verify_hash(bytes, expected)` hashes the whole clip with `sha256_bytes` and returns `HashMismatch` (with the expected and actual digests) unless the lowercase hex digest matches; `Pending` and every other read error pass through unchanged.
+
+Hypothesis: none.
+
+First failing test: `crates/video/tests/clip_store.rs` on the parent (`6f7909e4`), where it does not compile: `error[E0432]: unresolved imports `video::ClipStore`, `video::verify_hash``.
+
+Results: `cargo test --offline -p video` gives 22 passed, 0 failed: 7 in `tests/clip_store.rs` (a full store evicts the least recently used clip and `get_mut` refreshes recency, a repeated key returns the replaced clip, `remove` frees a slot and missing keys are `None`, a `MAX_OPEN_CLIPS` store holds four and evicts the oldest on the fifth, a zero-cap store keeps nothing, `verify_hash` accepts the recorded digest and refuses a wrong or malformed one with the digests named, and a `Pending` read passes through), plus the 9 in `bytes_cursor.rs` and 6 in `bytes_hash.rs` unchanged. `cargo clippy --offline -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source adds 94 lines.
+
+Gate flags: none.
