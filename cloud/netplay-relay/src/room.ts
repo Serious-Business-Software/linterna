@@ -27,12 +27,16 @@ type Meta = {
   nextId: number;
   matchId: string | null;
   emptiedMs: number | null;
+  /** The room's code, for releasing its place in RoomLimits. */
+  code: string;
 };
 
 /** One socket's record, kept in its attachment. `gone` marks a socket already handled as closed. */
 type Att = {
   intent: "create" | "join";
   code: string;
+  /** The client's address as the Worker saw it ("" without one). */
+  ip: string;
   openedMs: number;
   joined: boolean;
   gone: boolean;
@@ -77,7 +81,8 @@ export class RelayRoom extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client });
     }
     this.ctx.acceptWebSocket(server);
-    const att: Att = { intent, code, openedMs: Date.now(), joined: false, gone: false, peer: 0, name: "", slots: 0, links: 0 };
+    const ip = req.headers.get("x-relay-ip") ?? "";
+    const att: Att = { intent, code, ip, openedMs: Date.now(), joined: false, gone: false, peer: 0, name: "", slots: 0, links: 0 };
     server.serializeAttachment(att);
     await this.schedule();
     return new Response(null, { status: 101, webSocket: client });
@@ -130,9 +135,7 @@ export class RelayRoom extends DurableObject<Env> {
         this.say(s.ws, errorFrame("expired", true));
         this.shut(s.ws, "expired");
       }
-      this.meta = null;
-      this.sent.clear();
-      await this.ctx.storage.deleteAll();
+      await this.remove();
     }
     await this.schedule();
   }
@@ -154,7 +157,8 @@ export class RelayRoom extends DurableObject<Env> {
     const now = Date.now();
     if (att.intent === "create") {
       if (this.meta !== null) return this.fatal(ws, att, "busy");
-      this.meta = { game: h.game, maxSlots: h.max_slots, createdMs: now, nextId: 1, matchId: null, emptiedMs: null };
+      if (att.ip !== "" && !(await this.limits().reserve(att.code, att.ip))) return this.fatal(ws, att, "busy");
+      this.meta = { game: h.game, maxSlots: h.max_slots, createdMs: now, nextId: 1, matchId: null, emptiedMs: null, code: att.code };
     }
     const room = this.meta;
     if (room === null) return this.fatal(ws, att, "no_such_room");
@@ -212,7 +216,10 @@ export class RelayRoom extends DurableObject<Env> {
       const others = this.members().filter((m) => m.ws !== ws);
       const left = JSON.stringify({ type: "member_left", peer: att.peer });
       for (const m of others) this.say(m.ws, left);
-      if (others.length === 0) {
+      if (others.length === 0 && this.meta.nextId === 2 && this.meta.matchId === null) {
+        // The creator left before anyone joined: nobody can use the room, so it goes at once.
+        await this.remove();
+      } else if (others.length === 0) {
         this.meta.emptiedMs = Date.now();
         await this.save();
       }
@@ -258,6 +265,19 @@ export class RelayRoom extends DurableObject<Env> {
     return this.sockets()
       .filter((s) => s.att.joined)
       .sort((a, b) => a.att.peer - b.att.peer);
+  }
+
+  /** Forgets the room and releases its place in RoomLimits. */
+  private async remove(): Promise<void> {
+    const code = this.meta?.code;
+    this.meta = null;
+    this.sent.clear();
+    await this.ctx.storage.deleteAll();
+    if (code !== undefined) await this.limits().release(code);
+  }
+
+  private limits() {
+    return this.env.LIMITS.get(this.env.LIMITS.idFromName("global"));
   }
 
   private save(): Promise<void> {

@@ -11,7 +11,21 @@
     "EMPTY_ROOM_MS": "600000",
     "ROOM_LIFETIME_MS": "21600000"
   },
-  // One Durable Object per room, named by its join code.
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RelayRoom" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }]
+  // One Durable Object per room, named by its join code, and one (named "global") counting live rooms per address.
+  "durable_objects": {
+    "bindings": [
+      { "name": "ROOMS", "class_name": "RelayRoom" },
+      { "name": "LIMITS", "class_name": "RoomLimits" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RelayRoom"] },
+    { "tag": "v2", "new_sqlite_classes": ["RoomLimits"] }
+  ],
+  // Per client address (CF-Connecting-IP), per Cloudflare location: 10 room creates and 30 joins a minute. Past
+  // them a socket gets `busy`. The namespace ids only need to be unique within the account.
+  "ratelimits": [
+    { "name": "CREATE_LIMIT", "namespace_id": "4801", "simple": { "limit": 10, "period": 60 } },
+    { "name": "JOIN_LIMIT", "namespace_id": "4802", "simple": { "limit": 30, "period": 60 } }
+  ]
 }

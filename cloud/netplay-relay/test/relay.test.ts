@@ -60,8 +60,10 @@ async function until(done: () => boolean, what: string, ms = 3000): Promise<void
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function open(path: string): Promise<Client> {
-  const res = await SELF.fetch(`${BASE}${path}`, { headers: { Upgrade: "websocket" } });
+async function open(path: string, ip?: string): Promise<Client> {
+  const headers: Record<string, string> = { Upgrade: "websocket" };
+  if (ip !== undefined) headers["CF-Connecting-IP"] = ip;
+  const res = await SELF.fetch(`${BASE}${path}`, { headers });
   expect(res.status).toBe(101);
   const ws = res.webSocket!;
   ws.accept();
@@ -248,5 +250,56 @@ describe("traffic", () => {
     await sleep(1200);
     const after = await open(`/v1/rooms/${code}`);
     await after.refusedWith("no_such_room");
+  });
+});
+
+// OP-16: abuse limits. Each case uses its own address, since the rate limiters and RoomLimits outlive a case.
+describe("limits", () => {
+  /** Opens a create socket from `ip` and says hello: the host's socket and the server's first reply. */
+  async function createFrom(ip: string): Promise<{ host: Client; reply: Frame }> {
+    const host = await open("/v1/rooms/new", ip);
+    host.send(hello("Ada"));
+    return { host, reply: await host.nextFrame() };
+  }
+
+  const busy = { type: "error", reason: "busy", fatal: true };
+
+  it("creates_past_the_rate_limit_are_busy", async () => {
+    for (let i = 0; i < 10; i++) (await open("/v1/rooms/new", "203.0.113.10")).ws.close();
+    await (await open("/v1/rooms/new", "203.0.113.10")).refusedWith("busy");
+  });
+
+  it("joins_past_the_rate_limit_are_busy", async () => {
+    for (let i = 0; i < 30; i++) await (await open("/v1/rooms/K7MQ2X", "203.0.113.11")).refusedWith("no_such_room");
+    await (await open("/v1/rooms/K7MQ2X", "203.0.113.11")).refusedWith("busy");
+  });
+
+  it("one_address_holds_at_most_its_rooms", async () => {
+    for (let i = 0; i < 8; i++) expect((await createFrom("203.0.113.12")).reply.type).toBe("joined");
+    expect((await createFrom("203.0.113.12")).reply).toEqual(busy);
+    expect((await createFrom("203.0.113.13")).reply.type).toBe("joined");
+  });
+
+  it("a_room_its_creator_left_alone_goes_at_once", async () => {
+    const { host, reply } = await createFrom("203.0.113.14");
+    expect(reply.type).toBe("joined");
+    host.ws.close();
+    await until(() => host.closed, "the close");
+    await sleep(50);
+    await (await open(`/v1/rooms/${reply.code as string}`)).refusedWith("no_such_room");
+  });
+
+  it("leaving_frees_a_place_for_the_same_address", async () => {
+    const hosts: Client[] = [];
+    for (let i = 0; i < 8; i++) {
+      const { host, reply } = await createFrom("203.0.113.15");
+      expect(reply.type).toBe("joined");
+      hosts.push(host);
+    }
+    const first = hosts[0]!;
+    first.ws.close();
+    await until(() => first.closed, "the close");
+    await sleep(50);
+    expect((await createFrom("203.0.113.15")).reply.type).toBe("joined");
   });
 });

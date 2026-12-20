@@ -10356,3 +10356,11 @@ Plan: the security review found that the development server counted a connection
 First failing test: `crates/netplay_native/tests/relay_devserver_limits.rs` (2 tests: a handshake trickled a line every 100 ms is cut within 1.5 s; a fourth connection from one address is closed while three stay, and a freed slot is reused). On the parent it fails to compile: the two builder methods do not exist.
 
 Results: `cargo test -p netplay_native --test netplay_native_tests` 13 passed; clippy `-D warnings` clean.
+
+## [OP-16] Abuse limits for the Cloudflare relay
+
+Plan: the security review found that the Cloudflare relay had no abuse limits. The Worker now checks two Workers rate-limiting bindings per client address (`CF-Connecting-IP`) before touching an object: `CREATE_LIMIT` (10 creates a minute) on `/v1/rooms/new` and `JOIN_LIMIT` (30 joins a minute, so codes cannot be guessed quickly) on `/v1/rooms/<code>`, answering `busy` past them. A new `RoomLimits` Durable Object (one, named `global`) caps live rooms at 8 per creator address and 4096 in all, as the engine's reference server does since OP-14: a room reserves its place at its creator's hello and releases it when it expires or when its creator leaves before anyone joins (now removed at once, also as in OP-14). The Worker passes the client address to the room in a header it sets itself. The README lists the limits and an optional WAF rule. Nothing was deployed and no resources were created.
+
+First failing test: the new `limits` cases in `cloud/netplay-relay/test/relay.test.ts` (5). Run against the parent's Worker code, 4 fail (rate limits, the room cap, a lone creator's room going at once); the fifth (a freed place is reused) passes there because the parent has no cap.
+
+Results: `npm test` 14 passed in local workerd (miniflare runs the rate-limiting bindings too); `tsc --noEmit` clean.
