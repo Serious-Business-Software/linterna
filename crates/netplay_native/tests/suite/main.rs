@@ -6,5 +6,7 @@ mod relay_devserver_limits;
 mod relay_localhost;
 #[path = "../relay_os_random.rs"]
 mod relay_os_random;
+#[path = "../relay_url_addresses.rs"]
+mod relay_url_addresses;
 #[path = "../relay_wss.rs"]
 mod relay_wss;

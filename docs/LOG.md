@@ -10372,3 +10372,11 @@ Plan: the security review found that the browser client queued relay messages of
 First failing test: `crates/web/tests/online_message_size.rs` (3 tests). On the parent it fails to compile: `MAX_MESSAGE_BYTES` and `too_big` do not exist.
 
 Results: `cargo test -p web --test web_tests` 122 passed; clippy `-D warnings` clean; `cargo check --target wasm32-unknown-unknown -p web` clean.
+
+## [OP-18] IPv6 relay URLs get a default port, and every address is tried
+
+Plan: the security review found two gaps in `WsSocket::connect`: a relay URL with an IPv6 literal and no port (`ws://[::1]/...`) got no default port, because any colon counted as a port, and only the first resolved address was tried, so a name resolving to an IPv6 address nobody listened on never reached the IPv4 one. `ws::host_port` adds the scheme's default unless a colon follows the `]` (or, without brackets, any colon), and `ws::connect_any` tries each resolved address in order within the connect timeout, returning the last error.
+
+First failing test: `crates/netplay_native/tests/relay_url_addresses.rs` (2 tests: default ports for IPv6 literals; a refused address is skipped for the next). On the parent it fails to compile: `host_port` and `connect_any` do not exist.
+
+Results: `cargo test -p netplay_native --test netplay_native_tests` 15 passed; clippy `-D warnings` clean.

@@ -6,7 +6,7 @@ use netplay::lobby::frames::normalize_code;
 use netplay::lobby::{LobbyProvider, LobbySocket, RoomTarget, SocketEvent};
 use std::collections::VecDeque;
 use std::io;
-use std::net::{TcpStream, ToSocketAddrs};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::time::Duration;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::stream::MaybeTlsStream;
@@ -18,6 +18,33 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAX_QUEUED: usize = 256;
 /// Frames read in one `poll`; the rest wait for the next.
 pub const MAX_READ_PER_POLL: usize = 4096;
+
+/// `host` from a URL with its port, adding the scheme's default (443 for `wss`, 80 for `ws`) when it has none. An IPv6
+/// literal is bracketed (`[::1]`, `[::1]:9300`), so only a colon after the `]` is a port.
+pub fn host_port(host: &str, tls: bool) -> String {
+    let has_port = match host.strip_prefix('[') {
+        Some(rest) => rest.contains("]:"),
+        None => host.contains(':'),
+    };
+    match (has_port, tls) {
+        (true, _) => host.to_string(),
+        (false, true) => format!("{host}:443"),
+        (false, false) => format!("{host}:80"),
+    }
+}
+
+/// Connects to the first of `addrs` that answers, each within `timeout`, in order (a name often resolves to an IPv6
+/// and an IPv4 address, and only one may be listening). The error is the last address's.
+pub fn connect_any(addrs: &[SocketAddr], timeout: Duration) -> io::Result<TcpStream> {
+    let mut last = io::Error::new(io::ErrorKind::NotFound, "no address");
+    for addr in addrs {
+        match TcpStream::connect_timeout(addr, timeout) {
+            Ok(stream) => return Ok(stream),
+            Err(e) => last = e,
+        }
+    }
+    Err(last)
+}
 
 /// A non-blocking WebSocket to a lobby provider.
 pub struct WsSocket {
@@ -38,17 +65,11 @@ impl WsSocket {
             _ => return Err(format!("unsupported scheme in {url}: use ws:// or wss://")),
         };
         let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-        let host_port = match (host.contains(':'), tls) {
-            (true, _) => host.to_string(),
-            (false, true) => format!("{host}:443"),
-            (false, false) => format!("{host}:80"),
-        };
-        let addr = host_port
+        let addrs: Vec<SocketAddr> = host_port(host, tls)
             .to_socket_addrs()
             .map_err(|e| format!("cannot resolve {host}: {e}"))?
-            .next()
-            .ok_or_else(|| format!("no address for {host}"))?;
-        let stream = TcpStream::connect_timeout(&addr, CONNECT_TIMEOUT)
+            .collect();
+        let stream = connect_any(&addrs, CONNECT_TIMEOUT)
             .map_err(|e| format!("cannot connect to {host}: {e}"))?;
         let _ = stream.set_read_timeout(Some(CONNECT_TIMEOUT));
         let _ = stream.set_write_timeout(Some(CONNECT_TIMEOUT));
