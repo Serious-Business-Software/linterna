@@ -16,6 +16,16 @@ pub trait ClipBytes: std::fmt::Debug + Send {
     fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize, VideoError>;
 }
 
+impl ClipBytes for Box<dyn ClipBytes> {
+    fn len(&self) -> u64 {
+        (**self).len()
+    }
+
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> Result<usize, VideoError> {
+        (**self).read_at(offset, out)
+    }
+}
+
 impl ClipBytes for &mut dyn ClipBytes {
     fn len(&self) -> u64 {
         (**self).len()
