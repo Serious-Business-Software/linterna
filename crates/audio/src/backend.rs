@@ -3,7 +3,7 @@
 use crate::effects::{BusEffectSpecs, Effect};
 use crate::mixer::{Bus, BusVolumes, PlayParams};
 use crate::sound::{AudioError, SoundData};
-use crate::stream::StreamedSound;
+use crate::stream::{PcmSource, StreamedSound};
 use std::sync::Arc;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -53,13 +53,37 @@ pub fn web_migration_frame(
     }
 }
 
-/// A stop or fade a backend was asked for, kept by a recording `NullBackend`.
+/// A control for one directed voice, or the record of one being started.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DirectedCmd {
+    /// Recorded by `play_directed`: the source itself is not kept in the command log.
+    Start {
+        bus: Bus,
+        volume: f32,
+        looping: bool,
+    },
+    /// Pauses the voice, keeping its buffer.
+    Pause,
+    /// Resumes a paused voice.
+    Resume,
+    /// Seeks the producer to stereo frame `u64`.
+    Seek(u64),
+    /// Sets whether the producer loops.
+    Loop(bool),
+    /// Sets the voice's gain.
+    Volume(f32),
+    /// Removes the voice.
+    Stop,
+}
+
+/// A stop, fade or directed control a backend was asked for, kept by a recording `NullBackend`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum AudioCommand {
     StopSound { sound: String },
     FadeBus { bus: Bus, seconds: f32 },
     FadeSound { sound: String, seconds: f32 },
     CrossfadeMusic { sound: String, seconds: f32 },
+    Directed { id: u32, cmd: DirectedCmd },
 }
 
 pub trait AudioBackend {
@@ -128,6 +152,12 @@ pub trait AudioBackend {
     fn restart(&mut self) -> Result<(), AudioError> {
         Ok(())
     }
+    /// Starts or replaces directed voice `id` reading `source` on `params.bus` at `params.volume`, before bus
+    /// and master volumes and bus effects. A backend that cannot play directed audio ignores it.
+    fn play_directed(&mut self, _id: u32, _source: PcmSource, _params: PlayParams) {}
+    /// Applies a control to directed voice `id`; `Stop` removes it. `Start` is ignored here: only
+    /// `play_directed` starts a voice. A backend that cannot play directed audio ignores it.
+    fn control_directed(&mut self, _id: u32, _cmd: DirectedCmd) {}
 }
 
 impl AudioBackend for Box<dyn AudioBackend> {
@@ -190,6 +220,12 @@ impl AudioBackend for Box<dyn AudioBackend> {
     }
     fn restart(&mut self) -> Result<(), AudioError> {
         (**self).restart()
+    }
+    fn play_directed(&mut self, id: u32, source: PcmSource, params: PlayParams) {
+        (**self).play_directed(id, source, params);
+    }
+    fn control_directed(&mut self, id: u32, cmd: DirectedCmd) {
+        (**self).control_directed(id, cmd);
     }
 }
 

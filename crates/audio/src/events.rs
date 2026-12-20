@@ -1,11 +1,11 @@
 //! JSON event-to-sound configuration and replay-compatible `AudioPlayer`.
 
-use crate::backend::AudioBackend;
+use crate::backend::{AudioBackend, DirectedCmd};
 use crate::effects::Effect;
 use crate::mixer::{Bus, PlayParams, pan_from_world_x};
 use crate::sound::{AudioError, SoundData, decode_bytes};
 use crate::spatial::Falloff;
-use crate::stream::StreamedSound;
+use crate::stream::{PcmSource, StreamedSound};
 use game::a11y::Politeness;
 use game::{Event, EventPosition, EventPositions, Fx, WorldPos, replay::EventRecord};
 use serde::{Deserialize, Serialize};
@@ -526,6 +526,44 @@ impl<B: AudioBackend> AudioPlayer<B> {
     pub fn config(&self) -> &AudioConfig {
         &self.config
     }
+    /// Starts or replaces directed voice `id` reading `source` on `params.bus` at `params.volume`. Forwards to
+    /// the backend and records nothing itself.
+    pub fn play_directed(&mut self, id: u32, source: PcmSource, params: PlayParams) {
+        self.backend.play_directed(id, source, params);
+    }
+
+    /// Pauses directed voice `id`, keeping its buffer.
+    pub fn pause_directed(&mut self, id: u32) {
+        self.backend.control_directed(id, DirectedCmd::Pause);
+    }
+
+    /// Resumes directed voice `id`.
+    pub fn resume_directed(&mut self, id: u32) {
+        self.backend.control_directed(id, DirectedCmd::Resume);
+    }
+
+    /// Seeks directed voice `id` to stereo frame `frame`.
+    pub fn seek_directed(&mut self, id: u32, frame: u64) {
+        self.backend.control_directed(id, DirectedCmd::Seek(frame));
+    }
+
+    /// Sets whether directed voice `id` loops.
+    pub fn set_directed_looping(&mut self, id: u32, looping: bool) {
+        self.backend
+            .control_directed(id, DirectedCmd::Loop(looping));
+    }
+
+    /// Sets directed voice `id`'s gain, before bus and master volumes.
+    pub fn set_directed_volume(&mut self, id: u32, volume: f32) {
+        self.backend
+            .control_directed(id, DirectedCmd::Volume(volume));
+    }
+
+    /// Stops directed voice `id`.
+    pub fn stop_directed(&mut self, id: u32) {
+        self.backend.control_directed(id, DirectedCmd::Stop);
+    }
+
     pub fn backend(&self) -> &B {
         &self.backend
     }

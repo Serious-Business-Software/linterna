@@ -50,6 +50,8 @@ mod ogg_stream;
 mod ogg_stream_hostile;
 #[path = "../pan_by_id_offset.rs"]
 mod pan_by_id_offset;
+#[path = "../pcm_source.rs"]
+mod pcm_source;
 #[path = "../planar_render.rs"]
 mod planar_render;
 #[path = "../positional_audio.rs"]

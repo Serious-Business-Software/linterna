@@ -30,7 +30,7 @@ pub mod stream;
 pub mod web;
 
 pub use backend::{
-    AudioBackend, AudioCommand, NullBackend, PlayedCommand, web_allows_one_shot,
+    AudioBackend, AudioCommand, DirectedCmd, NullBackend, PlayedCommand, web_allows_one_shot,
     web_migration_frame,
 };
 #[cfg(not(target_arch = "wasm32"))]
@@ -47,7 +47,9 @@ pub use mixer::{
 pub use session::{RouteChange, SessionAction, SessionEvent, SessionPolicy};
 pub use sound::{AudioError, SoundData, decode_bytes, decode_ogg, decode_wav, load_file};
 pub use spatial::Falloff;
-pub use stream::{MAX_BUFFERED_SAMPLES, StreamDecoder, StreamedSound, ogg_length};
+pub use stream::{
+    MAX_BUFFERED_SAMPLES, MAX_DIRECTED_FRAMES, PcmSource, StreamDecoder, StreamedSound, ogg_length,
+};
 #[cfg(target_arch = "wasm32")]
 pub use web::WebBackend;
 
