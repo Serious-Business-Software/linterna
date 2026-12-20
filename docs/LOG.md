@@ -10486,3 +10486,13 @@ First failing test: `crates/game/tests/content_sessions.rs` (fails on the parent
 Results: `cargo test -p game` (463 passed, 5 new: content reaches `init_content` and every tick, seeking and relaunching reproduce the hashes, the empty set gives the old constructors' hashes and an identical replay without a `content` key, `resume_in` checks the config with the set, mod logs stay out of the replay and clear on seek); `cargo clippy --workspace --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/game/Cargo.toml`.
+
+## [MD-6b] game: replays record their content
+
+Plan: replay version 3 (contract rule 15). A session with a non-empty content set records `content` (each pack's id, version and hash in load order, plus the mod runtime when any pack has mods) and version 3, with or without a launch context; a session without content records exactly what it did before. `supported_version` accepts version 3 only with `content` holding at least one pack, and versions 1 and 2 only without it. `Session::from_replay` refuses a content replay with `SessionError::Content(Mismatch::Missing)` for its first pack ("the replay needs content that is not loaded: pack base 1.0.0 (sha256 ...) is not available"), so every consumer that calls it (verify, `query`, `repro`, `clip`, the agent's `load`) refuses clearly until it gets a library. `Session::from_replay_in` and `replay::verify_in` resolve the manifest in a `ContentLibrary` (rule 13). The agent maps `SessionError::Content` to its replay error code. The new `content` field is added to the `GameReplay` literals in `game::moment`, `netplay`'s history and one protected test, `crates/game/tests/moment_link.rs` (`content: None`); the other replay helpers the contract listed build replays with `Session::record` and needed no change.
+
+First failing test: `crates/game/tests/content_replays.rs` (fails on the parent: `GAME_REPLAY_CONTENT_VERSION`, `verify_in` and `Session::from_replay_in` do not exist).
+
+Results: `cargo test -p game -p agent -p netplay -p teatime` (all passed; 466 in `game`, 3 new: version 3 with its manifest verifies with its library, with or without a launch context; without the library it refuses with the needs-content sentence, and a missing or changed pack is named; version and content must agree); `cargo clippy --workspace --all-targets -- -D warnings` clean.
+
+Gate flags: `--allow-protected-edits crates/game/tests/moment_link.rs`.

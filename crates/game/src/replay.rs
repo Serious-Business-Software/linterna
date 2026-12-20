@@ -3,6 +3,7 @@
 use crate::launch::LaunchContext;
 use crate::session::{Session, SessionError};
 use crate::{Event, EventPositions, Game, Inputs};
+use content::{ContentLibrary, ContentManifest};
 use fixed::StateHash;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ use std::collections::BTreeMap;
 pub const GAME_REPLAY_VERSION: u32 = 1;
 /// The version of a replay with a launch context (E4).
 pub const GAME_REPLAY_LAUNCH_VERSION: u32 = 2;
+/// The version of a replay with content packs, with or without a launch context (mods and runtime content, rule 15).
+pub const GAME_REPLAY_CONTENT_VERSION: u32 = 3;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GameReplay {
@@ -28,13 +31,20 @@ pub struct GameReplay {
     /// The launch context the session started with (version 2 only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<LaunchContext>,
+    /// The content packs the session ran with, in load order (version 3 only).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<ContentManifest>,
 }
 
-/// Version 1 without a launch context or version 2 with one; anything else is `SessionError::Version`.
+/// Version 1 without a launch context, version 2 with one, or version 3 with content holding at least one pack (with
+/// or without a launch context); anything else is `SessionError::Version`.
 pub fn supported_version(r: &GameReplay) -> Result<(), SessionError> {
-    match (r.version, r.launch.is_some()) {
-        (GAME_REPLAY_VERSION, false) | (GAME_REPLAY_LAUNCH_VERSION, true) => Ok(()),
-        (version, _) => Err(SessionError::Version(version)),
+    let content = r.content.as_ref().map(|c| !c.packs.is_empty());
+    match (r.version, r.launch.is_some(), content) {
+        (GAME_REPLAY_VERSION, false, None)
+        | (GAME_REPLAY_LAUNCH_VERSION, true, None)
+        | (GAME_REPLAY_CONTENT_VERSION, _, Some(true)) => Ok(()),
+        (version, _, _) => Err(SessionError::Version(version)),
     }
 }
 
@@ -77,6 +87,21 @@ pub fn load_game_replay(json: &str) -> Result<GameReplay, SessionError> {
 /// Re-runs the replay from tick 0 and reports the first tick whose hash or events differ. Never
 /// panics on a malformed replay: a wrong game, version, config, hash or array length is an error.
 pub fn verify<G: Game>(r: &GameReplay) -> Result<Option<GameDivergence>, SessionError> {
+    verify_with(r, |r| Session::<G>::from_replay(r, u32::MAX))
+}
+
+/// [`verify`] for a replay with content, whose packs are resolved in `library` (rule 13).
+pub fn verify_in<G: Game>(
+    r: &GameReplay,
+    library: &ContentLibrary,
+) -> Result<Option<GameDivergence>, SessionError> {
+    verify_with(r, |r| Session::<G>::from_replay_in(r, library, u32::MAX))
+}
+
+fn verify_with<G: Game>(
+    r: &GameReplay,
+    start: impl FnOnce(&GameReplay) -> Result<Session<G>, SessionError>,
+) -> Result<Option<GameDivergence>, SessionError> {
     if r.game != G::NAME {
         return Err(SessionError::WrongGame {
             expected: G::NAME.to_string(),
@@ -89,7 +114,7 @@ pub fn verify<G: Game>(r: &GameReplay) -> Result<Option<GameDivergence>, Session
             "inputs, hashes and events have different lengths".to_string(),
         ));
     }
-    let mut session = Session::<G>::from_replay(r, u32::MAX)?;
+    let mut session = start(r)?;
     for (t, input) in r.inputs.iter().enumerate() {
         let expected = StateHash::from_hex(&r.hashes[t])
             .ok_or_else(|| SessionError::Parse(format!("hashes[{t}] is not 16 hex digits")))?;

@@ -5,13 +5,14 @@ use crate::launch::LaunchContext;
 use crate::probe::ProbeLog;
 use crate::profile::ScopeRecorder;
 use crate::replay::{
-    EventRecord, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION, GameReplay, supported_version,
+    EventRecord, GAME_REPLAY_CONTENT_VERSION, GAME_REPLAY_LAUNCH_VERSION, GAME_REPLAY_VERSION,
+    GameReplay, supported_version,
 };
 use crate::widget::Rejection;
 use crate::{
     ConfigError, Event, EventPositions, Game, Inputs, StateHasher, TickCtx, UiAction, UiTree,
 };
-use content::ContentSet;
+use content::{ContentLibrary, ContentSet, Limits, Mismatch};
 use fixed::StateHash;
 
 /// Why a session or replay operation failed.
@@ -33,6 +34,9 @@ pub enum SessionError {
     Resumed { start: u32 },
     #[error("the session is unrecorded, so it holds no replay and cannot seek")]
     Unrecorded,
+    /// The replay names content packs that are missing, changed or ordered differently (rules 13 and 17).
+    #[error("the replay needs content that is not loaded: {0}")]
+    Content(Mismatch),
 }
 
 /// One game, its seed, and everything needed to move to any recorded tick and to record a replay.
@@ -199,8 +203,40 @@ impl<G: Game> Session<G> {
             });
         }
         supported_version(replay)?;
+        if let Some(first) = replay.content.as_ref().and_then(|c| c.packs.first()) {
+            return Err(SessionError::Content(Mismatch::Missing {
+                id: first.id.clone(),
+                version: first.version.clone(),
+                hash: first.hash.clone(),
+            }));
+        }
         let (config, launch) = (replay.config.clone(), replay.launch.clone());
         Session::from_json_launched(config, replay.seed, launch, snapshot_every)
+    }
+
+    /// [`Session::from_replay`] resolving the replay's content in `library`: exactly the recorded packs, by hash and
+    /// in order, or `SessionError::Content` naming the first difference (rule 13). A replay without content needs
+    /// nothing from the library.
+    pub fn from_replay_in(
+        replay: &GameReplay,
+        library: &ContentLibrary,
+        snapshot_every: u32,
+    ) -> Result<Session<G>, SessionError> {
+        if replay.game != G::NAME {
+            return Err(SessionError::WrongGame {
+                expected: G::NAME.to_string(),
+                found: replay.game.clone(),
+            });
+        }
+        supported_version(replay)?;
+        let content = match &replay.content {
+            Some(manifest) => library
+                .resolve(G::NAME, manifest, &Limits::DEFAULT)
+                .map_err(SessionError::Content)?,
+            None => ContentSet::empty(),
+        };
+        let (config, launch) = (replay.config.clone(), replay.launch.clone());
+        Session::from_json_in(config, replay.seed, launch, content, snapshot_every)
     }
 
     /// A new session at tick 0 with this session's config, seed and snapshot interval and the given context.
@@ -587,10 +623,12 @@ impl<G: Game> Session<G> {
             self.recorded,
             "Session::record on an unrecorded session (Session::unrecorded keeps no inputs)"
         );
+        let content = (!self.content.is_empty()).then(|| self.content.manifest());
         GameReplay {
-            version: match self.launch {
-                Some(_) => GAME_REPLAY_LAUNCH_VERSION,
-                None => GAME_REPLAY_VERSION,
+            version: match (&content, &self.launch) {
+                (Some(_), _) => GAME_REPLAY_CONTENT_VERSION,
+                (None, Some(_)) => GAME_REPLAY_LAUNCH_VERSION,
+                (None, None) => GAME_REPLAY_VERSION,
             },
             game: G::NAME.to_string(),
             config: self.config.clone(),
@@ -610,6 +648,7 @@ impl<G: Game> Session<G> {
                 .map(|(index, tick)| (index as u32, tick.positions.clone()))
                 .collect(),
             launch: self.launch.clone(),
+            content,
         }
     }
 }

@@ -112,6 +112,7 @@ fn run_json_round_trips_and_reads_full_replays() {
         events: vec![Vec::new(); 500],
         event_positions: Default::default(),
         launch: None,
+        content: None,
     };
     assert_eq!(MomentRun::from_replay(&replay), r);
     let replay_json = serde_json::to_string(&replay).unwrap();

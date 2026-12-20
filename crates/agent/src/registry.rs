@@ -85,7 +85,8 @@ pub fn session_error(e: SessionError) -> AgentError {
         | SessionError::NoSnapshot { .. }
         | SessionError::PastEnd { .. }
         | SessionError::Resumed { .. }
-        | SessionError::Unrecorded => ErrorCode::Replay,
+        | SessionError::Unrecorded
+        | SessionError::Content(_) => ErrorCode::Replay,
     };
     AgentError {
         code,

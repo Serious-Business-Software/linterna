@@ -101,6 +101,7 @@ impl ReplayRun {
             events: Vec::new(),
             event_positions: Default::default(),
             launch,
+            content: None,
         };
         supported_version(&replay).map_err(|e| malformed(e.to_string()))?;
         Ok(MomentRun::from_replay(&replay))

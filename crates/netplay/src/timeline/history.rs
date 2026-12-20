@@ -63,6 +63,8 @@ pub(super) fn build_replay<G: Game>(
             .map(|(index, (_, pos))| (index as u32, pos.clone()))
             .collect(),
         launch: launch.clone(),
+        // Netplay never runs with content until lane N (rule 27).
+        content: None,
     }
 }
 
