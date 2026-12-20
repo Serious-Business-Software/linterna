@@ -8,6 +8,7 @@ pub mod files;
 pub use game::overrides;
 pub mod parse;
 pub mod pointer;
+pub mod query;
 pub mod registry;
 mod widgets;
 

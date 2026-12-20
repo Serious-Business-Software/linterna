@@ -50,6 +50,8 @@ mod inputs_unknown_fields;
 mod mouse_inputs_parse;
 #[path = "../pointer_and_parse.rs"]
 mod pointer_and_parse;
+#[path = "../query_validation.rs"]
+mod query_validation;
 #[path = "../registry.rs"]
 mod registry;
 #[path = "../sessions_expose_the_ui_tree.rs"]

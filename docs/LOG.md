@@ -9730,3 +9730,13 @@ First failing test: `walk_replay_verify` (fails on the parent with missing symbo
 Results: `cargo test -p agent` (95 passed, the existing `verify` tests in `engine_replays` and `engine_verify_seek_progress` included); `cargo clippy -p agent -p game -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: `--refactor "verify moves onto the shared replay walker and its walk stops recording; its answers are unchanged, which the existing verify tests check"`.
+
+## [RQ-2a] Replay query questions and their checks
+
+Plan: replay-queries contract rules 1, 3 and 11, first part. `agent::query` holds the `Question` a `query` command carries (an optional name and, for now, the `changed` kind), the checked form (`Asked`, `Ask`), the contract's limits as constants, and `check_questions`: 1 to 32 questions, each deserialized alone so an error names `questions[<i>]`, exactly one kind, names of 1 to 64 characters and unique (`q<i>` by default), and an RFC 6901 pointer for `changed` that is not the whole state. Every error is `bad_inputs`. The command itself comes in RQ-2b.
+
+First failing test: `query_validation` (fails on the parent with missing symbols: `agent::query`).
+
+Results: `cargo test -p agent --test agent_tests -- query_validation` (5 passed); `cargo clippy -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
