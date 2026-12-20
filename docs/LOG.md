@@ -10929,3 +10929,13 @@ First failing test: `crates/ui/tests/a11y_element_layout_no_draw_no_hit.rs` (fai
 Results: `a11y_element_layout_no_draw_no_hit` and full `ui` suite pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-3a] Localized caption keys, announce priority, and caption helpers in audio
+
+Plan: re-export `game::a11y::SoundSide as Side` and add `side_for_pan` in `crates/audio/src/captions.rs`; keep `caption_key`-only entries in `Captions::new`; add `skip_events`, `push_line`, and `hear_with` (keeping `audio` free of `locale` and `ui` dependencies); have `hear` skip `caption: None` entries; make `EventSound::spatial_gain_pan` public; and add validated optional `caption_key` and `announce` fields on `EventSound`.
+
+First failing test: `crates/audio/tests/audio_caption_key_and_announce.rs` (failed to compile on parent: missing `side_for_pan`, `caption_key`, `announce`, `skip_events`, `hear_with`, `push_line`, private `spatial_gain_pan`).
+
+Results: `audio_caption_key_and_announce` and `sound_captions` pass; `cargo clippy -p audio --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

@@ -1,3 +1,5 @@
+#[path = "../audio_caption_key_and_announce.rs"]
+mod audio_caption_key_and_announce;
 #[path = "../audio_route_reason.rs"]
 mod audio_route_reason;
 #[path = "../audio_session.rs"]

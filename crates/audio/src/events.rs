@@ -6,6 +6,7 @@ use crate::mixer::{Bus, PlayParams, pan_from_world_x};
 use crate::sound::{AudioError, SoundData, decode_bytes};
 use crate::spatial::Falloff;
 use crate::stream::StreamedSound;
+use game::a11y::Politeness;
 use game::{Event, EventPosition, EventPositions, Fx, WorldPos, replay::EventRecord};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -71,6 +72,12 @@ pub struct EventSound {
     /// Plain text, not localized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caption: Option<String>,
+    /// Optional localization key for the sound's caption; takes precedence over `caption` in `Captions::hear_with`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_key: Option<String>,
+    /// Optional screen-reader announcement politeness; requires `caption` or `caption_key`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub announce: Option<Politeness>,
 }
 
 impl EventSound {
@@ -94,7 +101,8 @@ impl EventSound {
             .map(|(_, pan)| pan)
     }
 
-    fn spatial_gain_pan(
+    /// Returns `(gain, pan)` for event `id` at `position`, or `None` when out of falloff range.
+    pub fn spatial_gain_pan(
         &self,
         id: u32,
         position: Option<&EventPosition>,
@@ -224,6 +232,14 @@ impl AudioConfig {
             }
             if ev.caption.as_ref().is_some_and(|c| c.trim().is_empty()) {
                 return Err(AudioError::Config(format!("{kind}: an empty caption")));
+            }
+            if ev.caption_key.as_ref().is_some_and(|k| k.trim().is_empty()) {
+                return Err(AudioError::Config(format!("{kind}: an empty caption_key")));
+            }
+            if ev.announce.is_some() && ev.caption.is_none() && ev.caption_key.is_none() {
+                return Err(AudioError::Config(format!(
+                    "{kind}: announce requires caption or caption_key"
+                )));
             }
             if ev
                 .falloff

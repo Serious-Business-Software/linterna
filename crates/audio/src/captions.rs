@@ -5,8 +5,9 @@
 //! and keeps nothing a session or replay sees. Lines last [`CAPTION_NS`] of wall time.
 
 use crate::events::{AudioConfig, EventSound};
+pub use game::a11y::SoundSide as Side;
 use game::{Event, EventPositions, WorldPos};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// How long a caption stays, in nanoseconds of wall time.
 pub const CAPTION_NS: u64 = 3_000_000_000;
@@ -15,11 +16,13 @@ pub const MAX_CAPTIONS: usize = 3;
 /// How far off centre a sound's pan must be (of 1) to be called left or right.
 pub const SIDE_PAN: f32 = 0.34;
 
-/// The side a sound comes from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Left,
-    Right,
+/// Converts a pan value (`-1..=1`) into a left/right [`Side`] using [`SIDE_PAN`].
+pub fn side_for_pan(pan: f32) -> Option<Side> {
+    match pan {
+        p if p <= -SIDE_PAN => Some(Side::Left),
+        p if p >= SIDE_PAN => Some(Side::Right),
+        _ => None,
+    }
 }
 
 /// One caption on screen.
@@ -46,27 +49,47 @@ impl Caption {
 #[derive(Clone, Debug, Default)]
 pub struct Captions {
     sounds: BTreeMap<String, EventSound>,
+    skip: BTreeSet<String>,
     shown: Vec<Caption>,
 }
 
 impl Captions {
-    /// Captions for the event sounds of `config` that have one.
+    /// Captions for the event sounds of `config` that define `caption` or `caption_key`.
     pub fn new(config: &AudioConfig) -> Captions {
         let sounds = config
             .events
             .iter()
-            .filter(|(_, sound)| sound.caption.is_some())
+            .filter(|(_, sound)| sound.caption.is_some() || sound.caption_key.is_some())
             .map(|(kind, sound)| (kind.clone(), sound.clone()))
             .collect();
         Captions {
             sounds,
+            skip: BTreeSet::new(),
             shown: Vec::new(),
         }
     }
 
-    /// Adds a caption for each of a tick's `events` whose sound has one and is audible, with its side from the
-    /// pan the player uses (`listener` and `half_width` as given to `AudioPlayer::handle_events_at`). A caption
-    /// already shown from the same side starts its time again instead of showing twice.
+    /// Marks event kinds already owned by an announcer so `hear` and `hear_with` do not duplicate them.
+    pub fn skip_events(&mut self, kinds: BTreeSet<String>) {
+        self.skip = kinds;
+    }
+
+    /// Adds a resolved caption line, refreshing its timer when the same `(text, side)` is already shown.
+    pub fn push_line(&mut self, text: String, side: Option<Side>) {
+        self.shown
+            .retain(|c| (c.text.as_str(), c.side) != (text.as_str(), side));
+        self.shown.push(Caption {
+            text,
+            side,
+            left_ns: CAPTION_NS,
+        });
+        if self.shown.len() > MAX_CAPTIONS {
+            self.shown.remove(0);
+        }
+    }
+
+    /// Adds a caption for each of a tick's `events` whose sound has a plain-text `caption` and is audible.
+    /// Skips `caption_key`-only entries and kinds listed in [`Captions::skip_events`].
     pub fn hear(
         &mut self,
         events: &[Event],
@@ -75,28 +98,50 @@ impl Captions {
         half_width: f32,
     ) {
         for (i, event) in events.iter().enumerate() {
+            if self.skip.contains(event.kind) {
+                continue;
+            }
+            let Some(sound) = self.sounds.get(event.kind) else {
+                continue;
+            };
+            let Some(text) = sound.caption.clone() else {
+                continue;
+            };
+            let Some(pan) = sound.pan_for(event.id, positions.get(&i), listener, half_width) else {
+                continue;
+            };
+            self.push_line(text, side_for_pan(pan));
+        }
+    }
+
+    /// Like [`Captions::hear`], resolving `caption_key` via `resolve_key` (falling back to plain `caption` when
+    /// no key is configured). Skips kinds listed in [`Captions::skip_events`].
+    pub fn hear_with(
+        &mut self,
+        events: &[Event],
+        positions: &EventPositions,
+        listener: WorldPos,
+        half_width: f32,
+        mut resolve_key: impl FnMut(&str, &Event) -> Option<String>,
+    ) {
+        for (i, event) in events.iter().enumerate() {
+            if self.skip.contains(event.kind) {
+                continue;
+            }
             let Some(sound) = self.sounds.get(event.kind) else {
                 continue;
             };
             let Some(pan) = sound.pan_for(event.id, positions.get(&i), listener, half_width) else {
                 continue;
             };
-            let side = match pan {
-                p if p <= -SIDE_PAN => Some(Side::Left),
-                p if p >= SIDE_PAN => Some(Side::Right),
-                _ => None,
+            let text = match sound.caption_key.as_deref() {
+                Some(key) => resolve_key(key, event).unwrap_or_else(|| format!("[missing: {key}]")),
+                None => match sound.caption.clone() {
+                    Some(c) => c,
+                    None => continue,
+                },
             };
-            let text = sound.caption.clone().unwrap_or_default();
-            self.shown
-                .retain(|c| (c.text.as_str(), c.side) != (text.as_str(), side));
-            self.shown.push(Caption {
-                text,
-                side,
-                left_ns: CAPTION_NS,
-            });
-            if self.shown.len() > MAX_CAPTIONS {
-                self.shown.remove(0);
-            }
+            self.push_line(text, side_for_pan(pan));
         }
     }
 
