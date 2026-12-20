@@ -4,3 +4,5 @@ mod api_schema;
 mod mod_api_names;
 #[path = "../module_scan.rs"]
 mod module_scan;
+#[path = "../module_validation.rs"]
+mod module_validation;

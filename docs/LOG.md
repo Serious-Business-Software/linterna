@@ -10546,3 +10546,13 @@ First failing test: `crates/mods/tests/module_scan.rs` (fails on the parent: `ch
 Results: `cargo test -p mods` (18 passed: a valid mod and one shaped as Rust emits it, with reference types, bulk memory and sign extension, load; floats, an `f64` parameter, SIMD and a start function are refused; tables are capped; each scan cap loads at the cap and is refused one past it; a repeated section and bytes that are not WebAssembly are refused; 256 cases of random flips and truncations never panic); `cargo clippy -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/mods/Cargo.toml`.
+
+## [MD-9b2] mods: check modules against the game's API
+
+Plan: the second half of contract rule 21 and rule 19. `check` refuses, with a reason naming the first problem: an API version outside `oldest..=version` ("written for API 3; this game accepts 1 to 2"); an import that is not a function; an import that ABI 1 and the API do not name ("imports env.fd_write, which is not part of the Linterna mod API"), including an unknown fact, table, column or command; an import with the wrong signature, showing both; initial memory past `memory_pages`; data past `data_bytes`; a hook export with the wrong signature. A module whose instantiation charge (`2,000 + 512 * pages + data / 16 + 8 * (imports + functions + globals + element items + table elements)`, now `Scan::charge`) exceeds `fuel_per_call` is refused with kind `Limit`.
+
+First failing test: `crates/mods/tests/module_validation.rs` (fails on the parent: every module that scans and compiles is accepted, so the first refusal assertion fails).
+
+Results: `cargo test -p mods` (21 passed); `cargo clippy -p mods --all-targets -- -D warnings` clean.
+
+Gate flags: none.

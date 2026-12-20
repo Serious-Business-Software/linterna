@@ -17,6 +17,21 @@ pub(crate) struct Scan {
     pub data_bytes: u64,
 }
 
+impl Scan {
+    /// Fuel that instantiating the module costs on every call (rule 22).
+    pub fn charge(&self) -> u64 {
+        let items = [
+            self.imports,
+            self.functions,
+            self.globals,
+            self.element_items,
+            self.table_elements,
+        ];
+        let items: u64 = items.iter().map(|&n| u64::from(n)).sum();
+        2_000 + 512 * u64::from(self.pages) + self.data_bytes / 16 + 8 * items
+    }
+}
+
 pub(crate) const MAX_IMPORTS: u32 = 256;
 pub(crate) const MAX_FUNCTIONS: u32 = 4096;
 /// `EnforcedLimits::strict()` allows 1,000 globals and data segments, so the scan matches it.
