@@ -8,6 +8,7 @@ mod gfx;
 pub mod input;
 pub mod launch;
 pub mod moment;
+pub mod online;
 #[cfg(target_arch = "wasm32")]
 mod player;
 pub mod progress;

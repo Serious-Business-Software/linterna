@@ -10228,3 +10228,11 @@ Plan: the window itself: `linterna online` without `--headless` connects first (
 First failing test: `crates/app/tests/online_window_args.rs` failed both tests on `OP-8a`: without `--headless` the command refused with "pass --headless" before connecting, so neither the bad code nor the unreachable relay was reported. The tests never open a window: every case fails before one could.
 
 Results: `cargo test -p app --test app_tests online_` (6 passed), `cargo clippy -p app --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass). The window itself is checked by hand in OP-12.
+
+## [OP-9a] Browser WebSocket and lobby provider
+
+Plan: `web::online`: `SocketQueue`, the ordered queue a browser WebSocket's callbacks push into and `poll` drains (at most 4096 events: datagrams past that are dropped and counted, a text frame past it closes the queue instead of vanishing, nothing after a close), and `room_url`, the provider paths with the code normalized and checked first. On wasm32, `BrowserSocket` (a `LobbySocket` over `web_sys::WebSocket` with `binary_type = arraybuffer`; the callbacks are detached before they are freed; datagrams are dropped while the browser holds more than 1 MiB unsent) and `BrowserLobby` (its `LobbyProvider`). `crates/web/Cargo.toml` gains `netplay`, `serde_json` (for OP-9b: `OnlineOptions` carries the config as a JSON value, and `online_status` writes JSON; already in the workspace and the lock) and the `web-sys` features `WebSocket`, `MessageEvent`, `BinaryType`, `CloseEvent` and `Crypto` (the match id in OP-9b); no new crates.
+
+First failing test: `crates/web/tests/online_socket.rs` did not compile on `OP-8b` (no `web::online`, and `netplay` was not a dependency).
+
+Results: `cargo test -p web --test web_tests` (114 passed), `cargo clippy -p web --all-targets -- -D warnings` (pass), `cargo check --target wasm32-unknown-unknown -p web` (pass; `cargo clippy --target wasm32-unknown-unknown -p web` reports only a `needless_return` that was already in `player.rs`), `cargo fmt --all --check` (pass).

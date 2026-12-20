@@ -46,6 +46,8 @@ mod moment_playback_link;
 mod moment_review2_web;
 #[path = "../moment_web.rs"]
 mod moment_web;
+#[path = "../online_socket.rs"]
+mod online_socket;
 #[path = "../playground_restart.rs"]
 mod playground_restart;
 #[path = "../progress_browser.rs"]
