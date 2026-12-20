@@ -427,6 +427,7 @@ Estimates are non-test source lines. A step that grows past 300 lines splits aga
 
 ### Notes from building (folded in after MD-14)
 
+- MD-17: `log` drops control characters except tab (Unicode `Cc`, so ANSI escapes and C1 controls), and `call` faults a mod with `Host` before running it when its saved store holds more keys than the game's `store_keys`.
 - MD-16: `ModApi::limits` also requires `fuel_per_call <= fuel_per_tick <= fuel_per_tick_total`, a mod runs only when the shared remainder covers its whole budget (`min(fuel_per_call, own remainder)`, and at least its charge), so running out of fuel always faults and a skipped mod spends nothing, and each skipped mod emits a `mod_skipped` event (id: the slot, value 0) beside the outcome's `skipped` list.
 
 - `TickCtx::randomness()` returns a `game::Randomness` (the tick's seed and number, `Copy`, with `rand(stream, id)`), so a mod call can draw the session's numbers without holding the context or exposing the seed.

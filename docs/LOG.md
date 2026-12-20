@@ -10703,3 +10703,13 @@ First failing test: `crates/mods/tests/mod_budget_order.rs` (fails fast on the p
 Results: `cargo test -p mods` 51 passed (4 new).
 
 Gate flags: `--allow-protected-edits crates/mods/tests/mod_limits.rs`.
+
+## [MD-17] mods: clean log lines and the game's store limit on saved hosts
+
+Plan: security review findings 4 and 5 (low). `log` kept control characters, so a mod could put ANSI escapes or other control sequences into a console or an agent's tool output; it now drops every Unicode control character (C0, DEL and C1) except tab. A save could hold up to 65,536 store keys whatever the game's `store_keys`, and every call copies the store; `call` now faults a mod with `Host` before running it when its store holds more keys than the game allows, like the other checks of a deserialized host.
+
+First failing test: `crates/mods/tests/mod_host_hardening.rs` (fails fast on the parent: the escape and the C1 control survive, and the over-limit store runs).
+
+Results: `cargo test -p mods` 53 passed (2 new).
+
+Gate flags: none.

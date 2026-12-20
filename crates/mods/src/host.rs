@@ -216,6 +216,24 @@ impl ModHost {
                 self.stop(ctx, &mut out, i, rejection);
                 continue;
             }
+            // A save may hold more store keys than this game allows (at most 65,536); every call copies the store.
+            let keys = self.slots[i].store.len();
+            if keys > limits.store_keys as usize {
+                let reason = format!(
+                    "holds {keys} store keys, more than the game allows ({})",
+                    limits.store_keys
+                );
+                self.stop(
+                    ctx,
+                    &mut out,
+                    i,
+                    Rejection {
+                        kind: FaultKind::Host,
+                        reason,
+                    },
+                );
+                continue;
+            }
             let charge = scan.charge();
             let own = limits.fuel_per_tick.saturating_sub(self.slots[i].fuel.1);
             let shared = limits.fuel_per_tick_total.saturating_sub(self.total.1);

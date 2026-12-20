@@ -51,7 +51,11 @@ fn log(mut c: Caller<'_, CallData>, ptr: i32, len: i32) -> Result<(), Error> {
         let reason = format!("logs {len} bytes at {ptr}, outside its exported memory");
         return Err(refuse(c.data_mut(), FaultKind::Trap, reason));
     }
-    let line = String::from_utf8_lossy(&bytes).into_owned();
+    // Control characters (but tab) go, so no escape sequence reaches a console or an agent's tool output.
+    let line = String::from_utf8_lossy(&bytes)
+        .chars()
+        .filter(|&ch| ch == '\t' || !ch.is_control())
+        .collect();
     c.data_mut().logs.push(line);
     Ok(())
 }

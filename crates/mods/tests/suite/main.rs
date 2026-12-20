@@ -14,6 +14,8 @@ mod mod_call_basics;
 mod mod_calls;
 #[path = "../mod_host.rs"]
 mod mod_host;
+#[path = "../mod_host_hardening.rs"]
+mod mod_host_hardening;
 #[path = "../mod_host_tampering.rs"]
 mod mod_host_tampering;
 #[path = "../mod_limits.rs"]
