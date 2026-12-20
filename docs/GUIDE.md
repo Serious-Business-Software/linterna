@@ -1497,6 +1497,32 @@ fn ui(state: &TacticsState, ui: &mut UiTree) {
 
 Keep a `Typewriter::new(cps)` (in the prelude) in the state, call `writer.advance()` once per tick, `writer.skip()` on a confirm while `!writer.done(line, TICK_RATE)`, and `writer.restart()` with the next line once it is done. In `Game::ui`, `linterna::game::dialogue::dialogue_box(node, Some("Ferryman"), writer.visible(line, TICK_RATE), writer.done(line, TICK_RATE))` declares a `dialog` panel 90% wide with the speaker, the text so far (room for four lines, so the box keeps its size while typing) and a confirm prompt once done; put it in a `screen` at `Place::safe(Anchor::Bottom)`. It all counts in ticks, so replays type identically. The line must come from your config or state, not from `Strings`, because its length decides what a confirm does; a line that needs more than four lines is cut, so page long speeches yourself.
 
+## Screen readers
+
+Linterna derives an accessibility tree from your `Game::ui` tree, `Layout`, `UiView`, and `Strings`, outside the simulation and never included in `StateHash`. Screen-reader actions (activate, toggle, adjust slider, select tab, pick/move slot, commit text, dismiss modal) enter through the normal `Resolver` and `Inputs::ui` path, so they record, verify, and replay identically to keyboard, mouse, or gamepad input. When no assistive technology is active, `A11yTree::build` is never called.
+
+- **Platform support.** Desktop (macOS VoiceOver, Windows Narrator/NVDA, Linux Orca) and mobile (iOS VoiceOver, Android TalkBack) use `accesskit` and `accesskit_winit` behind the default-on `screen-reader` feature, lazy until assistive tech attaches and guarded so an unavailable API logs once and keeps running. Web (`crates/web`) uses an opt-in DOM/ARIA mirror with dual `aria-live` regions, off until the page calls `set_screen_reader(true)`.
+- **Widget defaults and overrides.** Every `ui` widget gets a role, name, value, numeric bounds, state (`focused`, `disabled`, `checked`, `selected`, `expanded`, `modal`, `held`), and actions automatically. Override defaults with `.a11y_role(...)`, `.a11y_name(...)`, `.a11y_value(...)`, `.a11y_description(...)`, and `.a11y_hidden(true)` (hidden is ignored on modals, focused widgets, and ancestors of focusable descendants).
+- **Focusable non-UI elements.** Declare map tiles, units, or cards on a table with `n.element(id, label).place(Place::world(...)).width(Size::Px(w)).height(Size::Px(h))`. Elements participate in `focus_order()`, modal trapping, and `Focus`/`Activate`/`Alternate`, emit zero draw items (including no focus ring), and are excluded from flow layout, scroll clips, and pointer hit testing. See `crates/samples/src/tactics.rs` (`BOARD_SCREEN` and `board_unit`) for a complete worked example.
+- **Announcements and captions.** Declare localized rules in `Game::announcements()` using `Announcement::polite(event, key)` or `Announcement::assertive(event, key)` (optionally `.sides(left_key, right_key)`, `.cooldown_ms(ms)`, `.range(inner, outer)`, `.with_caption()`), or override/extend them at startup with `Play::announcements(...)` and `Play::screen_reader(on)`. Audio config events in `audio.json` also accept optional `"caption_key"` and `"announce": "polite" | "assertive"` fields (requiring `"caption"` or `"caption_key"`). Announcer-owned events feed base non-directional text into captions (avoiding duplicate lines or double left/right phrasing) and work even when audio hardware is muted or missing.
+- **Localization and RTL.** Names, values, descriptions, and announcements resolve through `Play::ui_strings` / `GameEntry::ui_strings` (falling back silently via `Strings::optional` for default role labels and `a11y.dir.left` / `a11y.dir.right` templates). `A11yTree::direction` reflects `locale::direction(&env.locale)` and sets `dir`/`lang` on the web mirror root.
+- **Web toggle snippet.** Place a standard HTML button outside `<canvas>` so screen-reader users can opt in immediately:
+
+```html
+<button id="sr-toggle" type="button" aria-pressed="false">Screen reader support</button>
+<script type="module">
+  import { set_screen_reader } from "./pkg/web.js";
+  const btn = document.getElementById("sr-toggle");
+  btn.addEventListener("click", () => {
+    const on = btn.getAttribute("aria-pressed") !== "true";
+    btn.setAttribute("aria-pressed", String(on));
+    set_screen_reader(on);
+  });
+</script>
+```
+
+- **Manual verification.** Automated tests snapshot trees headlessly and verify replay determinism; run the per-platform live checks in `docs/accessibility-checklist.md` (including the Android ProGuard/R8 rule for `GameActivity.mSurfaceView`) before shipping.
+
 ## The rest of the engine
 
 Everything is reachable through `linterna`:

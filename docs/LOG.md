@@ -11074,3 +11074,11 @@ Plan: add `crates/samples/tests/a11y_inactive_cost_benchmark.rs` (sorted entry i
 Results: `a11y_inactive_cost_benchmark`, `cargo clippy -p samples --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: `--coverage-only "inactive-cost benchmark for screen-reader API"`.
+
+## [SR-9b] Manual accessibility checklist and GUIDE screen readers section
+
+Plan: add `docs/accessibility-checklist.md` covering manual checks for macOS VoiceOver, iOS VoiceOver, Android TalkBack (including ProGuard/R8 keep rule for `GameActivity.mSurfaceView`), Windows Narrator/NVDA, Linux Orca, and web screen readers; and add a `## Screen readers` section to `docs/GUIDE.md` including the web toggle button snippet.
+
+Results: docs-only step; style verified (no em dashes, no emojis, unwrapped prose).
+
+Gate flags: `--no-test-reason "docs only: accessibility checklist and guide"`.
