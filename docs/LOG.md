@@ -10626,3 +10626,13 @@ First failing test: `crates/samples/tests/dodge_content.rs` (fails on the parent
 Results: `cargo test -p samples -p app` (all passed, existing fixtures unchanged; 4 new: without packs Dodge is unchanged and its state has no `mods` field; the pack retunes Dodge and the flanker adds a chaser from the right at tick 60; a 400-tick run with the pack verifies with `verify_in`; the committed `.wasm` equals the committed `.wat` compiled, custom sections stripped, and passes the API checks); `cargo clippy -p samples -p linterna -p mods --all-targets -- -D warnings` clean.
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml --allow-protected-edits crates/samples/Cargo.toml`.
+
+## [MD-14] Guide: mods and content packs
+
+Plan: a "Mods and content packs" section in `docs/GUIDE.md`, after saves: what a pack is (folder or `.lpak`, `pack.json`, logical paths, strict bounded loading, hash identity), how a game reads content (`init_content`, `TickCtx::content`, the readers, `cached`), how content becomes part of a session's identity (version 3 replays, saves and `Shell` slots record it; the `_in` loaders and queries resolve it in a `ContentLibrary`; mismatches refuse), and how a game offers mods (the facade's `mods` feature, `ModApi`, a `ModHost` at `/mods`, `ModView`, applying commands with the game's own checks, hashing, the schema, `check_all`, a WAT example), with Dodge's pack as the worked example. Known gaps gains the host side that the follow-up lanes add (window, web, phones, agent server, `linterna pack`, netplay).
+
+First failing test: none (docs only).
+
+Results: docs only.
+
+Gate flags: `--no-test-reason "docs only: the guide's mods and content packs section"`.

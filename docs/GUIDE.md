@@ -803,6 +803,97 @@ loop {
 
 Limits for now: matches go through the relay only (no direct links), a player who leaves ends the match after 10 seconds (no drop-in or rejoin), there are no game sounds online, and only Pong is wired into `linterna online` and the web page (another game needs one line in each: `crates/app/src/online.rs` and `crates/web/src/online/play.rs`).
 
+## Mods and content packs
+
+A content pack changes a game without rebuilding it: tuning, levels, text, images and gameplay mods, loaded at runtime. A game with no packs plays exactly as before, from its embedded assets, with every hash unchanged. Packs and mods are deterministic: a replay or save records exactly which packs (and mod runtime) it ran with, by hash, and refuses to load without them rather than guessing. `crates/samples/packs/dodge-tougher` is a complete example for Dodge (`crates/samples/src/dodge.rs`).
+
+### Packs
+
+A pack is a folder with a `pack.json` at its root, or the same folder as one `.lpak` file:
+
+```json
+{
+  "format": 1,
+  "id": "dodge-tougher",
+  "version": "1.0.0",
+  "game": "dodge",
+  "title": "Dodge, tougher",
+  "mods": [{ "name": "flanker", "module": "mods/flanker.wasm", "api": 1 }]
+}
+```
+
+Every other file is the pack's content at its logical path (lowercase, `/`-separated, such as `dodge/tuning.json`). `content::pack_schema()` describes every manifest field (`description`, `authors`, `license` and `requires` are optional). Load one with `Pack::from_folder(path, &Limits::DEFAULT)` (not on the web) or `Pack::from_lpak(bytes, &Limits::DEFAULT)`, and write one with `pack.to_lpak(true)`. Loading is strict and bounded by `Limits` (bytes per file, pack and set, files per pack, packs and mods per set, module size), checked before anything is allocated or inflated; a host may lower the limits with `Limits::new`, never raise them. Links are never followed, a path can never leave the pack, and every problem is an error naming the pack and file, never a panic. A pack's identity is its id, version and SHA-256 hash (`pack.hash()`), computed over its manifest and files in a fixed order, so the same pack hashes the same everywhere.
+
+### Content in a game
+
+`ContentSet::new(game, packs, &limits)` stacks packs in order: a later pack's file replaces an earlier one's at the same path. Start a session with one: `Session::<G>::with_content(config, seed, None, set, snapshot_every)`. The game sees it in two places:
+
+```rust
+fn init_content(config: &DodgeConfig, seed: u32, _: Option<&LaunchContext>, content: &ContentSet)
+    -> Result<DodgeState, ConfigError> {
+    let mut config = config.clone();
+    if let Some(t) = content.json::<Tuning>("dodge/tuning.json").map_err(|e| bad(e.to_string()))? {
+        config.spawn_every = t.spawn_every.unwrap_or(config.spawn_every);
+    }
+    Dodge::init(&config, seed)
+}
+
+fn tick(state: &mut State, inputs: &Inputs, ctx: &mut TickCtx) {
+    let speed = ctx.content().json::<i32>("rules/speed.json").ok().flatten().unwrap_or(4);
+    // ...
+}
+```
+
+`init_content` defaults to `init`, so a game that ignores content needs no change. `content.file(path)`, `text(path)`, `json(path)` and `list(prefix)` read the stacked files; `content.cached(|set| ...)` computes something once per set (a parsed level list, say) and shares it between clones. Treat pack data as untrusted input and validate it as you would a config.
+
+Content is part of a session's identity. `record()` writes a version 3 replay with the set's manifest; `SaveFile::of` and `Shell::save` record it too. Loading one that names packs needs a `ContentLibrary` holding them: `verify_in::<G>(&replay, &library)`, `Session::from_replay_in`, `SaveFile::into_session_in`, `Saves::load_in`, `Shell::load_session_in`, and `query::first_tick_in`, `spans_in`, `count_in`, `repro::reproduce_in` and `session_at_in` for replay queries. Without the right packs they refuse with a `Mismatch` that says which (missing, changed hash, extra, wrong order, other mod runtime). The library-less forms refuse a replay or save with content, and moment links refuse content for now.
+
+### Mods
+
+A mod is a WebAssembly module in a pack, run by `wasmi`, a pure-Rust interpreter, so it runs the same on every platform, the web and iOS included. Mods are integer-only (floats are refused when the pack loads), have no clock, files, network or host randomness, and spend fuel: per call, per mod per tick and for all mods per tick. A mod that misbehaves (traps, runs out of fuel, breaks a limit) is faulted and never called again in that session, with a `mod_fault` event; the game and its other mods tick on.
+
+The game decides what mods may see and do. Turn on the facade's `mods` feature, then declare a `ModApi` once and keep a `ModHost` in a state field named `mods`:
+
+```rust
+use linterna::mods::{ModApi, ModHost, ModView};
+
+pub static DODGE_MODS: LazyLock<ModApi> = LazyLock::new(|| {
+    ModApi::new(1)
+        .hook("on_tick", &[], false, "Every tick while the player is alive.")
+        .fact("survived", "Ticks survived so far.")
+        .command("spawn", &["side", "along"], "One more chaser on an edge.")
+});
+
+#[derive(Clone, Serialize)]
+pub struct DodgeState {
+    // ...
+    #[serde(skip_serializing_if = "ModHost::is_empty")]
+    pub mods: ModHost, // ModHost::new(&DODGE_MODS, content) in init_content; ModHost::none() in init
+}
+
+// In tick: fill a view from the state, call the hook, apply the commands with the game's own checks.
+let mut view = ModView::new(&DODGE_MODS);
+view.set_fact(0, i64::from(state.survived));
+for command in state.mods.call(&DODGE_MODS, ctx, "on_tick", &[], &view).commands {
+    Dodge::spawn_at(state, command.args[0], command.args[1]); // clamps and caps, as for any input
+}
+```
+
+Mods never touch the state: they read the view's facts and tables, keep integers in their own store (`get` and `set`), draw random numbers from their own streams (`rand`, in streams from `0x8000_0000` up, so keep the game's own streams below that), emit events and log lines (shown, never hashed or replayed; `Session::mod_logs`), and issue commands that the game applies or ignores. Hash the host with the rest of the state (`HashState::hash(&state.mods, h)`); a host with no mods writes nothing, so adding the field changes no hash. `DODGE_MODS.schema()` lists every hook, fact, table, column and command with the exact WebAssembly import or export it is, the `linterna` functions, the limits and the runtime, for mod authors and agents. `mods::check_all(&api, &set)` says what a host will do with each mod of a set before running it.
+
+A mod can be written in any language that compiles to WebAssembly without floats. The example is hand-written WAT:
+
+```wat
+(module
+  (import "fact" "survived" (func $survived (result i64)))
+  (import "command" "spawn" (func $spawn (param i64 i64)))
+  (func (export "on_tick")
+    (if (i64.eq (i64.rem_u (call $survived) (i64.const 120)) (i64.const 60))
+      (then (call $spawn (i64.const 2) (i64.const 0))))))
+```
+
+Compile it with any WAT compiler (`wat::parse_str` in Rust) and list the `.wasm` in `pack.json`. Facts, tables and commands are imported by name, so a game may add or reorder them without breaking mods; removing or changing one raises the API's `oldest`.
+
 ## Tile maps from a sprite sheet
 
 `world::draw_tiles` draws a map as coloured squares. To draw it from a sprite sheet, give `world::draw_tile_sprites` the map, the rectangle to draw, a `TileSheet` (the sprite, its layer and the reserved `TileDrawIds`), how each tile is drawn and which neighbours join it:
@@ -1421,6 +1512,7 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 
 ## Known gaps
 
+- Content packs and mods work in sessions, replays, saves, `Shell`, the replay queries and tests, but the hosts do not load them yet: the window, the web player, the phone apps and the `linterna mcp` agent server have no pack folder, picker or `packs` argument, and there is no `linterna pack` command (a `.lpak` is written with `Pack::to_lpak` for now). Online play does not carry content yet, so a host should not offer it for a session with packs until the room handshake includes the manifest.
 - Game Center is not connected; achievements and high scores are kept on the device only.
 - The web player does not act on save requests or the quick-save keys yet. A game can keep slots in the browser itself with `Saves` over `web::saves::WebSaves` (one `localStorage` entry per slot); browsers allow about 5 MiB a site, and Safari clears it after seven days without a visit.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
