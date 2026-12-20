@@ -1,11 +1,12 @@
 //! The `query` command (replay-queries contract): one walk over a replay, every question watching each tick.
 
-use super::{Engine, Progress, error, read_replay, walk::walk_replay};
+use super::{Engine, Progress, error, read_replay, walk::walk_replay_probed};
 use crate::query::{
     Ask, Asked, Cond, Duration, MATCH_BUDGET, MAX_MATCHES, MAX_STATE_TICKS, MAX_VALUE_BYTES,
     QueryResult, bad, check_questions, on_input,
 };
 use crate::{AgentError, ErrorCode, Response};
+use game::probe::{ProbeLog, ProbeMatches};
 use game::replay::EventRecord;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -49,6 +50,21 @@ impl Matches {
             self.truncated = true;
         }
     }
+
+    /// Counts `n` matches at `tick` that were not listed.
+    fn skip(&mut self, tick: u32, n: u64) {
+        if n > 0 {
+            self.count += n;
+            self.first.get_or_insert(tick);
+            self.last = Some(tick);
+            self.truncated = true;
+        }
+    }
+
+    /// Whether another match could still be listed.
+    fn listing(&self) -> bool {
+        !self.truncated && self.list.len() < MAX_MATCHES
+    }
 }
 
 fn size(v: &Value) -> usize {
@@ -71,6 +87,8 @@ struct Seen<'a> {
     input: Option<&'a Value>,
     /// The events of the step that led here (none at tick 0).
     events: &'a [EventRecord],
+    /// What each probe filter saw during the step that led here, by filter index.
+    probes: &'a [ProbeMatches],
 }
 
 impl Seen<'_> {
@@ -155,6 +173,9 @@ struct Watch {
     before: Option<Value>,
     spans: Spans,
     found: Matches,
+    /// `probes`: its filter in the walk's probe log, and the probes it dropped.
+    filter: Option<usize>,
+    dropped: u64,
 }
 
 impl Watch {
@@ -231,6 +252,18 @@ impl Watch {
                     .push(tick, json!({"tick": tick, "values": values}));
             }
             Ask::Values(_) => {}
+            Ask::Probes(_) => {
+                let Some(seen) = self.filter.and_then(|i| seen.probes.get(i)) else {
+                    return Ok(());
+                };
+                self.dropped += seen.dropped;
+                for p in &seen.probes {
+                    let value = capped(p.value.clone());
+                    let m = json!({"tick": tick, "kind": p.kind, "id": p.id, "value": value});
+                    self.found.push(tick, m);
+                }
+                self.found.skip(tick, seen.unlisted);
+            }
         }
         Ok(())
     }
@@ -247,6 +280,8 @@ impl Watch {
             (Ask::Events(_), _) => "events",
             (Ask::Values(_), 1) => "tick",
             (Ask::Values(_), _) => "ticks",
+            (Ask::Probes(_), 1) => "probe",
+            (Ask::Probes(_), _) => "probes",
         };
         if let Some((ticks, a, b)) = self.spans.longest {
             let tenths = (u64::from(ticks) * 10 + u64::from(rate / 2)) / u64::from(rate.max(1));
@@ -303,6 +338,7 @@ impl Engine {
             }
         }
         let share = MATCH_BUDGET / asked.len();
+        let mut log = ProbeLog::new();
         let mut watches: Vec<Watch> = (asked.into_iter())
             .map(|asked| {
                 let least = match &asked.ask {
@@ -318,16 +354,23 @@ impl Engine {
                     ..Spans::default()
                 };
                 let found = Matches::new(share);
+                let filter = match &asked.ask {
+                    Ask::Probes(p) => log.add(p.kind.as_deref(), p.id),
+                    _ => None,
+                };
                 Watch {
                     asked,
                     before: None,
                     spans,
                     found,
+                    filter,
+                    dropped: 0,
                 }
             })
             .collect();
-        let found = walk_replay(entry, &replay, progress, |s| {
+        let found = walk_replay_probed(entry, &replay, progress, &mut log, |s, log| {
             let tick = s.tick();
+            let probes = log.take();
             if tick + 1 >= from {
                 let state = if reads_state {
                     Some(s.state_json().map_err(|e| AgentError {
@@ -353,9 +396,15 @@ impl Engine {
                     state,
                     input,
                     events,
+                    probes: if tick >= from { &probes } else { &[] },
                 };
                 for w in &mut watches {
                     w.observe(&seen, from)?;
+                }
+            }
+            for w in &watches {
+                if let Some(i) = w.filter {
+                    log.set_listing(i, tick + 1 >= from && w.found.listing());
                 }
             }
             Ok(tick < to)
@@ -383,6 +432,7 @@ impl Engine {
                 count: w.found.count,
                 truncated: w.found.truncated,
                 matches: w.found.list,
+                dropped: w.filter.map(|_| w.dropped),
             })
             .collect();
         Ok(Response::Queried {

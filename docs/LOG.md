@@ -9780,3 +9780,85 @@ First failing test: `probe_log`, which fails to build on the parent (no `game::p
 Results: `cargo test -p game` passes (suite 463), clippy with `-D warnings` passes for game and agent, `cargo fmt --all --check` passes. 178 changed engine lines.
 
 Gate flags: none.
+
+## [RQ-4b] The probes question
+
+Plan: replay-queries rules 9, 10 and 15 on the agent side. `DynSession::step_probed` (required) forwards to `Session::step_probed`. The walker gains `walk_replay_probed`, which steps with a `ProbeLog` and hands it to the callback after each step; `walk_replay` keeps its signature and runs the same code with probing off. The `probes` question (`kind` and `id`, both optional) adds one filter to the walk's log; probes are taken after every step and reported only on ticks in `from..=to`, and a filter stops listing (so its closures stop running) before `from` and once its question's list is full, its later matches only counted. Each probes result has `dropped`, and its summary line uses probe/probes. The guide lists the kind.
+
+First failing test: `query_validation_probes`, which fails to build on the parent (no `agent::query::Ask::Probes`); `query_probes` answers `bad_inputs` there.
+
+Results: `cargo test -p agent -p app` passes (agent suite 142, app 240), clippy with `-D warnings` passes for agent, app and game, `cargo fmt --all --check` passes. 146 changed engine lines.
+
+Gate flags: none.
+
+Gate fix: contract test 8 (the probe limits) lives in `query_probes.rs` rather than its own `query_probe_limits.rs`, because the gate's red_green check builds each new test file alone and the limits tests share `query_probes`' test game. Its temp replays also get a directory per call, since the tests run in parallel in one process.
+
+## [RQ-5] The worked probe example and the guide
+
+Plan: replay-queries contract test 16 and the polish step. Lantern's wanderers publish `wanderer.step` probes (where a wanderer stood, the cell it avoids, the noise it heads for, its random roll and the cell it chose), so `move_wanderer` takes `&mut TickCtx`; nothing about the simulation changes. `game::probe` re-exports `serde_json::json` so a game builds probe values without its own `serde_json` dependency. The guide gains "Asking questions of a replay" for game authors, and the MCP instructions name every question kind.
+
+First failing test: `query_front_ends` (app), which fails on the parent because Lantern publishes no `wanderer.step` probes there, so the query lists none.
+
+Results: `cargo test -p agent -p app -p game -p lantern` passes (agent suite 142, app 241, game 463, lantern 51), clippy with `-D warnings` passes for those crates, `cargo check --workspace --all-targets` passes, `cargo fmt --all --check` passes. 17 changed engine lines plus 21 guide lines.
+
+Gate flags: none.
+
+## [RB-0] The rewind, change, branch contract
+
+Plan: `docs/superpowers/specs/2026-12-19-rewind-branch-contract.md`, the contract for the "rewind, change, branch" developer tool: take a replay, change its config (`sets`, present from tick 0, since configs are read only at init) and/or its inputs over one window from tick `at`, re-run both in lockstep and report the first tick the futures differ (a state tick, `verify`'s step index plus one) and diffs of named state by JSON pointer. Hash mode compares state hashes and events; state mode (`watch`, `ignore`, `ignore_initial`) compares chosen parts of the state as JSON, because games keep their tuning in the state, so in hash mode every config change diverges at tick 0. Steps RB-1 (the JSON state diff), RB-2 (the run in hash mode), RB-3 (state mode), RB-4 (the agent command and MCP tool) and RB-5 (`linterna game-branch`). Three rounds of adversarial review fixed partial configs, the order of limit checks, silent typos in `watch`, unbounded answers, the scope of `ui_rejected` and the step split.
+
+First failing test: none (documentation).
+
+Results: documentation only.
+
+Gate flags: `--no-test-reason "docs only: the RB contract"`.
+
+## [RB-1] The JSON state diff
+
+Plan: RB contract rules 11 to 14. `game::state_diff::diff(base, branch, watch, ignore, limit)` walks two JSON values together and returns `StateDiff { changes, count, truncated }`, each `Change { pointer, base, branch }` with a side omitted where the pointer is absent. Objects compare key by key (keys sorted by bytes, escaped per RFC 6901), arrays index by index, anything else as a whole, so a type change is one change. `watch` restricts the walk to subtrees in the order given, dropping a pointer with an ancestor anywhere in the list (by whole segments, so `/balls` is not under `/ball`); nothing at or under an `ignore` pointer is compared, whichever side holds it. At most `limit` changes are kept while `count` keeps counting, and a side longer than 1024 bytes of compact JSON is replaced by `{"elided": true, "bytes": n}`. A present `null` side reads back from JSON as `Some(null)`, not as absent.
+
+First failing test: `crates/game/tests/state_diff.rs` (test 10: scalars, types, keys, arrays, escaping, watch order and ancestry, ignore, the limit, elision, null round trip, and 2,000 seeded random pairs whose diff is empty exactly when equal and whose pointers resolve); fails to compile on the parent (`E0432` no `game::state_diff`).
+
+Results: `cargo test -p game --test game_tests -- state_diff::` (12 passed); `cargo clippy -p game --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
+
+## [RB-2] Branching a replay in hash mode
+
+Plan: RB contract rules 1 to 10 in hash mode. `agent::branch::run(entry, replay, spec, progress)` checks the replay as `verify` does (game, version, lengths, hash format) and the request before any step (replay and `until` at most `MAX_STEP_TICKS`, at most 16 `diff_at` ticks, the window's shape and range, `at > 0` with only `sets` refused). With `sets`, the branch opens from the replay's config with missing top-level keys taken from the default config (a replay records a partial config as given) and the overrides applied; without, the base runs alone to `at` and is forked. Both then step in lockstep to `until`: the base checks each step's hash and events against the recording (`base_diverged`, reported and run on), the branch steps the replacement inputs inside the window and the recorded ones elsewhere, and the first tick whose hashes (then events) differ is `first_divergence`, a state tick. Diffs come at each `diff_at` tick and at the divergence. Replacement UI actions the branch drops are listed in `ui_rejected`. The answer is `BranchReport` and the branch session at `until`. `engine::open_replay`, `run_ticks` and `supported` become `pub(crate)`.
+
+First failing test: `crates/agent/tests/branch_run.rs` and `crates/agent/tests/branch_ui.rs` (tests 1, 3 hash part, 5, 6, 7 and 12: the self-check, an input divergence at tick 301 naming `/paddle_y/0`, the kept branch equal to a fresh run, a no-op `sets` answering as the shared prefix, the altered hash and cleared events reported as `base_diverged`, partial configs, refusals, progress and cancel, and a scratch widget game listing only window rejections on both paths); fails to compile on the parent (`E0432` no `agent::branch`).
+
+Results: `cargo test -p agent --test agent_tests -- branch_` (10 passed); `cargo clippy -p game -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
+
+## [RB-3] State mode: watch, ignore and ignore_initial
+
+Plan: RB contract rules 8a and 8b. `BranchSpec` gains `watch`, `ignore` (at most 16 pointers each, `Limit`; each `""` or starting with `/`, `BadPointer`) and `ignore_initial`; any of them switches the run to state mode, where the divergence is the first tick whose hashes differ and whose JSON states differ under `watch` minus `ignore` (`what: "state"`; events are not compared). A `watch` pointer that names nothing in either tick-0 state is `BadPointer` listing the base's top-level keys, so a typo never answers "nothing changed". `ignore_initial` diffs the tick-0 states and ignores every changed pointer for the whole run, so a config change is judged by its effects rather than by the tuning value the game copied into its state; the tick-0 diff is always reported, and a request whose tick-0 diff covers a watched root is `BadInputs`. Diffs use the same lists. `state_diff` keeps the ignore list in a sorted set, since rule 8b can make it long.
+
+First failing test: `crates/agent/tests/branch_state.rs` (tests 2, 3 watch part, 4 and the state-mode refusals: a scratch game whose config value first acts at tick 41 diverges at tick 0 by hash and at 41 with `ignore`, `watch` or `ignore_initial`; a Pong `ball_speed` change with `ignore_initial` diverges at tick 46, when the ball first moves, ignoring `/speed` too, and `watch: ["/speed"]` then is `BadInputs`; watching `/scores` finds the first tick the two runs' scores differ; an events-only change diverges in hash mode and not in state mode; malformed, unknown and too many pointers are refused); fails to compile on the parent (`E0560` no field `watch`, `ignore` or `ignore_initial` on `BranchSpec`).
+
+Results: `cargo test -p agent --test agent_tests -- branch_` (15 passed); `cargo test -p game --test game_tests -- state_diff::` (12 passed); `cargo clippy -p game -p agent --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.
+
+## [RB-4] The branch command and MCP tool
+
+Plan: RB contract rules 15 to 17. `Command::Branch` takes the replay from exactly one of `path` (resolved inside the root) or `session` (that session's recording, which is left untouched), plus the `BranchSpec` fields and `keep`; the answer is `Response::Branched`, the `BranchReport` flattened with `session` (the kept branch's id, or null). Branch inputs go through the same sugar and checks as `step` inputs, and `navigate` is refused. The REPL and MCP pick the command up from the schema: MCP lists a `branch` tool whose output schema carries the report's fields, and its summary line says where the runs part. `docs/AGENT-INTERFACE.md` gains a `branch` section whose example is checked through every front end. The command and tool counts go from 16 to 17 and the response count from 13 to 14.
+
+First failing test: `crates/agent/tests/branch_command.rs` (test 11: a session source answers as the file source, also after a seek back, and leaves the session as it was; `keep` opens the branch as the next session at `until` with the reported hash; the answer round-trips through JSON with flattened keys; refusals for neither or both sources, an unknown session, a path outside the root, `navigate`, unknown input fields, bad `sets` and unknown watch pointers, none of which opens a session; the schema's command and response counts) and `crates/app/tests/mcp_branch_tool.rs` (the MCP `branch` tool's input and output fields); both fail to compile on the parent (no `Command::Branch`, no `agent::branch`).
+
+Results: `cargo test -p agent -p app` (agent 109, app 241 passed, `front_end_parity` included); `cargo clippy -p agent -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs crates/app/tests/mcp_ui_tool.rs` (the command, response and tool counts, 16 to 17 and 13 to 14).
+
+## [RB-5] linterna game-branch
+
+Plan: RB contract rule 19, command-line part. `linterna game-branch <replay> [--at N] [--set P=V]... [--inputs FILE] [--ticks N] [--until N] [--diff-at N]... [--watch P]... [--ignore P]... [--ignore-initial]` builds the agent's `branch` command, parses it with `parse_command` (so inputs get `step`'s checks), runs it on an engine rooted at the current directory and prints the `branched` answer as one JSON line. `--inputs` names a JSON file holding the `inputs` value; it and the replay resolve inside the root. It exits 0 whenever the command succeeds, whatever the divergence, and 1 with the agent error on stderr otherwise. The code is `app::branch_cmd`.
+
+First failing test: `crates/app/tests/game_branch_cli.rs` (test 11, command line: on a saved Pong replay the binary's one JSON line equals the library's answer for the same change, and a bad `--set`, an `--inputs` file outside the root and a missing replay each exit 1 with the error on stderr and nothing on stdout); fails fast on the parent, where the binary has no `game-branch` subcommand and clap exits 2.
+
+Results: `cargo test -p app` (243 passed); `cargo clippy -p app --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none.

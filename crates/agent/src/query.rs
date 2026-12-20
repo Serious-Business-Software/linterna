@@ -43,6 +43,19 @@ pub struct Question {
     /// The values at pointers on chosen ticks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub values: Option<Values>,
+    /// Every probe of a kind (every kind when left out), and of an id when given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probes: Option<Probes>,
+}
+
+/// A `probes` question (rule 15).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Probes {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<u32>,
 }
 
 /// An `events` question (rule 14).
@@ -119,6 +132,7 @@ pub enum Ask {
     When(Cond, u32),
     Events(Events),
     Values(Values),
+    Probes(Probes),
 }
 
 impl Ask {
@@ -130,6 +144,7 @@ impl Ask {
             Ask::When(..) => "when",
             Ask::Events(_) => "events",
             Ask::Values(_) => "values",
+            Ask::Probes(_) => "probes",
         }
     }
 
@@ -141,7 +156,7 @@ impl Ask {
                 pointer, while_, ..
             } => on_input(pointer) || while_.as_ref().is_some_and(|c| c.on_input),
             Ask::When(c, _) => c.on_input,
-            Ask::Events(_) => false,
+            Ask::Events(_) | Ask::Probes(_) => false,
             Ask::Values(v) => v.pointers.iter().any(|p| on_input(p)),
         }
     }
@@ -154,7 +169,7 @@ impl Ask {
                 pointer, while_, ..
             } => !on_input(pointer) || while_.as_ref().is_some_and(|c| !c.on_input),
             Ask::When(c, _) => !c.on_input,
-            Ask::Events(_) => false,
+            Ask::Events(_) | Ask::Probes(_) => false,
             Ask::Values(v) => v.pointers.iter().any(|p| !on_input(p)),
         }
     }
@@ -171,6 +186,9 @@ pub struct QueryResult {
     pub truncated: bool,
     /// The first matches, in tick order.
     pub matches: Vec<Value>,
+    /// For `probes`: matching probes past the 1,024 a question keeps per tick, not counted as matches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<u64>,
 }
 
 pub(crate) fn bad(message: String) -> AgentError {
@@ -284,25 +302,31 @@ pub fn check_questions(questions: &[Value]) -> Result<Vec<Asked>, AgentError> {
             return Err(bad(format!("{at}.name: {name:?} is already used")));
         }
         let stray_for = q.for_ticks.is_some() && q.when.is_none();
-        let ask = match (q.changed, q.stuck, q.when, q.events, q.values) {
-            (Some(p), None, None, None, None) => {
+        let ask = match (q.changed, q.stuck, q.when, q.events, q.values, q.probes) {
+            (Some(p), None, None, None, None, None) => {
                 Ask::Changed(pointer(&format!("{at}.changed"), &p)?)
             }
-            (None, Some(s), None, None, None) => stuck(&format!("{at}.stuck"), s)?,
-            (None, None, Some(text), None, None) => {
+            (None, Some(s), None, None, None, None) => stuck(&format!("{at}.stuck"), s)?,
+            (None, None, Some(text), None, None, None) => {
                 let least = match q.for_ticks.unwrap_or(1) {
                     n @ 1..=10_000_000 => n,
                     _ => return Err(bad(format!("{at}.for_ticks: must be 1 to 10000000"))),
                 };
                 Ask::When(condition(&format!("{at}.when"), &text)?, least)
             }
-            (None, None, None, Some(e), None) if e.kind.is_empty() => {
+            (None, None, None, Some(e), None, None) if e.kind.is_empty() => {
                 return Err(bad(format!("{at}.events.kind: must not be empty")));
             }
-            (None, None, None, Some(e), None) => Ask::Events(e),
-            (None, None, None, None, Some(v)) => values(&format!("{at}.values"), v)?,
+            (None, None, None, Some(e), None, None) => Ask::Events(e),
+            (None, None, None, None, Some(v), None) => values(&format!("{at}.values"), v)?,
+            (None, None, None, None, None, Some(p))
+                if p.kind.as_ref().is_some_and(String::is_empty) =>
+            {
+                return Err(bad(format!("{at}.probes.kind: must not be empty")));
+            }
+            (None, None, None, None, None, Some(p)) => Ask::Probes(p),
             _ => {
-                let kinds = "changed, stuck, when, events, values";
+                let kinds = "changed, stuck, when, events, values, probes";
                 return Err(bad(format!("{at}: give exactly one of: {kinds}")));
             }
         };

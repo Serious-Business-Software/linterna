@@ -20,6 +20,8 @@ pub trait DynSession: Send {
     fn tick(&self) -> u32;
     fn hash(&self) -> StateHash;
     fn step(&mut self, inputs: &Inputs) -> StateHash;
+    /// Steps offering the game's probes to `log` (replay-queries rule 9); otherwise as `step`.
+    fn step_probed(&mut self, inputs: &Inputs, log: &mut game::probe::ProbeLog) -> StateHash;
     fn last_events(&self) -> Vec<EventRecord>;
     fn seek(&mut self, tick: u32) -> Result<StateHash, AgentError>;
     /// Like `seek`, reporting the ticks it re-runs and stopping, with the session unchanged, on a cancel.
@@ -113,6 +115,9 @@ where
     }
     fn step(&mut self, inputs: &Inputs) -> StateHash {
         Session::step(self, inputs)
+    }
+    fn step_probed(&mut self, inputs: &Inputs, log: &mut game::probe::ProbeLog) -> StateHash {
+        Session::step_probed(self, inputs, log)
     }
     fn last_events(&self) -> Vec<EventRecord> {
         self.events().iter().map(EventRecord::from).collect()

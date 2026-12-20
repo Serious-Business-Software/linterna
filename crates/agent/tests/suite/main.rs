@@ -56,6 +56,10 @@ mod query_changed;
 mod query_diverged;
 #[path = "../query_events.rs"]
 mod query_events;
+#[path = "../query_probe_mutates.rs"]
+mod query_probe_mutates;
+#[path = "../query_probes.rs"]
+mod query_probes;
 #[path = "../query_progress_cancel.rs"]
 mod query_progress_cancel;
 #[path = "../query_range.rs"]
@@ -72,6 +76,8 @@ mod query_truncated;
 mod query_validation;
 #[path = "../query_validation_more.rs"]
 mod query_validation_more;
+#[path = "../query_validation_probes.rs"]
+mod query_validation_probes;
 #[path = "../query_validation_run.rs"]
 mod query_validation_run;
 #[path = "../query_validation_stuck.rs"]

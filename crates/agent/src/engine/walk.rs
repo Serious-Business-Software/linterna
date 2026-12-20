@@ -4,6 +4,7 @@
 use super::{Progress, error, open_replay, run_ticks, supported};
 use crate::{AgentError, DynSession, ErrorCode, GameEntry, MAX_SEEK_TICK};
 use fixed::StateHash;
+use game::probe::ProbeLog;
 use game::replay::GameReplay;
 
 /// Where a re-run first left its recording: the 0-based index of the input whose step differed (`verify`'s `tick`;
@@ -29,6 +30,36 @@ pub fn walk_replay(
     progress: &dyn Progress,
     mut on_tick: impl FnMut(&dyn DynSession) -> Result<bool, AgentError>,
 ) -> Result<Option<Divergence>, AgentError> {
+    walk(
+        entry,
+        replay,
+        progress,
+        &mut ProbeLog::new(),
+        false,
+        |s, _| on_tick(s),
+    )
+}
+
+/// Like [`walk_replay`], stepping with `log` so the game's probes reach its filters (replay-queries rule 9), and
+/// handing the log to `on_tick` after each step to take what the probes left and set which filters still list.
+pub fn walk_replay_probed(
+    entry: &GameEntry,
+    replay: &GameReplay,
+    progress: &dyn Progress,
+    log: &mut ProbeLog,
+    on_tick: impl FnMut(&dyn DynSession, &mut ProbeLog) -> Result<bool, AgentError>,
+) -> Result<Option<Divergence>, AgentError> {
+    walk(entry, replay, progress, log, true, on_tick)
+}
+
+fn walk(
+    entry: &GameEntry,
+    replay: &GameReplay,
+    progress: &dyn Progress,
+    log: &mut ProbeLog,
+    probed: bool,
+    mut on_tick: impl FnMut(&dyn DynSession, &mut ProbeLog) -> Result<bool, AgentError>,
+) -> Result<Option<Divergence>, AgentError> {
     supported(replay)?;
     let total = replay.inputs.len();
     if replay.hashes.len() != total || replay.events.len() != total {
@@ -49,13 +80,17 @@ pub fn walk_replay(
         .collect::<Result<Vec<_>, _>>()?;
     let mut session = open_replay(entry, replay)?;
     session.stop_recording();
-    if !on_tick(&*session)? {
+    if !on_tick(&*session, log)? {
         return Ok(None);
     }
     let (mut found, mut failed) = (None, None);
     run_ticks(session.as_mut(), total as u32, progress, |s, t| {
         let i = t as usize;
-        if s.step(&replay.inputs[i]) != hashes[i] {
+        let hash = match probed {
+            true => s.step_probed(&replay.inputs[i], log),
+            false => s.step(&replay.inputs[i]),
+        };
+        if hash != hashes[i] {
             found = Some(Divergence {
                 index: t,
                 what: "hash",
@@ -69,7 +104,7 @@ pub fn walk_replay(
         if found.is_some() {
             return false;
         }
-        match on_tick(&*s) {
+        match on_tick(&*s, log) {
             Ok(go_on) => go_on,
             Err(e) => {
                 failed = Some(e);
