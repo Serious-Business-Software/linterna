@@ -44,12 +44,16 @@ mod gate_answer_key;
 mod gate_answer_key_leaves_no_stale_build;
 #[path = "../gate_answer_key_shared.rs"]
 mod gate_answer_key_shared;
+#[path = "../gate_approves_getrandom.rs"]
+mod gate_approves_getrandom;
 #[path = "../gate_approves_gif.rs"]
 mod gate_approves_gif;
 #[path = "../gate_approves_jiff.rs"]
 mod gate_approves_jiff;
 #[path = "../gate_approves_miniz_oxide.rs"]
 mod gate_approves_miniz_oxide;
+#[path = "../gate_approves_mod_runtime.rs"]
+mod gate_approves_mod_runtime;
 #[path = "../gate_approves_naga.rs"]
 mod gate_approves_naga;
 #[path = "../gate_approves_tungstenite.rs"]
@@ -224,6 +228,8 @@ mod gate_tests_failures;
 mod gate_timing;
 #[path = "../gate_timing_log.rs"]
 mod gate_timing_log;
+#[path = "../gate_wat_is_dev_only.rs"]
+mod gate_wat_is_dev_only;
 #[path = "../import_map.rs"]
 mod import_map;
 #[path = "../ios_bump_build.rs"]

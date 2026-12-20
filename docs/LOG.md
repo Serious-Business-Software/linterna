@@ -10169,3 +10169,11 @@ Plan: the match half of `OnlineMatch` (`online/play.rs`). On `starting` it adds 
 First failing test: `crates/netplay/tests/online_match.rs` did not compile on `OP-5a` (no `OnlineMatch::ticks`, `confirmed_hash` or `record`). Two Pong peers through `MemoryRelay` on a virtual 16 ms clock agree on the confirmed hash after tick 600 and both records verify (done item 2, in-process).
 
 Results: `cargo test -p netplay --test netplay_tests` (139 passed), `cargo clippy -p netplay --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).
+
+## [GA-1] Gate: approve getrandom, sha2, wasmi and wasmparser; wat is dev-only
+
+Plan: the gate's approved-dependency list comes from the trusted gate code on `develop`, not from the candidate, so a chain that adds an approval in one of its own commits fails every later commit that uses the crate. This step moves the approvals the online play and mods chains need into their own commit, merged first. `getrandom` (MIT OR Apache-2.0) gives join codes from the operating system's randomness (OP-13, security review). `sha2` hashes content packs, `wasmi` runs WebAssembly mods and `wasmparser` scans them at runtime (mods contract decisions 1 and 3, MD-1). `DEV_ONLY` becomes a list, and `wat`, which only compiles test mods from the text format, joins `proptest` there, so no shipped crate can depend on it (mods security review finding 3, MD-18). MD-1 and MD-18 are restacked onto this step without their approval edits.
+
+First failing tests: `xtask/tests/gate_approves_getrandom.rs`, `gate_approves_mod_runtime.rs` and `gate_wat_is_dev_only.rs` fail on the parent (each crate is reported unapproved, and `wat` as a dev-dependency is refused).
+
+Results: `cargo test -p xtask --test xtask_tests -- gate_approves gate_wat` (pass), `cargo clippy -p xtask --all-targets -- -D warnings` (pass), `cargo fmt --all --check` (pass).

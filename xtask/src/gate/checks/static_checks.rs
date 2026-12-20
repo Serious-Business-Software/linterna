@@ -5,8 +5,9 @@ use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif jiff ureq tungstenite rustls";
-const DEV_ONLY: &str = "proptest";
+const APPROVED: &str = "wgpu winit pollster bytemuck rayon serde serde_json schemars png clap thiserror anyhow tracing tracing-subscriber wasm-bindgen wasm-bindgen-futures web-sys web-time rmcp tokio gilrs cpal hound lewton fontdue naga vorbis-enc miniz_oxide gif jiff ureq tungstenite rustls getrandom sha2 wasmi wasmparser";
+/// Crates allowed only as dev-dependencies: test tools that must never reach a shipped build.
+const DEV_ONLY: &str = "proptest wat";
 /// Native bridge crates allowed `unsafe` code (guarded by `#![deny(unsafe_op_in_unsafe_fn)]`), matched strictly
 /// by package name and directory, along with the platform binding crates only that crate may depend on.
 struct NativeCrate {
@@ -298,7 +299,7 @@ pub fn unapproved_dependencies(root: &Path) -> Result<Vec<String>> {
             let allowed = member
                 || APPROVED.split(' ').any(|a| a == name)
                 || native.is_some_and(|c| c.approved_deps.split(' ').any(|a| a == name))
-                || (kind == Some("dev") && DEV_ONLY == name);
+                || (kind == Some("dev") && DEV_ONLY.split(' ').any(|d| d == name));
             let git = dep["source"]
                 .as_str()
                 .is_some_and(|s| s.starts_with("git+"));
