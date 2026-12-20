@@ -1,5 +1,7 @@
 #[path = "../a11y_defaults.rs"]
 mod a11y_defaults;
+#[path = "../a11y_layout_metadata.rs"]
+mod a11y_layout_metadata;
 #[path = "../a11y_tree_types_and_strings.rs"]
 mod a11y_tree_types_and_strings;
 #[path = "../anchors_follow_screen_safe_area_and_world.rs"]

@@ -29,6 +29,8 @@ pub(crate) struct Ctx<'a> {
     pub scrolls: BTreeMap<WidgetId, [i64; 3]>,
     /// Each text widget's laid-out text.
     pub texts: Vec<Option<TextBox>>,
+    /// Whether a widget used `Frame::World` without a camera to project it.
+    pub unprojected: Vec<bool>,
     pub warnings: Vec<UiWarning>,
 }
 

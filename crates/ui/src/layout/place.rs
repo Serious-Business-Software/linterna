@@ -50,7 +50,10 @@ impl Ctx<'_> {
             Frame::Safe => (self.safe_rect(), false),
             Frame::World(at) => match self.project(at) {
                 Some([x, y]) => ([x, y, 0, 0], true),
-                None => (screen, false),
+                None => {
+                    self.unprojected[i] = true;
+                    (screen, false)
+                }
             },
         };
         // A world point has no size: sizes and percents are of the screen.

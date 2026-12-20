@@ -10899,3 +10899,13 @@ First failing test: `crates/ui/tests/a11y_defaults.rs` (failed to compile on par
 Results: `a11y_defaults` passes; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-2b1] Per-tab rectangles and unprojected flags in Layout
+
+Plan: store per-tab `UiRect` lists (`Layout::tab_rects`) computed once during layout and reused by `hit::tab_at`, and record `Layout::is_unprojected(index)` when a `Frame::World` panel or element is laid out with `camera == None`.
+
+First failing test: `crates/ui/tests/a11y_layout_metadata.rs` (failed to compile on parent: no `tab_rects` or `is_unprojected` on `Layout`).
+
+Results: `a11y_layout_metadata` and `sliders_tabs_lists_and_slots_draw` pass; `cargo clippy -p ui --all-targets -- -D warnings` and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

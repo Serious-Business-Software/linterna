@@ -78,10 +78,10 @@ pub struct Layout {
     scrolls: BTreeMap<WidgetId, [i64; 3]>,
     ids: BTreeMap<WidgetId, usize>,
     targets: Vec<hit::Target>,
+    tab_rects: BTreeMap<WidgetId, Vec<UiRect>>,
+    unprojected: Vec<bool>,
     /// The screen laid out on, which pointers must be on to hit anything; `None` (the default) is the landscape one.
     screen: Option<[u16; 2]>,
-    /// The theme's font chain the text was measured with.
-    font: FontId,
 }
 
 impl Layout {
@@ -92,11 +92,6 @@ impl Layout {
             .unwrap_or(game::Screen::LANDSCAPE.size)
             .map(|v| i32::from(v) << 16);
         (0..w).contains(&p.x.raw()) && (0..h).contains(&p.y.raw())
-    }
-
-    /// The font chain the text was measured with.
-    pub(crate) fn font(&self) -> FontId {
-        self.font
     }
 
     pub fn rect(&self, id: WidgetId) -> Option<UiRect> {
@@ -129,6 +124,16 @@ impl Layout {
     /// The text the widget at tree index `index` shows, as laid out: its size and lines.
     pub fn text(&self, index: usize) -> Option<&TextBox> {
         self.texts.get(index)?.as_ref()
+    }
+
+    /// Individual tab rectangles for a `Role::Tabs` widget, in tab order.
+    pub fn tab_rects(&self, id: WidgetId) -> Option<&[UiRect]> {
+        self.tab_rects.get(&id).map(Vec::as_slice)
+    }
+
+    /// Whether the widget at tree index `index` used `Frame::World` without a camera to project it.
+    pub fn is_unprojected(&self, index: usize) -> bool {
+        self.unprojected.get(index).copied().unwrap_or(false)
     }
 }
 
@@ -164,6 +169,7 @@ pub fn layout(
         content: BTreeMap::new(),
         scrolls: BTreeMap::new(),
         texts: vec![None; widgets.len()],
+        unprojected: vec![false; widgets.len()],
         warnings: tree
             .warnings()
             .iter()
@@ -182,6 +188,8 @@ pub fn layout(
         .collect();
     let least = ctx.env.screen.touch_target;
     let targets = hit::targets(tree, &ctx.rects, &ctx.clips, least);
+    let font = ctx.theme.font();
+    let tab_rects = compute_tab_rects(tree, &ctx.rects, &ctx.texts, font);
     let screen = ctx.env.screen.size;
     let rects = ctx.rects.iter().map(|&r| UiRect::raw(r)).collect();
     (
@@ -197,9 +205,40 @@ pub fn layout(
             scrolls: ctx.scrolls,
             ids,
             targets,
+            tab_rects,
+            unprojected: ctx.unprojected,
             screen: (screen != game::Screen::LANDSCAPE.size).then_some(screen),
-            font: ctx.theme.font(),
         },
         ctx.warnings,
     )
+}
+
+fn compute_tab_rects(
+    tree: &UiTree,
+    rects: &[[i64; 4]],
+    texts: &[Option<TextBox>],
+    font_id: FontId,
+) -> BTreeMap<WidgetId, Vec<UiRect>> {
+    let mut out = BTreeMap::new();
+    for (i, w) in tree.widgets().iter().enumerate() {
+        if w.role != game::widget::Role::Tabs {
+            continue;
+        }
+        let (Some(id), Some(tb)) = (w.id, texts[i].as_ref()) else {
+            continue;
+        };
+        let Some(font) = font_id.chain(tb.px) else {
+            continue;
+        };
+        let r = rects[i];
+        let mut x = r[0];
+        let mut list = Vec::with_capacity(tb.lines.len());
+        for line in &tb.lines {
+            let wide = width_of(font, line) + flow::px(40);
+            list.push(UiRect::raw([x, r[1], wide, r[3]]));
+            x += wide + flow::px(4);
+        }
+        out.insert(id, list);
+    }
+    out
 }

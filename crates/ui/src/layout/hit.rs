@@ -4,7 +4,6 @@
 
 use super::flow::{floor_px, px};
 use super::scroll::intersect;
-use super::text::width_of;
 use super::{Layout, UiRect};
 use fixed::Vec2Fx;
 use game::widget::{Role, UiTree};
@@ -147,18 +146,16 @@ impl Layout {
     }
 }
 
-/// The tab of tabs widget `id` under `p`, by its laid-out labels (each 40 wider than its text, 4 apart).
-pub(crate) fn tab_at(tree: &UiTree, layout: &Layout, id: WidgetId, p: Vec2Fx) -> Option<i32> {
-    let r = layout.rect(id)?;
-    let text = layout.text(tree.index(id)?)?;
-    let font = layout.font().chain(text.px)?;
-    let mut x = i64::from(p.x.raw()) - i64::from(r.x.raw());
-    for (k, line) in text.lines.iter().enumerate() {
-        let w = width_of(font, line) + px(40);
-        if (0..w).contains(&x) {
+/// The tab of tabs widget `id` under `p`, reusing its stored per-tab rectangles.
+pub(crate) fn tab_at(_tree: &UiTree, layout: &Layout, id: WidgetId, p: Vec2Fx) -> Option<i32> {
+    let tabs = layout.tab_rects(id)?;
+    let x = i64::from(p.x.raw());
+    for (k, r) in tabs.iter().enumerate() {
+        let left = i64::from(r.x.raw());
+        let right = left + i64::from(r.w.raw());
+        if (left..right).contains(&x) {
             return Some(k as i32);
         }
-        x -= w + px(4);
     }
     None
 }
