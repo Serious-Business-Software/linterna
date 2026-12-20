@@ -164,6 +164,8 @@ mod shell_settings;
 mod shell_title;
 #[path = "../sprite_items.rs"]
 mod sprite_items;
+#[path = "../state_diff.rs"]
+mod state_diff;
 #[path = "../text_fallback.rs"]
 mod text_fallback;
 #[path = "../text_font.rs"]

@@ -34,6 +34,7 @@ pub mod session;
 pub mod shake;
 pub mod shell;
 pub mod sparks;
+pub mod state_diff;
 pub mod state_hash;
 pub mod store;
 pub mod text;
