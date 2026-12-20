@@ -860,6 +860,8 @@ pub(crate) type RunFn = fn(
     Vec<String>,
     Option<AudioPlayer<Box<dyn AudioBackend>>>,
     Option<GestureUnlockGuard>,
+    Option<locale::Catalog>,
+    Vec<ui::a11y::AnnouncementSpec>,
     bool,
     bool,
 ) -> anyhow::Result<()>;
@@ -873,12 +875,14 @@ pub(crate) fn run<G: Game + 'static>(
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     audio_unlock: Option<GestureUnlockGuard>,
+    catalog: Option<locale::Catalog>,
+    announcements: Vec<ui::a11y::AnnouncementSpec>,
     use_shell_bindings: bool,
     force_unattended: bool,
 ) -> anyhow::Result<()> {
     let page = (canvas, checkpoint, default_config, seed, sets);
     let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
-    run_with::<G>(page, shell, None)
+    run_with::<G>(page, shell, (catalog, announcements), None)
 }
 
 /// [`run`] for a game with saves: its slots in `localStorage` ([`crate::saves::on_page`]).
@@ -891,13 +895,15 @@ pub(crate) fn run_saving<G: game::save::SaveGame + 'static>(
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     audio_unlock: Option<GestureUnlockGuard>,
+    catalog: Option<locale::Catalog>,
+    announcements: Vec<ui::a11y::AnnouncementSpec>,
     use_shell_bindings: bool,
     force_unattended: bool,
 ) -> anyhow::Result<()> {
     let page = (canvas, checkpoint, default_config, seed, sets);
     let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
     let hook = runtime::game_saves::hook::<G, _>(crate::saves::on_page(G::NAME));
-    run_with::<G>(page, shell, Some(hook))
+    run_with::<G>(page, shell, (catalog, announcements), Some(hook))
 }
 
 /// The page's part of a start: the canvas, checkpoint tick, default config, seed and overrides.
@@ -915,10 +921,13 @@ type ShellArgs = (
     bool,
     bool,
 );
+/// The game's accessibility part: its UI string catalog and host-side announcement rules.
+type A11yArgs = (Option<locale::Catalog>, Vec<ui::a11y::AnnouncementSpec>);
 
 fn run_with<G: Game + 'static>(
     (canvas, checkpoint, default_config, seed, sets): PageArgs,
     (audio, audio_unlock, use_shell_bindings, force_unattended): ShellArgs,
+    (catalog, announcements): A11yArgs,
     saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
 ) -> anyhow::Result<()> {
     let entry = ENTRY.with(|e| e.borrow_mut().take());
@@ -926,6 +935,7 @@ fn run_with<G: Game + 'static>(
         .map(|name| game::launch::entry_named::<G>(&name))
         .transpose()
         .map_err(|e| anyhow::anyhow!(e))?;
+    let _ = (catalog, announcements);
     let mut attended = !force_unattended && crate::attended(&sets);
     let common = Common {
         seed,
@@ -1188,6 +1198,8 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 sets,
                 audio,
                 unlock_guard,
+                None,
+                Vec::new(),
                 false,
                 false,
             )
@@ -1195,12 +1207,36 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
         #[cfg(feature = "lantern")]
         "lantern" => {
             let default = include_str!("../../lantern/lantern.json");
-            run::<lantern::Lantern>(canvas, at, default, seed, sets, None, None, false, false)
+            run::<lantern::Lantern>(
+                canvas,
+                at,
+                default,
+                seed,
+                sets,
+                None,
+                None,
+                None,
+                Vec::new(),
+                false,
+                false,
+            )
         }
         #[cfg(feature = "playground")]
         "playground" => {
             let default = include_str!("../../playground/playground.json");
-            run::<playground::Playground>(canvas, at, default, seed, sets, None, None, false, true)
+            run::<playground::Playground>(
+                canvas,
+                at,
+                default,
+                seed,
+                sets,
+                None,
+                None,
+                None,
+                Vec::new(),
+                false,
+                true,
+            )
         }
         #[cfg(feature = "teatime")]
         "teatime" => {
@@ -1214,6 +1250,8 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 sets,
                 audio,
                 unlock_guard,
+                None,
+                Vec::new(),
                 false,
                 false,
             )
@@ -1237,6 +1275,8 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 sets,
                 audio,
                 unlock_guard,
+                entry.ui_strings.map(|f| f()),
+                entry.announcements.map_or_else(Vec::new, |f| f()),
                 entry.shell_bindings,
                 entry.unattended,
             )

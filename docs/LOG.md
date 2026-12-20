@@ -11030,3 +11030,13 @@ First failing test: `crates/web/tests/web_aria_mirror_diff_and_live.rs` (failed 
 Results: `web_aria_mirror_diff_and_live`, `cargo clippy -p web --all-targets -- -D warnings`, and `cargo fmt --all -- --check` pass.
 
 Gate flags: none.
+
+## [SR-7b1] Web GameEntry a11y builders, locale dependency, and RunFn updates
+
+Plan: add `locale` and `web-sys` features `Node`, `KeyboardEvent`, and `FocusEvent` to `crates/web/Cargo.toml`; add `ui_strings` and `announcements` function-pointer builders and getters on `GameEntry` in `crates/web/src/registry.rs`; and update `RunFn`, `run::<G>`, and all five call sites in `crates/web/src/player.rs`.
+
+First failing test: `crates/web/tests/web_game_entry_a11y.rs` (failed to compile on parent: missing `locale` dependency and `GameEntry::ui_strings`/`own_ui_strings`/`own_announcements`).
+
+Results: `web_game_entry_a11y`, `cargo clippy -p web --all-targets -- -D warnings`, `cargo check -p web --target wasm32-unknown-unknown`, and `cargo fmt --all -- --check` pass.
+
+Gate flags: none.

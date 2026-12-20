@@ -76,6 +76,8 @@ mod web_aria_mirror_diff_and_live;
 mod web_audio_unlock;
 #[path = "../web_build_resolves_like_desktop.rs"]
 mod web_build_resolves_like_desktop;
+#[path = "../web_game_entry_a11y.rs"]
+mod web_game_entry_a11y;
 #[path = "../web_launch_entry.rs"]
 mod web_launch_entry;
 #[path = "../web_pad_resync.rs"]

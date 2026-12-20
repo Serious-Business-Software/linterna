@@ -21,6 +21,8 @@ pub struct GameEntry {
     pub(crate) config: &'static str,
     pub(crate) checkpoint: u32,
     pub(crate) sounds: Option<SoundsFn>,
+    pub(crate) ui_strings: Option<fn() -> locale::Catalog>,
+    pub(crate) announcements: Option<fn() -> Vec<ui::a11y::AnnouncementSpec>>,
     pub(crate) bindings: Option<&'static str>,
     pub(crate) shell_bindings: bool,
     pub(crate) unattended: bool,
@@ -46,6 +48,8 @@ impl GameEntry {
             config,
             checkpoint: crate::CHECKPOINT_TICK,
             sounds: None,
+            ui_strings: None,
+            announcements: None,
             bindings: None,
             shell_bindings: false,
             unattended: false,
@@ -104,6 +108,22 @@ impl GameEntry {
         }
     }
 
+    /// The game's localized string catalog builder for UI and announcements.
+    pub fn ui_strings(self, catalog: fn() -> locale::Catalog) -> GameEntry {
+        GameEntry {
+            ui_strings: Some(catalog),
+            ..self
+        }
+    }
+
+    /// Host-side announcement rules overriding or extending `G::announcements()`.
+    pub fn announcements(self, rules: fn() -> Vec<ui::a11y::AnnouncementSpec>) -> GameEntry {
+        GameEntry {
+            announcements: Some(rules),
+            ..self
+        }
+    }
+
     /// The game's own bindings, as `ActionMap` JSON, set before it starts.
     pub fn bindings(self, json: &'static str) -> GameEntry {
         GameEntry {
@@ -141,6 +161,16 @@ impl GameEntry {
     /// Whether the game runs without focus.
     pub fn is_unattended(&self) -> bool {
         self.unattended
+    }
+
+    /// The game's UI string catalog builder, if provided.
+    pub fn own_ui_strings(&self) -> Option<fn() -> locale::Catalog> {
+        self.ui_strings
+    }
+
+    /// The game's host-side announcement rule builder, if provided.
+    pub fn own_announcements(&self) -> Option<fn() -> Vec<ui::a11y::AnnouncementSpec>> {
+        self.announcements
     }
 }
 
