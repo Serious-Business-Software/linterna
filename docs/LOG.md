@@ -10348,3 +10348,11 @@ Plan: the security review found that anyone could fill `MAX_ROOMS` by opening ro
 First failing test: `crates/netplay/tests/relay_room_limits.rs` (4 tests). On the parent it fails to compile: `open_from` and `MAX_ROOMS_PER_ADDRESS` do not exist.
 
 Results: `cargo test -p netplay --test netplay_tests` 143 passed; clippy `-D warnings` clean.
+
+## [OP-15] A handshake deadline and a connection cap per address
+
+Plan: the security review found that the development server counted a connection against its 256 before the WebSocket handshake, and its 5-second timeout was per read, so a client sending a byte every few seconds held a slot forever and a few hundred such clients filled the server. Each connection now gets a total handshake deadline (`HANDSHAKE_DEADLINE`, 5 s): a `Timed` stream sets every read's timeout to the time left and fails once it is gone, and the deadline is cleared once the handshake succeeds. An `Admission` count caps open connections per address (`MAX_CONNECTIONS_PER_ADDRESS`, 16) as well as in all. The server passes the client's IP to `Rooms::open_from`, so the OP-14 room cap applies. `DevServer::handshake_deadline` and `connections_per_address` change both limits (the tests use short ones).
+
+First failing test: `crates/netplay_native/tests/relay_devserver_limits.rs` (2 tests: a handshake trickled a line every 100 ms is cut within 1.5 s; a fourth connection from one address is closed while three stay, and a freed slot is reused). On the parent it fails to compile: the two builder methods do not exist.
+
+Results: `cargo test -p netplay_native --test netplay_native_tests` 13 passed; clippy `-D warnings` clean.

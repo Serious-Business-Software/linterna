@@ -5,9 +5,8 @@
 use crate::MAX_MESSAGE;
 use netplay::lobby::rooms::{ConnId, Intent, Out, Rooms};
 use std::collections::BTreeMap;
-use std::io;
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
@@ -18,8 +17,12 @@ use tungstenite::{Error, Message, WebSocket};
 
 /// How long a connection thread waits for a frame before it drains its outbox.
 const READ_SLICE: Duration = Duration::from_millis(5);
-/// How long the WebSocket handshake, and any one write, may take.
+/// How long any one write may take.
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a connection has, in all, to finish the WebSocket handshake.
+pub const HANDSHAKE_DEADLINE: Duration = Duration::from_secs(5);
+/// Open connections from one address; more from it are closed at once.
+pub const MAX_CONNECTIONS_PER_ADDRESS: usize = 16;
 /// Frames waiting for one connection before relayed frames are dropped (and a text frame closes it).
 pub const MAX_OUTBOX: usize = 1024;
 /// Open connections; more are closed at once.
@@ -64,6 +67,8 @@ fn lock(shared: &Shared) -> MutexGuard<'_, State> {
 pub struct DevServer {
     listener: TcpListener,
     state: Shared,
+    handshake: Duration,
+    per_address: usize,
 }
 
 impl DevServer {
@@ -79,7 +84,23 @@ impl DevServer {
         Ok(DevServer {
             listener,
             state: Arc::new(Mutex::new(state)),
+            handshake: HANDSHAKE_DEADLINE,
+            per_address: MAX_CONNECTIONS_PER_ADDRESS,
         })
+    }
+
+    /// Sets the total time a connection has for its handshake (default [`HANDSHAKE_DEADLINE`]).
+    #[must_use]
+    pub fn handshake_deadline(mut self, deadline: Duration) -> Self {
+        self.handshake = deadline;
+        self
+    }
+
+    /// Sets the open connections allowed from one address (default [`MAX_CONNECTIONS_PER_ADDRESS`]).
+    #[must_use]
+    pub fn connections_per_address(mut self, most: usize) -> Self {
+        self.per_address = most;
+        self
     }
 
     /// The address it listens on.
@@ -106,22 +127,65 @@ impl DevServer {
                 s.route();
             }
         });
-        let open = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new(Admission {
+            per_address: self.per_address,
+            open: Mutex::new((0, BTreeMap::new())),
+        });
         for stream in self.listener.incoming() {
-            let Ok(stream) = stream else {
+            let Some((stream, ip)) = stream
+                .ok()
+                .and_then(|s| s.peer_addr().ok().map(|a| (s, a.ip())))
+            else {
                 // Out of descriptors or a transient error: back off instead of spinning.
                 thread::sleep(Duration::from_millis(50));
                 continue;
             };
-            if open.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
-                open.fetch_sub(1, Ordering::SeqCst);
+            if !gate.admit(ip) {
                 continue;
             }
-            let (state, open) = (Arc::clone(&self.state), Arc::clone(&open));
+            let (state, gate) = (Arc::clone(&self.state), Arc::clone(&gate));
+            let deadline = Some(Instant::now() + self.handshake);
             thread::spawn(move || {
-                serve(stream, &state);
-                open.fetch_sub(1, Ordering::SeqCst);
+                serve(Timed { stream, deadline }, ip, &state);
+                gate.leave(ip);
             });
+        }
+    }
+}
+
+/// Open connections, in all and per address.
+struct Admission {
+    per_address: usize,
+    open: Mutex<(usize, BTreeMap<IpAddr, usize>)>,
+}
+
+impl Admission {
+    /// Counts a new connection from `ip`, or refuses it when the server or that address is full.
+    fn admit(&self, ip: IpAddr) -> bool {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (total, by_address) = &mut *open;
+        let mine = by_address.get(&ip).copied().unwrap_or(0);
+        if *total >= MAX_CONNECTIONS || mine >= self.per_address {
+            return false;
+        }
+        *total += 1;
+        by_address.insert(ip, mine + 1);
+        true
+    }
+
+    fn leave(&self, ip: IpAddr) {
+        let mut open = self
+            .open
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (total, by_address) = &mut *open;
+        *total = total.saturating_sub(1);
+        match by_address.get(&ip).copied() {
+            Some(n) if n > 1 => _ = by_address.insert(ip, n - 1),
+            _ => _ = by_address.remove(&ip),
         }
     }
 }
@@ -156,9 +220,37 @@ fn config() -> WebSocketConfig {
         .max_frame_size(Some(MAX_MESSAGE))
 }
 
-fn serve(stream: TcpStream, state: &Shared) {
-    let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
-    let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
+/// A connection's stream with an optional deadline over every read: each read waits at most until the deadline, so a
+/// client trickling bytes cannot hold the handshake open past it.
+struct Timed {
+    stream: TcpStream,
+    deadline: Option<Instant>,
+}
+
+impl Read for Timed {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(deadline) = self.deadline {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            self.stream.set_read_timeout(Some(left))?;
+        }
+        self.stream.read(buf)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.stream.write(buf)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
+}
+
+fn serve(stream: Timed, ip: IpAddr, state: &Shared) {
+    let _ = stream.stream.set_write_timeout(Some(IO_TIMEOUT));
     let mut intent = None;
     let callback = |req: &Request, resp: Response| -> Result<Response, ErrorResponse> {
         intent = intent_for_path(req.uri().path());
@@ -177,7 +269,8 @@ fn serve(stream: TcpStream, state: &Shared) {
     let Some(intent) = intent else {
         return;
     };
-    let _ = ws.get_ref().set_read_timeout(Some(READ_SLICE));
+    ws.get_mut().deadline = None;
+    let _ = ws.get_ref().stream.set_read_timeout(Some(READ_SLICE));
     let (tx, rx) = sync_channel(MAX_OUTBOX);
     let conn = {
         let mut s = lock(state);
@@ -185,7 +278,7 @@ fn serve(stream: TcpStream, state: &Shared) {
         s.next += 1;
         s.outboxes.insert(conn, tx);
         let now = s.now_ms();
-        s.rooms.open(conn, intent, now);
+        s.rooms.open_from(conn, intent, &ip.to_string(), now);
         s.route();
         conn
     };
@@ -198,7 +291,7 @@ fn serve(stream: TcpStream, state: &Shared) {
 }
 
 /// Reads frames into the rooms and writes the connection's outbox, in order, until either side closes.
-fn pump(ws: &mut WebSocket<TcpStream>, conn: ConnId, rx: &Receiver<Out>, state: &Shared) {
+fn pump(ws: &mut WebSocket<Timed>, conn: ConnId, rx: &Receiver<Out>, state: &Shared) {
     loop {
         match ws.read() {
             Ok(Message::Text(text)) => {
