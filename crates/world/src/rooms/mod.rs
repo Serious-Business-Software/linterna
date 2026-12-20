@@ -5,7 +5,10 @@
 //! needs. Everything is integer and ordered, so a seed, a recipe and a template set always give
 //! the same level.
 
+mod check;
 mod template;
+
+pub use check::TemplateSet;
 
 pub use template::{
     Door, MAX_DOOR_WIDTH, MAX_TEMPLATE_SIDE, MIN_TEMPLATE_SIDE, ObjectKind, RoomTemplate, Side,

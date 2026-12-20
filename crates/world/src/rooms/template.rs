@@ -112,6 +112,16 @@ fn whole(v: Fx) -> Option<u32> {
     (v.raw() >= 0 && v.raw() % Fx::ONE.raw() == 0).then(|| (v.raw() / Fx::ONE.raw()) as u32)
 }
 
+/// A layer's `(group, option)` and the option's weight, from its properties.
+fn variant(name: &str, props: &PropertyMap) -> Result<Option<(String, String, u32)>, String> {
+    let Some(group) = string(props, "variant") else {
+        return Ok(None);
+    };
+    let option = string(props, "option").unwrap_or_else(|| name.to_owned());
+    let weight = int(props, "variant_weight", 1, MAX_WEIGHT)? as u32;
+    Ok(Some((group, option, weight)))
+}
+
 impl RoomTemplate {
     /// Reads a template from an orthogonal Tiled map parsed in tile units (rules 1 to 7).
     pub fn from_tiled(id: &str, map: &TiledMap) -> Result<Self, RoomError> {
@@ -127,6 +137,14 @@ impl RoomTemplate {
         }
         let (w, h) = (map.width, map.height);
         let tags = string(&map.properties, "tags").ok_or("missing the string property \"tags\"")?;
+        let mut weights = BTreeMap::new();
+        let mut note = |v: &Option<(String, String, u32)>| {
+            v.as_ref().map(|(group, option, weight)| {
+                let key = (group.clone(), option.clone());
+                weights.entry(key.clone()).or_insert(*weight);
+                key
+            })
+        };
         let mut layers = Vec::new();
         for layer in &map.layers {
             let at = format!("layer {:?}", layer.name);
@@ -136,6 +154,8 @@ impl RoomTemplate {
             if layer.transforms.values().any(|t| *t != TileTransform::NONE) {
                 return Err(format!("{at} flips or rotates a tile"));
             }
+            let found =
+                variant(&layer.name, &layer.properties).map_err(|e| format!("{at}: {e}"))?;
             let tiles = (0..h as i32)
                 .flat_map(|y| (0..w as i32).map(move |x| TileCoord { x, y }))
                 .map(|at| layer.tiles.get(at).id)
@@ -144,17 +164,29 @@ impl RoomTemplate {
                 name: string(&layer.properties, "into").unwrap_or_else(|| layer.name.clone()),
                 collision: layer.name == "solid"
                     || layer.properties.get("solid") == Some(&PropertyValue::Bool(true)),
-                variant: None,
+                variant: note(&found),
                 tiles,
             });
         }
+        let mut object_layers = BTreeMap::new();
+        for layer in &map.object_layers {
+            let found = variant(&layer.name, &layer.properties)
+                .map_err(|e| format!("layer {:?}: {e}", layer.name))?;
+            if object_layers
+                .insert(layer.name.clone(), note(&found))
+                .is_some()
+            {
+                return Err(format!("two object layers are named {:?}", layer.name));
+            }
+        }
         let (mut doors, mut objects) = (Vec::new(), Vec::new());
         for object in &map.objects {
-            read_object(object, [w, h], None, &mut doors, &mut objects).map_err(|e| {
+            let in_variant = object_layers.get(&object.layer).cloned().flatten();
+            read_object(object, [w, h], in_variant, &mut doors, &mut objects).map_err(|e| {
                 format!("object {:?} in layer {:?}: {e}", object.name, object.layer)
             })?;
         }
-        Ok(Self {
+        Self {
             id: id.to_owned(),
             size: [w, h],
             tags: tags.split(',').map(|t| t.trim().to_owned()).collect(),
@@ -164,8 +196,9 @@ impl RoomTemplate {
             layers,
             doors,
             objects,
-            variant_weights: BTreeMap::new(),
-        })
+            variant_weights: weights,
+        }
+        .checked()
     }
 }
 

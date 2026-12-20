@@ -9966,3 +9966,13 @@ First failing test: `crates/world/tests/rooms_templates.rs` (a template's size, 
 Results: `cargo test -p world --test world_tests rooms_` (3 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
 
 Gate flags: none.
+
+## [PG-1b] Template variants, validation and sets
+
+Plan: room generator contract rules 4, 5a and 7 and the template set. Tile and object layers with a `variant` property belong to a variant group, with an `option` (default the layer's name) weighted by `variant_weight`, read from the option's first tile layer, else its first object layer; object layer names must be unique and doors cannot be variants. `RoomTemplate::validate` (also run by `from_tiled`) checks sizes, tag characters, weights, the layer, door, object and variant-group limits, doors that fit their edge without overlapping, and closed edges: every edge cell outside a door is solid in a non-variant collision layer, and no collision layer, variant or not, covers a door cell, so rooms can only touch through doors. `TemplateSet::new` validates, sorts by id and refuses duplicate ids and mixed tilesets; `from_tiled_json` reads embedded `(id, json)` pairs for web builds and `load_dir` reads `*.tmj` and `*.tmj.json` in name order. PG-1's test rooms left cells solid under some of their doors, which the closed-edge rule refuses; its room helper now opens exactly the door cells (an autosquash fixup into the unmerged PG-1; PG-1's tests pass before and after).
+
+First failing test: `crates/world/tests/rooms_template_set.rs` (variant groups, options and weights; duplicate object layers, variant doors and bad weights refused; closed edges; hand-built validation; set order, duplicates, tilesets, embedded JSON; `load_dir` order and skips). On the parent it does not compile (`E0432`, no `TemplateSet` in `world::rooms`).
+
+Results: `cargo test -p world --test world_tests rooms_` (9 passed); `cargo clippy -p world --all-targets -- -D warnings` (pass); `cargo fmt --all --check` (pass).
+
+Gate flags: none (PG-1's test file was changed by an autosquash fixup into the unmerged PG-1).

@@ -104,6 +104,8 @@ mod path_four_way;
 mod ray;
 #[path = "../residency.rs"]
 mod residency;
+#[path = "../rooms_template_set.rs"]
+mod rooms_template_set;
 #[path = "../rooms_templates.rs"]
 mod rooms_templates;
 #[path = "../shape_base.rs"]
