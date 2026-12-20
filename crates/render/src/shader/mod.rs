@@ -6,6 +6,7 @@ mod portable;
 mod rules;
 mod set;
 
+pub use portable::portable_violations;
 pub use rules::MAX_SOURCE_BYTES;
 pub use set::{MAX_SHADERS, ShaderSet, ShaderState};
 

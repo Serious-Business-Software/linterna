@@ -132,6 +132,10 @@ mod mesh_interpolation;
 mod mesh_textured;
 #[path = "../nineslice_draw.rs"]
 mod nineslice_draw;
+#[path = "../normal_lighting_portable.rs"]
+mod normal_lighting_portable;
+#[path = "../normal_map_frames.rs"]
+mod normal_map_frames;
 #[path = "../occluder_frame.rs"]
 mod occluder_frame;
 #[path = "../offscreen.rs"]

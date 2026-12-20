@@ -17,6 +17,7 @@ mod light;
 pub mod material;
 pub mod mesh;
 pub mod mesh_textured;
+pub mod normals;
 pub mod pipeline;
 pub mod plan;
 pub mod pool;

@@ -6,6 +6,7 @@ use crate::draw_list::{
 };
 use crate::instance::SpriteInstance;
 use crate::mesh::MeshVertex;
+use crate::normals::{NormalTable, normal_table};
 use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;
@@ -229,7 +230,8 @@ pub struct Frame {
     /// shorter than `sprites`; missing words are 0.
     pub sprite_colors: Vec<u32>,
     /// Where each atlas instance's normal map is (CL contract decision 4), index for index with `sprites`:
-    /// `x | y << 16`, `w | h << 16`, page, and 1 when mapped. Built only when the normal pass runs.
+    /// `x | y << 16`, `w | h << 16`, page, and 1 when mapped. Only world sprites whose image has a normal map have
+    /// an entry, so it is empty in a frame without one and may be shorter than `sprites`; missing entries are 0.
     pub sprite_normals: Vec<[u32; 4]>,
     /// How high lights stand above what they shade, as a fraction of each light's radius
     /// (`RenderPlan::light_height`), reset to one half by `clear`.
@@ -252,6 +254,8 @@ pub struct Frame {
     /// where the mode changes.
     pub blends: Vec<(usize, BlendMode)>,
     order: Vec<(Space, i8, usize)>,
+    /// The normal maps of `atlas`, looked up once per frame when a world sprite first needs them.
+    normals: Option<NormalTable>,
 }
 
 impl Default for Frame {
@@ -280,6 +284,7 @@ impl Default for Frame {
             clips: Vec::new(),
             blends: Vec::new(),
             order: Vec::new(),
+            normals: None,
         }
     }
 }
@@ -308,6 +313,7 @@ impl Frame {
         self.screen = None;
         self.clips.clear();
         self.blends.clear();
+        self.normals = None;
     }
 
     /// The clip of batch `index`, if it has one.
@@ -531,11 +537,11 @@ fn fill(
                 push_lowered_shape(cam, out, rel, item, color, angle)
             }
             DrawItem::Sprite { .. } | DrawItem::SpriteRect { .. } => {
-                push_sprite(cam, out, rel, item)
+                push_sprite(cam, out, rel, item, space == Space::World)
             }
             DrawItem::SpriteEx { .. } => {
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
-                push_sprite_ex(cam, out, rel, item, angle)
+                push_sprite_ex(cam, out, rel, (item, space == Space::World), angle)
             }
             DrawItem::RectEx { .. } => {
                 let angle = place_angle(prev, curr, i, t).unwrap_or_default();
@@ -846,6 +852,29 @@ fn push_sprite_color(out: &mut Frame, word: u32) {
     }
 }
 
+/// Records where the normal map of the atlas sprite about to be pushed is (rule 14), when its image has one:
+/// `source` (`[x, y, w, h]` within the frame `rect` of `sprite`'s `frame`) of the normal map's same frame. An
+/// unmapped sprite needs no entry.
+fn push_sprite_normal(
+    out: &mut Frame,
+    (sprite, frame): (game::SpriteId, u16),
+    rect: game::AtlasRect,
+    [sx, sy, w, h]: [u16; 4],
+) {
+    let atlas = sprite.atlas();
+    let table = out.normals.get_or_insert_with(|| normal_table(atlas));
+    let Some(n) = table.get(sprite.name()).and_then(|n| n.rect(frame)) else {
+        return;
+    };
+    if [n.w, n.h] != [rect.w, rect.h] {
+        return;
+    }
+    let pair = |a: u16, b: u16| u32::from(a) | u32::from(b) << 16;
+    let entry = [pair(n.x + sx, n.y + sy), pair(w, h), u32::from(n.page), 1];
+    out.sprite_normals.resize(out.sprites.len(), [0; 4]);
+    out.sprite_normals.push(entry);
+}
+
 fn push_fill(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
     let DrawItem::Fill {
         half, shape, color, ..
@@ -866,7 +895,7 @@ fn push_fill(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
     });
 }
 
-fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem) {
+fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem, world: bool) {
     let (half, sprite, frame, source, flip_x, tint) = match item {
         DrawItem::Sprite {
             half,
@@ -917,6 +946,9 @@ fn push_sprite(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem)
     }
     let pair = |a: u16, b: u16| u32::from(a) | u32::from(b) << 16;
     push_sprite_color(out, word);
+    if world {
+        push_sprite_normal(out, (*sprite, *frame), r, [x - r.x, y - r.y, w, h]);
+    }
     out.sprites.push(AtlasInstance {
         pos: rel,
         half,
@@ -959,7 +991,13 @@ fn push_rect_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem
     ));
 }
 
-fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawItem, angle: Angle) {
+fn push_sprite_ex(
+    camera: &Camera,
+    out: &mut Frame,
+    rel: [f32; 2],
+    (item, world): (&DrawItem, bool),
+    angle: Angle,
+) {
     let DrawItem::SpriteEx {
         half,
         scale,
@@ -987,6 +1025,9 @@ fn push_sprite_ex(camera: &Camera, out: &mut Frame, rel: [f32; 2], item: &DrawIt
     };
     let pair = |a: u16, b: u16| u32::from(a) | u32::from(b) << 16;
     push_sprite_color(out, word);
+    if world {
+        push_sprite_normal(out, (*sprite, *frame), rect, [0, 0, rect.w, rect.h]);
+    }
     out.sprites.push(AtlasInstance::transformed(
         rel,
         half,

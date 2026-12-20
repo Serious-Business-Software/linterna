@@ -119,3 +119,47 @@ pub(crate) fn translate(name: &str, module: &Module, info: &ModuleInfo) -> Resul
     }
     Ok(())
 }
+
+/// Everything that keeps an engine shader module `source` from WebGL2 (CL contract rule 16), one message each: a
+/// parse or validation error, every denied built-in, an entry point GLSL ES 3.00 cannot express, and a vertex stage
+/// passing more than 8 inter-stage locations. Empty when the module is portable.
+pub fn portable_violations(source: &str) -> Vec<String> {
+    let (module, info) = match super::front::parse_and_validate("engine", 0, source) {
+        Ok(parsed) => parsed,
+        Err(e) => return vec![e.to_string()],
+    };
+    let functions = module.functions.iter().map(|(_, f)| f);
+    let functions = functions.chain(module.entry_points.iter().map(|e| &e.function));
+    let mut out: Vec<String> = functions
+        .flat_map(|f| f.expressions.iter().filter_map(|(_, e)| denied(e)))
+        .map(|word| format!("`{word}` is not available in WebGL2 (GLSL ES 3.00)"))
+        .collect();
+    out.dedup();
+    if let Err(e) = translate("engine", &module, &info) {
+        out.push(e.message);
+    }
+    for ep in module
+        .entry_points
+        .iter()
+        .filter(|e| e.stage == naga::ShaderStage::Vertex)
+    {
+        let locations =
+            ep.function
+                .result
+                .as_ref()
+                .map_or(0, |r| match &module.types[r.ty].inner {
+                    naga::TypeInner::Struct { members, .. } => members
+                        .iter()
+                        .filter(|m| matches!(m.binding, Some(naga::Binding::Location { .. })))
+                        .count(),
+                    _ => usize::from(matches!(r.binding, Some(naga::Binding::Location { .. }))),
+                });
+        if locations > 8 {
+            out.push(format!(
+                "`{}` passes {locations} inter-stage locations, more than 8",
+                ep.name
+            ));
+        }
+    }
+    out
+}
