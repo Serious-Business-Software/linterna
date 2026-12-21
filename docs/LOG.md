@@ -11145,3 +11145,11 @@ Plan: set the workspace version to 0.9.0 (minor: the OS-18 run-inspection API is
 Results: see the commit.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and changelog only, no code"`.
+
+## [OS-20] Route remote gates through gogate (Hetzner) and disable Modal
+
+Plan: switch `xtask/gate.toml` from `ENGINE_GATE_REMOTE = "modal"` to `ENGINE_GATE_REMOTE = "gogate"` and disable Modal execution so `cargo xtask gate` never invokes Modal. Add `remote::Backend`, `parse_backend`, and `resolve_backend` (accepting `"gogate"` and `"local"`, refusing `"modal"` unless `--local` is explicitly passed) while keeping `parse_config` and `mode` compatible with existing frozen tests. Add `xtask/src/gate/gogate.rs` to push judge, parent, and candidate commits to the configured git mirror remote (`gogate.remote`, default `hz`), submit via `gogate submit --wait`, fetch and parse `gogate logs`, verify exit-code/row agreement, and merge rows into the local report. Update `docs/PROCESS.md` Section 6.1h to document `gogate` and the Modal disablement.
+
+First failing test: `xtask/tests/gate_gogate.rs` (failed to compile on parent with E0432: unresolved `xtask::gate::gogate`, `Backend`, `parse_backend`, `resolve_backend`).
+
+Gate flags: `--allow-protected-edits xtask/gate.toml`.

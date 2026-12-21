@@ -1,3 +1,3 @@
-# Where `cargo xtask gate` runs (F-48). A protected file: changing it needs a reviewer.
-# "modal" runs the gate on Modal; "local" runs it on this machine. `--local` and `--remote` override it.
-ENGINE_GATE_REMOTE = "modal"
+# Where `cargo xtask gate` runs (F-48, Hetzner cutover). A protected file: changing it needs a reviewer.
+# "gogate" submits the gate to Hetzner via `gogate`; "local" runs it on this machine. `--local` and `--remote` override it.
+ENGINE_GATE_REMOTE = "gogate"

@@ -5,6 +5,7 @@ pub mod disk;
 pub mod env;
 pub mod features;
 pub mod git;
+pub mod gogate;
 pub mod limit;
 pub mod parallel;
 pub mod remote;
@@ -61,10 +62,10 @@ pub struct GateArgs {
     /// Debugging only: leave old gate worktrees in place instead of pruning them after the run.
     #[arg(long)]
     pub keep_worktrees: bool,
-    /// Run the gate on Modal (the default when `xtask/gate.toml` sets `ENGINE_GATE_REMOTE = "modal"`).
+    /// Run the gate remotely via gogate on Hetzner (the default when `xtask/gate.toml` sets `ENGINE_GATE_REMOTE = "gogate"`).
     #[arg(long)]
     pub remote: bool,
-    /// Run the gate on this machine even when `xtask/gate.toml` selects Modal (recorded in the report).
+    /// Run the gate on this machine even when `xtask/gate.toml` selects a remote server (recorded in the report).
     #[arg(long)]
     pub local: bool,
     /// Also write the rows and timings as JSON here (used by the remote gate's container).
@@ -244,11 +245,13 @@ pub fn run(args: &GateArgs) -> Result<bool> {
     env::child_identity_from_env().map_err(anyhow::Error::msg)?;
     env::held_identity_from_env().map_err(anyhow::Error::msg)?;
     let config = config_text()?;
+    let backend = remote::resolve_backend(args.remote, args.local, config.as_deref())
+        .map_err(anyhow::Error::msg)?;
     let mode =
         remote::mode(args.remote, args.local, config.as_deref()).map_err(anyhow::Error::msg)?;
-    // A remote gate builds nothing here but the small hash runner: no lock, no disk guard (which could prune
-    // another gate's worktrees without the lock) and no gate worktrees.
-    let shipped = mode == remote::Mode::Remote;
+    // A remote gate builds nothing here: no lock, no disk guard (which could prune another gate's worktrees without
+    // the lock) and no gate worktrees. Modal is disabled; remote runs go through gogate on Hetzner.
+    let shipped = backend == remote::Backend::Gogate;
     let repo = PathBuf::from(git::git(Path::new("."), &["rev-parse", "--show-toplevel"])?.trim());
     let main = git::main_root(&repo)?;
     let waited = std::time::Instant::now();
@@ -362,7 +365,7 @@ pub fn run(args: &GateArgs) -> Result<bool> {
                 let why = "not shipped: a local identity check failed".to_string();
                 remote::merge(&mut report, Err(why), Ok(Vec::new()), &listed);
             }
-            false => remote::ship(&mut report, &repo, args, parent, candidate, &listed),
+            false => gogate::ship(&mut report, &repo, args, (parent, candidate), &listed),
         }
     }
     // The parent's and candidate's trees, re-read after every check: candidate code must not change them.

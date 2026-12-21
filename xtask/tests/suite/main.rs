@@ -102,6 +102,8 @@ mod gate_float_engine_crates;
 mod gate_freeze;
 #[path = "../gate_goals_is_float_free.rs"]
 mod gate_goals_is_float_free;
+#[path = "../gate_gogate.rs"]
+mod gate_gogate;
 #[path = "../gate_hang_guard.rs"]
 mod gate_hang_guard;
 #[path = "../gate_harness_answer_key.rs"]

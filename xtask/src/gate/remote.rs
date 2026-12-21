@@ -23,6 +23,14 @@ pub enum Mode {
     Remote,
 }
 
+/// Configured remote backend in `xtask/gate.toml`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Backend {
+    Local,
+    Gogate,
+    Modal,
+}
+
 /// Whether `xtask/gate.toml` selects Modal. Only blank lines, `#` comments and one `ENGINE_GATE_REMOTE = "<v>"`
 /// line with `<v>` either `modal` or `local` are accepted; anything else is an error (the file is protected, and a
 /// typo must not silently pick a mode).
@@ -44,7 +52,8 @@ pub fn checked_bindgen_version(raw: &str) -> Result<String, String> {
     }
 }
 
-pub fn parse_config(text: &str) -> Result<bool, String> {
+/// Parses `ENGINE_GATE_REMOTE` from `xtask/gate.toml`: `"gogate"`, `"local"`, or `"modal"`.
+pub fn parse_backend(text: &str) -> Result<Backend, String> {
     let mut found = None;
     for line in text.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
@@ -57,16 +66,38 @@ pub fn parse_config(text: &str) -> Result<bool, String> {
             return Err(format!("xtask/gate.toml: unknown or repeated key: {line}"));
         }
         found = Some(match value.trim() {
-            "\"modal\"" => true,
-            "\"local\"" => false,
+            "\"gogate\"" => Backend::Gogate,
+            "\"modal\"" => Backend::Modal,
+            "\"local\"" => Backend::Local,
             _ => {
                 return Err(format!(
-                    "xtask/gate.toml: value must be \"modal\" or \"local\": {line}"
+                    "xtask/gate.toml: value must be \"gogate\", \"local\" or \"modal\": {line}"
                 ));
             }
         });
     }
-    Ok(found.unwrap_or(false))
+    Ok(found.unwrap_or(Backend::Local))
+}
+
+pub fn parse_config(text: &str) -> Result<bool, String> {
+    parse_backend(text).map(|b| b != Backend::Local)
+}
+
+/// Resolves the backend from `--remote`, `--local`, and `xtask/gate.toml`; Modal fails closed.
+pub fn resolve_backend(remote: bool, local: bool, config: Option<&str>) -> Result<Backend, String> {
+    let cfg = config
+        .map(parse_backend)
+        .transpose()?
+        .unwrap_or(Backend::Local);
+    match (remote, local, cfg) {
+        (true, true, _) => Err("--remote and --local cannot both be given".into()),
+        (_, true, _) => Ok(Backend::Local),
+        (_, false, Backend::Modal) => {
+            Err("Modal is disabled; use ENGINE_GATE_REMOTE = \"gogate\" or --local".into())
+        }
+        (true, false, _) => Ok(Backend::Gogate),
+        (false, false, b) => Ok(b),
+    }
 }
 
 /// The mode from `--remote`, `--local` and the config text (`None` when the file does not exist). A bad config is
@@ -87,7 +118,7 @@ pub fn mode_note(mode: Mode) -> String {
     match mode {
         Mode::Local { forced: true } => "mode: local (forced by --local)".into(),
         Mode::Local { forced: false } => "mode: local".into(),
-        Mode::Remote => "mode: remote (Modal)".into(),
+        Mode::Remote => "mode: remote (gogate)".into(),
     }
 }
 
