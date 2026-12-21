@@ -3,8 +3,10 @@
 //! a renderer for another system builds on it directly.
 #![forbid(unsafe_code)]
 
+pub mod atlas_page;
 pub mod draw_list;
 pub mod frame;
+pub mod game_frame;
 pub mod image;
 pub mod instance;
 pub mod mesh;

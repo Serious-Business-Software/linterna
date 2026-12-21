@@ -5,7 +5,8 @@
 
 use crate::atlas;
 use crate::frame::{
-    AtlasInstance, Batch, Family, Frame, Pipe, TargetInstance, screen_camera, screen_camera_in,
+    AtlasInstance, Batch, Family, Frame, MIN_QUAD_PIXELS, Pipe, TargetInstance, screen_camera,
+    screen_camera_in,
 };
 use crate::gpu::Gpu;
 use crate::instance::SpriteInstance;
@@ -30,8 +31,6 @@ const TARGET_INSTANCE_BYTES: u64 = std::mem::size_of::<TargetInstance>() as u64;
 const INITIAL_CAPACITY: u64 = 1024;
 /// Offscreen render target format.
 pub const OFFSCREEN_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// A sprite is never drawn smaller than this many pixels per side, so distant enemies do not vanish.
-const MIN_QUAD_PIXELS: f32 = 2.0;
 
 /// A vertex buffer of instances that grows to the next power of two when a frame needs more.
 pub(crate) struct Instances {

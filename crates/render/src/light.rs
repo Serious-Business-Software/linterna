@@ -9,7 +9,7 @@ use crate::pipeline::{
     make_pipeline_entries, make_pipeline_stepped, padded_words,
 };
 use crate::shadow::{SHADOW_VERTEX_BYTES, build_shadow_volume};
-use game::render::AmbientScale;
+use render_core::frame::ambient_linear;
 use std::ops::Range;
 
 const LIGHT_BYTES: u64 = std::mem::size_of::<LightInstance>() as u64;
@@ -23,16 +23,6 @@ const FLAT_NORMAL: wgpu::Color = wgpu::Color {
     b: 0.0,
     a: 0.0,
 };
-
-/// The linear light an ambient `level` gives under `scale`, 0 to 1: the light pass clears its buffer to this.
-pub fn ambient_linear(level: u8, scale: AmbientScale) -> f64 {
-    let s = f64::from(level) / 255.0;
-    match scale {
-        AmbientScale::Linear => s,
-        AmbientScale::Perceptual if s <= 0.04045 => s / 12.92,
-        AmbientScale::Perceptual => ((s + 0.055) / 1.055).powf(2.4),
-    }
-}
 
 pub(crate) struct Lighting {
     lights: wgpu::RenderPipeline,

@@ -11353,3 +11353,15 @@ First failing test: `crates/render_core/tests/frames_without_a_graphics_library.
 Results: every existing `render` test passes unedited.
 
 Gate flags: `--refactor`.
+
+## [OS-47] render_core: the game frame and atlas pages
+
+Plan: PP-1, third of four. `GameFrame` and `FrameReport` move out of `compose` (`game_frame`), page decoding out of `atlas` (`atlas_page`), and `ambient_linear` out of `light` and the smallest drawn quad out of `pipeline` (both into `frame`). `render` re-exports each at its old path.
+
+Hypothesis: none (a refactor with no behaviour change).
+
+First failing test: `crates/render_core/tests/what_a_renderer_is_given.rs` (E0432, no `render_core::game_frame` or `atlas_page`).
+
+Results: every existing `render` test passes unedited.
+
+Gate flags: `--refactor`.

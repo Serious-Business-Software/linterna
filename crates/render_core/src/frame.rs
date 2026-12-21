@@ -51,6 +51,9 @@ pub struct LightInstance {
 /// Set in `LightInstance::packed` when a light opts into 2D cast shadows (`DrawItem::LightEx { shadows: true }`).
 pub const SHADOW_LIGHT_BIT: u32 = 1 << 16;
 
+/// A sprite is never drawn smaller than this many pixels per side, so distant enemies do not vanish.
+pub const MIN_QUAD_PIXELS: f32 = 2.0;
+
 /// Maximum occluder edges kept per frame; extra edges past this cap are ignored.
 pub const MAX_OCCLUDER_EDGES: usize = 2048;
 
@@ -1167,5 +1170,15 @@ fn push_text(camera: &Camera, out: &mut Frame, rel: [f32; 2], snap: bool, item: 
                 packed: u32::from(index) << 8 | GLYPH_PAGE_BIT | u32::from(g.font),
             });
         }
+    }
+}
+
+/// The linear light an ambient `level` gives under `scale`, 0 to 1: the light pass clears its buffer to this.
+pub fn ambient_linear(level: u8, scale: AmbientScale) -> f64 {
+    let s = f64::from(level) / 255.0;
+    match scale {
+        AmbientScale::Linear => s,
+        AmbientScale::Perceptual if s <= 0.04045 => s / 12.92,
+        AmbientScale::Perceptual => ((s + 0.055) / 1.055).powf(2.4),
     }
 }
