@@ -33,6 +33,18 @@ fn has_ndk(sdk: &Path) -> bool {
     set || side_by_side || sdk.join("ndk-bundle").is_dir()
 }
 
+/// The major version of the Java that Gradle will run on, or `None` if none runs: a Mac without Java still has a `java`,
+/// which only says so and fails.
+fn java_version() -> Option<u32> {
+    let java = android::find_java_home().map_or("java".into(), |home| home.join("bin/java"));
+    let output = Command::new(java).arg("-version").output().ok()?;
+    let text = String::from_utf8_lossy(&output.stderr);
+    let quoted = text.split("version \"").nth(1)?;
+    let major = quoted.split(|c: char| !c.is_ascii_digit()).next()?;
+    let runs = output.status.success();
+    runs.then(|| major.parse().ok()).flatten()
+}
+
 /// Gives the project the game's own locked versions, plus what only its wrapper needs. The project keeps a lock that it
 /// already has, and builds offline with it, so without this every later release would use the first one's versions.
 fn follow_lock(game: &GameInfo) -> Result<()> {
@@ -75,7 +87,7 @@ impl Builder for Android {
             )),
             Some(_) => {}
         }
-        if android::find_java_home().is_none() && tools::on_path("java").is_none() {
+        if java_version().is_none_or(|version| version < 17) {
             needs.push(Need::new(
                 "Java 17 or later",
                 "Install a JDK, or set JAVA_HOME to its folder.",

@@ -11306,3 +11306,11 @@ Plan: the iOS and Mac Run Scripts build with `cargo build --locked`, so releasin
 First failing test: `crates/builders/tests/release_makes_the_lock.rs` (`a_game_that_was_never_built_gets_its_lock_first`), red on the parent by assertion.
 
 Gate flags: none.
+
+## [OS-41] Builders 15: the Android builder runs the Java it finds
+
+Plan: `needs` accepted any program called `java`. A Mac without Java has `/usr/bin/java`, which only says that none is installed, so `--check` said ready and Gradle failed after the version had moved. It now runs `java -version` from the folder Gradle will get, and asks for Java 17 or later unless that succeeds with such a version.
+
+First failing test: `crates/build_android/tests/java_is_run.rs` (`a_java_that_does_not_run_or_is_too_old_is_not_enough`), red on the parent by assertion.
+
+Gate flags: none.
