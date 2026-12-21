@@ -100,6 +100,8 @@ mod query_when;
 mod registry;
 #[path = "../sessions_expose_the_ui_tree.rs"]
 mod sessions_expose_the_ui_tree;
+#[path = "../step_max_events.rs"]
+mod step_max_events;
 #[path = "../ui_command_count.rs"]
 mod ui_command_count;
 #[path = "../walk_replay_verify.rs"]

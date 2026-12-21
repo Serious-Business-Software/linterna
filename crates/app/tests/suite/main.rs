@@ -146,6 +146,8 @@ mod mcp_review;
 mod mcp_schema_formats;
 #[path = "../mcp_schema_shape.rs"]
 mod mcp_schema_shape;
+#[path = "../mcp_step_max_events.rs"]
+mod mcp_step_max_events;
 #[path = "../mcp_ui_tool.rs"]
 mod mcp_ui_tool;
 #[path = "../online_cli.rs"]

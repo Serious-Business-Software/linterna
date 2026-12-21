@@ -38,7 +38,7 @@ pub enum Command {
         #[serde(default)]
         sets: Vec<String>,
     },
-    /// Run a session forward some ticks, with inputs held or given per tick.
+    /// Run a session forward some ticks, with inputs held or given per tick, and optional `max_events` cap.
     Step {
         session: String,
         ticks: u32,
@@ -130,14 +130,15 @@ pub enum Command {
         session: String,
         env: Option<UiEnvArgs>,
     },
-    /// A `step` whose inputs used `{"navigate": dir}`: made by `parse_command`, never read or written as JSON.
-    /// `navigate` has one entry for held inputs or one per tick.
+    /// A `step` whose inputs used `{"navigate": dir}` or that caps returned events with `max_events`: made by
+    /// `parse_command`, never read or written as JSON. `navigate` has one entry for held inputs or one per tick.
     #[serde(skip)]
     StepNavigate {
         session: String,
         ticks: u32,
         inputs: StepInputs,
         navigate: Vec<Option<UiDir>>,
+        max_events: Option<u32>,
     },
 }
 
@@ -218,6 +219,10 @@ pub struct KeptReplay {
     pub reasons: Vec<String>,
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "response", rename_all = "snake_case")]
 pub enum Response {
@@ -240,6 +245,10 @@ pub enum Response {
         /// The UI actions dropped during the step; omitted when there were none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         ui_rejected: Vec<UiRejected>,
+        /// The number of events emitted during the step that were omitted because `max_events` was reached;
+        /// omitted when zero.
+        #[serde(default, skip_serializing_if = "is_zero")]
+        events_omitted: u64,
     },
     /// The answer to `seek` and `hash`.
     Tick {

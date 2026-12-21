@@ -57,7 +57,7 @@ the report reproduces bit for bit, then writes a test that pins its hash, or wit
 \"/alive == true\") one that asserts it at the report tick and fails until the bug is fixed. \
 `close` ends a session. `ui` lists a session's widgets (role, id, rectangle, text, value, flags); an inputs object \
 drives them with an optional `ui` action such as {\"activate\": \"menu.play\"} (a widget named by key or key#index) or \
-{\"navigate\": \"down\"}, and `step` answers list any dropped action in `ui_rejected`. `goals` evaluates or tunes a \
+{\"navigate\": \"down\"}, `step` answers list any dropped action in `ui_rejected`, and an optional `max_events` caps returned events (omitted extras are counted in `events_omitted`). `goals` evaluates or tunes a \
 goals file (by `path` or inline as `goals`) with a game's bots (listed by `games`) and answers with the report's goal \
 table and kept replays, which `load` opens at their `tick`. `query` asks questions of a replay file, such as \
 {\"changed\": \"/scores\"} for every tick a value changed or {\"stuck\": {\"pointer\": \"/pos\", \"seconds\": 5}} \
@@ -213,6 +213,17 @@ fn tools() -> Vec<Tool> {
                 .and_then(|d| d.as_str().map(String::from));
             if let Some(Value::Object(p)) = input.get_mut("properties") {
                 p.remove("command");
+                if name == "step" {
+                    p.insert(
+                        "max_events".into(),
+                        json!({
+                            "type": ["integer", "null"],
+                            "minimum": 0,
+                            "maximum": u32::MAX,
+                            "description": "Maximum number of events to return in the answer; extra events are omitted and counted in events_omitted. Omit or pass null for no cap.",
+                        }),
+                    );
+                }
             }
             if let Some(Value::Array(r)) = input.get_mut("required") {
                 r.retain(|f| f != "command");
@@ -241,13 +252,17 @@ fn summary(r: &Response) -> String {
             hash,
             events,
             ui_rejected,
-        } => match ui_rejected.len() {
-            0 => format!("tick {tick}, hash {hash}, {} events", events.len()),
-            n => format!(
-                "tick {tick}, hash {hash}, {} events, {n} UI actions dropped",
-                events.len()
-            ),
-        },
+            events_omitted,
+        } => {
+            let count = match *events_omitted {
+                0 => format!("{} events", events.len()),
+                omitted => format!("{} events ({omitted} omitted)", events.len()),
+            };
+            match ui_rejected.len() {
+                0 => format!("tick {tick}, hash {hash}, {count}"),
+                n => format!("tick {tick}, hash {hash}, {count}, {n} UI actions dropped"),
+            }
+        }
         Response::Tick { tick, hash } => format!("tick {tick}, hash {hash}"),
         Response::State { tick, .. } => format!("the state at tick {tick}"),
         Response::Captured {

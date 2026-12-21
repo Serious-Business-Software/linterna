@@ -11185,3 +11185,11 @@ Plan: advance `xtask::gate::remote::GATE_EPOCH` from the pre-open-source commit 
 First failing test: `xtask/tests/gate_epoch_public.rs` (`gate_epoch_is_a_lowercase_hex_ancestor_of_head`); failed by assertion on the parent because `81b385ba...` is not an ancestor of `HEAD`.
 
 Gate flags: none.
+
+## [OS-25] Add optional max_events cap on agent step
+
+Plan: accept an optional `max_events` field (`u32` or `null`, validated as `BadInputs` on invalid values) on the agent `step` command in `agent::parse_command`, routed through `Command::StepNavigate` so existing `Command::Step` struct-literal callers remain untouched. Cap events collected in `Engine::step` without allocating past the cap and without affecting session state or replay recording, reporting the count of dropped events in `Response::Stepped.events_omitted` (omitted from JSON when zero). Expose `max_events` in the MCP `step` input schema, include omitted counts in the MCP text summary, and document `max_events` / `events_omitted` in `docs/AGENT-INTERFACE.md`.
+
+First failing test: `crates/agent/tests/step_max_events.rs` (failed to compile on parent with E0026/E0559 missing `events_omitted`) and `crates/app/tests/mcp_step_max_events.rs` (failed by assertion on parent: missing `max_events` in schema and 4 events returned instead of 2).
+
+Gate flags: none.

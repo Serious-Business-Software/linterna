@@ -180,13 +180,14 @@ impl Engine {
                 session,
                 ticks,
                 inputs,
-            } => self.step(&session, ticks, &inputs, &[], progress),
+            } => self.step(&session, ticks, &inputs, &[], None, progress),
             Command::StepNavigate {
                 session,
                 ticks,
                 inputs,
                 navigate,
-            } => self.step(&session, ticks, &inputs, &navigate, progress),
+                max_events,
+            } => self.step(&session, ticks, &inputs, &navigate, max_events, progress),
             Command::Ui { session, env } => {
                 crate::widgets::describe(self.session(&session)?, env.as_ref())
             }
@@ -476,14 +477,15 @@ impl Engine {
         Ok(self.adopt(session, response))
     }
 
-    /// Runs `ticks` ticks, gathering every event. A cancel stops before the next tick, leaving the session at the
-    /// whole tick reached with its recorded inputs matching its hashes.
+    /// Runs `ticks` ticks, gathering events up to `max_events` (counting any omitted). A cancel stops before the
+    /// next tick, leaving the session at the whole tick reached with its recorded inputs matching its hashes.
     fn step(
         &mut self,
         id: &str,
         ticks: u32,
         inputs: &StepInputs,
         navigate: &[Option<game::UiDir>],
+        max_events: Option<u32>,
         progress: &dyn Progress,
     ) -> Result<Response, AgentError> {
         if ticks > MAX_STEP_TICKS {
@@ -501,7 +503,7 @@ impl Engine {
         }
         let s = self.session_mut(id)?;
         within_session_limit(s.tick(), ticks)?;
-        let (mut events, mut ui_rejected) = (Vec::new(), Vec::new());
+        let (mut events, mut ui_rejected, mut events_omitted) = (Vec::new(), Vec::new(), 0u64);
         run_ticks(s, ticks, progress, |s, done| {
             let mut input = *match inputs {
                 StepInputs::Hold(held) => held,
@@ -513,7 +515,17 @@ impl Engine {
             }
             let tick = s.tick();
             s.step(&input);
-            events.extend(s.last_events());
+            let tick_events = s.last_events();
+            match max_events {
+                Some(cap) => {
+                    let total = tick_events.len();
+                    let room = (cap as usize).saturating_sub(events.len());
+                    let take = room.min(total);
+                    events.extend(tick_events.into_iter().take(take));
+                    events_omitted = events_omitted.saturating_add((total - take) as u64);
+                }
+                None => events.extend(tick_events),
+            }
             if let Some(r) = s.ui_rejection() {
                 let reason = crate::widgets::reason(r);
                 ui_rejected.push(UiRejected { tick, reason });
@@ -525,6 +537,7 @@ impl Engine {
             hash: s.hash().to_hex(),
             events,
             ui_rejected,
+            events_omitted,
         })
     }
 }

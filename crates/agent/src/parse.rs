@@ -43,6 +43,12 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
         navigate = sugar(inputs)?;
         check_inputs(inputs)?;
     }
+    let mut max_events = None;
+    if name == "step"
+        && let Some(raw) = value.as_object_mut().and_then(|o| o.remove("max_events"))
+    {
+        max_events = parse_max_events(&raw)?;
+    }
     if name == "branch" && navigate.iter().any(Option::is_some) {
         let message =
             "branch inputs cannot navigate (it needs each tick's state); activate a widget by key";
@@ -55,14 +61,39 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
             session,
             ticks,
             inputs,
-        } if navigate.iter().any(Option::is_some) => Command::StepNavigate {
-            session,
-            ticks,
-            inputs,
-            navigate,
-        },
+        } if navigate.iter().any(Option::is_some) || max_events.is_some() => {
+            Command::StepNavigate {
+                session,
+                ticks,
+                inputs,
+                navigate,
+                max_events,
+            }
+        }
         other => other,
     })
+}
+
+fn parse_max_events(raw: &Value) -> Result<Option<u32>, AgentError> {
+    match raw {
+        Value::Null => Ok(None),
+        Value::Number(n) => {
+            let Some(u) = n.as_u64().and_then(|v| u32::try_from(v).ok()) else {
+                let message = format!(
+                    "command \"step\": max_events must be a non-negative integer up to {}, not {raw}",
+                    u32::MAX
+                );
+                return Err(bad(message, Vec::new()));
+            };
+            Ok(Some(u))
+        }
+        other => {
+            let message = format!(
+                "command \"step\": max_events must be a non-negative integer or null, not {other}"
+            );
+            Err(bad(message, Vec::new()))
+        }
+    }
 }
 
 const DIRS: [(&str, UiDir); 4] = [
