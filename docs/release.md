@@ -31,7 +31,7 @@ If a build fails after a bump, the manifest is already at the new version: fix t
 | `mac` | A `.pkg` for the Mac App Store, or a zip | The same, in `mac/<Name>/`, and both Mac targets |
 | `android` | An `.aab` for Google Play | The Android SDK and NDK, and `android/<Name>/signing.properties`. See [android.md](android.md) |
 
-A release writes each platform's project the first time and brings it up to date after that. Commit those folders. Your team id and `signing.properties` are ignored by git, and signing itself is done by Xcode and Gradle: the command never reads a password.
+A release writes each platform's project the first time and brings it up to date after that. Commit those folders, and `Cargo.lock`, which a release makes if the game has none yet. Your team id and `signing.properties` are ignored by git, and signing itself is done by Xcode and Gradle: the command never reads a password.
 
 **Web.** A game with a `<game>_web` crate (see [A game in its own repository](GUIDE.md#a-game-in-its-own-repository)) is built from that crate and its `web/` folder. Any other game gets `web/<Name>/`: a small generated crate, and `page/`, which is written once and then yours to change. Three keys under `[package.metadata.linterna]` describe the game to it: `web_game`, the type that implements `Game` (default `CoinRush` for `coin_rush`); `web_player`, `"plain"` (the default), `"saves"` or `"shell"`; and `web_sounds`, the function that returns the game's sounds, such as `"sounds::sounds"`. Without `web_sounds` the game is silent in the browser. The site's `version.json` says what is deployed.
 

@@ -55,6 +55,7 @@ impl Builders {
             println!("{label} is ready to build for {}", names(&builders));
             return Ok(None);
         }
+        make_lock(root)?;
         let game = match &args.bump {
             Some(bump) => {
                 game.bump(bump, signed)?;
@@ -91,6 +92,25 @@ impl Builders {
         );
         Ok(Some(done))
     }
+}
+
+/// Resolves the repository's `Cargo.lock` if it has none, as before its first build: every platform is built from the
+/// same locked versions, and Xcode's Run Scripts refuse to build without them.
+fn make_lock(root: &Path) -> Result<()> {
+    if root.join("Cargo.lock").is_file() {
+        return Ok(());
+    }
+    let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(root)
+        .arg("generate-lockfile")
+        .status()
+        .context("could not start cargo")?;
+    ensure!(
+        status.success(),
+        "cargo could not make a Cargo.lock in {}",
+        root.display()
+    );
+    Ok(())
 }
 
 /// The folder a release is built in, removed unless it was renamed into place.

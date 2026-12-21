@@ -11298,3 +11298,11 @@ Plan: OS-36 made a shipped game start where its config file cannot be written. I
 First failing test: `crates/linterna/tests/config_file_unreadable.rs` (`a_game_starts_on_its_own_config_where_the_file_cannot_be_read`), red on the parent by assertion with `Permission denied (os error 13)`.
 
 Gate flags: `crates/linterna/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
+
+## [OS-40] Builders 14: a release makes the game's missing `Cargo.lock`
+
+Plan: the iOS and Mac Run Scripts build with `cargo build --locked`, so releasing a game made with `cargo xtask new` and never built failed inside Xcode. `Builders::release` now runs `cargo generate-lockfile` in a repository without a `Cargo.lock`, after every need is met and before the version moves, so every platform also builds the same versions. `--check` still changes nothing, and a lock that is there is left alone.
+
+First failing test: `crates/builders/tests/release_makes_the_lock.rs` (`a_game_that_was_never_built_gets_its_lock_first`), red on the parent by assertion.
+
+Gate flags: none.
