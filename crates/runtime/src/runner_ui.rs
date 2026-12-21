@@ -1,7 +1,10 @@
 //! A runner's UI (UI contract, Fixed rules 10, 17 and 18): the feed of host events and the `ui::Host`, shared by the
 //! desktop window and the web player so both resolve and draw a game's widgets the same way.
 
+mod sheet;
+
 use crate::input::{Capture, HostEvent};
+use crate::launch::{HostClock, LiveSession, ProfileStore};
 use crate::ui_feed::UiFeed;
 use game::{DrawList, Game, Inputs, UiTree, WidgetId};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +25,10 @@ pub struct RunnerUi {
     tab_focus: Option<(WidgetId, u16)>,
     /// Locale format-error keys already logged once.
     logged_errors: BTreeSet<String>,
+    /// A service's sheet, which is up in place of the game's widgets (HS).
+    sheet: Option<sheet::Shown>,
+    /// A sheet opened or closed and the player still holds the button that did it.
+    settling: bool,
 }
 
 impl RunnerUi {
@@ -34,6 +41,8 @@ impl RunnerUi {
             pointer_suppressed: false,
             tab_focus: None,
             logged_errors: BTreeSet::new(),
+            sheet: None,
+            settling: false,
         }
     }
 
@@ -56,9 +65,44 @@ impl RunnerUi {
         }
     }
 
+    /// The widgets that are up in `state`: the sheet's, or else the game's.
+    fn tree_of<G: Game>(&self, state: &G::State) -> UiTree {
+        (self.sheet.as_ref()).map_or_else(|| UiTree::of::<G>(state), sheet::Shown::tree)
+    }
+
+    /// [`RunnerUi::tick`] for a live session, whose services may put a sheet over the game. The game then gets no
+    /// input, and the choice goes back to the service; the button that opens or answers a sheet does nothing else
+    /// until it is let go.
+    pub fn tick_live<G: Game, S: ProfileStore, C: HostClock>(
+        &mut self,
+        live: &mut LiveSession<G, S, C>,
+        inputs: &mut Inputs,
+    ) -> Vec<ui::UiCue> {
+        let was_up = self.sheet.is_some();
+        let asked = live.services_mut().and_then(|s| s.sheet());
+        self.sheet = asked.map(|sheet| sheet::Shown::update(self.sheet.take(), sheet));
+        self.settling |= was_up != self.sheet.is_some();
+        self.settling &= sheet::holds(inputs);
+        let game_inputs = sheet::withheld(inputs);
+        if self.settling {
+            *inputs = game_inputs;
+        }
+        let cues = self.tick::<G>(live.session().state(), inputs);
+        let Some(sheet) = self.sheet.as_mut() else {
+            return cues;
+        };
+        let chosen = sheet.act(&sheet.tree(), inputs);
+        *inputs = game_inputs;
+        if let (Some(choice), Some(services)) = (chosen, live.services_mut()) {
+            services.choose(choice);
+            self.settling = true;
+        }
+        cues
+    }
+
     /// Builds the semantic accessibility tree for `state` and logs any new locale format errors once.
     pub fn a11y_tree<G: Game>(&mut self, state: &G::State, live: &[LiveEntry]) -> A11yTree {
-        let tree = UiTree::of::<G>(state);
+        let tree = self.tree_of::<G>(state);
         let mut errors = Vec::new();
         let built = self
             .host
@@ -74,7 +118,7 @@ impl RunnerUi {
         target: &A11yNode,
         action: &A11yAction,
     ) -> Option<ui::UiCue> {
-        let tree = UiTree::of::<G>(state);
+        let tree = self.tree_of::<G>(state);
         self.host
             .dispatch_a11y(&tree, &G::view(state), target, action, &mut self.tab_focus)
     }
@@ -116,7 +160,7 @@ impl RunnerUi {
     /// returns the presentation cues for the audio player.
     pub fn tick<G: Game>(&mut self, state: &G::State, inputs: &mut Inputs) -> Vec<ui::UiCue> {
         let fed = self.feed.take_tick();
-        let tree = UiTree::of::<G>(state);
+        let tree = self.tree_of::<G>(state);
         let view = G::view(state);
         let pointer = if self.pointer_suppressed {
             ui::UiPointer::default()
@@ -130,7 +174,7 @@ impl RunnerUi {
     /// Moves presentation on by `dt_ms` for the state about to be drawn, and returns the capture to send to the
     /// input when editing a text field started or ended.
     pub fn frame<G: Game>(&mut self, state: &G::State, dt_ms: u32) -> Option<Capture> {
-        self.tree = UiTree::of::<G>(state);
+        self.tree = self.tree_of::<G>(state);
         self.host.advance(&self.tree, dt_ms);
         let editing = self.host.editing();
         (editing != self.capture).then(|| {

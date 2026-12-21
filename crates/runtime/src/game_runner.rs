@@ -440,7 +440,7 @@ impl<G: Game> GameRunner<G> {
             if std::mem::take(&mut self.resume_pending) {
                 live.players[0].buttons |= game::buttons::RESUMED;
             }
-            let cues = self.ui.tick::<G>(state, &mut live);
+            let cues = self.ui.tick_live(&mut self.live, &mut live);
             #[cfg(feature = "audio")]
             if let Some(audio) = self.audio.as_mut() {
                 let started = Instant::now();
@@ -457,7 +457,7 @@ impl<G: Game> GameRunner<G> {
                 None => live,
             };
             #[cfg(feature = "audio")]
-            let settings = G::audio_settings(state);
+            let settings = G::audio_settings(self.live.session().state());
             self.recorder.reset();
             let started = Instant::now();
             let tick_tok = self.recorder.enter("tick");

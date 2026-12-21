@@ -11753,3 +11753,13 @@ First failing test: `crates/store/tests/test_store_sheet.rs`, which does not com
 Results: every choice ends the purchase as it says, and everything bought can be undone from the manage sheet.
 
 Gate flags: none.
+
+## [HS-7c] The runner draws a service's sheet over the game
+
+Plan: `RunnerUi::tick_live` replaces `tick` in the window's loop (and in the web player's, HS-10). While a service has a sheet up, its title, lines and buttons are drawn as a modal dialog with the game's own theme, in place of the game's widgets, and work with keys, pads, the mouse, touch and a screen reader like any other widgets. The game gets no input meanwhile except its signal and that the app left or came back. The button that opened or answered a sheet does nothing else until it is let go, so one press cannot open a purchase and also approve it. The sheet lives in the runner, never in the session, so recordings hold the ticks without input and nothing else.
+
+First failing test: `crates/runtime/tests/service_sheet.rs`, which does not compile on the parent because `RunnerUi::tick_live` is missing.
+
+Results: the sheet is drawn, read out and answered by key and by click; the game hears nothing until the player lets go.
+
+Gate flags: none.
