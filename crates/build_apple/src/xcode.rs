@@ -7,6 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+/// The export method for the App Store on every Apple platform.
+pub(crate) const STORE: &str = "app-store-connect";
+
 /// The programs the Apple builders run.
 #[derive(Clone, Debug)]
 pub struct Tools {
@@ -35,7 +38,7 @@ pub(crate) struct Project {
     pub name: String,
     pub dir: PathBuf,
     pub destination: &'static str,
-    /// The export method, `app-store-connect` for a store.
+    /// The export method, [`STORE`] or `developer-id`.
     pub method: &'static str,
     /// The extension of the exported file.
     pub product: &'static str,
@@ -117,7 +120,7 @@ impl Tools {
             needs.push(Need::new("Your Apple developer team id", fix));
         }
         let icon = project.dir.join("Assets.xcassets/AppIcon.appiconset");
-        if release.signed && !icon.is_dir() {
+        if release.signed && project.method == STORE && !icon.is_dir() {
             let fix = format!("Add an AppIcon set at {}.", icon.display());
             needs.push(Need::new("An app icon, which the store requires", fix));
         }
@@ -161,10 +164,19 @@ impl Tools {
         run(&self.xcodebuild, &project.dir, &args)?;
         let artifact = if release.signed {
             let made = self.export(project, &archive, &work)?;
-            let name = format!("{label}.{}", project.product);
-            fs::rename(&made, out.join(&name))
-                .with_context(|| format!("moving {}", made.display()))?;
-            Artifact::new(name, project.product, Signing::Signed)
+            // An app is a folder, so a direct download travels as a zip.
+            let zipped = project.product == "app";
+            let kind = if zipped { "zip" } else { project.product };
+            let name = format!("{label}.{kind}");
+            let file = out.join(&name);
+            if zipped {
+                let mut args = ["-c", "-k", "--keepParent"].map(OsStr::new).to_vec();
+                args.extend::<[&OsStr; 2]>([made.as_ref(), file.as_ref()]);
+                run(&self.ditto, &project.dir, &args)?;
+            } else {
+                fs::rename(&made, &file).with_context(|| format!("moving {}", made.display()))?;
+            }
+            Artifact::new(name, kind, Signing::Signed)
         } else {
             Artifact::new(format!("{label}.xcarchive"), "xcarchive", Signing::Unsigned)
         };

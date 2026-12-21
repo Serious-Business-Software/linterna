@@ -1,0 +1,73 @@
+//! The Mac.
+
+use crate::mac_xcode;
+use crate::xcode::{Project, STORE, Tools};
+use anyhow::{Result, bail};
+use builders::{Artifact, Builder, GameInfo, Need, Release};
+use std::path::Path;
+
+/// Builds a game for the Mac App Store, or for a direct download.
+#[derive(Clone, Debug, Default)]
+pub struct Mac {
+    tools: Tools,
+}
+
+impl Mac {
+    /// The same builder with other tools, such as a second copy of Xcode.
+    pub fn with_tools(tools: Tools) -> Mac {
+        Mac { tools }
+    }
+}
+
+fn project(game: &GameInfo) -> Result<Project> {
+    let distribution = game.setting("mac_distribution");
+    let (method, product) = match distribution.map(|v| v.as_str().unwrap_or_default()) {
+        None | Some("app-store") => (STORE, "pkg"),
+        Some("direct") => ("developer-id", "app"),
+        Some(_) => bail!("mac_distribution must be \"app-store\" or \"direct\""),
+    };
+    Ok(Project {
+        name: game.name(),
+        dir: game.root.join("mac").join(game.name()),
+        destination: "generic/platform=macOS",
+        method,
+        product,
+        make: format!(
+            "cargo xtask release {} --platform mac --unsigned",
+            game.package
+        ),
+    })
+}
+
+impl Builder for Mac {
+    fn platform(&self) -> &str {
+        "mac"
+    }
+
+    fn needs(&self, game: &GameInfo, release: &Release) -> Vec<Need> {
+        match project(game) {
+            Ok(project) => self
+                .tools
+                .needs(game, release, &project, &mac_xcode::TARGETS),
+            Err(e) => vec![Need::new(
+                e.to_string(),
+                "Correct it in the game's manifest.",
+            )],
+        }
+    }
+
+    fn prepare(&self, game: &GameInfo, release: &Release) -> Result<()> {
+        let project = project(game)?;
+        mac_xcode::write(game, release, &project.dir)?;
+        self.tools.generate(&project)
+    }
+
+    fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
+        let project = project(game)?;
+        let made = self.tools.build(&project, release, out)?;
+        if release.signed && project.method != STORE {
+            println!("{} is signed but not notarized", made.path.display());
+        }
+        Ok(vec![made])
+    }
+}

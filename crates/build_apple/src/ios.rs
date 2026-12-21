@@ -1,6 +1,6 @@
 //! iPhone and iPad.
 
-use crate::xcode::{Project, Tools};
+use crate::xcode::{Project, STORE, Tools};
 use anyhow::Result;
 use builders::{Artifact, Builder, GameInfo, Need, Release};
 use devtools::{ios::IosTarget, ios_xcode};
@@ -24,7 +24,7 @@ fn project(game: &GameInfo) -> Project {
         name: game.name(),
         dir: game.root.join("ios").join(game.name()),
         destination: "generic/platform=iOS",
-        method: "app-store-connect",
+        method: STORE,
         product: "ipa",
         make: format!("cargo xtask ios {} --xcode", game.package),
     }

@@ -11258,3 +11258,11 @@ Plan: `build_apple::Ios` prepares the project with `devtools::ios_xcode::write_s
 First failing test: `crates/build_apple/tests/ios_builder.rs` (new crate, so it does not compile on the parent). Xcode is a stand-in there; no real archive was made, because the machine was not a Mac.
 
 Gate flags: `--allow-new-member build_apple`.
+
+## [OS-35] Builders 9: the Mac builder
+
+Plan: `build_apple::Mac` writes an Xcode project into `mac/<Name>/`, the counterpart of the iOS one: a Run Script builds the game with cargo for Apple silicon and Intel and joins them with `lipo`, and Xcode makes and signs the app. The bundle id is the iOS one. The entitlements (sandbox, network client, game controllers) are written once and then the game's. `mac_distribution` picks the Mac App Store (`.pkg`, the default) or `"direct"`, a Developer ID app in a zip, which still has to be notarized: notarizing sends the app to Apple, and a release sends nothing.
+
+First failing test: `crates/build_apple/tests/mac_builder.rs` (does not compile on the parent: no `Mac`). Xcode, `lipo` and `ditto` are stand-ins; no real app was made, because the machine was not a Mac. `cargo check` of a new game passes for `aarch64-apple-darwin` and `aarch64-apple-ios`.
+
+Gate flags: none.
