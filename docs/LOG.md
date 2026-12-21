@@ -11314,3 +11314,11 @@ Plan: `needs` accepted any program called `java`. A Mac without Java has `/usr/b
 First failing test: `crates/build_android/tests/java_is_run.rs` (`a_java_that_does_not_run_or_is_too_old_is_not_enough`), red on the parent by assertion.
 
 Gate flags: none.
+
+## [OS-42] Builders 16: setup commands that work for a game in its own repository
+
+Plan: a signed release asks for a team id or `signing.properties` in a project that may not be there yet, and names the command that writes it. For a game made with `cargo xtask new --path`, which has no `xtask` of its own, those commands looked for the game in the engine's repository and failed. `GameInfo::setup_command` gives one that works: an unsigned release of that platform, with `--path` unless the game's repository has its own `xtask`. The three builders use it.
+
+First failing test: `crates/build_apple/tests/setup_command.rs` and `crates/build_android/tests/android_setup_command.rs`, red on the parent by assertion.
+
+Gate flags: none.

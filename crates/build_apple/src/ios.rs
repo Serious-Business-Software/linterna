@@ -26,7 +26,7 @@ fn project(game: &GameInfo) -> Project {
         destination: "generic/platform=iOS",
         method: STORE,
         product: "ipa",
-        make: format!("cargo xtask ios {} --xcode", game.package),
+        make: game.setup_command("ios"),
     }
 }
 

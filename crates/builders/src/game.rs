@@ -61,6 +61,18 @@ impl GameInfo {
         self.display_name.chars().filter(keep).collect()
     }
 
+    /// The command that writes the game's project for `platform` without needing its signing: from the game's repository
+    /// where that has an `xtask` of its own, else from the engine's.
+    pub fn setup_command(&self, platform: &str) -> String {
+        let path = if self.root.join("xtask").is_dir() {
+            String::new()
+        } else {
+            format!(" --path {:?}", self.root.display().to_string())
+        };
+        let game = &self.package;
+        format!("cargo xtask release {game}{path} --platform {platform} --unsigned")
+    }
+
     /// The value of `key` under `[package.metadata.linterna]`. A builder may read any key it documents.
     pub fn setting(&self, key: &str) -> Option<&Value> {
         self.settings.get(key).filter(|v| !v.is_null())

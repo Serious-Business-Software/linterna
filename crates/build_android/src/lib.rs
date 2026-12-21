@@ -106,9 +106,9 @@ impl Builder for Android {
                 "The upload key's signing.properties",
                 format!(
                     "In {}, copy signing.properties.example to signing.properties and fill it in. If the folder is \
-                     not there yet, `cargo xtask android {} --gradle` writes it.",
+                     not there yet, `{}` writes it.",
                     folder.display(),
-                    game.package
+                    game.setup_command("android")
                 ),
             ));
         }

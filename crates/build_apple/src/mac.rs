@@ -32,10 +32,7 @@ fn project(game: &GameInfo) -> Result<Project> {
         destination: "generic/platform=macOS",
         method,
         product,
-        make: format!(
-            "cargo xtask release {} --platform mac --unsigned",
-            game.package
-        ),
+        make: game.setup_command("mac"),
     })
 }
 
