@@ -11449,3 +11449,15 @@ First failing test: `crates/render/tests/canvas_clips_and_cameras.rs`; on the pa
 Results: clips, blend modes, split screens and the portrait screen are within 1 level of wgpu's in every pixel.
 
 Gate flags: none.
+
+## [OS-55] port: lights on a canvas
+
+Plan: PP-4 of the platform ports contract, first part: light on a canvas that can only tint. The contract proposed one tint for each item, from the light at its centre. Building it showed a better floor at the same demand on the system: each triangle is cut finely enough for the smallest light that reaches it, lit at its corners with the light buffer's own falloff, and the canvas blends between them. What lies behind the items is lit too, and screen items stay in daylight. Lights cast no shadows and normal maps are flat; the frame's report says so.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/canvas_lights.rs`; on the parent a dark world draws in daylight.
+
+Results: a room of tiles under three lights is within 4 levels of wgpu's in at least 98.5 percent of its pixels, with a mean difference under 1 level.
+
+Gate flags: none.

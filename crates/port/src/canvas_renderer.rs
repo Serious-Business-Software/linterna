@@ -1,19 +1,22 @@
 //! Draws whole frames on anything that fills triangles.
 
+use crate::lights::Lights;
 use crate::pen::{Pen, Place, Quad, Style, Zoom};
 use crate::textures::Textures;
 use crate::{Canvas, Features, RenderError, Renderer, ScreenInfo, TextureId, Vertex};
 use game::render::Quality;
 use game::{BlendMode, Color, Rgba};
 use render_core::frame::{
-    AtlasInstance, FILL_BIT, Frame, GLYPH_PAGE_BIT, Pipe, SNAP_BIT, build_frame_items_on,
-    screen_camera, screen_camera_in,
+    AtlasInstance, FILL_BIT, Frame, GLYPH_PAGE_BIT, Pipe, SHADOW_LIGHT_BIT, SNAP_BIT,
+    build_frame_items_on, screen_camera, screen_camera_in,
 };
 use render_core::game_frame::{FrameReport, GameFrame};
 use render_core::image::RgbaImage;
 use render_core::instance::SpriteInstance;
 use render_core::palette::{clear_color, linear_to_srgb, palette_linear, srgb_to_linear};
-use render_core::plan::{BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, resolve_for};
+use render_core::plan::{
+    BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, lights_in, occluders, resolve_for,
+};
 use render_core::present::Camera;
 use render_core::scissor::clip_scissor_in;
 use render_core::sprites::SPRITE_SIZE;
@@ -47,6 +50,8 @@ struct Job<'a> {
     place: Place,
     /// The scene pixels that may change.
     bounds: [u32; 4],
+    /// The ambient light: 255, full daylight, on the screen.
+    ambient: u8,
     /// A colour for the whole area first, linear.
     clear: Option<[f32; 4]>,
     /// What item clips map through; none in the world.
@@ -83,7 +88,12 @@ impl<C: Canvas> CanvasRenderer<C> {
         }
         for pass in resolved.passes() {
             match pass {
-                Pass::Camera { rect, clear, .. } => {
+                Pass::Camera {
+                    rect,
+                    clear,
+                    ambient,
+                    ..
+                } => {
                     let Some(camera) = pass.projection_in(&game.view, self.screen.safe) else {
                         continue;
                     };
@@ -92,12 +102,14 @@ impl<C: Canvas> CanvasRenderer<C> {
                         area: *rect,
                         zoom,
                     };
-                    let items = items(&resolved, pass, game.curr, &mut report.warnings);
+                    let mut items = items(&resolved, pass, game.curr, &mut report.warnings);
+                    items.extend(lights_in(pass, game.curr, &game.view, self.screen.safe));
                     let job = Job {
                         items,
                         cameras: [&camera, &screen_camera()],
                         place,
                         bounds: *rect,
+                        ambient: ambient.unwrap_or(game.ambient),
                         // See-through colours lie over black.
                         clear: clear.map(|c| {
                             let [r, g, b, a] = linear(c.packed());
@@ -105,7 +117,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                         }),
                         clips: None,
                     };
-                    self.draw_items(game, &job)?;
+                    self.draw_items(game, &job, report)?;
                 }
                 Pass::Screen { rect } if rect[2] > 0 && rect[3] > 0 => {
                     let setup = setup.scaled(size, scene);
@@ -120,10 +132,11 @@ impl<C: Canvas> CanvasRenderer<C> {
                             zoom,
                         },
                         bounds: bleed.unwrap_or(*rect),
+                        ambient: 255,
                         clear: None,
                         clips: Some((*rect, setup.screen.size, bleed)),
                     };
-                    self.draw_items(game, &job)?;
+                    self.draw_items(game, &job, report)?;
                 }
                 Pass::Upscale { .. } => (scene, zoom) = (size, Zoom::NONE),
                 _ => {}
@@ -155,13 +168,24 @@ impl<C: Canvas> CanvasRenderer<C> {
         self.pen.style(&mut self.canvas, style);
     }
 
-    fn draw_items(&mut self, game: &GameFrame, job: &Job) -> Result<(), RenderError> {
+    fn draw_items(
+        &mut self,
+        game: &GameFrame,
+        job: &Job,
+        report: &mut FrameReport,
+    ) -> Result<(), RenderError> {
         let mut frame = std::mem::take(&mut self.frame);
         let lists = [game.prev, game.curr];
         build_frame_items_on(lists, &job.items, game.alpha, job.cameras, &mut frame);
-        if let Some(color) = job.clear {
+        frame.ambient = job.ambient;
+        frame.ambient_scale = game.plan.ambient_scale_mode();
+        self.pen.lights = Lights::of(&frame, &self.palette, linear);
+        let lit = self.pen.lights.is_some();
+        // The light falls on what is behind the items too.
+        if let Some(color) = job.clear.or(lit.then(|| clear_linear(game.background))) {
             self.cover(&job.place, color);
         }
+        lights_note(&frame, game, report);
         for (n, batch) in frame.batches.iter().enumerate() {
             let clip = match (frame.clip(n), job.clips) {
                 (Some(clip), Some((rect, size, bleed))) => clip_scissor_in(clip, rect, size, bleed),
@@ -178,6 +202,11 @@ impl<C: Canvas> CanvasRenderer<C> {
             };
             let range = batch.range.start as usize..batch.range.end as usize;
             let look = (clip, blend);
+            // What multiplies the lit world is not lit again.
+            let lights = match blend {
+                BlendMode::Multiply => self.pen.lights.take(),
+                _ => None,
+            };
             match pipe {
                 Pipe::Mesh | Pipe::TexturedMesh => {
                     self.mesh(&frame, pipe, range, &job.place, look)?
@@ -188,6 +217,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                     }
                 }
             }
+            self.pen.lights = self.pen.lights.take().or(lights);
         }
         self.frame = frame;
         Ok(())
@@ -256,7 +286,7 @@ impl<C: Canvas> CanvasRenderer<C> {
         Ok(())
     }
 
-    /// Draws the triangles `range` of the frame's meshes.
+    /// Draws the triangles `range` of the frame's meshes, all cut alike for their light, since they share sides.
     fn mesh(
         &mut self,
         frame: &Frame,
@@ -275,6 +305,13 @@ impl<C: Canvas> CanvasRenderer<C> {
                 (v.pos, v.uv, v.color, Some(v.page as usize))
             }
         };
+        let (mut low, mut high) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
+        for i in range.clone() {
+            let pos = corner(i).0;
+            low = [0, 1].map(|n| low[n].min(pos[n]));
+            high = [0, 1].map(|n| high[n].max(pos[n]));
+        }
+        let parts = self.pen.parts(low, high);
         for first in range.step_by(3) {
             let texture = match (corner(first).3, frame.atlas) {
                 (Some(page), Some(atlas)) => {
@@ -292,7 +329,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                 let color = linear(color);
                 Vertex { pos, uv, color }
             });
-            self.pen.triangle(place, corners, false);
+            self.pen.triangle(place, corners, parts, false);
         }
         Ok(())
     }
@@ -371,6 +408,34 @@ fn sprite(s: &AtlasInstance, turned: bool, color: [f32; 4]) -> Quad {
 /// The colour behind the world, linear and opaque.
 fn clear_linear(background: Option<Color>) -> [f32; 4] {
     clear_color(background).map(|v| v as f32)
+}
+
+/// Says once in the report what is drawn more simply here.
+fn note(report: &mut FrameReport, text: String) {
+    if !report.fallbacks.contains(&text) {
+        report.fallbacks.push(text);
+    }
+}
+
+/// Says what the lights of `frame` go without.
+fn lights_note(frame: &Frame, game: &GameFrame, report: &mut FrameReport) {
+    if frame.ambient == 255 || frame.lights.is_empty() {
+        return;
+    }
+    note(
+        report,
+        "lights blended between corners on this screen".into(),
+    );
+    let casts = frame
+        .lights
+        .iter()
+        .any(|l| l.packed & SHADOW_LIGHT_BIT != 0);
+    if casts && !occluders(game.curr).is_empty() {
+        note(report, "lights cast no shadows on this screen".into());
+    }
+    if !frame.sprite_normals.is_empty() {
+        note(report, "normal maps drawn flat on this screen".into());
+    }
 }
 
 impl<C: Canvas> Renderer for CanvasRenderer<C> {

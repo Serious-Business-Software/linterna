@@ -4,6 +4,7 @@
 #![forbid(unsafe_code)]
 
 mod canvas_renderer;
+mod lights;
 mod pen;
 pub mod soft;
 mod textures;

@@ -1,5 +1,6 @@
 //! Turns placed quads and triangles into batches for a canvas.
 
+use crate::lights::Lights;
 use crate::{Canvas, TextureId, Triangles, Vertex};
 use game::BlendMode;
 use render_core::frame::MIN_QUAD_PIXELS;
@@ -8,6 +9,8 @@ use render_core::frame::MIN_QUAD_PIXELS;
 const TIE: f32 = 0.015625;
 /// The sides of an ellipse drawn as triangles.
 const SIDES: usize = 48;
+/// The most parts a slice of an ellipse is cut into for its light.
+const ELLIPSE_PARTS: usize = 8;
 
 /// Where one pass draws: a camera's view over an area of the scene, and the scene over the output.
 #[derive(Clone, Copy, Debug)]
@@ -92,12 +95,15 @@ pub(crate) struct Style {
 pub(crate) struct Pen {
     vertices: Vec<Vertex>,
     style: Style,
+    /// What lights the triangles drawn from now on.
+    pub lights: Option<Lights>,
 }
 
 impl Pen {
     /// Forgets what an earlier picture left behind when it failed part way.
     pub fn restart(&mut self) {
         self.vertices.clear();
+        self.lights = None;
     }
 
     pub fn style(&mut self, canvas: &mut impl Canvas, style: Style) {
@@ -124,12 +130,41 @@ impl Pen {
         self.vertices.clear();
     }
 
-    /// One triangle, its corners in units from the middle of the view.
-    pub fn triangle(&mut self, place: &Place, corners: [Vertex; 3], snap: bool) {
-        self.vertices.extend(corners.map(|c| Vertex {
-            pos: place.pixel(c.pos, snap),
-            ..c
-        }));
+    /// How finely triangles inside the box `low` to `high` are cut for their light: 1 without any.
+    pub fn parts(&self, low: [f32; 2], high: [f32; 2]) -> usize {
+        self.lights.as_ref().map_or(1, |l| l.parts(low, high))
+    }
+
+    /// One triangle, its corners in units from the middle of the view, each side cut into `parts`.
+    pub fn triangle(&mut self, place: &Place, corners: [Vertex; 3], parts: usize, snap: bool) {
+        let (vertices, lights) = (&mut self.vertices, &self.lights);
+        // Corner `i` parts along the first side and `j` along the second.
+        let at = |i: usize, j: usize| {
+            let (u, v) = (i as f32 / parts as f32, j as f32 / parts as f32);
+            let [a, b, c] = &corners;
+            let mix = |a: f32, b: f32, c: f32| a + (b - a) * u + (c - a) * v;
+            let rel = [0, 1].map(|n| mix(a.pos[n], b.pos[n], c.pos[n]));
+            let mut color: [f32; 4] =
+                std::array::from_fn(|n| mix(a.color[n], b.color[n], c.color[n]));
+            if let Some(lights) = lights {
+                for (c, l) in color.iter_mut().zip(lights.at(rel)) {
+                    *c *= l;
+                }
+            }
+            Vertex {
+                pos: place.pixel(rel, snap),
+                uv: [0, 1].map(|n| mix(a.uv[n], b.uv[n], c.uv[n])),
+                color,
+            }
+        };
+        for i in 0..parts {
+            for j in 0..parts - i {
+                vertices.extend([at(i, j), at(i + 1, j), at(i, j + 1)]);
+                if i + j + 1 < parts {
+                    vertices.extend([at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]);
+                }
+            }
+        }
     }
 
     pub fn quad(&mut self, place: &Place, q: &Quad) {
@@ -158,8 +193,10 @@ impl Pen {
             corner(1.0, 0.0),
             corner(0.0, 0.0),
         ];
-        self.triangle(place, [a, b, c], q.snap);
-        self.triangle(place, [a, c, d], q.snap);
+        let reach = half[0].hypot(half[1]);
+        let parts = self.parts(q.center.map(|v| v - reach), q.center.map(|v| v + reach));
+        self.triangle(place, [a, b, c], parts, q.snap);
+        self.triangle(place, [a, c, d], parts, q.snap);
     }
 
     /// The ellipse inside a box, its rim fading out over one pixel.
@@ -177,13 +214,15 @@ impl Pen {
             uv: [0.0; 2],
             color,
         };
+        let [low, high] = [-1.0, 1.0].map(|s| [0, 1].map(|i| center[i] + s * half[i]));
+        let parts = self.parts(low, high).min(ELLIPSE_PARTS);
         for side in 0..SIDES {
             let next = side + 1;
             let [a, b] = [side, next].map(|s| corner(at(s, inner), color));
             let [c, d] = [side, next].map(|s| corner(at(s, half), gone));
-            self.triangle(place, [corner(center, color), a, b], false);
-            self.triangle(place, [a, c, d], false);
-            self.triangle(place, [a, d, b], false);
+            self.triangle(place, [corner(center, color), a, b], parts, false);
+            self.triangle(place, [a, c, d], 1, false);
+            self.triangle(place, [a, d, b], 1, false);
         }
     }
 }
