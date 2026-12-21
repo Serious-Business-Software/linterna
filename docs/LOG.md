@@ -11377,3 +11377,15 @@ First failing test: `crates/render_core/tests/clips_map_through_the_letterbox.rs
 Results: every existing `render` test passes unedited.
 
 Gate flags: `--refactor`.
+
+## [OS-49] port: the canvas a simple system implements, and one in software
+
+Plan: PP-2 of the platform ports contract, first part. A new crate `port` with the small interface a simple system implements: `Canvas`, which fills tinted, textured, see-through triangles (`Vertex`, `Triangles`, `TextureId`, `RenderError`). `port::soft::SoftCanvas` is one drawn by the processor into memory: the reference for which pixels a triangle fills, and the way to draw without a graphics chip. `SoftCanvas::plain` draws no blend mode but `Alpha`, the least a system can be. `render_core::palette` gains `linear_to_srgb`. The crate depends on `fixed`, `game` and `render_core` alone.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/port/tests/soft_canvas.rs` (E0432, no `port::Canvas`): pixel centres and shared edges, clips, nearest texels (and samples that fall between two), corner colours and the four blend modes, each against values worked out by hand.
+
+Results: see the commit.
+
+Gate flags: `--allow-new-member port`.

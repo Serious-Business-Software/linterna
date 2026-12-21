@@ -1,7 +1,7 @@
 [package]
 name = "render_core"
 description = "The part of Linterna's drawing that needs no graphics library: cameras, interpolation, frame building, text, plan resolution and images."
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true

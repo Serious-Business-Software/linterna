@@ -68,3 +68,13 @@ pub fn srgb_to_linear(b: u8) -> f32 {
         ((s + 0.055) / 1.055).powf(2.4)
     }
 }
+
+/// Linear light as the nearest sRGB byte: the step back from `srgb_to_linear`, held to 0 and 1.
+pub fn linear_to_srgb(v: f32) -> u8 {
+    let s = if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (s * 255.0).round() as u8
+}
