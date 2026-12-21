@@ -4,18 +4,20 @@ use crate::lights::Lights;
 use crate::pen::{Pen, Place, Quad, Style, Zoom};
 use crate::textures::Textures;
 use crate::{Canvas, Features, RenderError, Renderer, ScreenInfo, TextureId, Vertex};
-use game::render::Quality;
+use game::render::{PostPass, Quality, TransitionShape};
 use game::{BlendMode, Color, Rgba};
 use render_core::frame::{
     AtlasInstance, FILL_BIT, Frame, GLYPH_PAGE_BIT, Pipe, SHADOW_LIGHT_BIT, SNAP_BIT,
-    build_frame_items_on, screen_camera, screen_camera_in,
+    build_frame_items_on, screen_camera, screen_camera_in, undrawn_text_message,
 };
 use render_core::game_frame::{FrameReport, GameFrame};
 use render_core::image::RgbaImage;
 use render_core::instance::SpriteInstance;
 use render_core::palette::{clear_color, linear_to_srgb, palette_linear, srgb_to_linear};
+use render_core::plan::uniforms::fx_to_f32;
 use render_core::plan::{
-    BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, lights_in, occluders, resolve_for,
+    BackendKind, DeviceCaps, MAX_TARGET_SIDE, Owner, Pass, PlanWarning, items, lights_in,
+    occluders, pass_text, resolve_for,
 };
 use render_core::present::Camera;
 use render_core::scissor::clip_scissor_in;
@@ -139,10 +141,45 @@ impl<C: Canvas> CanvasRenderer<C> {
                     self.draw_items(game, &job, report)?;
                 }
                 Pass::Upscale { .. } => (scene, zoom) = (size, Zoom::NONE),
+                Pass::Post {
+                    owner, pass, area, ..
+                } if !matches!(owner, Owner::Target(_)) => {
+                    let place = Place {
+                        half: [1.0; 2],
+                        area: *area,
+                        zoom,
+                    };
+                    self.post(&place, pass, report);
+                }
                 _ => {}
             }
         }
         Ok(())
+    }
+
+    /// A scene transition covers as a fade, whatever its shape, so the change behind it stays hidden. No other post
+    /// pass draws.
+    fn post(&mut self, place: &Place, pass: &PostPass, report: &mut FrameReport) {
+        let PostPass::Transition {
+            shape,
+            coverage,
+            color,
+            ..
+        } = pass
+        else {
+            let text = format!("post pass not drawn on this screen: {}", pass_text(pass));
+            return note(report, text);
+        };
+        if *shape != TransitionShape::Fade {
+            note(
+                report,
+                format!("transition drawn as a fade on this screen: {shape:?}"),
+            );
+        }
+        let mut color = linear(color.packed());
+        color[3] *= fx_to_f32(*coverage).clamp(0.0, 1.0);
+        self.pen.lights = None;
+        self.cover(place, color);
     }
 
     /// Draws `color` over the whole area of `place`.
@@ -177,6 +214,9 @@ impl<C: Canvas> CanvasRenderer<C> {
         let mut frame = std::mem::take(&mut self.frame);
         let lists = [game.prev, game.curr];
         build_frame_items_on(lists, &job.items, game.alpha, job.cameras, &mut frame);
+        for &(font, px) in &frame.undrawn_text {
+            note(report, undrawn_text_message(font, px));
+        }
         frame.ambient = job.ambient;
         frame.ambient_scale = game.plan.ambient_scale_mode();
         self.pen.lights = Lights::of(&frame, &self.palette, linear);
@@ -194,10 +234,25 @@ impl<C: Canvas> CanvasRenderer<C> {
             let clip = job.place.zoom.rect(clip);
             let mut blend = frame.blend(n);
             if blend != BlendMode::Alpha && !self.canvas.blend_modes() {
+                note(
+                    report,
+                    format!("blend mode drawn as see-through on this screen: {blend:?}"),
+                );
                 blend = BlendMode::Alpha;
             }
             let pipe = match batch.pipe {
-                Pipe::Material { family, source, .. } => family.plain(source),
+                Pipe::Material {
+                    family,
+                    source,
+                    material,
+                } => {
+                    let name = material.name();
+                    note(
+                        report,
+                        format!("material drawn plainly on this screen: {name}"),
+                    );
+                    family.plain(source)
+                }
                 pipe => pipe,
             };
             let range = batch.range.start as usize..batch.range.end as usize;
@@ -208,6 +263,8 @@ impl<C: Canvas> CanvasRenderer<C> {
                 _ => None,
             };
             match pipe {
+                // What shows a render target is left out: a canvas draws only the screen.
+                Pipe::Target(id) => report.warnings.push(PlanWarning::TargetMissing(id)),
                 Pipe::Mesh | Pipe::TexturedMesh => {
                     self.mesh(&frame, pipe, range, &job.place, look)?
                 }
@@ -461,6 +518,14 @@ impl<C: Canvas> Renderer for CanvasRenderer<C> {
         let mut report = FrameReport::default();
         self.passes(game, &mut report)?;
         self.pen.flush(&mut self.canvas);
+        // Each warning once, in the order found.
+        let mut warnings = Vec::new();
+        for w in report.warnings.drain(..) {
+            if !warnings.contains(&w) {
+                warnings.push(w);
+            }
+        }
+        report.warnings = warnings;
         Ok(self.canvas.present()?.then_some(report))
     }
 

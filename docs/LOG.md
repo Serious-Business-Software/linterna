@@ -11461,3 +11461,15 @@ First failing test: `crates/render/tests/canvas_lights.rs`; on the parent a dark
 Results: a room of tiles under three lights is within 4 levels of wgpu's in at least 98.5 percent of its pixels, with a mean difference under 1 level.
 
 Gate flags: none.
+
+## [OS-56] port: say what a canvas draws more simply
+
+Plan: PP-4, second part: the rest of what a canvas cannot draw, each with its line in the frame's report. A material draws its item plainly, `Add`, `Multiply` and `Screen` draw as see-through on a canvas without them, an item that shows a render target is left out (`PlanWarning::TargetMissing`), a post pass does nothing, and a scene transition covers as a fade whatever its shape, so the change behind it stays hidden. Text that cannot draw at any size is reported as the composer reports it.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/port/tests/canvas_fallbacks.rs`, one scene for each thing, against pixels worked out by hand; on the parent nothing is reported and a transition does not cover.
+
+Results: see the commit.
+
+Gate flags: none.
