@@ -11389,3 +11389,15 @@ First failing test: `crates/port/tests/soft_canvas.rs` (E0432, no `port::Canvas`
 Results: see the commit.
 
 Gate flags: `--allow-new-member port`.
+
+## [OS-50] port: the renderer a system brings, and what it can do
+
+Plan: PP-2 of the platform ports contract, second part. `port` gains `Renderer`, which draws whole frames from the same `GameFrame` the wgpu renderer takes, `ScreenInfo`, the screen it draws to, and `Features`, what it can do beyond see-through triangles. `Features` is a new type because existing tests spell out every field of `DeviceCaps`. Nothing implements `Renderer` in the engine yet.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/port/tests/a_renderer_from_outside.rs` (E0432, no `port::Renderer`).
+
+Results: see the commit.
+
+Gate flags: none.

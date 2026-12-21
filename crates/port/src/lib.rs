@@ -1,11 +1,55 @@
-//! What a system gives Linterna to draw a game: a [`Canvas`], which fills triangles and leaves everything else to
-//! the engine. Nothing here knows a window, a graphics library or a system.
+//! What a system gives Linterna to draw a game. It is one of two things: a [`Renderer`], which draws whole frames
+//! its own way as the engine's wgpu renderer does, or the much smaller [`Canvas`], which fills triangles and leaves
+//! everything else to the engine. Nothing here knows a window, a graphics library or a system.
 #![forbid(unsafe_code)]
 
 pub mod soft;
 
-use game::{BlendMode, Rgba};
+use game::{BlendMode, Rgba, ScreenSetup};
+use render_core::game_frame::{FrameReport, GameFrame};
 use render_core::image::RgbaImage;
+
+/// What a system can do beyond tinted, textured, see-through triangles, which every system must do. The engine
+/// draws something simpler for whatever is missing.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Features {
+    /// Lights that fall off smoothly, pixel by pixel.
+    pub pixel_lights: bool,
+    pub shadows: bool,
+    pub normal_maps: bool,
+    /// The game's own material shaders.
+    pub materials: bool,
+    /// Post passes: the engine's own and the game's.
+    pub post_effects: bool,
+    /// Render targets: pictures drawn during the frame and shown by its items.
+    pub targets: bool,
+    /// `Add`, `Multiply` and `Screen` beside plain see-through drawing.
+    pub blend_modes: bool,
+}
+
+/// The screen a renderer draws to.
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScreenInfo {
+    /// Its size in pixels.
+    pub size: [u32; 2],
+    /// The game's screen, the edges the device covers and whether it is a phone.
+    pub setup: ScreenSetup,
+    /// The covered fraction at the left, top, right and bottom that the world's view keeps clear of.
+    pub safe: [f32; 4],
+}
+
+impl ScreenInfo {
+    /// A screen of `size` pixels with nothing covered, showing the landscape virtual screen.
+    pub fn new(size: [u32; 2]) -> ScreenInfo {
+        ScreenInfo {
+            size,
+            setup: ScreenSetup::default(),
+            safe: [0.0; 4],
+        }
+    }
+}
 
 /// Why a system could not draw, in words for a log.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,6 +62,19 @@ impl std::fmt::Display for RenderError {
 }
 
 impl std::error::Error for RenderError {}
+
+/// Draws whole frames.
+pub trait Renderer {
+    fn features(&self) -> Features;
+    /// The screen opened or changed. Always called before the first frame.
+    fn resize(&mut self, screen: ScreenInfo);
+    /// Draws and shows `frame`. `Ok(None)` when the screen could not be drawn to just now.
+    fn draw(&mut self, frame: &GameFrame) -> Result<Option<FrameReport>, RenderError>;
+    /// The last picture shown, for tests and screenshots, where the system can give it.
+    fn read(&mut self) -> Option<RgbaImage> {
+        None
+    }
+}
 
 /// A texture's name, chosen by whoever fills it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
