@@ -11137,3 +11137,11 @@ Plan: an AI agent debugging a headless run hand-rolled probes (copied tests, pri
 First failing test: `crates/game/tests/run_trace.rs` (no `game::trace` module on the parent, so it does not compile), including `two_runs_differing_by_one_spawn_diverge_at_the_hit` and `the_crate_question_is_answered_by_one_comparison`.
 
 Results: see the commit.
+
+## [OS-19] Version 0.9.0
+
+Plan: set the workspace version to 0.9.0 (minor: the OS-18 run-inspection API is new and backward compatible; OS-17 is a touch fix), update `Cargo.lock`, and extend `CHANGELOG.md`.
+
+Results: see the commit.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and changelog only, no code"`.

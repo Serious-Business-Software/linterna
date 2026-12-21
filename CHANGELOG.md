@@ -2,6 +2,12 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## 0.9.0 (preview)
+
+- Added: debug a run. `linterna::game::trace` records a run per tick (state hash, watched JSON-pointer fields, events) and `diff_runs` reports the first tick two runs differ and which fields. `compare_runs` runs two sessions in lockstep and stops at the first difference. `session_with` builds a session after patching the game's config JSON, so an A/B run needs no source edit. Any closure from state to inputs is a bot.
+- Added: `cargo xtask new` games now carry `AGENTS.md` and a README that point an agent at the session API and the "Debug a run" recipe in the guide.
+- Fixed: a cancelled or interrupted touch leaves the screen pointer before it releases.
+
 ## 0.8.1 (preview)
 
 - Fixed: `cargo xtask new <name>` made a game whose tests were never found, so `cargo test -p <name>` failed on a fresh game. The generated manifest now lets cargo find `tests/<name>.rs`, both in this workspace and with `--path`.
