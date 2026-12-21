@@ -175,7 +175,7 @@ impl Game for Starter {
         let clock_at = WorldPos::from_units(Fx::from_int(HALF_W - 3), top);
         let seconds = state.ticks_left.div_ceil(Self::TICK_RATE);
         out.push(
-            3,
+            4,
             false,
             DrawItem::Number {
                 pos: clock_at,

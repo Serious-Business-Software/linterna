@@ -11161,3 +11161,11 @@ Plan: `cloud_http::HttpBackend` configures its `ureq` agent with `.proxy(None)` 
 First failing test: `crates/cloud_http/tests/http_proxy.rs` (`proxy_environment_variables_are_ignored`); failed on the parent because `ureq` routed through the proxy listener and returned `Unavailable` (and incremented listener hits).
 
 Gate flags: none.
+
+## [OS-22] Give the starter clock its own draw id
+
+Plan: move the starter's clock from draw id 3 to draw id 4 (keeping the score at 3), add a multi-state regression test in `crates/starter/tests/draw_ids.rs` checking unique draw ids and both `DrawItem::Number` ids (3 and 4) across tick 0, coin collection, round over, and restart, and add a game-agnostic `duplicate_ids()` check (at tick 0 and after stepping) to `xtask/assets/new_game_test.rs.tmpl` so games scaffolded with `cargo xtask new` inherit both the fix and the guard.
+
+First failing test: `crates/starter/tests/draw_ids.rs` (`the_score_and_clock_have_distinct_draw_ids`); failed on the parent with `duplicate draw ids: [(World, 3)]`.
+
+Gate flags: none.

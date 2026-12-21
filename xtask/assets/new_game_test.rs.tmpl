@@ -1,5 +1,6 @@
-//! Checks every game should pass, whatever it plays like: the same inputs give the same game, the config survives a
-//! trip through JSON, the default config matches the JSON file, and a loaded save plays on like the original.
+//! Checks every game should pass, whatever it plays like: the same inputs give the same game, every drawn frame has
+//! unique draw ids, the config survives a trip through JSON, the default config matches the JSON file, and a loaded
+//! save plays on like the original.
 //! `cargo xtask new` copies only these tests into a new game, so none of them turn false when its gameplay changes.
 //! Add your own as the game takes shape.
 
@@ -18,11 +19,20 @@ fn inputs(tick: u32) -> Inputs {
     inputs
 }
 
+fn assert_unique_draw_ids(session: &Session<Starter>) {
+    let mut out = DrawList::default();
+    <Starter as Game>::draw(session.state(), &mut out);
+    let duplicates = out.duplicate_ids();
+    assert!(duplicates.is_empty(), "duplicate draw ids: {duplicates:?}");
+}
+
 fn run(seed: u32, ticks: u32) -> Session<Starter> {
     let mut session = Session::<Starter>::new(Config::default(), seed, 60).unwrap();
+    assert_unique_draw_ids(&session);
     for tick in 0..ticks {
         session.step(&inputs(tick));
     }
+    assert_unique_draw_ids(&session);
     session
 }
 
