@@ -284,6 +284,18 @@ Ends a session and frees it. Its id is never reused.
 {"response": "closed"}
 ```
 
+## Debug a run
+
+Headless tests and bots use the library, not the commands: `linterna::game::trace` records a run per tick (state hash, chosen JSON-pointer watches, events), `diff_runs` reports the first divergent tick and the differing paths, and `compare_runs` runs two sessions in lockstep and stops at the first difference with the full state diff. `session_with` starts a session from a config with `--set`-style patches (`/p=json`, `+/list/-=json`, `-/list/3`), so an A/B run needs no source edit. The recipe is in the guide's "Debug a run". The session API itself is `game::session::Session` (`crates/game/src/session.rs`; `linterna::prelude::Session` in a game).
+
+To step, hash, `seek` and `fork` a game that lives in its own crate, use its catalog server: a game repository's `cargo xtask mcp` (see above) serves `open`, `step`, `state`, `hash`, `seek`, `fork`, `capture` and `verify` for every game it registers. Register it with an MCP client that has a working directory option, or wrap the launch so the working directory is the game repository. In pi, add to `~/.pi/agent/mcp.json`:
+
+```text
+{"mcpServers": {"linterna": {"command": "sh", "args": ["-c", "cd /path/to/game-repo && exec cargo xtask mcp"]}}}
+```
+
+A game opens there only if its repository's `catalog()` registers it with `Catalog::game::<G>`.
+
 ## Errors
 
 A failed command returns an error with a `code`, a `message` that names the problem, and `valid`, the choices that would have worked (empty when none apply). The REPL answers `{"ok": false, "error": {...}}`; over MCP it is a tool result with `isError: true`, whose text is the message with the valid choices and whose structured content is the error object (each tool's output schema accepts either its response or this error object, so clients that check structured content against the schema accept both); the library returns `Err(AgentError)`.

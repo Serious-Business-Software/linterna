@@ -11129,3 +11129,11 @@ Plan: set the workspace version to 0.8.1 (fix release for the `cargo xtask new` 
 Results: see the commit.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and changelog only, no code"`.
+
+## [OS-18] Debug a run: traces, run diffs, A/B patches
+
+Plan: an AI agent debugging a headless run hand-rolled probes (copied tests, printlns, md5 and diff). Add `game::trace`: a `Bot` trait (any `FnMut(&State) -> Inputs`), `Trace` (per-tick hash, JSON-pointer watches and events), `diff_runs` (first divergent tick and differing paths), `compare_runs` (two sessions in lockstep, stops at the first difference with the full state diff) and `session_with`, which applies new `overrides::apply_patches` (`/p=json` sets, `+/list/-=json` adds, `-/list/3` removes) to a config. Docs: the guide's "Debug a run", the agent interface's "Debug a run" (external game crates already open through their own `cargo xtask mcp`; how to add that to pi), and `AGENTS.md` and `README.md` in the starter so every new game carries the recipe and names the Session API location.
+
+First failing test: `crates/game/tests/run_trace.rs` (no `game::trace` module on the parent, so it does not compile), including `two_runs_differing_by_one_spawn_diverge_at_the_hit` and `the_crate_question_is_answered_by_one_comparison`.
+
+Results: see the commit.

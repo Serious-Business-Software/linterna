@@ -148,6 +148,8 @@ mod repro_review_fixes_r2;
 mod repro_review_fixes_r3;
 #[path = "../rumble_event.rs"]
 mod rumble_event;
+#[path = "../run_trace.rs"]
+mod run_trace;
 #[path = "../safe_view.rs"]
 mod safe_view;
 #[path = "../save_files.rs"]

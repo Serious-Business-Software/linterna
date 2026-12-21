@@ -57,3 +57,52 @@ pub fn apply_overrides(
     }
     Ok(())
 }
+
+/// Like [`apply_overrides`] for A/B runs, with two more forms: `+<pointer>=<json>` adds a value (an object field, an
+/// array item at an index, or `-` for the end of an array) and `-<pointer>` removes one. A plain `<pointer>=<json>` sets.
+pub fn apply_patches(config: &mut serde_json::Value, ops: &[String]) -> Result<(), OverrideError> {
+    use serde_json::Value;
+    for op in ops {
+        let (add, rest) = match op.as_bytes().first() {
+            Some(b'+') => (true, &op[1..]),
+            Some(b'-') => (false, &op[1..]),
+            _ => {
+                apply_overrides(config, std::slice::from_ref(op))?;
+                continue;
+            }
+        };
+        let (path, text) = if add {
+            rest.split_once('=')
+                .ok_or_else(|| OverrideError::NoEquals { item: op.clone() })?
+        } else {
+            (rest, "null")
+        };
+        let value: Value = serde_json::from_str(text).map_err(|e| OverrideError::BadJson {
+            pointer: path.into(),
+            reason: e.to_string(),
+        })?;
+        let missing = || OverrideError::MissingPointer {
+            pointer: path.into(),
+        };
+        let (parent, key) = path.rsplit_once('/').ok_or_else(missing)?;
+        let key = key.replace("~1", "/").replace("~0", "~");
+        match config.pointer_mut(parent).ok_or_else(missing)? {
+            Value::Array(items) => {
+                let at = if add && key == "-" {
+                    Some(items.len())
+                } else {
+                    key.parse::<usize>().ok()
+                };
+                match at {
+                    Some(i) if add && i <= items.len() => items.insert(i, value),
+                    Some(i) if !add && i < items.len() => drop(items.remove(i)),
+                    _ => return Err(missing()),
+                }
+            }
+            Value::Object(fields) if add => drop(fields.insert(key, value)),
+            Value::Object(fields) if fields.contains_key(&key) => drop(fields.remove(&key)),
+            _ => return Err(missing()),
+        }
+    }
+    Ok(())
+}
