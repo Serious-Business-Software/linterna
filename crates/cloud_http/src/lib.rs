@@ -158,12 +158,15 @@ impl HttpBackend {
         if (200..300).contains(&status) || status == 404 {
             return Ok(resp);
         }
-        let text = resp
-            .body_mut()
-            .with_config()
-            .limit(MAX_BODY)
-            .read_to_string()
-            .unwrap_or_default();
+        let text = if resp.body().content_length().is_some_and(|n| n > MAX_BODY) {
+            String::new()
+        } else {
+            resp.body_mut()
+                .with_config()
+                .limit(MAX_BODY)
+                .read_to_string()
+                .unwrap_or_default()
+        };
         let failure: Failure = serde_json::from_str(&text).unwrap_or_default();
         Err(match (status, failure.error.as_str()) {
             (401 | 403, _) => CloudError::Unauthorized,
@@ -213,19 +216,32 @@ fn plain(name: &str) -> Result<&str, CloudError> {
     }
 }
 
+fn read_bytes(resp: &mut Response) -> Result<Vec<u8>, CloudError> {
+    if resp.body().content_length().is_some_and(|n| n > MAX_BODY) {
+        return Err(CloudError::TooLarge { max: MAX_BODY });
+    }
+    resp.body_mut()
+        .with_config()
+        .limit(MAX_BODY)
+        .read_to_vec()
+        .map_err(body_error)
+}
+
+fn body_error(err: ureq::Error) -> CloudError {
+    match err {
+        ureq::Error::BodyExceedsLimit(max) => CloudError::TooLarge { max },
+        other => CloudError::Unavailable(other.to_string()),
+    }
+}
+
 fn json<T: serde::de::DeserializeOwned>(mut resp: Response) -> Result<T, CloudError> {
     if resp.status().as_u16() == 404 {
         return Err(CloudError::Other(
             "the server does not speak the protocol (404)".into(),
         ));
     }
-    let text = resp
-        .body_mut()
-        .with_config()
-        .limit(MAX_BODY)
-        .read_to_string();
-    let text = text.map_err(|e| CloudError::Unavailable(e.to_string()))?;
-    serde_json::from_str(&text).map_err(|e| CloudError::Other(format!("a malformed reply: {e}")))
+    let bytes = read_bytes(&mut resp)?;
+    serde_json::from_slice(&bytes).map_err(|e| CloudError::Other(format!("a malformed reply: {e}")))
 }
 
 fn header<'a>(resp: &'a Response, name: &str) -> Result<&'a str, CloudError> {
@@ -277,8 +293,7 @@ impl CloudBackend for HttpBackend {
             size: 0,
             tombstone: header(&resp, "X-Tombstone").is_ok_and(|v| v == "1"),
         };
-        let bytes = resp.body_mut().with_config().limit(MAX_BODY).read_to_vec();
-        let bytes = bytes.map_err(|e| CloudError::Unavailable(e.to_string()))?;
+        let bytes = read_bytes(&mut resp)?;
         let meta = SlotMeta {
             size: bytes.len() as u64,
             ..meta

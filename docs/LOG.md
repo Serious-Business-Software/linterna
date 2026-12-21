@@ -11561,3 +11561,15 @@ First failing test: `crates/cloud_saves/tests/prune_and_tombstone_backup.rs`; on
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-65] cloud_http: an answer that is too large fails one slot, not the sync
+
+Plan: a body over `MAX_BODY` is `CloudError::TooLarge`, which sync reports for that slot before it goes on with the others; it was `Unavailable`, which stops the run. One that declares its length is refused before it is read. An error answer keeps the meaning of its status whatever its size.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/cloud_http/tests/oversized_response.rs`; on the parent the healthy slots do not sync.
+
+Results: see the commit.
+
+Gate flags: none.
