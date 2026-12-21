@@ -98,7 +98,21 @@ fn rename(text: &str, name: &str) -> String {
 
 fn manifest(text: &str, name: &str, inside: bool, linterna: &Path) -> String {
     let mut lines: Vec<String> = Vec::new();
+    let mut harness = false;
     for line in text.lines() {
+        // The starter merges its tests into one binary through `tests/suite`, which is not copied: the new game
+        // keeps cargo's automatic discovery, so `tests/<name>.rs` runs as it stands.
+        if line == "[[test]]" {
+            harness = true;
+            continue;
+        }
+        if harness && !line.is_empty() && !line.starts_with('[') {
+            continue;
+        }
+        harness = false;
+        if line == "autotests = false" {
+            continue;
+        }
         if line.starts_with("description = ") {
             lines.push(format!(
                 "description = \"The {name} game, made with Linterna.\""

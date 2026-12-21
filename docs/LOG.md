@@ -11111,3 +11111,13 @@ Results: see the commit.
 Plan: set the workspace version to 0.8.0 (the first public tag; v0.7.0 has no license files) and update `Cargo.lock`. The launch checklist's history command now lists the private games and plan documents to drop and says to push only the `v0.8.0` tag.
 
 Results: see the commit.
+
+## [OS-13] A new game's tests run
+
+Plan: `cargo xtask new` copied the starter's manifest, which sets `autotests = false` and names a merged harness at `tests/suite/main.rs`, but skips the starter's `tests/` folder and writes the game-agnostic tests as `tests/<name>.rs`. The harness was never copied, so `cargo test -p <name>` failed on a fresh game (found in v0.8.0). The generated manifest now drops `autotests = false` and the `[[test]]` entry, so cargo finds `tests/<name>.rs` itself, in both generator modes.
+
+First failing test: `xtask/tests/new_game_tests_run.rs` (`a_standalone_game_manifest_finds_its_test_file`, `a_game_made_in_the_workspace_leaves_test_discovery_automatic`, `a_standalone_game_runs_its_tests_and_they_pass`); red on the parent by assertion. Each call uses its own scratch directory.
+
+Results: see the commit.
+
+Gate flags: `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
