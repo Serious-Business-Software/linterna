@@ -1090,7 +1090,19 @@ let clicked = grid.hex_at(cursor);                              // exact, for an
 draw_hex_tiles(&map, grid, min, max, &sheet, art, out)?;        // HexArt can rise above its cell
 ```
 
-`Hex` also has `neighbors`, `distance`, `ring`, `within` and `line_to`, and `HexGrid` has `center` and `corners`. `TiledMap` reads isometric and hexagonal maps: check `map.orientation`, then build the grid with `map.iso_grid()` or `map.hex_grid()` (in Tiled pixels, side length included). Staggered isometric maps are not supported.
+`Hex` also has `neighbors`, `distance`, `ring`, `within` and `line_to`, and `HexGrid` has `center` and `corners`. `TiledMap` reads isometric, staggered isometric and hexagonal maps: check `map.orientation`, then build the grid with `map.iso_grid()`, `map.staggered_iso_grid()` (drawn with `draw_staggered_iso_tiles`) or `map.hex_grid()` (in Tiled pixels, side length included).
+
+A staggered map stores its tiles by staggered column and row, so tiles that touch on screen are often not neighbours in the map, and the square-grid queries (`find_path`, `line_of_sight` and the rest) give wrong answers on it. `grid.neighbors(at)` gives the four tiles that share an edge. To use the square-grid queries, copy each tile to `grid.to_iso(at)` in a second `TileMap`: with `grid.iso()` that is an ordinary isometric map that draws in the same place, and `grid.from_iso` leads back.
+
+Objects of a staggered map keep Tiled's pixel positions, measured down from the top left corner of the map, while the grid has the top corner of tile (0, 0) at the origin. Import with `TiledUnits::World` and convert a point `(x, y)` to draw space, where `half_w` and `half_h` are half the tile size:
+
+| Stagger axis and index | Draw position |
+|---|---|
+| Y odd, X odd | `(x - half_w, -y)` |
+| Y even | `(x - 2 * half_w, -y)` |
+| X even | `(x - half_w, half_h - y)` |
+
+`grid.tile_at` then gives the tile under the object.
 
 ## Procedural levels from room templates
 

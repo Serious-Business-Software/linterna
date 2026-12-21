@@ -11609,3 +11609,15 @@ First failing test: `crates/cloud_http/tests/link_code_entropy.rs`; on the paren
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-69] world: staggered isometric maps
+
+Plan: read Tiled's `staggered` maps (`staggeraxis` and `staggerindex`, all four layouts) and draw, pick and step on them. `StaggeredIsoGrid` turns a staggered column and row into the coordinate of an ordinary `IsoGrid` and back with integer math, `TiledMap::staggered_iso_grid` builds it, and `draw_staggered_iso_tiles` draws back to front. The guide says how to place a staggered map's objects and why the square-grid queries need the unstaggered copy.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/world/tests/tiled_staggered_iso.rs`; on the parent it does not compile, as `StaggeredIsoGrid` does not exist.
+
+Results: every tile centre matches Tiled's own layout in all four cases.
+
+Gate flags: none.

@@ -31,6 +31,7 @@ mod shape_draw;
 mod shape_index;
 mod shape_layer;
 pub mod shapes;
+mod staggered_iso;
 mod state;
 pub mod stream;
 mod sweep;
@@ -68,6 +69,10 @@ pub use path::{
 };
 pub use ray::{MAX_RAY_DELTA, RayHit, ViewCone, in_view_cone, line_of_sight, raycast};
 pub use regions::{MAX_REGION_CELLS, StepField};
+pub use staggered_iso::{
+    StaggerAxis, StaggerIndex, StaggeredIsoGrid, draw_staggered_iso_tiles,
+    staggered_iso_tile_sprite,
+};
 pub use state::{ChunkChange, DiffError, TileMapDiff};
 pub use sweep::{BoxMove, MAX_SWEEP_DELTA, SweepResult, move_box, sweep_aabb};
 pub use tile_base::{MAX_BASE_CHUNKS, TileBase, TileMapDiffV2};

@@ -1,4 +1,4 @@
-//! Tiled `.tmj` JSON import for orthogonal, isometric and hexagonal maps.
+//! Tiled `.tmj` JSON import for orthogonal, isometric, staggered isometric and hexagonal maps.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -10,7 +10,8 @@ use super::{
     ImportError, MapObject, MapPoint, ObjectShape, PropertyMap, TileTransform, parse_value,
 };
 use crate::{
-    Chunk, ChunkCoord, HexGrid, HexOffset, HexOrientation, IsoGrid, Tile, TileCoord, TileMap,
+    Chunk, ChunkCoord, HexGrid, HexOffset, HexOrientation, IsoGrid, StaggerAxis, StaggerIndex,
+    StaggeredIsoGrid, Tile, TileCoord, TileMap,
 };
 
 /// A tileset referenced by a Tiled map, with the `first_gid` that selects it.
@@ -64,6 +65,11 @@ pub enum TiledOrientation {
     /// Diamonds: column `x` runs down to the right and row `y` down to the left, as
     /// [`IsoGrid`] draws them.
     Isometric,
+    /// Staggered diamonds stored by offset column and row, as [`StaggeredIsoGrid`] draws them.
+    Staggered {
+        axis: StaggerAxis,
+        index: StaggerIndex,
+    },
     /// Hexagons stored by offset column and row, as a [`HexGrid`] with this layout stores them.
     /// `side_length` is Tiled's `hexsidelength` in pixels.
     Hexagonal {
@@ -533,6 +539,20 @@ impl TiledMap {
         ))
     }
 
+    /// The [`StaggeredIsoGrid`] of a staggered isometric map, in Tiled pixels, or `None` for
+    /// other orientations or tiles too large for `Fx`.
+    pub fn staggered_iso_grid(&self) -> Option<StaggeredIsoGrid> {
+        let TiledOrientation::Staggered { axis, index } = self.orientation else {
+            return None;
+        };
+        Some(StaggeredIsoGrid::new(
+            axis,
+            index,
+            pixels(self.tile_width)?,
+            pixels(self.tile_height)?,
+        ))
+    }
+
     /// The [`HexGrid`] of a hexagonal map, in Tiled pixels with its side length, or `None` for
     /// other orientations or tiles too large for `Fx`.
     pub fn hex_grid(&self) -> Option<HexGrid> {
@@ -567,6 +587,29 @@ fn parse_orientation(raw: &RawMap) -> Result<TiledOrientation, ImportError> {
     match orientation {
         "orthogonal" => Ok(TiledOrientation::Orthogonal),
         "isometric" => Ok(TiledOrientation::Isometric),
+        "staggered" => {
+            let axis = match raw.staggeraxis.as_deref() {
+                Some("y") => StaggerAxis::Y,
+                Some("x") => StaggerAxis::X,
+                other => {
+                    let msg = format!(
+                        "staggered orientation needs staggeraxis \"x\" or \"y\", got {other:?}"
+                    );
+                    return Err(ImportError::new("map", msg));
+                }
+            };
+            let index = match raw.staggerindex.as_deref() {
+                Some("odd") => StaggerIndex::Odd,
+                Some("even") => StaggerIndex::Even,
+                other => {
+                    let msg = format!(
+                        "staggered orientation needs staggerindex \"odd\" or \"even\", got {other:?}"
+                    );
+                    return Err(ImportError::new("map", msg));
+                }
+            };
+            Ok(TiledOrientation::Staggered { axis, index })
+        }
         "hexagonal" => {
             let orientation = match raw.staggeraxis.as_deref() {
                 Some("y") => HexOrientation::PointyTop,

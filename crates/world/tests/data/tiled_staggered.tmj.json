@@ -1,0 +1,43 @@
+{
+  "height": 4,
+  "width": 3,
+  "infinite": false,
+  "orientation": "staggered",
+  "renderorder": "right-down",
+  "staggeraxis": "y",
+  "staggerindex": "odd",
+  "tiledversion": "1.10.2",
+  "tileheight": 32,
+  "tilewidth": 64,
+  "type": "map",
+  "version": "1.10",
+  "tilesets": [
+    {"firstgid": 1, "name": "iso", "tilewidth": 64, "tileheight": 64, "tilecount": 4, "columns": 4}
+  ],
+  "layers": [
+    {
+      "data": [
+        1, 2, 1,
+        3, 1, 1,
+        1, 4, 1,
+        1, 1, 2
+      ],
+      "height": 4,
+      "id": 1,
+      "name": "Ground",
+      "type": "tilelayer",
+      "width": 3,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "id": 2,
+      "name": "Markers",
+      "type": "objectgroup",
+      "objects": [
+        {"id": 1, "name": "spawn", "type": "marker", "x": 96, "y": 48, "width": 0, "height": 0, "point": true},
+        {"id": 2, "name": "zone", "type": "area", "x": 64, "y": 32, "width": 128, "height": 64}
+      ]
+    }
+  ]
+}

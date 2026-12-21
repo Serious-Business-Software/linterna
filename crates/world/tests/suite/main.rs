@@ -176,6 +176,8 @@ mod tiled_finite_layers;
 mod tiled_iso_hex;
 #[path = "../tiled_objects.rs"]
 mod tiled_objects;
+#[path = "../tiled_staggered_iso.rs"]
+mod tiled_staggered_iso;
 #[path = "../tiled_tiles.rs"]
 mod tiled_tiles;
 #[path = "../tiled_transform_rotation.rs"]
