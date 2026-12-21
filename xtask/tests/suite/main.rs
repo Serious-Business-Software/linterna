@@ -24,6 +24,8 @@ mod assets_pack;
 mod audio_encode;
 #[path = "../bundle.rs"]
 mod bundle;
+#[path = "../bundle_games.rs"]
+mod bundle_games;
 #[path = "../clip_command.rs"]
 mod clip_command;
 #[path = "../downstream.rs"]

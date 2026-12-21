@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use xtask::Tier;
-use xtask::bundle::{Game, Target};
+use xtask::bundle::Target;
 use xtask::gate::{self, GateArgs};
 
 #[derive(Parser)]
@@ -20,9 +20,9 @@ enum Command {
     /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
     /// module carrying only that game's code and assets (pong, lantern, playground, teatime).
     Web { game: Option<String> },
-    /// Package one game for macOS or the web.
+    /// Package one game for macOS (pong, lantern, particles) or the web (pong, lantern, playground, teatime).
     Bundle {
-        game: Game,
+        game: String,
         #[arg(long, value_enum)]
         target: Target,
     },
@@ -237,7 +237,7 @@ fn main() -> anyhow::Result<ExitCode> {
         }
         Command::Bundle { game, target } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-            xtask::bundle::build(root, game, target)?;
+            xtask::bundle::build_named(root, &game, target)?;
             true
         }
         Command::Ios {

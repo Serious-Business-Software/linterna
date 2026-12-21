@@ -11585,3 +11585,15 @@ First failing test: `crates/app/tests/pack_cli.rs`; on the parent it does not co
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-67] xtask: bundle every Mac and browser game
+
+Plan: `cargo xtask bundle` takes every game the Mac app holds (`particles` was missing) and every browser game (`playground` and `teatime` were missing), with all the files of its page. `xtask::bundle::Game` and its callers stay as they were.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `xtask/tests/bundle_games.rs`; on the parent it does not compile, as `build_named` and `valid_games` do not exist.
+
+Results: see the commit.
+
+Gate flags: none.

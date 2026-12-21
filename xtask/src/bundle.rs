@@ -8,10 +8,32 @@ use std::process::{Command, Stdio};
 use std::str::FromStr;
 
 const MACOS_MIN_VERSION: &str = "13.0";
+const WEB_README_FILE: &str = "README.md";
 const WEB_README: &str = "# Serving the game\n\n\
     Serve this directory over HTTP(S) and open `index.html` through the server. \
     Configure the server to send `.wasm` files with `Content-Type: application/wasm`. \
-    Keep `index.html`, the JavaScript module, and the wasm file together.\n";
+    Keep all files in this directory together.\n";
+
+struct MacGame {
+    slug: &'static str,
+    name: &'static str,
+}
+
+/// The macOS bundled games, matching `crates/app/src/registry.rs::games()`.
+const MAC_GAMES: &[MacGame] = &[
+    MacGame {
+        slug: "pong",
+        name: "Pong",
+    },
+    MacGame {
+        slug: "lantern",
+        name: "Lantern",
+    },
+    MacGame {
+        slug: "particles",
+        name: "Particles",
+    },
+];
 
 #[derive(Clone, Copy)]
 pub enum Game {
@@ -24,13 +46,6 @@ impl Game {
         match self {
             Self::Pong => "pong",
             Self::Lantern => "lantern",
-        }
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Pong => "Pong",
-            Self::Lantern => "Lantern",
         }
     }
 }
@@ -106,37 +121,99 @@ pub fn bundle_identifier(name: &str) -> Option<String> {
     (!suffix.is_empty()).then(|| format!("dev.linterna.{suffix}"))
 }
 
-fn mac_bundle(game: Game) -> PathBuf {
-    Path::new("dist/mac").join(format!("{}.app", game.name()))
+/// The game slugs that can be bundled for `target`.
+pub fn valid_games(target: Target) -> Vec<&'static str> {
+    match target {
+        Target::Mac => MAC_GAMES.iter().map(|game| game.slug).collect(),
+        Target::Web => web::GAMES.iter().map(|game| game.name).collect(),
+    }
 }
 
-fn mac_paths(game: Game) -> [PathBuf; 3] {
+fn mac_game(slug: &str) -> Result<&'static MacGame> {
+    MAC_GAMES
+        .iter()
+        .find(|game| game.slug == slug)
+        .with_context(|| {
+            format!(
+                "unknown macOS game {slug:?}; valid games: {}",
+                valid_games(Target::Mac).join(", ")
+            )
+        })
+}
+
+fn web_game(slug: &str) -> Result<&'static web::WebGame> {
+    web::GAMES
+        .iter()
+        .find(|game| game.name == slug)
+        .with_context(|| {
+            format!(
+                "unknown web game {slug:?}; valid games: {}",
+                valid_games(Target::Web).join(", ")
+            )
+        })
+}
+
+fn mac_bundle(game: &MacGame) -> PathBuf {
+    Path::new("dist/mac").join(format!("{}.app", game.name))
+}
+
+fn mac_paths(game: &MacGame) -> [PathBuf; 3] {
     let contents = mac_bundle(game).join("Contents");
     [
-        contents.join("MacOS").join(game.slug()),
+        contents.join("MacOS").join(game.slug),
         contents.join("Info.plist"),
         contents.join("Resources"),
     ]
 }
 
-fn web_bundle(game: Game) -> PathBuf {
-    Path::new("dist/web-bundle").join(game.slug())
+fn web_bundle(slug: &str) -> PathBuf {
+    Path::new("dist/web-bundle").join(slug)
 }
 
-const WEB_FILES: [&str; 4] = {
-    let [index, js, wasm] = web::OUTPUT_FILES;
-    [index, js, wasm, "README.md"]
-};
+fn web_copy_files(game: &web::WebGame) -> Vec<&'static str> {
+    let [_, js, wasm] = web::OUTPUT_FILES;
+    let mut files: Vec<&'static str> = Vec::with_capacity(game.files.len() + 2);
+    for &(file, _) in game.files {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    for file in [js, wasm] {
+        if !files.contains(&file) {
+            files.push(file);
+        }
+    }
+    files
+}
+
+fn web_bundle_files(game: &web::WebGame) -> Vec<&'static str> {
+    let mut files = web_copy_files(game);
+    if !files.contains(&WEB_README_FILE) {
+        files.push(WEB_README_FILE);
+    }
+    files
+}
+
+/// The bundle's file paths relative to the workspace root for `slug` on `target`, including the macOS resource
+/// directory.
+pub fn bundle_paths_for(slug: &str, target: Target) -> Result<Vec<PathBuf>> {
+    match target {
+        Target::Mac => Ok(mac_paths(mac_game(slug)?).into()),
+        Target::Web => {
+            let game = web_game(slug)?;
+            let dir = web_bundle(game.name);
+            Ok(web_bundle_files(game)
+                .into_iter()
+                .map(|file| dir.join(file))
+                .collect())
+        }
+    }
+}
 
 /// The bundle's file paths relative to the workspace root, including the macOS resource directory.
 pub fn bundle_paths(game: Game, target: Target) -> Vec<PathBuf> {
-    match target {
-        Target::Mac => mac_paths(game).into(),
-        Target::Web => {
-            let dir = web_bundle(game);
-            WEB_FILES.map(|file| dir.join(file)).into()
-        }
-    }
+    bundle_paths_for(game.slug(), target)
+        .expect("every legacy Game variant is valid for macOS and web bundles")
 }
 
 fn build_linterna(root: &Path) -> Result<PathBuf> {
@@ -171,17 +248,15 @@ fn build_linterna(root: &Path) -> Result<PathBuf> {
         .context("Cargo did not report the linterna executable")
 }
 
-fn build_mac(root: &Path, game: Game) -> Result<()> {
-    if !cfg!(target_os = "macos") {
-        bail!("bundling for macOS requires a macOS host");
-    }
-    let binary = build_linterna(root)?;
+/// Writes the macOS `.app` bundle for `slug` using the compiled `binary` and returns the `.app` directory.
+pub fn write_mac_bundle(root: &Path, slug: &str, binary: &Path) -> Result<PathBuf> {
+    let game = mac_game(slug)?;
     let [executable, plist, resources] = mac_paths(game).map(|path| root.join(path));
-    let identifier = bundle_identifier(game.name()).context("game has no bundle identifier")?;
+    let identifier = bundle_identifier(game.name).context("game has no bundle identifier")?;
     let info = InfoPlist {
-        name: game.name(),
+        name: game.name,
         identifier: &identifier,
-        executable: game.slug(),
+        executable: game.slug,
         version: env!("CARGO_PKG_VERSION"),
     };
     fs::create_dir_all(&resources)?;
@@ -194,31 +269,61 @@ fn build_mac(root: &Path, game: Game) -> Result<()> {
     }
     copied.with_context(|| format!("installing {}", executable.display()))?;
     fs::write(plist, info.to_xml())?;
-    println!("wrote {}", root.join(mac_bundle(game)).display());
+    Ok(root.join(mac_bundle(game)))
+}
+
+fn build_mac_named(root: &Path, slug: &str) -> Result<()> {
+    let game = mac_game(slug)?;
+    if !cfg!(target_os = "macos") {
+        bail!("bundling for macOS requires a macOS host");
+    }
+    let binary = build_linterna(root)?;
+    let app = write_mac_bundle(root, game.slug, &binary)?;
+    println!("wrote {}", app.display());
     println!(
         "Distribution signing and notarization require the owner's certificates and were skipped."
     );
     Ok(())
 }
 
-fn build_web(root: &Path, game: Game) -> Result<()> {
-    web::build_game(root, game.slug())?;
-    let source = root.join("dist/web").join(game.slug());
-    let destination = root.join(web_bundle(game));
-    let [index, js, wasm, readme] = WEB_FILES;
+/// Copies the built browser artifacts for `slug` from `dist/web/<slug>` into `dist/web-bundle/<slug>` and writes its
+/// README, returning the bundle directory.
+pub fn stage_web_bundle(root: &Path, slug: &str) -> Result<PathBuf> {
+    let game = web_game(slug)?;
+    let source = root.join("dist/web").join(game.name);
+    let destination = root.join(web_bundle(game.name));
     fs::create_dir_all(&destination)?;
-    for file in [index, js, wasm] {
-        fs::copy(source.join(file), destination.join(file))
+    let copy_files = web_copy_files(game);
+    for &file in &copy_files {
+        let dest = destination.join(file);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::copy(source.join(file), &dest)
             .with_context(|| format!("copying {file} from {}", source.display()))?;
     }
-    fs::write(destination.join(readme), WEB_README)?;
+    if !copy_files.contains(&WEB_README_FILE) {
+        fs::write(destination.join(WEB_README_FILE), WEB_README)?;
+    }
+    Ok(destination)
+}
+
+fn build_web_named(root: &Path, slug: &str) -> Result<()> {
+    let game = web_game(slug)?;
+    web::build_game(root, game.name)?;
+    let destination = stage_web_bundle(root, game.name)?;
     println!("wrote {}", destination.display());
     Ok(())
 }
 
-pub fn build(root: &Path, game: Game, target: Target) -> Result<()> {
+/// Builds and writes the bundle for `slug` on `target`.
+pub fn build_named(root: &Path, slug: &str, target: Target) -> Result<()> {
     match target {
-        Target::Mac => build_mac(root, game),
-        Target::Web => build_web(root, game),
+        Target::Mac => build_mac_named(root, slug),
+        Target::Web => build_web_named(root, slug),
     }
+}
+
+pub fn build(root: &Path, game: Game, target: Target) -> Result<()> {
+    build_named(root, game.slug(), target)
 }
