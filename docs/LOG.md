@@ -11833,3 +11833,13 @@ First failing test: `xtask/tests/web_garden_page.rs`, which fails on the parent 
 Results: played by hand in headless Chromium 158 on WebGL2 from `cargo xtask web garden --test-store`: watering, the shop, the pretend store's sheet, an unlock and a consumable bought, and both still there after the page was loaded again.
 
 Gate flags: `--allow-protected-edits` for `crates/web/Cargo.toml` and `xtask/tests/bundle_games.rs` (its list of browser games gains `garden`).
+
+## [HS-10d] Review: one ledger for a game that is open twice, and safer edges
+
+Plan: a fresh review of HS-1 to HS-10c found cases the steps missed. In the store: two tabs or windows of a game each kept the ledger in memory and wrote all of it, so one undid the other's purchase or both spent the same units; now every change starts by merging what was written since (`Ledger::merge`). A ledger that could not be read was replaced by an empty one; now it is left alone, nothing is finished, and it is tried again. The pretend store used a refunded purchase's number again, so buying the same thing once more gave nothing; it now counts purchases, reads its player again before each request, and lists what is owned when a subscription replaces another. A product the store does not list has no price, so it cannot be bought, and is logged once. Coming back to the app while the store is out of reach asks it at once. "You have not been charged" is no longer said, because after ten minutes without an answer it may not be true. In the host: a device clock set back stopped every timer until it caught up, and a talkative service could keep the next one from being heard.
+
+First failing test: `crates/store/tests/shared_ledger.rs`, which does not compile on the parent because `Ledger::merge` is missing, and `crates/services/tests/host_time.rs`, which fails there on both tests.
+
+Results: a purchase in one window survives a refresh in the other, five units can be spent once, an unreadable ledger keeps its balance and gets the new purchase when it can be read, and a second purchase after a refund counts.
+
+Gate flags: none.

@@ -79,7 +79,7 @@ impl Words {
             Outcome::Restored => "Your purchases are back.".into(),
             Outcome::NothingToRestore => "There is nothing to restore.".into(),
             Outcome::Pending => "It is yours as soon as the purchase is approved.".into(),
-            Outcome::Failed => "That did not work, and you have not been charged.".into(),
+            Outcome::Failed => "That did not go through.".into(),
             Outcome::Unavailable => self.unavailable.clone(),
         })
     }

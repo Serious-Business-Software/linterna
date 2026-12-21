@@ -12,8 +12,12 @@ pub struct ServiceHost {
     book: SignalBook,
     /// What a session that just started still has to hear.
     retell: VecDeque<Signal>,
-    /// The latest time a runner gave, so a clock set back does not reach a service.
+    /// The time services are told. It goes on from here when the device's clock is set back.
     now_ms: u64,
+    /// What the device's clock said last.
+    clock_ms: u64,
+    /// The service to ask first, the one after the last that spoke, so that none keeps another from being heard.
+    turn: usize,
 }
 
 impl ServiceHost {
@@ -73,7 +77,8 @@ impl ServiceHost {
     }
 
     fn at(&mut self, now_ms: u64) -> u64 {
-        self.now_ms = self.now_ms.max(now_ms);
+        self.now_ms += now_ms.saturating_sub(self.clock_ms);
+        self.clock_ms = now_ms;
         self.now_ms
     }
 
@@ -89,13 +94,16 @@ impl ServiceHost {
         }
     }
 
-    /// The signal for the next tick's inputs. Services are asked in the order they were added, one signal a tick.
+    /// The signal for the next tick's inputs. Services take turns, one signal a tick.
     pub fn next(&mut self, now_ms: u64) -> Option<Signal> {
         if let Some(signal) = self.retell.pop_front() {
             return Some(signal);
         }
         let now_ms = self.at(now_ms);
-        let signal = self.services.iter_mut().find_map(|s| s.poll(now_ms))?;
+        let count = self.services.len();
+        let mut order = (0..count).map(|i| (self.turn + i) % count);
+        let (spoke, signal) = order.find_map(|i| Some((i, self.services[i].poll(now_ms)?)))?;
+        self.turn = spoke + 1;
         self.book.note(signal);
         Some(signal)
     }

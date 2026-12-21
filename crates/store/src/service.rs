@@ -35,6 +35,8 @@ pub struct StoreService {
     look_at_ms: u64,
     /// The ledger has changes that could not be written yet.
     unsaved: bool,
+    /// The written ledger could not be read, so it must not be replaced.
+    unread: bool,
     saving: Retry,
     finishing: Retry,
     reaching: Retry,
@@ -60,15 +62,14 @@ impl StoreService {
         game: &str,
         products: &'static [Product],
         backend: impl StoreBackend + 'static,
-        mut slots: impl SaveStore + Send + 'static,
+        slots: impl SaveStore + Send + 'static,
     ) -> StoreService {
-        let (ledger, problem) = Ledger::load(&mut slots, game);
-        StoreService {
+        let mut service = StoreService {
             game: game.into(),
             products,
             backend: Box::new(backend),
             slots: Box::new(slots),
-            ledger,
+            ledger: Ledger::default(),
             listings: BTreeMap::new(),
             reach: Reach::New,
             heard: [false; 2],
@@ -77,12 +78,15 @@ impl StoreService {
             results: VecDeque::new(),
             look_at_ms: 0,
             unsaved: false,
+            unread: false,
             saving: Retry::after(1_000),
             finishing: Retry::after(5_000),
             reaching: Retry::after(30_000),
-            problems: problem.into_iter().collect(),
+            problems: Vec::new(),
             strangers: BTreeSet::new(),
-        }
+        };
+        service.catch_up();
+        service
     }
 
     fn index(&self, product: &str) -> Option<u32> {
@@ -141,6 +145,10 @@ impl StoreService {
             _ if self.reach != Reach::Ready => return self.tell(product, Outcome::Unavailable),
             _ if self.current.is_some() => return self.tell(product, Outcome::Failed),
             Some(None) => return self.tell(product, Outcome::Failed),
+            // Without a listing there is no price to agree to.
+            Some(_) if !product.is_some_and(|p| self.listings.contains_key(&p)) => {
+                return self.tell(product, Outcome::Failed);
+            }
             Some(Some(p)) if self.ledger.owns(p, now_ms) => {
                 return self.tell(product, Outcome::Purchased);
             }
@@ -169,8 +177,29 @@ impl StoreService {
         self.backend.begin(StoreRequest::Refresh);
     }
 
+    /// Takes in what was written to the ledger since, by the same game in another window or tab. Every change starts
+    /// here, so that neither undoes what the other did.
+    fn catch_up(&mut self) {
+        match Ledger::read(&mut *self.slots, &self.game) {
+            Ok((written, problem)) => {
+                self.problems.extend(problem);
+                self.ledger.merge(written);
+                self.unread = false;
+            }
+            Err(why) => {
+                if !std::mem::replace(&mut self.unread, true) {
+                    self.problems.push(format!("the ledger: {why}"));
+                }
+                self.unsaved = true;
+            }
+        }
+    }
+
     /// Writes the ledger. Until that has worked no purchase is finished, so a crash cannot lose one.
     fn save(&mut self) {
+        if self.unread {
+            return;
+        }
         match self.ledger.save(&mut *self.slots, &self.game) {
             Ok(()) => self.unsaved = false,
             Err(why) => {
@@ -200,6 +229,8 @@ impl StoreService {
             self.reaching.restart(now_ms);
         }
         if self.unsaved && self.saving.due(now_ms) {
+            self.look_at_ms = 0;
+            self.catch_up();
             self.save();
             if !self.unsaved {
                 self.finish_all();
@@ -239,6 +270,7 @@ impl Service for StoreService {
             purchases::SPEND => {
                 let units = u32::try_from(event.value).unwrap_or(0);
                 if let Some(product) = self.product(event.id).filter(|_| units > 0) {
+                    self.catch_up();
                     self.ledger.spend(product.id, units);
                     self.said.remove(&(purchases::BALANCE, event.id));
                     self.save();
@@ -271,9 +303,14 @@ impl Service for StoreService {
         self.results.pop_front()
     }
 
-    fn resumed(&mut self, _: u64) {
-        if self.reach == Reach::Ready {
-            self.backend.begin(StoreRequest::Refresh);
+    fn resumed(&mut self, now_ms: u64) {
+        match self.reach {
+            Reach::Ready => self.backend.begin(StoreRequest::Refresh),
+            Reach::Unavailable => {
+                self.reach_out();
+                self.reaching.restart(now_ms);
+            }
+            Reach::New | Reach::Asked(_) => {}
         }
     }
 

@@ -24,8 +24,10 @@ impl StoreService {
                     .filter_map(|l| Some((known(&l)?, l)))
                     .collect();
                 self.heard[0] = true;
+                self.report_unlisted();
             }
             StoreAnswer::Owned(products) => {
+                self.catch_up();
                 self.ledger.set_owned(products, now_ms);
                 self.save();
                 self.heard[1] = true;
@@ -36,11 +38,13 @@ impl StoreService {
                 quantity,
             } => self.bought(&product, &transaction, quantity, now_ms),
             StoreAnswer::Finished(transaction) => {
+                self.catch_up();
                 self.ledger.finished(&transaction);
                 self.save();
             }
             StoreAnswer::Ended { product, outcome } => self.ended(product, outcome, now_ms),
             StoreAnswer::Refunded(transaction) => {
+                self.catch_up();
                 if self.ledger.refunded(&transaction) {
                     self.save();
                 }
@@ -64,6 +68,17 @@ impl StoreService {
         false
     }
 
+    /// Logs once each product on sale that the store did not list, and so cannot be bought.
+    fn report_unlisted(&mut self) {
+        for (index, p) in (0..).zip(self.products).filter(|(_, p)| !p.retired) {
+            if !self.listings.contains_key(&index) && self.strangers.insert(p.id.into()) {
+                let id = p.id;
+                let problem = format!("the store does not list {id:?}, so it cannot be bought");
+                self.problems.push(problem);
+            }
+        }
+    }
+
     /// Records a paid purchase, then finishes it with the store, then tells the game (rule 11).
     fn bought(&mut self, product: &str, transaction: &TransactionId, quantity: u32, now_ms: u64) {
         let Some(index) = self.index(product) else {
@@ -74,6 +89,7 @@ impl StoreService {
             }
             return;
         };
+        self.catch_up();
         let new = self
             .ledger
             .bought(product, transaction, quantity.max(1), now_ms);

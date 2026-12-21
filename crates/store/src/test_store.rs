@@ -34,10 +34,14 @@ struct Player {
     purchases: Vec<(u32, String, bool)>,
     /// Purchases that wait for an approval.
     pending: Vec<String>,
+    /// How many purchases there ever were: a refunded one's number is not used again.
+    #[serde(default)]
+    bought: u32,
 }
 
 impl TestStore {
-    /// A store with a new player, who owns nothing.
+    /// A store with a new player, who owns nothing. It is for tests: a game that is played again needs
+    /// [`TestStore::kept_in`], since this one's purchases have the same names each time.
     pub fn new() -> TestStore {
         TestStore::default()
     }
@@ -45,15 +49,8 @@ impl TestStore {
     /// A store whose player is kept in a slot of `slots`, so that purchases outlive the game's process.
     pub fn kept_in(slots: impl SaveStore + Send + 'static, game: &str) -> TestStore {
         let slot = format!("linterna-test-{}", crate::Ledger::slot(game));
-        let saved = slots.read(&slot).ok().flatten();
         let store = TestStore::default();
-        {
-            let mut inner = store.inner();
-            inner.player = saved
-                .and_then(|t| serde_json::from_str(&t).ok())
-                .unwrap_or_default();
-            inner.kept = Some((Box::new(slots), slot));
-        }
+        store.inner().kept = Some((Box::new(slots), slot));
         store
     }
 
@@ -70,12 +67,12 @@ impl TestStore {
 
     /// Ends the purchase that is waiting. Nothing if there is none.
     pub fn answer(&self, outcome: Outcome) {
-        self.inner().answer(outcome);
+        self.player().answer(outcome);
     }
 
     /// Approves every purchase that ended as [`Outcome::Pending`].
     pub fn approve_pending(&self) {
-        let mut inner = self.inner();
+        let mut inner = self.player();
         for product in std::mem::take(&mut inner.player.pending) {
             inner.pay(product);
         }
@@ -83,7 +80,7 @@ impl TestStore {
 
     /// Gives the money for every purchase of a product back.
     pub fn refund(&self, product: &str) {
-        let mut inner = self.inner();
+        let mut inner = self.player();
         let ours = |p: &(u32, String, bool)| p.1 == product;
         let refunded: Vec<_> = inner.player.purchases.extract_if(.., |p| ours(p)).collect();
         inner
@@ -94,7 +91,7 @@ impl TestStore {
 
     /// Ends a subscription.
     pub fn expire(&self, product: &str) {
-        self.inner().lose(product);
+        self.player().lose(product);
     }
 
     /// Cuts the store off, or brings it back.
@@ -104,6 +101,18 @@ impl TestStore {
 
     fn inner(&self) -> MutexGuard<'_, Inner> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// [`TestStore::inner`] with the player as another window or tab may have left them.
+    fn player(&self) -> MutexGuard<'_, Inner> {
+        let mut inner = self.inner();
+        if let Some((slots, slot)) = &inner.kept
+            && let Ok(Some(text)) = slots.read(slot)
+            && let Ok(player) = serde_json::from_str(&text)
+        {
+            inner.player = player;
+        }
+        inner
     }
 }
 
@@ -187,9 +196,11 @@ impl Inner {
         if sold.is_none_or(|p| p.kind != ProductKind::Consumable) {
             self.player.owned.insert(product.clone());
         }
-        let number = self.player.purchases.last().map_or(1, |p| p.0 + 1);
+        self.player.bought += 1;
+        let number = self.player.bought;
         self.player.purchases.push((number, product, false));
         self.keep();
+        self.list();
         self.deliver();
     }
 
@@ -219,8 +230,10 @@ impl Inner {
         if let Some((slots, slot)) = &mut self.kept
             && let Ok(text) = serde_json::to_string(&self.player)
         {
-            // A pretend purchase that is lost costs nobody anything.
-            let _ = slots.write(slot, &text);
+            // A player who can't be kept lives as long as the game: a lost pretend purchase costs nobody anything.
+            if slots.write(slot, &text).is_err() {
+                self.kept = None;
+            }
         }
     }
 }
@@ -231,7 +244,7 @@ impl StoreBackend for TestStore {
     }
 
     fn begin(&mut self, request: StoreRequest) {
-        let mut inner = self.inner();
+        let mut inner = self.player();
         if inner.offline {
             let why = "the pretend store is offline".into();
             return inner.answers.push_back(StoreAnswer::Unavailable(why));

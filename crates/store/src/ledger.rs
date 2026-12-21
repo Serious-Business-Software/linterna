@@ -44,25 +44,49 @@ impl Ledger {
     /// `game`'s ledger in `slots`; an empty one if there is none. One that is damaged is set aside under a new
     /// name, and the text returned with the empty ledger says so.
     pub fn load(slots: &mut dyn SaveStore, game: &str) -> (Ledger, Option<String>) {
+        Ledger::read(slots, game)
+            .unwrap_or_else(|why| (Ledger::default(), Some(format!("the ledger: {why}"))))
+    }
+
+    /// [`Ledger::load`], with an error when there is a ledger that could be neither read nor set aside, and so must
+    /// not be replaced.
+    pub(crate) fn read(
+        slots: &mut dyn SaveStore,
+        game: &str,
+    ) -> Result<(Ledger, Option<String>), String> {
         let slot = Ledger::slot(game);
-        let text = match slots.read(&slot) {
-            Ok(None) => return (Ledger::default(), None),
-            Ok(Some(text)) => text,
-            Err(why) => return (Ledger::default(), Some(format!("the ledger: {why}"))),
+        let Some(text) = slots.read(&slot)? else {
+            return Ok((Ledger::default(), None));
         };
         if sealed_hash(&text).is_some()
             && let Ok(ledger) = serde_json::from_str(&text)
         {
-            return (ledger, None);
+            return Ok((ledger, None));
         }
-        let problem = match set_aside(slots, &slot, &text) {
-            Ok(aside) => format!(
-                "the ledger is damaged and was set aside as {aside}: unlocks and subscriptions come back from the \
-                 store, but balances do not"
-            ),
-            Err(why) => format!("the ledger is damaged and could not be set aside: {why}"),
-        };
-        (Ledger::default(), Some(problem))
+        let aside = set_aside(slots, &slot, &text)
+            .map_err(|why| format!("damaged, and could not be set aside: {why}"))?;
+        let problem = format!(
+            "the ledger is damaged and was set aside as {aside}: unlocks and subscriptions come back from the store, \
+             but balances do not"
+        );
+        Ok((Ledger::default(), Some(problem)))
+    }
+
+    /// Takes in what another copy of this ledger knows, such as the one that the same game in another window or tab
+    /// has written since: every transaction of either, the most that was spent, and the newer list of what is owned.
+    pub fn merge(&mut self, other: Ledger) {
+        for (id, theirs) in other.transactions {
+            let ours = self.transactions.entry(id).or_insert(theirs.clone());
+            ours.finished |= theirs.finished;
+            ours.refunded |= theirs.refunded;
+        }
+        for (product, units) in other.spent {
+            let ours = self.spent.entry(product).or_default();
+            *ours = units.max(*ours);
+        }
+        if other.checked_at_ms > self.checked_at_ms {
+            self.set_owned(other.owned.into_iter().collect(), other.checked_at_ms);
+        }
     }
 
     /// Replaces `game`'s ledger in `slots` in one step.
