@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{DISPLAY}</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { height: 100%; margin: 0; background: #0d0e14; color: #e8e8ee; font: 16px/1.5 system-ui, sans-serif; }
+  canvas { width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
+  .overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 16px; }
+  .overlay[hidden] { display: none; }
+  button { font: inherit; font-size: 1.25rem; padding: 8px 24px; color: inherit; background: #2a2c3a; border: 1px solid #9a9aa8; border-radius: 4px; cursor: pointer; }
+</style>
+</head>
+<body>
+<!-- {DISPLAY}'s page, written once by `cargo xtask release`. It is yours to change: a release copies this folder as it is. -->
+<canvas id="game" tabindex="0"></canvas>
+<div id="cover" class="overlay"><button id="play" type="button" disabled>Loading</button></div>
+<div id="fallback" class="overlay" role="alert" hidden></div>
+<script type="module">
+  import init, { start } from "./linterna_web.js";
+  const $ = (id) => document.getElementById(id);
+  const fail = (e) => {
+    $("cover").hidden = true;
+    $("fallback").textContent = "This browser cannot run the game: it needs WebGPU or WebGL2. " + e;
+    $("fallback").hidden = false;
+  };
+  try {
+    await init();
+    $("play").disabled = false;
+    $("play").textContent = "Play";
+  } catch (e) {
+    fail(e);
+  }
+  $("play").addEventListener("click", () => {
+    $("cover").hidden = true;
+    try {
+      start("game", "{PACKAGE}", crypto.getRandomValues(new Uint32Array(1))[0], []);
+      $("game").focus();
+    } catch (e) {
+      fail(e);
+    }
+  });
+</script>
+</body>
+</html>

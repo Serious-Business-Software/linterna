@@ -10,6 +10,7 @@ pub mod conformance;
 mod game;
 mod registry;
 mod release;
+pub mod tools;
 mod version;
 
 pub use game::GameInfo;

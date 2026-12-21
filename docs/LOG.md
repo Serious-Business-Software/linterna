@@ -11224,3 +11224,11 @@ Plan: `builders::conformance::check` tests any builder, in this repository or no
 First failing test: `crates/builders/tests/conformance_kit.rs` (does not compile on the parent: no `builders::conformance`).
 
 Gate flags: none.
+
+## [OS-31] Builders 5: the web project of a game without a web crate
+
+Plan: `build_web::wrapper::write` writes `web/<Name>/`: `rust/`, a crate of its own that registers the game with the web player, and `page/index.html`, written once and then the game's. It depends on the `web` crate from exactly where the game takes `linterna` (`engine_dependency`), because the same commit from another source is another `Game` trait. `web_game`, `web_player` and `web_sounds` under `[package.metadata.linterna]` name the type, the kind of player and the sounds. `builders::tools` answers whether a program or a Rust target is installed.
+
+First failing test: `crates/build_web/tests/wrapper_files.rs` (new crate, so it does not compile on the parent).
+
+Gate flags: `--allow-new-member build_web`.
