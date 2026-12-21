@@ -11208,3 +11208,11 @@ Plan: `GameInfo::load` reads a game's names, folder and `[package.metadata.linte
 First failing test: `crates/builders/tests/shared_version.rs` (does not compile on the parent: no `Bump` or `GameInfo::load`).
 
 Gate flags: none.
+
+## [OS-29] Builders 3: the release driver
+
+Plan: `Builders::release` runs a release from `ReleaseArgs` (`--platform`, `--bump`, `--unsigned`, `--check`): it asks every chosen builder what is missing and reports all of it before touching anything, moves the version if asked, prepares and builds each platform into a staging folder, checks that each builder made and signed what it reports, writes `release.json` (version, build, commit, uncommitted changes, artifacts) and renames the folder to `dist/release/<Name>/<version>-<build>/`. A failure leaves no release folder, and a signed release is never replaced. It uploads nothing and makes no commit or tag.
+
+First failing test: `crates/builders/tests/release_driver.rs` (does not compile on the parent: no `ReleaseArgs`).
+
+Gate flags: none.

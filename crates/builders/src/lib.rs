@@ -8,10 +8,12 @@
 
 mod game;
 mod registry;
+mod release;
 mod version;
 
 pub use game::GameInfo;
 pub use registry::Builders;
+pub use release::ReleaseArgs;
 pub use version::Bump;
 
 use anyhow::Result;
