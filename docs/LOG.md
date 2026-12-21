@@ -11517,3 +11517,11 @@ First failing test: `crates/render/tests/canvas_layered_cameras.rs`; on the pare
 Results: without lights at least 99.5 percent of the pixels are within 4 levels of wgpu's, with or without blend modes. Under a light 96.8 percent are, with a mean difference under 1 level; one camera alone gives 98.7.
 
 Gate flags: none.
+
+## [OS-61] Add optional compact flag to agent save command
+
+Plan: accept an optional `compact` field (`bool` or `null`, validated as `BadInputs` naming `compact` on invalid types) on the agent `save` command in `agent::parse_command`, routed to a `#[serde(skip)]` `Command::SaveCompact` variant when `true` so existing `Command::Save` struct-literal callers and the 18-command/15-response schema counts remain untouched. Serialize with `serde_json::to_string` when compact (pretty-printed otherwise) through the existing atomic `write_replay` path, expose optional `compact` on the MCP `save` tool schema and instructions, and document it in `docs/AGENT-INTERFACE.md`.
+
+First failing test: `crates/agent/tests/save_compact.rs` (failed to compile on parent `75cac198` with E0599 missing `Command::SaveCompact`) and `crates/app/tests/mcp_save_compact.rs` (`mcp_save_schema_exposes_optional_compact_flag_and_rejects_bad_type`, `save_compact_matches_across_library_repl_and_mcp`; 2 failed by assertion on parent).
+
+Gate flags: none.

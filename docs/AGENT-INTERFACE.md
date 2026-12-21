@@ -149,7 +149,7 @@ Per-tick inputs: the fork, now at tick 0, holds the left paddle down for one tic
 
 ### save
 
-Writes a session's replay (game, config, seed, and every tick's input, hash and events) to `path`, which must end in `.json`. It overwrites only a file that is already a game replay. Saves are pretty-printed JSON for now (about 500 bytes per tick); a compact form is deferred.
+Writes a session's replay (game, config, seed, and every tick's input, hash and events) to `path`, which must end in `.json`. It overwrites only a file that is already a game replay. Saves are pretty-printed JSON by default (about 500 bytes per tick); pass `"compact": true` to write compact single-line JSON instead (omitted, `false`, or `null` writes pretty-printed JSON).
 
 ```json
 {"command": "save", "session": "s1", "path": "left-up.json"}

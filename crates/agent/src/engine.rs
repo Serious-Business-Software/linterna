@@ -237,17 +237,8 @@ impl Engine {
                 };
                 Ok(self.adopt(fork, response))
             }
-            Command::Save { session, path } => {
-                let replay = self.session(&session)?.record();
-                let json = serde_json::to_string_pretty(&replay)
-                    .map_err(|e| error(ErrorCode::Replay, e.to_string()))?;
-                let path = self.resolve(&path)?;
-                write_replay(&path, &json)?;
-                Ok(Response::Saved {
-                    path,
-                    ticks: replay.inputs.len() as u32,
-                })
-            }
+            Command::Save { session, path } => self.save(&session, &path, false),
+            Command::SaveCompact { session, path } => self.save(&session, &path, true),
             Command::Load { path, tick } => self.load(&path, tick, progress),
             Command::Verify { path } => self.verify(&path, progress),
             Command::Query {
@@ -387,6 +378,23 @@ impl Engine {
                 e.message
             ),
             ..e
+        })
+    }
+
+    /// Writes a session's replay to `path` as pretty-printed JSON or, when `compact` is set, compact single-line JSON.
+    fn save(&self, session: &str, path: &Path, compact: bool) -> Result<Response, AgentError> {
+        let replay = self.session(session)?.record();
+        let json = if compact {
+            serde_json::to_string(&replay)
+        } else {
+            serde_json::to_string_pretty(&replay)
+        }
+        .map_err(|e| error(ErrorCode::Replay, e.to_string()))?;
+        let path = self.resolve(path)?;
+        write_replay(&path, &json)?;
+        Ok(Response::Saved {
+            path,
+            ticks: replay.inputs.len() as u32,
         })
     }
 

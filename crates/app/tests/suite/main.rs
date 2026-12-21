@@ -142,6 +142,8 @@ mod mcp_output_conformance;
 mod mcp_progress;
 #[path = "../mcp_review.rs"]
 mod mcp_review;
+#[path = "../mcp_save_compact.rs"]
+mod mcp_save_compact;
 #[path = "../mcp_schema_formats.rs"]
 mod mcp_schema_formats;
 #[path = "../mcp_schema_shape.rs"]

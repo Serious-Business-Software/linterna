@@ -62,7 +62,7 @@ pub enum Command {
     Hash { session: String },
     /// Copy a session into a new, independent one.
     Fork { session: String },
-    /// Write a session's replay to a file.
+    /// Write a session's replay to a file, optionally as compact single-line JSON with `compact: true`.
     Save { session: String, path: PathBuf },
     /// Open a session from a replay file, at a tick or at its end.
     Load { path: PathBuf, tick: Option<u32> },
@@ -140,6 +140,9 @@ pub enum Command {
         navigate: Vec<Option<UiDir>>,
         max_events: Option<u32>,
     },
+    /// A `save` with `compact: true`: made by `parse_command`, never read or written as JSON.
+    #[serde(skip)]
+    SaveCompact { session: String, path: PathBuf },
 }
 
 /// The host the `ui` command lays the widgets out for; every field is optional.

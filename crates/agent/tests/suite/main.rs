@@ -98,6 +98,8 @@ mod query_values;
 mod query_when;
 #[path = "../registry.rs"]
 mod registry;
+#[path = "../save_compact.rs"]
+mod save_compact;
 #[path = "../sessions_expose_the_ui_tree.rs"]
 mod sessions_expose_the_ui_tree;
 #[path = "../step_max_events.rs"]

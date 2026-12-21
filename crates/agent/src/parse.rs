@@ -49,6 +49,12 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
     {
         max_events = parse_max_events(&raw)?;
     }
+    let mut compact = false;
+    if name == "save"
+        && let Some(raw) = value.as_object_mut().and_then(|o| o.remove("compact"))
+    {
+        compact = parse_compact(&raw)?;
+    }
     if name == "branch" && navigate.iter().any(Option::is_some) {
         let message =
             "branch inputs cannot navigate (it needs each tick's state); activate a widget by key";
@@ -70,8 +76,21 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
                 max_events,
             }
         }
+        Command::Save { session, path } if compact => Command::SaveCompact { session, path },
         other => other,
     })
+}
+
+fn parse_compact(raw: &Value) -> Result<bool, AgentError> {
+    match raw {
+        Value::Null => Ok(false),
+        Value::Bool(b) => Ok(*b),
+        other => {
+            let message =
+                format!("command \"save\": compact must be a boolean or null, not {other}");
+            Err(bad(message, Vec::new()))
+        }
+    }
 }
 
 fn parse_max_events(raw: &Value) -> Result<Option<u32>, AgentError> {

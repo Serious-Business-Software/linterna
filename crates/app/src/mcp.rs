@@ -48,7 +48,7 @@ four players (the rest are idle), each with optional `axis` [x, y] (each -1..=1,
 slots, each null or [x, y] in -32767..=32767 with positive right and up (a stick aim; [0, 0] records as null). `state` reads the state, whole or at a JSON \
 pointer such as /paddle_y/0; `hash` gives the tick and state hash; `capture` renders a PNG and returns its path. \
 `fork` copies a session, `seek` moves one to any recorded tick (stepping after seeking back replaces the future), \
-`save` writes its replay, `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
+`save` writes its replay (pass `compact: true` for compact single-line JSON instead of pretty-printed JSON), `load` opens a replay and `verify` re-runs one and reports the first tick that differs. \
 `branch` re-runs a replay (a `path` or an open `session`) beside a copy with its config changed by `sets` and/or its \
 inputs replaced from tick `at`, and reports the first tick they differ and diffs of named state; a config change needs \
 `watch`, `ignore` or `ignore_initial` to be judged by its effects, since games keep their tuning in their state. \
@@ -221,6 +221,16 @@ fn tools() -> Vec<Tool> {
                             "minimum": 0,
                             "maximum": u32::MAX,
                             "description": "Maximum number of events to return in the answer; extra events are omitted and counted in events_omitted. Omit or pass null for no cap.",
+                        }),
+                    );
+                }
+                if name == "save" {
+                    p.insert(
+                        "compact".into(),
+                        json!({
+                            "type": ["boolean", "null"],
+                            "default": false,
+                            "description": "Write compact single-line JSON instead of pretty-printed JSON. Omit or pass false or null for pretty-printed JSON.",
                         }),
                     );
                 }
