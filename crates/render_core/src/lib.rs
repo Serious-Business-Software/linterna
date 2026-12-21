@@ -15,5 +15,6 @@ mod normal_table;
 pub mod palette;
 pub mod plan;
 pub mod present;
+pub mod scissor;
 pub mod sprites;
 pub mod text;

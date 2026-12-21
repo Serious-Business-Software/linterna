@@ -11365,3 +11365,15 @@ First failing test: `crates/render_core/tests/what_a_renderer_is_given.rs` (E043
 Results: every existing `render` test passes unedited.
 
 Gate flags: `--refactor`.
+
+## [OS-48] render_core: clips
+
+Plan: PP-1, last of four. `clip_scissor` and `clip_scissor_in` move out of `pipeline` into `render_core::scissor`, re-exported at their old paths. With this, `render_core` holds everything a renderer without wgpu is handed or has to know. Its only file access is `RgbaImage::write_png` and `write_png_opaque`, which must stay methods of the type and which a port on a system without files never calls.
+
+Hypothesis: none (a refactor with no behaviour change).
+
+First failing test: `crates/render_core/tests/clips_map_through_the_letterbox.rs` (E0432, no `render_core::scissor`).
+
+Results: every existing `render` test passes unedited.
+
+Gate flags: `--refactor`.
