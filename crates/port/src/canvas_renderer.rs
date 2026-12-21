@@ -1,13 +1,13 @@
 //! Draws whole frames on anything that fills triangles.
 
-use crate::pen::{Pen, Place, Quad, Style};
+use crate::pen::{Pen, Place, Quad, Style, Zoom};
 use crate::textures::Textures;
 use crate::{Canvas, Features, RenderError, Renderer, ScreenInfo, TextureId, Vertex};
 use game::render::Quality;
 use game::{BlendMode, Color, Rgba};
 use render_core::frame::{
-    AtlasInstance, FILL_BIT, Frame, GLYPH_PAGE_BIT, Pipe, build_frame_items_on, screen_camera,
-    screen_camera_in,
+    AtlasInstance, FILL_BIT, Frame, GLYPH_PAGE_BIT, Pipe, SNAP_BIT, build_frame_items_on,
+    screen_camera, screen_camera_in,
 };
 use render_core::game_frame::{FrameReport, GameFrame};
 use render_core::image::RgbaImage;
@@ -15,6 +15,7 @@ use render_core::instance::SpriteInstance;
 use render_core::palette::{clear_color, linear_to_srgb, palette_linear, srgb_to_linear};
 use render_core::plan::{BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, resolve_for};
 use render_core::present::Camera;
+use render_core::scissor::clip_scissor_in;
 use render_core::sprites::SPRITE_SIZE;
 use std::f32::consts::TAU;
 use std::ops::Range;
@@ -36,6 +37,9 @@ pub struct CanvasRenderer<C> {
     palette: [[f32; 4]; 16],
 }
 
+/// The placed screen, its size and its bleed, as `clip_scissor_in` takes them.
+type ScreenClips = ([u32; 4], [u16; 2], Option<[u32; 4]>);
+
 /// One pass's items and where they go.
 struct Job<'a> {
     items: Vec<usize>,
@@ -43,6 +47,10 @@ struct Job<'a> {
     place: Place,
     /// The scene pixels that may change.
     bounds: [u32; 4],
+    /// A colour for the whole area first, linear.
+    clear: Option<[f32; 4]>,
+    /// What item clips map through; none in the world.
+    clips: Option<ScreenClips>,
 }
 
 impl<C: Canvas> CanvasRenderer<C> {
@@ -66,16 +74,23 @@ impl<C: Canvas> CanvasRenderer<C> {
         let (size, setup) = (self.screen.size, self.screen.setup);
         let (resolved, warnings) = resolve_for(game.plan, size, &CAPS, Quality::Reduced, &setup);
         report.warnings = warnings;
-        let scene = resolved.scene();
+        let (mut scene, mut zoom) = (resolved.scene(), Zoom::NONE);
+        for pass in resolved.passes() {
+            if let Pass::Upscale { from, rect, .. } = pass {
+                zoom.offset = [rect[0], rect[1]].map(|v| v as f32);
+                zoom.scale = [0, 1].map(|i| rect[i + 2] as f32 / from[i] as f32);
+            }
+        }
         for pass in resolved.passes() {
             match pass {
-                Pass::Camera { rect, .. } => {
+                Pass::Camera { rect, clear, .. } => {
                     let Some(camera) = pass.projection_in(&game.view, self.screen.safe) else {
                         continue;
                     };
                     let place = Place {
                         half: camera.half_extent_units,
                         area: *rect,
+                        zoom,
                     };
                     let items = items(&resolved, pass, game.curr, &mut report.warnings);
                     let job = Job {
@@ -83,6 +98,12 @@ impl<C: Canvas> CanvasRenderer<C> {
                         cameras: [&camera, &screen_camera()],
                         place,
                         bounds: *rect,
+                        // See-through colours lie over black.
+                        clear: clear.map(|c| {
+                            let [r, g, b, a] = linear(c.packed());
+                            [r * a, g * a, b * a, 1.0]
+                        }),
+                        clips: None,
                     };
                     self.draw_items(game, &job)?;
                 }
@@ -96,15 +117,33 @@ impl<C: Canvas> CanvasRenderer<C> {
                         place: Place {
                             half: camera.half_extent_units,
                             area,
+                            zoom,
                         },
                         bounds: bleed.unwrap_or(*rect),
+                        clear: None,
+                        clips: Some((*rect, setup.screen.size, bleed)),
                     };
                     self.draw_items(game, &job)?;
                 }
+                Pass::Upscale { .. } => (scene, zoom) = (size, Zoom::NONE),
                 _ => {}
             }
         }
         Ok(())
+    }
+
+    /// Draws `color` over the whole area of `place`.
+    fn cover(&mut self, place: &Place, color: [f32; 4]) {
+        self.style(None, place.zoom.rect(place.area), BlendMode::Alpha);
+        let quad = Quad {
+            center: [0.0; 2],
+            half: place.half,
+            angle: 0.0,
+            uv: [0.0; 4],
+            color,
+            snap: false,
+        };
+        self.pen.quad(place, &quad);
     }
 
     fn style(&mut self, texture: Option<TextureId>, clip: [u32; 4], blend: BlendMode) {
@@ -120,7 +159,15 @@ impl<C: Canvas> CanvasRenderer<C> {
         let mut frame = std::mem::take(&mut self.frame);
         let lists = [game.prev, game.curr];
         build_frame_items_on(lists, &job.items, game.alpha, job.cameras, &mut frame);
+        if let Some(color) = job.clear {
+            self.cover(&job.place, color);
+        }
         for (n, batch) in frame.batches.iter().enumerate() {
+            let clip = match (frame.clip(n), job.clips) {
+                (Some(clip), Some((rect, size, bleed))) => clip_scissor_in(clip, rect, size, bleed),
+                _ => job.bounds,
+            };
+            let clip = job.place.zoom.rect(clip);
             let mut blend = frame.blend(n);
             if blend != BlendMode::Alpha && !self.canvas.blend_modes() {
                 blend = BlendMode::Alpha;
@@ -130,7 +177,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                 pipe => pipe,
             };
             let range = batch.range.start as usize..batch.range.end as usize;
-            let look = (job.bounds, blend);
+            let look = (clip, blend);
             match pipe {
                 Pipe::Mesh | Pipe::TexturedMesh => {
                     self.mesh(&frame, pipe, range, &job.place, look)?
@@ -245,7 +292,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                 let color = linear(color);
                 Vertex { pos, uv, color }
             });
-            self.pen.triangle(place, corners);
+            self.pen.triangle(place, corners, false);
         }
         Ok(())
     }
@@ -288,6 +335,7 @@ fn shape(s: &SpriteInstance, turned: bool, palette: &[[f32; 4]; 16]) -> Quad {
         angle,
         uv,
         color: palette[(tint & 15) as usize],
+        snap: false,
     }
 }
 
@@ -298,6 +346,7 @@ fn fill(s: &AtlasInstance, color: [f32; 4]) -> Quad {
         angle: 0.0,
         uv: [0.0; 4],
         color,
+        snap: s.packed & SNAP_BIT != 0,
     }
 }
 
@@ -309,6 +358,7 @@ fn sprite(s: &AtlasInstance, turned: bool, color: [f32; 4]) -> Quad {
         true => Quad {
             angle: angle(s.packed),
             uv: flipped(uv, s.transformed_flip_x(), s.transformed_flip_y()),
+            snap: false,
             ..fill(s, color)
         },
         false => Quad {

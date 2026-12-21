@@ -11437,3 +11437,15 @@ First failing test: `crates/render/tests/canvas_sprites_and_text.rs`; on the par
 Results: sprites, flashes included, are within 1 level of wgpu's in every pixel.
 
 Gate flags: none.
+
+## [OS-54] port: clips, whole pixels and cameras on a canvas
+
+Plan: PP-3, last of four. The canvas renderer cuts screen items to their clips, keeps snapped ones to whole pixels as `atlas.wgsl` does, clears a camera's area, and places a fixed resolution scene. It cannot draw into a small picture and enlarge it, so it draws the enlarged scene at the screen's own resolution: everything lands in the same place, with finer edges than wgpu's big pixels.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/canvas_clips_and_cameras.rs`; on the parent clips, clears and fixed resolutions are ignored.
+
+Results: clips, blend modes, split screens and the portrait screen are within 1 level of wgpu's in every pixel.
+
+Gate flags: none.
