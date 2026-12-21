@@ -11425,3 +11425,15 @@ First failing test: `crates/render/tests/canvas_shapes_and_fills.rs`; on the par
 Results: at least 99.9 percent of the pixels of the shapes and 99.5 of the fills are within 4 levels of wgpu's; the rest lie on turned and curved edges.
 
 Gate flags: none.
+
+## [OS-53] port: sprites, textured meshes and text on a canvas
+
+Plan: PP-3, third of four. The canvas renderer draws atlas sprites (plain, cut and turned, with flips, palette and custom tints), textured meshes and text, giving the canvas each atlas page and font page the first time it is drawn. A flash is the sprite's white silhouette drawn over it, because a canvas can only multiply a texture.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/canvas_sprites_and_text.rs`; on the parent the canvas leaves the items out.
+
+Results: sprites, flashes included, are within 1 level of wgpu's in every pixel.
+
+Gate flags: none.

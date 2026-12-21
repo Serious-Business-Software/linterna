@@ -40,6 +40,8 @@ mod cameras_project_through_their_own_aspect;
 mod canvas_polygons;
 #[path = "../canvas_shapes_and_fills.rs"]
 mod canvas_shapes_and_fills;
+#[path = "../canvas_sprites_and_text.rs"]
+mod canvas_sprites_and_text;
 #[path = "../capture_review.rs"]
 mod capture_review;
 #[path = "../captures_repeat_exactly.rs"]

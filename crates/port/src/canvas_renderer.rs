@@ -6,12 +6,12 @@ use crate::{Canvas, Features, RenderError, Renderer, ScreenInfo, TextureId, Vert
 use game::render::Quality;
 use game::{BlendMode, Color, Rgba};
 use render_core::frame::{
-    AtlasInstance, FILL_BIT, Frame, Pipe, build_frame_items_on, screen_camera, screen_camera_in,
+    AtlasInstance, FILL_BIT, Frame, GLYPH_PAGE_BIT, Pipe, build_frame_items_on, screen_camera,
+    screen_camera_in,
 };
 use render_core::game_frame::{FrameReport, GameFrame};
 use render_core::image::RgbaImage;
 use render_core::instance::SpriteInstance;
-use render_core::mesh::MeshVertex;
 use render_core::palette::{clear_color, linear_to_srgb, palette_linear, srgb_to_linear};
 use render_core::plan::{BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, resolve_for};
 use render_core::present::Camera;
@@ -26,7 +26,7 @@ const CAPS: DeviceCaps = DeviceCaps {
 };
 
 /// A [`Renderer`] for any [`Canvas`]: the engine places, orders and cuts every item, and the canvas fills triangles.
-/// It draws cameras, layers, fills, shapes and polygons; what it cannot draw is in the frame's report.
+/// It draws cameras, layers, sprites, text, fills, shapes and meshes; what it cannot draw is in the frame's report.
 pub struct CanvasRenderer<C> {
     canvas: C,
     screen: ScreenInfo,
@@ -132,7 +132,9 @@ impl<C: Canvas> CanvasRenderer<C> {
             let range = batch.range.start as usize..batch.range.end as usize;
             let look = (job.bounds, blend);
             match pipe {
-                Pipe::Mesh => self.mesh(&frame, range, &job.place, look),
+                Pipe::Mesh | Pipe::TexturedMesh => {
+                    self.mesh(&frame, pipe, range, &job.place, look)?
+                }
                 _ => {
                     for i in range {
                         self.item(&frame, pipe, i, &job.place, look)?;
@@ -161,15 +163,45 @@ impl<C: Canvas> CanvasRenderer<C> {
                 let quad = shape(&frame.shapes[i], turned, &self.palette);
                 self.pen.quad(place, &quad);
             }
-            Pipe::Atlas => {
+            Pipe::Atlas | Pipe::TransformedAtlas => {
                 let s = &frame.sprites[i];
-                if s.packed & FILL_BIT != 0 {
+                if pipe == Pipe::Atlas && s.packed & FILL_BIT != 0 {
                     self.style(None, clip, blend);
                     let color = linear(s.rect[0]);
                     match s.rect[1] {
                         0 => self.pen.quad(place, &fill(s, color)),
                         _ => self.pen.ellipse(place, s.pos, s.half, color),
                     }
+                    return Ok(());
+                }
+                let slot = (s.packed & 0xff) as usize;
+                let glyph = pipe == Pipe::Atlas && s.packed & GLYPH_PAGE_BIT != 0;
+                let texture = match (glyph, frame.font, frame.atlas) {
+                    (true, Some(font), _) => self.textures.glyphs(&mut self.canvas, font, slot)?,
+                    (false, _, Some(atlas)) => {
+                        self.textures.page(&mut self.canvas, atlas, slot, false)?
+                    }
+                    _ => None,
+                };
+                if texture.is_none() {
+                    return Ok(());
+                }
+                self.style(texture, clip, blend);
+                let word = frame.sprite_colors.get(i).copied().unwrap_or(0);
+                let color = match word {
+                    0 => self.palette[(s.packed >> 8 & 15) as usize],
+                    word => linear(word),
+                };
+                let quad = sprite(s, pipe == Pipe::TransformedAtlas, color);
+                self.pen.quad(place, &quad);
+                // A flash is the sprite's silhouette over it, as see-through as the flash is weak.
+                let flash = frame.sprite_flashes.get(i).copied().unwrap_or(0);
+                if let (true, Some(atlas)) = (flash != 0, frame.atlas) {
+                    let [r, g, b, a] = linear(flash);
+                    let white = self.textures.page(&mut self.canvas, atlas, slot, true)?;
+                    self.style(white, clip, blend);
+                    let color = [r, g, b, a * color[3]];
+                    self.pen.quad(place, &Quad { color, ..quad });
                 }
             }
             _ => {}
@@ -181,19 +213,41 @@ impl<C: Canvas> CanvasRenderer<C> {
     fn mesh(
         &mut self,
         frame: &Frame,
+        pipe: Pipe,
         range: Range<usize>,
         place: &Place,
         (clip, blend): ([u32; 4], BlendMode),
-    ) {
-        self.style(None, clip, blend);
-        for corners in frame.meshes[range].as_chunks().0 {
-            let corners = corners.map(|v: MeshVertex| Vertex {
-                pos: v.pos,
-                uv: [0.0; 2],
-                color: linear(v.color),
+    ) -> Result<(), RenderError> {
+        let corner = |i: usize| match pipe {
+            Pipe::Mesh => {
+                let v = &frame.meshes[i];
+                (v.pos, [0.0; 2], v.color, None)
+            }
+            _ => {
+                let v = &frame.textured[i];
+                (v.pos, v.uv, v.color, Some(v.page as usize))
+            }
+        };
+        for first in range.step_by(3) {
+            let texture = match (corner(first).3, frame.atlas) {
+                (Some(page), Some(atlas)) => {
+                    let id = self.textures.page(&mut self.canvas, atlas, page, false)?;
+                    if id.is_none() {
+                        continue;
+                    }
+                    id
+                }
+                _ => None,
+            };
+            self.style(texture, clip, blend);
+            let corners = [first, first + 1, first + 2].map(|i| {
+                let (pos, uv, color, _) = corner(i);
+                let color = linear(color);
+                Vertex { pos, uv, color }
             });
             self.pen.triangle(place, corners);
         }
+        Ok(())
     }
 }
 
@@ -244,6 +298,23 @@ fn fill(s: &AtlasInstance, color: [f32; 4]) -> Quad {
         angle: 0.0,
         uv: [0.0; 4],
         color,
+    }
+}
+
+fn sprite(s: &AtlasInstance, turned: bool, color: [f32; 4]) -> Quad {
+    let pair = |v: u32| [(v & 0xffff) as f32, (v >> 16) as f32];
+    let ([x, y], [w, h]) = (pair(s.rect[0]), pair(s.rect[1]));
+    let uv = [x, y, x + w, y + h];
+    match turned {
+        true => Quad {
+            angle: angle(s.packed),
+            uv: flipped(uv, s.transformed_flip_x(), s.transformed_flip_y()),
+            ..fill(s, color)
+        },
+        false => Quad {
+            uv: flipped(uv, s.packed >> 16 & 1 == 1, false),
+            ..fill(s, color)
+        },
     }
 }
 
