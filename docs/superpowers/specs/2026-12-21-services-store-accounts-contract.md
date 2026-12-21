@@ -209,7 +209,7 @@ enum Outcome {
 A price is the store's own text in the player's currency. It reaches the screen and never a tick:
 
 ```rust
-ui.button(BUY, purchases::price::<CoinRush>(FULL_GAME)); // widgets: the host fills in "$4.99"
+ui.button(BUY, store::price::<CoinRush>(FULL_GAME)); // widgets: the host fills in "$4.99"
 ctx.services.price(FULL_GAME)                        // `draw_with`: Option<&str>, `None` until the store answers
 ```
 
@@ -326,7 +326,7 @@ In the browser `web::GameEntry` gains `.store(..)`, `.accounts(..)` and `.servic
 
 ### Buying
 
-11. **Record, then finish, then tell the game.** For each `Bought`, the host writes the transaction to the ledger, then sends `Finish`, then signals. A crash at any point ends with the item delivered once: an unfinished transaction comes back from the store, and the ledger recognises its id. The ledger is the reserved slot `linterna-store-<game>`, named as profiles are so games never share one, and replaced in one atomic step.
+11. **Record, then finish, then tell the game.** For each `Bought`, the host writes the transaction to the ledger, then sends `Finish`, then signals. A crash at any point ends with the item delivered once: an unfinished transaction comes back from the store, and the ledger recognises its id. The ledger is the reserved slot `linterna-store-<game>`, named as profiles are so games never share one, and replaced in one atomic step. Each change first merges what the same game in another window or tab has written, a ledger that cannot be read is never replaced, and where there is nowhere to write one no purchase is finished.
 12. **Finishing is retried until the store confirms it.** Google refunds a purchase that is not acknowledged within three days, and Apple redelivers an unfinished one.
 13. **One purchase at a time.** While one is under way, another `buy` or `restore` does nothing and `waiting()` says what is happening. If the adapter dies, the host answers `Failed`.
 14. **Only paid means paid.** `Pending` grants nothing. When it completes, even days later or with the game closed, it arrives as `Purchased` in the next session.

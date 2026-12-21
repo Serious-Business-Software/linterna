@@ -157,7 +157,9 @@ pub mod services {
 pub mod store {
     #[cfg(feature = "store")]
     pub use ::store::*;
-    pub use game::purchases::{Outcome, Period, Product, ProductKind, Purchases, StoreResult};
+    pub use game::purchases::{
+        Outcome, Period, Product, ProductKind, Purchases, StoreResult, price, title,
+    };
 
     /// The store of the device `G` runs on. For now that is the pretend store in a debug build, keeping its player
     /// in `G`'s data folder ([`crate::data_dir`]), and none in a release build.
@@ -165,6 +167,30 @@ pub mod store {
     pub fn on_device<G: game::Game>() -> Box<dyn StoreBackend> {
         let folder = crate::data_dir(G::NAME).map(|dir| dir.join("saves"));
         pretend(folder.map(crate::saves::SaveFolder::new), G::NAME)
+    }
+}
+
+/// Slots for a game with no folder to keep purchases in. Writing fails, so the store service gives the player what
+/// was bought but never finishes it, and the store delivers it again.
+#[cfg(all(feature = "store", feature = "window"))]
+struct NoFolder;
+
+#[cfg(all(feature = "store", feature = "window"))]
+impl saves::SaveStore for NoFolder {
+    fn read(&self, _: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    fn write(&mut self, _: &str, _: &str) -> Result<(), String> {
+        Err("this game has no folder to keep purchases in".into())
+    }
+
+    fn remove(&mut self, _: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    fn slots(&self) -> Result<Vec<String>, String> {
+        Ok(Vec::new())
     }
 }
 
@@ -491,10 +517,7 @@ impl<G: game::Game> Play<G> {
             let (game, products) = (G::NAME, G::products());
             let service = match folder {
                 Some(folder) => ::store::StoreService::new(game, products, backend, folder),
-                None => {
-                    let nowhere = saves::MemoryStore::default();
-                    ::store::StoreService::new(game, products, backend, nowhere)
-                }
+                None => ::store::StoreService::new(game, products, backend, NoFolder),
             };
             self.services.get_or_insert_default().add(Box::new(service));
         }

@@ -11843,3 +11843,13 @@ First failing test: `crates/store/tests/shared_ledger.rs`, which does not compil
 Results: a purchase in one window survives a refresh in the other, five units can be spent once, an unreadable ledger keeps its balance and gets the new purchase when it can be read, and a second purchase after a refund counts.
 
 Gate flags: none.
+
+## [HS-10e] Review: no folder means no finish, and leaving the app past a sheet
+
+Plan: the rest of the review. A game without a folder kept its ledger in memory, so a purchase was finished with the store and then forgotten; now its slots refuse to write, and an unfinished purchase is delivered again. The tick that tells a game the app went to the background skipped the sheet's hold on the player's input; `RunnerUi::withhold` keeps it. `linterna::store` also gives `price` and `title`, which a game with a shop of its own needs, and the guide says what a save may hold. Left as it is: after a load, a second service with a status is heard one tick after the first, because a tick carries one signal; only the store has a status today.
+
+First failing test: `crates/linterna/tests/store_without_a_folder.rs` and `crates/runtime/tests/sheet_and_background.rs`, which do not compile on the parent because `linterna::store::price` and `RunnerUi::withhold` are missing.
+
+Results: a purchase that cannot be recorded is owned and not finished, and only the news that the app left gets past a sheet.
+
+Gate flags: none.

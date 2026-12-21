@@ -1055,6 +1055,7 @@ impl<G: Game> GameRunner<G> {
         let camera = pointer_camera_in(&self.plans.curr, &G::view(state), viewport, self.safe);
         let mut inputs = self.input.take_tick_inputs(&camera, G::mouse_space(state));
         inputs.players[0].buttons |= game::buttons::BACKGROUNDED;
+        self.ui.withhold(&mut inputs);
         if let Some(rewind) = self.rewind.as_mut() {
             rewind.close();
         }

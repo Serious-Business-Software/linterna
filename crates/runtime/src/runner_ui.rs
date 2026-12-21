@@ -105,6 +105,14 @@ impl RunnerUi {
         cues
     }
 
+    /// Keeps a tick's input from the game while a service's sheet has it, for a tick that does not go through
+    /// [`RunnerUi::tick_live`], as when the app goes to the background.
+    pub fn withhold(&self, inputs: &mut Inputs) {
+        if self.sheet.is_some() || self.settling {
+            *inputs = sheet::withheld(inputs);
+        }
+    }
+
     /// Builds the semantic accessibility tree for `state` and logs any new locale format errors once.
     pub fn a11y_tree<G: Game>(&mut self, state: &G::State, live: &[LiveEntry]) -> A11yTree {
         let tree = self.tree_of::<G>(state);

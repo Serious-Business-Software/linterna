@@ -921,7 +921,7 @@ fn tick(state: &mut MyState, inputs: &Inputs, ctx: &mut TickCtx) {
 }
 ```
 
-`Purchases` belongs in the state and in its hash (`state.store.hash_into(h)`), and not in a save: the store tells a new session what is owned. `ready()` is false until it has. What a consumable gave goes in the profile (`Game::profile`), as the garden's petals do, because an older save would take it away and not give the consumable back.
+`Purchases` belongs in the state and in its hash (`state.store.hash_into(h)`). A save may hold it too: after a start or a load the store says again what is owned, and `ready()` is false until it has. What a consumable gave goes in the profile (`Game::profile`), as the garden's petals do, because an older save would take it away and not give the consumable back.
 
 A ready-made shop is one call inside a screen of your own, and one more for its buttons:
 
@@ -930,7 +930,7 @@ linterna::store::ui::panel::<MyGame>(n, &state.store);            // in ui()
 linterna::store::ui::handle(&mut state.store, &event, ctx);      // in tick(); true when the event was the shop's
 ```
 
-It shows each product with the store's title and price, what is owned, Restore purchases (which the App Store requires) and Manage subscription. `panel_with` takes `Words`, for a translated or reworded shop. A shop of your own calls `buy(ctx, product)`, `restore(ctx)` and `manage(ctx)`, and shows a price with `purchases::price::<MyGame>(product)` as a label. A price is only ever a label: it differs by country, so no tick can read one.
+It shows each product with the store's title and price, what is owned, Restore purchases (which the App Store requires) and Manage subscription. `panel_with` takes `Words`, for a translated or reworded shop. A shop of your own calls `buy(ctx, product)`, `restore(ctx)` and `manage(ctx)`, and shows a price with `linterna::store::price::<MyGame>(product)` as a label. A price is only ever a label: it differs by country, so no tick can read one.
 
 Then give the game a store:
 
