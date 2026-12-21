@@ -24,6 +24,7 @@ fn merged_tick(axis_x: i8) -> Inputs {
             ui_player: 0,
             pointers: [None; 4],
         }),
+        signal: None,
     }
 }
 

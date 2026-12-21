@@ -72,6 +72,7 @@ fn sample_merged() -> Inputs {
             ui_player: 0,
             pointers: [None; 4],
         }),
+        signal: None,
     }
 }
 

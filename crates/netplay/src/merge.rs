@@ -36,6 +36,7 @@ pub fn merge(slots: &[SlotInput; 4], present: u8) -> (Inputs, Vec<(usize, UiActi
             ui_player: 0,
             pointers,
         }),
+        signal: None,
     };
     (inputs, candidates)
 }

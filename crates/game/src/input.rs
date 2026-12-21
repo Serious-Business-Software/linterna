@@ -5,7 +5,7 @@ mod action;
 pub use action::{UiAction, UiDir, UiText, WidgetId};
 use fixed::WorldPos;
 
-use crate::{NetInputs, StateHasher};
+use crate::{NetInputs, Signal, StateHasher};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -131,9 +131,9 @@ impl ButtonEdges {
     }
 }
 
-/// The input of up to four players for one tick, plus optional mouse input, aim, UI action and online fields.
+/// The input of up to four players for one tick, plus optional mouse input, aim, UI action, online fields and signal.
 /// Players are always written with all four slots; when read, one to four may be given and the rest are idle.
-/// `mouse`, `ui` and `net` are omitted when `None`, and `aim` is omitted when empty.
+/// `mouse`, `ui`, `net` and `signal` are omitted when `None`, and `aim` is omitted when empty.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Inputs {
@@ -151,6 +151,9 @@ pub struct Inputs {
     /// Online play fields for this tick; `None` in every local session, and omitted from JSON when `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub net: Option<NetInputs>,
+    /// At most one answer from a host service this tick; omitted from JSON when `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signal: Option<Signal>,
 }
 
 /// One recorded form per aim: `-32768` becomes `-32767` so both directions have the same range, and a centred
@@ -238,6 +241,7 @@ impl Inputs {
                 },
                 pointers: net.pointers.map(|p| p.map(MouseInput::clamped)),
             }),
+            signal: self.signal,
         }
     }
 }

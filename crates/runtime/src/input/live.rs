@@ -153,6 +153,7 @@ impl LiveInput {
             aim: resolver.resolve_aim(&self.map, &controls),
             ui: None,
             net: None,
+            signal: None,
         }
         .clamped()
     }

@@ -11633,3 +11633,13 @@ First failing test: `crates/web/tests/web_game_entry_theme.rs`; on the parent it
 Results: see the commit.
 
 Gate flags: none.
+
+## [HS-1] Signals: a host's answer to a game, in its recorded inputs
+
+Plan: the first step of lane A of `docs/superpowers/specs/2026-12-21-services-store-accounts-contract.md` (added here; the owner approved lane A). A tick can already send a request out as an event; nothing brings an answer back mid-session. New `game::signal`: `Signal { kind, id, value }`, the reverse of `Event`, and `SignalKind`, a name hashed at compile time whose top two bits say whether it is news (`once`), state that stays true (`state`) or a status whose 0 means starting (`status`). `Inputs` gains `signal: Option<Signal>`, omitted from JSON when `None`, so every committed replay reads and writes as before; `Inputs::clamped` copies it, or `Session::step` would drop it. `TickCtx::ask` emits a request, an event whose kind starts with `ask.`. Nothing sends signals yet, and merged online inputs never carry one. The nine literals in eight existing test files that name every field of `Inputs` each gain the line `signal: None,` and nothing else changes in them.
+
+First failing test: `crates/game/tests/signals.rs`, which does not compile on the parent because `Signal`, `SignalKind`, `Inputs::signal` and `TickCtx::ask` are missing.
+
+Results: a session records signals and its replay reaches the same hashes; inputs without one have the same JSON keys as before.
+
+Gate flags: `--allow-protected-edits` for `crates/runtime/tests/input_coordinator_contract.rs`, `crates/netplay/tests/control.rs`, `crates/netplay/tests/desync_report.rs`, `crates/netplay/tests/rn10c_fuzz.rs`, `crates/netplay/tests/rn10c_hardening.rs`, `crates/netplay/tests/wire.rs`, `crates/netplay/tests/wire_confirmed.rs` and `crates/netplay/tests/wire_runs.rs` (one added line for each literal, approved by the owner).

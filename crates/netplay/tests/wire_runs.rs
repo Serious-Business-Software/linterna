@@ -113,6 +113,7 @@ fn arb_merged_inputs() -> impl Strategy<Value = Inputs> {
                     ui_player,
                     pointers,
                 }),
+                signal: None,
             }
         })
 }

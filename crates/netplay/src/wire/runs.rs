@@ -129,6 +129,7 @@ pub(crate) fn read_merged_inputs(r: &mut Reader<'_>) -> Result<Inputs, WireError
             ui_player,
             pointers,
         }),
+        signal: None,
     })
 }
 
