@@ -169,6 +169,13 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         self.services.as_mut()
     }
 
+    /// What the services know for the screen, for `DrawCtx::services`.
+    pub fn service_text(&self) -> Option<&dyn game::signal::ServiceText> {
+        self.services
+            .as_ref()
+            .map(|s| s as &dyn game::signal::ServiceText)
+    }
+
     /// What went wrong in the services since the last call, for the developer's log.
     pub fn take_service_problems(&mut self) -> Vec<String> {
         self.services

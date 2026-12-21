@@ -1,16 +1,17 @@
 //! Resolving widget text through the game's string tables (Fixed rule 14), outside the simulation.
 
-use crate::UiWarning;
+use crate::{UiEnv, UiWarning};
 use game::widget::{Arg, TextRef};
 use locale::{Args, Catalog, Locale};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Resolves `TextRef`s for one locale. Never fails: a missing key shows `[missing: key]` and a message that
 /// cannot be formatted shows `[error: key]`, each reported once.
 pub struct Strings<'a> {
     catalog: Option<&'a Catalog>,
     locale: &'a Locale,
+    services: Option<&'a BTreeMap<(&'static str, u32), String>>,
     missing: RefCell<BTreeSet<String>>,
     errors: RefCell<BTreeSet<String>>,
 }
@@ -20,8 +21,17 @@ impl<'a> Strings<'a> {
         Strings {
             catalog,
             locale,
+            services: None,
             missing: RefCell::default(),
             errors: RefCell::default(),
+        }
+    }
+
+    /// The strings of `env`: its locale and what its services say.
+    pub fn of(catalog: Option<&'a Catalog>, env: &'a UiEnv) -> Strings<'a> {
+        Strings {
+            services: env.service_text.as_ref(),
+            ..Strings::new(catalog, &env.locale)
         }
     }
 
@@ -34,6 +44,15 @@ impl<'a> Strings<'a> {
     pub fn text(&self, r: &TextRef) -> String {
         match r {
             TextRef::Raw(s) => s.clone(),
+            TextRef::Service {
+                key,
+                id,
+                test,
+                meanwhile,
+            } => match self.services {
+                Some(known) => known.get(&(*key, *id)).unwrap_or(meanwhile).clone(),
+                None => test.clone(),
+            },
             TextRef::Key { key, args } => {
                 let mut formatted = Args::new();
                 for (name, arg) in args {

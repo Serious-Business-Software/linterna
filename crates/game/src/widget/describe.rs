@@ -7,6 +7,7 @@ use std::fmt::Write;
 pub(crate) fn text_ref(r: &TextRef) -> String {
     match r {
         TextRef::Raw(s) => format!("{s:?}"),
+        TextRef::Service { key, id, .. } => format!("service:{key}[{id}]"),
         TextRef::Key { key, args } => {
             let mut out = format!("t:{key}");
             for (name, arg) in args {

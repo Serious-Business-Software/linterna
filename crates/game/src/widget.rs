@@ -175,6 +175,16 @@ pub enum TextRef {
         args: Vec<(&'static str, Arg)>,
     },
     Raw(String),
+    /// Text only a host service knows, such as a price in the player's currency (HS).
+    Service {
+        /// Starts with the service's name, as in `store.price`.
+        key: &'static str,
+        id: u32,
+        /// Shown where there are no services: in tests, captures and replays.
+        test: String,
+        /// Shown while the service does not know the text.
+        meanwhile: String,
+    },
 }
 
 /// A string key with no arguments.

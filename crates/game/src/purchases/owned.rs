@@ -11,6 +11,11 @@ pub const MANAGE: &str = "ask.store.manage";
 /// The request [`Purchases::spend`] makes: `id` is the product, `value` how many.
 pub const SPEND: &str = "ask.store.spend";
 
+/// The key of a product's price as the store writes it; `id` is the product.
+pub const PRICE: &str = "store.price";
+/// The key of a product's title in the player's language; `id` is the product.
+pub const TITLE: &str = "store.title";
+
 /// 0 starting, 1 ready, 2 unavailable.
 pub const STATUS: SignalKind = SignalKind::status("store.status");
 /// `id` is a word index and the value 32 ownership bits: product `32 * id + bit`.

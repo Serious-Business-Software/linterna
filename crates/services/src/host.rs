@@ -1,5 +1,5 @@
 use crate::{Service, Sheet};
-use game::signal::{ASK, SignalBook};
+use game::signal::{ASK, ServiceText, SignalBook};
 use game::{Event, Signal};
 use std::collections::VecDeque;
 
@@ -107,6 +107,12 @@ impl ServiceHost {
             .iter()
             .find(|s| s.name() == service)?
             .text(key, id)
+    }
+}
+
+impl ServiceText for ServiceHost {
+    fn text(&self, key: &str, id: u32) -> Option<String> {
+        ServiceHost::text(self, key, id)
     }
 }
 

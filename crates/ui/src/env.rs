@@ -4,6 +4,7 @@ use crate::PromptTable;
 use game::buttons;
 use game::platform::InputKind;
 use locale::Locale;
+use std::collections::BTreeMap;
 
 /// The player's text size setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +81,9 @@ pub struct UiEnv {
     /// The game's virtual screen (`Game::SCREEN`): its size is what layout places on, and its touch target the least
     /// touch area. The landscape screen by default.
     pub screen: game::Screen,
+    /// What the host's services say for the texts the widgets ask for ([`game::widget::TextRef::Service`]), by key
+    /// and id; `None` where there are no services, which shows the test texts.
+    pub service_text: Option<BTreeMap<(&'static str, u32), String>>,
 }
 
 impl UiEnv {
@@ -96,6 +100,7 @@ impl UiEnv {
             last_input: InputKind::KeyboardMouse,
             prompts: PromptTable::new(),
             screen: game::Screen::LANDSCAPE,
+            service_text: None,
         }
     }
 }

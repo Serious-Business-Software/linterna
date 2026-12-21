@@ -6,6 +6,7 @@ mod owned;
 
 pub use owned::*;
 
+use crate::widget::TextRef;
 use crate::{ConfigError, Game};
 use std::collections::BTreeSet;
 
@@ -133,4 +134,38 @@ pub fn check<G: Game>() -> Result<(), ConfigError> {
         }
     }
     Ok(())
+}
+
+/// The price of the product at `index` for a widget, as the store writes it: `n.button(BUY, price::<MyGame>(0))`. It
+/// is filled in on the screen only, so a tick never sees it. Three dots until the store has answered, and the
+/// product's `test_price` where there is no store to ask, as in a test or a screenshot.
+pub fn price<G: Game>(index: u32) -> TextRef {
+    text::<G>(PRICE, index, |p| [p.test_price, "..."])
+}
+
+/// The product's title for a widget: the store's, in the player's language, or the list's until it has answered.
+pub fn title<G: Game>(index: u32) -> TextRef {
+    text::<G>(TITLE, index, |p| [p.title, p.title])
+}
+
+fn text<G: Game>(
+    key: &'static str,
+    id: u32,
+    stand_ins: impl FnOnce(&Product) -> [&'static str; 2],
+) -> TextRef {
+    let product = G::products().get(id as usize);
+    let [test, meanwhile] = product.map_or([""; 2], stand_ins).map(String::from);
+    TextRef::Service {
+        key,
+        id,
+        test,
+        meanwhile,
+    }
+}
+
+impl crate::progress::DrawCtx<'_> {
+    /// [`price`] for a game that draws its own text in `Game::draw_with`.
+    pub fn price<G: Game>(&self, index: u32) -> String {
+        self.service_text(&price::<G>(index))
+    }
 }

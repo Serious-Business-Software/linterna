@@ -58,7 +58,7 @@ impl Host {
 
     /// String resolver using this host's catalog and locale.
     pub fn strings(&self) -> Strings<'_> {
-        Strings::new(self.catalog.as_ref(), &self.env.locale)
+        Strings::of(self.catalog.as_ref(), &self.env)
     }
 
     /// Builds the semantic accessibility tree for `tree` with live announcements (and logs `Strings::errors()` via `on_errors`).
@@ -95,7 +95,7 @@ impl Host {
         action: &crate::a11y::A11yAction,
         tab_focus: &mut Option<(game::WidgetId, u16)>,
     ) -> Option<UiCue> {
-        let strings = Strings::new(self.catalog.as_ref(), &self.env.locale);
+        let strings = Strings::of(self.catalog.as_ref(), &self.env);
         let theme = self.watch.as_ref().map_or(&self.theme, ThemeWatch::theme);
         let (laid, _) = layout(tree, theme, &self.env, &strings, &self.view, Some(camera));
         let translated = crate::a11y::translate_action(
@@ -132,7 +132,7 @@ impl Host {
 
     /// Lays `tree` out for this host with its live view; `camera` is the game's view of the same state.
     pub fn layout(&self, tree: &UiTree, camera: &View) -> (Layout, Vec<UiWarning>) {
-        let strings = Strings::new(self.catalog.as_ref(), &self.env.locale);
+        let strings = Strings::of(self.catalog.as_ref(), &self.env);
         let (laid, mut warnings) = layout(
             tree,
             self.theme(),
@@ -193,7 +193,7 @@ impl Host {
         if tree.is_empty() && self.view.leaving.is_empty() {
             return Vec::new();
         }
-        let strings = Strings::new(self.catalog.as_ref(), &self.env.locale);
+        let strings = Strings::of(self.catalog.as_ref(), &self.env);
         let theme = self.watch.as_ref().map_or(&self.theme, ThemeWatch::theme);
         let (laid, mut warnings) =
             layout(tree, theme, &self.env, &strings, &self.view, Some(camera));
@@ -205,7 +205,7 @@ impl Host {
 
     /// What a capture of the same state draws with this host's theme, strings and environment.
     pub fn draw_settled(&self, tree: &UiTree, camera: &View, out: &mut DrawList) -> Vec<UiWarning> {
-        let strings = Strings::new(self.catalog.as_ref(), &self.env.locale);
+        let strings = Strings::of(self.catalog.as_ref(), &self.env);
         draw_settled(tree, Some(camera), self.theme(), &self.env, &strings, out)
     }
 }

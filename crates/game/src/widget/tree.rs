@@ -111,6 +111,14 @@ impl UiTree {
         self.ids.get(&id).map(|&i| &self.widgets[i])
     }
 
+    /// The texts only a service knows ([`TextRef::Service`]) that widgets show as labels: their keys and ids.
+    pub fn service_texts(&self) -> impl Iterator<Item = (&'static str, u32)> + '_ {
+        self.widgets.iter().filter_map(|w| match w.label {
+            Some(TextRef::Service { key, id, .. }) => Some((key, id)),
+            _ => None,
+        })
+    }
+
     pub fn captures_navigation(&self) -> bool {
         self.capture
     }

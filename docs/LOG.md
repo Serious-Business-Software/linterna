@@ -11773,3 +11773,13 @@ First failing test: `crates/linterna/tests/play_store.rs`, which does not compil
 Results: a game buys through the builder's services, and a second run with the store offline still owns what the first one bought.
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.
+
+## [HS-8] Prices on the screen, and nowhere else
+
+Plan: a price is the store's own text in the player's currency, which a tick must never see. New `TextRef::Service { key, id, test, meanwhile }`: a widget declares that it shows what a service knows, and the host fills it in from `UiEnv::service_text`, which the runner reads from the services on each tick. It shows `meanwhile` until the service knows, and `test` where there are no services, so tests, captures and replays are stable. `purchases::price::<G>(index)` and `title::<G>(index)` make one for a product, with `test_price` as the test text. A game that draws its own text gets the same through `DrawCtx::services` and `ctx.price::<G>(index)`. The UI tree describes one as `service:store.price[3]`.
+
+First failing test: `crates/ui/tests/service_text_shows_the_hosts_words.rs`, which does not compile on the parent because `TextRef::Service` and `UiEnv::service_text` are missing, and `crates/runtime/tests/service_text.rs`, because `purchases::price` is.
+
+Results: a store that sells in kronor shows its titles and prices, and neither the state nor the recording holds one.
+
+Gate flags: none.

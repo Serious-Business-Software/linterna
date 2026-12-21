@@ -234,6 +234,8 @@ pub struct DrawCtx<'a> {
     /// What the output shows of the virtual screen, in virtual pixels, when the runner knows it (E5); `None` means
     /// the frame exactly. With [`Screen::bleed`](crate::Screen::bleed) a game draws decoration over all of it.
     pub screen: Option<crate::ScreenView>,
+    /// What the host's services know, such as the store's prices; `None` without services.
+    pub services: Option<&'a dyn crate::signal::ServiceText>,
 }
 
 impl DrawCtx<'_> {
@@ -244,6 +246,25 @@ impl DrawCtx<'_> {
             view: None,
             record: &NoRecord,
             screen: None,
+            services: None,
+        }
+    }
+
+    /// What a [`TextRef::Service`](crate::widget::TextRef::Service) shows here; empty for any other text, which only
+    /// widgets resolve.
+    pub fn service_text(&self, text: &crate::widget::TextRef) -> String {
+        let crate::widget::TextRef::Service {
+            key,
+            id,
+            test,
+            meanwhile,
+        } = text
+        else {
+            return String::new();
+        };
+        match self.services {
+            Some(services) => services.text(key, *id).unwrap_or_else(|| meanwhile.clone()),
+            None => test.clone(),
         }
     }
 

@@ -84,6 +84,11 @@ impl RunnerUi {
         self.settling |= was_up != self.sheet.is_some();
         self.settling &= sheet::holds(inputs);
         let game_inputs = sheet::withheld(inputs);
+        let tree = self.tree_of::<G>(live.session().state());
+        self.host.env.service_text = live.service_text().map(|services| {
+            let known = |(key, id)| Some(((key, id), services.text(key, id)?));
+            tree.service_texts().filter_map(known).collect()
+        });
         if self.settling {
             *inputs = game_inputs;
         }

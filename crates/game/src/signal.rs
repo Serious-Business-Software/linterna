@@ -104,3 +104,8 @@ impl TickCtx {
         self.emit(kind, id, value);
     }
 }
+
+/// What host services know that only the screen may show, by key and id: text such as a price. It is never state.
+pub trait ServiceText {
+    fn text(&self, key: &str, id: u32) -> Option<String>;
+}
