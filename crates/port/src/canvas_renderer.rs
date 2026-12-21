@@ -56,6 +56,8 @@ struct Job<'a> {
     ambient: u8,
     /// A colour for the whole area first, linear.
     clear: Option<[f32; 4]>,
+    /// Whether an earlier camera drew here, so light must fall on its picture and not on the background alone.
+    over: bool,
     /// What item clips map through; none in the world.
     clips: Option<ScreenClips>,
 }
@@ -82,6 +84,7 @@ impl<C: Canvas> CanvasRenderer<C> {
         let (resolved, warnings) = resolve_for(game.plan, size, &CAPS, Quality::Reduced, &setup);
         report.warnings = warnings;
         let (mut scene, mut zoom) = (resolved.scene(), Zoom::NONE);
+        let mut drawn: Vec<[u32; 4]> = Vec::new();
         for pass in resolved.passes() {
             if let Pass::Upscale { from, rect, .. } = pass {
                 zoom.offset = [rect[0], rect[1]].map(|v| v as f32);
@@ -117,8 +120,10 @@ impl<C: Canvas> CanvasRenderer<C> {
                             let [r, g, b, a] = linear(c.packed());
                             [r * a, g * a, b * a, 1.0]
                         }),
+                        over: drawn.iter().any(|d| overlap(d, rect)),
                         clips: None,
                     };
+                    drawn.push(*rect);
                     self.draw_items(game, &job, report)?;
                 }
                 Pass::Screen { rect } if rect[2] > 0 && rect[3] > 0 => {
@@ -136,6 +141,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                         bounds: bleed.unwrap_or(*rect),
                         ambient: 255,
                         clear: None,
+                        over: false,
                         clips: Some((*rect, setup.screen.size, bleed)),
                     };
                     self.draw_items(game, &job, report)?;
@@ -184,7 +190,26 @@ impl<C: Canvas> CanvasRenderer<C> {
 
     /// Draws `color` over the whole area of `place`.
     fn cover(&mut self, place: &Place, color: [f32; 4]) {
-        self.style(None, place.zoom.rect(place.area), BlendMode::Alpha);
+        self.wash(place, color, BlendMode::Alpha);
+    }
+
+    /// Lets the light fall on what earlier cameras drew in the area of `place`: multiplied by it, or darkened by its
+    /// mean level on a canvas that cannot multiply.
+    fn shade(&mut self, place: &Place, lamps: bool, report: &mut FrameReport) {
+        if self.canvas.blend_modes() {
+            return self.wash(place, [1.0; 4], BlendMode::Multiply);
+        }
+        if lamps {
+            let text = "lights drawn without colour on lower cameras on this screen";
+            note(report, text.into());
+        }
+        self.pen.dims = true;
+        self.cover(place, [0.0; 4]);
+        self.pen.dims = false;
+    }
+
+    fn wash(&mut self, place: &Place, color: [f32; 4], blend: BlendMode) {
+        self.style(None, place.zoom.rect(place.area), blend);
         let quad = Quad {
             center: [0.0; 2],
             half: place.half,
@@ -222,8 +247,12 @@ impl<C: Canvas> CanvasRenderer<C> {
         self.pen.lights = Lights::of(&frame, &self.palette, linear);
         let lit = self.pen.lights.is_some();
         // The light falls on what is behind the items too.
-        if let Some(color) = job.clear.or(lit.then(|| clear_linear(game.background))) {
+        if let Some(color) = job.clear {
             self.cover(&job.place, color);
+        } else if lit && job.over {
+            self.shade(&job.place, !frame.lights.is_empty(), report);
+        } else if lit {
+            self.cover(&job.place, clear_linear(game.background));
         }
         lights_note(&frame, game, report);
         for (n, batch) in frame.batches.iter().enumerate() {
@@ -464,6 +493,11 @@ fn sprite(s: &AtlasInstance, turned: bool, color: [f32; 4]) -> Quad {
             ..fill(s, color)
         },
     }
+}
+
+/// Whether two areas `[x, y, w, h]` share a pixel.
+fn overlap(a: &[u32; 4], b: &[u32; 4]) -> bool {
+    (0..2).all(|i| a[i] < b[i] + b[i + 2] && b[i] < a[i] + a[i + 2])
 }
 
 /// The colour behind the world, linear and opaque.

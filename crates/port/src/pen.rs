@@ -97,6 +97,8 @@ pub(crate) struct Pen {
     style: Style,
     /// What lights the triangles drawn from now on.
     pub lights: Option<Lights>,
+    /// Draws black, as see-through as the light is strong, to darken what is there without blend modes.
+    pub dims: bool,
 }
 
 impl Pen {
@@ -104,6 +106,7 @@ impl Pen {
     pub fn restart(&mut self) {
         self.vertices.clear();
         self.lights = None;
+        self.dims = false;
     }
 
     pub fn style(&mut self, canvas: &mut impl Canvas, style: Style) {
@@ -138,7 +141,7 @@ impl Pen {
 
     /// One triangle, its corners in units from the middle of the view, each side cut into `parts`.
     pub fn triangle(&mut self, place: &Place, corners: [Vertex; 3], parts: usize, snap: bool) {
-        let (vertices, lights) = (&mut self.vertices, &self.lights);
+        let (vertices, lights, dims) = (&mut self.vertices, &self.lights, self.dims);
         // Corner `i` parts along the first side and `j` along the second.
         let at = |i: usize, j: usize| {
             let (u, v) = (i as f32 / parts as f32, j as f32 / parts as f32);
@@ -148,8 +151,13 @@ impl Pen {
             let mut color: [f32; 4] =
                 std::array::from_fn(|n| mix(a.color[n], b.color[n], c.color[n]));
             if let Some(lights) = lights {
-                for (c, l) in color.iter_mut().zip(lights.at(rel)) {
-                    *c *= l;
+                let light = lights.at(rel);
+                if dims {
+                    color = [0.0, 0.0, 0.0, 1.0 - light.iter().sum::<f32>() / 3.0];
+                } else {
+                    for (c, l) in color.iter_mut().zip(light) {
+                        *c *= l;
+                    }
                 }
             }
             Vertex {

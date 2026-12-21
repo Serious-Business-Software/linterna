@@ -11505,3 +11505,15 @@ First failing test: `crates/port/tests/lit_meshes_stay_small.rs`; on the parent 
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-60] port: in the dark, an upper camera keeps the lower one
+
+Plan: a fix to PP-4 found in review. In a dark world `CanvasRenderer` first covered a camera's whole area with the lit background, which hid whatever an earlier camera had drawn there, as with a backdrop that scrolls more slowly. A camera over an earlier one now lets its light fall on that picture, as wgpu does: multiplied by the light, or on a canvas without blend modes darkened by the light's mean level, which the frame's report says when lights are drawn.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/canvas_layered_cameras.rs`; on the parent only 21 percent of the pixels are within 4 levels of wgpu's.
+
+Results: without lights at least 99.5 percent of the pixels are within 4 levels of wgpu's, with or without blend modes. Under a light 96.8 percent are, with a mean difference under 1 level; one camera alone gives 98.7.
+
+Gate flags: none.

@@ -40,6 +40,8 @@ mod cameras_project_through_their_own_aspect;
 mod canvas_clips_and_cameras;
 #[path = "../canvas_games.rs"]
 mod canvas_games;
+#[path = "../canvas_layered_cameras.rs"]
+mod canvas_layered_cameras;
 #[path = "../canvas_lights.rs"]
 mod canvas_lights;
 #[path = "../canvas_polygons.rs"]

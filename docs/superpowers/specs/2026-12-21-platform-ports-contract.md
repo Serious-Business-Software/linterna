@@ -163,6 +163,7 @@ These shapes were tried in a small standalone program, with stand-in types and n
 | Built-in post effect (bloom, CRT, vignette, colour filter) | No effect | new |
 | Scene transition | A fade drawn as a rectangle over everything, so the scene swap stays hidden | new |
 | Light buffer | Triangles are cut finely enough for the smallest light that reaches them, lit at their corners and blended in between. Beside the light buffer the difference is hard to see | new |
+| Light over a lower camera's picture | Multiplied by the light. Without blend modes, darkened by the light's mean level, so its colour is lost there | new |
 | Cast shadows | Lights without shadows | same rule when a frame has too many edges |
 | Normal maps | Flat lighting | same rule for unmapped sprites |
 | Render targets | Items that show one are left out | same rule for a dropped target |
