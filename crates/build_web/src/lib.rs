@@ -3,11 +3,13 @@
 //!
 //! A game with a `<game>_web` crate (see "A game in its own repository" in the guide) is built from that crate and its
 //! `web/` folder. Any other game gets a wrapper in `web/<Name>/`: `rust/` is generated and `page/` is written once and
-//! then the game's own. The wrapper reads three keys under `[package.metadata.linterna]`:
+//! then the game's own. The wrapper reads four keys under `[package.metadata.linterna]`:
 //!
 //! - `web_game`: the type that implements `Game`, from the crate's root (default `CoinRush` for `coin_rush`).
 //! - `web_player`: `"plain"` (the default), `"saves"` for a `SaveGame`, or `"shell"` for a game played in a `Shell`.
 //! - `web_sounds`: the function that returns the game's sounds, such as `"sounds::sounds"`; silent when unset.
+//! - `web_features`: the game's own features to turn on, such as `["audio"]`. Its default features are off in the browser,
+//!   as they open a window.
 #![forbid(unsafe_code)]
 
 pub mod wrapper;

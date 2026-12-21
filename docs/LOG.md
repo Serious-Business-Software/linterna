@@ -11322,3 +11322,11 @@ Plan: a signed release asks for a team id or `signing.properties` in a project t
 First failing test: `crates/build_apple/tests/setup_command.rs` and `crates/build_android/tests/android_setup_command.rs`, red on the parent by assertion.
 
 Gate flags: none.
+
+## [OS-43] Builders 17: features of the game in its browser build
+
+Plan: the web wrapper takes the game with its default features off, because they open a window, and had no way to turn another one on. A game whose sounds sit behind a feature of its own, as Pong's do, could not use `web_sounds`: the wrapper did not compile. `web_features` under `[package.metadata.linterna]` lists the game's features to turn on, and anything that is not a list of names is refused.
+
+First failing test: `crates/build_web/tests/wrapper_features.rs`, red on the parent by assertion.
+
+Gate flags: none.

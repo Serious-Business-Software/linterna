@@ -68,9 +68,10 @@ pub fn write(game: &GameInfo, rust: &Path, page: &Path) -> Result<()> {
         &relative(rust, &engine.join("../web"))?,
     )?;
     let depend = format!(
-        "{} = {{ path = {:?}, default-features = false }}",
+        "{} = {{ path = {:?}, default-features = false{} }}",
         game.package,
-        slashes(&relative(rust, &game.dir)?)
+        slashes(&relative(rust, &game.dir)?),
+        features(game)?
     );
     let fill = |template: &str| {
         template
@@ -109,6 +110,25 @@ fn text<'a>(game: &'a GameInfo, key: &str) -> Result<Option<&'a str>> {
             .with_context(|| format!("{key} must be text"))
     };
     game.setting(key).map(read).transpose()
+}
+
+/// The game's own features the browser build turns on, as the end of its dependency line.
+fn features(game: &GameInfo) -> Result<String> {
+    let Some(value) = game.setting("web_features") else {
+        return Ok(String::new());
+    };
+    let odd = |c: char| !(c.is_ascii_alphanumeric() || "_-+.".contains(c));
+    let name = |v: &Value| {
+        let name = v.as_str().filter(|n| !n.is_empty() && !n.contains(odd));
+        name.map(|n| format!("{n:?}"))
+    };
+    let names = value
+        .as_array()
+        .and_then(|all| all.iter().map(name).collect::<Option<Vec<_>>>())
+        .with_context(|| {
+            format!("web_features must be a list of the game's features, not {value}")
+        })?;
+    Ok(format!(", features = [{}]", names.join(", ")))
 }
 
 /// A setting that names something in the game's crate, such as `sounds::sounds`.
