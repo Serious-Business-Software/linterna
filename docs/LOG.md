@@ -11723,3 +11723,13 @@ First failing test: `crates/store/tests/test_store.rs`, which does not compile o
 Results: stopping the game after any of the first twelve ticks of a purchase ends with exactly one delivery, for an unlock and for a consumable. The tests of this crate and of those that use it turn `test-store` on through a test-only dependency, because the gate also runs them optimized.
 
 Gate flags: `--allow-protected-edits crates/store/Cargo.toml` (the `test-store` feature).
+
+## [HS-6b] Store: the checks every store adapter must pass
+
+Plan: the second half of HS-6. `store::conformance::check` runs a `StoreBackend` as a game uses it: it lists a price for everything sold; a cancelled purchase ends as `Cancelled`; a paid one is `Bought` with the same transaction in every session until it is finished; every `Finish` is answered; what was paid for is owned afterwards and not delivered again; a restore ends. `choose` says how each purchase sheet should end, so the pretend store's test answers by itself and a real store's sandbox run tells the person at the device what to press.
+
+First failing test: `crates/store/tests/store_conformance.rs`, which does not compile on the parent because `store::conformance` is missing. It also runs `services::conformance` on `StoreService` over the pretend store and over `NoStore`.
+
+Results: the pretend store passes, and four stores with one bad habit each are told which rule they break.
+
+Gate flags: none.

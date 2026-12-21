@@ -3,6 +3,7 @@
 //! `game::purchases::Purchases`. This crate is the host's side: [`StoreService`] answers the game, keeps the
 //! [`Ledger`] and runs one purchase at a time, and a [`StoreBackend`] talks to one store.
 
+pub mod conformance;
 mod ledger;
 mod service;
 #[cfg(any(debug_assertions, feature = "test-store"))]
