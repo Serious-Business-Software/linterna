@@ -130,9 +130,10 @@ impl Pen {
         self.vertices.clear();
     }
 
-    /// How finely triangles inside the box `low` to `high` are cut for their light: 1 without any.
-    pub fn parts(&self, low: [f32; 2], high: [f32; 2]) -> usize {
-        self.lights.as_ref().map_or(1, |l| l.parts(low, high))
+    /// How finely triangles inside the box `low` to `high`, none larger than `side`, are cut for their light: 1
+    /// without any.
+    pub fn parts(&self, low: [f32; 2], high: [f32; 2], side: f32) -> usize {
+        self.lights.as_ref().map_or(1, |l| l.parts(low, high, side))
     }
 
     /// One triangle, its corners in units from the middle of the view, each side cut into `parts`.
@@ -194,7 +195,8 @@ impl Pen {
             corner(0.0, 0.0),
         ];
         let reach = half[0].hypot(half[1]);
-        let parts = self.parts(q.center.map(|v| v - reach), q.center.map(|v| v + reach));
+        let [low, high] = [-reach, reach].map(|r| q.center.map(|v| v + r));
+        let parts = self.parts(low, high, 2.0 * reach);
         self.triangle(place, [a, b, c], parts, q.snap);
         self.triangle(place, [a, c, d], parts, q.snap);
     }
@@ -215,7 +217,8 @@ impl Pen {
             color,
         };
         let [low, high] = [-1.0, 1.0].map(|s| [0, 1].map(|i| center[i] + s * half[i]));
-        let parts = self.parts(low, high).min(ELLIPSE_PARTS);
+        let side = 2.0 * half[0].max(half[1]);
+        let parts = self.parts(low, high, side).min(ELLIPSE_PARTS);
         for side in 0..SIDES {
             let next = side + 1;
             let [a, b] = [side, next].map(|s| corner(at(s, inner), color));

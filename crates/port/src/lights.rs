@@ -62,15 +62,15 @@ impl Lights {
     }
 
     /// How many parts each side of a triangle inside the box `low` to `high` is cut into, so that the smallest light
-    /// reaching the box still looks round. Triangles that share a side must be given one box.
-    pub fn parts(&self, low: [f32; 2], high: [f32; 2]) -> usize {
+    /// reaching the box still looks round. No triangle is larger than `side` either way. Triangles that share a side
+    /// must be given one box and one `side`.
+    pub fn parts(&self, low: [f32; 2], high: [f32; 2], side: f32) -> usize {
         let reaches = |l: &&Light| {
             let gap = [0, 1].map(|i| l.at[i] - l.at[i].clamp(low[i], high[i]));
             gap[0] * gap[0] + gap[1] * gap[1] < l.radius * l.radius
         };
         let near = self.lights.iter().filter(reaches);
         let smallest = near.map(|l| l.radius).fold(f32::INFINITY, f32::min);
-        let side = (high[0] - low[0]).max(high[1] - low[1]);
         ((side * 4.0 / smallest).ceil() as usize).clamp(1, MOST)
     }
 }

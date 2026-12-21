@@ -362,13 +362,17 @@ impl<C: Canvas> CanvasRenderer<C> {
                 (v.pos, v.uv, v.color, Some(v.page as usize))
             }
         };
-        let (mut low, mut high) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2]);
-        for i in range.clone() {
-            let pos = corner(i).0;
-            low = [0, 1].map(|n| low[n].min(pos[n]));
-            high = [0, 1].map(|n| high[n].max(pos[n]));
+        let (mut low, mut high, mut side) = ([f32::INFINITY; 2], [f32::NEG_INFINITY; 2], 0f32);
+        for first in range.clone().step_by(3) {
+            let at = [first, first + 1, first + 2].map(|i| corner(i).0);
+            for n in 0..2 {
+                let [a, b, c] = at.map(|p| p[n]);
+                let (least, most) = (a.min(b).min(c), a.max(b).max(c));
+                (low[n], high[n]) = (low[n].min(least), high[n].max(most));
+                side = side.max(most - least);
+            }
         }
-        let parts = self.pen.parts(low, high);
+        let parts = self.pen.parts(low, high, side);
         for first in range.step_by(3) {
             let texture = match (corner(first).3, frame.atlas) {
                 (Some(page), Some(atlas)) => {

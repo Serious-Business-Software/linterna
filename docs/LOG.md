@@ -11493,3 +11493,15 @@ Plan: bring the platform ports contract in line with what its first group built:
 Results: see the commit.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+## [OS-59] port: a small lamp does not multiply a large mesh
+
+Plan: a fix to PP-4 found in review. `CanvasRenderer` chose how finely to cut a mesh for its light by the size of the whole mesh, for every triangle in it, so one small lamp over a level drawn as one mesh gave millions of triangles. It now goes by the largest triangle. All triangles of a mesh are still cut alike, so shared sides keep meeting.
+
+Hypothesis: a floor of 800 triangles under a lamp of radius 12 falls from 1,847,808 drawn triangles to at most 11,808.
+
+First failing test: `crates/port/tests/lit_meshes_stay_small.rs`; on the parent it counts 1,847,808 triangles.
+
+Results: see the commit.
+
+Gate flags: none.
