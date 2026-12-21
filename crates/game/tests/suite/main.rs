@@ -196,6 +196,8 @@ mod shell_save_json;
 mod shell_saves;
 #[path = "../shell_settings.rs"]
 mod shell_settings;
+#[path = "../shell_signals.rs"]
+mod shell_signals;
 #[path = "../shell_title.rs"]
 mod shell_title;
 #[path = "../signal_book.rs"]

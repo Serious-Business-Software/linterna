@@ -11673,3 +11673,13 @@ First failing test: `crates/game/tests/purchases.rs`, which does not compile on 
 Results: a second press while a purchase is under way asks for nothing; balances never go below zero; a store that starts over is not ready whatever the save said; everything a game can read is in the hash.
 
 Gate flags: none.
+
+## [HS-4] Shell passes signals on to its game, and its replays ask for nothing
+
+Plan: rules 9 and 10 of the contract. `Shell` ticks its game only while playing and replaces its state on a new run or a return to the title, so a purchase made or announced at the title screen would be lost. New `shell::mail::Mail`, kept in the shell's state: it notes every state signal in a `SignalBook`, holds up to eight results that arrive while the game is not running, and when a run starts or resumes tells the game everything it missed, one signal a tick, state before news. A pause in which nothing was said repeats nothing, so an open shop does not flicker. What the game is given is what the run records, so watching the run again is exact; while watching, every `ask.` event is left out, or a recorded Buy would open the store's sheet. `Shell` forwards `Game::products`. A shell that never heard a signal hashes and serializes as before.
+
+First failing test: `crates/game/tests/shell_signals.rs`; on the parent all eight tests fail, because the shell drops signals at the title and during a pause and its replay emits the recorded `ask.store.buy`.
+
+Results: ownership survives new runs, quits to the title, pauses and a load; replaying a run in which the player bought something reaches the same state and asks for nothing.
+
+Gate flags: none.

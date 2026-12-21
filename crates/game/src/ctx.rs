@@ -45,6 +45,7 @@ pub struct TickCtx {
     content: Option<ContentSet>,
     /// Presentation-only lines from mods: never hashed, recorded or replayed (contract rule 24).
     mod_logs: Vec<(usize, String)>,
+    drops_asks: bool,
 }
 
 impl TickCtx {
@@ -57,6 +58,7 @@ impl TickCtx {
             probes: None,
             content: None,
             mod_logs: Vec::new(),
+            drops_asks: false,
         }
     }
 
@@ -82,6 +84,11 @@ impl TickCtx {
         &self.mod_logs
     }
 
+    /// Leaves out every request to a host service (an event whose kind starts with `ask.`) from here on.
+    pub(crate) fn drop_asks(&mut self) {
+        self.drops_asks = true;
+    }
+
     pub(crate) fn at_seed_tick(&mut self, seed: u32, tick: u32, run: impl FnOnce(&mut Self)) {
         struct Restore<'a> {
             outer: &'a mut Option<Box<ScopeRecorderInner>>,
@@ -98,6 +105,7 @@ impl TickCtx {
         inner.profiler = self.profiler.take();
         inner.probes = self.probes.take();
         inner.content = self.content.clone();
+        inner.drops_asks = self.drops_asks;
         let mut guard = Restore {
             outer: &mut self.profiler,
             outer_probes: &mut self.probes,
@@ -190,16 +198,20 @@ impl TickCtx {
     }
 
     pub fn emit(&mut self, kind: &'static str, id: u32, value: i32) {
-        self.output.events.push(Event { kind, id, value });
+        if !self.drops_asks || !kind.starts_with(crate::signal::ASK) {
+            self.output.events.push(Event { kind, id, value });
+        }
     }
 
     /// Emits an event with a world position for presentation, such as positional audio.
     pub fn emit_at(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos) {
         let index = self.output.events.len();
         self.emit(kind, id, value);
-        self.output
-            .positions
-            .insert(index, EventPosition(position.rebase()));
+        if self.output.events.len() > index {
+            self.output
+                .positions
+                .insert(index, EventPosition(position.rebase()));
+        }
     }
 
     pub fn events(&self) -> &[Event] {

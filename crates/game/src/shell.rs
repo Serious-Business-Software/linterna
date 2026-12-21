@@ -9,7 +9,9 @@ use content::ContentSet;
 use fixed::{Fx, StateHash, WorldPos};
 use serde::Serialize;
 
+mod mail;
 mod save;
+use mail::Mail;
 pub use save::SaveSlot;
 use save::{InputLog, SaveHistory};
 
@@ -66,6 +68,8 @@ pub struct Shell<G: Game> {
     replay_index: u32,
     ui: Ui,
     previous: Inputs,
+    #[serde(skip_serializing_if = "Mail::is_empty")]
+    mail: Mail,
     #[serde(skip)]
     run_inputs: InputLog,
     #[serde(skip)]
@@ -87,6 +91,7 @@ impl<G: Game> Clone for Shell<G> {
             replay_index: self.replay_index,
             ui: self.ui.clone(),
             previous: self.previous,
+            mail: self.mail.clone(),
             run_inputs: self.run_inputs.clone(),
             history: self.history.clone(),
         }
@@ -193,6 +198,9 @@ impl<G: Game> Shell<G> {
     }
 
     fn set_phase(&mut self, phase: ShellPhase) {
+        if phase == ShellPhase::Playing {
+            self.mail.resume();
+        }
         self.phase = phase;
         self.ui = Ui::default();
     }
@@ -212,6 +220,7 @@ impl<G: Game> Shell<G> {
             replay_index: 0,
             ui: Ui::default(),
             previous: Inputs::default(),
+            mail: Mail::default(),
             run_inputs: InputLog::default(),
             history,
         }
@@ -236,6 +245,7 @@ impl<G: Game> Shell<G> {
             }
             Some(3) => {
                 self.inner = self.initial.clone();
+                self.mail.game_replaced();
                 self.inner_tick = 0;
                 self.replay_index = 0;
                 self.run_inputs.clear();
@@ -256,6 +266,7 @@ impl<G: Game> Shell<G> {
         match chosen {
             Some(1) => {
                 self.inner = self.initial.clone();
+                self.mail.game_replaced();
                 self.inner_tick = 0;
                 self.replay_index = 0;
                 self.set_phase(ShellPhase::Replaying);
@@ -278,6 +289,7 @@ impl<G: Game> Shell<G> {
         self.run_number = self.run_number.saturating_add(1);
         self.initial = fresh.clone();
         self.inner = fresh;
+        self.mail.game_replaced();
         self.inner_tick = 0;
         self.replay_index = 0;
         self.run_inputs.clear();
@@ -370,6 +382,8 @@ impl<G: Game> Game for Shell<G> {
         let pressed = inputs.players[0].buttons & !state.previous.players[0].buttons;
         // Going to the background pauses play, as Back does (F-154).
         let back = pressed & (buttons::BACK | buttons::BACKGROUNDED) != 0;
+        // The game hears signals only on its own ticks, so any other tick keeps them for it.
+        let mut heard = false;
         match state.phase {
             ShellPhase::Playing
                 if back || (pressed & buttons::START != 0 && !G::reserves_start(&state.inner)) =>
@@ -377,10 +391,15 @@ impl<G: Game> Game for Shell<G> {
                 state.set_phase(ShellPhase::Paused);
             }
             ShellPhase::Playing => {
+                heard = true;
+                let inputs = Inputs {
+                    signal: state.mail.deliver(inputs.signal),
+                    ..*inputs
+                };
                 ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
-                    G::tick(&mut state.inner, inputs, ctx)
+                    G::tick(&mut state.inner, &inputs, ctx)
                 });
-                state.run_inputs.push(*inputs);
+                state.run_inputs.push(inputs);
                 state.inner_tick += 1;
                 if let Some(end) = G::run_end(&state.inner) {
                     state.run_end = Some(end);
@@ -390,6 +409,8 @@ impl<G: Game> Game for Shell<G> {
             ShellPhase::Replaying if back => state.set_phase(ShellPhase::Ended),
             ShellPhase::Replaying => {
                 if let Some(recorded) = state.run_inputs.get(state.replay_index) {
+                    // Or watching a run in which the player bought something would open the store (HS rule 10).
+                    ctx.drop_asks();
                     ctx.at_seed_tick(state.run_seed, state.inner_tick, |ctx| {
                         G::tick(&mut state.inner, &recorded, ctx)
                     });
@@ -409,6 +430,9 @@ impl<G: Game> Game for Shell<G> {
             ShellPhase::Settings if back => state.set_phase(state.settings_from),
             ShellPhase::Settings => state.tick_settings(inputs),
             _ => state.tick_menu(inputs),
+        }
+        if !heard {
+            state.mail.hold(inputs.signal);
         }
         state.previous = *inputs;
         state.history.push(*inputs);
@@ -437,6 +461,7 @@ impl<G: Game> Game for Shell<G> {
         h.write_u32(u32::from(
             state.previous.mouse.unwrap_or_default().buttons & mouse_buttons::LEFT,
         ));
+        state.mail.hash_into(h);
         G::hash(&state.inner, h);
     }
 
@@ -591,6 +616,10 @@ impl<G: Game> Game for Shell<G> {
 
     fn score_tables() -> &'static [crate::progress::ScoreTable] {
         G::score_tables()
+    }
+
+    fn products() -> &'static [crate::purchases::Product] {
+        G::products()
     }
 
     /// The game's widgets while it plays or replays; the shell's own menus declare none.
