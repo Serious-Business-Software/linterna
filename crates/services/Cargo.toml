@@ -1,0 +1,18 @@
+[package]
+name = "services"
+description = "Host services for Linterna games: the trait an integration implements, and the host that carries requests out of a game and answers back in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+game = { path = "../game" }

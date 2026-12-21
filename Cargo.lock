@@ -3544,6 +3544,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "services"
+version = "0.9.0"
+dependencies = [
+ "game",
+]
+
+[[package]]
 name = "sha1"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

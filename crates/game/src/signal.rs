@@ -5,7 +5,11 @@
 //! Signals hold numbers only. A price, a name, a code or anything else that is text or belongs to a person never
 //! enters one, because inputs end up in saves, replays and bug reports.
 
-use crate::TickCtx;
+mod book;
+
+pub use book::SignalBook;
+
+use crate::{StateHasher, TickCtx};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -75,6 +79,15 @@ pub struct Signal {
     pub kind: SignalKind,
     pub id: u32,
     pub value: i64,
+}
+
+impl Signal {
+    pub(crate) fn hash_into(self, h: &mut StateHasher) {
+        h.write_u32(self.kind.0);
+        h.write_u32(self.id);
+        h.write_u32(self.value as u32);
+        h.write_u32((self.value >> 32) as u32);
+    }
 }
 
 impl TickCtx {

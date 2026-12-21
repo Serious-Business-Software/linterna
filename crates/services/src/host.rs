@@ -1,0 +1,99 @@
+use crate::Service;
+use game::signal::{ASK, SignalBook};
+use game::{Event, Signal};
+use std::collections::VecDeque;
+
+/// The services of one running game. A runner gives it each tick's events, takes at most one signal for the next
+/// tick's inputs, and tells it when a session starts or jumps to another point. Playback has none.
+#[derive(Default)]
+pub struct ServiceHost {
+    services: Vec<Box<dyn Service>>,
+    /// The last value of every state signal the game was given.
+    book: SignalBook,
+    /// What a session that just started still has to hear.
+    retell: VecDeque<Signal>,
+    /// The latest time a runner gave, so a clock set back does not reach a service.
+    now_ms: u64,
+}
+
+impl ServiceHost {
+    /// No services: every request is ignored and nothing is ever answered.
+    pub fn new() -> ServiceHost {
+        ServiceHost::default()
+    }
+
+    /// Adds a service. One with a name that is already there is replaced.
+    pub fn add(&mut self, service: Box<dyn Service>) {
+        self.services.retain(|s| s.name() != service.name());
+        self.services.push(service);
+    }
+
+    /// Whether there are no services, so a runner can skip the work.
+    pub fn is_empty(&self) -> bool {
+        self.services.is_empty()
+    }
+
+    /// The game's state is not the one the last signals went to: a session started, a save was loaded or the
+    /// timeline was moved. Everything known is said again, starting on the next tick.
+    pub fn restarted(&mut self) {
+        self.retell = self.book.retell().collect();
+    }
+
+    /// The app is back in the foreground.
+    pub fn resumed(&mut self, now_ms: u64) {
+        let now_ms = self.at(now_ms);
+        self.services.iter_mut().for_each(|s| s.resumed(now_ms));
+    }
+
+    /// What went wrong since the last call, for the developer's log, each line starting with the service's name.
+    pub fn problems(&mut self) -> Vec<String> {
+        let mut all = Vec::new();
+        for service in &mut self.services {
+            let name = service.name();
+            all.extend(service.problems().iter().map(|p| format!("{name}: {p}")));
+        }
+        all
+    }
+
+    fn at(&mut self, now_ms: u64) -> u64 {
+        self.now_ms = self.now_ms.max(now_ms);
+        self.now_ms
+    }
+
+    /// Hands each request among a tick's events to the service it names. One that names no service is ignored.
+    pub fn events(&mut self, events: &[Event], now_ms: u64) {
+        let now_ms = self.at(now_ms);
+        for event in events {
+            if let Some(service) = event.kind.strip_prefix(ASK).and_then(owner)
+                && let Some(s) = self.services.iter_mut().find(|s| s.name() == service)
+            {
+                s.handle(event, now_ms);
+            }
+        }
+    }
+
+    /// The signal for the next tick's inputs. Services are asked in the order they were added, one signal a tick.
+    pub fn next(&mut self, now_ms: u64) -> Option<Signal> {
+        if let Some(signal) = self.retell.pop_front() {
+            return Some(signal);
+        }
+        let now_ms = self.at(now_ms);
+        let signal = self.services.iter_mut().find_map(|s| s.poll(now_ms))?;
+        self.book.note(signal);
+        Some(signal)
+    }
+
+    /// Screen-only text from the service `key` starts with, such as `store.price`.
+    pub fn text(&self, key: &str, id: u32) -> Option<String> {
+        let service = owner(key)?;
+        self.services
+            .iter()
+            .find(|s| s.name() == service)?
+            .text(key, id)
+    }
+}
+
+/// `store` for `store` and `store.buy`.
+fn owner(name: &str) -> Option<&str> {
+    name.split('.').next().filter(|name| !name.is_empty())
+}

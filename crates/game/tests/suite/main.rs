@@ -194,6 +194,8 @@ mod shell_saves;
 mod shell_settings;
 #[path = "../shell_title.rs"]
 mod shell_title;
+#[path = "../signal_book.rs"]
+mod signal_book;
 #[path = "../signals.rs"]
 mod signals;
 #[path = "../sprite_items.rs"]

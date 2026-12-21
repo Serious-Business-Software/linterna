@@ -11643,3 +11643,13 @@ First failing test: `crates/game/tests/signals.rs`, which does not compile on th
 Results: a session records signals and its replay reaches the same hashes; inputs without one have the same JSON keys as before.
 
 Gate flags: `--allow-protected-edits` for `crates/runtime/tests/input_coordinator_contract.rs`, `crates/netplay/tests/control.rs`, `crates/netplay/tests/desync_report.rs`, `crates/netplay/tests/rn10c_fuzz.rs`, `crates/netplay/tests/rn10c_hardening.rs`, `crates/netplay/tests/wire.rs`, `crates/netplay/tests/wire_confirmed.rs` and `crates/netplay/tests/wire_runs.rs` (one added line for each literal, approved by the owner).
+
+## [HS-2] Services: carry a game's requests out and one answer a tick back in
+
+Plan: the host half of the seam HS-1 opened. `game::signal::SignalBook` keeps the last value of every state and status signal, sorted, and `retell()` says it all again in an order a game can trust: each status as 0 (starting), the state, then each status as it is. New member `crates/services` (depending only on `game`): the `Service` trait (`name`, `handle` an event, `poll` one answer, screen-only `text`), `ServiceHost`, which routes `ask.<name>` and `ask.<name>.*` events to the service of that name, gives at most one signal a tick and, after `restarted()`, first repeats its book, and `conformance::check` for a service's own tests. The host repeats state itself, so a service says each thing once and has no `started` method, unlike the first version of the contract. Nothing uses the crate yet.
+
+First failing test: `crates/services/tests/service_host.rs` and `crates/services/tests/conformance.rs`, which do not compile on the parent because the crate is missing; `crates/game/tests/signal_book.rs` does not because `SignalBook` is.
+
+Results: a session that starts later hears the state and not the news; the conformance suite passes a good service and names each rule a broken one breaks.
+
+Gate flags: `--allow-new-member services`.
