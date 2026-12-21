@@ -695,6 +695,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_android"
+version = "0.9.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+]
+
+[[package]]
 name = "build_web"
 version = "0.9.0"
 dependencies = [

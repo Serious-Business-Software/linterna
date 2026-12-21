@@ -1,0 +1,105 @@
+//! The Android builder: a game as an App Bundle (`.aab`) for Google Play, through the Gradle project that
+//! `cargo xtask android <game> --gradle` writes into `android/<Name>/`.
+//!
+//! The upload key's place and passwords stay in `android/<Name>/signing.properties`, which git ignores and only Gradle
+//! reads. The Play Billing dependency and its permission, when a game sells anything, belong in that project's
+//! generator (`devtools::android_gradle`).
+#![forbid(unsafe_code)]
+
+use anyhow::{Context, Result};
+use builders::{Artifact, Builder, GameInfo, Need, Release, Signing, tools};
+use devtools::android::{self, AndroidAbi, BuildOptions};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Builds a game for Google Play.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Android;
+
+fn project(game: &GameInfo) -> PathBuf {
+    game.root.join("android").join(game.name())
+}
+
+/// Whether Gradle will sign the bundle: the project signs whenever this file is there.
+fn has_signing(game: &GameInfo) -> bool {
+    project(game).join("signing.properties").is_file()
+}
+
+/// Whether the project's `build-rust.sh` will find an NDK.
+fn has_ndk(sdk: &Path) -> bool {
+    let set = std::env::var_os("ANDROID_NDK_HOME").is_some_and(|p| Path::new(&p).is_dir());
+    let side_by_side = fs::read_dir(sdk.join("ndk")).is_ok_and(|mut d| d.next().is_some());
+    set || side_by_side || sdk.join("ndk-bundle").is_dir()
+}
+
+impl Builder for Android {
+    fn platform(&self) -> &str {
+        "android"
+    }
+
+    fn needs(&self, game: &GameInfo, release: &Release) -> Vec<Need> {
+        let mut needs = Vec::new();
+        match android::find_android_sdk() {
+            None => needs.push(Need::new(
+                "The Android SDK",
+                "Install it with Android Studio, or set ANDROID_HOME to its folder.",
+            )),
+            Some(sdk) if !has_ndk(&sdk) => needs.push(Need::new(
+                "The Android NDK",
+                "Install NDK 27 or later in Android Studio's SDK Manager, under SDK Tools.",
+            )),
+            Some(_) => {}
+        }
+        if android::find_java_home().is_none() && tools::on_path("java").is_none() {
+            needs.push(Need::new(
+                "Java 17 or later",
+                "Install a JDK, or set JAVA_HOME to its folder.",
+            ));
+        }
+        if android::find_gradle(&project(game)).is_err() {
+            needs.push(Need::new("Gradle", "Install Gradle 9.4.1 or later."));
+        }
+        needs.extend(tools::rust_target(
+            &game.root,
+            AndroidAbi::Arm64V8a.rust_triple(),
+        ));
+        if release.signed && !has_signing(game) {
+            let folder = project(game);
+            needs.push(Need::new(
+                "The upload key's signing.properties",
+                format!(
+                    "In {}, copy signing.properties.example to signing.properties and fill it in. If the folder is \
+                     not there yet, `cargo xtask android {} --gradle` writes it.",
+                    folder.display(),
+                    game.package
+                ),
+            ));
+        }
+        needs
+    }
+
+    fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
+        devtools::android_gradle::write_project(&game.root, &game.package, None)?;
+        Ok(())
+    }
+
+    fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {
+        let options = BuildOptions {
+            release: true,
+            aab: true,
+            abi: None,
+            run: None,
+            out: None,
+        };
+        let bundle = android::build(&game.root, &game.package, &options)?;
+        let name = format!("{}-{}-{}.aab", game.name(), release.version, release.build);
+        fs::copy(&bundle, out.join(&name))
+            .with_context(|| format!("copying {}", bundle.display()))?;
+        let signing = if has_signing(game) {
+            Signing::Signed
+        } else {
+            Signing::Unsigned
+        };
+        Ok(vec![Artifact::new(name, "aab", signing)])
+    }
+}

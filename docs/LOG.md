@@ -11242,3 +11242,11 @@ First failing test: `crates/build_web/tests/web_project.rs` (does not compile on
 Results: `cargo xtask new coin_rush --path ..` then `cargo xtask release coin_rush --path .. --platform web --bump minor` made `0.2.0-2/web/site/`. In Node the module loads and knows `coin_rush`; it was not opened in a browser.
 
 Gate flags: `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
+
+## [OS-33] Builders 7: the Android builder
+
+Plan: `build_android::Android` prepares the Gradle project with `devtools::android_gradle::write_project`, builds the release bundle with `devtools::android::build` and files it as `<Name>-<version>-<build>.aab`. Its needs name the SDK, the NDK, Java, Gradle, Rust's target and, for a signed release, `signing.properties`, whose contents it never reads.
+
+First failing test: `crates/build_android/tests/android_builder.rs` (new crate, so it does not compile on the parent). The build runs against a stand-in `gradlew`; no real bundle was built, because the machine had no Android SDK.
+
+Gate flags: `--allow-new-member build_android`.
