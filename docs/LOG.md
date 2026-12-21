@@ -11121,3 +11121,11 @@ First failing test: `xtask/tests/new_game_tests_run.rs` (`a_standalone_game_mani
 Results: see the commit.
 
 Gate flags: `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
+
+## [OS-14] Version 0.8.1
+
+Plan: set the workspace version to 0.8.1 (fix release for the `cargo xtask new` test discovery bug, OS-13), update `Cargo.lock`, and add `CHANGELOG.md`.
+
+Results: see the commit.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and changelog only, no code"`.
