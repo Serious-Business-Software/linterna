@@ -7,6 +7,7 @@ use crate::input::{
 };
 use crate::launch::{BrowserClock, WebProfile};
 use crate::progress::WebProgress;
+use crate::services::EntryServices;
 use crate::settings::LocalStorage;
 use crate::text::{FieldListeners, FieldQueue};
 use crate::touch::CanvasTouch;
@@ -336,7 +337,10 @@ impl<G: Game> Player<G> {
         self.dev.clear_profiler();
         self.prev.clear();
         self.curr.clear();
-        let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
+        let (record, on) = (
+            self.progress.progress(),
+            (self.platform, self.screen_view, self.live.service_text()),
+        );
         draw::<G>(self.live.session().state(), record, on, &mut self.prev);
         draw::<G>(self.live.session().state(), record, on, &mut self.curr);
         self.plans = Plans::new::<G>(self.live.session().state());
@@ -369,7 +373,10 @@ impl<G: Game> Player<G> {
     /// Draws the session where a rewind key left it into both draw lists (no interpolation from the tick before),
     /// and reports its tick, hash and the end as it stood at that tick.
     fn show_rewound(&mut self) {
-        let (record, on) = (self.progress.progress(), (self.platform, self.screen_view));
+        let (record, on) = (
+            self.progress.progress(),
+            (self.platform, self.screen_view, self.live.service_text()),
+        );
         let state = self.live.session().state();
         for out in [&mut self.prev, &mut self.curr] {
             out.clear();
@@ -521,7 +528,7 @@ impl<G: Game> Player<G> {
             let mut inputs = self
                 .input
                 .sample(&DefaultResolver, &camera, G::mouse_space(state));
-            let cues = self.ui.tick::<G>(state, &mut inputs);
+            let cues = self.ui.tick_live(&mut self.live, &mut inputs);
             let tick = self.live.session().tick_index();
             let Some(inputs) = self.moment.input(tick, inputs) else {
                 break;
@@ -532,7 +539,7 @@ impl<G: Game> Player<G> {
                 ui::play_cues(theme, &cues, &mut runtime::ui_feed::AudioCues(audio));
                 self.meter.audio(nanos_since(started));
             }
-            let settings = G::audio_settings(state);
+            let settings = G::audio_settings(self.live.session().state());
             self.dev.recorder.reset();
             let started = Instant::now();
             let tick_tok = self.dev.recorder.enter("tick");
@@ -545,6 +552,9 @@ impl<G: Game> Player<G> {
             self.meter.tick(tick_ns);
             for warning in self.live.take_warnings() {
                 web_sys::console::warn_1(&format!("profile: {warning}").into());
+            }
+            for problem in self.live.take_service_problems() {
+                web_sys::console::warn_1(&problem.into());
             }
             ran += 1;
             let tick = self.live.session().tick_index();
@@ -593,7 +603,7 @@ impl<G: Game> Player<G> {
             let draw_tok = self.dev.recorder.enter("draw");
             let state = self.live.session().state();
             let record = self.progress.progress();
-            let on = (self.platform, self.screen_view);
+            let on = (self.platform, self.screen_view, self.live.service_text());
             self.curr.with_profiler(&mut self.dev.recorder, |out| {
                 draw::<G>(state, record, on, out)
             });
@@ -990,6 +1000,7 @@ pub(crate) type RunFn = fn(
     Vec<ui::a11y::AnnouncementSpec>,
     bool,
     bool,
+    EntryServices,
 ) -> anyhow::Result<()>;
 
 #[allow(clippy::too_many_arguments)]
@@ -1006,10 +1017,11 @@ pub(crate) fn run<G: Game + 'static>(
     announcements: Vec<ui::a11y::AnnouncementSpec>,
     use_shell_bindings: bool,
     force_unattended: bool,
+    services: EntryServices,
 ) -> anyhow::Result<()> {
     let page = (canvas, checkpoint, default_config, seed, sets);
     let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
-    run_with::<G>(page, shell, (theme, catalog, announcements), None)
+    run_with::<G>(page, shell, (theme, catalog, announcements), None, services)
 }
 
 /// [`run`] for a game with saves: its slots in `localStorage` ([`crate::saves::on_page`]).
@@ -1027,11 +1039,18 @@ pub(crate) fn run_saving<G: game::save::SaveGame + 'static>(
     announcements: Vec<ui::a11y::AnnouncementSpec>,
     use_shell_bindings: bool,
     force_unattended: bool,
+    services: EntryServices,
 ) -> anyhow::Result<()> {
     let page = (canvas, checkpoint, default_config, seed, sets);
     let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
     let hook = runtime::game_saves::hook::<G, _>(crate::saves::on_page(G::NAME));
-    run_with::<G>(page, shell, (theme, catalog, announcements), Some(hook))
+    run_with::<G>(
+        page,
+        shell,
+        (theme, catalog, announcements),
+        Some(hook),
+        services,
+    )
 }
 
 /// The page's part of a start: the canvas, checkpoint tick, default config, seed and overrides.
@@ -1061,6 +1080,7 @@ fn run_with<G: Game + 'static>(
     (audio, audio_unlock, use_shell_bindings, force_unattended): ShellArgs,
     (theme, catalog, announcements): A11yArgs,
     saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
+    services: EntryServices,
 ) -> anyhow::Result<()> {
     let entry = ENTRY.with(|e| e.borrow_mut().take());
     let entry = entry
@@ -1073,7 +1093,7 @@ fn run_with<G: Game + 'static>(
         sets,
         ..Common::default()
     };
-    let (live, moment) = match MOMENT.with(|m| m.borrow_mut().take()) {
+    let (mut live, moment) = match MOMENT.with(|m| m.borrow_mut().take()) {
         Some((fragment, file)) => {
             let (session, verdict) = crate::moment::moment_session::<G>(&fragment, file.as_deref())
                 .map_err(|e| anyhow::anyhow!(e))?;
@@ -1091,10 +1111,13 @@ fn run_with<G: Game + 'static>(
             (live, crate::moment::MomentPlay::live())
         }
     };
+    if !moment.is_playback() {
+        live.set_services(services.host::<G, _>(LocalStorage)?);
+    }
     let session = live.session();
     let progress = web_progress::<G>();
     let (mut prev, mut curr) = (DrawList::default(), DrawList::default());
-    let on = (Platform::default(), None);
+    let on = (Platform::default(), None, live.service_text());
     draw::<G>(session.state(), progress.progress(), on, &mut prev);
     draw::<G>(session.state(), progress.progress(), on, &mut curr);
     let plans = Plans::new::<G>(session.state());
@@ -1228,18 +1251,26 @@ fn web_driver<G: Game>() -> Option<LaunchDriver<WebProfile<LocalStorage>, Browse
     Some(driver)
 }
 
-/// Draws `state` as the browser shows it: with no safe view, the device's saved `record`, and the platform and
-/// visible part of the game's screen once the canvas has a size.
+/// What a picture needs from the page: the platform, the visible part of the game's screen, and what the game's
+/// services know.
+type OnPage<'a> = (
+    Platform,
+    Option<game::ScreenView>,
+    Option<&'a dyn game::signal::ServiceText>,
+);
+
+/// Draws `state` as the browser shows it: with no safe view, the device's saved `record`, and what [`OnPage`] holds.
 fn draw<G: Game>(
     state: &G::State,
     record: &dyn Record,
-    (platform, screen): (Platform, Option<game::ScreenView>),
+    (platform, screen, services): OnPage,
     out: &mut DrawList,
 ) {
     let ctx = DrawCtx {
         record,
         platform,
         screen,
+        services,
         ..DrawCtx::plain()
     };
     G::draw_with(state, &ctx, out);
@@ -1367,6 +1398,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 Vec::new(),
                 false,
                 false,
+                EntryServices::default(),
             )
         }
         #[cfg(feature = "lantern")]
@@ -1385,6 +1417,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 Vec::new(),
                 false,
                 false,
+                EntryServices::default(),
             )
         }
         #[cfg(feature = "playground")]
@@ -1403,6 +1436,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 Vec::new(),
                 false,
                 true,
+                EntryServices::default(),
             )
         }
         #[cfg(feature = "teatime")]
@@ -1422,6 +1456,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 Vec::new(),
                 false,
                 false,
+                EntryServices::default(),
             )
         }
         other => {
@@ -1448,6 +1483,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 entry.announcements.map_or_else(Vec::new, |f| f()),
                 entry.shell_bindings,
                 entry.unattended,
+                entry.services,
             )
         }
     }

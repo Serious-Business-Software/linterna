@@ -3,6 +3,7 @@
 //! game. Every entry point that takes a game name (`start`, `restart_overrides`, `checkpoint_tick`,
 //! `verify_game_replay`, `verify_game_save` and their browser forms) looks here after its built-in games.
 
+use crate::services::{EntryServices, ServicesFn, StoreFn};
 use audio::{AudioBackend, AudioPlayer};
 use game::Game;
 use std::sync::Mutex;
@@ -27,6 +28,7 @@ pub struct GameEntry {
     pub(crate) bindings: Option<&'static str>,
     pub(crate) shell_bindings: bool,
     pub(crate) unattended: bool,
+    pub(crate) services: EntryServices,
     #[cfg(target_arch = "wasm32")]
     pub(crate) run: RunFn,
     pub(crate) validate_restart: fn(&str, &[String]) -> Result<(), String>,
@@ -55,6 +57,7 @@ impl GameEntry {
             bindings: None,
             shell_bindings: false,
             unattended: false,
+            services: EntryServices::default(),
             #[cfg(target_arch = "wasm32")]
             run: crate::player::run::<G>,
             validate_restart: crate::validate_restart::<G>,
@@ -143,6 +146,20 @@ impl GameEntry {
         }
     }
 
+    /// Sells [`Game::products`] through the store `store` makes, such as [`pretend`](crate::services::pretend). What
+    /// the player bought is kept in the page's `localStorage`, beside the game's saves.
+    pub fn store(mut self, store: StoreFn) -> GameEntry {
+        self.services.store = Some(store);
+        self
+    }
+
+    /// The game's other integrations, made when the page starts it: each gets the game's `ctx.ask(..)` requests and
+    /// answers in `Inputs::signal`.
+    pub fn services(mut self, services: ServicesFn) -> GameEntry {
+        self.services.services = Some(services);
+        self
+    }
+
     /// Runs whether or not the canvas has focus, as a demo to watch does.
     pub fn unattended(self) -> GameEntry {
         GameEntry {
@@ -177,6 +194,11 @@ impl GameEntry {
     /// The game's UI theme builder, if provided.
     pub fn own_ui_theme(&self) -> Option<fn() -> ui::Theme> {
         self.ui_theme
+    }
+
+    /// How the game's store and other services are made.
+    pub fn own_services(&self) -> EntryServices {
+        self.services
     }
 
     /// The game's UI string catalog builder, if provided.

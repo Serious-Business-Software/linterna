@@ -940,6 +940,8 @@ linterna::play::<MyGame>(config).store(linterna::store::on_device::<MyGame>()).r
 
 For now a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build has no store yet and says that the shop is unavailable. Adapters for the App Store, Google Play and web payments are still to come. Each is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
 
+In the browser, name the store in the game's entry: `web::GameEntry::new::<MyGame>(name, config).store(web::services::pretend::<MyGame>)`, and any other integration with `.services(|| vec![..])`. What the player bought is kept in the page's `localStorage`.
+
 In a test, `TestStore::new().answering(Outcome::Purchased)` buys without asking; `refund`, `expire`, `offline` and `approve_pending` do the rest. `crates/samples/tests/garden.rs` plays a visit to the shop with it.
 
 ### Any other service

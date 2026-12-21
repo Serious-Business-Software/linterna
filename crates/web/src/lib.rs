@@ -19,6 +19,7 @@ mod registry;
 pub mod render_check;
 pub mod saves;
 pub mod screen;
+pub mod services;
 pub mod settings;
 pub mod text;
 pub mod touch;

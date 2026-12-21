@@ -11803,3 +11803,13 @@ First failing test: `crates/samples/tests/garden.rs`, which does not compile on 
 Results: a visit to the shop buys all three, the recording replays to the same hash with no store, the next session still owns the unlock, and a refund ends it.
 
 Gate flags: `--allow-protected-edits crates/samples/Cargo.toml`.
+
+## [HS-10a] The browser player hosts a game's services
+
+Plan: `GameEntry::store(fn)` and `GameEntry::services(fn)` name how a registered game's store and other integrations are made (an entry is `Copy`, so it holds functions). `web::services::EntryServices::host` builds them when the page starts the game, by the desktop window's rules, with the ledger in `localStorage` beside the game's saves. The player gives them to its live session, ticks its widgets through `RunnerUi::tick_live` so a service's sheet shows over the game, passes what services know to `DrawCtx::services`, and logs their problems on the console. A moment that is only watched makes none. `web::services::pretend::<G>` is the pretend store for an entry.
+
+First failing test: `crates/web/tests/web_services.rs`, which does not compile on the parent because `web::services` is missing.
+
+Results: a purchase stays in the page's storage and is still owned when the store is offline; a game with products and no store hears that the shop is closed; a game that sells nothing gets no services.
+
+Gate flags: `--allow-protected-edits crates/web/Cargo.toml`.

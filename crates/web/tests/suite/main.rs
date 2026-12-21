@@ -94,6 +94,8 @@ mod web_page_saves;
 mod web_rumble;
 #[path = "../web_saves.rs"]
 mod web_saves;
+#[path = "../web_services.rs"]
+mod web_services;
 #[path = "../web_window_events.rs"]
 mod web_window_events;
 #[path = "../webgl2_runs_every_engine_shader.rs"]
