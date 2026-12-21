@@ -11573,3 +11573,15 @@ First failing test: `crates/cloud_http/tests/oversized_response.rs`; on the pare
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-66] app: linterna pack builds and inspects content packs
+
+Plan: `linterna pack build <dir> --out <file.lpak>` checks a pack folder and writes it as a `.lpak` file in one step (a temporary file beside it, then a rename); `linterna pack inspect <path>` checks a folder or a `.lpak` file, reading no more than the limits allow. Both print one line of JSON.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/app/tests/pack_cli.rs`; on the parent it does not compile, as there is no `pack` command.
+
+Results: see the commit.
+
+Gate flags: none.

@@ -73,6 +73,8 @@ pub enum Subcommands {
     Goals(GoalsArgs),
     /// Generate levels from room templates headlessly: one seed with a preview, a sweep of seeds, or a benchmark.
     Rooms(crate::rooms_cmd::RoomsArgs),
+    /// Build and inspect `.lpak` content packs.
+    Pack(crate::pack_cmd::PackArgs),
     /// Play a game online with rollback netplay: host a room and share its code, or join one by code.
     Online(OnlineArgs),
     /// Run the development lobby and relay server (plain ws://, for local play and a LAN).

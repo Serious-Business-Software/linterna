@@ -21,6 +21,7 @@ pub mod online;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod online_window;
 pub mod overrides;
+pub mod pack_cmd;
 pub mod particles_preview;
 pub mod registry;
 pub mod repl;
@@ -80,6 +81,7 @@ fn run_tool(catalog: &Catalog, tool: cli::Tool) -> anyhow::Result<()> {
         cli::Subcommands::Mcp(_) => anyhow::bail!("linterna mcp is not available on the web"),
         cli::Subcommands::Goals(a) => goals_cmd::run(catalog, a),
         cli::Subcommands::Rooms(a) => rooms_cmd::run(a),
+        cli::Subcommands::Pack(a) => pack_cmd::run(a),
         #[cfg(not(target_arch = "wasm32"))]
         cli::Subcommands::Online(a) => online::run(&a),
         #[cfg(not(target_arch = "wasm32"))]

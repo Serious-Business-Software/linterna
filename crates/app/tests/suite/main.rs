@@ -162,6 +162,8 @@ mod online_window_args;
 mod overrides;
 #[path = "../overrides_reexport.rs"]
 mod overrides_reexport;
+#[path = "../pack_cli.rs"]
+mod pack_cli;
 #[path = "../physics_fixture_game.rs"]
 mod physics_fixture_game;
 #[path = "../play_audio_lazy_open.rs"]
