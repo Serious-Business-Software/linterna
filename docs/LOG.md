@@ -11485,3 +11485,11 @@ First failing test: `crates/port/tests/pong_and_lantern_need_no_graphics_library
 Results: Pong's pictures are the same as wgpu's in every pixel at all three moments. Lantern's differ in 0.05 to 0.53 percent of pixels, each a sample exactly between two texels that the software Vulkan driver takes the other way.
 
 Gate flags: none.
+
+## [OS-58] Platform ports contract: what the first group taught
+
+Plan: bring the platform ports contract in line with what its first group built: a canvas answers for its blend modes alone, lights are drawn at the corners of small triangles, shader checks stay in `render`, and what is not covered yet. Text only.
+
+Results: see the commit.
+
+Gate flags: `--no-test-reason "documentation only"`.

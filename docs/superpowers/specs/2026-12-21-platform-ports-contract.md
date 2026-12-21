@@ -1,6 +1,6 @@
 # Linterna platform ports contract (PP)
 
-Status: group A (PP-1 to PP-5) approved by the owner on 2026-12-21 and being built on `feat/platform-drawing`; the rest is proposed. It is the runtime half of the platform builders contract (PB): a builder packages a game for a system, and a **port** makes the engine run there.
+Status: group A (PP-1 to PP-5) is built on the branch `feat/platform-drawing`, approved by the owner on 2026-12-21 and not merged; what building it changed is marked below and listed under "Learned from group A". Groups B and C are proposed. It is the runtime half of the platform builders contract (PB): a builder packages a game for a system, and a **port** makes the engine run there.
 
 ## In one page
 
@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
 Three things make that work:
 
 1. **One loop.** Today the desktop and phone window and the web player are two separate copies of the game loop. They become one, the **runner**, which knows nothing about windows. A port calls it.
-2. **Two ways to draw.** A port with a modern GPU takes the whole frame, as the wgpu renderer does today. A port with anything simpler fills tinted, textured triangles, six functions in all, and the engine turns sprites, text, shapes, meshes and lights into those triangles for it.
+2. **Two ways to draw.** A port with a modern GPU takes the whole frame, as the wgpu renderer does today. A port with anything simpler fills tinted, textured triangles, five functions in all, and the engine turns sprites, text, shapes, meshes and lights into those triangles for it.
 3. **A port says what it can do, and the engine adapts.** If a system has no shaders or no light buffer, the engine draws its own simpler version by fixed rules, the same on every port. A game may choose a different look by asking what is available when it draws, but it does not have to.
 
 **Build first:** the drawing half only, with a small software renderer as its first plug-in. It draws Pong and Lantern to a picture through crates that contain neither winit nor wgpu, and no shipped platform changes. If the seam is wrong, it shows there, cheaply.
@@ -52,7 +52,7 @@ Out of scope: packaging and signing (PB); purchases and accounts (HS, whose adap
 
 | Crate | Owns | Must not depend on |
 | --- | --- | --- |
-| `render_core` (new) | The GPU-free half of `render`: `GameFrame`, `FrameReport`, plan resolution, cameras, frame building, text, shader checks, `RgbaImage`, page decoding | wgpu, winit |
+| `render_core` (new) | The GPU-free half of `render`: `GameFrame`, `FrameReport`, plan resolution, cameras, frame building, text, `RgbaImage`, page decoding. Shader checks and post passes stay in `render`, because they need naga and WGSL | wgpu, winit, naga |
 | `port` (new; on `game`, `render_core`, `ui` and `audio`) | `Port`, `Runner`, `Parts`, `ScreenInfo`, `Renderer`, `Canvas`, `CanvasRenderer`, the software canvas, the engine's `HostEvent` and `InputBackend`, `port::conformance` | wgpu, winit, cpal, gilrs |
 | `runner` (new) | The one loop, from `GameRunner` and `Player`, and the neutral modules of `runtime` it uses | the same |
 | `game` | `Features`, `DrawCtx::features`, `Game::render_on`, `Game::NEEDS` | wgpu, winit (as now) |
@@ -128,7 +128,7 @@ trait Renderer {
 
 /// Level 2: fills triangles. `CanvasRenderer<C>` is a `Renderer` for any `Canvas`.
 trait Canvas {
-    fn features(&self) -> Features;
+    fn blend_modes(&self) -> bool { false }            // Add, Multiply and Screen; nothing else is a canvas's to say
     fn resize(&mut self, size: [u32; 2]);
     fn texture(&mut self, id: TextureId, image: &RgbaImage) -> Result<(), RenderError>;
     fn begin(&mut self, clear: Rgba);
@@ -154,7 +154,7 @@ These shapes were tried in a small standalone program, with stand-in types and n
 
 ### When a system lacks something
 
-1. The engine applies this table, for every port. Whatever changed is in the `FrameReport` and printed once.
+1. The engine applies this table, for every port. Whatever changed is in the `FrameReport`, which the runner prints once.
 
 | Missing | What the player sees | Today |
 | --- | --- | --- |
@@ -162,13 +162,13 @@ These shapes were tried in a small standalone program, with stand-in types and n
 | Custom post effect | No effect | same rule |
 | Built-in post effect (bloom, CRT, vignette, colour filter) | No effect | new |
 | Scene transition | A fade drawn as a rectangle over everything, so the scene swap stays hidden | new |
-| Light buffer | Each world item is tinted by the light at its centre. Dark places stay dark and lamps still light what is near them, in steps rather than smoothly | new |
+| Light buffer | Triangles are cut finely enough for the smallest light that reaches them, lit at their corners and blended in between. Beside the light buffer the difference is hard to see | new |
 | Cast shadows | Lights without shadows | same rule when a frame has too many edges |
 | Normal maps | Flat lighting | same rule for unmapped sprites |
 | Render targets | Items that show one are left out | same rule for a dropped target |
 | Add, Multiply, Screen blending | Ordinary see-through drawing | new |
 
-2. There is no "no lights" level: every system can tint, so the item tint is the floor, and a dark game never turns into a fully lit one.
+2. There is no "no lights" level: every system can tint, so lit corners are the floor, and a dark game never turns into a fully lit one.
 3. **A game may choose its own look.** `DrawCtx::features` tells `draw_with` what the screen can do, and a new `Game::render_on(state, ctx, plan)`, which calls `render` unless overridden, tells the render plan the same. A game could draw a painted glow where there are no lights.
 4. **Features never reach a tick.** They are in no input, state, hash, save or replay, so a replay from one system plays exactly on another.
 5. **A game may refuse a system.** `const NEEDS: Features`, empty by default, is for a game that would be unfair or broken without something, such as stealth that depends on shadows. The runner then says what is missing instead of starting.
@@ -190,7 +190,7 @@ These shapes were tried in a small standalone program, with stand-in types and n
 
 13. `Clock` is required. Without sound, storage, vibration or a screen reader the game still plays. Without any input it can only be watched.
 14. Images and sounds stay embedded in the game and are decoded by the engine, so a port reads no asset files. Packed pages are up to 2048 pixels a side; a canvas that cannot take one returns an error naming the size, and the game does not start.
-15. `render_core`, `port` and `runner` never call the file system, threads, the environment or the system clock. They ask a part. A text check in the gate enforces it, since such calls compile everywhere and fail only on the device.
+15. `render_core`, `port` and `runner` never call the file system, threads, the environment or the system clock. They ask a part. The one exception is `RgbaImage::write_png` and `write_png_opaque`, which existing code calls as methods of the type and a port need not. A text check in the gate enforces it, since such calls compile everywhere and fail only on the device.
 16. On a target that winit and wgpu do not serve, `runtime` compiles without them and has no built-in port. A game keeps its one `linterna` dependency line. Starting it with no port set is an error that says so. One type differs there: `bindings::InputSource::Key` holds winit's key type today and must hold the engine's own on such a target. Bindings written as text (`"key:ArrowLeft"`) are unaffected.
 17. `unsafe` stays forbidden in the engine. A port outside the repository needs it to call its system's kit, and sets its own rule.
 
@@ -260,6 +260,17 @@ Each is one gated commit of at most 300 changed source lines, split if it grows.
 After A, stop and look: it costs the least and answers whether the seam is right. B is the largest and riskiest part, because it touches every shipped platform. C is what outside authors need.
 
 A real console port comes after C and needs that maker's approval and kit.
+
+## Learned from group A
+
+Built and measured on 2026-12-21 against `develop` bfb8cdc, on Linux with a software Vulkan driver.
+
+- **The seam holds.** Pong and Lantern draw, unchanged, through a port that has no graphics library and no blend mode but see-through. Pong's pictures equal wgpu's in every pixel. Lantern's differ in at most 0.53 percent of pixels, each a sample exactly between two texels, which graphics drivers also decide differently from each other.
+- **A canvas says less than planned.** Lights, shadows, shaders and targets can never go through triangles, so asking a canvas about them made no sense. It answers only whether it has the other blend modes, and `CanvasRenderer` answers the rest.
+- **Lights came out better than planned.** One tint an item made a large floor one flat colour. Lit corners need nothing more from the system and match the light buffer within 4 levels in over 98.5 percent of a test room's pixels. They cost triangles: a full-screen floor under a small light is cut into up to 4,608.
+- **A fixed resolution is not made of big pixels.** A canvas cannot draw into a small picture and enlarge it, so the scene is drawn enlarged, with edges finer than its pixels.
+- **`Features` starts in `port`** and moves to `game` with PP-11, the first step that shows it to a game.
+- **Not covered yet:** atlas pages swapped while the game runs, a canvas whose textures are smaller than an atlas page (2048 pixels), and speed. The software canvas is a reference, not a fast renderer.
 
 ## Owner decisions
 
