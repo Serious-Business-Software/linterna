@@ -11733,3 +11733,13 @@ First failing test: `crates/store/tests/store_conformance.rs`, which does not co
 Results: the pretend store passes, and four stores with one bad habit each are told which rule they break.
 
 Gate flags: none.
+
+## [HS-7a] A live session hosts its game's services
+
+Plan: `LiveSession` is the one type every host steps its session through, so the services go there and both runners get them: `set_services(ServiceHost)`, then each step puts the next answer into the tick's inputs (unless a script already put one there) and hands the tick's events over. A session that starts, loads, restarts on a new config or is moved with `seek` hears everything again, and returning to the foreground asks the store again. Playback drops the services, so a recording never opens a store (rule 2). New `runtime::services::services_for::<G>()` checks the product list and gives a game that sells things a store that is unavailable when it has none of its own. `PlayOptions` gains `services`, which the window hosts, printing their problems. `runtime` gains the dependencies `services` and `store`, which bring none of their own.
+
+First failing test: `crates/runtime/tests/live_services.rs`, which does not compile on the parent because `LiveSession::set_services` and `runtime::services` are missing.
+
+Results: a purchase goes out and comes back and its recording replays to the same hash; a loaded save, a rewind and a config reload all end with what is owned today.
+
+Gate flags: `--allow-protected-edits crates/runtime/Cargo.toml`.

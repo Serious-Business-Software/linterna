@@ -632,6 +632,7 @@ impl<G: game::Game> Play<G> {
             progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
             ui: Some(self.ui_host()),
             launch: self.launch_driver(),
+            services: None,
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

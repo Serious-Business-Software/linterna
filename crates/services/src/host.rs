@@ -33,6 +33,11 @@ impl ServiceHost {
         self.services.is_empty()
     }
 
+    /// Whether there is a service with this name.
+    pub fn has(&self, name: &str) -> bool {
+        self.services.iter().any(|s| s.name() == name)
+    }
+
     /// The game's state is not the one the last signals went to: a session started, a save was loaded or the
     /// timeline was moved. Everything known is said again, starting on the next tick.
     pub fn restarted(&mut self) {

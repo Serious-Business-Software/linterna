@@ -7,6 +7,7 @@ use game::launch::{END_SESSION, LaunchContext, PROFILE};
 use game::profile::ScopeRecorder;
 use game::session::{Session, SessionError};
 use game::{Game, Inputs};
+use services::ServiceHost;
 
 /// The session a host plays, with the launch driver that keeps its profile when the game uses launch contexts.
 pub struct LiveSession<G: Game, S, C> {
@@ -26,6 +27,8 @@ pub struct LiveSession<G: Game, S, C> {
     long_background: bool,
     cycled: bool,
     warnings: Vec<String>,
+    /// The host services the game asks and hears from (HS); never in playback.
+    services: Option<ServiceHost>,
 }
 
 impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
@@ -44,6 +47,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             long_background: false,
             cycled: false,
             warnings: Vec::new(),
+            services: None,
         }
     }
 
@@ -154,6 +158,31 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         }
     }
 
+    /// Gives the game its host services: from the next tick on they get its requests, and their answers go into its
+    /// inputs, one a tick. Playback keeps none, so watching a recording never opens a store.
+    pub fn set_services(&mut self, services: Option<ServiceHost>) {
+        self.services = services.filter(|_| !self.playback);
+    }
+
+    /// The game's host services, if it has any.
+    pub fn services_mut(&mut self) -> Option<&mut ServiceHost> {
+        self.services.as_mut()
+    }
+
+    /// What went wrong in the services since the last call, for the developer's log.
+    pub fn take_service_problems(&mut self) -> Vec<String> {
+        self.services
+            .as_mut()
+            .map_or_else(Vec::new, ServiceHost::problems)
+    }
+
+    /// The session was replaced or moved, so the services tell it everything again.
+    fn retell(&mut self) {
+        if let Some(services) = self.services.as_mut() {
+            services.restarted();
+        }
+    }
+
     pub fn session(&self) -> &Session<G> {
         &self.session
     }
@@ -199,6 +228,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             Ok(session) => {
                 self.session = session;
                 (self.long_background, self.since_check, self.cycled) = (false, 0, true);
+                self.retell();
                 true
             }
             Err(e) => {
@@ -221,10 +251,21 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
 
     fn step_with(&mut self, inputs: &Inputs, recorder: Option<&mut ScopeRecorder>) -> StateHash {
         self.begin_tick();
+        let now_ms = self
+            .services
+            .as_ref()
+            .map_or(0, |_| crate::services::now_ms());
+        let mut inputs = *inputs;
+        if let (None, Some(services)) = (inputs.signal, self.services.as_mut()) {
+            inputs.signal = services.next(now_ms);
+        }
         let hash = match recorder {
-            Some(rec) => self.session.step_profiled(inputs, rec),
-            None => self.session.step(inputs),
+            Some(rec) => self.session.step_profiled(&inputs, rec),
+            None => self.session.step(&inputs),
         };
+        if let Some(services) = self.services.as_mut() {
+            services.events(self.session.events(), now_ms);
+        }
         self.since_check = self.since_check.saturating_add(1);
         if let Some(driver) = self.driver.as_mut().filter(|_| !self.playback) {
             let events = self.session.events();
@@ -249,6 +290,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
             Ok(session) => {
                 (self.session, self.pending, self.cycled) = (session, None, true);
                 (self.long_background, self.check_now, self.since_check) = (false, false, 0);
+                self.retell();
                 Ok(())
             }
             Err(e) => {
@@ -282,6 +324,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
         self.config = session.config_json().clone();
         (self.session, self.pending, self.cycled) = (session, None, true);
         (self.long_background, self.check_now, self.since_check) = (false, false, 0);
+        self.retell();
         Ok(())
     }
 
@@ -290,6 +333,7 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
     /// have left it.
     pub fn seek(&mut self, tick: u32) -> Result<StateHash, SessionError> {
         let hash = self.session.seek(tick)?;
+        self.retell();
         let live = self.driver.is_some() && !self.playback;
         let ended = self
             .session
@@ -309,8 +353,11 @@ impl<G: Game, S: ProfileStore, C: HostClock> LiveSession<G, S, C> {
     }
 
     /// The host is back after `monotonic_secs` by its own clock. The background's length is the larger of that and
-    /// the wall-clock difference (rule 12). Without a `backgrounded` first, nothing happens.
+    /// the wall-clock difference (rule 12). Without a `backgrounded` first, only the services hear of it.
     pub fn foregrounded(&mut self, monotonic_secs: u64) {
+        if let Some(services) = self.services.as_mut() {
+            services.resumed(crate::services::now_ms());
+        }
         let (Some(start), Some(driver)) = (self.background.take(), self.driver.as_mut()) else {
             return;
         };

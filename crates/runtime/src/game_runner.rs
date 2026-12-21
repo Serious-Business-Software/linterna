@@ -99,6 +99,8 @@ pub struct PlayOptions {
     /// then plays launched sessions on the given session's config, ending and restarting them as the game and the
     /// device say. Ignored for other games and when playing a replay.
     pub launch: Option<LaunchDriver<SlotProfile, DeviceClock>>,
+    /// The host services the game asks with `TickCtx::ask`, such as its store (HS). A replay asks nobody.
+    pub services: Option<services::ServiceHost>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -981,6 +983,9 @@ impl<G: Game> GameRunner<G> {
         for warning in self.live.take_warnings() {
             eprintln!("profile: {warning}");
         }
+        for problem in self.live.take_service_problems() {
+            eprintln!("{problem}");
+        }
     }
 
     /// The app left the foreground: the start of a background (E4 rule 12). A repeat keeps the first start.
@@ -1644,7 +1649,8 @@ fn play_configured<G: Game>(
     opts: PlayOptions,
     saves: Option<Box<dyn SaveHook<G>>>,
 ) -> anyhow::Result<Session<G>> {
-    let live = match opts.replay {
+    let services = crate::services::services_for::<G>(opts.services)?;
+    let mut live = match opts.replay {
         Some(_) => LiveSession::playback(session),
         None => {
             let mut driver = opts.launch.filter(|_| G::LAUNCH_CONTEXT);
@@ -1652,6 +1658,7 @@ fn play_configured<G: Game>(
             LiveSession::from_session(session, driver, crate::config::SNAPSHOT_EVERY)?
         }
     };
+    live.set_services(services);
     let session = live.session();
     let mobile = cfg!(any(target_os = "ios", target_os = "android"));
     let platform = if mobile {
@@ -2099,6 +2106,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             audio: None,
             ui: None,
             launch: None,
+            services: None,
         },
     )
 }

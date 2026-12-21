@@ -29,6 +29,8 @@ game = { path = "../game" }
 audio = { path = "../audio", optional = true }
 render = { path = "../render" }
 ui = { path = "../ui" }
+services = { path = "../services" }
+store = { path = "../store" }
 wgpu = "30.0"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 serde = { version = "1", features = ["derive"] }
@@ -66,3 +68,5 @@ accesskit_winit = { version = "0.34.3", default-features = false, features = ["r
 [dev-dependencies]
 gif = { version = "0.13", default-features = false, features = ["std"] }
 pong = { path = "../pong" }
+# The tests buy from the pretend store, which an optimized build lacks unless asked.
+store = { path = "../store", features = ["test-store"] }
