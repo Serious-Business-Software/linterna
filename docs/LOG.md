@@ -11549,3 +11549,15 @@ First failing test: `crates/cloud_http/tests/sign_in_cleanup.rs`; on the parent 
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-64] cloud_saves: at most three conflict copies everywhere, and one of a deleted save
+
+Plan: conflict copies are pruned to `MAX_COPIES` on backends with conditional writes too, and a delete that arrives from another device first keeps the save here as a conflict copy. Review found that pruning by age alone could remove the copy a sync had just made, when a clock is behind and three newer copies exist, and so lose the save. The copy just made now always stays and the oldest of the others goes.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/cloud_saves/tests/prune_and_tombstone_backup.rs`; on the parent more than three copies stay and a deleted save has none. `crates/cloud_saves/tests/prune_keeps_the_new_copy.rs` failed on the first version of this change.
+
+Results: see the commit.
+
+Gate flags: none.

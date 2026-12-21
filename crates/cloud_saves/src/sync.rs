@@ -7,9 +7,10 @@
 //! only a sound tombstone deletes a local save: a slot missing from the cloud is uploaded again, never taken as a
 //! delete. If both changed, a change beats a delete; two changes are a conflict, which the later save wins (by its
 //! save time, then its hash) on both sides while the other is kept here as a conflict copy (see
-//! `Saves::conflicts`). On a backend without conditional writes, every local save that sync replaces is first kept
-//! as a conflict copy, keeping the newest [`MAX_COPIES`] per slot. The store is locked only for each local read and
-//! each compare and replace, never across a backend call.
+//! `Saves::conflicts`). A remote delete also keeps the deleted local save as a conflict copy. On a backend without
+//! conditional writes, every local save that sync replaces is first kept as a conflict copy. At most
+//! [`MAX_COPIES`] conflict copies are kept per slot (the one just made and the newest others). The store is locked only for each local
+//! read and each compare and replace, never across a backend call.
 
 use crate::content::{save_meta, tombstone, verify};
 use crate::record::{SyncRecord, Synced};
@@ -64,7 +65,7 @@ pub fn try_sync<S: SaveStore>(
     Ok(run(game, store, backend, now_ms))
 }
 
-/// How many conflict copies of a slot are kept on a backend without conditional writes.
+/// How many conflict copies of a slot are kept locally: the one just made and the newest others.
 pub const MAX_COPIES: usize = 3;
 
 struct Run<'a, S, B: ?Sized> {
@@ -202,7 +203,11 @@ impl<S: SaveStore, B: CloudBackend + ?Sized> Run<'_, S, B> {
         };
         if let Content::Save(hash) = content {
             let name = conflict_name(slot, fresh.meta.saved_at_ms, &hash);
-            let kept = self.store.with(|s| s.write(&name, &copy));
+            let current = l.as_deref();
+            let kept = self.store.with(|s| {
+                s.write(&name, &copy)?;
+                prune(s, slot, &name, current)
+            });
             kept.map_err(CloudError::Other)?;
         }
         self.push(slot, text, l, Some(fresh))
@@ -238,7 +243,7 @@ impl<S: SaveStore, B: CloudBackend + ?Sized> Run<'_, S, B> {
     }
 
     /// Takes the cloud's slot, checked, if the local slot still holds `text`; the local save is kept as a conflict
-    /// copy first when `keep` is set or the backend has no conditional writes.
+    /// copy first when `keep` is set, when the cloud deleted the slot, or when the backend has no conditional writes.
     fn pull(
         &mut self,
         slot: &str,
@@ -250,23 +255,25 @@ impl<S: SaveStore, B: CloudBackend + ?Sized> Run<'_, S, B> {
             Ok(fetched) => fetched,
             Err(step) => return Ok(step),
         };
+        let deleting = matches!(content, Content::Deleted);
         let copy = match text {
-            Some(text) if keep || !self.conditional => {
+            Some(text) if keep || deleting || !self.conditional => {
                 let meta = save_meta(self.game, text).map_err(CloudError::Other)?;
                 Some(conflict_name(slot, meta.saved_at_ms, &meta.content_hash))
             }
             _ => None,
         };
-        let (conditional, new_hash) = (self.conditional, fresh.meta.content_hash.clone());
+        let current = match &content {
+            Content::Save(hash) => Some(hash.as_str()),
+            Content::Deleted => None,
+        };
         let replaced = self.store.with(|s| {
             if s.read(slot)? != *text {
                 return Ok(false);
             }
             if let (Some(name), Some(text)) = (&copy, text) {
                 s.write(name, text)?;
-                if !conditional {
-                    prune(s, slot, &new_hash)?;
-                }
+                prune(s, slot, name, current)?;
             }
             match content {
                 Content::Save(_) => s.write(slot, &new)?,
@@ -341,17 +348,24 @@ impl<S: SaveStore, B: CloudBackend + ?Sized> Run<'_, S, B> {
     }
 }
 
-/// Keeps the newest [`MAX_COPIES`] conflict copies of `slot`, dropping first those that match `current`, the save
-/// the slot now holds.
-fn prune<S: SaveStore>(s: &mut S, slot: &str, current: &str) -> Result<(), String> {
+/// Keeps [`MAX_COPIES`] conflict copies of `slot`: `new`, which was just written and may be the last trace of its save
+/// however old that is, and the newest others, dropping first those that match `current` (if any), the save the slot
+/// now holds.
+fn prune<S: SaveStore>(
+    s: &mut S,
+    slot: &str,
+    new: &str,
+    current: Option<&str>,
+) -> Result<(), String> {
     let mut copies: Vec<(bool, u64, String)> = (s.slots()?.into_iter())
         .filter_map(|name| {
             let (of, ms, short) = parse_conflict_name(&name)?;
-            (of == slot).then(|| (current.starts_with(&short), ms, name))
+            let is_current = current.is_some_and(|h| !short.is_empty() && h.starts_with(&short));
+            (of == slot && name != new).then_some((is_current, ms, name))
         })
         .collect();
-    copies.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let extra = copies.len().saturating_sub(MAX_COPIES);
+    copies.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let extra = copies.len().saturating_sub(MAX_COPIES - 1);
     for (_, _, name) in copies.into_iter().take(extra) {
         s.remove(&name)?;
     }
