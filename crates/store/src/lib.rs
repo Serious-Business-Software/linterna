@@ -16,6 +16,7 @@ pub use test_store::TestStore;
 
 use game::purchases::{Outcome, Product};
 use serde::{Deserialize, Serialize};
+use services::Sheet;
 
 /// Where purchases happen: the App Store, Google Play, a server or a pretend store. Neither [`StoreBackend::begin`]
 /// nor [`StoreBackend::poll`] may block; an answer comes from `poll` whenever it is ready, asked for or not.
@@ -24,6 +25,16 @@ pub trait StoreBackend: Send {
     fn id(&self) -> String;
     fn begin(&mut self, request: StoreRequest);
     fn poll(&mut self) -> Option<StoreAnswer>;
+
+    /// A question for the engine to draw over the game, for a store with no screen of its own.
+    fn sheet(&self) -> Option<Sheet> {
+        None
+    }
+
+    /// The player pressed the button at `choice` in [`StoreBackend::sheet`].
+    fn choose(&mut self, choice: usize) {
+        let _ = choice;
+    }
 }
 
 /// What the engine asks of a store.
@@ -95,6 +106,14 @@ impl StoreBackend for Box<dyn StoreBackend> {
 
     fn poll(&mut self) -> Option<StoreAnswer> {
         (**self).poll()
+    }
+
+    fn sheet(&self) -> Option<Sheet> {
+        (**self).sheet()
+    }
+
+    fn choose(&mut self, choice: usize) {
+        (**self).choose(choice);
     }
 }
 

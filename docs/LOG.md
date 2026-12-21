@@ -11743,3 +11743,13 @@ First failing test: `crates/runtime/tests/live_services.rs`, which does not comp
 Results: a purchase goes out and comes back and its recording replays to the same hash; a loaded save, a rewind and a config reload all end with what is owned today.
 
 Gate flags: `--allow-protected-edits crates/runtime/Cargo.toml`.
+
+## [HS-7b] Sheets: a service can ask the player something, and the pretend store does
+
+Plan: a real store draws its own purchase sheet; the pretend one has nothing to draw with, and later a link code needs a prompt too. `services::Sheet` is a title, lines and choices; `Service::sheet` and `choose`, passed on by `ServiceHost` and by `StoreBackend`, both empty by default. `TestStore` asks how a purchase should end (Buy, Cancel, Leave pending, Fail), and `ask.store.manage`, which opens a real store's subscription screen, opens one that refunds, ends a subscription or approves what is pending, so a developer can try every ending in a running game. The next step draws it.
+
+First failing test: `crates/store/tests/test_store_sheet.rs`, which does not compile on the parent because `ServiceHost::sheet` and `choose` are missing.
+
+Results: every choice ends the purchase as it says, and everything bought can be undone from the manage sheet.
+
+Gate flags: none.

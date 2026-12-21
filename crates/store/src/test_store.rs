@@ -2,6 +2,7 @@ use crate::{Listing, StoreAnswer, StoreBackend, StoreRequest, TransactionId};
 use game::purchases::{Outcome, Product, ProductKind};
 use game::save::SaveStore;
 use serde::{Deserialize, Serialize};
+use services::Sheet;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -16,6 +17,8 @@ struct Inner {
     player: Player,
     /// The product whose sheet is open.
     asking: Option<&'static Product>,
+    /// The sheet for undoing purchases is open.
+    managing: bool,
     /// How every purchase ends, instead of asking.
     always: Option<Outcome>,
     offline: bool,
@@ -104,11 +107,54 @@ impl TestStore {
     }
 }
 
+const FREE: &str = "No money is taken: this build has no real store.";
+
+/// What a button of the pretend store's sheets does.
+enum Choice {
+    End(Outcome),
+    Refund(&'static str),
+    Expire(&'static str),
+    Approve,
+    Close,
+}
+
 fn name(purchase: u32) -> TransactionId {
     TransactionId(format!("test-{purchase}"))
 }
 
 impl Inner {
+    /// The buttons of the sheet that is open, the purchase's before the other.
+    fn choices(&self) -> Vec<(String, Choice)> {
+        if self.asking.is_some() {
+            return vec![
+                ("Buy".into(), Choice::End(Outcome::Purchased)),
+                ("Cancel".into(), Choice::End(Outcome::Cancelled)),
+                ("Leave pending".into(), Choice::End(Outcome::Pending)),
+                ("Fail".into(), Choice::End(Outcome::Failed)),
+            ];
+        }
+        let mut all = Vec::new();
+        for p in self.products.iter().filter(|_| self.managing) {
+            let paid = self.player.purchases.iter().any(|(_, id, _)| id == p.id);
+            match p.kind {
+                ProductKind::Subscription { .. } if self.player.owned.contains(p.id) => {
+                    all.push((format!("End {}", p.title), Choice::Expire(p.id)));
+                }
+                ProductKind::Unlock | ProductKind::Consumable if paid => {
+                    all.push((format!("Refund {}", p.title), Choice::Refund(p.id)));
+                }
+                _ => {}
+            }
+        }
+        if self.managing && !self.player.pending.is_empty() {
+            all.push(("Approve what is pending".into(), Choice::Approve));
+        }
+        if self.managing {
+            all.push(("Close".into(), Choice::Close));
+        }
+        all
+    }
+
     fn answer(&mut self, outcome: Outcome) {
         let Some(product) = self.asking.take() else {
             return;
@@ -224,7 +270,7 @@ impl StoreBackend for TestStore {
                     outcome: Outcome::Restored,
                 });
             }
-            StoreRequest::Manage => {}
+            StoreRequest::Manage => inner.managing = true,
             StoreRequest::Finish(transaction) => {
                 let known = |p: &&mut (u32, String, bool)| name(p.0) == transaction;
                 if let Some(purchase) = inner.player.purchases.iter_mut().find(known) {
@@ -238,5 +284,32 @@ impl StoreBackend for TestStore {
 
     fn poll(&mut self) -> Option<StoreAnswer> {
         self.inner().answers.pop_front()
+    }
+
+    fn sheet(&self) -> Option<Sheet> {
+        let inner = self.inner();
+        let lines = match inner.asking {
+            Some(p) => vec![format!("{} for {}", p.title, p.test_price), FREE.into()],
+            None if inner.managing => vec!["What you bought here".into(), FREE.into()],
+            None => return None,
+        };
+        Some(Sheet {
+            title: "Pretend store".into(),
+            lines,
+            choices: inner.choices().into_iter().map(|c| c.0).collect(),
+        })
+    }
+
+    fn choose(&mut self, choice: usize) {
+        let Some((_, choice)) = self.inner().choices().into_iter().nth(choice) else {
+            return;
+        };
+        match choice {
+            Choice::End(outcome) => self.answer(outcome),
+            Choice::Refund(product) => self.refund(product),
+            Choice::Expire(product) => self.expire(product),
+            Choice::Approve => self.approve_pending(),
+            Choice::Close => self.inner().managing = false,
+        }
     }
 }

@@ -1,4 +1,4 @@
-use crate::Service;
+use crate::{Service, Sheet};
 use game::signal::{ASK, SignalBook};
 use game::{Event, Signal};
 use std::collections::VecDeque;
@@ -48,6 +48,18 @@ impl ServiceHost {
     pub fn resumed(&mut self, now_ms: u64) {
         let now_ms = self.at(now_ms);
         self.services.iter_mut().for_each(|s| s.resumed(now_ms));
+    }
+
+    /// The question to put over the game now: the first service's that has one.
+    pub fn sheet(&self) -> Option<Sheet> {
+        self.services.iter().find_map(|s| s.sheet())
+    }
+
+    /// The player pressed the button at `choice` in that question.
+    pub fn choose(&mut self, choice: usize) {
+        if let Some(service) = self.services.iter_mut().find(|s| s.sheet().is_some()) {
+            service.choose(choice);
+        }
     }
 
     /// What went wrong since the last call, for the developer's log, each line starting with the service's name.

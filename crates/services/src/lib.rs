@@ -14,6 +14,16 @@ pub use host::ServiceHost;
 
 use game::{Event, Signal};
 
+/// A question a service puts over the game, for one that has no screen of its own, such as the pretend store. The
+/// host draws it, keeps the player's input from the game while it is up, and reports the choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Sheet {
+    pub title: String,
+    pub lines: Vec<String>,
+    /// The buttons, at least one.
+    pub choices: Vec<String>,
+}
+
 /// One integration. The host calls every method on its frame thread, so none may block: start work on a thread or
 /// with a callback, and report it from [`Service::poll`].
 pub trait Service: Send {
@@ -35,6 +45,16 @@ pub trait Service: Send {
     /// subscription.
     fn resumed(&mut self, now_ms: u64) {
         let _ = now_ms;
+    }
+
+    /// The question to put over the game now, if there is one.
+    fn sheet(&self) -> Option<Sheet> {
+        None
+    }
+
+    /// The player pressed the button at `choice` in the sheet that is up.
+    fn choose(&mut self, choice: usize) {
+        let _ = choice;
     }
 
     /// What went wrong since the last call, for the developer's log. The player never sees it.

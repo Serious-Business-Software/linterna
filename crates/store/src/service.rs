@@ -2,7 +2,7 @@ use crate::{Ledger, Listing, StoreBackend, StoreRequest, TransactionId};
 use game::purchases::{self, Outcome, Product, ProductKind};
 use game::save::SaveStore;
 use game::{Event, Signal, SignalKind};
-use services::Service;
+use services::{Service, Sheet};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod answers;
@@ -275,6 +275,14 @@ impl Service for StoreService {
         if self.reach == Reach::Ready {
             self.backend.begin(StoreRequest::Refresh);
         }
+    }
+
+    fn sheet(&self) -> Option<Sheet> {
+        self.backend.sheet()
+    }
+
+    fn choose(&mut self, choice: usize) {
+        self.backend.choose(choice);
     }
 
     fn problems(&mut self) -> Vec<String> {
