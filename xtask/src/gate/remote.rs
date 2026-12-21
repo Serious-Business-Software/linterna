@@ -336,8 +336,10 @@ pub fn invoke(call: &ModalCall) -> Result<RemoteRun, String> {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
-    let out =
-        std::env::temp_dir().join(format!("linterna-judge-{}-{nanos}.json", std::process::id()));
+    let out = std::env::temp_dir().join(format!(
+        "linterna-judge-{}-{nanos}.json",
+        std::process::id()
+    ));
     let mut cmd = Command::new("modal");
     cmd.args(["run", "-q", "-w"])
         .arg(&out)
