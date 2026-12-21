@@ -11266,3 +11266,11 @@ Plan: `build_apple::Mac` writes an Xcode project into `mac/<Name>/`, the counter
 First failing test: `crates/build_apple/tests/mac_builder.rs` (does not compile on the parent: no `Mac`). Xcode, `lipo` and `ditto` are stand-ins; no real app was made, because the machine was not a Mac. `cargo check` of a new game passes for `aarch64-apple-darwin` and `aarch64-apple-ios`.
 
 Gate flags: none.
+
+## [OS-36] Builders 10: a shipped desktop game starts without its author's config file
+
+Plan: a new game's `main` calls `.config_file(concat!(env!("CARGO_MANIFEST_DIR"), ..))`. On a player's Mac that folder does not exist, so `Play::session` failed to write the file and the game stopped before its window opened. It now starts on the config it was built with and says so. A file that exists but does not load is still an error.
+
+First failing test: `crates/linterna/tests/config_file_unwritable.rs` (`a_game_starts_on_its_own_config_where_the_file_cannot_be_written`), red on the parent with `writing ..: No such file or directory`.
+
+Gate flags: `crates/linterna/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.

@@ -457,28 +457,33 @@ impl<G: game::Game> Play<G> {
     }
 
     /// The session `run` starts: from the config file when there is one (writing it first if missing), else
-    /// from the config given to [`play`].
+    /// from the config given to [`play`], as also where the file cannot be written: a shipped game names a file in its
+    /// author's source folder, which a player does not have.
     pub fn session(&self) -> anyhow::Result<game::session::Session<G>> {
-        use anyhow::Context as _;
-        let snapshot_every = G::TICK_RATE.max(1);
-        let Some(path) = &self.config_file else {
-            let config = serde_json::to_value(&self.config)?;
-            return Ok(game::session::Session::<G>::from_json(
-                config,
-                self.seed,
-                snapshot_every,
-            )?);
+        let config = match &self.config_file {
+            Some(path) if self.has_config_file(path)? => {
+                runtime::config::load_config::<G>("{}", &self.common())?
+            }
+            _ => serde_json::to_value(&self.config)?,
         };
-        if !path.exists() {
-            let text = serde_json::to_string_pretty(&self.config)? + "\n";
-            std::fs::write(path, text).with_context(|| format!("writing {}", path.display()))?;
-        }
-        let config = runtime::config::load_config::<G>("{}", &self.common())?;
         Ok(game::session::Session::<G>::from_json(
             config,
             self.seed,
-            snapshot_every,
+            G::TICK_RATE.max(1),
         )?)
+    }
+
+    /// Whether the config file is there, once it has been written from the built-in config if it was missing.
+    fn has_config_file(&self, path: &std::path::Path) -> anyhow::Result<bool> {
+        if path.exists() {
+            return Ok(true);
+        }
+        let text = serde_json::to_string_pretty(&self.config)? + "\n";
+        let written = std::fs::write(path, text);
+        if let Err(e) = &written {
+            eprintln!("using the built-in config: {}: {e}", path.display());
+        }
+        Ok(written.is_ok())
     }
 
     fn common(&self) -> runtime::config::Common {
