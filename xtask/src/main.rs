@@ -19,7 +19,12 @@ enum Command {
     Gate(Box<GateArgs>),
     /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
     /// module carrying only that game's code and assets (pong, lantern, playground, teatime).
-    Web { game: Option<String> },
+    Web {
+        game: Option<String>,
+        /// Sell through the pretend store, which takes no money, to try the game's shop. Never publish such a build.
+        #[arg(long, requires = "game")]
+        test_store: bool,
+    },
     /// Package one game for macOS (pong, lantern, particles) or the web (pong, lantern, playground, teatime).
     Bundle {
         game: String,
@@ -216,10 +221,10 @@ enum Command {
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
         Command::Gate(args) => gate::run(&args)?,
-        Command::Web { game } => {
+        Command::Web { game, test_store } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             match game {
-                Some(game) => xtask::web::build_game(root, &game)?,
+                Some(game) => xtask::web::build_game(root, &game, test_store)?,
                 None => xtask::web::build(root)?,
             }
             true

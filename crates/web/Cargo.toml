@@ -25,6 +25,9 @@ playground = ["dep:playground"]
 teatime = ["dep:teatime"]
 # F6 rewind and branch in this (always optimized) build, for a development page.
 rewind = ["runtime/rewind"]
+# The pretend store in this (always optimized) build, with a banner over the game that says so. Never for players:
+# `cargo xtask bundle` refuses a module that has it.
+test-store = ["store/test-store"]
 
 [dependencies]
 runtime = { path = "../runtime", default-features = false, features = ["audio"] }

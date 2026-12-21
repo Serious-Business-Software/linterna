@@ -50,3 +50,23 @@ pub fn pretend<G: Game>() -> Box<dyn StoreBackend> {
     let slots = None::<game::save::MemoryStore>;
     store::pretend(slots, G::NAME)
 }
+
+/// What the page says over a game whose shop is the pretend store. The release command looks for these words in a
+/// built module (`devtools::web::PRETEND_STORE_BANNER`), so they are in it only with the `test-store` feature.
+#[cfg(all(target_arch = "wasm32", feature = "test-store"))]
+const BANNER: &str = "Pretend store: nothing here costs money";
+
+/// Puts [`BANNER`] at the top of the page, above the game and out of the pointer's way.
+#[cfg(all(target_arch = "wasm32", feature = "test-store"))]
+pub(crate) fn show_banner() {
+    let style = "position:fixed;top:0;left:0;right:0;z-index:2147483647;pointer-events:none;text-align:center;\
+        font:bold 14px/28px system-ui,sans-serif;color:#000;background:#ffd84a";
+    let document = web_sys::window().and_then(|w| w.document());
+    let body = document.as_ref().and_then(web_sys::Document::body);
+    let banner = document.and_then(|d| d.create_element("div").ok());
+    if let (Some(body), Some(banner)) = (body, banner) {
+        banner.set_text_content(Some(BANNER));
+        let _ = banner.set_attribute("style", style);
+        let _ = body.append_child(&banner);
+    }
+}

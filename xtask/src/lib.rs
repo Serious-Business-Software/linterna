@@ -98,13 +98,20 @@ pub mod web {
         devtools::web::cargo_args("web", game.as_ref().map(std::slice::from_ref))
     }
 
-    /// `cargo xtask web <game>`: one game's folder, `dist/web/<game>/`, with a module carrying only that game.
-    pub fn build_game(root: &Path, name: &str) -> anyhow::Result<()> {
+    /// The `web` crate's features for a module with only `game`, whose shop is the pretend store with `test_store`.
+    pub fn game_features(game: &str, test_store: bool) -> Vec<&str> {
+        let store = test_store.then_some("test-store");
+        [game].into_iter().chain(store).collect()
+    }
+
+    /// `cargo xtask web <game>`: one game's folder, `dist/web/<game>/`, with a module carrying only that game, whose
+    /// shop is the pretend store with `test_store`.
+    pub fn build_game(root: &Path, name: &str, test_store: bool) -> anyhow::Result<()> {
         let game = game(name)?;
         let dir = root.join("dist/web").join(game.name);
         let web = WebBuild {
             package: "web",
-            features: Some(std::slice::from_ref(&game.name)),
+            features: Some(&game_features(game.name, test_store)),
             pages: game.files,
             out: &dir,
         };

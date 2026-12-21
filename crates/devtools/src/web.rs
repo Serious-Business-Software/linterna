@@ -13,6 +13,25 @@ const OUT_NAME: &str = "linterna_web";
 /// The files every built folder holds: the page, the JavaScript glue and the wasm module.
 pub const OUTPUT_FILES: [&str; 3] = ["index.html", "linterna_web.js", "linterna_web_bg.wasm"];
 
+/// What a page says over a game whose shop is the pretend store. A module holds these words only when it was built with
+/// the `web` crate's `test-store` feature, which is how [`refuse_pretend_store`] knows one.
+pub const PRETEND_STORE_BANNER: &str = "Pretend store: nothing here costs money";
+
+/// Refuses the built folder `dir` when its module has the pretend store. Every command that packs a build for players
+/// calls it: there, anyone could take what the game sells for nothing.
+pub fn refuse_pretend_store(dir: &Path) -> anyhow::Result<()> {
+    let wasm = dir.join(OUTPUT_FILES[2]);
+    let module = std::fs::read(&wasm).with_context(|| format!("reading {}", wasm.display()))?;
+    let banner = PRETEND_STORE_BANNER.as_bytes();
+    if module.windows(banner.len()).any(|w| w == banner) {
+        bail!(
+            "{} was built with --test-store, so its shop gives everything away; build it again without",
+            wasm.display()
+        );
+    }
+    Ok(())
+}
+
 /// The version of `package` in the text of a `Cargo.lock`.
 pub fn locked_version(lock: &str, package: &str) -> Option<String> {
     let header = format!("name = \"{package}\"");

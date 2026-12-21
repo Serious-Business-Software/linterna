@@ -11813,3 +11813,13 @@ First failing test: `crates/web/tests/web_services.rs`, which does not compile o
 Results: a purchase stays in the page's storage and is still owned when the store is offline; a game with products and no store hears that the shop is closed; a game that sells nothing gets no services.
 
 Gate flags: `--allow-protected-edits crates/web/Cargo.toml`.
+
+## [HS-10b] cargo xtask web <game> --test-store, which can't be released
+
+Plan: browser builds are always optimized, so the pretend store is there only with the `web` crate's new `test-store` feature. `cargo xtask web <game> --test-store` turns it on, and the page then says "Pretend store: nothing here costs money" over the game. Those words are in a module only with the feature, so `devtools::web::refuse_pretend_store` finds them, and `cargo xtask bundle` calls it before it packs a browser build (HS rule 23). A game repository's own release command can call it too; it turns the store on with the feature `web/test-store`.
+
+First failing test: `xtask/tests/web_test_store.rs`, which does not compile on the parent because `game_features` and `refuse_pretend_store` are missing.
+
+Results: only the flag adds the feature, the default build never has it, and a module holding the banner is refused.
+
+Gate flags: `--allow-protected-edits crates/web/Cargo.toml`.

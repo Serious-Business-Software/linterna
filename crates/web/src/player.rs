@@ -1381,6 +1381,8 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
         .ok_or_else(|| anyhow::anyhow!("no canvas with id {canvas_id:?}"))?;
     let at = crate::checkpoint_tick(game);
     RUNNING_GAME.with(|running| *running.borrow_mut() = Some(game.to_string()));
+    #[cfg(feature = "test-store")]
+    crate::services::show_banner();
     match game {
         #[cfg(feature = "pong")]
         "pong" => {

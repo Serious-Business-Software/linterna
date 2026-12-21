@@ -310,7 +310,8 @@ pub fn stage_web_bundle(root: &Path, slug: &str) -> Result<PathBuf> {
 
 fn build_web_named(root: &Path, slug: &str) -> Result<()> {
     let game = web_game(slug)?;
-    web::build_game(root, game.name)?;
+    web::build_game(root, game.name, false)?;
+    web::refuse_pretend_store(&root.join("dist/web").join(game.name))?;
     let destination = stage_web_bundle(root, game.name)?;
     println!("wrote {}", destination.display());
     Ok(())
