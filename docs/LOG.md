@@ -11783,3 +11783,13 @@ First failing test: `crates/ui/tests/service_text_shows_the_hosts_words.rs`, whi
 Results: a store that sells in kronor shows its titles and prices, and neither the state nor the recording holds one.
 
 Gate flags: none.
+
+## [HS-9a] A ready-made shop panel
+
+Plan: `store::ui::panel::<G>(n, &state.store)` adds a whole shop to a screen the game places: each product with the store's title and price, its period and that it goes on until cancelled, the balance of a consumable and that it stays on this device, Owned or Active in place of a price, Restore purchases always, and Manage subscription when a subscription is sold. Nothing can be pressed until the store has answered, or while a purchase is under way. `store::ui::handle` turns its buttons into requests and leaves the game's own events alone. `Words` holds every word of it, English by default, so a game can give string keys instead, and `Words::outcome` says what to tell the player about a result (nothing when they cancelled).
+
+First failing test: `crates/store/tests/shop_panel.rs`, which does not compile on the parent because `store::ui` is missing.
+
+Results: Restore is there in every state, every buy button has its own name for a screen reader with the price as its value, and a retired product is not offered.
+
+Gate flags: none.

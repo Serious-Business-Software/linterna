@@ -9,6 +9,8 @@ mod service;
 #[cfg(any(debug_assertions, feature = "test-store"))]
 mod test_store;
 
+pub mod ui;
+
 pub use ledger::Ledger;
 pub use service::StoreService;
 #[cfg(any(debug_assertions, feature = "test-store"))]
