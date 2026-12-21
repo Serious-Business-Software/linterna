@@ -17,3 +17,4 @@ workspace = true
 # No engine crate: a platform's builder, in this repository or anyone's own, needs only this one.
 [dependencies]
 anyhow = "1"
+serde_json = "1"

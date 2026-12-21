@@ -6,25 +6,16 @@
 //! The contract is `docs/superpowers/specs/2026-12-21-platform-builders-contract.md`.
 #![forbid(unsafe_code)]
 
+mod game;
 mod registry;
+mod version;
 
+pub use game::GameInfo;
 pub use registry::Builders;
+pub use version::Bump;
 
 use anyhow::Result;
 use std::path::{Path, PathBuf};
-
-/// The game being released, as its manifest describes it.
-#[derive(Clone, Debug)]
-pub struct GameInfo {
-    /// The cargo package, such as `coin_rush`.
-    pub package: String,
-    /// The name players see, such as `Coin Rush`.
-    pub display_name: String,
-    /// The repository (cargo workspace) root.
-    pub root: PathBuf,
-    /// The package's own folder.
-    pub dir: PathBuf,
-}
 
 /// What every platform builds: one version and one build number.
 #[derive(Clone, Debug, PartialEq, Eq)]

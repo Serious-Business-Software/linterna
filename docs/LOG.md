@@ -11200,3 +11200,11 @@ Plan: add `crates/builders`, the contract crate for platform builders (`docs/sup
 First failing test: `crates/builders/tests/registration.rs` (new crate, so it does not compile on the parent).
 
 Gate flags: `--allow-new-member builders`.
+
+## [OS-28] Builders 2: one version and build number for every platform
+
+Plan: `GameInfo::load` reads a game's names, folder and `[package.metadata.linterna]` with `cargo metadata`. `GameInfo::release` gives the version and the one build number, and refuses while `ios_build` and `android_version_code` differ. `GameInfo::bump` sets the version and writes both keys to one more than the higher of the two, in the game's manifest and lock entry only, reads them back, and restores both files if cargo does not agree. A game that shares its workspace's version gets its own, so a game's release never moves the engine's version. The iOS and Android tools keep reading the keys they read today.
+
+First failing test: `crates/builders/tests/shared_version.rs` (does not compile on the parent: no `Bump` or `GameInfo::load`).
+
+Gate flags: none.
