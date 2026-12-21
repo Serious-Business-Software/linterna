@@ -1,14 +1,17 @@
 //! The Xcode project for running a game on an iPhone or iPad (F-162): `cargo xtask ios <package> --xcode` writes an
-//! XcodeGen spec and a build script into `ios/<Name>/` (or `--out <dir>`) and runs `xcodegen` there, which makes the
-//! `.xcodeproj` and `Info.plist`. There are no Swift sources; the Run Script phase builds the game with cargo. The
-//! bundle id comes from [`ios_bundle_identifier`]. No team is written anywhere: `Config/Base.xcconfig` leaves
-//! `DEVELOPMENT_TEAM` empty and includes `Config/Local.xcconfig` if it exists, which each checkout makes from
-//! `Config/Local.xcconfig.example` and git ignores.
+//! XcodeGen spec, a privacy manifest and a build script into `ios/<Name>/` (or `--out <dir>`) and runs `xcodegen`
+//! there, which makes the `.xcodeproj` and `Info.plist`. There are no Swift sources; the Run Script phase builds the
+//! game with cargo. The bundle id comes from [`ios_bundle_identifier`]. No team is written anywhere:
+//! `Config/Base.xcconfig` leaves `DEVELOPMENT_TEAM` empty and includes `Config/Local.xcconfig` if it exists, which
+//! each checkout makes from `Config/Local.xcconfig.example` and git ignores.
 //!
 //! `ios/<Name>/` is committed (so the project opens from a known place), and the generator is the only thing that
 //! writes it: regenerating must not lose anything.
 
-use crate::ios::{IosVersion, Orientation, display_name, ios_bundle_identifier};
+use crate::ios::{
+    IosVersion, Orientation, PRIVACY_MANIFEST_FILE, display_name, ios_bundle_identifier,
+    write_privacy_manifest,
+};
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -188,16 +191,20 @@ impl XcodeProject {
                 .map(|o| format!("          - {o}\n"))
                 .collect::<String>()
         });
-        let (sources, asset_settings) = if self.has_assets {
-            (
-                "    sources:\n      - path: Assets.xcassets\n",
-                "        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n",
-            )
+        let privacy_manifest =
+            format!("      - path: {PRIVACY_MANIFEST_FILE}\n        buildPhase: resources\n");
+        let sources = if self.has_assets {
+            format!("    sources:\n      - path: Assets.xcassets\n{privacy_manifest}")
         } else {
-            ("", "")
+            format!("    sources:\n{privacy_manifest}")
+        };
+        let asset_settings = if self.has_assets {
+            "        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon\n"
+        } else {
+            ""
         };
         template
-            .replace("{SOURCES}", sources)
+            .replace("{SOURCES}", &sources)
             .replace("{ASSET_SETTINGS}", asset_settings)
             .replace("{PHONE_ORIENTATIONS}", &phone)
             .replace("{PAD_ORIENTATIONS}", &pad)
@@ -263,8 +270,8 @@ pub fn generate(root: &Path, package: &str, out: Option<&Path>) -> Result<PathBu
     Ok(xcodeproj)
 }
 
-/// Writes what [`generate`] hands to `xcodegen`: `project.yml`, `build-rust.sh`, `Config/Base.xcconfig` and
-/// `Config/Local.xcconfig.example`. Returns the folder and the project name.
+/// Writes what [`generate`] hands to `xcodegen`: `project.yml`, `PrivacyInfo.xcprivacy`, `build-rust.sh`,
+/// `Config/Base.xcconfig` and `Config/Local.xcconfig.example`. Returns the folder and the project name.
 pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(PathBuf, String)> {
     let name = XcodeProject::new(package, "").name().to_string();
     let dir = match out {
@@ -277,6 +284,7 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         .with_version(&IosVersion::of_package(root, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir());
     fs::create_dir_all(&dir)?;
+    write_privacy_manifest(&dir)?;
     fs::write(dir.join("project.yml"), project.project_yml())?;
     let script = dir.join("build-rust.sh");
     fs::write(&script, project.build_script())?;

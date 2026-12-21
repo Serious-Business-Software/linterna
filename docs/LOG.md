@@ -11169,3 +11169,11 @@ Plan: move the starter's clock from draw id 3 to draw id 4 (keeping the score at
 First failing test: `crates/starter/tests/draw_ids.rs` (`the_score_and_clock_have_distinct_draw_ids`); failed on the parent with `duplicate draw ids: [(World, 3)]`.
 
 Gate flags: none.
+
+## [OS-23] Generate an iOS privacy manifest
+
+Plan: `devtools::ios` gains the engine's `PrivacyInfo.xcprivacy` (no tracking or collected data; required-reason APIs file timestamps `C617.1` and system boot time `35F9.1`, the two the engine uses), `write_privacy_manifest`, and `write_app_bundle`. The generated Xcode project writes and lists `PrivacyInfo.xcprivacy` under `sources:` with `buildPhase: resources`, and `cargo xtask ios` writes it into the app bundle. Update `docs/ios.md` accordingly.
+
+First failing test: `xtask/tests/ios_privacy_manifest.rs` (`the_generated_project_lists_and_writes_the_privacy_manifest`, `the_app_bundle_assembly_writes_the_privacy_manifest`, `the_manifest_matches_the_reviewed_fixture_and_declares_only_the_used_apis`); failed with E0432 unresolved imports on the parent.
+
+Gate flags: none.

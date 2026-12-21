@@ -244,6 +244,8 @@ mod ios_bump_build;
 mod ios_fixture_plist;
 #[path = "../ios_fixture_project.rs"]
 mod ios_fixture_project;
+#[path = "../ios_privacy_manifest.rs"]
+mod ios_privacy_manifest;
 #[path = "../new_game.rs"]
 mod new_game;
 #[path = "../new_game_agnostic_tests.rs"]

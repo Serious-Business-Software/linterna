@@ -2,7 +2,7 @@
 //!
 //! The simulator build is signed ad hoc, which the simulator accepts. A device build is assembled but left unsigned;
 //! to run on a phone, use the Xcode project in `ios/<Name>/`, where Xcode signs with the team in its untracked
-//! `Config/Local.xcconfig`.
+//! `Config/Local.xcconfig`. An app bundle holds the game's executable, its `Info.plist` and its `PrivacyInfo.xcprivacy`.
 
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -10,6 +10,45 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const IOS_MIN_VERSION: &str = "16.0";
+/// The privacy manifest file in an iOS app bundle or generated Xcode project.
+pub const PRIVACY_MANIFEST_FILE: &str = "PrivacyInfo.xcprivacy";
+
+/// The privacy manifest of a Linterna app: no tracking, no collected data, and the required-reason APIs the engine
+/// uses. File timestamps are read inside the app container (save and profile stores, content pack folders, and any
+/// configured config or cloud-folder paths) with reason C617.1; system boot time is read by Rust timers and by
+/// cpal's and wgpu's Metal host-time callbacks, with reason 35F9.1.
+pub const PRIVACY_MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>C617.1</string>
+            </array>
+        </dict>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>35F9.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>
+"#;
 /// One window scene whose delegate is `ios_native`'s `LinternaSceneDelegate`, which puts the game's window in it.
 /// Apps built with the iOS 27 SDK fail to launch without a scene (F-155).
 const SCENE_MANIFEST: &str = "    <key>UIApplicationSceneManifest</key>\n    <dict>\n        \
@@ -301,6 +340,29 @@ pub fn app_dir(package: &str, target: IosTarget) -> PathBuf {
         .join(format!("{}.app", display_name(package)))
 }
 
+/// Writes the engine-wide privacy manifest into `dir`, an app bundle or generated Xcode project folder.
+pub fn write_privacy_manifest(dir: &Path) -> Result<()> {
+    let path = dir.join(PRIVACY_MANIFEST_FILE);
+    fs::write(&path, PRIVACY_MANIFEST).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Writes an app bundle's executable, privacy manifest and `Info.plist` into `app`.
+pub fn write_app_bundle(
+    app: &Path,
+    binary: &Path,
+    plist: &IosPlist<'_>,
+    orientation: Orientation,
+) -> Result<()> {
+    fs::create_dir_all(app).with_context(|| format!("creating {}", app.display()))?;
+    fs::copy(binary, app.join(plist.executable))
+        .with_context(|| format!("copying {}", binary.display()))?;
+    write_privacy_manifest(app)?;
+    let info_path = app.join("Info.plist");
+    fs::write(&info_path, plist.to_xml_in(orientation))
+        .with_context(|| format!("writing {}", info_path.display()))?;
+    Ok(())
+}
+
 fn build_binary(root: &Path, package: &str, target: IosTarget, release: bool) -> Result<PathBuf> {
     let mut args = vec![
         "build",
@@ -371,13 +433,8 @@ pub fn build(
         executable: package,
         version: &version.marketing,
     };
-    fs::create_dir_all(&app)?;
-    fs::copy(&binary, app.join(package))
-        .with_context(|| format!("copying {}", binary.display()))?;
-    fs::write(
-        app.join("Info.plist"),
-        plist.to_xml_in(Orientation::of_package(root, package)?),
-    )?;
+    let orientation = Orientation::of_package(root, package)?;
+    write_app_bundle(&app, &binary, &plist, orientation)?;
     let app_text = app.to_string_lossy().into_owned();
     println!("wrote {app_text}");
     match target {
