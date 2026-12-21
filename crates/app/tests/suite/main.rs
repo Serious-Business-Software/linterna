@@ -216,6 +216,8 @@ mod skel_bench_runs;
 mod skel_demo_agent;
 #[path = "../stats.rs"]
 mod stats;
+#[path = "../tactics_preview_ui.rs"]
+mod tactics_preview_ui;
 #[path = "../time_ratio.rs"]
 mod time_ratio;
 #[path = "../tool.rs"]

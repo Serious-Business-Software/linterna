@@ -1,7 +1,7 @@
-//! Conformance test 23 of the UI toolkit contract over the engine's own catalog, with its fixture games among the
-//! entries: every registered game declares no widgets, so with the UI
-//! path on (its tree laid out and drawn after `Game::draw`, Fixed rule 17) its draw list and its capture are
-//! byte for byte what they were without it.
+//! Conformance test 23 of the UI toolkit contract over the engine's own catalog, with its widget-free fixture games
+//! among the entries: every widget-free registered game declares no widgets, so with the UI path on (its tree laid out
+//! and drawn after `Game::draw`, Fixed rule 17) its draw list and its capture are byte for byte what they were without
+//! it.
 
 use app::registry::agent_registry_with_previews;
 use game::{DrawList, Inputs, RenderPlan};
@@ -11,18 +11,21 @@ use ui::{Strings, Theme, UiEnv, UiView, draw, layout};
 
 const SIZE: [u32; 2] = [320, 180];
 
+const WIDGET_FREE: [&str; 7] = [
+    "pong",
+    "lantern",
+    "particles",
+    "physics-fixture",
+    "dodge",
+    "platformer",
+    "skel_demo",
+];
+
 #[test]
 fn the_fixture_games_capture_the_same_with_the_ui_path_on() {
     let registry = agent_registry_with_previews();
     let names: Vec<&str> = registry.entries.iter().map(|e| e.name).collect();
-    for name in [
-        "pong",
-        "lantern",
-        "particles",
-        "physics-fixture",
-        "dodge",
-        "platformer",
-    ] {
+    for name in WIDGET_FREE {
         assert!(names.contains(&name), "{name} is not registered: {names:?}");
     }
     let (theme, env) = (Theme::default(), UiEnv::headless());
@@ -37,7 +40,11 @@ fn the_fixture_games_capture_the_same_with_the_ui_path_on() {
         let mut plain = DrawList::default();
         session.draw(&mut plain);
         let tree = session.ui_tree();
-        assert!(tree.is_empty(), "{} declares no widgets", entry.name);
+        if WIDGET_FREE.contains(&entry.name) {
+            assert!(tree.is_empty(), "{} declares no widgets", entry.name);
+        } else if !tree.is_empty() {
+            continue;
+        }
         let (laid, warnings) = layout(&tree, &theme, &env, &strings, &view, None);
         assert!(warnings.is_empty(), "{}: {warnings:?}", entry.name);
         let mut with_ui = plain.clone();

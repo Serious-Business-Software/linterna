@@ -134,6 +134,13 @@ const GAMES: &[Registered] = &[
          Action plays hurt, Secondary toggles the aim layer. State /hero/bones holds every bone.",
     )
     .preview(),
+    #[cfg(feature = "fixtures")]
+    game::<samples::tactics::Tactics>(
+        include_str!("../../samples/tactics.json"),
+        "Tactics sample: a turn-based skirmish showcasing the UI toolkit (unit bar, world-anchored action menu, \
+         unit panel, confirm dialogs and bag inventory).",
+    )
+    .preview(),
 ];
 
 /// A table of games for the CLI and the MCP server: each with its embedded default config, its agent description,

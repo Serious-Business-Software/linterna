@@ -11525,3 +11525,15 @@ Plan: accept an optional `compact` field (`bool` or `null`, validated as `BadInp
 First failing test: `crates/agent/tests/save_compact.rs` (failed to compile on parent `75cac198` with E0599 missing `Command::SaveCompact`) and `crates/app/tests/mcp_save_compact.rs` (`mcp_save_schema_exposes_optional_compact_flag_and_rejects_bad_type`, `save_compact_matches_across_library_repl_and_mcp`; 2 failed by assertion on parent).
 
 Gate flags: none.
+
+## [OS-62] agent: tactics is a preview game with UI widgets
+
+Plan: register `samples::tactics::Tactics` as a `--previews` game, so `linterna mcp --previews`, `linterna repl --previews` and `linterna game-capture tactics` have a built-in game that declares real widgets. `crates/samples/tactics.json` holds its default config. The frozen `crates/app/tests/fixture_ui_path_unchanged.rs` said that no fixture game declares widgets; it now lists the seven that must not, `skel_demo` added, and skips the others.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/app/tests/tactics_preview_ui.rs`; on the parent there is no game named `tactics`.
+
+Results: see the commit.
+
+Gate flags: `--allow-protected-edits crates/app/tests/fixture_ui_path_unchanged.rs`.
