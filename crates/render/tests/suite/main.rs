@@ -38,6 +38,8 @@ mod builtin_vignette_matches_its_cpu_reference;
 mod cameras_project_through_their_own_aspect;
 #[path = "../canvas_polygons.rs"]
 mod canvas_polygons;
+#[path = "../canvas_shapes_and_fills.rs"]
+mod canvas_shapes_and_fills;
 #[path = "../capture_review.rs"]
 mod capture_review;
 #[path = "../captures_repeat_exactly.rs"]

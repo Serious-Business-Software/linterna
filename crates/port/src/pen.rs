@@ -1,7 +1,11 @@
-//! Turns placed triangles into batches for a canvas.
+//! Turns placed quads and triangles into batches for a canvas.
 
 use crate::{Canvas, TextureId, Triangles, Vertex};
 use game::BlendMode;
+use render_core::frame::MIN_QUAD_PIXELS;
+
+/// The sides of an ellipse drawn as triangles.
+const SIDES: usize = 48;
 
 /// Where one pass draws: a camera's view over an area of the scene.
 #[derive(Clone, Copy, Debug)]
@@ -22,6 +26,22 @@ impl Place {
         ];
         [x + at[0], y + at[1]]
     }
+
+    /// The units one scene pixel covers on each axis.
+    fn unit(&self) -> [f32; 2] {
+        let size = [self.area[2], self.area[3]];
+        [0, 1].map(|i| 2.0 * self.half[i] / size[i].max(1) as f32)
+    }
+}
+
+/// A box to draw: turned by `angle` (radians, counterclockwise), showing `uv` (left, top, right, bottom in texels).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Quad {
+    pub center: [f32; 2],
+    pub half: [f32; 2],
+    pub angle: f32,
+    pub uv: [f32; 4],
+    pub color: [f32; 4],
 }
 
 /// What a run of triangles shares.
@@ -75,5 +95,56 @@ impl Pen {
             pos: place.pixel(c.pos),
             ..c
         }));
+    }
+
+    pub fn quad(&mut self, place: &Place, q: &Quad) {
+        let (unit, (sin, cos)) = (place.unit(), q.angle.sin_cos());
+        // Never smaller than the GPU renderer draws it.
+        let half = [0, 1].map(|i| q.half[i].max(unit[i] * MIN_QUAD_PIXELS / 2.0));
+        let corner = |x: f32, y: f32| {
+            let (lx, ly) = ((x * 2.0 - 1.0) * half[0], (1.0 - y * 2.0) * half[1]);
+            let [left, top, right, bottom] = q.uv;
+            Vertex {
+                pos: [
+                    q.center[0] + lx * cos - ly * sin,
+                    q.center[1] + lx * sin + ly * cos,
+                ],
+                uv: [left + (right - left) * x, top + (bottom - top) * y],
+                color: q.color,
+            }
+        };
+        let [a, b, c, d] = [
+            corner(0.0, 1.0),
+            corner(1.0, 1.0),
+            corner(1.0, 0.0),
+            corner(0.0, 0.0),
+        ];
+        self.triangle(place, [a, b, c]);
+        self.triangle(place, [a, c, d]);
+    }
+
+    /// The ellipse inside a box, its rim fading out over one pixel.
+    pub fn ellipse(&mut self, place: &Place, center: [f32; 2], half: [f32; 2], color: [f32; 4]) {
+        let unit = place.unit();
+        let inner = [0, 1].map(|i| (half[i] - unit[i]).max(0.0));
+        let gone = [color[0], color[1], color[2], 0.0];
+        let at = |side: usize, half: [f32; 2]| {
+            let turn = (side % SIDES) as f32 / SIDES as f32 * std::f32::consts::TAU;
+            let (sin, cos) = turn.sin_cos();
+            [center[0] + half[0] * cos, center[1] + half[1] * sin]
+        };
+        let corner = |pos, color| Vertex {
+            pos,
+            uv: [0.0; 2],
+            color,
+        };
+        for side in 0..SIDES {
+            let next = side + 1;
+            let [a, b] = [side, next].map(|s| corner(at(s, inner), color));
+            let [c, d] = [side, next].map(|s| corner(at(s, half), gone));
+            self.triangle(place, [corner(center, color), a, b]);
+            self.triangle(place, [a, c, d]);
+            self.triangle(place, [a, d, b]);
+        }
     }
 }

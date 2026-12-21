@@ -1,16 +1,22 @@
 //! Draws whole frames on anything that fills triangles.
 
-use crate::pen::{Pen, Place, Style};
+use crate::pen::{Pen, Place, Quad, Style};
+use crate::textures::Textures;
 use crate::{Canvas, Features, RenderError, Renderer, ScreenInfo, TextureId, Vertex};
 use game::render::Quality;
 use game::{BlendMode, Color, Rgba};
-use render_core::frame::{Frame, Pipe, build_frame_items_on, screen_camera, screen_camera_in};
+use render_core::frame::{
+    AtlasInstance, FILL_BIT, Frame, Pipe, build_frame_items_on, screen_camera, screen_camera_in,
+};
 use render_core::game_frame::{FrameReport, GameFrame};
 use render_core::image::RgbaImage;
+use render_core::instance::SpriteInstance;
 use render_core::mesh::MeshVertex;
-use render_core::palette::{clear_color, linear_to_srgb, srgb_to_linear};
+use render_core::palette::{clear_color, linear_to_srgb, palette_linear, srgb_to_linear};
 use render_core::plan::{BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, resolve_for};
 use render_core::present::Camera;
+use render_core::sprites::SPRITE_SIZE;
+use std::f32::consts::TAU;
 use std::ops::Range;
 
 const CAPS: DeviceCaps = DeviceCaps {
@@ -20,12 +26,14 @@ const CAPS: DeviceCaps = DeviceCaps {
 };
 
 /// A [`Renderer`] for any [`Canvas`]: the engine places, orders and cuts every item, and the canvas fills triangles.
-/// It draws cameras, layers and polygons; what it cannot draw is in the frame's report.
+/// It draws cameras, layers, fills, shapes and polygons; what it cannot draw is in the frame's report.
 pub struct CanvasRenderer<C> {
     canvas: C,
     screen: ScreenInfo,
+    textures: Textures,
     pen: Pen,
     frame: Frame,
+    palette: [[f32; 4]; 16],
 }
 
 /// One pass's items and where they go.
@@ -43,8 +51,10 @@ impl<C: Canvas> CanvasRenderer<C> {
         CanvasRenderer {
             canvas,
             screen: ScreenInfo::new([0, 0]),
+            textures: Textures::default(),
             pen: Pen::default(),
             frame: Frame::default(),
+            palette: palette_linear(),
         }
     }
 
@@ -52,7 +62,7 @@ impl<C: Canvas> CanvasRenderer<C> {
         &mut self.canvas
     }
 
-    fn passes(&mut self, game: &GameFrame, report: &mut FrameReport) {
+    fn passes(&mut self, game: &GameFrame, report: &mut FrameReport) -> Result<(), RenderError> {
         let (size, setup) = (self.screen.size, self.screen.setup);
         let (resolved, warnings) = resolve_for(game.plan, size, &CAPS, Quality::Reduced, &setup);
         report.warnings = warnings;
@@ -74,7 +84,7 @@ impl<C: Canvas> CanvasRenderer<C> {
                         place,
                         bounds: *rect,
                     };
-                    self.draw_items(game, &job);
+                    self.draw_items(game, &job)?;
                 }
                 Pass::Screen { rect } if rect[2] > 0 && rect[3] > 0 => {
                     let setup = setup.scaled(size, scene);
@@ -89,11 +99,12 @@ impl<C: Canvas> CanvasRenderer<C> {
                         },
                         bounds: bleed.unwrap_or(*rect),
                     };
-                    self.draw_items(game, &job);
+                    self.draw_items(game, &job)?;
                 }
                 _ => {}
             }
         }
+        Ok(())
     }
 
     fn style(&mut self, texture: Option<TextureId>, clip: [u32; 4], blend: BlendMode) {
@@ -105,7 +116,7 @@ impl<C: Canvas> CanvasRenderer<C> {
         self.pen.style(&mut self.canvas, style);
     }
 
-    fn draw_items(&mut self, game: &GameFrame, job: &Job) {
+    fn draw_items(&mut self, game: &GameFrame, job: &Job) -> Result<(), RenderError> {
         let mut frame = std::mem::take(&mut self.frame);
         let lists = [game.prev, game.curr];
         build_frame_items_on(lists, &job.items, game.alpha, job.cameras, &mut frame);
@@ -120,11 +131,50 @@ impl<C: Canvas> CanvasRenderer<C> {
             };
             let range = batch.range.start as usize..batch.range.end as usize;
             let look = (job.bounds, blend);
-            if pipe == Pipe::Mesh {
-                self.mesh(&frame, range, &job.place, look);
+            match pipe {
+                Pipe::Mesh => self.mesh(&frame, range, &job.place, look),
+                _ => {
+                    for i in range {
+                        self.item(&frame, pipe, i, &job.place, look)?;
+                    }
+                }
             }
         }
         self.frame = frame;
+        Ok(())
+    }
+
+    /// Draws instance `i` of `pipe`.
+    fn item(
+        &mut self,
+        frame: &Frame,
+        pipe: Pipe,
+        i: usize,
+        place: &Place,
+        (clip, blend): ([u32; 4], BlendMode),
+    ) -> Result<(), RenderError> {
+        match pipe {
+            Pipe::Shapes | Pipe::TransformedShapes => {
+                let sheet = self.textures.shapes(&mut self.canvas)?;
+                self.style(Some(sheet), clip, blend);
+                let turned = pipe == Pipe::TransformedShapes;
+                let quad = shape(&frame.shapes[i], turned, &self.palette);
+                self.pen.quad(place, &quad);
+            }
+            Pipe::Atlas => {
+                let s = &frame.sprites[i];
+                if s.packed & FILL_BIT != 0 {
+                    self.style(None, clip, blend);
+                    let color = linear(s.rect[0]);
+                    match s.rect[1] {
+                        0 => self.pen.quad(place, &fill(s, color)),
+                        _ => self.pen.ellipse(place, s.pos, s.half, color),
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
     }
 
     /// Draws the triangles `range` of the frame's meshes.
@@ -154,6 +204,49 @@ fn linear(word: u32) -> [f32; 4] {
     [r, g, b, f32::from(a) / 255.0]
 }
 
+/// The top 16 bits of a packed word as an angle in radians.
+fn angle(packed: u32) -> f32 {
+    (packed >> 16) as f32 * TAU / 65536.0
+}
+
+fn flipped([left, top, right, bottom]: [f32; 4], x: bool, y: bool) -> [f32; 4] {
+    let (left, right) = if x { (right, left) } else { (left, right) };
+    let (top, bottom) = if y { (bottom, top) } else { (top, bottom) };
+    [left, top, right, bottom]
+}
+
+fn shape(s: &SpriteInstance, turned: bool, palette: &[[f32; 4]; 16]) -> Quad {
+    let side = SPRITE_SIZE as f32;
+    let left = f32::from(s.sprite()) * side;
+    let uv = [left, 0.0, left + side, side];
+    let half = [s.extra & 0xffff, s.extra >> 16].map(|v| v as f32 / 16.0);
+    let (tint, uv, angle) = match turned {
+        true => (
+            s.packed >> 8,
+            flipped(uv, s.transformed_flip_x(), s.transformed_flip_y()),
+            angle(s.packed),
+        ),
+        false => (u32::from(s.tint()), uv, 0.0),
+    };
+    Quad {
+        center: s.pos,
+        half,
+        angle,
+        uv,
+        color: palette[(tint & 15) as usize],
+    }
+}
+
+fn fill(s: &AtlasInstance, color: [f32; 4]) -> Quad {
+    Quad {
+        center: s.pos,
+        half: s.half,
+        angle: 0.0,
+        uv: [0.0; 4],
+        color,
+    }
+}
+
 /// The colour behind the world, linear and opaque.
 fn clear_linear(background: Option<Color>) -> [f32; 4] {
     clear_color(background).map(|v| v as f32)
@@ -180,7 +273,7 @@ impl<C: Canvas> Renderer for CanvasRenderer<C> {
         self.canvas.begin(Rgba::rgb(r, g, b));
         self.pen.restart();
         let mut report = FrameReport::default();
-        self.passes(game, &mut report);
+        self.passes(game, &mut report)?;
         self.pen.flush(&mut self.canvas);
         Ok(self.canvas.present()?.then_some(report))
     }

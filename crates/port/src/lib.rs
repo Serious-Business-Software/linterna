@@ -6,6 +6,7 @@
 mod canvas_renderer;
 mod pen;
 pub mod soft;
+mod textures;
 
 pub use canvas_renderer::CanvasRenderer;
 

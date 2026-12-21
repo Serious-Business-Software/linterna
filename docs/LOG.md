@@ -11413,3 +11413,15 @@ First failing test: `crates/render/tests/canvas_polygons.rs` (E0432, no `port::C
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-52] port: shapes and fills on a canvas
+
+Plan: PP-3, second of four. The canvas renderer draws the generated shapes (rectangles, circles, numbers and turned rectangles) from one sheet texture, and fills, an ellipse being triangles with a rim that fades over one pixel.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/canvas_shapes_and_fills.rs`; on the parent the canvas leaves the items out, so both pictures differ.
+
+Results: at least 99.9 percent of the pixels of the shapes and 99.5 of the fills are within 4 levels of wgpu's; the rest lie on turned and curved edges.
+
+Gate flags: none.
