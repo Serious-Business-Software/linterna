@@ -11153,3 +11153,11 @@ Plan: switch `xtask/gate.toml` from `ENGINE_GATE_REMOTE = "modal"` to `ENGINE_GA
 First failing test: `xtask/tests/gate_gogate.rs` (failed to compile on parent with E0432: unresolved `xtask::gate::gogate`, `Backend`, `parse_backend`, `resolve_backend`).
 
 Gate flags: `--allow-protected-edits xtask/gate.toml`.
+
+## [OS-21] HTTP cloud saves ignore proxy environment variables
+
+Plan: `cloud_http::HttpBackend` configures its `ureq` agent with `.proxy(None)` so `ALL_PROXY`, `HTTP_PROXY`, `HTTPS_PROXY`, and their lowercase variants cannot reroute the server address or bearer token; update `docs/cloud-protocol.md` and `docs/GUIDE.md` to state direct connections. Add a child-process regression test that exercises `ALL_PROXY` (covering `connect`, `register`, and `list`), `HTTP_PROXY` alone, and `HTTPS_PROXY` alone against an `https://` target, asserting the proxy listener receives zero connections.
+
+First failing test: `crates/cloud_http/tests/http_proxy.rs` (`proxy_environment_variables_are_ignored`); failed on the parent because `ureq` routed through the proxy listener and returned `Unavailable` (and incremented listener hits).
+
+Gate flags: none.

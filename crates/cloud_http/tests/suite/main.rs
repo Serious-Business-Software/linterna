@@ -2,5 +2,7 @@
 mod http_accounts;
 #[path = "../http_backend.rs"]
 mod http_backend;
+#[path = "../http_proxy.rs"]
+mod http_proxy;
 #[path = "../play_cloud_http.rs"]
 mod play_cloud_http;

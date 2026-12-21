@@ -4,7 +4,7 @@ A server that speaks this protocol stores players' save slots for `cloud_http::H
 
 ## Basics
 
-- Every address is under a base URL such as `https://saves.example.com`. Clients refuse plain `http://` except to the same machine, and follow no redirects.
+- Every address is under a base URL such as `https://saves.example.com`. Clients refuse plain `http://` except to the same machine, follow no redirects, and ignore proxy environment variables.
 - Authenticated requests carry `Authorization: Bearer <token>`. A missing, wrong or revoked token is `401`.
 - Errors are JSON, `{"error": "<code>", ...}`, with the status codes below. Clients treat `408`, `429` and every `5xx` as "unavailable, try later", so a server may answer those whenever it is busy or rate limiting.
 - Names: `:game` and `:slot` are 1 to 64 characters of `[A-Za-z0-9_-]`. A server answers `400` to any other.

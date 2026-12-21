@@ -100,6 +100,8 @@ impl HttpBackend {
         let agent = ureq::Agent::config_builder()
             .http_status_as_error(false)
             .max_redirects(0)
+            // The cloud connection is direct: proxy environment variables must not reroute the token.
+            .proxy(None)
             .timeout_global(Some(TIMEOUT))
             .build()
             .into();
