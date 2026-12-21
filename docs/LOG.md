@@ -11537,3 +11537,15 @@ First failing test: `crates/app/tests/tactics_preview_ui.rs`; on the parent ther
 Results: see the commit.
 
 Gate flags: `--allow-protected-edits crates/app/tests/fixture_ui_path_unchanged.rs`.
+
+## [OS-63] cloud_http: a sign-in that fails partway leaves no device behind
+
+Plan: when `HttpBackend::register` or `HttpBackend::join` gets credentials and then fails to read the limits or to write them to the store, it asks the server to revoke the new device, once and as well as it can, and returns the first error.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/cloud_http/tests/sign_in_cleanup.rs`; on the parent the mock server never gets the `DELETE`.
+
+Results: see the commit.
+
+Gate flags: none.

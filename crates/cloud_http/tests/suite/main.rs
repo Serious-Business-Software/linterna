@@ -6,3 +6,5 @@ mod http_backend;
 mod http_proxy;
 #[path = "../play_cloud_http.rs"]
 mod play_cloud_http;
+#[path = "../sign_in_cleanup.rs"]
+mod sign_in_cleanup;

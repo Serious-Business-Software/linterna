@@ -27,13 +27,15 @@ struct Saved {
 
 impl HttpBackend {
     /// Registers a new player at the server at `url` with this as its first device, and keeps the credentials in
-    /// `store`.
+    /// `store`. If finishing sign-in fails after the server creates the device, this makes a best-effort request to
+    /// revoke it before returning the original error.
     pub fn register(url: &str, store: &mut impl SaveStore) -> Result<HttpBackend, CloudError> {
         HttpBackend::sign_in(url, "/v1/players", "{}".into(), store)
     }
 
     /// Links this device to the player that showed `code` (see [`HttpBackend::link_code`]), and keeps the
-    /// credentials in `store`. A wrong or expired code is `Unauthorized`.
+    /// credentials in `store`. A wrong or expired code is `Unauthorized`. If finishing sign-in fails after the
+    /// server creates the device, this makes a best-effort request to revoke it before returning the original error.
     pub fn join(
         url: &str,
         code: &str,
@@ -62,8 +64,25 @@ impl HttpBackend {
     /// signed out here either way).
     pub fn sign_out(self, store: &mut impl SaveStore) -> Result<(), CloudError> {
         store.remove(AUTH_SLOT).map_err(CloudError::Other)?;
+        self.revoke()
+    }
+
+    fn revoke(&self) -> Result<(), CloudError> {
         let path = format!("/v1/devices/{}", crate::plain(&self.creds.device)?);
         self.send("DELETE", &path, &[], None).map(drop)
+    }
+
+    fn finish_sign_in(
+        backend: &mut HttpBackend,
+        store: &mut impl SaveStore,
+    ) -> Result<(), CloudError> {
+        backend.read_limits()?;
+        let saved = Saved {
+            url: backend.base.clone(),
+            creds: backend.creds.clone(),
+        };
+        let text = serde_json::to_string(&saved).map_err(|e| CloudError::Other(e.to_string()))?;
+        store.write(AUTH_SLOT, &text).map_err(CloudError::Other)
     }
 
     fn sign_in(
@@ -81,13 +100,11 @@ impl HttpBackend {
         let json_body = [("Content-Type", "application/json".to_owned())];
         let creds: Credentials =
             json(anonymous.send("POST", path, &json_body, Some(body.as_bytes()))?)?;
-        let backend = HttpBackend::connect(url, creds)?;
-        let saved = Saved {
-            url: backend.base.clone(),
-            creds: backend.creds.clone(),
-        };
-        let text = serde_json::to_string(&saved).map_err(|e| CloudError::Other(e.to_string()))?;
-        store.write(AUTH_SLOT, &text).map_err(CloudError::Other)?;
+        let mut backend = HttpBackend::offline(url, creds)?;
+        if let Err(err) = HttpBackend::finish_sign_in(&mut backend, store) {
+            let _ = backend.revoke();
+            return Err(err);
+        }
         Ok(backend)
     }
 }
