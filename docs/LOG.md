@@ -11473,3 +11473,15 @@ First failing test: `crates/port/tests/canvas_fallbacks.rs`, one scene for each 
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-57] port: Pong and Lantern without a graphics library
+
+Plan: PP-5 of the platform ports contract, the proof that ends its first group. Pong and Lantern, unchanged, play and draw through `Box<dyn Renderer>` on `SoftCanvas::plain`, the least a system can be, and a test walks `Cargo.lock` from `port` to show that nothing they are built from is wgpu, winit or naga. A second test draws the same moments with wgpu beside them. Both write their pictures to `target/tmp`.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/port/tests/pong_and_lantern_need_no_graphics_library.rs` and `crates/render/tests/canvas_games.rs` (E0432 on the parent, where neither crate has the games as development dependencies).
+
+Results: Pong's pictures are the same as wgpu's in every pixel at all three moments. Lantern's differ in 0.05 to 0.53 percent of pixels, each a sample exactly between two texels that the software Vulkan driver takes the other way.
+
+Gate flags: none.

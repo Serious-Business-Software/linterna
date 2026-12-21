@@ -2945,7 +2945,10 @@ version = "0.9.0"
 dependencies = [
  "fixed",
  "game",
+ "lantern",
+ "pong",
  "render_core",
+ "serde_json",
 ]
 
 [[package]]
@@ -3189,12 +3192,15 @@ dependencies = [
  "fixed",
  "game",
  "gif",
+ "lantern",
  "naga",
  "png",
  "pollster",
+ "pong",
  "port",
  "rayon",
  "render_core",
+ "serde_json",
  "sim",
  "wgpu",
  "world",

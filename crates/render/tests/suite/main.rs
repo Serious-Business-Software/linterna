@@ -38,6 +38,8 @@ mod builtin_vignette_matches_its_cpu_reference;
 mod cameras_project_through_their_own_aspect;
 #[path = "../canvas_clips_and_cameras.rs"]
 mod canvas_clips_and_cameras;
+#[path = "../canvas_games.rs"]
+mod canvas_games;
 #[path = "../canvas_lights.rs"]
 mod canvas_lights;
 #[path = "../canvas_polygons.rs"]

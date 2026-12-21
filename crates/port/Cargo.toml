@@ -18,3 +18,9 @@ workspace = true
 fixed = { path = "../fixed" }
 game = { path = "../game" }
 render_core = { path = "../render_core" }
+
+# The proof that a game draws through a canvas alone: neither game brings a window or a graphics library.
+[dev-dependencies]
+lantern = { path = "../lantern" }
+pong = { path = "../pong", default-features = false }
+serde_json = "1"
