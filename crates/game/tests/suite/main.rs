@@ -112,6 +112,8 @@ mod platformer_jump;
 mod points_convert_at_the_smallest_screen;
 #[path = "../probe_log.rs"]
 mod probe_log;
+#[path = "../product_lists.rs"]
+mod product_lists;
 #[path = "../profile_scopes.rs"]
 mod profile_scopes;
 #[path = "../progress_reports.rs"]

@@ -11653,3 +11653,13 @@ First failing test: `crates/services/tests/service_host.rs` and `crates/services
 Results: a session that starts later hears the state and not the news; the conformance suite passes a good service and names each rule a broken one breaks.
 
 Gate flags: `--allow-new-member services`.
+
+## [HS-3a] Purchases: a game's product list
+
+Plan: the first half of HS-3. New `game::purchases` with `Product` (`unlock`, `consumable`, `subscription`, a `test_price` for where there is no real store, `retired`), `ProductKind` and `Period`; `Game::products()`, empty by default and never read by sessions; and `check::<G>()`, which hosts call before a game starts and which refuses, naming the product, an id that is not 1 to 40 lower-case letters, digits and `_` starting with a letter, a repeated id, and a consumable in a game without `LAUNCH_CONTEXT` (rule 17). The module is not called `store` because `game::store` already holds the App Store screenshot scenes.
+
+First failing test: `crates/game/tests/product_lists.rs`, which does not compile on the parent because `game::purchases` and `Game::products` are missing.
+
+Results: good lists pass and each mistake names its product.
+
+Gate flags: none.

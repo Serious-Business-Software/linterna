@@ -22,6 +22,7 @@ pub mod platformer;
 pub mod probe;
 pub mod profile;
 pub mod progress;
+pub mod purchases;
 pub mod query;
 pub mod regression;
 pub mod render;
@@ -313,6 +314,11 @@ pub trait Game: Sized {
     /// The game's high-score tables, reported from `tick` by index with `TickCtx::submit_score`. The default is
     /// none. Sessions never read it.
     fn score_tables() -> &'static [progress::ScoreTable] {
+        &[]
+    }
+    /// What the game sells: unlocks, consumables and subscriptions, asked about and bought by index with a
+    /// [`purchases::Purchases`] in the game's state. The default is nothing. Sessions never read it.
+    fn products() -> &'static [purchases::Product] {
         &[]
     }
     /// Declares event-to-announcement rules resolved by the host via `locale::Catalog`. When the same `event`
