@@ -11683,3 +11683,13 @@ First failing test: `crates/game/tests/shell_signals.rs`; on the parent all eigh
 Results: ownership survives new runs, quits to the title, pauses and a load; replaying a run in which the player bought something reaches the same state and asks for nothing.
 
 Gate flags: none.
+
+## [HS-5a] Store: a ledger that counts every purchase once
+
+Plan: the first half of HS-5. New member `crates/store` (depending on `game`, `services`, `serde` and `serde_json`) starts with `Ledger`, what this device knows of a player's purchases, and `TransactionId`, the store's own name for one. It lives in the reserved slot `linterna-store-<game>`, named as profiles are, sealed with the save checksum and replaced in one step through any `SaveStore`; a damaged one is set aside under the first free name and never overwritten. Every transaction is kept by id, so one delivered again after a crash counts once, and a refund that is heard first still holds. A consumable's balance is what was bought less what was refunded and spent, never below zero. The store's list replaces what is owned, except for purchases it has not confirmed as finished, since the list may be older. With no news an unlock lasts and a subscription lasts 30 days.
+
+First failing test: `crates/store/tests/ledger.rs`, which does not compile on the parent because the crate is missing. While it was written, `a_refund_takes_back_an_unlock` caught an old refund taking back an unlock bought again.
+
+Results: all ledger rules hold across a save and load.
+
+Gate flags: `--allow-new-member store`.
