@@ -36,6 +36,8 @@ mod builtin_post_passes_pass_the_portable_profile;
 mod builtin_vignette_matches_its_cpu_reference;
 #[path = "../cameras_project_through_their_own_aspect.rs"]
 mod cameras_project_through_their_own_aspect;
+#[path = "../canvas_polygons.rs"]
+mod canvas_polygons;
 #[path = "../capture_review.rs"]
 mod capture_review;
 #[path = "../captures_repeat_exactly.rs"]

@@ -3,7 +3,11 @@
 //! everything else to the engine. Nothing here knows a window, a graphics library or a system.
 #![forbid(unsafe_code)]
 
+mod canvas_renderer;
+mod pen;
 pub mod soft;
+
+pub use canvas_renderer::CanvasRenderer;
 
 use game::{BlendMode, Rgba, ScreenSetup};
 use render_core::game_frame::{FrameReport, GameFrame};

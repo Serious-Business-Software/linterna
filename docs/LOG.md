@@ -11401,3 +11401,15 @@ First failing test: `crates/port/tests/a_renderer_from_outside.rs` (E0432, no `p
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-51] port: a renderer on any canvas, polygons first
+
+Plan: PP-3, first of four. `CanvasRenderer` is a `Renderer` for any `Canvas`: it resolves the plan and builds the frame with `render_core`, as the composer does, and hands the canvas triangles in pixels. This step draws polygons and strokes, through every camera and on the screen.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/render/tests/canvas_polygons.rs` (E0432, no `port::CanvasRenderer`), which draws a list on the software canvas and with wgpu and compares the pictures. The comparison lives in `render`'s tests, with `port` as a development dependency, so `port` itself never sees wgpu.
+
+Results: see the commit.
+
+Gate flags: none.

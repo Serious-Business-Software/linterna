@@ -1,0 +1,191 @@
+//! Draws whole frames on anything that fills triangles.
+
+use crate::pen::{Pen, Place, Style};
+use crate::{Canvas, Features, RenderError, Renderer, ScreenInfo, TextureId, Vertex};
+use game::render::Quality;
+use game::{BlendMode, Color, Rgba};
+use render_core::frame::{Frame, Pipe, build_frame_items_on, screen_camera, screen_camera_in};
+use render_core::game_frame::{FrameReport, GameFrame};
+use render_core::image::RgbaImage;
+use render_core::mesh::MeshVertex;
+use render_core::palette::{clear_color, linear_to_srgb, srgb_to_linear};
+use render_core::plan::{BackendKind, DeviceCaps, MAX_TARGET_SIDE, Pass, items, resolve_for};
+use render_core::present::Camera;
+use std::ops::Range;
+
+const CAPS: DeviceCaps = DeviceCaps {
+    max_texture_side: MAX_TARGET_SIDE,
+    float_render: false,
+    backend: BackendKind::Other,
+};
+
+/// A [`Renderer`] for any [`Canvas`]: the engine places, orders and cuts every item, and the canvas fills triangles.
+/// It draws cameras, layers and polygons; what it cannot draw is in the frame's report.
+pub struct CanvasRenderer<C> {
+    canvas: C,
+    screen: ScreenInfo,
+    pen: Pen,
+    frame: Frame,
+}
+
+/// One pass's items and where they go.
+struct Job<'a> {
+    items: Vec<usize>,
+    cameras: [&'a Camera; 2],
+    place: Place,
+    /// The scene pixels that may change.
+    bounds: [u32; 4],
+}
+
+impl<C: Canvas> CanvasRenderer<C> {
+    /// A renderer on `canvas`, which `resize` opens.
+    pub fn new(canvas: C) -> CanvasRenderer<C> {
+        CanvasRenderer {
+            canvas,
+            screen: ScreenInfo::new([0, 0]),
+            pen: Pen::default(),
+            frame: Frame::default(),
+        }
+    }
+
+    pub fn canvas(&mut self) -> &mut C {
+        &mut self.canvas
+    }
+
+    fn passes(&mut self, game: &GameFrame, report: &mut FrameReport) {
+        let (size, setup) = (self.screen.size, self.screen.setup);
+        let (resolved, warnings) = resolve_for(game.plan, size, &CAPS, Quality::Reduced, &setup);
+        report.warnings = warnings;
+        let scene = resolved.scene();
+        for pass in resolved.passes() {
+            match pass {
+                Pass::Camera { rect, .. } => {
+                    let Some(camera) = pass.projection_in(&game.view, self.screen.safe) else {
+                        continue;
+                    };
+                    let place = Place {
+                        half: camera.half_extent_units,
+                        area: *rect,
+                    };
+                    let items = items(&resolved, pass, game.curr, &mut report.warnings);
+                    let job = Job {
+                        items,
+                        cameras: [&camera, &screen_camera()],
+                        place,
+                        bounds: *rect,
+                    };
+                    self.draw_items(game, &job);
+                }
+                Pass::Screen { rect } if rect[2] > 0 && rect[3] > 0 => {
+                    let setup = setup.scaled(size, scene);
+                    let (camera, area) = screen_camera_in(&setup, scene);
+                    let bleed = setup.screen.bleed.then_some([0, 0, scene[0], scene[1]]);
+                    let job = Job {
+                        items: items(&resolved, pass, game.curr, &mut report.warnings),
+                        cameras: [&camera; 2],
+                        place: Place {
+                            half: camera.half_extent_units,
+                            area,
+                        },
+                        bounds: bleed.unwrap_or(*rect),
+                    };
+                    self.draw_items(game, &job);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn style(&mut self, texture: Option<TextureId>, clip: [u32; 4], blend: BlendMode) {
+        let style = Style {
+            texture,
+            clip,
+            blend,
+        };
+        self.pen.style(&mut self.canvas, style);
+    }
+
+    fn draw_items(&mut self, game: &GameFrame, job: &Job) {
+        let mut frame = std::mem::take(&mut self.frame);
+        let lists = [game.prev, game.curr];
+        build_frame_items_on(lists, &job.items, game.alpha, job.cameras, &mut frame);
+        for (n, batch) in frame.batches.iter().enumerate() {
+            let mut blend = frame.blend(n);
+            if blend != BlendMode::Alpha && !self.canvas.blend_modes() {
+                blend = BlendMode::Alpha;
+            }
+            let pipe = match batch.pipe {
+                Pipe::Material { family, source, .. } => family.plain(source),
+                pipe => pipe,
+            };
+            let range = batch.range.start as usize..batch.range.end as usize;
+            let look = (job.bounds, blend);
+            if pipe == Pipe::Mesh {
+                self.mesh(&frame, range, &job.place, look);
+            }
+        }
+        self.frame = frame;
+    }
+
+    /// Draws the triangles `range` of the frame's meshes.
+    fn mesh(
+        &mut self,
+        frame: &Frame,
+        range: Range<usize>,
+        place: &Place,
+        (clip, blend): ([u32; 4], BlendMode),
+    ) {
+        self.style(None, clip, blend);
+        for corners in frame.meshes[range].as_chunks().0 {
+            let corners = corners.map(|v: MeshVertex| Vertex {
+                pos: v.pos,
+                uv: [0.0; 2],
+                color: linear(v.color),
+            });
+            self.pen.triangle(place, corners);
+        }
+    }
+}
+
+/// `Rgba::packed` as linear light with its alpha.
+fn linear(word: u32) -> [f32; 4] {
+    let [r, g, b, a] = word.to_le_bytes();
+    let [r, g, b] = [r, g, b].map(srgb_to_linear);
+    [r, g, b, f32::from(a) / 255.0]
+}
+
+/// The colour behind the world, linear and opaque.
+fn clear_linear(background: Option<Color>) -> [f32; 4] {
+    clear_color(background).map(|v| v as f32)
+}
+
+impl<C: Canvas> Renderer for CanvasRenderer<C> {
+    fn features(&self) -> Features {
+        Features {
+            blend_modes: self.canvas.blend_modes(),
+            ..Features::default()
+        }
+    }
+
+    fn resize(&mut self, screen: ScreenInfo) {
+        self.screen = screen;
+        self.canvas.resize(screen.size);
+    }
+
+    fn draw(&mut self, game: &GameFrame) -> Result<Option<FrameReport>, RenderError> {
+        if self.screen.size.contains(&0) {
+            return Ok(None);
+        }
+        let [r, g, b, _] = clear_linear(game.background).map(linear_to_srgb);
+        self.canvas.begin(Rgba::rgb(r, g, b));
+        self.pen.restart();
+        let mut report = FrameReport::default();
+        self.passes(game, &mut report);
+        self.pen.flush(&mut self.canvas);
+        Ok(self.canvas.present()?.then_some(report))
+    }
+
+    fn read(&mut self) -> Option<RgbaImage> {
+        self.canvas.read()
+    }
+}
