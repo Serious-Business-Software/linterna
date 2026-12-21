@@ -11232,3 +11232,13 @@ Plan: `build_web::wrapper::write` writes `web/<Name>/`: `rust/`, a crate of its 
 First failing test: `crates/build_web/tests/wrapper_files.rs` (new crate, so it does not compile on the parent).
 
 Gate flags: `--allow-new-member build_web`.
+
+## [OS-32] Builders 6: the web builder and `cargo xtask release`
+
+Plan: `build_web::Web` builds a game's site through `devtools::web`: from the game's own `<game>_web` crate and its `web/` folder when it has one, else from the wrapper of step 5. The site carries `version.json`. `cargo xtask release <game>` runs the engine's builders on a game of this repository, or on one of its own with `--path`; `xtask::platform_builders` is the list, web alone so far.
+
+First failing test: `crates/build_web/tests/web_project.rs` (does not compile on the parent: no `build_web::Web`), then `xtask/tests/release_command.rs`.
+
+Results: `cargo xtask new coin_rush --path ..` then `cargo xtask release coin_rush --path .. --platform web --bump minor` made `0.2.0-2/web/site/`. In Node the module loads and knows `coin_rush`; it was not opened in a browser.
+
+Gate flags: `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.

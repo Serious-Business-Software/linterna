@@ -73,6 +73,14 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Build one game for every platform at one version, into dist/release/<Name>/<version>-<build>/. It uploads nothing.
+    Release {
+        #[command(flatten)]
+        args: builders::ReleaseArgs,
+        /// The game's own repository, for a game made with `new --path` (default this one).
+        #[arg(long)]
+        path: Option<PathBuf>,
+    },
     /// Run every game repository's tests (xtask/downstream.txt) against this checkout, or only `game`'s.
     Downstream { game: Option<String> },
     /// Write a game's screenshots headlessly, with no window or simulator.
@@ -286,6 +294,12 @@ fn main() -> anyhow::Result<ExitCode> {
                 };
                 xtask::android::build(root, &package, &opts)?;
             }
+            true
+        }
+        Command::Release { args, path } => {
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let root = path.map_or_else(|| Ok(root.to_path_buf()), std::fs::canonicalize)?;
+            xtask::platform_builders().release(&root, &args)?;
             true
         }
         Command::Downstream { game } => {

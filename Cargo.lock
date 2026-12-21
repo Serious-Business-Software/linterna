@@ -700,6 +700,7 @@ version = "0.9.0"
 dependencies = [
  "anyhow",
  "builders",
+ "devtools",
  "serde_json",
 ]
 
@@ -5014,6 +5015,8 @@ name = "xtask"
 version = "0.9.0"
 dependencies = [
  "anyhow",
+ "build_web",
+ "builders",
  "clap",
  "devtools",
  "fixed",

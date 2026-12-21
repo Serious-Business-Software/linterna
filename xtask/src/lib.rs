@@ -138,6 +138,11 @@ pub mod web {
     }
 }
 
+/// The platforms `cargo xtask release` builds for. A game's own `xtask` makes its own list and adds any others.
+pub fn platform_builders() -> builders::Builders {
+    builders::Builders::new().with(build_web::Web)
+}
+
 pub mod bundle;
 pub mod clip;
 pub mod downstream;
