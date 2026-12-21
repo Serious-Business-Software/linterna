@@ -10,6 +10,7 @@ From the repository root:
 cargo run -p samples --bin dodge        # top-down: survive the chasers
 cargo run -p samples --bin platformer   # run, jump and collect coins
 cargo run -p samples --bin tag          # two players on a split screen, with a minimap, a hit flash and a CRT
+cargo run -p samples --bin garden       # a garden with a shop that sells through a pretend store
 cargo test -p samples                   # every sample, played headlessly
 ```
 
@@ -891,6 +892,60 @@ The window syncs on a thread of its own when the game starts, then after saves a
 
 Conflict copies never sync and never show in `list`. `saves.conflicts()` lists them with their slot and details, `saves.restore_conflict(name)` puts one back in its slot (the next sync sends it out), and `saves.delete_conflict(name)` drops it. A game can also sync itself, from any thread, with `cloud::sync(G::NAME, &shared_store, &mut backend, now_ms)`, which returns what moved; `cloud::try_sync` returns `SyncBusy` instead of waiting while another sync runs. Switching to another account (a backend with another `id()`) starts afresh: saves that differ on the two sides are kept as conflict copies.
 
+## Selling things
+
+A game lists what it sells, keeps a `Purchases` in its state, and hands `Play` a store. The engine does the rest: it asks the store, delivers each purchase once even when the game stops halfway, remembers what is owned while offline, and takes back what was refunded. `crates/samples/src/garden.rs` is a whole game with a shop (`cargo run -p samples --bin garden`).
+
+```rust
+use linterna::store::{Period, Product, Purchases};
+
+pub static PRODUCTS: [Product; 3] = [
+    Product::unlock("night_garden", "Night garden", "Watch your flowers under the stars.").test_price("$2.99"),
+    Product::consumable("plant_food", "Plant food", "Grows ten petals at once.").test_price("$0.99"),
+    Product::subscription("garden_club", "club", Period::Month, "Garden club", "Every watering counts twice.").test_price("$1.99"),
+];
+```
+
+An unlock is owned for good, a consumable is counted and spent, and a subscription is active until it ends. The first name is the product's id at the store. Saves and replays hold a product's place in the list, so only add at the end, and call `.retired()` on one you stop selling instead of removing it.
+
+In the game:
+
+```rust
+fn products() -> &'static [Product] { &PRODUCTS }
+
+fn tick(state: &mut MyState, inputs: &Inputs, ctx: &mut TickCtx) {
+    state.store.update(inputs);                      // first, on every tick
+    if state.store.owns(NIGHT) { /* the night garden is theirs */ }
+    if feeding && state.store.spend(ctx, FOOD, 1) { /* one plant food is gone: grow ten petals */ }
+    if let Some(result) = state.store.result() { /* the last purchase ended: result.outcome says how */ }
+}
+```
+
+`Purchases` belongs in the state and in its hash (`state.store.hash_into(h)`), and not in a save: the store tells a new session what is owned. `ready()` is false until it has. What a consumable gave goes in the profile (`Game::profile`), as the garden's petals do, because an older save would take it away and not give the consumable back.
+
+A ready-made shop is one call inside a screen of your own, and one more for its buttons:
+
+```rust
+linterna::store::ui::panel::<MyGame>(n, &state.store);            // in ui()
+linterna::store::ui::handle(&mut state.store, &event, ctx);      // in tick(); true when the event was the shop's
+```
+
+It shows each product with the store's title and price, what is owned, Restore purchases (which the App Store requires) and Manage subscription. `panel_with` takes `Words`, for a translated or reworded shop. A shop of your own calls `buy(ctx, product)`, `restore(ctx)` and `manage(ctx)`, and shows a price with `purchases::price::<MyGame>(product)` as a label. A price is only ever a label: it differs by country, so no tick can read one.
+
+Then give the game a store:
+
+```rust
+linterna::play::<MyGame>(config).store(linterna::store::on_device::<MyGame>()).run()
+```
+
+For now a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build has no store yet and says that the shop is unavailable. Adapters for the App Store, Google Play and web payments are still to come. Each is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+
+In a test, `TestStore::new().answering(Outcome::Purchased)` buys without asking; `refund`, `expire`, `offline` and `approve_pending` do the rest. `crates/samples/tests/garden.rs` plays a visit to the shop with it.
+
+### Any other service
+
+The store is one user of a general way in. A game asks with an event, `ctx.ask("ask.weather.today", id, value)`, and the answer comes back in `inputs.signal`, one a tick. Answers are part of the recorded inputs, so a replay hears the same ones and never talks to the service. On the other side is a `linterna::services::Service` (`handle` takes a request, `poll` gives the next answer), added with `linterna::play(..).service(MyService::new())`. `linterna::services::conformance::check` checks one.
+
 ## Online play
 
 Two to four people can play one game over the internet with rollback netplay: each member simulates every tick from the same inputs, predicts the others' inputs until they arrive, and rolls back and re-simulates when a prediction was wrong. They find each other with a six-character code through a relay, which only forwards bytes; checksums catch any difference between members.
@@ -1699,6 +1754,7 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 
 - Content packs and mods work in sessions, replays, saves, `Shell`, the replay queries, tests and `linterna pack` (`build` and `inspect`), but the hosts do not load them yet: the window, the web player, the phone apps and the `linterna mcp` agent server have no pack folder, picker or `packs` argument. Online play does not carry content yet, so a host should not offer it for a session with packs until the room handshake includes the manifest.
 - A `TouchMode::Pointer` game ignores extra fingers while the first is down (iOS and web alike); a second finger does not take over the pointer, and a contact in a screen edge band is not treated differently.
+- Nothing can be bought with real money yet: the store has a pretend backend for tests and debug builds, and none for the App Store, Google Play or web payments.
 - Game Center is not connected; achievements and high scores are kept on the device only.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
 - Images and sounds are embedded at build time. In a debug build, `linterna::play(config).asset_dir("crates/mygame")` reloads them while the game runs: after `cargo xtask assets <game>` the window draws the new atlas pages (as long as no image changed size; that needs a rebuild), and saving a sound file named in the audio config replaces the sound from its next play. Configs and shaders reload too.

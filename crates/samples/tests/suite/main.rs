@@ -10,6 +10,8 @@ mod default_configs;
 mod dodge;
 #[path = "../dodge_content.rs"]
 mod dodge_content;
+#[path = "../garden.rs"]
+mod garden;
 #[path = "../platformer.rs"]
 mod platformer;
 #[path = "../portrait_ui_matches_goldens.rs"]

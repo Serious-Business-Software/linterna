@@ -7,6 +7,9 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 - Added: `cargo xtask release <game>` builds a game for the web, iOS, Mac and Android at one version and one build number, all or nothing, and writes any platform project the game lacks. It uploads nothing. See `docs/release.md`.
 - Added: platform builders are plug-ins. A crate that implements `builders::Builder` adds a system, from any repository.
 - Added: a browser game sets its UI theme with `web::GameEntry::ui_theme`.
+- Added: selling things. A game lists its products (`Game::products`), keeps a `linterna::store::Purchases` in its state, and `play(..).store(..)` sells unlocks, consumables and subscriptions, with restore, refunds, offline ownership and one delivery per purchase. `linterna::store::ui::panel` is a ready-made shop. Only a pretend store exists so far; the App Store, Google Play and web payments come later.
+- Added: host services. A game asks with `ctx.ask("ask.<service>...")` and hears answers in `Inputs::signal`, which recordings hold, so replays never talk to a service. `play(..).service(..)` adds any `linterna::services::Service`.
+- Added: the `garden` sample, a small game with a shop.
 - Fixed: a shipped desktop game that names a config file in its author's source folder starts on its built-in config; it used to stop before its window opened.
 
 ## 0.9.0 (preview)

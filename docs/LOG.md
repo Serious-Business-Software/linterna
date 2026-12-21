@@ -11793,3 +11793,13 @@ First failing test: `crates/store/tests/shop_panel.rs`, which does not compile o
 Results: Restore is there in every state, every buy button has its own name for a screen reader with the price as its value, and a retired product is not offered.
 
 Gate flags: none.
+
+## [HS-9b] A sample game with a shop, and the guide
+
+Plan: `samples::garden`, a small game that sells an unlock, a consumable and a subscription, keeps what the consumable gave in its profile, and puts `store::ui::panel` in a dialog of its own. `cargo run -p samples --bin garden` plays it with the pretend store. The guide gains "Selling things", with the rules a game must follow and why, and a short "Any other service"; the agent interface says that an inputs object may carry a `signal`. `serde_json` moves from the samples' dev-dependencies to their dependencies, because the garden's profile is JSON.
+
+First failing test: `crates/samples/tests/garden.rs`, which does not compile on the parent because `samples::garden` is missing.
+
+Results: a visit to the shop buys all three, the recording replays to the same hash with no store, the next session still owns the unlock, and a refund ends it.
+
+Gate flags: `--allow-protected-edits crates/samples/Cargo.toml`.

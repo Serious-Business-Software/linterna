@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod dodge;
+pub mod garden;
 pub mod platformer;
 pub mod portrait;
 pub mod skel_demo;
