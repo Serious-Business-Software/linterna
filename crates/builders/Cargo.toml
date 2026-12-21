@@ -1,0 +1,19 @@
+[package]
+name = "builders"
+description = "Release a Linterna game on every platform at one version: the builder trait, registration, the shared version and the release driver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+# No engine crate: a platform's builder, in this repository or anyone's own, needs only this one.
+[dependencies]
+anyhow = "1"

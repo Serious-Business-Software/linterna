@@ -11193,3 +11193,10 @@ Plan: accept an optional `max_events` field (`u32` or `null`, validated as `BadI
 First failing test: `crates/agent/tests/step_max_events.rs` (failed to compile on parent with E0026/E0559 missing `events_omitted`) and `crates/app/tests/mcp_step_max_events.rs` (failed by assertion on parent: missing `max_events` in schema and 4 events returned instead of 2).
 
 Gate flags: none.
+## [OS-27] Builders 1: the builder trait and registration
+
+Plan: add `crates/builders`, the contract crate for platform builders (`docs/superpowers/specs/2026-12-21-platform-builders-contract.md`): `Builder` (`platform`, `needs`, `prepare`, `build`), the plain types it uses and `Builders`, which a game's `xtask` fills from any crates. It depends on no engine crate, so a builder can live outside this repository, as a `CloudBackend` can.
+
+First failing test: `crates/builders/tests/registration.rs` (new crate, so it does not compile on the parent).
+
+Gate flags: `--allow-new-member builders`.
