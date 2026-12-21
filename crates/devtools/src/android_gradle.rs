@@ -570,7 +570,7 @@ crate-type = [\"cdylib\"]
 
 [dependencies]
 {PACKAGE} = { path = {PACKAGE_PATH}{PACKAGE_FEATURES} }
-linterna = { path = {LINTERNA_PATH}, default-features = false, features = [\"window\"] }
+linterna = { {ENGINE_SOURCE}, default-features = false, features = [\"window\"] }
 ";
 
 const RUST_LIB_RS: &str =
@@ -707,7 +707,8 @@ pub struct AndroidProject {
     orientation: Orientation,
     version: AndroidVersion,
     package_path: String,
-    linterna_path: String,
+    /// The place the engine comes from, as manifest keys (see [`crate::engine_source`]).
+    engine_source: String,
     has_window_feature: bool,
 }
 
@@ -736,7 +737,10 @@ impl AndroidProject {
                 code: 1,
             },
             package_path: package_path.to_string_lossy().replace('\\', "/"),
-            linterna_path: linterna_path.to_string_lossy().replace('\\', "/"),
+            engine_source: format!(
+                "path = {:?}",
+                linterna_path.to_string_lossy().replace('\\', "/")
+            ),
             has_window_feature,
         }
     }
@@ -749,6 +753,14 @@ impl AndroidProject {
     pub fn with_version(mut self, version: AndroidVersion) -> Self {
         self.version = version;
         self
+    }
+
+    /// Takes the engine from `source`, as `cargo metadata` gives it for the game's own `linterna`. `None` keeps the path.
+    pub fn with_engine_source(mut self, source: Option<&str>) -> Result<Self> {
+        if source.is_some() {
+            self.engine_source = crate::engine_source::keys(source, "")?;
+        }
+        Ok(self)
     }
 
     /// Project folder name (`coin_rush` -> `CoinRush`).
@@ -781,7 +793,7 @@ impl AndroidProject {
             .replace("{VERSION_CODE}", &self.version.code.to_string())
             .replace("{SCREEN_ORIENTATION}", screen_orientation)
             .replace("{PACKAGE_PATH}", &format!("{:?}", self.package_path))
-            .replace("{LINTERNA_PATH}", &format!("{:?}", self.linterna_path))
+            .replace("{ENGINE_SOURCE}", &self.engine_source)
             .replace("{PACKAGE_FEATURES}", package_features)
     }
 
@@ -949,14 +961,18 @@ fn full_cargo_metadata(root: &Path) -> Result<serde_json::Value> {
     Ok(serde_json::from_slice(&output.stdout)?)
 }
 
-fn crate_dir_from_metadata(metadata: &serde_json::Value, name: &str) -> Option<PathBuf> {
-    metadata["packages"]
-        .as_array()?
-        .iter()
-        .find(|p| p["name"] == name)
-        .and_then(|p| p["manifest_path"].as_str())
-        .and_then(|m| Path::new(m).parent())
-        .map(Path::to_path_buf)
+/// The folder of the crate called `name`, and where cargo took it from (`None` for a path).
+fn crate_from_metadata(
+    metadata: &serde_json::Value,
+    name: &str,
+) -> Option<(PathBuf, Option<String>)> {
+    let all = metadata["packages"].as_array()?;
+    let found = all.iter().find(|p| p["name"] == name)?;
+    let dir = Path::new(found["manifest_path"].as_str()?).parent()?;
+    Some((
+        dir.to_path_buf(),
+        found["source"].as_str().map(String::from),
+    ))
 }
 
 /// Resolves metadata for `package` under `root` and writes the Gradle + Rust `cdylib` project to `out` (default
@@ -979,13 +995,13 @@ pub fn write_project(root: &Path, package: &str, out: Option<&Path>) -> Result<P
     let version = AndroidVersion::from_metadata(&no_deps, package)?;
     let app_id = application_id_from_metadata(&no_deps, package)?;
 
-    let linterna_dir = {
+    let (linterna_dir, source) = {
         let local = root.join("crates/linterna");
         if local.join("Cargo.toml").is_file() {
-            fs::canonicalize(local)?
+            (fs::canonicalize(local)?, None)
         } else {
             let full = full_cargo_metadata(root)?;
-            crate_dir_from_metadata(&full, "linterna")
+            crate_from_metadata(&full, "linterna")
                 .context("could not locate `linterna` crate in cargo metadata")?
         }
     };
@@ -1008,7 +1024,8 @@ pub fn write_project(root: &Path, package: &str, out: Option<&Path>) -> Result<P
         has_window_feature,
     )
     .with_orientation(orientation)
-    .with_version(version);
+    .with_version(version)
+    .with_engine_source(source.as_deref())?;
     project.write_to(&dir)?;
     let root_lock = root.join("Cargo.lock");
     let rust_lock = dir.join("rust/Cargo.lock");

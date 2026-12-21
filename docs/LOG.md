@@ -11282,3 +11282,11 @@ Plan: `xtask::platform_builders` registers web, iOS, Mac and Android. The starte
 First failing test: `xtask/tests/release_platforms.rs`, red on the parent by assertion.
 
 Gate flags: `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
+
+## [OS-38] Builders 12: the Android project takes the engine and the locked versions from the game
+
+Plan: for a game that takes `linterna` from git, the generated Android crate named cargo's own checkout by path. That is a second copy of the engine beside the game's, with its own Android app handle, so the game would close as it opens. `devtools::engine_source` (the part of `build_web::wrapper` that already did this for the web, moved) gives the manifest keys for the place cargo reports, and `write_project` uses them; an engine used by path is written as before. `build_android` also copies the game's `Cargo.lock` into the project on every release and lets cargo complete it, because `write_project` keeps a lock that is already there and later releases would have used the first one's versions.
+
+First failing test: `crates/build_android/tests/engine_and_lock_from_the_game.rs`, red on the parent by assertion (the manifest names a path in cargo's checkouts). It makes a git repository for a stand-in engine and uses its own cargo home. No real Android build was made: this Mac has no Gradle.
+
+Gate flags: none.

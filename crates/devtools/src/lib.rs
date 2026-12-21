@@ -10,6 +10,7 @@ pub mod app_store;
 pub mod aseprite;
 pub mod assets;
 pub mod audio;
+pub mod engine_source;
 pub mod ios;
 pub mod ios_xcode;
 pub mod scan_private;

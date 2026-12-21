@@ -6,11 +6,12 @@
 //! generator (`devtools::android_gradle`).
 #![forbid(unsafe_code)]
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use builders::{Artifact, Builder, GameInfo, Need, Release, Signing, tools};
 use devtools::android::{self, AndroidAbi, BuildOptions};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 /// Builds a game for Google Play.
 #[derive(Clone, Copy, Debug, Default)]
@@ -30,6 +31,30 @@ fn has_ndk(sdk: &Path) -> bool {
     let set = std::env::var_os("ANDROID_NDK_HOME").is_some_and(|p| Path::new(&p).is_dir());
     let side_by_side = fs::read_dir(sdk.join("ndk")).is_ok_and(|mut d| d.next().is_some());
     set || side_by_side || sdk.join("ndk-bundle").is_dir()
+}
+
+/// Gives the project the game's own locked versions, plus what only its wrapper needs. The project keeps a lock that it
+/// already has, and builds offline with it, so without this every later release would use the first one's versions.
+fn follow_lock(game: &GameInfo) -> Result<()> {
+    let lock = game.root.join("Cargo.lock");
+    if !lock.is_file() {
+        return Ok(());
+    }
+    let rust = project(game).join("rust");
+    fs::copy(&lock, rust.join("Cargo.lock"))
+        .with_context(|| format!("copying {} to {}", lock.display(), rust.display()))?;
+    let status = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()))
+        .current_dir(&rust)
+        .args(["metadata", "--format-version", "1"])
+        .stdout(Stdio::null())
+        .status()
+        .context("could not start cargo")?;
+    ensure!(
+        status.success(),
+        "cargo could not resolve {}",
+        rust.display()
+    );
+    Ok(())
 }
 
 impl Builder for Android {
@@ -80,7 +105,7 @@ impl Builder for Android {
 
     fn prepare(&self, game: &GameInfo, _: &Release) -> Result<()> {
         devtools::android_gradle::write_project(&game.root, &game.package, None)?;
-        Ok(())
+        follow_lock(game)
     }
 
     fn build(&self, game: &GameInfo, release: &Release, out: &Path) -> Result<Vec<Artifact>> {

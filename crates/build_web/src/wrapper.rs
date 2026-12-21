@@ -157,28 +157,8 @@ fn engine(game: &GameInfo) -> Result<(PathBuf, Option<String>)> {
 /// metadata` gives it, or `path` for an engine used by path. Another place, even at the same commit, would be another
 /// `Game` trait to the compiler.
 pub fn engine_dependency(name: &str, source: Option<&str>, path: &Path) -> Result<String> {
-    let Some(source) = source else {
-        let path = slashes(path);
-        return Ok(format!(
-            "{name} = {{ path = {path:?}, default-features = false }}"
-        ));
-    };
-    let git = source.strip_prefix("git+").with_context(|| {
-        format!("cannot take {name} from {source}; use linterna from git or a path")
-    })?;
-    let git = git.split('#').next().unwrap_or(git);
-    let (url, pin) = match git.split_once('?') {
-        None => (git, String::new()),
-        Some((url, query)) => {
-            let (key, value) = query
-                .split_once('=')
-                .context("a git source without a pin")?;
-            (url, format!(", {key} = {:?}", value.replace("%2F", "/")))
-        }
-    };
-    Ok(format!(
-        "{name} = {{ git = {url:?}{pin}, default-features = false }}"
-    ))
+    let place = devtools::engine_source::keys(source, &slashes(path))?;
+    Ok(format!("{name} = {{ {place}, default-features = false }}"))
 }
 
 /// `to` as seen from the folder `from`. Both must exist.
