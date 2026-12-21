@@ -1,0 +1,23 @@
+[package]
+name = "render_core"
+description = "The part of Linterna's drawing that needs no graphics library: cameras, interpolation, frame building, text, plan resolution and images."
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+sim = { path = "../sim" }
+bytemuck = { version = "1", features = ["derive"] }
+anyhow = "1"
+png = "0.17"

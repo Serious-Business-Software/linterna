@@ -3184,9 +3184,22 @@ dependencies = [
  "png",
  "pollster",
  "rayon",
+ "render_core",
  "sim",
  "wgpu",
  "world",
+]
+
+[[package]]
+name = "render_core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "fixed",
+ "game",
+ "png",
+ "sim",
 ]
 
 [[package]]

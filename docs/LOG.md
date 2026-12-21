@@ -11330,3 +11330,14 @@ Plan: the web wrapper takes the game with its default features off, because they
 First failing test: `crates/build_web/tests/wrapper_features.rs`, red on the parent by assertion.
 
 Gate flags: none.
+## [OS-45] render_core: images and the palette
+
+Plan: PP-1 of the platform ports contract, first of three. A new crate `render_core` for the part of drawing that needs no graphics library. This step moves the plain values that sit inside GPU files of `render`: `RgbaImage` out of `readback`, and the palette, the clear colour and `srgb_to_linear` out of `pipeline`. `render` re-exports each at its old path, so nothing that uses `render` changes.
+
+Hypothesis: none (a refactor with no behaviour change).
+
+First failing test: `crates/render_core/tests/images_and_colors.rs` (E0432, no `render_core::image` or `render_core::palette`).
+
+Results: every existing `render` test passes unedited.
+
+Gate flags: `--allow-new-member render_core`, `--refactor`.

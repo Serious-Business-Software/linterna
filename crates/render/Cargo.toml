@@ -19,6 +19,7 @@ workspace = true
 fixed = { path = "../fixed" }
 game = { path = "../game" }
 sim = { path = "../sim" }
+render_core = { path = "../render_core" }
 bytemuck = { version = "1", features = ["derive"] }
 wgpu = "30.0"
 naga = { version = "30.0.2", features = ["wgsl-in", "glsl-out"] }
