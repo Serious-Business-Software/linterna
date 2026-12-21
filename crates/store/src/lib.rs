@@ -117,6 +117,21 @@ impl StoreBackend for Box<dyn StoreBackend> {
     }
 }
 
+/// The pretend store for `game`, keeping its player in `slots` when there are some; in a build that must not have it
+/// (see [`TestStore`]), a store that is unavailable.
+pub fn pretend(
+    slots: Option<impl game::save::SaveStore + Send + 'static>,
+    game: &str,
+) -> Box<dyn StoreBackend> {
+    #[cfg(any(debug_assertions, feature = "test-store"))]
+    return Box::new(slots.map_or_else(TestStore::new, |slots| TestStore::kept_in(slots, game)));
+    #[cfg(not(any(debug_assertions, feature = "test-store")))]
+    {
+        let _ = (slots, game);
+        Box::new(NoStore)
+    }
+}
+
 /// The store of a build that has none: everything is unavailable.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoStore;

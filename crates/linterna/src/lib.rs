@@ -143,6 +143,31 @@ pub mod saves {
     }
 }
 
+/// Host services: how a game reaches something outside itself, such as a store. An integration is one type that
+/// implements [`Service`](services::Service), given to the window with `Play::service`; the game asks it with
+/// `TickCtx::ask` and hears its answers in `Inputs::signal`.
+pub mod services {
+    #[cfg(any(feature = "window", feature = "store"))]
+    pub use ::services::{Service, ServiceHost, Sheet, conformance};
+    pub use game::signal::{Signal, SignalBook, SignalKind};
+}
+
+/// Selling things in a game: its products ([`Game::products`](game::Game::products)), what the player owns
+/// ([`Purchases`](store::Purchases)) and the stores that `Play::store` sells through.
+pub mod store {
+    #[cfg(feature = "store")]
+    pub use ::store::*;
+    pub use game::purchases::{Outcome, Period, Product, ProductKind, Purchases, StoreResult};
+
+    /// The store of the device `G` runs on. For now that is the pretend store in a debug build, keeping its player
+    /// in `G`'s data folder ([`crate::data_dir`]), and none in a release build.
+    #[cfg(all(feature = "window", feature = "store"))]
+    pub fn on_device<G: game::Game>() -> Box<dyn StoreBackend> {
+        let folder = crate::data_dir(G::NAME).map(|dir| dir.join("saves"));
+        pretend(folder.map(crate::saves::SaveFolder::new), G::NAME)
+    }
+}
+
 /// The names nearly every game uses.
 pub mod prelude {
     pub use fixed::Rng;
@@ -222,6 +247,9 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         saves: None,
         #[cfg(feature = "cloud")]
         cloud: None,
+        #[cfg(feature = "store")]
+        store: None,
+        services: None,
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -268,6 +296,9 @@ pub struct Play<G: game::Game> {
     saves: Option<MakeHook<G>>,
     #[cfg(feature = "cloud")]
     cloud: Option<CloudBox>,
+    #[cfg(feature = "store")]
+    store: Option<Box<dyn ::store::StoreBackend>>,
+    services: Option<::services::ServiceHost>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -431,6 +462,45 @@ impl<G: game::Game> Play<G> {
         runtime::overlay::DebugOverlay::for_game::<G>(self.debug_overlay)
     }
 
+    /// Sells the game's products (`Game::products`) through this store, such as `linterna::store::on_device::<G>()`.
+    /// What the player bought is kept in the [`Play::progress_saves`] folder. Without one, a game that lists
+    /// products hears that the store is unavailable.
+    #[cfg(feature = "store")]
+    pub fn store(mut self, backend: impl ::store::StoreBackend + 'static) -> Self {
+        self.store = Some(Box::new(backend));
+        self
+    }
+
+    /// The game has a store (see [`Play::store`]).
+    #[cfg(feature = "store")]
+    pub fn has_store(&self) -> bool {
+        self.store.is_some()
+    }
+
+    /// Adds an integration: `service` gets the game's `ctx.ask("ask.<name>..", ..)` and answers in `Inputs::signal`.
+    pub fn service(mut self, service: impl ::services::Service + 'static) -> Self {
+        self.services.get_or_insert_default().add(Box::new(service));
+        self
+    }
+
+    /// The services `run` gives the window, the store among them, taken out of this builder; `None` without any.
+    pub fn take_services(&mut self) -> Option<::services::ServiceHost> {
+        #[cfg(feature = "store")]
+        if let Some(backend) = self.store.take() {
+            let folder = self.progress.clone().map(saves::SaveFolder::new);
+            let (game, products) = (G::NAME, G::products());
+            let service = match folder {
+                Some(folder) => ::store::StoreService::new(game, products, backend, folder),
+                None => {
+                    let nowhere = saves::MemoryStore::default();
+                    ::store::StoreService::new(game, products, backend, nowhere)
+                }
+            };
+            self.services.get_or_insert_default().add(Box::new(service));
+        }
+        self.services.take()
+    }
+
     /// Replaces the engine's default bindings (WASD, J or Shift and Space for player one, the arrows, `/` and Enter
     /// for player two, and gamepads) with `map`.
     pub fn bindings(mut self, map: bindings::ActionMap) -> Self {
@@ -586,7 +656,7 @@ impl<G: game::Game> Play<G> {
     /// or plays silently when there is none. With [`APP_STORE_SCREENSHOTS_ENV`] set to a folder it opens no window
     /// and writes [`Play::app_store_screenshots`] there instead, with [`CLIP_ENV`] set it writes that clip, and with
     /// [`repro::REPRO_ENV`] set it turns that bug report into a regression test.
-    pub fn run(self) -> anyhow::Result<()> {
+    pub fn run(mut self) -> anyhow::Result<()> {
         if let Some(json) = std::env::var_os(repro::REPRO_ENV) {
             let request: repro::ReproRequest = serde_json::from_str(&json.to_string_lossy())?;
             print!("{}", request.run::<G>()?);
@@ -632,7 +702,7 @@ impl<G: game::Game> Play<G> {
             progress: self.progress.clone().map(runtime::saves::SaveSlots::in_dir),
             ui: Some(self.ui_host()),
             launch: self.launch_driver(),
-            services: None,
+            services: self.take_services(),
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

@@ -16,15 +16,18 @@ autotests = false
 workspace = true
 
 [features]
-default = ["window", "audio", "gamepad", "cloud", "skel", "goals", "screen-reader"]
+default = ["window", "audio", "gamepad", "cloud", "store", "skel", "goals", "screen-reader"]
 # Opens a window and plays a game with `linterna::run`. Without it the crate is simulation only.
-window = ["dep:runtime", "dep:serde_json"]
+window = ["dep:runtime", "dep:serde_json", "dep:services"]
 audio = ["dep:audio", "runtime?/audio"]
 gamepad = ["runtime?/gamepad"]
 screen-reader = ["runtime?/screen-reader"]
 # Cloud saves for any provider (`linterna::saves::cloud`), and `Play::cloud` in the window. On by default: it adds no
 # network code, and a game syncs only when it calls `Play::cloud`.
 cloud = ["dep:cloud_saves"]
+# The host's side of purchases (`linterna::store`), and `Play::store` in the window. On by default: it adds no network
+# code, and a game sells only what it lists in `Game::products`.
+store = ["dep:store", "dep:services"]
 # Design by goals (`linterna::goals`): bots, skill profiles, goal runs, the tuner and reports. `Bot` and `Intent`
 # are in the prelude.
 goals = ["dep:goals"]
@@ -54,6 +57,8 @@ cloud_saves = { path = "../cloud_saves", optional = true }
 cloud_http = { path = "../cloud_http", optional = true }
 skel = { path = "../skel", optional = true }
 goals = { path = "../goals", optional = true }
+services = { path = "../services", optional = true }
+store = { path = "../store", optional = true }
 mods = { path = "../mods", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
@@ -63,6 +68,8 @@ hound = "3.5"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
 schemars = "1"
+# The tests buy from the pretend store, which an optimized build lacks unless asked.
+store = { path = "../store", features = ["test-store"] }
 
 [[test]]
 name = "linterna_tests"

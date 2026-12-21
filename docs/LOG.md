@@ -11763,3 +11763,13 @@ First failing test: `crates/runtime/tests/service_sheet.rs`, which does not comp
 Results: the sheet is drawn, read out and answered by key and by click; the game hears nothing until the player lets go.
 
 Gate flags: none.
+
+## [HS-7d] play(..).store(..) and play(..).service(..)
+
+Plan: the facade. `Play::store(backend)` sells `Game::products` through a store, with the ledger in the folder of `Play::progress_saves`; `Play::service(service)` adds any other integration; `Play::take_services` is what `run` hands to the window. `linterna::store` re-exports the product types, the backend trait and the pretend store, and `store::on_device::<G>()` is the device's own store: for now the pretend one in a debug build and none in a release build, until the App Store and Google Play adapters come (HS-13, HS-17). It takes the game's type, unlike the first contract, because the pretend store keeps its player per game. `linterna::services` holds the service trait and the signal types. A `store` feature, on by default like `cloud` because it adds no network code, turns the store half off. The gate's minimal-features checks build `linterna` without it.
+
+First failing test: `crates/linterna/tests/play_store.rs`, which does not compile on the parent because `linterna::store` and `Play::store` are missing.
+
+Results: a game buys through the builder's services, and a second run with the store offline still owns what the first one bought.
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.

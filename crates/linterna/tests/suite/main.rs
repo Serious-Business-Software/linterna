@@ -38,6 +38,8 @@ mod play_cloud;
 mod play_saves;
 #[path = "../play_shader_dir.rs"]
 mod play_shader_dir;
+#[path = "../play_store.rs"]
+mod play_store;
 #[path = "../play_store_screenshots.rs"]
 mod play_store_screenshots;
 #[path = "../play_ui_host.rs"]

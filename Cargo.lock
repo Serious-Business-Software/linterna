@@ -2038,7 +2038,9 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "services",
  "skel",
+ "store",
  "ui",
  "world",
 ]
