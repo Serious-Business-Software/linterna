@@ -118,6 +118,8 @@ mod product_lists;
 mod profile_scopes;
 #[path = "../progress_reports.rs"]
 mod progress_reports;
+#[path = "../purchases.rs"]
+mod purchases;
 #[path = "../recorded_aim.rs"]
 mod recorded_aim;
 #[path = "../render_never_touches_the_simulation.rs"]

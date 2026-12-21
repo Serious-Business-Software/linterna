@@ -2,6 +2,10 @@
 //! [`Game::products`](crate::Game::products). Products are named by their index in the list, which replays and saves
 //! hold, so a shipped list only grows: mark one that is no longer sold [`Product::retired`] and leave it in its place.
 
+mod owned;
+
+pub use owned::*;
+
 use crate::{ConfigError, Game};
 use std::collections::BTreeSet;
 

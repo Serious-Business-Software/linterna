@@ -11663,3 +11663,13 @@ First failing test: `crates/game/tests/product_lists.rs`, which does not compile
 Results: good lists pass and each mistake names its product.
 
 Gate flags: none.
+
+## [HS-3b] Purchases: what the player owns, and buying, restoring and spending
+
+Plan: the second half of HS-3. `game::purchases::Purchases` is kept in a game's state and updated once a tick like `ButtonEdges`; it turns the store's signals into `ready`, `open`, `owns`, `balance`, `busy`, `waiting` and `result`, and asks with `buy`, `restore`, `manage` and `spend`. A purchase is under way from `buy` until the store says it is idle, so the store must answer every request. `spend` lowers the balance at once and refuses until the store is ready and in an online match, where nobody would record it. The signal and request names and the `Outcome` numbers are fixed here, because replays hold them.
+
+First failing test: `crates/game/tests/purchases.rs`, which does not compile on the parent because `Purchases`, `Outcome` and `StoreResult` are missing.
+
+Results: a second press while a purchase is under way asks for nothing; balances never go below zero; a store that starts over is not ready whatever the save said; everything a game can read is in the hash.
+
+Gate flags: none.
