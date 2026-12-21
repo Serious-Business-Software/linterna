@@ -8,6 +8,8 @@ mod captions_play;
 mod clip_request;
 #[path = "../config_file.rs"]
 mod config_file;
+#[path = "../config_file_unreadable.rs"]
+mod config_file_unreadable;
 #[path = "../config_file_unwritable.rs"]
 mod config_file_unwritable;
 #[path = "../debug_overlay_play.rs"]

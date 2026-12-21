@@ -457,8 +457,8 @@ impl<G: game::Game> Play<G> {
     }
 
     /// The session `run` starts: from the config file when there is one (writing it first if missing), else
-    /// from the config given to [`play`], as also where the file cannot be written: a shipped game names a file in its
-    /// author's source folder, which a player does not have.
+    /// from the config given to [`play`], as also where the file cannot be written or read: a shipped game names a file in
+    /// its author's source folder, which a player does not have and the Mac's App Sandbox keeps closed.
     pub fn session(&self) -> anyhow::Result<game::session::Session<G>> {
         let config = match &self.config_file {
             Some(path) if self.has_config_file(path)? => {
@@ -473,17 +473,21 @@ impl<G: game::Game> Play<G> {
         )?)
     }
 
-    /// Whether the config file is there, once it has been written from the built-in config if it was missing.
+    /// Whether the config file can be used, once it has been written from the built-in config if it was missing.
     fn has_config_file(&self, path: &std::path::Path) -> anyhow::Result<bool> {
-        if path.exists() {
-            return Ok(true);
-        }
-        let text = serde_json::to_string_pretty(&self.config)? + "\n";
-        let written = std::fs::write(path, text);
-        if let Err(e) = &written {
+        let usable = if path.exists() {
+            match std::fs::File::open(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(e),
+                // Any other trouble with a file that is there is for `load_config` to report.
+                _ => Ok(()),
+            }
+        } else {
+            std::fs::write(path, serde_json::to_string_pretty(&self.config)? + "\n")
+        };
+        if let Err(e) = &usable {
             eprintln!("using the built-in config: {}: {e}", path.display());
         }
-        Ok(written.is_ok())
+        Ok(usable.is_ok())
     }
 
     fn common(&self) -> runtime::config::Common {

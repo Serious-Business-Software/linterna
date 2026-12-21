@@ -11290,3 +11290,11 @@ Plan: for a game that takes `linterna` from git, the generated Android crate nam
 First failing test: `crates/build_android/tests/engine_and_lock_from_the_game.rs`, red on the parent by assertion (the manifest names a path in cargo's checkouts). It makes a git repository for a stand-in engine and uses its own cargo home. No real Android build was made: this Mac has no Gradle.
 
 Gate flags: none.
+
+## [OS-39] Builders 13: a sandboxed Mac game starts although it may not read its author's config file
+
+Plan: OS-36 made a shipped game start where its config file cannot be written. Inside the App Sandbox, on a Mac that does have the author's folder (the author's own, when trying the App Store build), the file exists but opening it is refused, so the game still stopped before its window opened. `Play::session` now also starts on the built-in config when permission to open the file is denied. A file that opens but does not load is still an error.
+
+First failing test: `crates/linterna/tests/config_file_unreadable.rs` (`a_game_starts_on_its_own_config_where_the_file_cannot_be_read`), red on the parent by assertion with `Permission denied (os error 13)`.
+
+Gate flags: `crates/linterna/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
