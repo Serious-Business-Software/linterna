@@ -1,5 +1,6 @@
 use super::{Reach, StoreService};
-use crate::StoreAnswer;
+use crate::{StoreAnswer, StoreRequest, TransactionId};
+use game::purchases::Outcome;
 
 impl StoreService {
     /// Takes in one answer. True when the store went out of reach, so that one that says so without end is heard
@@ -20,18 +21,85 @@ impl StoreService {
                 self.save();
                 self.heard[1] = true;
             }
+            StoreAnswer::Bought {
+                product,
+                transaction,
+                quantity,
+            } => self.bought(&product, &transaction, quantity, now_ms),
+            StoreAnswer::Finished(transaction) => {
+                self.ledger.finished(&transaction);
+                self.save();
+            }
+            StoreAnswer::Ended { product, outcome } => self.ended(product, outcome, now_ms),
+            StoreAnswer::Refunded(transaction) => {
+                if self.ledger.refunded(&transaction) {
+                    self.save();
+                }
+            }
             StoreAnswer::Unavailable(why) => {
                 if self.reach != Reach::Unavailable {
                     self.problems.push(format!("not available: {why}"));
                     self.reach = Reach::Unavailable;
+                    self.heard = [false; 2];
+                    self.reaching.restart(now_ms);
+                }
+                if let Some((product, _)) = self.current.take() {
+                    self.tell(product, Outcome::Unavailable);
                 }
                 return true;
             }
-            _ => {}
         }
         if self.heard == [true; 2] {
             self.reach = Reach::Ready;
         }
         false
+    }
+
+    /// Records a paid purchase, then finishes it with the store, then tells the game (rule 11).
+    fn bought(&mut self, product: &str, transaction: &TransactionId, quantity: u32, now_ms: u64) {
+        let Some(index) = self.index(product) else {
+            if self.strangers.insert(product.into()) {
+                self.problems.push(format!(
+                    "a purchase of {product:?}, which this version does not sell, was left unfinished"
+                ));
+            }
+            return;
+        };
+        let new = self
+            .ledger
+            .bought(product, transaction, quantity.max(1), now_ms);
+        if new {
+            self.save();
+        }
+        if !self.unsaved {
+            self.backend
+                .begin(StoreRequest::Finish(transaction.clone()));
+            self.finishing.restart(now_ms);
+        }
+        let current = matches!(self.current, Some((Some(p), _)) if p == index);
+        if current {
+            self.current = None;
+        }
+        if new || current {
+            self.tell(Some(index), Outcome::Purchased);
+        }
+    }
+
+    fn ended(&mut self, product: Option<String>, outcome: Outcome, now_ms: u64) {
+        let index = product.as_deref().map(|p| self.index(p));
+        let ended = match (self.current, index) {
+            (Some((None, _)), None) => None,
+            (Some((Some(current), _)), Some(Some(index))) if current == index => Some(index),
+            _ => return,
+        };
+        self.current = None;
+        let owns_any = self.products.iter().any(|p| self.ledger.owns(p, now_ms));
+        let outcome = match (outcome, ended) {
+            (Outcome::Restored, None) if !owns_any => Outcome::NothingToRestore,
+            // Only `Bought` proves that something was paid for.
+            (Outcome::Purchased, Some(_)) => Outcome::Failed,
+            (outcome, _) => outcome,
+        };
+        self.tell(ended, outcome);
     }
 }

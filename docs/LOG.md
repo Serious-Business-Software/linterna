@@ -11703,3 +11703,13 @@ First failing test: `crates/store/tests/store_service.rs`, which does not compil
 Results: ownership from the ledger reaches the game before the store answers; a damaged ledger is reported once.
 
 Gate flags: none.
+
+## [HS-5c] Store: one purchase at a time, delivered once
+
+Plan: the last part of HS-5, rules 11 to 14. `StoreService` runs one purchase or restore at a time and answers every request, so a game is never left waiting: a product that is retired, unknown or asked for while another is under way fails, one that is already owned is `Purchased` at once, and one that gets no answer in ten minutes fails (if it is paid later it still counts). For each `Bought` it writes the ledger, then asks the store to finish, then tells the game, state before result. Finishing is asked again after 5 seconds, then twice as long each time up to ten minutes, until the store confirms it. If the ledger cannot be written the player still gets the item, the store is not told to finish, and writing is tried again, so a crash makes the store deliver it again. A restore says whether anything came back. An unreachable store ends what is under way as `Unavailable` and is tried again from 30 seconds up to ten minutes apart. A purchase of a product this version does not sell is left unfinished for one that does.
+
+First failing test: `crates/store/tests/buying.rs`, which fails on the parent because `StoreService` ignores `ask.store.buy`, `Bought`, `Ended` and the rest.
+
+Results: a crash before the store hears `Finish` ends with one delivery; the same transaction three times raises the balance once; every outcome frees the shop.
+
+Gate flags: none.
