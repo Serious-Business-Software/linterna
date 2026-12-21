@@ -274,6 +274,8 @@ mod scan_private_shapes;
 mod web_build_fixtures;
 #[path = "../web_end_overlay.rs"]
 mod web_end_overlay;
+#[path = "../web_garden_page.rs"]
+mod web_garden_page;
 #[path = "../web_has_no_app_dependency.rs"]
 mod web_has_no_app_dependency;
 #[path = "../web_lantern_page.rs"]

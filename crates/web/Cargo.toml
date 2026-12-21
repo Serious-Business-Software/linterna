@@ -18,11 +18,12 @@ workspace = true
 # One feature per browser game, so `cargo xtask web <game>` builds a wasm with only that game's code and assets
 # (the module links every game it can start). The default is every game, as the tests and the shared build use it.
 [features]
-default = ["pong", "lantern", "playground", "teatime"]
+default = ["pong", "lantern", "playground", "teatime", "garden"]
 pong = ["dep:pong"]
 lantern = ["dep:lantern"]
 playground = ["dep:playground"]
 teatime = ["dep:teatime"]
+garden = ["dep:samples"]
 # F6 rewind and branch in this (always optimized) build, for a development page.
 rewind = ["runtime/rewind"]
 # The pretend store in this (always optimized) build, with a banner over the game that says so. Never for players:
@@ -39,6 +40,7 @@ pong = { path = "../pong", features = ["audio"], optional = true }
 lantern = { path = "../lantern", optional = true }
 playground = { path = "../playground", optional = true }
 teatime = { path = "../teatime", default-features = false, optional = true }
+samples = { path = "../samples", default-features = false, optional = true }
 render = { path = "../render" }
 ui = { path = "../ui" }
 locale = { path = "../locale" }

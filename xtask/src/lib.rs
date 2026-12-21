@@ -18,6 +18,7 @@ pub mod web {
     const PAGE: &str = include_str!("../assets/pong.html");
     const LANTERN_PAGE: &str = include_str!("../assets/lantern.html");
     const PLAYGROUND_PAGE: &str = include_str!("../assets/playground.html");
+    const GARDEN_PAGE: &str = include_str!("../assets/garden.html");
     /// Teatime's page: the canvas, a Play button, the keys and a captions switch.
     const TEATIME_PAGE: &str = include_str!("../assets/teatime.html");
     /// Teatime's canvas and Play button alone, for the devlog to frame.
@@ -58,7 +59,7 @@ pub mod web {
     }
 
     /// Every browser game `cargo xtask web` builds.
-    pub static GAMES: [WebGame; 4] = [
+    pub static GAMES: [WebGame; 5] = [
         WebGame {
             name: "pong",
             files: &[("index.html", PAGE)],
@@ -78,6 +79,10 @@ pub mod web {
                 ("embed.html", TEATIME_EMBED),
                 ("play.js", TEATIME_SCRIPT),
             ],
+        },
+        WebGame {
+            name: "garden",
+            files: &[("index.html", GARDEN_PAGE)],
         },
     ];
 

@@ -209,11 +209,11 @@ enum Outcome {
 A price is the store's own text in the player's currency. It reaches the screen and never a tick:
 
 ```rust
-ui.button(BUY, store::price(FULL_GAME));             // widgets: the host fills in "$4.99"
+ui.button(BUY, purchases::price::<CoinRush>(FULL_GAME)); // widgets: the host fills in "$4.99"
 ctx.services.price(FULL_GAME)                        // `draw_with`: Option<&str>, `None` until the store answers
 ```
 
-`store::ui::panel(ui, &state.store, &PRODUCTS)` draws the whole shop (title, description, price, period, Buy, Restore purchases, Manage subscription), themed like every other widget and named for screen readers. `store::ui::handle(&mut state.store, ctx, inputs)` acts on its buttons.
+`store::ui::panel::<CoinRush>(n, &state.store)` draws the whole shop (title, description, price, period, Buy, Restore purchases, Manage subscription), themed like every other widget and named for screen readers. `store::ui::handle(&mut state.store, &event, ctx)` acts on its buttons, and `panel_with` takes a game's own `Words`.
 
 ### `game::account`
 
@@ -248,6 +248,8 @@ trait Service: Send {
     fn handle(&mut self, event: &Event, now_ms: u64);             // an event this tick emitted for this service
     fn poll(&mut self, now_ms: u64) -> Option<Signal>;            // the next answer
     fn resumed(&mut self, now_ms: u64) {}                         // the app is back in the foreground (rule 15)
+    fn sheet(&self) -> Option<Sheet> { None }                     // a question the host draws over the game, for a service with no screen of its own
+    fn choose(&mut self, choice: usize) {}                        // the button the player pressed in it
     fn problems(&mut self) -> Vec<String> { vec![] }              // for the developer's log, never the player
     fn text(&self, key: &str, id: u32) -> Option<String> { None } // screen-only text, such as a price
 }
@@ -297,12 +299,12 @@ enum AccountAnswer { Session(Option<PlayerSession>), Code { code: String, expire
 
 ```rust
 linterna::play::<CoinRush>(config)
-    .store(linterna::store::on_device())       // the App Store, Google Play, or the pretend store in a debug desktop build
+    .store(linterna::store::on_device::<CoinRush>()) // the App Store, Google Play, or the pretend store in a debug desktop build
     .accounts(linterna::accounts::server("https://play.example.com"))
     .run()
 ```
 
-In the browser `web::GameEntry` gains `.store(..)`, `.accounts(..)` and `.service(..)`. An entry is `Copy` and holds only function pointers, so each takes a function that makes the backend (`fn() -> Box<dyn StoreBackend>`).
+In the browser `web::GameEntry` gains `.store(..)`, `.accounts(..)` and `.services(..)`. An entry is `Copy` and holds only function pointers, so each takes a function that makes the backend (`fn() -> Box<dyn StoreBackend>`), and `.services` one that makes them all (`fn() -> Vec<Box<dyn Service>>`).
 
 ## Fixed rules
 
@@ -339,7 +341,7 @@ In the browser `web::GameEntry` gains `.store(..)`, `.accounts(..)` and `.servic
 20. **The device checks what it can.** The App Store adapter accepts only transactions StoreKit reports as verified. Play purchases are checked on the server when there is one.
 21. **A single-player game may stop there.** A determined player can edit their own device. Anything other players see, and everything sold on the web, is checked by the server.
 22. **Keys stay on the server.** No store secret, webhook secret or Apple signing key appears in a game, a repository or a generated project.
-23. **The pretend store never ships.** `TestStore` runs only in a debug build, in a test, or with the `test-store` feature, which `cargo xtask web <game> --test-store` turns on because web builds are always optimized. The feature shows a banner over the game, and the release command refuses a build that has it. Any other build with no real store reports `Unavailable`.
+23. **The pretend store never ships.** `TestStore` runs only in a debug build, in a test, or with the `test-store` feature, which `cargo xtask web <game> --test-store` turns on because web builds are always optimized. The feature shows a banner over the game, and the release command looks for the banner's words in the built module and refuses it (`devtools::web::refuse_pretend_store`). Any other build with no real store reports `Unavailable`.
 
 ### Accounts
 
@@ -479,7 +481,7 @@ Each step is one gated commit of at most 300 source lines, and any that grows pa
 | HS-7 | The desktop runner hosts services; `Play::store`, `Play::service`; the online runner ignores requests | protected edits to the `linterna` and `runtime` manifests |
 | HS-8 | Prices on screen: UI strings and `DrawCtx::services` | none |
 | HS-9 | The shop panel, a sample game that sells an unlock, a consumable and a subscription, the guide section | none |
-| HS-10 | The web player hosts services, with `--test-store` | protected edit to the `web` manifest |
+| HS-10 | The web player hosts services, with `--test-store`, and the garden sample as a page to try it in | protected edits to the `web` manifest |
 | **B: App Store** | | |
 | HS-11 | Throwaway check: load a Swift framework from a generated project and buy from a `.storekit` file | not merged |
 | HS-12 | Approve `apple_services` as a native crate in the gate (merged on its own first) | protected edit to the gate |

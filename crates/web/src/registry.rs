@@ -221,8 +221,24 @@ pub fn register(entry: GameEntry) {
     games.push(entry);
 }
 
-/// The registered game called `name`.
+/// The entry of the built-in game called `name`, for one that needs nothing but its entry: the garden, which sells
+/// through the pretend store.
+pub fn built_in(name: &str) -> Option<GameEntry> {
+    #[cfg(feature = "garden")]
+    if name == "garden" {
+        use samples::garden::Garden;
+        let garden = GameEntry::new::<Garden>("garden", "{}");
+        return Some(garden.store(crate::services::pretend::<Garden>));
+    }
+    let _ = name;
+    None
+}
+
+/// The game called `name` that plays from its entry: a built-in one, or else the registered one.
 pub(crate) fn registered(name: &str) -> Option<GameEntry> {
+    if let Some(entry) = built_in(name) {
+        return Some(entry);
+    }
     let games = REGISTERED.lock().unwrap_or_else(|e| e.into_inner());
     games.iter().find(|g| g.name == name).copied()
 }

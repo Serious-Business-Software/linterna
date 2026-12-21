@@ -11823,3 +11823,13 @@ First failing test: `xtask/tests/web_test_store.rs`, which does not compile on t
 Results: only the flag adds the feature, the default build never has it, and a module holding the banner is refused.
 
 Gate flags: `--allow-protected-edits crates/web/Cargo.toml`.
+
+## [HS-10c] The garden sample in the browser
+
+Plan: no browser game sold anything, so a shop could not be tried in a browser. The garden becomes the fifth: a `garden` feature of the `web` crate (on by default, like the others), an entry from `registry::built_in`, and a page. It is the first built-in game that plays from its `GameEntry` alone, as a game from another repository does. The contract is brought in line with what was built (sheets, the panel's calls, `.services`).
+
+First failing test: `xtask/tests/web_garden_page.rs`, which fails on the parent because there is no browser game `garden`, and `crates/web/tests/garden_web.rs`, which does not compile there.
+
+Results: played by hand in headless Chromium 158 on WebGL2 from `cargo xtask web garden --test-store`: watering, the shop, the pretend store's sheet, an unlock and a consumable bought, and both still there after the page was loaded again.
+
+Gate flags: `--allow-protected-edits` for `crates/web/Cargo.toml` and `xtask/tests/bundle_games.rs` (its list of browser games gains `garden`).

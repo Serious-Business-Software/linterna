@@ -30,7 +30,7 @@ use runtime::config::{Common, session_at};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 pub use moment::{MomentReport, open_moment};
-pub use registry::{GameEntry, SoundsFn, game_names, register, registered_audio_player};
+pub use registry::{GameEntry, SoundsFn, built_in, game_names, register, registered_audio_player};
 
 /// Parses a JSON bindings config into an `ActionMap`.
 pub fn parse_bindings_json(json: &str) -> Result<ActionMap, String> {
@@ -160,6 +160,8 @@ pub const GAMES: &[&str] = &[
     "playground",
     #[cfg(feature = "teatime")]
     "teatime",
+    #[cfg(feature = "garden")]
+    "garden",
 ];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).

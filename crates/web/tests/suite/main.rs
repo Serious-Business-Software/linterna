@@ -18,6 +18,8 @@ mod dev_tools_web_hardening;
 mod dev_tools_web_review_fixes;
 #[path = "../ended.rs"]
 mod ended;
+#[path = "../garden_web.rs"]
+mod garden_web;
 #[path = "../hash.rs"]
 mod hash;
 #[path = "../input_adapter_web.rs"]

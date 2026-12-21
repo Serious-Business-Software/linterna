@@ -18,14 +18,15 @@ enum Command {
     /// Run the merge gate.
     Gate(Box<GateArgs>),
     /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
-    /// module carrying only that game's code and assets (pong, lantern, playground, teatime).
+    /// module carrying only that game's code and assets (pong, lantern, playground, teatime, garden).
     Web {
         game: Option<String>,
         /// Sell through the pretend store, which takes no money, to try the game's shop. Never publish such a build.
         #[arg(long, requires = "game")]
         test_store: bool,
     },
-    /// Package one game for macOS (pong, lantern, particles) or the web (pong, lantern, playground, teatime).
+    /// Package one game for macOS (pong, lantern, particles) or the web (pong, lantern, playground, teatime,
+    /// garden).
     Bundle {
         game: String,
         #[arg(long, value_enum)]
