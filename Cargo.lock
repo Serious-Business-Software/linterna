@@ -5033,6 +5033,8 @@ name = "xtask"
 version = "0.9.0"
 dependencies = [
  "anyhow",
+ "build_android",
+ "build_apple",
  "build_web",
  "builders",
  "clap",

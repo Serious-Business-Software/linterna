@@ -4,7 +4,7 @@
 
 One command, `cargo xtask release <game>`, builds a game for every platform its repository has a builder for, at one version and one build number. Each platform is a **builder**: a separate crate that implements one trait. The engine never lists platforms, so a builder for another system (Windows, Linux, a console under a closed SDK, an old computer) lives in its author's own repository and is added with one line.
 
-Outside this contract: uploading to stores (undecided), purchases and accounts (their own design; rule 12 leaves room for their settings), and the runtime side of a new platform, which is named under "What a builder does not do" and needs its own contract.
+Outside this contract: uploading to stores and notarizing (the owner ruled on 2026-12-21 that a release stops at signed files for now), purchases and accounts (their own design; rule 12 leaves room for their settings), and the runtime side of a new platform, which the platform ports contract (PP, proposed beside this one) covers.
 
 ## Current path (checked 2026-12-21 on `develop` 0d2e218)
 
@@ -24,7 +24,7 @@ Outside this contract: uploading to stores (undecided), purchases and accounts (
 | `devtools` | The existing generators, unchanged, so its frozen tests and every game's `xtask` keep working | as now |
 | `xtask` | Registers the four builders and adds the `release` command | the crates above |
 
-Each new crate needs `--allow-new-member` at the gate. There are no new outside dependencies.
+Each new crate needs `--allow-new-member` at the gate. There are no new outside dependencies. A builder for a system with its own runtime port is one of two crates its author publishes; the port is the other (PP rule 19).
 
 ## Contract seam
 
@@ -41,12 +41,16 @@ pub trait Builder {
 }
 ```
 
-`GameInfo` is the package's name, display name, manifest folder, repository root, orientation and its `[package.metadata.linterna]` table as JSON, so a builder can define its own keys. `Release` is the version, the build number and whether signing is off. `Need` is a sentence and a fix. `Artifact` is a file or folder under `out`, its kind and whether it is signed.
+`GameInfo` is the package's name, display name, manifest folder, repository root and settings: `setting(key)` reads `[package.metadata.linterna]`, so a builder can define its own keys. `Release` is the version, the build number and whether signing is off. `Need` is a sentence and a fix. `Artifact` is a file or folder under `out`, its kind and whether it is signed, unsigned or needs no signing. `ReleaseArgs` is the command line, which a game's `xtask` embeds.
 
 A game's `xtask` adds a builder from any crate:
 
 ```rust
-builders::main(Builders::new().with(build_web::Web).with(build_apple::Ios).with(their_switch::Switch))
+Builders::new()
+    .with(build_web::Web)
+    .with(build_apple::Ios::default())
+    .with(their_switch::Builder)
+    .release(&root, &args)?
 ```
 
 ## Rules
@@ -55,15 +59,16 @@ builders::main(Builders::new().with(build_web::Web).with(build_apple::Ios).with(
 2. The build number is one number for every platform. `--bump <patch|minor|major|x.y.z>` sets the version and writes `ios_build` and `android_version_code` to one more than the higher of the two. A release refuses to start while they differ. Existing readers of both keys keep working.
 3. A game that inherits its workspace's version gets its own `version` on its first bump, so releasing a game never changes the engine's version.
 4. Every selected builder's `needs` runs before any `prepare` or `build`, and all missing things are reported together.
-5. A release is all or nothing. Builders write to a staging folder, which becomes `dist/release/<Name>/<version>-<build>/` only when every selected builder succeeded.
+5. A release is all or nothing. Builders write to a staging folder, which becomes `dist/release/<Name>/<version>-<build>/` only when every selected builder succeeded. A signed release is never replaced; an unsigned one goes to a folder ending in `-unsigned`, which is.
 6. `--platform web,ios` narrows a release on purpose. A platform is never skipped silently.
 7. `release.json` in the output records the version, build number, commit, whether the tree had uncommitted changes, and each artifact with its platform and whether it is signed.
 8. Artifacts must be signed unless `--unsigned` is given, and then `release.json` says so.
 9. A builder never asks for, prints or stores a credential. It uses what the machine already has: the Xcode account and the untracked `Config/Local.xcconfig`, or the untracked `signing.properties`. A missing one is a `Need`.
-10. A release uploads nothing and makes no commit or tag.
-11. Two builders with the same `platform` name are an error when they are registered.
+10. A release uploads nothing and makes no commit or tag. Notarizing a Mac app sends it to Apple, so a direct download is left signed and not notarized.
+11. Two builders with the same `platform` name are an error before anything is built, whichever platforms are chosen.
 12. Store settings live with the builder that needs them: entitlements and the StoreKit configuration in `build_apple`'s projects, the Play Billing permission and dependency in `build_android`'s. The purchases design decides the keys a game sets; builders read them from `GameInfo`'s metadata.
 13. A builder crate needs only `builders`. It may live in a private repository, and nothing in this repository names it.
+14. The package a builder compiles need not be the game's own. A wrapper crate, written by `prepare`, may stand around the game: the web and Android builders' wrappers do, and one for a system with its own port sets that port and calls the game's `play()` (PP rule 18). It takes engine crates from exactly where the game does.
 
 ## What a builder does not do
 
@@ -72,30 +77,24 @@ A builder packages a game that already compiles and runs on the target. A new sy
 | Half | What it provides | State |
 | --- | --- | --- |
 | Builder | Tool checks, a project, a packaged and signed file | This contract |
-| Runtime port | A main loop with a drawing surface, a renderer, audio, input, saves and a clock | Audio (`AudioBackend`), input (`InputBackend`) and saves (`SaveStore`) are traits today. The window loop in `runtime` is written on `winit` and the renderer on `wgpu`, so those two are not pluggable yet |
+| Runtime port | A main loop with a drawing surface, a renderer, audio, input, saves and a clock | The platform ports contract (PP). Audio, input and saves have traits today, but a game cannot yet be given its input or its achievement and profile stores from outside; the window loop in `runtime` is written on `winit` and the renderer on `wgpu` |
 
-So Linux and Windows need only a builder in principle, because Rust, `winit` and `wgpu` support them (nothing is tested on Windows yet). Switch and Xbox also need a runtime port, plus the console maker's own SDK and Rust target. Older systems need a runtime port and a compiler for that processor, and the engine uses Rust's full standard library, which most of them lack. A runtime port can start from a game built without the `window` feature, which is simulation only, and draw the `DrawList` that `Game::draw` fills. That contract is separate work.
+So Linux and Windows need only a builder in principle, because Rust, `winit` and `wgpu` support them (nothing is tested on Windows yet). Switch and Xbox also need a runtime port, plus the console maker's own SDK and Rust target. Older systems need a runtime port and a compiler for that processor, and the engine uses Rust's full standard library, which most of them lack. A runtime port can start from a game built without the `window` feature, which is simulation only, and draw the `DrawList` that `Game::draw` fills. That is what the platform ports contract sets out.
 
 ## Conformance tests
 
-`builders::conformance::check(&dyn Builder)` is for every builder, in this repository or not. It makes a small game in a temporary repository and asserts that:
+`builders::conformance` is for every builder, in this repository or not. `sample_game` writes a small repository to test on. `check(builder, game)` asserts that:
 
 1. `platform` is a valid name.
-2. `needs` changes no file.
+2. `needs` changes no file, and says how to fix each thing.
 3. `prepare` twice leaves the same files as once.
-4. No written file holds a value from the game's signing files.
-5. When `needs` is empty, `build` with `--unsigned` returns artifacts that exist under `out` and carry the release's version.
+
+`check_build(builder, game)`, for a machine with the platform's tools, builds unsigned and asserts that what is reported exists. Two promises stay with each builder's own tests, because no general check can see them: that no written file or message holds a credential, and that the artifact carries the release's version.
 
 The driver's own tests use fake builders to show rules 2 to 8 and 11.
 
 ## Steps
 
-1. `builders`: the trait, the types and registration.
-2. The shared version and `--bump`.
-3. The driver: needs, staging, `release.json`.
-4. `build_web`, with a generated web crate for a game that has none of its own.
-5. `build_android` over `devtools::android`.
-6. `build_apple`: iOS archive and export, then the Mac project.
-7. `cargo xtask release`, the conformance kit, the guide's "Write a builder" page and the changelog.
+Built, one commit each: the trait and registration; the shared version; the release driver; the conformance kit; the web wrapper; the web builder and `cargo xtask release`; the Android builder; the iOS builder; the Mac builder; a fix for shipped desktop games; all four registered, with `docs/release.md`.
 
-Linux and Windows builders are the natural next two and prove that a builder outside the first set works.
+Next: real iOS, Mac and Android builds on a machine with their tools; Linux and Windows builders, which prove that a builder outside the first set works.

@@ -258,6 +258,8 @@ mod new_game_tests_run;
 mod normal_manifest;
 #[path = "../release_command.rs"]
 mod release_command;
+#[path = "../release_platforms.rs"]
+mod release_platforms;
 #[path = "../repro_command.rs"]
 mod repro_command;
 #[path = "../repro_command_written.rs"]

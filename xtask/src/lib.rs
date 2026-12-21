@@ -140,7 +140,11 @@ pub mod web {
 
 /// The platforms `cargo xtask release` builds for. A game's own `xtask` makes its own list and adds any others.
 pub fn platform_builders() -> builders::Builders {
-    builders::Builders::new().with(build_web::Web)
+    builders::Builders::new()
+        .with(build_web::Web)
+        .with(build_apple::Ios::default())
+        .with(build_apple::Mac::default())
+        .with(build_android::Android)
 }
 
 pub mod bundle;

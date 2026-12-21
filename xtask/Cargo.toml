@@ -25,6 +25,8 @@ world = { path = "../crates/world" }
 devtools = { path = "../crates/devtools" }
 builders = { path = "../crates/builders" }
 build_web = { path = "../crates/build_web" }
+build_apple = { path = "../crates/build_apple" }
+build_android = { path = "../crates/build_android" }
 # Scalar path only (no `simd`), so the glyph atlas is the same bytes on every CPU.
 # WAV in and Ogg Vorbis out for `cargo xtask audio`: hound reads, vorbis-enc (pure Rust, no unsafe outside its
 # tests, no dependencies) encodes.

@@ -41,6 +41,8 @@ cargo xtask ios --bump-build             # in a game's repository: ios_build 1 -
 
 `--bump-build` changes only the `ios_build` line (adding it, or the table, when missing), reads the manifest back with `cargo metadata`, and regenerates the project, so commit the manifest and the project together. `devtools::ios::IosVersion` reads both numbers.
 
+`cargo xtask release` keeps this number and Android's the same (see [release.md](release.md)), so prefer it for a game that ships on both.
+
 ```sh
 cargo xtask screenshots                     # in a game's repository: dist/app-store/<Name>/
 cargo xtask screenshots --out .scratch/shots

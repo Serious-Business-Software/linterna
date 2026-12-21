@@ -11274,3 +11274,11 @@ Plan: a new game's `main` calls `.config_file(concat!(env!("CARGO_MANIFEST_DIR")
 First failing test: `crates/linterna/tests/config_file_unwritable.rs` (`a_game_starts_on_its_own_config_where_the_file_cannot_be_written`), red on the parent with `writing ..: No such file or directory`.
 
 Gate flags: `crates/linterna/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.
+
+## [OS-37] Builders 11: all four platforms, and the guide
+
+Plan: `xtask::platform_builders` registers web, iOS, Mac and Android. The starter's manifest says `web_player = "saves"`, so a new game keeps its saves in the browser. `docs/release.md` covers the command, what each platform needs once and how to write a builder; the contract is brought up to date with what was built and with the platform ports contract's requests; the changelog, README, guide and `docs/ios.md` point at it.
+
+First failing test: `xtask/tests/release_platforms.rs`, red on the parent by assertion.
+
+Gate flags: `xtask/tests/suite/main.rs` gains only the exact `#[path]`/`mod` pair.

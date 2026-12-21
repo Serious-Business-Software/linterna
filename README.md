@@ -124,6 +124,7 @@ Linterna is written mostly by AI coding agents, with a human owner reviewing and
 
 - [docs/GUIDE.md](docs/GUIDE.md): make a game, and every part of the engine
 - [docs/AGENT-INTERFACE.md](docs/AGENT-INTERFACE.md): the MCP server, the REPL and the library interface for agents
+- [docs/release.md](docs/release.md): release a game on the web, iOS, Mac and Android with one command, and write a builder for another system
 - [docs/ios.md](docs/ios.md) and [docs/android.md](docs/android.md): phones and tablets
 - [docs/cloud-protocol.md](docs/cloud-protocol.md): the cloud saves protocol
 - [docs/PROCESS.md](docs/PROCESS.md) and [docs/LOG.md](docs/LOG.md): how the engine is built, step by step

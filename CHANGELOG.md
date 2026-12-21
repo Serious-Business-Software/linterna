@@ -2,6 +2,12 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## Unreleased
+
+- Added: `cargo xtask release <game>` builds a game for the web, iOS, Mac and Android at one version and one build number, all or nothing, and writes any platform project the game lacks. It uploads nothing. See `docs/release.md`.
+- Added: platform builders are plug-ins. A crate that implements `builders::Builder` adds a system, from any repository.
+- Fixed: a shipped desktop game that names a config file in its author's source folder starts on its built-in config; it used to stop before its window opened.
+
 ## 0.9.0 (preview)
 
 - Added: debug a run. `linterna::game::trace` records a run per tick (state hash, watched JSON-pointer fields, events) and `diff_runs` reports the first tick two runs differ and which fields. `compare_runs` runs two sessions in lockstep and stops at the first difference. `session_with` builds a session after patching the game's config JSON, so an A/B run needs no source edit. Any closure from state to inputs is a bot.
