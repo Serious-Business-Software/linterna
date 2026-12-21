@@ -3,9 +3,18 @@ use crate::{StoreAnswer, StoreRequest, TransactionId};
 use game::purchases::Outcome;
 
 impl StoreService {
+    /// Takes in every answer that has arrived.
+    pub(super) fn listen(&mut self, now_ms: u64) {
+        while let Some(answer) = self.backend.poll() {
+            if self.hear(answer, now_ms) {
+                break;
+            }
+        }
+    }
+
     /// Takes in one answer. True when the store went out of reach, so that one that says so without end is heard
     /// once a tick.
-    pub(super) fn hear(&mut self, answer: StoreAnswer, now_ms: u64) -> bool {
+    fn hear(&mut self, answer: StoreAnswer, now_ms: u64) -> bool {
         self.look_at_ms = 0;
         match answer {
             StoreAnswer::Products(listings) => {

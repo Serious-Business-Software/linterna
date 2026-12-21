@@ -5,9 +5,13 @@
 
 mod ledger;
 mod service;
+#[cfg(any(debug_assertions, feature = "test-store"))]
+mod test_store;
 
 pub use ledger::Ledger;
 pub use service::StoreService;
+#[cfg(any(debug_assertions, feature = "test-store"))]
+pub use test_store::TestStore;
 
 use game::purchases::{Outcome, Product};
 use serde::{Deserialize, Serialize};
@@ -77,4 +81,34 @@ pub struct Listing {
     pub product: String,
     pub title: String,
     pub price: String,
+}
+
+impl StoreBackend for Box<dyn StoreBackend> {
+    fn id(&self) -> String {
+        (**self).id()
+    }
+
+    fn begin(&mut self, request: StoreRequest) {
+        (**self).begin(request);
+    }
+
+    fn poll(&mut self) -> Option<StoreAnswer> {
+        (**self).poll()
+    }
+}
+
+/// The store of a build that has none: everything is unavailable.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoStore;
+
+impl StoreBackend for NoStore {
+    fn id(&self) -> String {
+        "none".into()
+    }
+
+    fn begin(&mut self, _: StoreRequest) {}
+
+    fn poll(&mut self) -> Option<StoreAnswer> {
+        Some(StoreAnswer::Unavailable("this build has no store".into()))
+    }
 }

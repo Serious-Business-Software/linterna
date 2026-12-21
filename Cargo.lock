@@ -3746,6 +3746,7 @@ dependencies = [
  "serde",
  "serde_json",
  "services",
+ "store",
 ]
 
 [[package]]

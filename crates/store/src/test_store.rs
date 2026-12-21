@@ -1,0 +1,242 @@
+use crate::{Listing, StoreAnswer, StoreBackend, StoreRequest, TransactionId};
+use game::purchases::{Outcome, Product, ProductKind};
+use game::save::SaveStore;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// A store that takes no money. Its clones share one player, so a test or a host can keep one and choose how each
+/// purchase ends, or undo it later. It exists only in debug builds and with the `test-store` feature.
+#[derive(Clone, Default)]
+pub struct TestStore(Arc<Mutex<Inner>>);
+
+#[derive(Default)]
+struct Inner {
+    products: &'static [Product],
+    player: Player,
+    /// The product whose sheet is open.
+    asking: Option<&'static Product>,
+    /// How every purchase ends, instead of asking.
+    always: Option<Outcome>,
+    offline: bool,
+    answers: VecDeque<StoreAnswer>,
+    kept: Option<(Box<dyn SaveStore + Send>, String)>,
+}
+
+/// What a real store would know about the player.
+#[derive(Default, Serialize, Deserialize)]
+struct Player {
+    owned: BTreeSet<String>,
+    /// Every purchase: its number, the product, and whether it is finished.
+    purchases: Vec<(u32, String, bool)>,
+    /// Purchases that wait for an approval.
+    pending: Vec<String>,
+}
+
+impl TestStore {
+    /// A store with a new player, who owns nothing.
+    pub fn new() -> TestStore {
+        TestStore::default()
+    }
+
+    /// A store whose player is kept in a slot of `slots`, so that purchases outlive the game's process.
+    pub fn kept_in(slots: impl SaveStore + Send + 'static, game: &str) -> TestStore {
+        let slot = format!("linterna-test-{}", crate::Ledger::slot(game));
+        let saved = slots.read(&slot).ok().flatten();
+        let store = TestStore::default();
+        {
+            let mut inner = store.inner();
+            inner.player = saved
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
+            inner.kept = Some((Box::new(slots), slot));
+        }
+        store
+    }
+
+    /// The same store, ending every purchase this way at once instead of waiting for [`TestStore::answer`].
+    pub fn answering(self, outcome: Outcome) -> TestStore {
+        self.inner().always = Some(outcome);
+        self
+    }
+
+    /// The product whose purchase waits for [`TestStore::answer`].
+    pub fn asking(&self) -> Option<&'static Product> {
+        self.inner().asking
+    }
+
+    /// Ends the purchase that is waiting. Nothing if there is none.
+    pub fn answer(&self, outcome: Outcome) {
+        self.inner().answer(outcome);
+    }
+
+    /// Approves every purchase that ended as [`Outcome::Pending`].
+    pub fn approve_pending(&self) {
+        let mut inner = self.inner();
+        for product in std::mem::take(&mut inner.player.pending) {
+            inner.pay(product);
+        }
+    }
+
+    /// Gives the money for every purchase of a product back.
+    pub fn refund(&self, product: &str) {
+        let mut inner = self.inner();
+        let ours = |p: &(u32, String, bool)| p.1 == product;
+        let refunded: Vec<_> = inner.player.purchases.extract_if(.., |p| ours(p)).collect();
+        inner
+            .answers
+            .extend(refunded.iter().map(|p| StoreAnswer::Refunded(name(p.0))));
+        inner.lose(product);
+    }
+
+    /// Ends a subscription.
+    pub fn expire(&self, product: &str) {
+        self.inner().lose(product);
+    }
+
+    /// Cuts the store off, or brings it back.
+    pub fn offline(&self, offline: bool) {
+        self.inner().offline = offline;
+    }
+
+    fn inner(&self) -> MutexGuard<'_, Inner> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+fn name(purchase: u32) -> TransactionId {
+    TransactionId(format!("test-{purchase}"))
+}
+
+impl Inner {
+    fn answer(&mut self, outcome: Outcome) {
+        let Some(product) = self.asking.take() else {
+            return;
+        };
+        if outcome == Outcome::Purchased {
+            return self.pay(product.id.into());
+        }
+        if outcome == Outcome::Pending {
+            self.player.pending.push(product.id.into());
+            self.keep();
+        }
+        self.answers.push_back(StoreAnswer::Ended {
+            product: Some(product.id.into()),
+            outcome,
+        });
+    }
+
+    fn pay(&mut self, product: String) {
+        let sold = self.products.iter().find(|p| p.id == product);
+        let group = |p: &Product| match p.kind {
+            ProductKind::Subscription { group, .. } => Some(group),
+            _ => None,
+        };
+        if let Some(new) = sold.and_then(group) {
+            // One subscription of a group at a time: a new one replaces the old.
+            for old in self.products.iter().filter(|p| group(p) == Some(new)) {
+                self.player.owned.remove(old.id);
+            }
+        }
+        if sold.is_none_or(|p| p.kind != ProductKind::Consumable) {
+            self.player.owned.insert(product.clone());
+        }
+        let number = self.player.purchases.last().map_or(1, |p| p.0 + 1);
+        self.player.purchases.push((number, product, false));
+        self.keep();
+        self.deliver();
+    }
+
+    /// Says every purchase that is not finished, as real stores do.
+    fn deliver(&mut self) {
+        let open = self.player.purchases.iter().filter(|p| !p.2);
+        self.answers
+            .extend(open.map(|(number, product, _)| StoreAnswer::Bought {
+                product: product.clone(),
+                transaction: name(*number),
+                quantity: 1,
+            }));
+    }
+
+    fn list(&mut self) {
+        let owned = self.player.owned.iter().cloned().collect();
+        self.answers.push_back(StoreAnswer::Owned(owned));
+    }
+
+    fn lose(&mut self, product: &str) {
+        self.player.owned.remove(product);
+        self.keep();
+        self.list();
+    }
+
+    fn keep(&mut self) {
+        if let Some((slots, slot)) = &mut self.kept
+            && let Ok(text) = serde_json::to_string(&self.player)
+        {
+            // A pretend purchase that is lost costs nobody anything.
+            let _ = slots.write(slot, &text);
+        }
+    }
+}
+
+impl StoreBackend for TestStore {
+    fn id(&self) -> String {
+        "test".into()
+    }
+
+    fn begin(&mut self, request: StoreRequest) {
+        let mut inner = self.inner();
+        if inner.offline {
+            let why = "the pretend store is offline".into();
+            return inner.answers.push_back(StoreAnswer::Unavailable(why));
+        }
+        match request {
+            StoreRequest::Products(products) => {
+                // A session begins here, so nothing it was not there to hear is left.
+                inner.answers.clear();
+                inner.products = products;
+                let listing = |p: &Product| Listing {
+                    product: p.id.into(),
+                    title: p.title.into(),
+                    price: p.test_price.into(),
+                };
+                let sold = products
+                    .iter()
+                    .filter(|p| !p.retired)
+                    .map(listing)
+                    .collect();
+                inner.answers.push_back(StoreAnswer::Products(sold));
+            }
+            StoreRequest::Refresh => {
+                inner.list();
+                inner.deliver();
+            }
+            StoreRequest::Buy { product } => {
+                inner.asking = inner.products.iter().find(|p| p.id == product);
+                if let Some(outcome) = inner.always {
+                    inner.answer(outcome);
+                }
+            }
+            StoreRequest::Restore => {
+                inner.list();
+                inner.answers.push_back(StoreAnswer::Ended {
+                    product: None,
+                    outcome: Outcome::Restored,
+                });
+            }
+            StoreRequest::Manage => {}
+            StoreRequest::Finish(transaction) => {
+                let known = |p: &&mut (u32, String, bool)| name(p.0) == transaction;
+                if let Some(purchase) = inner.player.purchases.iter_mut().find(known) {
+                    purchase.2 = true;
+                }
+                inner.keep();
+                inner.answers.push_back(StoreAnswer::Finished(transaction));
+            }
+        }
+    }
+
+    fn poll(&mut self) -> Option<StoreAnswer> {
+        self.inner().answers.pop_front()
+    }
+}

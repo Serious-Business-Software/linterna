@@ -258,12 +258,9 @@ impl Service for StoreService {
                 value: 0,
             });
         }
-        while let Some(answer) = self.backend.poll() {
-            if self.hear(answer, now_ms) {
-                break;
-            }
-        }
+        self.listen(now_ms);
         self.clock(now_ms);
+        self.listen(now_ms);
         if now_ms >= self.look_at_ms {
             let state = self.state(now_ms);
             if let Some(news) = state.into_iter().find_map(|signal| self.news(signal)) {

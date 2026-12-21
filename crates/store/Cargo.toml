@@ -14,8 +14,17 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# The pretend store in an optimized build, for trying a shop in a browser. Debug builds always have it; a build that is
+# given to players must not (HS rule 23).
+test-store = []
+
 [dependencies]
 game = { path = "../game" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 services = { path = "../services" }
+
+[dev-dependencies]
+# The tests buy from the pretend store, which an optimized build lacks unless asked.
+store = { path = ".", features = ["test-store"] }

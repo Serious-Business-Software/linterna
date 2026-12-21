@@ -11713,3 +11713,13 @@ First failing test: `crates/store/tests/buying.rs`, which fails on the parent be
 Results: a crash before the store hears `Finish` ends with one delivery; the same transaction three times raises the balance once; every outcome frees the shop.
 
 Gate flags: none.
+
+## [HS-6a] Store: a pretend store that takes no money
+
+Plan: the first half of HS-6. `TestStore` is a `StoreBackend` whose clones share one player, so a test or a host can keep one: a purchase waits for `answer(outcome)` (or always ends one way with `answering`), a pending one can be approved later, and a product can be refunded, expired or cut off with `offline`. Like a real store it delivers a purchase again until it is finished, and `kept_in(slots, game)` keeps its player across runs. It exists only where `debug_assertions` are on or the new `test-store` feature is, so a release build cannot reach it (rule 23). `NoStore` is the store of a build that has none and says that everything is unavailable. `StoreService` listens again after its timers, so a store that answers at once is heard on the same tick.
+
+First failing test: `crates/store/tests/test_store.rs`, which does not compile on the parent because `TestStore` and `NoStore` are missing.
+
+Results: stopping the game after any of the first twelve ticks of a purchase ends with exactly one delivery, for an unlock and for a consumable. The tests of this crate and of those that use it turn `test-store` on through a test-only dependency, because the gate also runs them optimized.
+
+Gate flags: `--allow-protected-edits crates/store/Cargo.toml` (the `test-store` feature).
