@@ -668,7 +668,7 @@ pub const TRUSTED_REF: &str = "refs/heads/develop";
 
 /// The oldest allowed judge: the develop commit with the latest gate rules. Update it whenever the gate's
 /// rules harden (PROCESS.md 6.1h), so a candidate cannot pick an older, weaker judge.
-pub const GATE_EPOCH: &str = "81b385ba4acd01e7a13bed4bff3179d5442865df";
+pub const GATE_EPOCH: &str = "0d2e218c66c69726c174f4148736af7e8e460ad2";
 
 /// The sha `TRUSTED_REF` names in `git ls-remote` output; anything else is an error.
 pub fn parse_ls_remote(out: &str) -> Result<String, String> {

@@ -96,6 +96,8 @@ mod gate_drivers;
 mod gate_env_git;
 #[path = "../gate_environment.rs"]
 mod gate_environment;
+#[path = "../gate_epoch_public.rs"]
+mod gate_epoch_public;
 #[path = "../gate_float_engine_crates.rs"]
 mod gate_float_engine_crates;
 #[path = "../gate_freeze.rs"]

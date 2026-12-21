@@ -11177,3 +11177,11 @@ Plan: `devtools::ios` gains the engine's `PrivacyInfo.xcprivacy` (no tracking or
 First failing test: `xtask/tests/ios_privacy_manifest.rs` (`the_generated_project_lists_and_writes_the_privacy_manifest`, `the_app_bundle_assembly_writes_the_privacy_manifest`, `the_manifest_matches_the_reviewed_fixture_and_declares_only_the_used_apis`); failed with E0432 unresolved imports on the parent.
 
 Gate flags: none.
+
+## [OS-24] Update GATE_EPOCH to public develop history
+
+Plan: advance `xtask::gate::remote::GATE_EPOCH` from the pre-open-source commit `81b385ba4acd01e7a13bed4bff3179d5442865df` (which is not in the public rewritten history) to `0d2e218c66c69726c174f4148736af7e8e460ad2` (`[OS-20]`, where `gogate` routing and Modal disablement landed on `develop`) so bare `cargo xtask gate` can resolve its trusted judge against `origin/develop`. Add `xtask/tests/gate_epoch_public.rs` asserting `GATE_EPOCH` is a 40-char lowercase hex commit ancestor of `HEAD`.
+
+First failing test: `xtask/tests/gate_epoch_public.rs` (`gate_epoch_is_a_lowercase_hex_ancestor_of_head`); failed by assertion on the parent because `81b385ba...` is not an ancestor of `HEAD`.
+
+Gate flags: none.
