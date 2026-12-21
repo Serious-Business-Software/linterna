@@ -2,7 +2,8 @@
 //!
 //! The first finger down moves the pointer and holds the left mouse button until it lifts, so a game that reads the
 //! mouse plays the same with a finger, and recordings and replays see ordinary mouse input. Other fingers are
-//! ignored while it is down. A finger that lands and lifts between two frames still presses: its release waits for
+//! ignored while it is down. Cancellation and focus loss report `PointerLeft` before the button release so screen-space
+//! games can cancel the gesture. A finger that lands and lifts between two frames still presses: its release waits for
 //! the next frame, because the button is sampled once a frame.
 
 use super::{ContactId, DeviceEvent, MouseButton, TouchPhase};
@@ -38,16 +39,21 @@ impl TouchPointer {
                 self.queue.push(DeviceEvent::Pointer(px));
                 self.lift();
             }
-            TouchPhase::Cancel if self.finger == Some(id) => self.lift(),
+            TouchPhase::Cancel if self.finger == Some(id) => self.cancel(),
             _ => {}
         }
     }
 
-    /// Lifts a held finger (the app lost focus or went to the background).
+    /// Cancels a held finger (the app lost focus or went to the background).
     pub fn release_all(&mut self) {
         if self.finger.is_some() {
-            self.lift();
+            self.cancel();
         }
+    }
+
+    fn cancel(&mut self) {
+        self.queue.push(DeviceEvent::PointerLeft);
+        self.lift();
     }
 
     fn lift(&mut self) {
@@ -65,8 +71,12 @@ impl TouchPointer {
             match event {
                 DeviceEvent::MouseButton(MouseButton::Left, true) => pressed = true,
                 DeviceEvent::MouseButton(MouseButton::Left, false) if pressed => {
-                    // The pointer move just before the release goes with it.
-                    split = if i > 0 && matches!(self.queue[i - 1], DeviceEvent::Pointer(_)) {
+                    // The pointer move or cancellation just before the release goes with it.
+                    split = if i > 0
+                        && matches!(
+                            self.queue[i - 1],
+                            DeviceEvent::Pointer(_) | DeviceEvent::PointerLeft
+                        ) {
                         i - 1
                     } else {
                         i

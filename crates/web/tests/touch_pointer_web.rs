@@ -26,6 +26,7 @@ fn pointer(px: [f32; 2]) -> HostEvent {
 
 const DOWN: HostEvent = HostEvent::Device(DeviceEvent::MouseButton(MouseButton::Left, true));
 const UP: HostEvent = HostEvent::Device(DeviceEvent::MouseButton(MouseButton::Left, false));
+const LEFT: HostEvent = HostEvent::Device(DeviceEvent::PointerLeft);
 
 #[test]
 fn a_finger_moves_the_pointer_and_holds_the_left_button() {
@@ -64,12 +65,12 @@ fn a_tap_inside_one_frame_is_pressed_then_released_on_the_next() {
 }
 
 #[test]
-fn a_touch_cancel_lifts_the_held_finger_in_place() {
+fn a_touch_cancel_leaves_the_pointer_and_lifts_the_held_finger() {
     let mut q = queue();
     q.touch(TouchPhase::Start, &[touch(3, [10., 10.])], [0., 0.]);
     drained(&mut q);
     q.touch(TouchPhase::Cancel, &[touch(3, [10., 10.])], [0., 0.]);
-    assert_eq!(drained(&mut q), [UP]);
+    assert_eq!(drained(&mut q), [LEFT, UP]);
     q.touch(TouchPhase::Move, &[touch(3, [20., 20.])], [0., 0.]);
     assert!(drained(&mut q).is_empty());
 }
@@ -82,7 +83,7 @@ fn blur_or_page_hide_lifts_the_held_finger() {
     q.touch(TouchPhase::Start, &[touch(3, [10., 10.])], [0., 0.]);
     drained(&mut q);
     q.cancel();
-    assert_eq!(drained(&mut q), [UP]);
+    assert_eq!(drained(&mut q), [LEFT, UP]);
     q.touch(TouchPhase::End, &[touch(3, [10., 10.])], [0., 0.]);
     assert!(drained(&mut q).is_empty(), "the lifted finger is gone");
 }
