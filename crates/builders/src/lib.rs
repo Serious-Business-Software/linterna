@@ -6,6 +6,7 @@
 //! The contract is `docs/superpowers/specs/2026-12-21-platform-builders-contract.md`.
 #![forbid(unsafe_code)]
 
+pub mod conformance;
 mod game;
 mod registry;
 mod release;

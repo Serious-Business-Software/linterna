@@ -11216,3 +11216,11 @@ Plan: `Builders::release` runs a release from `ReleaseArgs` (`--platform`, `--bu
 First failing test: `crates/builders/tests/release_driver.rs` (does not compile on the parent: no `ReleaseArgs`).
 
 Gate flags: none.
+
+## [OS-30] Builders 4: the conformance kit
+
+Plan: `builders::conformance::check` tests any builder, in this repository or not: its platform name, that `needs` changes no file and says how to fix each thing, and that a second `prepare` changes nothing. `check_build` builds unsigned and checks that what is reported exists, for a machine with the platform's tools. `sample_game` writes a small repository to run them on.
+
+First failing test: `crates/builders/tests/conformance_kit.rs` (does not compile on the parent: no `builders::conformance`).
+
+Gate flags: none.
