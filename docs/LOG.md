@@ -11341,3 +11341,15 @@ First failing test: `crates/render_core/tests/images_and_colors.rs` (E0432, no `
 Results: every existing `render` test passes unedited.
 
 Gate flags: `--allow-new-member render_core`, `--refactor`.
+
+## [OS-46] render_core: frames, plans and text move out of render
+
+Plan: PP-1, second of three. The files of `render` that never mention wgpu and that any renderer needs move to `render_core` as they are: `draw_list`, `frame`, `instance`, `mesh`, `mesh_textured`, `plan`, `present`, `sprites` and `text`, with the normal map lookup out of `normals` (`normal_table`) and `units` out of `capture`. `render` re-exports the modules, so every path stays. What stays in `render` though it has no wgpu in it: `shader` and `post` (they check and hold WGSL, through naga), `shadow` (the GPU light pass's vertices), `clip`, `compare` and `from_sim`.
+
+Hypothesis: none (a refactor with no behaviour change).
+
+First failing test: `crates/render_core/tests/frames_without_a_graphics_library.rs` (E0432, no `render_core::draw_list`, `frame`, `plan` or `present`).
+
+Results: every existing `render` test passes unedited.
+
+Gate flags: `--refactor`.

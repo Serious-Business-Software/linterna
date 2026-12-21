@@ -6,7 +6,7 @@ use crate::draw_list::{
 };
 use crate::instance::SpriteInstance;
 use crate::mesh::MeshVertex;
-use crate::normals::{NormalTable, normal_table};
+use crate::normal_table::{NormalTable, normal_table};
 use crate::plan::takes_material;
 use crate::plan::uniforms::fx_to_f32;
 use crate::present::Camera;

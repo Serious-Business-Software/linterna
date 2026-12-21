@@ -3,5 +3,15 @@
 //! a renderer for another system builds on it directly.
 #![forbid(unsafe_code)]
 
+pub mod draw_list;
+pub mod frame;
 pub mod image;
+pub mod instance;
+pub mod mesh;
+pub mod mesh_textured;
+mod normal_table;
 pub mod palette;
+pub mod plan;
+pub mod present;
+pub mod sprites;
+pub mod text;

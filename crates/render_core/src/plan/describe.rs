@@ -1,7 +1,7 @@
 //! Stable text for resolved plans, post passes and warnings, for tests, tools and agents.
 
 use super::{Pass, PlanWarning, Resolved, stage_name};
-use crate::capture::units;
+use crate::present::units;
 use fixed::Fx;
 use game::render::{Filter, LayerRange, PostPass, Scale, TargetContent};
 use game::{Rgba, View};

@@ -8,9 +8,7 @@ use crate::mesh::MeshVertex;
 use crate::mesh_textured::TexturedVertex;
 use crate::pipeline::{COLOR_WORD_BYTES, Instances, make_pipeline_stepped};
 use game::render::TargetId;
-use game::{Atlas, BlendMode, Space, SpriteId};
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use game::{BlendMode, Space};
 
 /// The normal pass for atlas sprites, glyphs and fills (rules 13 and 14): entry points `vs` (`Sprite`,
 /// `SpriteRect`, glyphs and fills), `vs_transformed` (`SpriteEx`) and `fs`.
@@ -18,32 +16,6 @@ pub const NORMAL_ATLAS_WGSL: &str = include_str!("shaders/normal_atlas.wgsl");
 
 /// The plain and shadowed lights over normal-mapped items (rule 15): entry points `vs`, `fs` and `fs_shadowed`.
 pub const LIGHT_NORMAL_WGSL: &str = include_str!("shaders/light_normal.wgsl");
-
-/// The images of one atlas that have a normal map, by name, each with its normal map (`Atlas::normal_of`).
-pub(crate) type NormalTable = Arc<HashMap<&'static str, SpriteId>>;
-
-/// The normal maps of `atlas`, worked out once per atlas (rule 12: the renderer caches the mapping).
-pub(crate) fn normal_table(atlas: &'static Atlas) -> NormalTable {
-    static TABLES: Mutex<Vec<(usize, NormalTable)>> = Mutex::new(Vec::new());
-    // Atlases are `'static`, so an address names one atlas for the life of the process.
-    let key = std::ptr::from_ref(atlas) as usize;
-    let mut tables = TABLES.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((_, table)) = tables.iter().find(|(k, _)| *k == key) {
-        return table.clone();
-    }
-    let table: HashMap<&'static str, SpriteId> = atlas
-        .sprites
-        .iter()
-        .filter_map(|s| s.name.strip_suffix("#normal"))
-        .filter_map(|name| {
-            let sprite = atlas.sprite(name)?;
-            Some((sprite.name(), atlas.normal_of(sprite)?))
-        })
-        .collect();
-    let table = Arc::new(table);
-    tables.push((key, table.clone()));
-    table
-}
 
 const ENTRY_BYTES: u64 = 16;
 

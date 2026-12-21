@@ -17,6 +17,12 @@ pub fn relative_units(p: WorldPos, origin: WorldPos) -> [f32; 2] {
     [d.x.0 as f32 / RAW_ONE, d.y.0 as f32 / RAW_ONE]
 }
 
+/// One axis of a world position in world units.
+pub fn units(pos: WorldPos, axis: usize) -> f64 {
+    let chunk_units = f64::from(1u32 << (fixed::CHUNK_SHIFT - 16));
+    f64::from(pos.chunk[axis]) * chunk_units + f64::from(pos.local[axis].0) / 65536.0
+}
+
 pub fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
 }

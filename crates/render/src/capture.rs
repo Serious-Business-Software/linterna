@@ -7,12 +7,13 @@ use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
 use crate::plan::{pass_text, scale_name};
 use crate::readback::{Readback, RgbaImage};
-use fixed::{CHUNK_SHIFT, Fx, Vec2Fx, WorldPos};
+use fixed::{Fx, Vec2Fx, WorldPos};
 use game::render::{
     AmbientScale, HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource,
 };
 use game::text::Align;
 use game::{DrawItem, DrawList, OccluderShape, Space, View};
+use render_core::present::units;
 
 /// Bytes per pixel row of the readback buffer, padded to the copy alignment.
 const ROW_ALIGN: u64 = 256;
@@ -238,12 +239,6 @@ pub fn capture_game_clear(
     clear: [f64; 4],
 ) -> anyhow::Result<RgbaImage> {
     Capturer::new()?.capture_clear(draw, view, size, clear)
-}
-
-/// One axis of a world position in world units.
-pub(crate) fn units(pos: WorldPos, axis: usize) -> f64 {
-    let chunk_units = f64::from(1u32 << (CHUNK_SHIFT - 16));
-    f64::from(pos.chunk[axis]) * chunk_units + fx(pos.local[axis])
 }
 
 fn fx(v: Fx) -> f64 {
