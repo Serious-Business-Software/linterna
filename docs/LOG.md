@@ -11693,3 +11693,13 @@ First failing test: `crates/store/tests/ledger.rs`, which does not compile on th
 Results: all ledger rules hold across a save and load.
 
 Gate flags: `--allow-new-member store`.
+
+## [HS-5b] Store: the backend trait and a service that tells a game what is owned
+
+Plan: the second part of HS-5, which the size limit splits in three. `StoreBackend` is what every store adapter implements: `begin` a `StoreRequest`, `poll` a `StoreAnswer`, never blocking. Beyond the first contract it has `StoreAnswer::Finished`, the store's confirmation that rule 12 waits for, and no player tag until accounts exist. `StoreService` is the service named `store`: it asks for the products and what is owned, tells the game ownership and balances from the ledger at once and the status last, and says only what changed. When the store has not answered in ten seconds the ledger's last answer stands and the shop is unavailable; a late answer still opens it. Coming back to the app asks again what is owned. Prices and titles are screen-only text. Buying comes in HS-5c.
+
+First failing test: `crates/store/tests/store_service.rs`, which does not compile on the parent because `StoreService` and the backend types are missing.
+
+Results: ownership from the ledger reaches the game before the store answers; a damaged ledger is reported once.
+
+Gate flags: none.

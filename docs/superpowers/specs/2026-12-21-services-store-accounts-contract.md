@@ -247,6 +247,8 @@ trait Service: Send {
     fn name(&self) -> &'static str;                               // "store": it gets `ask.store` and `ask.store.*`
     fn handle(&mut self, event: &Event, now_ms: u64);             // an event this tick emitted for this service
     fn poll(&mut self, now_ms: u64) -> Option<Signal>;            // the next answer
+    fn resumed(&mut self, now_ms: u64) {}                         // the app is back in the foreground (rule 15)
+    fn problems(&mut self) -> Vec<String> { vec![] }              // for the developer's log, never the player
     fn text(&self, key: &str, id: u32) -> Option<String> { None } // screen-only text, such as a price
 }
 
@@ -257,12 +259,12 @@ trait StoreBackend: Send {
     fn poll(&mut self) -> Option<StoreAnswer>;
 }
 enum StoreRequest {
-    Products(Vec<String>),
+    Products(&'static [Product]),
     Refresh,                                                      // what is owned now; must never ask the player to sign in
-    Buy { product: String, player: Option<PlayerTag> },
+    Buy { product: String },                                      // HS-18 adds the player tag
     Restore,                                                      // may ask the player to sign in
     Manage,
-    Finish(TransactionId),
+    Finish(TransactionId),                                        // asked again until answered with `Finished`
 }
 struct TransactionId(String);                                     // the store's own id or purchase token
 struct PlayerTag(String);                                         // a random UUID the server gives a player for purchases; never the player id
@@ -272,7 +274,8 @@ enum StoreAnswer {
     Owned(Vec<String>),                                           // the full list, replacing the last one
     Bought { product: String, transaction: TransactionId, quantity: u32 },   // paid, checked, not yet finished
     Ended { product: Option<String>, outcome: Outcome },
-    Refunded { transaction: TransactionId },                      // takes a consumable's units back
+    Finished(TransactionId),                                      // the store will not deliver it again
+    Refunded(TransactionId),                                      // takes a consumable's units back
     Unavailable(String),
 }
 
@@ -519,3 +522,4 @@ Read on 2026-12-21, some from copies stored earlier in December.
 - Round 1 (fresh adversarial subagent given this file and the repository, verdict "revise", 13 findings, all taken): `Shell` games lost purchases at the title screen and could replay a Buy (rules 9 and 10, HS-4); consumables moved from a count the game subtracts from to a balance the ledger keeps (rules 17 and 18); online matches ignore requests (rule 8); `waiting` cannot stick after a load, and `ready()` was added (rule 3); the event and signal kinds are now listed, which also removed a 48-product limit; web entries take functions, and the web can use custom services; the ledger is named per game; a link code has a prompt of its own; the pretend store has a web switch; steps split and flags added; `game::store` renamed `game::purchases`, since that name is taken.
 - Not verified by anyone yet: loading the Swift framework at run time (HS-11), and whether purchase sheets pause the app on a device.
 - While building lane A: a signal kind says whether it is news, state or a status, so no list of state kinds is needed and `Shell` passes on custom services too; the host repeats state from its own `SignalBook`, so a service no longer has a `started` method.
+- A store backend answers `Finish` with `Finished`, which rule 12 needs and the first version left out. `Buy` has no player tag until accounts exist (HS-18). A purchase that cannot be written to the ledger is given to the game but not finished, so the store delivers it again rather than the player losing it.
