@@ -11597,3 +11597,15 @@ First failing test: `xtask/tests/bundle_games.rs`; on the parent it does not com
 Results: see the commit.
 
 Gate flags: none.
+
+## [OS-68] cloud_http: link codes have a least strength
+
+Plan: the cloud protocol says that a link code holds at least 30 bits from a secure random source, and the client refuses a code from the server that cannot: fewer than 6 letters and digits, all the same, other characters, or no expiry. `HttpBackend::join` refuses an empty code without a request. The rule is about bits, so the reference server (8 characters of 31 symbols, 39 bits) keeps it.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/cloud_http/tests/link_code_entropy.rs`; on the parent it does not compile, as `validate_link_code` does not exist.
+
+Results: see the commit.
+
+Gate flags: none.

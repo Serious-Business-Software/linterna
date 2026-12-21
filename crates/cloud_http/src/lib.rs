@@ -6,7 +6,7 @@
 
 mod account;
 
-pub use account::{AUTH_SLOT, LinkCode};
+pub use account::{AUTH_SLOT, LinkCode, MIN_LINK_CODE_CHARS, validate_link_code};
 use cloud_saves::{Capabilities, CloudBackend, CloudError, Expect, RemoteSlot, SlotMeta, Version};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;

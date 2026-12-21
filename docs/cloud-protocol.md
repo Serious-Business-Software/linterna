@@ -19,7 +19,7 @@ A server that speaks this protocol stores players' save slots for `cloud_http::H
 | `POST /v1/devices` with `{"code"}` | none | `200 {"player", "device", "token"}`; `401 {"error":"bad_code"}` for a wrong, used or expired code |
 | `DELETE /v1/devices/:device` | yes | `204`: the device's token stops working (a device may revoke itself or another of the same player) |
 
-A code works once and briefly (the reference server: 10 minutes) and is short enough to type, and is checked without regard to case, spaces or dashes. A device has one live code at a time (a new one replaces it), and revoking a device cancels its codes. Servers store tokens and codes hashed, and rate-limit the two unauthenticated requests by address.
+A code works once and briefly (the reference server: 10 minutes), is short enough to type, and is checked without regard to case, spaces or dashes. Servers MUST generate link codes from a CSPRNG with at least 30 bits of entropy, in at least 6 ASCII alphanumeric characters that do not depend on case: for example 6 characters of a 32-symbol alphabet such as Crockford base-32, or more characters of a smaller one (the reference server: 8 of 31). They store tokens and codes hashed, and rate-limit the two unauthenticated requests by address. Clients refuse server link codes with fewer than 6 alphanumeric characters, all-identical characters (case-insensitive), invalid characters (anything other than ASCII alphanumeric, spaces or dashes), or a zero expiry timestamp. A device has one live code at a time (a new one replaces it), and revoking a device cancels its codes.
 
 ## Limits
 

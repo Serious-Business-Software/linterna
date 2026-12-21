@@ -4,6 +4,8 @@ mod http_accounts;
 mod http_backend;
 #[path = "../http_proxy.rs"]
 mod http_proxy;
+#[path = "../link_code_entropy.rs"]
+mod link_code_entropy;
 #[path = "../oversized_response.rs"]
 mod oversized_response;
 #[path = "../play_cloud_http.rs"]
