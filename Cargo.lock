@@ -704,6 +704,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "build_apple"
+version = "0.9.0"
+dependencies = [
+ "anyhow",
+ "builders",
+ "devtools",
+]
+
+[[package]]
 name = "build_web"
 version = "0.9.0"
 dependencies = [

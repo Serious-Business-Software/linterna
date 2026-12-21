@@ -11250,3 +11250,11 @@ Plan: `build_android::Android` prepares the Gradle project with `devtools::andro
 First failing test: `crates/build_android/tests/android_builder.rs` (new crate, so it does not compile on the parent). The build runs against a stand-in `gradlew`; no real bundle was built, because the machine had no Android SDK.
 
 Gate flags: `--allow-new-member build_android`.
+
+## [OS-34] Builders 8: the iOS builder
+
+Plan: `build_apple::Ios` prepares the project with `devtools::ios_xcode::write_spec` and XcodeGen, archives it with `xcodebuild archive` and exports an `.ipa` with method `app-store-connect` and destination `export`, so nothing is uploaded. `manageAppVersionAndBuildNumber` is off, because Xcode would otherwise raise the build number past the other platforms' one. Unsigned, it stops at an `.xcarchive`. Away from a Mac its one need is a Mac; on one it asks for Xcode, XcodeGen, Rust's target and, for a signed release, a team id and an app icon. The programs are fields of `Tools`, so tests use stand-ins. `Builders::release` now makes the root absolute, since these tools run in other folders. `tools::rust_target_for_script` asks about the toolchain the game's folder picks, because the Run Script starts cargo in a clean environment, not with the toolchain `cargo xtask` runs on.
+
+First failing test: `crates/build_apple/tests/ios_builder.rs` (new crate, so it does not compile on the parent). Xcode is a stand-in there; no real archive was made, because the machine was not a Mac.
+
+Gate flags: `--allow-new-member build_apple`.

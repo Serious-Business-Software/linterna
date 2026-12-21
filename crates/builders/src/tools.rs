@@ -12,10 +12,23 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
         .find(|file| file.is_file())
 }
 
-/// The need for Rust's `target`, unless the toolchain that `root` uses has it.
+/// The need for Rust's `target`, unless the toolchain cargo runs with here has it.
 pub fn rust_target(root: &Path, target: &str) -> Option<Need> {
-    let output = Command::new("rustc")
-        .current_dir(root)
+    missing_target(Command::new("rustc").current_dir(root), target)
+}
+
+/// [`rust_target`] for a build that runs cargo in a clean environment, as an Xcode project's Run Script does: there
+/// `root` alone picks the toolchain, not the one `cargo xtask` was started with.
+pub fn rust_target_for_script(root: &Path, target: &str) -> Option<Need> {
+    let mut rustc = Command::new("rustc");
+    missing_target(
+        rustc.current_dir(root).env_remove("RUSTUP_TOOLCHAIN"),
+        target,
+    )
+}
+
+fn missing_target(rustc: &mut Command, target: &str) -> Option<Need> {
+    let output = rustc
         .args(["--print", "target-libdir", "--target", target])
         .output();
     let has = output.is_ok_and(|o| {

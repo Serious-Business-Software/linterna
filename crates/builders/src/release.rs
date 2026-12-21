@@ -32,6 +32,8 @@ impl Builders {
     /// `dist/release/<Name>/<version>-<build>/` (`-unsigned` added without signing), or `None` for a check.
     pub fn release(&self, root: &Path, args: &ReleaseArgs) -> Result<Option<PathBuf>> {
         let builders = self.choose(&args.platform)?;
+        // Builders run tools in other folders, so every path they get is absolute.
+        let root = &std::path::absolute(root)?;
         let game = GameInfo::load(root, &args.game)?;
         let signed = !args.unsigned;
         let release = match &args.bump {
