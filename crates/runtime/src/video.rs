@@ -10,10 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use game::video::{ClipMeta, VideoId, VideoSet};
 use render::video::{FrameRgba, VideoFrames};
-use video::{
-    ClipBytes, FRAME_CACHE, FileBytes, MAX_ACTIVE_CLIPS, MAX_CLIP_BYTES, VideoDecoder, VideoError,
-};
 
+/// The clip crate: byte sources, decoders, errors and limits.
+pub use ::video::*;
 pub use director::{VideoAudio, VideoDirector, VideoNotice, VideoTick};
 pub use host::VideoHost;
 pub use worker::VideoWorker;

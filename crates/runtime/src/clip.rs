@@ -66,6 +66,16 @@ impl ClipSpec {
 pub fn clip_each<G: Game>(
     replay: &GameReplay,
     spec: &ClipSpec,
+    each: impl FnMut(u32, RgbaImage) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    clip_each_in::<G>(replay, spec, None, each)
+}
+
+/// [`clip_each`] with the game's video clips read from `videos` before the default folders.
+pub fn clip_each_in<G: Game>(
+    replay: &GameReplay,
+    spec: &ClipSpec,
+    videos: Option<&Path>,
     mut each: impl FnMut(u32, RgbaImage) -> anyhow::Result<()>,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -83,6 +93,9 @@ pub fn clip_each<G: Game>(
     // Checks the version (1, or 2 with a launch context) and starts with the replay's context (E4).
     let mut session = Session::<G>::from_replay(replay, u32::MAX)?;
     let mut shots = Screenshots::for_game::<G>(None)?;
+    if let Some(dir) = videos {
+        shots.video_dir(dir);
+    }
     for tick in 0..=spec.to {
         if tick > 0 {
             let t = (tick - 1) as usize;
@@ -104,6 +117,15 @@ pub fn clip_frames<G: Game>(
     replay: &GameReplay,
     spec: &ClipSpec,
 ) -> anyhow::Result<Vec<RgbaImage>> {
+    clip_frames_in::<G>(replay, spec, None)
+}
+
+/// [`clip_frames`] with the game's video clips read from `videos` before the default folders.
+pub fn clip_frames_in<G: Game>(
+    replay: &GameReplay,
+    spec: &ClipSpec,
+    videos: Option<&Path>,
+) -> anyhow::Result<Vec<RgbaImage>> {
     let frames = u64::from((spec.to.saturating_sub(spec.from)) / spec.every.max(1) + 1);
     let bytes = frames * u64::from(spec.size[0]) * u64::from(spec.size[1]) * 4;
     anyhow::ensure!(
@@ -111,7 +133,7 @@ pub fn clip_frames<G: Game>(
         "{bytes} bytes of frames is over the {MAX_HELD_BYTES} held in memory; write the clip to a file instead"
     );
     let mut out = Vec::new();
-    clip_each::<G>(replay, spec, |_, frame| {
+    clip_each_in::<G>(replay, spec, videos, |_, frame| {
         out.push(frame);
         Ok(())
     })?;
@@ -121,9 +143,19 @@ pub fn clip_frames<G: Game>(
 /// Writes `spec` from `replay` to `path` as a looping animated GIF, each frame shown for its ticks at `G`'s tick
 /// rate (see [`frame_delay_cs`]). Returns the number of frames.
 pub fn save_gif<G: Game>(replay: &GameReplay, spec: &ClipSpec, path: &Path) -> anyhow::Result<u32> {
+    save_gif_in::<G>(replay, spec, path, None)
+}
+
+/// [`save_gif`] with the game's video clips read from `videos` before the default folders.
+pub fn save_gif_in<G: Game>(
+    replay: &GameReplay,
+    spec: &ClipSpec,
+    path: &Path,
+    videos: Option<&Path>,
+) -> anyhow::Result<u32> {
     let file = std::io::BufWriter::new(std::fs::File::create(path)?);
     let mut gif = GifWriter::new(file, spec.size[0], spec.size[1], true)?;
-    clip_each::<G>(replay, spec, |_, frame| {
+    clip_each_in::<G>(replay, spec, videos, |_, frame| {
         let delay = frame_delay_cs(gif.frames(), spec.every, G::TICK_RATE);
         gif.push(&frame, delay)
     })?;
@@ -138,9 +170,19 @@ pub fn save_png_sequence<G: Game>(
     spec: &ClipSpec,
     dir: &Path,
 ) -> anyhow::Result<Vec<PathBuf>> {
+    save_png_sequence_in::<G>(replay, spec, dir, None)
+}
+
+/// [`save_png_sequence`] with the game's video clips read from `videos` before the default folders.
+pub fn save_png_sequence_in<G: Game>(
+    replay: &GameReplay,
+    spec: &ClipSpec,
+    dir: &Path,
+    videos: Option<&Path>,
+) -> anyhow::Result<Vec<PathBuf>> {
     std::fs::create_dir_all(dir)?;
     let mut written = Vec::new();
-    clip_each::<G>(replay, spec, |tick, frame| {
+    clip_each_in::<G>(replay, spec, videos, |tick, frame| {
         let path = dir.join(format!("tick-{tick:06}.png"));
         frame.write_png_opaque(&path)?;
         written.push(path);

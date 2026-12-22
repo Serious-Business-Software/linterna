@@ -59,8 +59,13 @@ pub mod screenshot {
 /// the replay's hashes as it goes.
 #[cfg(feature = "window")]
 pub mod clip {
-    pub use runtime::clip::{ClipSpec, clip_each, clip_frames, save_gif, save_png_sequence};
+    pub use runtime::clip::{ClipSpec, clip_each, clip_each_in, clip_frames, clip_frames_in};
+    pub use runtime::clip::{save_gif, save_png_sequence};
 }
+
+/// Video playback: the runtime's players and caches and the clip crate's types and limits.
+#[cfg(feature = "window")]
+pub use runtime::video;
 
 pub mod repro;
 
@@ -84,17 +89,26 @@ pub struct ClipRequest {
 impl ClipRequest {
     /// Writes the clip for `G` and says what it wrote.
     pub fn run<G: game::Game>(&self) -> anyhow::Result<String> {
+        self.run_in::<G>(None)
+    }
+
+    /// [`ClipRequest::run`] with the game's video clips read from `videos` before the default folders.
+    pub fn run_in<G: game::Game>(
+        &self,
+        videos: Option<&std::path::Path>,
+    ) -> anyhow::Result<String> {
         let text = std::fs::read_to_string(&self.replay)?;
         let replay = game::replay::load_game_replay(&text)?;
         if self.png {
-            let files = runtime::clip::save_png_sequence::<G>(&replay, &self.spec, &self.out)?;
+            let files =
+                runtime::clip::save_png_sequence_in::<G>(&replay, &self.spec, &self.out, videos)?;
             Ok(format!(
                 "wrote {} frames to {}",
                 files.len(),
                 self.out.display()
             ))
         } else {
-            let frames = runtime::clip::save_gif::<G>(&replay, &self.spec, &self.out)?;
+            let frames = runtime::clip::save_gif_in::<G>(&replay, &self.spec, &self.out, videos)?;
             Ok(format!("wrote {frames} frames to {}", self.out.display()))
         }
     }
@@ -104,7 +118,9 @@ impl ClipRequest {
 /// and the headless capture of a game's `Game::store_scenes` at them.
 #[cfg(feature = "window")]
 pub mod app_store {
-    pub use runtime::app_store::{PLAY_STORE_DISPLAYS, STORE_DISPLAYS, StoreDisplay, capture};
+    pub use runtime::app_store::{
+        PLAY_STORE_DISPLAYS, STORE_DISPLAYS, StoreDisplay, capture, capture_in,
+    };
 }
 
 /// Set to a folder, this makes [`Play::run`] write the game's App Store screenshots there and return without
@@ -259,6 +275,7 @@ pub mod prelude {
     pub use game::session::Session;
     pub use game::text::{DEFAULT_FONT, FontAsset, FontId};
     pub use game::transition::ScreenTransition;
+    pub use game::video::{CaptionCue, ClipMeta, Playhead, VideoBus, VideoCmd, VideoId, VideoSet};
     pub use game::widget::{Anchor, Place, Size, UiEvent, t, t_args, ui_tick};
     pub use game::{
         Camera, Color, ConfigError, DrawItem, DrawList, EscapeKey, Event, Game, HitSparks, Inputs,
@@ -321,6 +338,7 @@ pub fn play<G: game::Game>(config: G::Config) -> Play<G> {
         #[cfg(feature = "store")]
         store: None,
         services: None,
+        videos: None,
         #[cfg(feature = "audio")]
         sounds: None,
     }
@@ -370,6 +388,8 @@ pub struct Play<G: game::Game> {
     #[cfg(feature = "store")]
     store: Option<Box<dyn ::store::StoreBackend>>,
     services: Option<::services::ServiceHost>,
+    /// `video_dir`'s folder.
+    videos: Option<std::path::PathBuf>,
     #[cfg(feature = "audio")]
     sounds: Option<Sounds>,
 }
@@ -636,6 +656,18 @@ impl<G: game::Game> Play<G> {
         }
     }
 
+    /// Reads the game's video clips (`Game::videos`) from this folder, in the window and in every capture it makes,
+    /// before `LINTERNA_VIDEO_DIR`, the packaged `videos` folder and `videos/` in the current folder.
+    pub fn video_dir(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.videos = Some(path.into());
+        self
+    }
+
+    /// The folder `video_dir` set.
+    pub fn videos_dir(&self) -> Option<&std::path::Path> {
+        self.videos.as_deref()
+    }
+
     /// Draws every scene of `Game::store_scenes`, each from the session `run` would start, at every App Store
     /// display size the right way up for `Game::ORIENTATION`, into `out` with no window (see
     /// [`app_store::capture`]). Returns the files written.
@@ -643,7 +675,13 @@ impl<G: game::Game> Play<G> {
         &self,
         out: &std::path::Path,
     ) -> anyhow::Result<Vec<std::path::PathBuf>> {
-        runtime::app_store::capture::<G>(|| self.session(), &app_store::STORE_DISPLAYS, out)
+        let videos = self.videos.as_deref();
+        runtime::app_store::capture_in::<G>(
+            || self.session(),
+            &app_store::STORE_DISPLAYS,
+            out,
+            videos,
+        )
     }
 
     /// Draws every scene of `Game::store_scenes`, each from the session `run` would start, at every Google Play
@@ -652,7 +690,13 @@ impl<G: game::Game> Play<G> {
         &self,
         out: &std::path::Path,
     ) -> anyhow::Result<Vec<std::path::PathBuf>> {
-        runtime::app_store::capture::<G>(|| self.session(), &app_store::PLAY_STORE_DISPLAYS, out)
+        let videos = self.videos.as_deref();
+        runtime::app_store::capture_in::<G>(
+            || self.session(),
+            &app_store::PLAY_STORE_DISPLAYS,
+            out,
+            videos,
+        )
     }
 
     /// Draws the game's widgets (`Game::ui`) with the theme in this JSON file, reloading it whenever it is saved
@@ -732,7 +776,7 @@ impl<G: game::Game> Play<G> {
         }
         if let Some(json) = std::env::var_os(CLIP_ENV) {
             let request: ClipRequest = serde_json::from_str(&json.to_string_lossy())?;
-            println!("{}", request.run::<G>()?);
+            println!("{}", request.run_in::<G>(self.videos.as_deref())?);
             return Ok(());
         }
         #[cfg(feature = "store")]
@@ -776,7 +820,7 @@ impl<G: game::Game> Play<G> {
             ui: Some(self.ui_host()),
             launch: self.launch_driver(),
             services: self.take_services(),
-            videos: None,
+            videos: self.videos,
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

@@ -92,8 +92,22 @@ pub fn save_with<G: Game>(
     dir: &Path,
     quality: Option<game::render::Quality>,
 ) -> anyhow::Result<PathBuf> {
-    let shot = crate::screenshot::Screenshots::for_game::<G>(quality)
-        .and_then(|mut shots| shots.image(session, crate::screenshot::size_for(G::SCREEN)));
+    save_with_videos(session, dir, quality, None)
+}
+
+/// `save_with` with the game's video clips read from `videos` before the default folders.
+pub fn save_with_videos<G: Game>(
+    session: &Session<G>,
+    dir: &Path,
+    quality: Option<game::render::Quality>,
+    videos: Option<&Path>,
+) -> anyhow::Result<PathBuf> {
+    let shot = crate::screenshot::Screenshots::for_game::<G>(quality).and_then(|mut shots| {
+        if let Some(videos) = videos {
+            shots.video_dir(videos);
+        }
+        shots.image(session, crate::screenshot::size_for(G::SCREEN))
+    });
     let shot = match shot {
         Ok(image) => Some(image),
         Err(e) => {

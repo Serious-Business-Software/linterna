@@ -94,7 +94,20 @@ pub fn capture<G: Game>(
     displays: &[StoreDisplay],
     out: &Path,
 ) -> anyhow::Result<Vec<PathBuf>> {
+    capture_in(start, displays, out, None)
+}
+
+/// [`capture`] with the game's video clips read from `videos` before the default folders.
+pub fn capture_in<G: Game>(
+    start: impl Fn() -> anyhow::Result<Session<G>>,
+    displays: &[StoreDisplay],
+    out: &Path,
+    videos: Option<&Path>,
+) -> anyhow::Result<Vec<PathBuf>> {
     let mut shots = Screenshots::for_game::<G>(None)?;
+    if let Some(videos) = videos {
+        shots.video_dir(videos);
+    }
     let mut written = Vec::new();
     for (n, scene) in G::store_scenes().iter().enumerate() {
         anyhow::ensure!(

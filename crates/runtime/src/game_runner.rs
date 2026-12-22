@@ -260,6 +260,9 @@ struct GameRunner<G: Game> {
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     /// The clips of a game that has any.
     video: Option<crate::video::VideoHost>,
+    /// `PlayOptions.videos`, for bug report screenshots.
+    #[cfg(not(target_arch = "wasm32"))]
+    videos_dir: Option<std::path::PathBuf>,
     stats: FrameStats,
     prev: DrawList,
     curr: DrawList,
@@ -1311,7 +1314,12 @@ impl<G: Game> GameRunner<G> {
             && let Some(dir) = &self.bug_reports
         {
             let quality = self.gfx.as_ref().map(|g| g.composer.quality());
-            if let Err(e) = crate::bug_report::save_with(self.live.session(), dir, quality) {
+            if let Err(e) = crate::bug_report::save_with_videos(
+                self.live.session(),
+                dir,
+                quality,
+                self.videos_dir.as_deref(),
+            ) {
                 eprintln!("bug report not saved: {e:#}");
             }
             return;
@@ -1890,6 +1898,8 @@ fn play_configured<G: Game>(
         video: (!G::videos().is_empty()).then(|| {
             crate::video::VideoHost::new(opts.videos.as_deref(), G::videos(), G::TICK_RATE)
         }),
+        #[cfg(not(target_arch = "wasm32"))]
+        videos_dir: opts.videos,
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,

@@ -12355,3 +12355,13 @@ First failing test: `crates/runtime/tests/video_runner_wiring.rs`: `VideoHost::s
 Results: the 2 tests and the host tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass. No window was opened: playback in a real window is unchecked.
 
 Gate flags: none.
+
+## [VP-28] Expose video through linterna and captures
+
+Plan: `Play::video_dir` feeds the window, F9 reports, replay clips and store screenshots; the capture entry points gain `_in` variants; `linterna` re-exports the video module and the prelude gains the timeline types. The protected tests build `ClipRequest` and `GameCommand::Capture` field by field, so there is no new field or `--video-dir` flag: `ClipRequest::run_in` takes the folder and the tools use `LINTERNA_VIDEO_DIR`. The contract says so.
+
+First failing test: `crates/linterna/tests/video_facade.rs` (added to `tests/suite/main.rs`): `Play::video_dir`, `clip_frames_in`, `capture_in` and `save_with_videos` do not exist on the parent (compile errors).
+
+Results: `cargo test -p linterna -p runtime` passes with 0 failures; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p linterna --no-default-features` pass.
+
+Gate flags: none.
