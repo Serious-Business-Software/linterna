@@ -40,6 +40,8 @@ mod docs_paths;
 mod docs_reference;
 #[path = "../docs_snapshot.rs"]
 mod docs_snapshot;
+#[path = "../docs_snapshot_files.rs"]
+mod docs_snapshot_files;
 #[path = "../docs_style.rs"]
 mod docs_style;
 #[path = "../downstream.rs"]

@@ -1,6 +1,6 @@
 //! `cargo xtask docs snapshot`: copies the checked pages of one tag into the website repository.
 
-use crate::docs::{Scratch, workspace_version};
+use crate::docs::{Scratch, unique_temp, workspace_version};
 use anyhow::{Context, bail, ensure};
 use std::path::Path;
 use std::process::Command;
@@ -45,9 +45,20 @@ fn copy_pages(from: &Path, to: &Path, facts: &[(&str, &str)]) -> anyhow::Result<
     for e in std::fs::read_dir(from)? {
         let e = e?;
         let dest = to.join(e.file_name());
-        if e.path().is_dir() {
+        let kind = e.file_type()?;
+        ensure!(
+            !kind.is_symlink(),
+            "{} is a symlink; pages must be plain files",
+            e.path().display()
+        );
+        if kind.is_dir() {
             copy_pages(&e.path(), &dest, facts)?;
         } else {
+            ensure!(
+                dest.extension().is_some_and(|x| x == "md"),
+                "{} is not a .md page",
+                e.path().display()
+            );
             let mut text = std::fs::read_to_string(e.path())?;
             for (name, value) in facts {
                 text = text.replace(&format!("%%{name}%%"), value);
@@ -131,18 +142,24 @@ pub fn snapshot(
     );
     let rust = rust_version(&tree.path)?;
     let dest = site.join("content/en/docs").join(tag);
+    // Copy aside first, so a refused file leaves the site untouched.
+    let staging = unique_temp("docs-snapshot");
+    let facts = [
+        ("ENGINE_VERSION", version.as_str()),
+        ("RUST_VERSION", rust.as_str()),
+        ("TAG", tag),
+    ];
+    let copied = copy_pages(&pages, &staging, &facts);
+    if let Err(e) = copied {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e);
+    }
     if dest.exists() {
         std::fs::remove_dir_all(&dest)?;
     }
-    copy_pages(
-        &pages,
-        &dest,
-        &[
-            ("ENGINE_VERSION", &version),
-            ("RUST_VERSION", &rust),
-            ("TAG", tag),
-        ],
-    )?;
+    std::fs::create_dir_all(dest.parent().unwrap())?;
+    copy_pages(&staging, &dest, &[])?;
+    std::fs::remove_dir_all(&staging)?;
     update_versions(site, tag)
 }
 
