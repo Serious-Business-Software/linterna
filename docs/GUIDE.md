@@ -938,7 +938,16 @@ Then give the game a store:
 linterna::play::<MyGame>(config).store(linterna::store::on_device::<MyGame>()).run()
 ```
 
-For now a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build has no store yet and says that the shop is unavailable. Adapters for the App Store, Google Play and web payments are still to come. Each is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+In an iPhone, iPad or Mac app whose Xcode project has the `LinternaServices` framework, that is the App Store; see below. Elsewhere on a desktop a debug build gets the pretend store, which takes no money and asks how each purchase should end: bought, cancelled, declined, or waiting for a parent's approval. Manage subscription ends, refunds and approves. A release build without the App Store, and an iPhone or iPad app without the framework, say that the shop is unavailable. Adapters for Google Play and web payments are still to come. Each is a `linterna::store::StoreBackend`, and `linterna::store::conformance::check` runs the checks every one must pass.
+
+To sell through the App Store, say so in the game's manifest:
+
+```toml
+[package.metadata.linterna]
+services = ["store"]
+```
+
+`cargo xtask ios <game> --xcode` then adds the framework, which holds the only Swift in the app, and `cargo xtask release` does the same for the Mac App Store (a direct download cannot use the App Store). `cargo xtask store <game>` writes `Products.storekit` from `Game::products` and lists what is left to enter in App Store Connect. Write the project again after that, and pressing Run in Xcode buys from the file: no App Store Connect set-up, no network and no money. Sandbox and TestFlight purchases need the products in App Store Connect. A project generated before a change to the framework must be written again.
 
 In the browser, name the store in the game's entry: `web::GameEntry::new::<MyGame>(name, config).store(web::services::pretend::<MyGame>)`, and any other integration with `.services(|| vec![..])`. What the player bought is kept in the page's `localStorage`. Browser builds are always optimized, so the pretend store is in one only when you ask for it: `cargo xtask web garden --test-store` builds the sample's page in `dist/web/garden/`, with a banner that says nothing costs money. A game's own web crate turns on the feature `web/test-store` for that, and `cargo xtask release` and `cargo xtask bundle` refuse such a build. A release command of your own should call `devtools::web::refuse_pretend_store` too.
 

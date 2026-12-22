@@ -11941,3 +11941,9 @@ First failing test: `crates/devtools/tests/storekit_file.rs`, which does not com
 Results: the unit tests pass. In a throwaway copy of the garden sample in an iOS 27.1 simulator, with the file and project written by these commands, Xcode's test store listed all three products with their prices, and the unlock, the consumable and the subscription were each bought, recorded in the ledger and finished.
 
 Gate flags: none (the harness pair line needs none).
+
+## [HS-15c] The guide: selling through the App Store
+
+Plan: the guide still said a release build has no store. It now says how a game sells through the App Store and how to try it with `cargo xtask store`. Documentation only, so there is no failing test.
+
+Gate flags: `--no-test-reason "documentation only"`.
