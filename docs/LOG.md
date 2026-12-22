@@ -11947,3 +11947,13 @@ Gate flags: none (the harness pair line needs none).
 Plan: the guide still said a release build has no store. It now says how a game sells through the App Store and how to try it with `cargo xtask store`. Documentation only, so there is no failing test.
 
 Gate flags: `--no-test-reason "documentation only"`.
+
+## [HS-14c] A downgrade ends its buy
+
+Plan: review found that a purchase can return the transaction of another product. Buying the lower level of a subscription group hands back the one already held, which the ledger has, so the buy never ended and Buy and Restore stayed blocked until `PATIENCE_MS`, then the game heard `Failed`. After reporting that transaction, the framework now ends the request as pending, since the change takes effect at the next renewal.
+
+First failing test: `crates/devtools/tests/ios_store_downgrade.rs` finds no end for a purchase of another product in the Swift the project gets.
+
+Results: reproduced in an iOS 27.1 simulator with two levels in one group (the second buy repeated the first transaction and no `ended`), then checked again with the fix.
+
+Gate flags: none (the harness pair line needs none).

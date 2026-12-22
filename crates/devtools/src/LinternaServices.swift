@@ -135,7 +135,10 @@ public final class LinternaServices: NSObject, Sendable {
                 return ended(id, "failed")
             }
             switch try await product.purchase() {
-            case .success(.verified(let transaction)): bought(transaction)
+            case .success(.verified(let transaction)):
+                bought(transaction)
+                // A downgrade can hand back what is already held, which does not end this request.
+                if transaction.productID != id { ended(id, "pending") }
             case .userCancelled: ended(id, "cancelled")
             case .pending: ended(id, "pending")
             default: ended(id, "failed")
