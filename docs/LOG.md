@@ -12325,3 +12325,13 @@ First failing test: `crates/runtime/tests/video_director_rewind.rs`: `VideoDirec
 Results: the 5 tests and the director core tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-26] Prepare frames and audio on a worker
+
+Plan: `runtime::video::VideoWorker` owns a thread with one decoder per active clip that decodes requested frames into the shared cache, checks a clip's hash once, and refills attached `PcmSource`s every 5 ms. Failures go to the cache's queue.
+
+First failing test: `crates/runtime/tests/video_worker.rs`: `VideoWorker` does not exist on the parent (compile error).
+
+Results: the 3 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass.
+
+Gate flags: none.

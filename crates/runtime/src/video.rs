@@ -2,6 +2,7 @@
 //! names the web crate: the web player injects its own [`BytesOpener`].
 
 mod director;
+mod worker;
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -13,6 +14,7 @@ use video::{
 };
 
 pub use director::{VideoAudio, VideoDirector, VideoNotice, VideoTick};
+pub use worker::VideoWorker;
 
 /// The environment variable naming a videos folder.
 pub const VIDEO_DIR_ENV: &str = "LINTERNA_VIDEO_DIR";
@@ -354,6 +356,11 @@ impl VideoCache {
     /// Keeps a frame decoded elsewhere, closing the least recently used other clip when full.
     pub fn insert(&self, video: VideoId, frame: u32, rgba: FrameRgba) {
         lock(&self.inner).keep(video, frame, rgba, true);
+    }
+
+    /// The frame if it is cached; nothing is decoded.
+    fn peek(&self, video: VideoId, frame: u32) -> Option<FrameRgba> {
+        lock(&self.inner).hit(video, frame)
     }
 
     /// The failures, shared with the worker and the runner.
