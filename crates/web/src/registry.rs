@@ -230,6 +230,14 @@ pub fn built_in(name: &str) -> Option<GameEntry> {
         let garden = GameEntry::new::<Garden>("garden", "{}");
         return Some(garden.store(crate::services::pretend::<Garden>));
     }
+    #[cfg(feature = "video_demo")]
+    if name == "video_demo" {
+        use samples::video_demo::VideoDemo;
+        let default = include_str!("../../samples/video_demo.json");
+        let demo = GameEntry::new::<VideoDemo>("video_demo", default);
+        // No sounds of its own, but its clips have sound.
+        return Some(demo.sounds(|b| Ok(AudioPlayer::new(b, Default::default()))));
+    }
     let _ = name;
     None
 }

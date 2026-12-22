@@ -163,6 +163,8 @@ pub const GAMES: &[&str] = &[
     "teatime",
     #[cfg(feature = "garden")]
     "garden",
+    #[cfg(feature = "video_demo")]
+    "video_demo",
 ];
 
 /// DOM gesture events attached directly to the canvas to resume Web Audio synchronously (Safari requirement).
@@ -314,6 +316,9 @@ pub fn game_audio_player<B: audio::AudioBackend>(
         "pong" => Some(pong::sounds::audio_player(backend)),
         #[cfg(feature = "teatime")]
         "teatime" => Some(teatime::sounds::sounds().player(backend)),
+        // No sounds of its own, but its clips have sound.
+        #[cfg(feature = "video_demo")]
+        "video_demo" => Some(Ok(audio::AudioPlayer::new(backend, Default::default()))),
         _ => {
             let _ = backend;
             None

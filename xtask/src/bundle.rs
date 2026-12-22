@@ -302,6 +302,7 @@ pub fn stage_web_bundle(root: &Path, slug: &str) -> Result<PathBuf> {
         fs::copy(source.join(file), &dest)
             .with_context(|| format!("copying {file} from {}", source.display()))?;
     }
+    web::write_videos(root, game.name, &destination)?;
     if !copy_files.contains(&WEB_README_FILE) {
         fs::write(destination.join(WEB_README_FILE), WEB_README)?;
     }

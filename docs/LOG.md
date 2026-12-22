@@ -12445,3 +12445,13 @@ First failing test: `crates/web/tests/video_player.rs` (added to `tests/suite/ma
 Results: `cargo test -p web` passes; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass. The web player has not run in a browser.
 
 Gate flags: none.
+
+## [VP-35] Wire the web demo and xtask copy
+
+Plan: `video_demo` is a browser game: a `web` feature (on by default), a built-in registry entry whose audio player has no sounds of its own but carries the clips', and a page. `cargo xtask web` and the web bundle copy the manifest's clips into `videos/` beside the page. `bundle_games.rs` lists the web games exactly, so its list gains the demo.
+
+First failing test: `xtask/tests/web_videos.rs` (added to `tests/suite/main.rs`): `xtask::web::write_videos` does not exist on the parent.
+
+Results: `cargo test -p web` and the xtask web and bundle tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes; `cargo check --target wasm32-unknown-unknown -p web` passes, also with `--no-default-features --features video_demo`. The page has not run in a browser.
+
+Gate flags: `--allow-protected-edits crates/web/Cargo.toml --allow-protected-edits xtask/tests/bundle_games.rs`

@@ -318,6 +318,8 @@ mod web_pong_online_page;
 mod web_teatime_page;
 #[path = "../web_test_store.rs"]
 mod web_test_store;
+#[path = "../web_videos.rs"]
+mod web_videos;
 #[path = "../web_wasm_artifact.rs"]
 mod web_wasm_artifact;
 #[path = "../web_wasm_check.rs"]

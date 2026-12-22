@@ -31,6 +31,7 @@ pub mod web {
     const TEATIME_EMBED: &str = include_str!("../assets/teatime-embed.html");
     /// The script both Teatime pages share: it loads the module when Play is pressed and turns captions on.
     const TEATIME_SCRIPT: &str = include_str!("../assets/teatime.js");
+    const VIDEO_DEMO_PAGE: &str = include_str!("../assets/video_demo.html");
 
     pub fn page() -> &'static str {
         PAGE
@@ -65,7 +66,7 @@ pub mod web {
     }
 
     /// Every browser game `cargo xtask web` builds.
-    pub static GAMES: [WebGame; 5] = [
+    pub static GAMES: [WebGame; 6] = [
         WebGame {
             name: "pong",
             files: &[("index.html", PAGE)],
@@ -89,6 +90,10 @@ pub mod web {
         WebGame {
             name: "garden",
             files: &[("index.html", GARDEN_PAGE)],
+        },
+        WebGame {
+            name: "video_demo",
+            files: &[("index.html", VIDEO_DEMO_PAGE)],
         },
     ];
 
@@ -115,6 +120,15 @@ pub mod web {
         [game].into_iter().chain(store).collect()
     }
 
+    /// Copies the clips `name`'s manifest lists into `dir/videos/`, where its page fetches them; most games have
+    /// none.
+    pub fn write_videos(root: &Path, name: &str, dir: &Path) -> anyhow::Result<()> {
+        if name == "video_demo" {
+            devtools::assets::copy_videos(root, "samples", &dir.join("videos"))?;
+        }
+        Ok(())
+    }
+
     /// `cargo xtask web <game>`: one game's folder, `dist/web/<game>/`, with a module carrying only that game, whose
     /// shop is the pretend store with `test_store`.
     pub fn build_game(root: &Path, name: &str, test_store: bool) -> anyhow::Result<()> {
@@ -126,7 +140,8 @@ pub mod web {
             pages: game.files,
             out: &dir,
         };
-        devtools::web::build(root, &web)
+        devtools::web::build(root, &web)?;
+        write_videos(root, game.name, &dir)
     }
 
     /// `cargo xtask web`: every game's folder, all sharing one module that carries every game (quicker to build than one
@@ -150,6 +165,7 @@ pub mod web {
                 }
             }
             write_pages(game.files, &dir)?;
+            write_videos(root, game.name, &dir)?;
             println!("wrote {}", dir.display());
         }
         Ok(())

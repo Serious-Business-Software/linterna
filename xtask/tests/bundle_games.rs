@@ -72,7 +72,17 @@ fn valid_games_match_app_bundled_games_for_mac_and_web_games_for_web() {
     let web = valid_games(Target::Web);
     let expected_web: Vec<&str> = xtask::web::GAMES.iter().map(|g| g.name).collect();
     assert_eq!(web, expected_web);
-    assert_eq!(web, ["pong", "lantern", "playground", "teatime", "garden"]);
+    assert_eq!(
+        web,
+        [
+            "pong",
+            "lantern",
+            "playground",
+            "teatime",
+            "garden",
+            "video_demo"
+        ]
+    );
 }
 
 #[test]
