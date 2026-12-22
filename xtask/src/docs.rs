@@ -313,17 +313,74 @@ pub fn workspace_version(root: &Path) -> anyhow::Result<String> {
     )
 }
 
-/// `cargo xtask docs check`: prints the problems and returns whether there were none.
-pub fn run_check(site: &Path, root: &Path) -> anyhow::Result<bool> {
-    let version = workspace_version(root)?;
-    let problems = check_site(site, &version);
+/// A fresh path in the system temp folder, unique per call (the process id alone is shared by parallel tests).
+pub fn unique_temp(what: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let n = N.fetch_add(1, Ordering::SeqCst);
+    std::env::temp_dir().join(format!("{what}-{}-{nanos}-{n}", std::process::id()))
+}
+
+/// A detached git worktree of `repo` at `rev`, in the temp folder, removed when dropped.
+pub struct Scratch {
+    pub path: PathBuf,
+    repo: PathBuf,
+}
+
+impl Scratch {
+    pub fn at(repo: &Path, rev: &str) -> anyhow::Result<Scratch> {
+        let path = unique_temp("docs-tree");
+        let st = std::process::Command::new("git")
+            .current_dir(repo)
+            .args(["worktree", "add", "--detach", "-q"])
+            .arg(&path)
+            .arg(rev)
+            .env_remove("GIT_DIR")
+            .env_remove("GIT_WORK_TREE")
+            .status()?;
+        anyhow::ensure!(
+            st.success(),
+            "git worktree add {rev} failed in {}",
+            repo.display()
+        );
+        Ok(Scratch {
+            path,
+            repo: repo.to_path_buf(),
+        })
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::process::Command::new("git")
+            .current_dir(&self.repo)
+            .args(["worktree", "remove", "--force"])
+            .arg(&self.path)
+            .status();
+    }
+}
+
+/// `cargo xtask docs check`: checks the pages against the code of `repo` at `rev`, in a scratch worktree.
+/// Prints the problems and the unchecked blocks, and returns whether there were no problems.
+pub fn run_check(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<bool> {
+    let tree = Scratch::at(repo, rev)?;
+    let version = workspace_version(&tree.path)?;
+    let mut problems = check_site(site, &version);
+    let report = crate::docs_blocks::check_blocks(&read_pages(site), &tree.path);
+    problems.extend(report.problems);
     for p in &problems {
         println!("{p}");
     }
+    for u in &report.unchecked {
+        println!("unchecked: {u}");
+    }
     println!(
-        "docs check: {} problem(s) in {}",
+        "docs check: {} problem(s), {} unchecked block(s), against {rev} (version {version})",
         problems.len(),
-        PathBuf::from(site).display()
+        report.unchecked.len()
     );
     Ok(problems.is_empty())
 }

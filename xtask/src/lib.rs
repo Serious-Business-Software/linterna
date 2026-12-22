@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod docs;
+pub mod docs_blocks;
 pub mod fonts;
 
 pub use devtools::{

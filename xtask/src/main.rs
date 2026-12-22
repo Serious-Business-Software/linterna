@@ -20,9 +20,12 @@ enum DocsCommand {
         /// The pages folder (default docs/site).
         #[arg(long)]
         site: Option<PathBuf>,
-        /// The checkout whose code the pages describe (default this one); its Cargo.toml gives the version.
+        /// The repository whose code the pages describe (default this one).
         #[arg(long)]
         root: Option<PathBuf>,
+        /// The revision to check them against, in a scratch worktree (default HEAD); a tag for a release.
+        #[arg(long, default_value = "HEAD")]
+        tag: String,
     },
 }
 
@@ -243,9 +246,10 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Docs { command } => {
             let here = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             match command {
-                DocsCommand::Check { site, root } => {
+                DocsCommand::Check { site, root, tag } => {
                     let site = site.unwrap_or_else(|| here.join("docs/site"));
-                    xtask::docs::run_check(&site, &root.unwrap_or_else(|| here.to_path_buf()))?
+                    let root = root.unwrap_or_else(|| here.to_path_buf());
+                    xtask::docs::run_check(&site, &root, &tag)?
                 }
             }
         }
