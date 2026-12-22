@@ -15,6 +15,7 @@
 - Prerequisite: Track 1 (`2026-12-22-3d-track-1-fixed-math.md`, `D3-1` to `D3-7`) merged to `develop`.
 - Every step changes at most **300 lines** of non-test Rust/WGSL engine source (600 lines in `samples`), with zero edits to existing frozen `.rs` test files.
 - Every new WGSL shader in `crates/render` must pass `render::shader::portable_violations` (`naga` translation to WebGL2 GLSL ES 3.00, `<= 8` inter-stage `@location`s, `<= 4` bind groups, uniform buffers only, shift-mask byte unpacking).
+- **The `d3` feature:** 3D code in `render_core` (`frame3d`, `mesh3d_gen`), `render` (`d3`, its shaders and `Capturer` 3D methods) and `runtime` (3D presentation) is behind a non-default `d3` feature in each crate, added in `[R3-3]`, `[R3-5a]` and `[R3-11a]`, and forwarded by `linterna` (`[R3-11b]`) and `samples` (`[R3-12]`). The types in `game::d3` and the `GameFrame` list fields are always compiled. A test file that uses gated code starts with `#![cfg(feature = "d3")]`; the gate runs each crate with its extra features on, so these tests always run there.
 - When `DrawList3d` is empty, `GameFrame` takes the exact existing 2D path with zero depth-texture allocations and byte-identical 2D golden PNGs.
 - All crates with non-empty `default` features (`linterna`, `runtime`, `samples`) must continue passing `cargo check -p <name> --no-default-features`.
 - No em dashes or emojis anywhere.
@@ -29,7 +30,7 @@
 
 ## File Structure
 
-- Create: `crates/game/src/d3/mod.rs`, `crates/game/src/d3/camera.rs`, `crates/game/src/d3/draw.rs`, `crates/game/src/d3/pointer.rs`, `crates/game/src/d3/spatial.rs`
+- Create: `crates/game/src/serde_3d.rs`, `crates/game/src/d3/mod.rs`, `crates/game/src/d3/camera.rs`, `crates/game/src/d3/draw.rs`, `crates/game/src/d3/pointer.rs`, `crates/game/src/d3/spatial.rs`
 - Modify: `crates/game/src/lib.rs`, `crates/game/src/shell.rs`
 - Modify: `crates/port/src/lib.rs`
 - Create: `crates/render_core/src/frame3d.rs`, `crates/render_core/src/mesh3d_gen.rs`
@@ -38,7 +39,59 @@
 - Modify: `crates/render/src/compose.rs`, `crates/render/src/capture.rs`, `crates/render/src/lib.rs`
 - Modify: `crates/runtime/src/input/mod.rs`, `crates/runtime/src/input/desktop/mod.rs`, `crates/runtime/src/input/desktop/window.rs`, `crates/runtime/src/input/state.rs`, `crates/runtime/src/rewind.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`
 - Modify: `crates/web/src/player.rs`, `crates/linterna/src/lib.rs`, `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`
+- Modify (protected, for the `d3` feature): `crates/{render_core,render,runtime,linterna,samples,app}/Cargo.toml`
 - Create: `crates/samples/src/tactics_25d.rs`, `crates/samples/src/arena_3d.rs`, `crates/samples/src/bin/tactics_25d.rs`, `crates/samples/src/bin/arena_3d.rs`
+
+---
+
+### Task 0: Serde and Schema Helpers for the 3D Fixed-Point Types (`[R3-0]`)
+
+`Game::State` must be `Serialize`, and `fixed` has no dependencies, so the 3D types get helper modules in `game`, as `WorldPos` has in `game::serde_pos`. Every later 3D state type (`Character3dState`, `AnimState3d`, `FixedPhysics3d` checkpoints, `EventPosition3d`) uses them.
+
+**Files:**
+- Create: `crates/game/src/serde_3d.rs`
+- Modify: `crates/game/src/lib.rs`
+- Test: `crates/game/tests/serde_3d.rs`, `crates/game/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `WorldPos3`, `Vec3Fx`, `QuatFx::{components_q30, from_q30_exact}`
+- Produces: `game::{serde_pos3, serde_vec3, serde_quat}` for `#[serde(with = "...")]`, with `WorldPos3Schema`, `Vec3FxSchema` and `QuatFxSchema` for `#[schemars(with = "...")]`. Positions are `{ "chunk": [x, y, z], "local": [x, y, z] }` with raw `i32` locals and rebase on load; vectors are `[x, y, z]` raw `i32`; quaternions are `[x, y, z, w]` raw Q2.30, and loading one that is not a canonical unit quaternion is an error
+
+- [ ] **Step 1: Write failing test `crates/game/tests/serde_3d.rs` and append `mod serde_3d` to `crates/game/tests/suite/main.rs`**
+
+```rust
+use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+struct Body {
+    #[serde(with = "game::serde_pos3")]
+    pos: WorldPos3,
+    #[serde(with = "game::serde_vec3")]
+    vel: Vec3Fx,
+    #[serde(with = "game::serde_quat")]
+    rot: QuatFx,
+}
+
+#[test]
+fn positions_vectors_and_quaternions_round_trip_exactly() {
+    let body = Body {
+        pos: WorldPos3 { chunk: [-3, 0, 7], local: [Fx::ONE, Fx::ZERO, Fx(5)] },
+        vel: Vec3Fx::new(Fx(-1), Fx(i32::MAX), Fx(i32::MIN)),
+        rot: QuatFx::from_axis_angle(Vec3Fx::Y, Angle::from_degrees(37)),
+    };
+    let text = serde_json::to_string(&body).unwrap();
+    assert_eq!(serde_json::from_str::<Body>(&text).unwrap(), body);
+    let mut bad = serde_json::to_value(&body).unwrap();
+    bad["rot"] = serde_json::json!([0, 0, 0, 0]);
+    assert!(serde_json::from_value::<Body>(bad).is_err());
+}
+```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p game --test game_tests -- serde_3d::`, expect FAIL to compile**
+- [ ] **Step 3: Implement `serde_3d.rs` after the pattern of `serde_pos.rs` (`<= 120` lines)**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p game && cargo clippy -p game --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[R3-0] Add serde helpers for WorldPos3, Vec3Fx and QuatFx`**
 
 ---
 
@@ -54,35 +107,41 @@
 - Produces:
   - `pub enum Projection3d { Perspective { fov_y: Angle, near: Fx, far: Fx }, Orthographic { half_height: Fx, near: Fx, far: Fx } }`
   - `pub struct Camera3d { pub eye: WorldPos3, pub orientation: QuatFx, pub projection: Projection3d, pub viewport: Viewport }` with `Camera3d::look_at(eye: WorldPos3, target: WorldPos3, up: Vec3Fx, projection: Projection3d) -> Camera3d`
-  - `pub struct ModelPack { pub blobs: &'static [&'static [u8]] }`, `#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Mesh3dId { pub pack: &'static ModelPack, pub index: u16 }`
+  - `pub struct ModelPack { pub blobs: &'static [&'static [u8]] }`, `#[derive(Clone, Copy)] pub struct Mesh3dId { pub pack: &'static ModelPack, pub index: u16 }` with hand-written `PartialEq` (`std::ptr::eq(self.pack, other.pack) && self.index == other.index`), `Eq`, `Hash` (pack address and index) and `Debug` (index only), as `SpriteId` does, so pairing items each frame never reads the packed model bytes
   - `pub struct Pose3d { pub pos: WorldPos3, pub rot: QuatFx }`, `Primitive3d`, `AlphaMode3d`, `Shading3d`, `Material3d`, `BillboardMode`, `Light3dKind`, `Sky3d`, `Fog3d`, `Tonemap3d`, `Environment3d`
-  - `pub enum DrawItem3d { Primitive { .. }, Mesh { pose, scale, mesh: Mesh3dId, submesh: Option<u16>, material_override, cast_shadows }, SkinnedMesh { pose, scale, mesh: Mesh3dId, submesh_mask: u64, skin_pose: SkinPoseId, morph_weights: MorphWeightsId, material_override, cast_shadows }, Billboard { .. }, TileExtrusion { .. }, HeightField { .. }, Light { .. } }`
-  - `pub struct DrawList3d` (`pub const EMPTY: DrawList3d`, `new`, `clear`, `is_empty`, `set_camera(Camera3d)`, `add_camera(Camera3d)` up to 4 viewports, `cameras(&self) -> &[Camera3d]`, `set_environment(Environment3d)`, `push(&mut self, id: u32, item: DrawItem3d)` storing `(id, false, item)`, `push_snapped(&mut self, id: u32, item: DrawItem3d)` storing `(id, true, item)`, `push_skin_pose(&mut self, &[Affine3]) -> SkinPoseId`, `push_morph_weights(&mut self, &[(u16, Fx)]) -> MorphWeightsId`, `items(&self) -> &[(u32, bool, DrawItem3d)]`)
+  - `pub enum DrawItem3d { Primitive { .. }, Mesh { pose, scale, mesh: Mesh3dId, submesh: Option<u16>, material_override, cast_shadows }, SkinnedMesh { pose, scale, mesh: Mesh3dId, group_mask: u64, skin_pose: SkinPoseId, morph_weights: MorphWeightsId, material_override, cast_shadows }, Billboard { .. }, TileExtrusion { .. }, HeightField { .. }, Light { .. } }`
+  - `pub struct DrawList3d` (`pub const EMPTY: DrawList3d`, `new`, `clear`, `is_empty`, `set_camera(Camera3d)`, `add_camera(Camera3d)` up to 4 viewports, `cameras(&self) -> &[Camera3d]`, `set_environment(Environment3d)`, `push(&mut self, id: u32, item: DrawItem3d)` storing `(id, false, item)`, `push_snapped(&mut self, id: u32, item: DrawItem3d)` storing `(id, true, item)`, `push_skin_pose(&mut self, &[Affine3]) -> SkinPoseId`, `push_morph_weights(&mut self, &[(u16, Fx)]) -> MorphWeightsId`, `skin_pose(&self, SkinPoseId) -> &[Affine3]`, `morph_weights(&self, MorphWeightsId) -> &[(u16, Fx)]`, `items(&self) -> &[(u32, bool, DrawItem3d)]`)
   - Default bodies on `Game::{view, draw, draw_3d, draw_3d_with, ghost_3d}`
 
 - [ ] **Step 1: Write failing test `crates/game/tests/draw_3d_api.rs` and append `mod draw_3d_api` to `crates/game/tests/suite/main.rs`**
 
 ```rust
 use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
-use game::d3::{DrawItem3d, DrawList3d, Material3d, Pose3d, Primitive3d};
+use game::d3::{DrawItem3d, DrawList3d, Material3d, Mesh3dId, ModelPack, Pose3d, Primitive3d};
 use game::session::Session;
 use game::{Color, ConfigError, Game, Inputs, StateHasher, TickCtx};
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct Cube {
+    #[serde(with = "game::serde_pos3")]
+    pos: WorldPos3,
+}
 
 struct CubeGame;
 impl Game for CubeGame {
     type Config = ();
-    type State = WorldPos3;
+    type State = Cube;
     const NAME: &'static str = "cube_3d";
     const TICK_RATE: u32 = 60;
-    fn init(_: &(), _: u32) -> Result<WorldPos3, ConfigError> { Ok(WorldPos3::ORIGIN) }
-    fn tick(s: &mut WorldPos3, _: &Inputs, _: &mut TickCtx) { *s = s.offset(Vec3Fx::NEG_Z); }
-    fn hash(s: &WorldPos3, h: &mut StateHasher) {
-        for c in s.chunk { h.write_i32(c); }
-        for l in s.local { h.write_fx(l); }
+    fn init(_: &(), _: u32) -> Result<Cube, ConfigError> { Ok(Cube { pos: WorldPos3::ORIGIN }) }
+    fn tick(s: &mut Cube, _: &Inputs, _: &mut TickCtx) { s.pos = s.pos.offset(Vec3Fx::NEG_Z); }
+    fn hash(s: &Cube, h: &mut StateHasher) {
+        for c in s.pos.chunk { h.write_i32(c); }
+        for l in s.pos.local { h.write_fx(l); }
     }
-    fn draw_3d(s: &WorldPos3, out: &mut DrawList3d) {
+    fn draw_3d(s: &Cube, out: &mut DrawList3d) {
         out.push(1, DrawItem3d::Primitive {
-            pose: Pose3d { pos: *s, rot: QuatFx::IDENTITY },
+            pose: Pose3d { pos: s.pos, rot: QuatFx::IDENTITY },
             scale: Vec3Fx::ONE,
             shape: Primitive3d::Box,
             material: Material3d::pbr(Color::White),
@@ -99,6 +158,11 @@ fn pure_3d_game_needs_no_2d_boilerplate_and_defaults_non_plastic_roughness() {
     CubeGame::draw_3d(session.state(), &mut list);
     assert_eq!(list.items().len(), 1);
     assert_eq!(Material3d::pbr(Color::White).roughness, 180);
+    // Equality is by pack address: equal bytes in another pack are another mesh.
+    static A: ModelPack = ModelPack { blobs: &[&[1, 2, 3]] };
+    static B: ModelPack = ModelPack { blobs: &[&[1, 2, 3]] };
+    assert_eq!(Mesh3dId { pack: &A, index: 0 }, Mesh3dId { pack: &A, index: 0 });
+    assert_ne!(Mesh3dId { pack: &A, index: 0 }, Mesh3dId { pack: &B, index: 0 });
 }
 ```
 
@@ -156,12 +220,13 @@ fn view_plane_ray_hits_same_world_point_across_aspect_ratios() {
         Vec3Fx::Y,
         Projection3d::Perspective { fov_y: Angle::from_degrees(90), near: Fx::ratio(1, 10), far: Fx::from_int(100) },
     );
-    let plane_pos = WorldPos::from_units(Fx::ratio(2, 5), Fx::ratio(1, 5));
+    let plane_pos = WorldPos::from_units(Fx::ratio(1, 2), Fx::ratio(1, 4)); // exact in Q16.16
     let (origin, ray) = persp.view_plane_ray(plane_pos, Fx::from_int(50)).unwrap();
     assert_eq!(origin, WorldPos3::ORIGIN);
     let [dx, dy, dz] = ray.dir_q30.map(i64::from);
-    assert!((dx * 10 - (-dz) * 4).abs() <= 32);
-    assert!((dy * 10 - (-dz) * 2).abs() <= 32);
+    // One Q16.16 unit of error in tan(fov / 2) moves these by about 1 << 14.
+    assert!((dx * 2 - (-dz)).abs() <= 1 << 15);
+    assert!((dy * 4 - (-dz)).abs() <= 1 << 15);
 
     let ortho = Camera3d::look_at(
         WorldPos3::ORIGIN,
@@ -170,7 +235,7 @@ fn view_plane_ray_hits_same_world_point_across_aspect_ratios() {
         Projection3d::Orthographic { half_height: Fx::from_int(5), near: Fx::ZERO, far: Fx::from_int(100) },
     );
     let (o_origin, o_ray) = ortho.view_plane_ray(plane_pos, Fx::from_int(50)).unwrap();
-    assert_eq!(o_origin, WorldPos3::from_units(Fx::from_int(2), Fx::ONE, Fx::ZERO));
+    assert_eq!(o_origin, WorldPos3::from_units(Fx::ratio(5, 2), Fx::ratio(5, 4), Fx::ZERO));
     assert_eq!(o_ray.dir_q30, [0, 0, -(1 << 30)]);
 }
 
@@ -221,12 +286,14 @@ git commit -m "[R3-2] Add Camera3d ray unprojection, PointerMode3d, LookTracker,
 **Files:**
 - Modify: `crates/port/src/lib.rs`
 - Create: `crates/render_core/src/mesh3d_gen.rs`
-- Modify: `crates/render_core/src/lib.rs`
+- Modify: `crates/render_core/src/lib.rs`, `crates/render_core/Cargo.toml`
 - Test: `crates/render_core/tests/mesh3d_gen.rs`
+- Gate flag: `--allow-protected-edits crates/render_core/Cargo.toml`
 
 **Interfaces:**
 - Consumes: `game::d3::Primitive3d`, `Fx`
 - Produces:
+  - `render_core` feature `d3 = []` gating `mesh3d_gen` and, from `[R3-4]`, `frame3d`
   - `port::Features::{pub d3: bool, pub shadow_maps_3d: bool}` (`CanvasRenderer` keeps both `false`)
   - `#[repr(C)] pub struct Vertex3d { pub pos: [f32; 3], pub normal: [f32; 3], pub uv: [f32; 2], pub tangent: [f32; 4] }` (`bytemuck::Pod, Zeroable`, 48 bytes)
   - `pub struct GeneratedMesh3d { pub vertices: Vec<Vertex3d>, pub indices: Vec<u16> }`
@@ -235,6 +302,8 @@ git commit -m "[R3-2] Add Camera3d ray unprojection, PointerMode3d, LookTracker,
 - [ ] **Step 1: Write failing test `crates/render_core/tests/mesh3d_gen.rs`**
 
 ```rust
+#![cfg(feature = "d3")]
+
 use fixed::Fx;
 use game::d3::Primitive3d;
 use port::{CanvasRenderer, Renderer, soft::SoftCanvas};
@@ -274,7 +343,7 @@ fn all_greybox_primitives_wind_ccw_outward_and_canvas_reports_no_3d() {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 cargo test -p render_core --test mesh3d_gen`
+Run: `CARGO_INCREMENTAL=0 cargo test -p render_core --features d3 --test mesh3d_gen`
 Expected: FAIL to compile.
 
 - [ ] **Step 3: Implement `port::Features` flags and `mesh3d_gen.rs`**
@@ -283,13 +352,13 @@ Keep `mesh3d_gen.rs` under 240 lines using shared ring/lat-long helpers for `Sph
 
 - [ ] **Step 4: Run tests across `render_core` and `port`**
 
-Run: `CARGO_INCREMENTAL=0 cargo test -p render_core -p port && cargo clippy -p render_core -p port --all-targets -- -D warnings`
+Run: `CARGO_INCREMENTAL=0 cargo test -p render_core -p port --features d3 && cargo clippy -p render_core -p port --features d3 --all-targets -- -D warnings`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/port/src/lib.rs crates/render_core/src/mesh3d_gen.rs crates/render_core/src/lib.rs crates/render_core/tests/mesh3d_gen.rs
+git add crates/port/src/lib.rs crates/render_core/Cargo.toml crates/render_core/src/mesh3d_gen.rs crates/render_core/src/lib.rs crates/render_core/tests/mesh3d_gen.rs
 git commit -m "[R3-3] Add port 3D feature flags and CCW greybox primitive mesh generator"
 ```
 
@@ -306,16 +375,19 @@ git commit -m "[R3-3] Add port 3D feature flags and CCW greybox primitive mesh g
 - Consumes: `DrawList3d`, `Camera3d`, `WorldPos3`, `QuatFx`, `Frustum3`
 - Produces:
   - `GameFrame<'a>` fields `pub prev_3d: &'a DrawList3d, pub curr_3d: &'a DrawList3d` (`GameFrame::still` sets both to `&DrawList3d::EMPTY`; new `GameFrame::still_3d` and `GameFrame::has_3d(&self) -> bool`)
-  - `pub struct Frame3d` (`camera_view_proj: [[f32; 4]; 4]`, `camera_rot: [[f32; 4]; 4]`, `opaque_draws: Vec<Instance3d>`, `transparent_draws: Vec<Instance3d>` sorted back-to-front by camera-space `-z`, `billboards: Vec<BillboardInstance3d>`, `lights: LightsUniform3d`, `env: EnvUniform3d`)
-  - `pub fn build_frame_3d(prev: &DrawList3d, curr: &DrawList3d, alpha: f32, aspect: f32) -> Option<Frame3d>`
+  - `pub struct Frame3d` (`viewport_px: [u32; 4]`, `camera_view_proj: [[f32; 4]; 4]`, `camera_rot: [[f32; 4]; 4]`, `opaque_draws: Vec<Instance3d>`, `transparent_draws: Vec<Instance3d>` sorted back-to-front by camera-space `-z`, `billboards: Vec<BillboardInstance3d>`, `lights: LightsUniform3d`, `env: EnvUniform3d`)
+  - `pub fn build_frame_3d(prev: &DrawList3d, curr: &DrawList3d, alpha: f32, aspect: f32) -> Option<Frame3d>` for camera 0 filling the target
+  - `pub fn build_frames_3d(prev: &DrawList3d, curr: &DrawList3d, alpha: f32, target: [u32; 2]) -> Vec<Frame3d>`, one per camera in `curr.cameras()` order: each has its own `viewport_px: [u32; 4]`, the aspect of that rectangle, its own culling, camera-relative offsets and transparent sort; the renderer uses this one
 
 - [ ] **Step 1: Write failing test `crates/render_core/tests/frame3d_interp.rs`**
 
 ```rust
+#![cfg(feature = "d3")]
+
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::Color;
 use game::d3::{Camera3d, DrawItem3d, DrawList3d, Material3d, Pose3d, Primitive3d, Projection3d};
-use render_core::frame3d::build_frame_3d;
+use render_core::frame3d::{build_frame_3d, build_frames_3d};
 
 #[test]
 fn frame3d_camera_relative_positions_stay_submillimetre_far_from_origin() {
@@ -338,11 +410,27 @@ fn frame3d_camera_relative_positions_stay_submillimetre_far_from_origin() {
     let frame = build_frame_3d(&prev, &curr, 0.25, 16.0 / 9.0).expect("active 3D frame");
     assert!((frame.opaque_draws[0].cam_rel_pos[2] - (-4.125)).abs() < 1e-4);
 }
+
+#[test]
+fn each_split_screen_camera_gets_its_own_frame() {
+    let (left, right) = split_screen_cameras(); // full-height halves; the right eye is 3 m east of the left
+    let mut list = DrawList3d::new();
+    list.set_camera(left);
+    list.add_camera(right);
+    list.push(1, box_at(WorldPos3::from_units(Fx::ZERO, Fx::ZERO, Fx::from_int(-5))));
+    let frames = build_frames_3d(&list, &list, 0.0, [320, 180]);
+    assert_eq!(frames.len(), 2);
+    assert_eq!((frames[0].viewport_px, frames[1].viewport_px), ([0, 0, 160, 180], [160, 0, 160, 180]));
+    let x = |i: usize| frames[i].opaque_draws[0].cam_rel_pos[0];
+    assert!((x(0) - x(1) - 3.0).abs() < 1e-4);
+}
 ```
+
+Write `split_screen_cameras` and `box_at` as private helpers in the same file.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 cargo test -p render_core --test frame3d_interp`
+Run: `CARGO_INCREMENTAL=0 cargo test -p render_core --features d3 --test frame3d_interp`
 Expected: FAIL to compile.
 
 - [ ] **Step 3: Implement `frame3d.rs` and additive `GameFrame` fields**
@@ -351,7 +439,7 @@ Compute `camera.eye` first (interpolating `prev.cameras()` to `curr.cameras()` p
 
 - [ ] **Step 4: Run tests across `render_core`, `port`, and `render`**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core -p port && cargo check --workspace`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core -p port --features d3 && cargo check --workspace`
 Expected: PASS; every existing `GameFrame::still` test compiles unchanged.
 
 - [ ] **Step 5: Commit**
@@ -367,17 +455,21 @@ git commit -m "[R3-4] Add camera-relative Frame3d interpolation and GameFrame 3D
 
 **Files:**
 - Create: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/pipelines.rs`
-- Modify: `crates/render/src/lib.rs`
+- Modify: `crates/render/src/lib.rs`, `crates/render/Cargo.toml`
+- Gate flag: `--allow-protected-edits crates/render/Cargo.toml`
 - Test: `crates/render/tests/d3_pipeline_init.rs`, `crates/render/tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `GeneratedMesh3d`, `Gpu`, `Vertex3d`
 - Produces:
+  - `render` feature `d3 = ["render_core/d3"]` gating `render::d3` and everything that calls it
   - `pub struct Renderer3d` owning lazily-sized `Depth24Plus` attachment, uploaded 7-primitive vertex/index + wireframe `LineList` edge-index caches, uniform buffers (camera, lights, material), and bind group layouts (kept under 220 lines)
 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_pipeline_init.rs` and append `mod d3_pipeline_init` to `crates/render/tests/suite/main.rs`**
 
 ```rust
+#![cfg(feature = "d3")]
+
 use render::d3::Renderer3d;
 use render::gpu::Gpu;
 use render::pipeline::OFFSCREEN_FORMAT;
@@ -390,9 +482,9 @@ fn renderer3d_initializes_on_headless_gpu_without_allocating_depth_until_used() 
 }
 ```
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_pipeline_init::`, expect FAIL**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pipeline_init::`, expect FAIL**
 - [ ] **Step 3: Implement `crates/render/src/d3/{mod,pipelines}.rs` (`<= 220` lines)**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_pipeline_init:: && cargo clippy -p render --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pipeline_init:: && cargo clippy -p render --features d3 --all-targets -- -D warnings`, expect PASS**
 - [ ] **Step 5: Commit `[R3-5a] Add Renderer3d GPU primitive caches and Depth24Plus attachment state`**
 
 ---
@@ -413,6 +505,8 @@ fn renderer3d_initializes_on_headless_gpu_without_allocating_depth_until_used() 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_primitives_capture.rs` and append `mod d3_primitives_capture` to `crates/render/tests/suite/main.rs`**
 
 ```rust
+#![cfg(feature = "d3")]
+
 use render::capture::Capturer;
 use render::d3::SHADERS_3D_WGSL;
 
@@ -429,9 +523,9 @@ fn portable_3d_shader_occludes_by_hardware_depth_regardless_of_push_order() {
 }
 ```
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_primitives_capture::`, expect FAIL**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_primitives_capture::`, expect FAIL**
 - [ ] **Step 3: Implement `d3/shaders.wgsl` and draw recording in `d3/mod.rs`, `compose.rs`, and `capture.rs` (`<= 240` lines)**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_primitives_capture:: && cargo clippy -p render --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_primitives_capture:: && cargo clippy -p render --features d3 --all-targets -- -D warnings`, expect PASS**
 - [ ] **Step 5: Commit `[R3-5b] Render depth-buffered 3D greybox primitives through portable WGSL`**
 
 ---
@@ -451,7 +545,7 @@ fn portable_3d_shader_occludes_by_hardware_depth_regardless_of_push_order() {
 
 Assert `render::shader::portable_violations(render::d3::SHADERS_3D_WGSL).is_empty()`, render a glossy `Primitive3d::Sphere` (`roughness: 32`) vs a matte `Primitive3d::Sphere` (`roughness: 230`) under a directional key light via `Capturer::capture_3d` asserting peak highlight luma exceeds the matte sphere by at least `35`, and render a `Shading3d::Toon` sphere asserting quantized diffuse band steps across its lit hemisphere.
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_pbr_and_toon::`, expect FAIL**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pbr_and_toon::`, expect FAIL**
 - [ ] **Step 3: Implement GGX PBR, 8-light uniform loop, hemisphere ambient, and `Toon` mode in `shaders.wgsl`**
 - [ ] **Step 4: Run tests and clippy, expect PASS**
 - [ ] **Step 5: Commit `[R3-6a] Add GGX PBR, 8-light uniform array, hemisphere ambient, and Toon shading`**
@@ -474,7 +568,7 @@ Assert `render::shader::portable_violations(render::d3::SHADERS_3D_WGSL).is_empt
 
 Assert `render::shader::portable_violations(render::d3::TONEMAP_3D_WGSL).is_empty()`, render a scene with `Sky3d::Gradient`, exponential `Fog3d`, `Tonemap3d::AgX`, an overbright (`intensity = 8.0`) red-orange lit foreground sphere, and a far grey box (`z = -40`), asserting top-row sky pixels match the zenith gradient, the far box blends toward the fog color, and the overbright highlight desaturates smoothly without harsh `[255, 0, 0]` single-channel clipping.
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_sky_fog_tonemap::`, expect FAIL**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_sky_fog_tonemap::`, expect FAIL**
 - [ ] **Step 3: Implement sky pass, fog, and `tonemap.wgsl` HDR-to-sRGB resolve**
 - [ ] **Step 4: Run tests and clippy, expect PASS**
 - [ ] **Step 5: Commit `[R3-6b] Add 3D sky pass, atmospheric fog, and portable AgX/ACES tonemapping`**
@@ -499,7 +593,7 @@ Assert `shadow.wgsl` passes `portable_violations`, and a pillar with `cast_shado
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_shadows::`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_shadows::`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement directional shadow map pass and 4-tap PCF sampling**
@@ -508,7 +602,7 @@ Use `wgpu::DepthBiasState { constant: 2, slope_scale: 2.0, clamp: 0.0 }` plus wo
 
 - [ ] **Step 4: Run tests and clippy**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_shadows:: && cargo clippy -p render --all-targets -- -D warnings`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_shadows:: && cargo clippy -p render --features d3 --all-targets -- -D warnings`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -538,7 +632,7 @@ Include `cutout_billboard_discards_transparent_texels_in_depth_and_shadow`: plac
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_billboard_25d::`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_billboard_25d::`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement `billboard.wgsl` and 2.5D atlas binding in `Renderer3d`**
@@ -547,7 +641,7 @@ Reuse `SpriteRenderer`'s uploaded `atlas_view` (and GL 2D layer fallback where n
 
 - [ ] **Step 4: Run tests and clippy**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_billboard_25d:: && cargo clippy -p render --all-targets -- -D warnings`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_billboard_25d:: && cargo clippy -p render --features d3 --all-targets -- -D warnings`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -577,7 +671,7 @@ Assert a 4x4 stepped `TileExtrusion` builds zero internal faces between equal-he
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_tile_extrusion::`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_tile_extrusion::`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement `terrain.rs` mesh builder and `(id, revision)` GPU cache**
@@ -586,7 +680,7 @@ Evict stale `(id, revision)` entries unused for 2 consecutive frames so memory s
 
 - [ ] **Step 4: Run tests and clippy**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_tile_extrusion:: && cargo clippy -p render --all-targets -- -D warnings`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_tile_extrusion:: && cargo clippy -p render --features d3 --all-targets -- -D warnings`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -611,25 +705,25 @@ git commit -m "[R3-9] Add cached 3D TileExtrusion and HeightField terrain render
   - `pub enum CapturePass3d { Color, Depth, WorldNormal, ObjectId, Wireframe }` (`Wireframe` rendered via portable `wgpu::PrimitiveTopology::LineList` edge index buffers, never non-portable `PolygonMode::Line`)
   - `pub struct DepthReadback { pub image: RgbaImage, pub depth_metres: Vec<f32>, pub near: f32, pub far: f32 }`
   - `pub struct IdReadback { pub image: RgbaImage, pub ids: Vec<Option<u32>> }`
-  - `Capturer::{capture_pass_3d, capture_depth_3d, capture_ids_3d}` and deterministic `draw_id_to_rgb(id: u32) -> [u8; 3]`
+  - `Capturer::{capture_pass_3d, capture_depth_3d, capture_ids_3d}` (`ids` holds the full `u32` draw IDs) and deterministic `draw_id_to_rgb(id: u32) -> [u8; 3]`
   - Non-clearing `wgpu::LoadOp::Load` 2D `Space::Screen` HUD/UI/text overlay pass in `Composer`/`SpriteRenderer` preserving the tonemapped 3D scene beneath it, and skipping `Pass::Camera` (and 2D `Lighting::record` ambient multiplication) whenever `frame.has_3d()` and 2D `Space::World` is empty so `Game::ambient < 255` never double-darkens the tonemapped 3D colour buffer
 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_hud_and_aovs.rs` and append `mod d3_hud_and_aovs` to `crates/render/tests/suite/main.rs`**
 
-Include `empty_3d_list_keeps_2d_capture_byte_identical`, assert a `Space::Screen` HUD rectangle + text label composites over a 3D box with `frame.ambient = 64` without clearing or 2D-ambient-darkening the 3D box pixels around the HUD, and assert all four diagnostic passes (`Depth` metric `4.0 +- 0.02` m, `ObjectId` `Some(42)`, `WorldNormal` `+Z` `[128, 128, 255]`, and `Wireframe` lit edges / dark interior on WebGL2-portable `LineList`) read back accurately.
+Include `empty_3d_list_keeps_2d_capture_byte_identical`, assert a `Space::Screen` HUD rectangle + text label composites over a 3D box with `frame.ambient = 64` without clearing or 2D-ambient-darkening the 3D box pixels around the HUD, and assert all four diagnostic passes (`Depth` metric `4.0 +- 0.02` m, `ObjectId` `Some(42)`, and two boxes with IDs `0x0000_0001` and `0x0100_0001` read back as those two different IDs, `WorldNormal` `+Z` `[128, 128, 255]`, and `Wireframe` lit edges / dark interior on WebGL2-portable `LineList`) read back accurately.
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_hud_and_aovs::`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_hud_and_aovs::`
 Expected: FAIL.
 
 - [ ] **Step 3: Implement 3D+2D HUD composition in `compose.rs` and `d3/aov.rs` diagnostic passes**
 
-Encode `ObjectId` in an unblended `Rgba8Unorm` pass (`id == 0` encoded via `alpha = 255` flag so draw ID `0` distinguishes cleanly from sky `alpha = 0`), and linear camera-Z depth into `Rgba8Unorm` 24-bit fixed-point `(depth - near) / (far - near)` so `capture_depth_3d` works identically on WebGL2 and headless lavapipe without float readback extensions.
+A draw ID is a full `u32` and does not fit beside a hit flag in `Rgba8Unorm`, so the `ObjectId` pass writes the item's index in `DrawList3d::items()` as 24 bits of RGB with `alpha = 255` on a hit and `alpha = 0` on sky, unblended; `capture_ids_3d` maps each index back to its draw ID on the CPU, colours `image` with `draw_id_to_rgb`, and refuses a list of more than `1 << 24` items. Encode linear camera-Z depth into `Rgba8Unorm` 24-bit fixed-point `(depth - near) / (far - near)` so `capture_depth_3d` works identically on WebGL2 and headless lavapipe without float readback extensions.
 
 - [ ] **Step 4: Run ALL `render` tests to verify zero 2D regressions**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render && cargo clippy -p render --all-targets -- -D warnings`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 && cargo clippy -p render --features d3 --all-targets -- -D warnings`
 Expected: 100% of existing and new `render` tests PASS.
 
 - [ ] **Step 5: Commit**
@@ -641,15 +735,38 @@ git commit -m "[R3-10] Composite 2D HUD over 3D frames and add Depth/Normal/Obje
 
 ---
 
+### Task 12b: Split-Screen Viewports (`[R3-10b]`)
+
+**Files:**
+- Modify: `crates/render/src/d3/mod.rs`, `crates/render/src/compose.rs`, `crates/render/src/capture.rs`
+- Test: `crates/render/tests/d3_split_screen.rs`, `crates/render/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `render_core::frame3d::build_frames_3d`, `Frame3d::viewport_px`
+- Produces: `Renderer3d` draws every `Frame3d` (one to four) with `set_viewport` and `set_scissor_rect` for its rectangle into the shared colour and depth targets, fitting the shadow map per camera, then tonemaps once and draws the 2D HUD once over the whole target. The 3D diagnostic captures cover every viewport too (`<= 200` lines)
+
+- [ ] **Step 1: Write failing test `crates/render/tests/d3_split_screen.rs` and append `mod d3_split_screen` to `crates/render/tests/suite/main.rs`**
+
+Include `two_cameras_draw_in_their_own_halves`: two half-width cameras look in opposite directions, one at an unlit red box and one at an unlit blue box, captured at `320x180`. Assert pixel `(80, 90)` is red, `(240, 90)` is blue, no blue pixel lies left of `x = 160` and no red pixel right of it, and a one-camera list renders exactly as before this step.
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_split_screen::`, expect FAIL (the right half is empty)**
+- [ ] **Step 3: Record one scissored pass set per `Frame3d`**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 && cargo clippy -p render --features d3 --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[R3-10b] Draw up to four 3D cameras in split-screen viewports`**
+
+---
+
 ### Task 13: Desktop and Mobile `runtime` Wiring (`draw_3d`, `Rewind::draw_3d_on`, and `PointerMode3d`) (`[R3-11a]`)
 
 **Files:**
-- Modify: `crates/runtime/src/input/mod.rs`, `crates/runtime/src/input/desktop/mod.rs`, `crates/runtime/src/input/desktop/window.rs`, `crates/runtime/src/input/state.rs`, `crates/runtime/src/rewind.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`
+- Modify: `crates/runtime/src/input/mod.rs`, `crates/runtime/src/input/desktop/mod.rs`, `crates/runtime/src/input/desktop/window.rs`, `crates/runtime/src/input/state.rs`, `crates/runtime/src/rewind.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`, `crates/runtime/Cargo.toml`
 - Test: `crates/runtime/tests/pointer_mode_3d.rs`
+- Gate flag: `--allow-protected-edits crates/runtime/Cargo.toml`
 
 **Interfaces:**
 - Consumes: `Game::{draw_3d_with, pointer_3d, ghost_3d}`, `PointerMode3d`, `GameFrame`, `winit::event::DeviceEvent::MouseMotion`
 - Produces:
+  - `runtime` feature `d3 = ["render/d3"]` (not in `default`); without it the runners pass the lists along and `render` ignores them
   - `Plans::frame_3d` pairing `[&DrawList; 2]` and `[&DrawList3d; 2]` while keeping `Plans::frame` untouched (preserving frozen `crates/runtime/tests/runner_frames_carry_the_plan.rs`)
   - Double-buffered `DrawList3d` (`prev_3d`, `curr_3d`) in `GameRunner`, `Screenshots`, and `clip`
   - `Rewind::shows` checking `G::ghost` or `G::ghost_3d`, plus `Rewind::draw_3d_on(&self, out: &mut DrawList3d)` rendering a translucent 3D ghost sphere marker at `G::ghost_3d`
@@ -659,9 +776,9 @@ git commit -m "[R3-10] Composite 2D HUD over 3D frames and add Depth/Normal/Obje
 
 Assert `Plans::frame_3d` carries both 2D and 3D lists while `Plans::frame` stays unchanged, `Rewind::draw_3d_on` emits a 3D ghost sphere when `G::ghost_3d` is `Some`, `ViewPlane` maps cursor pixel `(960, 180)` on a `1280x720` full viewport to `(Fx::ratio(8, 9), Fx::ratio(1, 2))`, and `LockedLook -> raw MouseMotion delta -> Shell Pause (cursor click at 640, 280) -> Resume` produces `[0, 0]` `LookTracker` jump on the first resumed playing tick.
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --test pointer_mode_3d`, expect FAIL**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --features d3 --test pointer_mode_3d`, expect FAIL**
 - [ ] **Step 3: Implement `Plans::frame_3d`, `Rewind::draw_3d_on`, raw `DeviceEvent::MouseMotion` grab plumbing, and `PointerMode3d` state machine (`<= 270` lines)**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime && cargo check -p runtime --no-default-features`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --features d3 && cargo check -p runtime --no-default-features`, expect PASS**
 - [ ] **Step 5: Commit `[R3-11a] Wire Plans::frame_3d, Rewind::draw_3d_on, and desktop LockedLook in runtime`**
 
 ---
@@ -669,21 +786,27 @@ Assert `Plans::frame_3d` carries both 2D and 3D lists while `Plans::frame` stays
 ### Task 14: Browser `web::Player` and `linterna` Facade 3D Re-Exports (`[R3-11b]`)
 
 **Files:**
-- Modify: `crates/web/src/player.rs`, `crates/linterna/src/lib.rs`
-- Test: `crates/linterna/tests/screenshot_3d.rs`, `crates/linterna/tests/suite/main.rs`
+- Modify: `crates/web/src/player.rs`, `crates/linterna/src/lib.rs`, `crates/linterna/Cargo.toml`
+- Test: `crates/linterna/tests/screenshot_3d.rs`, `crates/linterna/tests/suite/main.rs`, `xtask/tests/d3_is_opt_in.rs`, `xtask/tests/suite/main.rs`
+- Gate flag: `--allow-protected-edits crates/linterna/Cargo.toml`
 
 **Interfaces:**
 - Consumes: `Game::draw_3d_with`, `Game::pointer_3d`, `PointerMode3d`, `Plans::frame_3d`
 - Produces:
+  - `linterna` feature `d3 = ["runtime?/d3"]`, not in `default`. Tracks 3 and 4 add `scene3d` and `assets3d` to it
   - Browser Pointer Lock + touch-drag `PointerMode3d`, `Rewind::draw_3d_on`, and double-buffered `DrawList3d` in `crates/web/src/player.rs`
   - `linterna::d3` and `linterna::prelude::{Camera3d, DrawItem3d, DrawList3d, LookTracker, Material3d, Mesh3dId, ModelPack, PointerMode3d, Pose3d, Primitive3d, Projection3d, QuatFx, Vec3Fx, WorldPos3}`
 
 - [ ] **Step 1: Write failing test `crates/linterna/tests/screenshot_3d.rs` and append `mod screenshot_3d` to `crates/linterna/tests/suite/main.rs`**
 
 Build a minimal 3D `Game` using only `linterna::prelude::*` (`Camera3d`, `DrawList3d`, `DrawItem3d::Primitive`, `LookTracker`, `PointerMode3d`), capture a frame via `linterna::screenshot::Screenshots`, and assert non-background lit 3D pixels composite cleanly beneath a 2D `Space::Screen` label.
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna --test linterna_tests -- screenshot_3d::`, expect FAIL**
+
+Also write `xtask/tests/d3_is_opt_in.rs` (and its suite entry): run `cargo tree --offline -e normal,features` for `-p linterna` with default features and for `-p web --target wasm32-unknown-unknown`, and assert neither lists `render feature "d3"`, `scene3d` or `assets3d`, while `-p linterna --features d3` does list `render feature "d3"`. It fails on the parent, where `linterna` has no such feature.
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna --features d3 --test linterna_tests -- screenshot_3d::`, expect FAIL**
 - [ ] **Step 3: Implement `web/src/player.rs` 3D wiring and `linterna/src/lib.rs` re-exports (`<= 180` lines)**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna -p web && cargo check -p web --target wasm32-unknown-unknown && cargo check -p linterna --no-default-features`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna -p web --features d3 && cargo check -p web --target wasm32-unknown-unknown && cargo check -p linterna --no-default-features`, expect PASS**
+- [ ] **Step 4b: Build `web` for `wasm32-unknown-unknown` with `--release` on the commit before `[R3-0]` and on this one; record both `.wasm` sizes in the step's `docs/LOG.md` entry, and stop if this one is more than 1% larger**
 - [ ] **Step 5: Commit `[R3-11b] Wire DrawList3d and PointerMode3d in web player and linterna facade`**
 
 ---
@@ -691,8 +814,9 @@ Build a minimal 3D `Game` using only `linterna::prelude::*` (`Camera3d`, `DrawLi
 ### Task 15: Online Rollback Window and Web Online 3D Wiring (`[R3-11c]`)
 
 **Files:**
-- Modify: `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`
+- Modify: `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`, `crates/app/Cargo.toml` (`runtime` with `features = ["d3"]`: `app` is the developer tool, not a shipped 2D game)
 - Test: `crates/app/tests/online_window_3d_frame.rs`, `crates/app/tests/suite/main.rs`
+- Gate flag: `--allow-protected-edits crates/app/Cargo.toml`
 
 **Interfaces:**
 - Consumes: `Game::draw_3d`, `Plans::frame_3d`, `DrawList3d`
@@ -714,13 +838,15 @@ Assert stepping a rollback `OnlineMatch` on a minimal 3D `Game` and building the
 
 **Files:**
 - Create: `crates/samples/src/tactics_25d.rs`, `crates/samples/src/arena_3d.rs`, `crates/samples/src/bin/tactics_25d.rs`, `crates/samples/src/bin/arena_3d.rs`
-- Modify: `crates/samples/src/lib.rs`
+- Modify: `crates/samples/src/lib.rs`, `crates/samples/Cargo.toml`, `crates/app/Cargo.toml`
+- Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/app/Cargo.toml`
 - Test: `crates/samples/tests/samples_25d_and_3d.rs`, `crates/samples/tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `linterna::prelude::*`, `world::TileMap`, `TileExtrusion`, `Billboard`, `LookTracker`, `PointerMode3d`
 - Produces:
-  - `samples::tactics_25d::Tactics25d` and `samples::arena_3d::Arena3d`, with `src/bin/{tactics_25d,arena_3d}.rs` auto-discovered by Cargo and guarded with `#[cfg(feature = "window")]` / `#[cfg(not(feature = "window"))]` `main()` functions (matching `src/bin/dodge.rs`) so `cargo check -p samples --no-default-features --lib --bins` passes without touching `crates/samples/Cargo.toml`
+  - `samples::tactics_25d::Tactics25d` and `samples::arena_3d::Arena3d`, with `src/bin/{tactics_25d,arena_3d}.rs` auto-discovered by Cargo and guarded with `#[cfg(all(feature = "window", feature = "d3"))]` and a fallback `main()` for every other case (as `src/bin/dodge.rs` does for `window`) so `cargo check -p samples --no-default-features --lib --bins` passes
+  - `samples` feature `d3 = ["linterna/d3"]`, not in `default`, gating both modules, and `features = ["d3"]` on `app`'s `samples` dependency. `web` also depends on `samples` for its 2D garden game and leaves the feature off
 
 - [ ] **Step 1: Write failing test `crates/samples/tests/samples_25d_and_3d.rs` and append `mod samples_25d_and_3d` to `crates/samples/tests/suite/main.rs`**
 
@@ -728,7 +854,7 @@ Assert both `Tactics25d` and `Arena3d` run 300 deterministic ticks identically a
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --test samples_tests -- samples_25d_and_3d::`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --features d3 --test samples_tests -- samples_25d_and_3d::`
 Expected: FAIL to compile.
 
 - [ ] **Step 3: Implement `Tactics25d` and `Arena3d` samples**
@@ -737,12 +863,12 @@ Note: Game crates depending on `linterna` have a 600-line step allowance (`PROCE
 
 - [ ] **Step 4: Run full Track 2 verification**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples -p render -p render_core -p game && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples -p render -p render_core -p game --features d3 && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
 Expected: All tests PASS, zero warnings.
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/samples docs/LOG.md
+git add crates/samples crates/app/Cargo.toml docs/LOG.md
 git commit -m "[R3-12] Add playable Tactics25d and Arena3d deterministic samples"
 ```

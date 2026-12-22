@@ -468,9 +468,9 @@ fn hinge_and_slider_joints_respect_angular_and_linear_limits() {
 - Consumes: `Physics3dBackend::body_frame_displacement`, `Convex3::CapsuleY`, `Angle`, `SpatialWorld3d`
 - Produces:
   - `pub struct Character3dConfig { pub half_height: Fx, pub radius: Fx, pub max_slope: Angle, pub max_step_height: Fx, pub snap_down: Fx, pub skin_width: Fx }`
-  - `pub struct Character3dState { pub position: WorldPos3, pub grounded: bool, pub ground_normal: Vec3Fx, pub ground_body: Option<Body3dId>, pub hit_wall: bool, pub hit_ceiling: bool }` (serialized in `Game::State` so `move_character_3d` carries the character by `world.body_frame_displacement(prev_ground)` on moving platforms before sweeping `desired_delta`)
+  - `pub struct Character3dState { pub position: WorldPos3, pub grounded: bool, pub ground_normal: Vec3Fx, pub ground_body: Option<Body3dId>, pub hit_wall: bool, pub hit_ceiling: bool }` (serialized through `game::serde_pos3` and `game::serde_vec3` in `Game::State` so `move_character_3d` carries the character by `world.body_frame_displacement(prev_ground)` on moving platforms before sweeping `desired_delta`)
   - `pub fn move_character_3d<B: Physics3dBackend>(world: &B, cfg: &Character3dConfig, state: &mut Character3dState, desired_delta: Vec3Fx, filter: CollisionFilter)`
-  - `FixedPhysics3d::describe_spatial(&self, out: &mut SpatialWorld3d)` and `linterna` feature `physics3d = ["dep:physics3d", "dep:geom3d"]`
+  - `FixedPhysics3d::describe_spatial(&self, out: &mut SpatialWorld3d)` and `linterna` feature `physics3d = ["dep:physics3d", "dep:geom3d"]` (not in `default`)
 - Gate flag: `--allow-protected-edits crates/linterna/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/physics3d/tests/character3d.rs`**
@@ -495,7 +495,7 @@ fn character3d_climbs_stairs_rides_platforms_and_slides_steep_slopes() {
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test character3d`, expect FAIL**
 - [ ] **Step 3: Implement `character.rs` (moving-platform carry + sweep-and-slide + up-over-down stair step + ground snap), `spatial.rs`, and `conformance.rs` character tests**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d -p linterna && cargo check -p linterna --no-default-features`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d -p linterna --features physics3d && cargo check -p linterna --no-default-features`, expect PASS**
 - [ ] **Step 5: Commit `[P3-8] Add 3D kinematic character controller with platform carry and SpatialWorld3d`**
 
 ---
@@ -509,7 +509,7 @@ fn character3d_climbs_stairs_rides_platforms_and_slides_steep_slopes() {
 **Interfaces:**
 - Consumes: `linterna::physics3d::*`, `netplay::sync_test`
 - Produces:
-  - `"physics3d"` feature enabled on `linterna` and `netplay = { path = "../netplay" }` added under `[dev-dependencies]` in `crates/samples/Cargo.toml`
+  - `samples` feature `d3 = ["linterna/d3", "linterna/physics3d"]` (behind `d3`, so the 2D garden game in `web` does not compile it) and `netplay = { path = "../netplay" }` added under `[dev-dependencies]` in `crates/samples/Cargo.toml`
   - `Arena3d` upgraded with `FixedPhysics3d`, `move_character_3d` over stairs/ramps, knockable dynamic physics crates, `NETPLAY = Netplay::players(2, 2)`, and `spatial_3d` collider reporting
 - Gate flag: `--allow-protected-edits crates/samples/Cargo.toml`
 
@@ -527,11 +527,11 @@ fn arena3d_physics_passes_netplay_sync_test() {
 }
 ```
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --test samples_tests -- arena_3d_physics_netplay::`, expect FAIL**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --features d3 --test samples_tests -- arena_3d_physics_netplay::`, expect FAIL**
 - [ ] **Step 3: Wire `FixedPhysics3d`, `move_character_3d`, and `NETPLAY` into `Arena3d`**
 - [ ] **Step 4: Run full Track 5 verification (including `wasm32` check)**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p geom3d -p physics3d -p samples && cargo check -p physics3d --target wasm32-unknown-unknown && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p geom3d -p physics3d -p samples --features d3 && cargo check -p physics3d --target wasm32-unknown-unknown && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
 Expected: PASS.
 
 - [ ] **Step 5: Commit `[P3-9] Upgrade Arena3d with FixedPhysics3d character movement and rollback netplay`**

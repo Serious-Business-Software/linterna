@@ -185,7 +185,7 @@ git commit -m "[D3-2] Add chunked WorldPos3 and 2D ground-plane bridge"
 - Produces:
   - `pub struct QuatFx { x: i32, y: i32, z: i32, w: i32 }` (Q2.30 components, `QuatFx::ONE_Q30 = 1 << 30`, `QuatFx::IDENTITY`)
   - Accessors `x_q30`, `y_q30`, `z_q30`, `w_q30`, `components_q30(self) -> [i32; 4]`
-  - Constructors `from_q30_normalized(x: i32, y: i32, z: i32, w: i32) -> QuatFx`, `from_axis_angle(axis: Vec3Fx, angle: Angle) -> QuatFx`, `from_yaw_pitch_roll(yaw: Angle, pitch: Angle, roll: Angle) -> QuatFx`, `look_rotation(forward: Vec3Fx, up: Vec3Fx) -> QuatFx`
+  - Constructors `from_q30_normalized(x: i32, y: i32, z: i32, w: i32) -> QuatFx`, `from_q30_exact([i32; 4]) -> Option<QuatFx>` (the components unchanged when they are already canonical and within `1 << 40` of unit norm in Q4.60 (about one part in a million, well above the rounding of any `QuatFx` operation), else `None`; saved states load through it so a checkpoint never shifts by a rounding), `from_axis_angle(axis: Vec3Fx, angle: Angle) -> QuatFx`, `from_yaw_pitch_roll(yaw: Angle, pitch: Angle, roll: Angle) -> QuatFx`, `look_rotation(forward: Vec3Fx, up: Vec3Fx) -> QuatFx`
   - Operations `conjugate(self) -> QuatFx`, `mul(self, rhs: QuatFx) -> QuatFx`, `rotate(self, v: Vec3Fx) -> Vec3Fx`, `dot_q30(self, rhs: QuatFx) -> i64`
 
 - [ ] **Step 1: Write the failing test in `crates/fixed/tests/quat.rs` and register `mod quat` in `crates/fixed/tests/suite/main.rs`**
@@ -200,6 +200,10 @@ fn quat_canonicalizes_antipodal_and_zero_w_ties() {
     let half_x_pos = QuatFx::from_q30_normalized(QuatFx::ONE_Q30, 0, 0, 0);
     let half_x_neg = QuatFx::from_q30_normalized(-QuatFx::ONE_Q30, 0, 0, 0);
     assert_eq!(half_x_pos, half_x_neg);
+    let turned = QuatFx::from_axis_angle(Vec3Fx::X, Angle::from_degrees(37));
+    assert_eq!(QuatFx::from_q30_exact(turned.components_q30()), Some(turned));
+    assert_eq!(QuatFx::from_q30_exact([0, 0, 0, -QuatFx::ONE_Q30]), None);
+    assert_eq!(QuatFx::from_q30_exact([0, 0, 0, 0]), None);
     assert!(half_x_pos.x_q30() > 0);
     // Small unscaled components must pre-shift before isqrt_u128 so unit norm holds within 2 Q30 ulps.
     let small = QuatFx::from_q30_normalized(1, 1, 0, 0);
@@ -485,13 +489,14 @@ git commit -m "[D3-6] Add Aabb3, Ray3, Plane3, and Frustum3 spatial primitives"
   - `pub enum Ieee754Error { Nan, Infinite, OutOfRange }` (implements `Display`, `Error`, `Clone, Copy, Debug, PartialEq, Eq`)
   - `pub fn ieee754_u32_to_fx(bits: u32) -> Result<Fx, Ieee754Error>` (round-to-nearest, ties-to-even into Q16.16)
   - `pub fn ieee754_u32_to_q30(bits: u32) -> Result<i32, Ieee754Error>` (round-to-nearest, ties-to-even into Q2.30 `[-2.0, 2.0)`)
+  - `pub fn ieee754_u32_to_micros(bits: u32) -> Result<u64, Ieee754Error>` (seconds to whole microseconds, computed exactly from significand and exponent in `u128`, ties to even; negative values are `OutOfRange`). Keyframe times use this, because Q16.16 seconds only resolve about 15 microseconds
   - `pub fn ieee754_le_vec3(bytes: [u8; 12]) -> Result<Vec3Fx, Ieee754Error>`
   - `pub fn ieee754_le_quat(bytes: [u8; 16]) -> Result<QuatFx, Ieee754Error>` (glTF `[x, y, z, w]` byte order, normalized via `QuatFx::from_q30_normalized`)
 
 - [ ] **Step 1: Write the failing test in `crates/fixed/tests/ieee754.rs` and register `mod ieee754` in `crates/fixed/tests/suite/main.rs`**
 
 ```rust
-use fixed::{Fx, Ieee754Error, QuatFx, ieee754_le_quat, ieee754_u32_to_fx};
+use fixed::{Fx, Ieee754Error, QuatFx, ieee754_le_quat, ieee754_u32_to_fx, ieee754_u32_to_micros};
 
 #[test]
 fn ieee754_decodes_known_bit_patterns_without_floats() {
@@ -513,6 +518,9 @@ fn ieee754_rejects_non_finite_and_rounds_ties_to_even() {
     assert_eq!(ieee754_u32_to_fx(0x3700_0000), Ok(Fx(0)));
     assert_eq!(ieee754_u32_to_fx(0x3740_0000), Ok(Fx(1)));
     assert_eq!(ieee754_u32_to_fx(0x37C0_0000), Ok(Fx(2)));
+    assert_eq!(ieee754_u32_to_micros(0x3F00_0000), Ok(500_000)); // 0.5 s
+    assert_eq!(ieee754_u32_to_micros(0x3DCC_CCCD), Ok(100_000)); // the nearest f32 to 0.1 s
+    assert_eq!(ieee754_u32_to_micros(0xBF80_0000), Err(Ieee754Error::OutOfRange));
     let mut id_bytes = [0u8; 16];
     id_bytes[12..16].copy_from_slice(&0x3F80_0000u32.to_le_bytes());
     assert_eq!(ieee754_le_quat(id_bytes), Ok(QuatFx::IDENTITY));
