@@ -31,23 +31,46 @@ pub struct VideoHost {
 impl VideoHost {
     /// A host for `set`, reading clips from `videos` before the default folders.
     pub fn new(videos: Option<&Path>, set: &'static VideoSet, tick_rate: u32) -> VideoHost {
-        let store = || {
+        let store = move || {
             let mut store = VideoStore::new();
             if let Some(dir) = videos {
                 store.set_dir(dir);
             }
             store
         };
+        VideoHost::build(set, tick_rate, store, VideoWorker::new)
+    }
+
+    /// A host that starts no thread: clips come from `store`, and [`VideoHost::pump`] does the decoding.
+    pub fn inline(
+        set: &'static VideoSet,
+        tick_rate: u32,
+        store: impl Fn() -> VideoStore,
+    ) -> VideoHost {
+        VideoHost::build(set, tick_rate, store, VideoWorker::inline)
+    }
+
+    fn build(
+        set: &'static VideoSet,
+        tick_rate: u32,
+        store: impl Fn() -> VideoStore,
+        worker: fn(VideoStore, &'static VideoSet, VideoCache) -> VideoWorker,
+    ) -> VideoHost {
         let cache = VideoCache::new(store(), set);
         VideoHost {
             set,
             director: VideoDirector::new(set, tick_rate),
-            worker: VideoWorker::new(store(), set, cache.clone()),
+            worker: worker(store(), set, cache.clone()),
             cache,
             reported: BTreeSet::new(),
             #[cfg(feature = "audio")]
             voices: BTreeMap::new(),
         }
+    }
+
+    /// An inline host's decoding: the sound rings and up to `frames` of the frames wanted.
+    pub fn pump(&self, frames: usize) {
+        self.worker.pump(frames);
     }
 
     /// The frames to draw from.

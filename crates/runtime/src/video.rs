@@ -364,6 +364,11 @@ impl VideoCache {
         lock(&self.inner).hit(video, frame)
     }
 
+    /// The frames already decoded, decoding nothing on a miss: for a caller that must not block or fetch.
+    pub fn ready(&self) -> ReadyFrames {
+        ReadyFrames(self.clone())
+    }
+
     /// The failures, shared with the worker and the runner.
     pub fn failures(&self) -> VideoFailuresHandle {
         lock(&self.inner).failures.clone()
@@ -378,6 +383,20 @@ impl VideoCache {
         let meta = cache.set.get(video)?;
         (frame >= meta.frames)
             .then(|| format!("frame {frame} is past the clip's {} frames", meta.frames))
+    }
+}
+
+/// [`VideoCache::ready`].
+#[derive(Clone, Debug)]
+pub struct ReadyFrames(VideoCache);
+
+impl VideoFrames for ReadyFrames {
+    fn frame(&self, video: VideoId, frame: u32) -> Option<FrameRgba> {
+        self.0.peek(video, frame)
+    }
+
+    fn error(&self, video: VideoId, frame: u32) -> Option<String> {
+        self.0.error(video, frame)
     }
 }
 

@@ -257,9 +257,15 @@ impl AudioDecoder {
         }
         let mut copied = self.deliver(out, 0, want);
         while copied < want && self.position < self.limit() && !self.eof {
-            if !self.next_packet()? {
-                self.eof = true;
-                break;
+            match self.next_packet() {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.eof = true;
+                    break;
+                }
+                // Hand over what was already copied; the next call reports the wait.
+                Err(VideoError::Pending(_)) if copied > 0 => break,
+                Err(error) => return Err(error),
             }
             self.decode_packet()?;
             copied += self.deliver(out, copied, want);
@@ -289,16 +295,18 @@ impl AudioDecoder {
     pub fn fill(&mut self, source: &PcmSource) -> Result<usize, VideoError> {
         let generation = source.generation();
         if self.fill_generation != Some(generation) {
-            self.fill_generation = Some(generation);
             self.pending.clear();
             self.fill_ended = false;
             self.fill_end_called = false;
             if self.ident.is_none() {
                 source.end();
                 self.fill_end_called = true;
+                self.fill_generation = Some(generation);
                 return Ok(0);
             }
+            // The generation is taken only once the seek lands, so a `Pending` seek goes on next time.
             self.seek(source.origin_sample())?;
+            self.fill_generation = Some(generation);
         }
         if self.fill_end_called {
             return Ok(0);
@@ -356,14 +364,17 @@ impl AudioDecoder {
         if target == self.position {
             return Ok(());
         }
-        self.cursor.seek(self.data_start)?;
-        self.page = None;
-        self.join.clear();
-        self.pwr = PreviousWindowRight::new();
-        self.packet.clear();
-        self.at = 0;
-        self.position = 0;
-        self.eof = false;
+        // Going forward reads on from here, so a seek cut short by `Pending` resumes instead of starting over.
+        if target < self.position || self.eof {
+            self.cursor.seek(self.data_start)?;
+            self.page = None;
+            self.join.clear();
+            self.pwr = PreviousWindowRight::new();
+            self.packet.clear();
+            self.at = 0;
+            self.position = 0;
+            self.eof = false;
+        }
         let mut scratch = [0.0f32; 512];
         while self.position < target {
             let want = (target - self.position).min(256) as usize;

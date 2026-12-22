@@ -2,8 +2,8 @@
 //! never chooses a frame.
 
 use std::collections::VecDeque;
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -47,9 +47,30 @@ struct State {
     verified: Vec<VideoId>,
     #[cfg(feature = "audio")]
     tracks: Vec<Track>,
+    /// Sources whose clip's headers have not arrived yet.
+    #[cfg(feature = "audio")]
+    waiting: Vec<(VideoId, PcmSource)>,
+    /// Whether a clip's hash is checked before decoding; not where that would fetch the whole clip first.
+    hashes: bool,
 }
 
 impl State {
+    fn new(store: VideoStore, set: &'static VideoSet, cache: VideoCache, hashes: bool) -> State {
+        State {
+            store,
+            set,
+            cache,
+            queue: VecDeque::new(),
+            decoders: Vec::new(),
+            verified: Vec::new(),
+            #[cfg(feature = "audio")]
+            tracks: Vec::new(),
+            #[cfg(feature = "audio")]
+            waiting: Vec::new(),
+            hashes,
+        }
+    }
+
     fn run(mut self, messages: Receiver<Message>) {
         loop {
             #[cfg(feature = "audio")]
@@ -71,19 +92,47 @@ impl State {
                 Some(message)
             };
             for message in first.into_iter().chain(messages.try_iter()) {
-                match message {
-                    Message::Frame(video, frame) => self.queue(video, frame),
-                    #[cfg(feature = "audio")]
-                    Message::Attach(video, source) => self.attach(video, source),
-                    #[cfg(feature = "audio")]
-                    Message::Detach(video) => self.tracks.retain(|t| t.video != video),
-                    Message::Stop => return,
+                if !self.handle(message) {
+                    return;
                 }
             }
+            self.pump(1);
+        }
+    }
+
+    /// Takes in a message; `false` to stop.
+    fn handle(&mut self, message: Message) -> bool {
+        match message {
+            Message::Frame(video, frame) => self.queue(video, frame),
             #[cfg(feature = "audio")]
+            Message::Attach(video, source) => self.attach(video, source),
+            #[cfg(feature = "audio")]
+            Message::Detach(video) => {
+                self.tracks.retain(|t| t.video != video);
+                self.waiting.retain(|w| w.0 != video);
+            }
+            Message::Stop => return false,
+        }
+        true
+    }
+
+    /// Refills the sound rings and prepares up to `frames` queued frames, stopping at one whose bytes are
+    /// still on their way.
+    fn pump(&mut self, frames: usize) {
+        #[cfg(feature = "audio")]
+        {
+            for (video, source) in std::mem::take(&mut self.waiting) {
+                self.attach(video, source);
+            }
             self.refill();
-            if let Some((video, frame)) = self.queue.pop_front() {
-                self.prepare(video, frame);
+        }
+        for _ in 0..frames {
+            let Some((video, frame)) = self.queue.pop_front() else {
+                break;
+            };
+            if !self.prepare(video, frame) {
+                self.queue.push_front((video, frame));
+                break;
             }
         }
     }
@@ -101,19 +150,21 @@ impl State {
         self.queue.push_back((video, frame));
     }
 
-    fn prepare(&mut self, video: VideoId, frame: u32) {
+    /// `false` when the frame has to wait for bytes.
+    fn prepare(&mut self, video: VideoId, frame: u32) -> bool {
         let failed = lock(&self.cache.failures()).get(video).is_some();
         let Some(meta) = self.set.get(video) else {
-            return;
+            return true;
         };
         if failed || frame >= meta.frames || self.cache.peek(video, frame).is_some() {
-            return;
+            return true;
         }
         match self.decode(meta, frame) {
             Ok(rgba) => self.cache.insert(video, frame, rgba),
-            Err(VideoError::Pending(_)) => {}
+            Err(VideoError::Pending(_)) => return false,
             Err(error) => self.fail(video, &error),
         }
+        true
     }
 
     fn fail(&self, video: VideoId, error: &VideoError) {
@@ -125,7 +176,7 @@ impl State {
         let (video, mut decoder) = match open {
             Some(at) => self.decoders.remove(at),
             None => {
-                if !self.verified.contains(&meta.id) {
+                if self.hashes && !self.verified.contains(&meta.id) {
                     self.store.verify_hash(meta)?;
                     self.verified.push(meta.id);
                 }
@@ -133,12 +184,16 @@ impl State {
             }
         };
         let mut pixels = Vec::new();
-        decoder.frame(frame, &mut pixels)?;
+        let decoded = decoder.frame(frame, &mut pixels);
         let (width, height) = (decoder.headers().width, decoder.headers().height);
-        if self.decoders.len() >= MAX_ACTIVE_CLIPS {
-            self.decoders.remove(0);
+        // A decoder that is only waiting for bytes resumes where it was.
+        if matches!(decoded, Ok(()) | Err(VideoError::Pending(_))) {
+            if self.decoders.len() >= MAX_ACTIVE_CLIPS {
+                self.decoders.remove(0);
+            }
+            self.decoders.push((video, decoder));
         }
-        self.decoders.push((video, decoder));
+        decoded?;
         Ok(FrameRgba {
             width,
             height,
@@ -164,6 +219,7 @@ impl State {
                 decoder,
                 source,
             }),
+            Err(VideoError::Pending(_)) => self.waiting.push((video, source)),
             Err(error) => {
                 source.end();
                 self.fail(video, &error);
@@ -192,6 +248,8 @@ impl State {
 pub struct VideoWorker {
     cache: VideoCache,
     messages: Sender<Message>,
+    /// The state itself, when there is no thread and the owner pumps.
+    inline: Option<Mutex<State>>,
     thread: Option<JoinHandle<()>>,
 }
 
@@ -200,16 +258,7 @@ impl VideoWorker {
     /// be started, requests are dropped and the cache decodes on a miss.
     pub fn new(store: VideoStore, set: &'static VideoSet, cache: VideoCache) -> VideoWorker {
         let (messages, receiver) = channel();
-        let state = State {
-            store,
-            set,
-            cache: cache.clone(),
-            queue: VecDeque::new(),
-            decoders: Vec::new(),
-            verified: Vec::new(),
-            #[cfg(feature = "audio")]
-            tracks: Vec::new(),
-        };
+        let state = State::new(store, set, cache.clone(), true);
         let thread = std::thread::Builder::new()
             .name("video".into())
             .spawn(move || state.run(receiver))
@@ -217,13 +266,38 @@ impl VideoWorker {
         VideoWorker {
             cache,
             messages,
+            inline: None,
             thread,
         }
     }
 
+    /// A worker with no thread, for the browser: it works when [`VideoWorker::pump`] is called.
+    pub fn inline(store: VideoStore, set: &'static VideoSet, cache: VideoCache) -> VideoWorker {
+        VideoWorker {
+            inline: Some(Mutex::new(State::new(store, set, cache.clone(), false))),
+            cache,
+            messages: channel().0,
+            thread: None,
+        }
+    }
+
+    /// Does an inline worker's work, decoding at most `frames` frames. A threaded one needs none.
+    pub fn pump(&self, frames: usize) {
+        if let Some(state) = &self.inline {
+            lock(state).pump(frames);
+        }
+    }
+
     fn send(&self, message: Message) {
-        // A thread that is gone takes no more work.
-        let _ = self.messages.send(message);
+        match &self.inline {
+            Some(state) => {
+                lock(state).handle(message);
+            }
+            // A thread that is gone takes no more work.
+            None => {
+                let _ = self.messages.send(message);
+            }
+        }
     }
 
     /// Asks for `frame` of `video` ahead of time.

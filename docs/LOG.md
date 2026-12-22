@@ -12425,3 +12425,13 @@ First failing test: `crates/web/tests/video_fetch.rs` (added to `tests/suite/mai
 Results: `cargo test -p web` passes (156 tests); `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass. The browser fetch itself has not run in a browser.
 
 Gate flags: `--allow-protected-edits crates/web/Cargo.toml` if the gate flags the inline `web-sys` feature array.
+
+## [VP-34a] Decode video without a thread
+
+Plan: the browser has no worker thread, so `VideoWorker::inline` keeps the thread's state and does its work when `pump(frames)` is called; `VideoHost::inline` and `VideoHost::pump` use it, and `VideoCache::ready` draws only what is decoded. Bytes still on their way are no failure: a frame waits, a decoder keeps its place, a sound track opens later, an audio seek cut short resumes and a read hands over what it had. The inline worker skips the hash check, which would fetch the whole clip first.
+
+First failing test: `crates/runtime/tests/video_inline.rs`: `VideoWorker::inline`, `pump` and `VideoCache::ready` do not exist on the parent.
+
+Results: `cargo test -p runtime -p video` passes; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass.
+
+Gate flags: none.
