@@ -12255,3 +12255,13 @@ First failing test: `crates/render/tests/video_items.rs` on the parent (`3579485
 Results: `cargo test --offline -p render` gives 442 passed, 0 failed (435 before), 7 of them in the new `tests/video_items.rs` (added to `tests/suite/main.rs` in name order): one video item builds one `Pipe::Video(VideoKey)` batch with one `VideoInstance` (quad half 2 units, white tint) and `MAX_VIDEO_TEXTURES` is 4; frames 5 and 6 of one clip batch two keys with ranges 0..1 and 1..2; three adjacent items of one key share a batch of range 0..3 while a key returning after another key opens a new batch; a `None` provider draws no items, no batches and no instances; a frame at the end (48), another clip and one live item draw only the live item; a clear tint draws nothing; a frame with a video item is not legacy while an empty plain frame is, `with_videos` attaches the provider and keeps `Debug`. `cargo check --offline --workspace --all-targets` passes (no other `DrawItem` or `Pipe` match needed the variant, and the `GameFrame` literal in `crates/render/tests/list_targets_draw_their_own_lists.rs` uses struct update syntax so no protected test was edited). `cargo clippy --offline -p render -p game -p runtime -p web -p linterna -p app -p video --all-targets -- -D warnings` passes; `cargo fmt --all -- --check` exits 0. The library source changes 200 lines (`render/src/video.rs` 42, `frame.rs`, `compose.rs`, `capture.rs`, `draw_list.rs`, `normals.rs`, `pipeline.rs`, `plan/select.rs`, `game/src/draw.rs`, `runtime/src/plans.rs`).
 
 Gate flags: none. The determinism row runs because `crates/runtime` and `crates/ui`-adjacent render code changed (`crates/render` is on the safe list but `crates/runtime` and `crates/game` are not).
+
+## [VP-20b] Draw video items in their layer
+
+Plan: VP-20 left `DrawItem::Video` out of `render_core::frame::layer`, so every video item drew in layer 0 whatever its `layer` field said (contract: "in `layer` with sprites and fills"). Add the variant to that match.
+
+First failing test: `crates/render/tests/video_layers.rs` (added to `tests/suite/main.rs`): on the parent the video batch comes first (`left: (0, 2)`, `right: (1, 3)`), an assertion failure.
+
+Results: `cargo test -p render -p render_core` passes with 0 failures; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

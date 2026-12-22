@@ -500,6 +500,7 @@ pub(crate) fn layer(item: &DrawItem) -> i8 {
         | DrawItem::StyledText { layer, .. }
         | DrawItem::Fill { layer, .. }
         | DrawItem::Target { layer, .. }
+        | DrawItem::Video { layer, .. }
         | DrawItem::Polygon { layer, .. }
         | DrawItem::Polyline { layer, .. }
         | DrawItem::Mesh { layer, .. } => *layer,
