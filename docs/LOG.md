@@ -12335,3 +12335,13 @@ First failing test: `crates/runtime/tests/video_worker.rs`: `VideoWorker` does n
 Results: the 3 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass.
 
 Gate flags: none.
+
+## [VP-27a] Apply video ticks to the worker and the audio player
+
+Plan: VP-27 split in two (this step: the per-session host; VP-27b: the runner wiring). `runtime::video::VideoHost` drives the director, requests the current and next frames of the first two playing clips, reports each failed clip once across the director and the cache, and maps `VideoAudio` onto directed streams filled by the worker. A `Seek` or `Resume` of a clip with no voice starts one.
+
+First failing test: `crates/runtime/tests/video_host.rs`: `VideoHost` does not exist on the parent (compile error).
+
+Results: the 3 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass.
+
+Gate flags: none.

@@ -2,6 +2,7 @@
 //! names the web crate: the web player injects its own [`BytesOpener`].
 
 mod director;
+mod host;
 mod worker;
 
 use std::path::{Component, Path, PathBuf};
@@ -14,6 +15,7 @@ use video::{
 };
 
 pub use director::{VideoAudio, VideoDirector, VideoNotice, VideoTick};
+pub use host::VideoHost;
 pub use worker::VideoWorker;
 
 /// The environment variable naming a videos folder.
