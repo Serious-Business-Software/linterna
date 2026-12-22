@@ -177,7 +177,7 @@ fn front_matter(rel: &str, map: &BTreeMap<String, String>, version: &str, out: &
         out.push(format!("{rel}: front matter needs an integer `weight`"));
     }
     match map.get("engine_version") {
-        Some(v) if v == version => {}
+        Some(v) if v == version || v == "%%ENGINE_VERSION%%" => {}
         other => out.push(format!(
             "{rel}: engine_version is {other:?} but the engine is {version}"
         )),
@@ -370,8 +370,18 @@ impl Drop for Scratch {
 
 /// `cargo xtask docs check`: checks the pages against the code of `repo` at `rev`, in a scratch worktree.
 /// Prints the problems and the unchecked blocks, and returns whether there were no problems.
-pub fn run_check(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<bool> {
-    check_tree(site, &Scratch::at(repo, rev)?.path, rev)
+pub fn run_check(site: &Path, repo: &Path, rev: &str, quick: bool) -> anyhow::Result<bool> {
+    let tree = Scratch::at(repo, rev)?;
+    if quick {
+        let problems = check_site(site, &workspace_version(&tree.path)?);
+        problems.iter().for_each(|p| println!("{p}"));
+        println!(
+            "docs check (quick, pages only): {} problem(s)",
+            problems.len()
+        );
+        return Ok(problems.is_empty());
+    }
+    check_tree(site, &tree.path, rev)
 }
 
 /// The checks of `run_check` against a tree that is already checked out (`rev` only names it in the report).

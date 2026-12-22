@@ -43,6 +43,9 @@ enum DocsCommand {
         /// The revision to check them against, in a scratch worktree (default HEAD); a tag for a release.
         #[arg(long, default_value = "HEAD")]
         tag: String,
+        /// Only the page checks (front matter, links, style): no builds, no code blocks. For writing pages.
+        #[arg(long)]
+        quick: bool,
     },
 }
 
@@ -276,10 +279,15 @@ fn main() -> anyhow::Result<ExitCode> {
                     )?;
                     true
                 }
-                DocsCommand::Check { site, root, tag } => {
+                DocsCommand::Check {
+                    site,
+                    root,
+                    tag,
+                    quick,
+                } => {
                     let site = site.unwrap_or_else(|| here.join("docs/site"));
                     let root = root.unwrap_or_else(|| here.to_path_buf());
-                    xtask::docs::run_check(&site, &root, &tag)?
+                    xtask::docs::run_check(&site, &root, &tag, quick)?
                 }
             }
         }
