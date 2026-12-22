@@ -12415,3 +12415,13 @@ First failing test: `crates/web/tests/video_window.rs` (added to `tests/suite/ma
 Results: `cargo test -p web --test web_tests video_` passes (4 tests); `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass.
 
 Gate flags: none expected; `--allow-protected-edits crates/web/Cargo.toml` if the gate flags the added dependency line.
+
+## [VP-33] Fetch and open clips on wasm
+
+Plan: `web::video::fetch` (wasm only) serves the pump's requests with `fetch` and a `Range` header, reading the body in pieces; `response_range` maps a 206 or whole-file 200 response to the clip's bytes; `WebOpener` opens `videos/<file>` beside the page. `web/Cargo.toml` gains `js-sys` and the `Response`, `Request`, `RequestInit`, `Headers`, `ReadableStream`, `ReadableStreamDefaultReader` and `RequestMode` features of `web-sys`.
+
+First failing test: `crates/web/tests/video_fetch.rs` (added to `tests/suite/main.rs`): `WebOpener`, `response_range` and `WebPump::new` do not exist on the parent.
+
+Results: `cargo test -p web` passes (156 tests); `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass. The browser fetch itself has not run in a browser.
+
+Gate flags: `--allow-protected-edits crates/web/Cargo.toml` if the gate flags the inline `web-sys` feature array.

@@ -1,10 +1,15 @@
 //! Video clips in the browser: a clip is fetched as it plays into a bounded window of bytes that the decoder
 //! reads through `video::ClipBytes`. A read the window does not hold yet returns `Pending`, and the next polls
-//! of the [`WebPump`] fetch it. Nothing here calls the browser, so all of it runs on the host.
+//! of the [`WebPump`] fetch it. Only the `fetch` submodule calls the browser, so the rest runs on the host.
+
+#[cfg(target_arch = "wasm32")]
+mod fetch;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use ::video::{ClipBytes, VideoError};
+use game::video::ClipMeta;
+use runtime::video::BytesOpener;
 
 /// The most bytes a reader holds of its clip.
 pub const WEB_FETCH_WINDOW: usize = 1 << 20;
@@ -24,6 +29,60 @@ pub struct FetchRequest {
 /// Carries requests to the network. `poll` takes the new ones from the queue and delivers what has arrived.
 pub trait Transport: Send {
     fn poll(&mut self, queue: &mut FetchQueue);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+struct Offline;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Transport for Offline {
+    fn poll(&mut self, _: &mut FetchQueue) {}
+}
+
+/// Where a response's first byte is in the clip, and the clip's length when the server said it, from the
+/// status, the offset asked for and `Content-Range`. A server without ranges answers 200 from the start.
+pub fn response_range(
+    status: u16,
+    offset: u64,
+    content_range: Option<&str>,
+) -> Result<(u64, Option<u64>), String> {
+    match status {
+        200 => Ok((0, None)),
+        206 => {
+            let parsed = content_range
+                .and_then(|r| r.strip_prefix("bytes "))
+                .and_then(|r| r.split_once('/'))
+                .and_then(|(span, total)| Some((span.split_once('-')?.0, total)));
+            Ok(match parsed {
+                Some((start, total)) => (start.parse().unwrap_or(offset), total.parse().ok()),
+                None => (offset, None),
+            })
+        }
+        other => Err(format!("HTTP {other}")),
+    }
+}
+
+/// Opens clips as `videos/<file>` beside the page, through the pump.
+pub struct WebOpener {
+    pump: WebPump,
+}
+
+impl WebOpener {
+    pub fn new(pump: WebPump) -> WebOpener {
+        WebOpener { pump }
+    }
+}
+
+impl BytesOpener for WebOpener {
+    fn open(
+        &self,
+        meta: &ClipMeta,
+        _root: Option<&std::path::Path>,
+        expected_len: u64,
+    ) -> Result<Box<dyn ClipBytes>, VideoError> {
+        let url = format!("videos/{}", meta.file);
+        Ok(Box::new(self.pump.open(&url, expected_len)))
+    }
 }
 
 /// Appends to `window`, which holds the clip from `start`, the part of `data` (the clip from `offset`) that
@@ -165,7 +224,22 @@ pub struct WebPump {
     transport: Arc<Mutex<Box<dyn Transport>>>,
 }
 
+impl Default for WebPump {
+    fn default() -> WebPump {
+        WebPump::new()
+    }
+}
+
 impl WebPump {
+    /// The browser's pump. Off the web it fetches nothing.
+    pub fn new() -> WebPump {
+        #[cfg(target_arch = "wasm32")]
+        let transport = Box::new(fetch::BrowserTransport::default());
+        #[cfg(not(target_arch = "wasm32"))]
+        let transport = Box::new(Offline);
+        WebPump::with_transport(transport)
+    }
+
     pub fn with_transport(transport: Box<dyn Transport>) -> WebPump {
         WebPump {
             queue: Arc::default(),

@@ -72,6 +72,8 @@ mod teatime_web;
 mod touch_capture;
 #[path = "../touch_pointer_web.rs"]
 mod touch_pointer_web;
+#[path = "../video_fetch.rs"]
+mod video_fetch;
 #[path = "../video_window.rs"]
 mod video_window;
 #[path = "../web_aria_mirror_diff_and_live.rs"]
