@@ -20,6 +20,7 @@ pub mod readback;
 pub mod scope;
 pub mod shader;
 pub mod shadow;
+mod video_textures;
 
 pub use render_core::draw_list::interpolated_mesh_points;
 pub use render_core::{

@@ -276,6 +276,8 @@ mod video_items;
 mod video_layers;
 #[path = "../video_report.rs"]
 mod video_report;
+#[path = "../video_textures.rs"]
+mod video_textures;
 #[path = "../viewports_tile_without_gaps_or_overlap.rs"]
 mod viewports_tile_without_gaps_or_overlap;
 #[path = "../virtual_pixel_sizes_follow_the_output_height.rs"]

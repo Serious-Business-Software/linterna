@@ -114,6 +114,10 @@ fn slot_of(
         let why = videos.error(key.video, key.frame);
         return Err(why.unwrap_or_else(|| "no video pixels".to_string()));
     };
+    let size = usize::from(pixels.width) * usize::from(pixels.height) * 4;
+    if size == 0 || pixels.pixels.len() != size {
+        return Err("bad video frame size".to_string());
+    }
     frames.push((key, pixels));
     Ok(frames.len() as u8 - 1)
 }

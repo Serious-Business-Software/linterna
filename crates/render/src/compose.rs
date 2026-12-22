@@ -584,6 +584,7 @@ impl Composer {
         let views: Vec<_> = drawn.iter().map(|(id, s, f)| (*id, &s.view, *f)).collect();
         r.set_quality(self.chain.quality);
         r.set_targets(gpu, &views);
+        r.set_video_textures(gpu, &self.video.frames);
         r.shade = Some(shade);
         r.target_size = target.size;
         let mut enc = gpu.device.create_command_encoder(&Default::default());

@@ -12275,3 +12275,13 @@ First failing test: `crates/render/tests/video_report.rs` (added to `tests/suite
 Results: the 3 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-21b] Upload and draw video textures
+
+Plan: `render/src/video_textures.rs` holds the four slot textures; `SpriteRenderer::set_video_textures` writes a slot only when its `(video, frame)` or pixel buffer changes, and `Pipe::Video` batches draw with the render target pipeline (same quad layout, linear filtering, sRGB texture). `video_slots` also refuses pixels whose length does not match their size, which `write_texture` would otherwise panic on.
+
+First failing test: `crates/render/tests/video_textures.rs` (added to `tests/suite/main.rs`): `SpriteRenderer::video_uploads` does not exist on the parent (compile error).
+
+Results: `cargo test -p render -p render_core -p port` passes with 0 failures; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

@@ -18,6 +18,8 @@ use crate::normals::NormalSources;
 use crate::present::Camera;
 use crate::readback::{Readback, RgbaImage};
 use crate::sprites::{SPRITE_SIZE, generate_all_layers};
+use crate::video::{FrameRgba, VideoKey};
+use crate::video_textures::VideoTextures;
 use game::render::{Filter, Quality, TargetId};
 use game::text::FontId;
 use game::{Atlas, BlendMode, ScreenSetup, Space};
@@ -92,6 +94,9 @@ pub struct SpriteRenderer {
     /// The same targets' views and filters, which material batches of the target family sample.
     target_views: Vec<(TargetId, wgpu::TextureView, Filter)>,
     target_instances: Instances,
+    /// The textures `Pipe::Video` batches sample (`set_video_textures`), and their quads.
+    video: VideoTextures,
+    video_instances: Instances,
     sampler: wgpu::Sampler,
     /// Camera and palette uniforms, world then screen.
     uniforms: [wgpu::Buffer; 2],
@@ -354,6 +359,8 @@ impl SpriteRenderer {
             target_groups: Vec::new(),
             target_views: Vec::new(),
             target_instances: Instances::new(device, TARGET_INSTANCE_BYTES),
+            video: VideoTextures::default(),
+            video_instances: Instances::new(device, TARGET_INSTANCE_BYTES),
             sampler,
             uniforms,
             shape_groups,
@@ -404,6 +411,18 @@ impl SpriteRenderer {
                 (*id, group)
             })
             .collect();
+    }
+
+    /// The decoded frames `DrawItem::Video` items sample, one per slot (`video_slots`). A slot uploads only
+    /// when its frame changes; items of any other key draw nothing.
+    pub fn set_video_textures(&mut self, gpu: &Gpu, frames: &[(VideoKey, FrameRgba)]) {
+        let with = (&self.target_layout, &self.target_samplers[1]);
+        self.video.set(gpu, with, frames);
+    }
+
+    /// How many video frames have been written to a texture since the renderer was made.
+    pub fn video_uploads(&self) -> u64 {
+        self.video.uploads
     }
 
     /// Records one clear and one instanced draw of shape instances into `encoder`. Uploads through the queue, so
@@ -542,6 +561,8 @@ impl SpriteRenderer {
             .upload(gpu, bytemuck::cast_slice(&frame.sprites));
         self.target_instances
             .upload(gpu, bytemuck::cast_slice(&frame.targets));
+        self.video_instances
+            .upload(gpu, bytemuck::cast_slice(&frame.videos));
         self.mesh_vertices
             .upload(gpu, bytemuck::cast_slice(&frame.meshes));
         self.textured_vertices
@@ -742,7 +763,18 @@ impl SpriteRenderer {
                     pass.draw(range.clone(), 0..1);
                     continue;
                 }
-                Pipe::Material { .. } | Pipe::Video(_) => continue,
+                Pipe::Video(key) => {
+                    let Some(group) = self.video.group(*key) else {
+                        continue;
+                    };
+                    pass.set_bind_group(1, group, &[]);
+                    (
+                        &self.targets[b],
+                        &self.shape_groups[s],
+                        &self.video_instances,
+                    )
+                }
+                Pipe::Material { .. } => continue,
             };
             pass.set_pipeline(pipeline);
             pass.set_bind_group(0, group, &[]);
