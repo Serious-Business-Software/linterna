@@ -133,6 +133,39 @@ fn link_targets(line: &str) -> Vec<String> {
     out
 }
 
+fn is_block_start(t: &str) -> bool {
+    let digits = t.trim_start_matches(|c: char| c.is_ascii_digit());
+    t.starts_with(['#', '|', '>', '<', '-', '*', '+'])
+        || (digits.len() < t.len() && digits.starts_with(". "))
+}
+
+/// Style rules of the house: no em dashes, no emojis, no hard-wrapped paragraphs.
+fn style(rel: &str, first_line: usize, body: &[&str], out: &mut Vec<String>) {
+    let lines = prose_lines(body);
+    for (i, l) in lines.iter().enumerate() {
+        let Some(l) = l else { continue };
+        let at = first_line + i;
+        if l.contains('\u{2014}') {
+            out.push(format!("{rel}:{at}: em dash"));
+        }
+        if l.chars()
+            .any(|c| matches!(c as u32, 0x1F000..=0x1FAFF | 0x2600..=0x27BF | 0xFE0F))
+        {
+            out.push(format!("{rel}:{at}: emoji"));
+        }
+        let t = l.trim_start();
+        let next = lines.get(i + 1).copied().flatten().map(str::trim_start);
+        if let Some(n) = next
+            && !t.is_empty()
+            && !t.starts_with(['#', '|', '>'])
+            && !n.is_empty()
+            && !is_block_start(n)
+        {
+            out.push(format!("{rel}:{at}: hard-wrapped paragraph"));
+        }
+    }
+}
+
 /// Front matter must carry `title`, an integer `weight`, a one-line `description` and the engine version.
 fn front_matter(rel: &str, map: &BTreeMap<String, String>, version: &str, out: &mut Vec<String>) {
     for key in ["title", "description"] {
@@ -166,6 +199,7 @@ pub fn check_site(dir: &Path, version: &str) -> Vec<String> {
             continue;
         };
         front_matter(&p.rel, &map, version, &mut out);
+        style(&p.rel, first, &body, &mut out);
         let a = anchors(&body);
         parsed.insert(&p.rel, (body, first, a));
     }
@@ -175,6 +209,7 @@ pub fn check_site(dir: &Path, version: &str) -> Vec<String> {
                 check_link(rel, first + i, &target, &parsed, &mut out);
             }
         }
+        check_indexed(rel, &parsed, &mut out);
     }
     out
 }
@@ -219,6 +254,41 @@ fn check_link(
         && !anchors.contains(a)
     {
         out.push(format!("{rel}:{at}: link to {target} has no heading #{a}"));
+    }
+}
+
+/// A group page must be linked from its group's `_index.md`, and a group index from the root `_index.md`.
+fn check_indexed(
+    rel: &str,
+    parsed: &BTreeMap<&str, (Vec<&str>, usize, BTreeSet<String>)>,
+    out: &mut Vec<String>,
+) {
+    let (index, name) = match rel.split_once('/') {
+        None => return,
+        Some((group, name)) if name.contains('/') => {
+            out.push(format!(
+                "{rel}: pages sit directly in a group folder ({group}/)"
+            ));
+            return;
+        }
+        Some((group, name)) => {
+            if !GROUPS.contains(&group) {
+                out.push(format!("{rel}: {group} is not a page group"));
+            }
+            if name == "_index.md" {
+                ("_index.md".to_string(), format!("{group}/_index.md"))
+            } else {
+                (format!("{group}/_index.md"), name.to_string())
+            }
+        }
+    };
+    let linked = parsed.get(index.as_str()).is_some_and(|(body, _, _)| {
+        body.iter()
+            .flat_map(|l| link_targets(l))
+            .any(|t| t.split('#').next() == Some(name.as_str()))
+    });
+    if !linked {
+        out.push(format!("{rel}: not linked from {index}"));
     }
 }
 
