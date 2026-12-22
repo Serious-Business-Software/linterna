@@ -24,7 +24,7 @@
 - `WorldPos3::rebase` and `WorldPos::to_3d` with negative local offsets (`-0.25` units) and chunk boundary crossings: arithmetic shift must floor into `chunk - 1` with `local` in `0..1024`, and `to_3d(e).ground_2d()` must round-trip negative coordinates; pinned in Task 2 (`world3_negative_rebase_and_ground_roundtrip`).
 - Antipodal quaternions `q` and `-q` in `QuatFx`: must canonicalize to the exact same bit pattern (`w > 0`, or first non-zero `x, y, z > 0` when `w == 0`) so state hashes and `slerp` shortest-arc paths never flip; pinned in Task 3 (`quat_canonicalizes_antipodal_and_zero_w_ties`).
 - Near-parallel and 180-degree opposite endpoints in `QuatFx::slerp`: `dot` near `1` must avoid `0 / 0`, and opposite vectors in `QuatFx::look_rotation` (`forward = +Z, up = +Y`) must choose a deterministic orthogonal axis without returning zero; pinned in Tasks 3 and 4 (`look_rotation_handles_parallel_up_and_opposite_forward`, `quat_slerp_handles_collinear_and_antipodal_inputs`).
-- IEEE-754 negative zero (`0x8000_0000`), subnormals, `NaN`, `+-Inf`, and ties-to-even midpoint rounding (`0x3780_0000` = `2^-16`, half a Q16.16 ulp): must never silently saturate `NaN`/`Inf` or bias midpoint rounding; pinned in Task 7 (`ieee754_rejects_non_finite_and_rounds_ties_to_even`).
+- IEEE-754 negative zero (`0x8000_0000`), tiny subnormals (`0x0000_0001`), `-32768.0` (`0xC700_0000` -> `Fx(i32::MIN)`), `NaN`, `+-Inf`, and ties-to-even midpoint rounding (`0x3700_0000` = `2^-17` = 0.5 Q16.16 ulp, `0x37C0_0000` = `3 * 2^-17` = 1.5 Q16.16 ulp): must never panic on wide right shifts, silently saturate `NaN`/`Inf`, or bias midpoint rounding; pinned in Task 7 (`ieee754_rejects_non_finite_and_rounds_ties_to_even`).
 
 ## File Structure
 
@@ -92,7 +92,7 @@ Expected: FAIL to compile (`unresolved imports fixed::Vec3Fx, fixed::isqrt_u128`
 
 - [ ] **Step 3: Implement `isqrt_u128` and `Vec3Fx`**
 
-Use `x.isqrt() as u64` in `sqrt.rs` (Rust 1.95 std integer `isqrt`). Compute `length_sq_raw` as `u128` sum of `(c.0 as i128).unsigned_abs().pow(2)` so `Fx(i32::MIN)` never overflows. Compute `cross_c` in `i128` (`(ay * bz - az * by) >> 16`) narrowed through `sat.narrow_wide`. Add `+`, `-`, `Neg`, and `Mul<Fx>` in `operators.rs`. Keep total added source lines under 160.
+Use `x.isqrt() as u64` in `sqrt.rs` (Rust 1.95 std integer `isqrt`). Compute `length_sq_raw` as `u128` sum of `(c.0 as i128).unsigned_abs().pow(2)` so `Fx(i32::MIN)` never overflows, and compute `length(self) -> Fx` as `Fx(self.length_raw().min(i32::MAX as u64) as i32)`. Compute `dot_wide(self, o: Vec3Fx) -> i128` as the exact 3-term `i128` sum of `(a_i.0 as i128) * (b_i.0 as i128)` (3 products near `2^62` exceed `i64::MAX`), and `dot(self, o: Vec3Fx) -> Fx` as `Fx((self.dot_wide(o) >> 16) as i32)`. Compute `cross_c` in `i128` (`(ay * bz - az * by) >> 16`) narrowed through `sat.narrow_wide`. Add `+`, `-`, `Neg`, and `Mul<Fx>` in `operators.rs`. Keep total added source lines under 160.
 
 - [ ] **Step 4: Run tests and static checks**
 
@@ -112,8 +112,7 @@ git commit -m "[D3-1] Add isqrt_u128 and Vec3Fx fixed-point 3D vectors"
 
 **Files:**
 - Create: `crates/fixed/src/world3.rs`
-- Modify: `crates/fixed/src/world.rs`
-- Modify: `crates/fixed/src/lib.rs`
+- Modify: `crates/fixed/src/world.rs`, `crates/fixed/src/operators.rs`, `crates/fixed/src/lib.rs`
 - Test: `crates/fixed/tests/world3.rs`, `crates/fixed/tests/suite/main.rs`
 
 **Interfaces:**
@@ -157,7 +156,7 @@ Expected: FAIL to compile (`WorldPos3` and `to_3d` missing).
 
 - [ ] **Step 3: Implement `WorldPos3` and the 2D-to-3D ground bridge**
 
-For `WorldPos::to_3d(self, elevation)`: compute exact 2D `z = -y` by negating `(chunk[1], local[1])` in `i64` (`raw_z = -((i64::from(chunk[1]) << 26) + i64::from(local[1].0))`), splitting `chunk_z = (raw_z >> 26) as i32` (wrapping) and `local_z = Fx((raw_z as i32) & CHUNK_MASK)` so multi-chunk negative coordinates round-trip losslessly without `i32` overflow. Compute `delta_raw` as `(i64::from(other.chunk[i]) - i64::from(self.chunk[i])) * (1i64 << 26) + (i64::from(other.local[i].0) - i64::from(self.local[i].0))`.
+For `WorldPos::to_3d(self, elevation)`: rebase `self` first, compute exact 2D `z = -y` in `i64` (`raw_z = -((i64::from(rebased.chunk[1]) << 26) + i64::from(rebased.local[1].0))`), set `chunk = [rebased.chunk[0], 0, (raw_z >> 26) as i32]` and `local = [rebased.local[0], elevation, Fx((raw_z as i32) & CHUNK_MASK)]`, and call `.rebase()` on the `WorldPos3` so multi-chunk `|elevation| >= 1024` also rebases `Y` into canonical `0..1024` local units. Compute `delta_raw` as `(i64::from(other.chunk[i]) - i64::from(self.chunk[i])) * (1i64 << 26) + (i64::from(other.local[i].0) - i64::from(self.local[i].0))`. Implement `Add<Vec3Fx>`, `AddAssign<Vec3Fx>`, `Sub<Vec3Fx>`, `SubAssign<Vec3Fx>`, and `Sub<WorldPos3> (Output = Vec3Fx)` for `WorldPos3` in `operators.rs` matching `WorldPos`.
 
 - [ ] **Step 4: Run tests and clippy**
 
@@ -167,7 +166,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/fixed/src/world3.rs crates/fixed/src/world.rs crates/fixed/src/lib.rs crates/fixed/tests/world3.rs crates/fixed/tests/suite/main.rs
+git add crates/fixed/src/world3.rs crates/fixed/src/world.rs crates/fixed/src/operators.rs crates/fixed/src/lib.rs crates/fixed/tests/world3.rs crates/fixed/tests/suite/main.rs
 git commit -m "[D3-2] Add chunked WorldPos3 and 2D ground-plane bridge"
 ```
 
@@ -202,6 +201,10 @@ fn quat_canonicalizes_antipodal_and_zero_w_ties() {
     let half_x_neg = QuatFx::from_q30_normalized(-QuatFx::ONE_Q30, 0, 0, 0);
     assert_eq!(half_x_pos, half_x_neg);
     assert!(half_x_pos.x_q30() > 0);
+    // Small unscaled components must pre-shift before isqrt_u128 so unit norm holds within 2 Q30 ulps.
+    let small = QuatFx::from_q30_normalized(1, 1, 0, 0);
+    let norm_sq: i128 = small.components_q30().into_iter().map(|c| i128::from(c).pow(2)).sum();
+    assert!((norm_sq - (1i128 << 60)).abs() <= (1i128 << 32));
 }
 
 #[test]
@@ -232,7 +235,7 @@ Expected: FAIL to compile (`QuatFx` missing).
 
 - [ ] **Step 3: Implement `QuatFx`**
 
-Pin the canonical hemisphere rule in `from_q30_wide(x: i128, y: i128, z: i128, w: i128)`: compute `len = isqrt_u128(x^2 + y^2 + z^2 + w^2)`; if `len == 0`, return `IDENTITY`; divide `((c << 30) / len)` with symmetric nearest rounding; if `(w < 0) || (w == 0 && (x < 0 || (x == 0 && (y < 0 || (y == 0 && z < 0)))))`, negate all four components. Implement `from_axis_angle` using half-angle `Angle(angle.0 >> 1)` (choosing the canonical hemisphere automatically). Implement `look_rotation(forward, up)` orthonormalizing `f = forward.normalize_or_zero()` (defaulting to `NEG_Z` if zero), falling back from `up` to `Vec3Fx::Z` (or `Vec3Fx::X`) when `|f x up|` is near zero, building orthonormal columns `[right, true_up, -f]`, and extracting `QuatFx` via Shepperd's largest-trace branch in `i128`.
+Pin the canonical hemisphere rule in `from_q30_wide(x: i128, y: i128, z: i128, w: i128)`: find `peak = x.unsigned_abs().max(y.unsigned_abs()).max(z.unsigned_abs()).max(w.unsigned_abs())`; if `peak == 0`, return `IDENTITY`; shift all four components left or right so `peak` lies in `[1 << 59, 1 << 60)` before computing `len = isqrt_u128(sx^2 + sy^2 + sz^2 + sw^2)` (preserving 60 bits of `isqrt_u128` precision even on small inputs like `(1, 1, 0, 0)`), then divide `((sc << 30) / len)` with symmetric nearest rounding; if `(w < 0) || (w == 0 && (x < 0 || (x == 0 && (y < 0 || (y == 0 && z < 0)))))`, negate all four components. Implement `from_axis_angle` using half-angle `Angle(angle.0 >> 1)` (choosing the canonical hemisphere automatically). Implement `look_rotation(forward, up)` orthonormalizing `f = forward.normalize_or_zero()` (defaulting to `NEG_Z` if zero), falling back from `up` to `Vec3Fx::Z` (or `Vec3Fx::X`) when `|f x up|` is near zero, building orthonormal columns `[right, true_up, -f]`, and extracting `QuatFx` via Shepperd's largest-trace branch in `i128`.
 
 - [ ] **Step 4: Run tests and clippy**
 
@@ -283,6 +286,10 @@ fn slerp_moves_at_constant_angular_speed() {
 fn quat_slerp_handles_collinear_and_antipodal_inputs() {
     let q = QuatFx::from_axis_angle(Vec3Fx::X, Angle::from_degrees(45));
     assert_eq!(q.slerp(q, Fx::ratio(1, 2)), q);
+    // Rounded unit quaternion whose sum of squares exceeds 1 << 60 by 18_184_274 must not underflow 1 << 60 - dot^2.
+    let over_unit = QuatFx::from_q30_normalized(759_250_125, 759_250_125, 0, 0);
+    assert_eq!(over_unit.angle_between(over_unit), Angle::ZERO);
+    assert_eq!(over_unit.slerp(over_unit, Fx::ratio(1, 2)), over_unit);
     // 180-degree rotation around Y: midpoint must be 90 degrees, never NaN or zero.
     let half = QuatFx::from_axis_angle(Vec3Fx::Y, Angle::HALF_TURN);
     let mid = QuatFx::IDENTITY.slerp(half, Fx::ratio(1, 2));
@@ -297,7 +304,7 @@ Expected: FAIL to compile (`slerp`, `nlerp`, `angle_between` missing).
 
 - [ ] **Step 3: Implement `nlerp`, `slerp`, and `angle_between`**
 
-Clamp `t` to `0..=Fx::ONE`. Compute signed `dot = self.dot_q30(to)`; if `dot < 0`, negate `to`'s raw `[i32; 4]` components for shortest-arc blending (before final canonical re-normalization). Compute half-angle `theta_half` via `Angle::atan2` on `(sin_half, cos_half)` in Q16.16/Q30 (`sin_half = isqrt_u128(1<<60 - dot^2)`). When `cos_half > (1 << 30) - (1 << 18)` (within ~0.09 degrees), delegate to `nlerp`; when `sin_half == 0` and `dot <= 0`, pick deterministic orthogonal axis perpendicular to `self` so a 180-degree slerp is well-defined; otherwise blend weights `sin((1 - t) * theta_half)` and `sin(t * theta_half)` via `Angle::sin` and normalize.
+Clamp `t` to `0..=Fx::ONE`. Compute raw Q4.60 `dot_q60: i128 = sum(a_i as i128 * b_i as i128)`; if `dot_q60 < 0`, negate `to`'s raw `[i32; 4]` components for shortest-arc blending (before final canonical re-normalization). Clamp `abs_dot_q60 = dot_q60.abs().min(1i128 << 60)` so rounded unit norms slightly above `1 << 60` never underflow, derive `cos_half_q30 = ((abs_dot_q60 + (1 << 29)) >> 30).min(1 << 30) as i32`, and compute `sin_half_q30 = isqrt_u128((1u128 << 60).saturating_sub((cos_half_q30 as u128).pow(2))) as i32`. Compute `theta_half = Angle::atan2(Fx(sin_half_q30), Fx(cos_half_q30))` (note `Angle::atan2` normalizes its two Q16.16/Q30 ratio arguments homogeneously). When `cos_half_q30 > (1 << 30) - (1 << 18)` (within ~0.09 degrees), delegate to `nlerp`; when `cos_half_q30 == 0` (exact 180-degree opposite endpoints), pick a deterministic orthogonal unit quaternion perpendicular to `self`; otherwise blend weights `sin((1 - t) * theta_half)` and `sin(t * theta_half)` via `Angle::sin` and normalize via `from_q30_wide`.
 
 - [ ] **Step 4: Run tests and clippy**
 
@@ -496,10 +503,13 @@ fn ieee754_rejects_non_finite_and_rounds_ties_to_even() {
     assert_eq!(ieee754_u32_to_fx(0x7F80_0000), Err(Ieee754Error::Infinite));
     assert_eq!(ieee754_u32_to_fx(0xFF80_0000), Err(Ieee754Error::Infinite));
     assert_eq!(ieee754_u32_to_fx(0x7FC0_0000), Err(Ieee754Error::Nan));
-    assert_eq!(ieee754_u32_to_fx(0x4700_0000), Err(Ieee754Error::OutOfRange)); // 32768.0
-    // 0.5 ulp of Q16.16 = 2^-17 = 0x3700_0000 -> rounds to even 0; 1.5 ulp = 3 * 2^-17 = 0x3740_0000 -> rounds to even 2.
+    assert_eq!(ieee754_u32_to_fx(0x4700_0000), Err(Ieee754Error::OutOfRange)); // +32768.0
+    assert_eq!(ieee754_u32_to_fx(0xC700_0000), Ok(Fx(i32::MIN))); // -32768.0 fits in Q16.16
+    assert_eq!(ieee754_u32_to_fx(0x0000_0001), Ok(Fx(0))); // smallest positive subnormal (2^-149) must not shift-panic
+    // 0.5 ulp of Q16.16 = 2^-17 = 0x3700_0000 -> rounds to even 0; 0.75 ulp = 0x3740_0000 -> 1; 1.5 ulp = 3 * 2^-17 = 0x37C0_0000 -> rounds to even 2.
     assert_eq!(ieee754_u32_to_fx(0x3700_0000), Ok(Fx(0)));
-    assert_eq!(ieee754_u32_to_fx(0x3740_0000), Ok(Fx(2)));
+    assert_eq!(ieee754_u32_to_fx(0x3740_0000), Ok(Fx(1)));
+    assert_eq!(ieee754_u32_to_fx(0x37C0_0000), Ok(Fx(2)));
     let mut id_bytes = [0u8; 16];
     id_bytes[12..16].copy_from_slice(&0x3F80_0000u32.to_le_bytes());
     assert_eq!(ieee754_le_quat(id_bytes), Ok(QuatFx::IDENTITY));
@@ -513,7 +523,7 @@ Expected: FAIL to compile (`ieee754_u32_to_fx` missing).
 
 - [ ] **Step 3: Implement `crates/fixed/src/ieee754.rs`**
 
-Extract `sign = bits >> 31`, `exp = ((bits >> 23) & 0xFF) as i32`, `frac = bits & 0x7F_FFFF`. When `exp == 0xFF`, return `Infinite` if `frac == 0` else `Nan`. When `exp == 0`, significand is `frac` at binary exponent `-126 - 23`; otherwise `(1 << 23) | frac` at binary exponent `(exp - 127) - 23`. To scale to `frac_bits` (`16` for `Fx`, `30` for `Q30`), compute `shift = binary_exp + frac_bits`. If `shift >= 0`, reject `OutOfRange` when `shift > 31` or `(sig as u64) << shift` exceeds signed `i32` bounds; if `shift < 0`, shift right with sticky remainder bit and round-to-nearest ties-to-even, then apply `sign` and check `i32::MIN..=i32::MAX`. Verify zero float tokens exist across `crates/fixed`.
+Extract `sign = bits >> 31`, `exp = ((bits >> 23) & 0xFF) as i32`, `frac = bits & 0x7F_FFFF`. When `exp == 0xFF`, return `Infinite` if `frac == 0` else `Nan`; when `exp == 0 && frac == 0`, return `Ok(0)`. When `exp == 0`, significand is `frac as u64` at `binary_exp = -126 - 23`; otherwise `((1 << 23) | frac) as u64` at `binary_exp = (exp - 127) - 23`. For target `frac_bits` (`16` for `Fx`, `30` for `Q30`), let `shift = binary_exp + frac_bits` and `max_mag: u64 = if sign == 0 { i32::MAX as u64 } else { 1u64 << 31 }`. If `shift >= 0`, reject `OutOfRange` when `shift > 31` or `(sig << shift) > max_mag`, else magnitude is `sig << shift`. If `shift < 0`, let `r = (-shift) as u32`; when `r > 25`, magnitude rounds directly to `0` without shifting; otherwise compute `q = sig >> r`, `half = 1u64 << (r - 1)`, `rem = sig & ((1u64 << r) - 1)`, round up by 1 when `rem > half || (rem == half && (q & 1) == 1)`, and reject `OutOfRange` if rounded magnitude exceeds `max_mag`. Negate accurately when `sign == 1` (`1u64 << 31` -> `i32::MIN`). Verify zero float tokens exist across `crates/fixed`.
 
 - [ ] **Step 4: Run full Track 1 verification**
 
@@ -588,9 +598,53 @@ Update `const FLOAT_FREE_CRATES: [&str; 17]` to append `"scene3d"`, `"assets3d"`
 Run: `CARGO_INCREMENTAL=0 cargo test -p xtask --test xtask_tests -- gate_3d_sim_crates_are_float_free:: && cargo clippy -p xtask --all-targets -- -D warnings`
 Expected: PASS.
 
-- [ ] **Step 5: Commit (then merge to `develop` and bump `GATE_EPOCH` in `xtask/src/gate/remote.rs`)**
+- [ ] **Step 5: Commit**
 
 ```bash
 git add xtask/src/gate/checks/static_checks.rs xtask/tests/gate_3d_sim_crates_are_float_free.rs xtask/tests/suite/main.rs
 git commit -m "[D3-G] Pre-register 3D simulation crates in FLOAT_FREE_CRATES"
+```
+
+---
+
+### Task 9: Advance `GATE_EPOCH` Past `[D3-G]` (`[D3-G2]`)
+
+**Files:**
+- Modify: `xtask/src/gate/remote.rs`
+- Test: `xtask/tests/gate_epoch_d3_sim_crates.rs`, `xtask/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: Merged `develop` commit SHA `<D3_G_SHA>` of Task 8 (`[D3-G]`)
+- Produces: `pub const GATE_EPOCH: &str = "<D3_G_SHA>";` in `xtask/src/gate/remote.rs` so remote `gogate` judges enforce the 17-entry `FLOAT_FREE_CRATES` list on all subsequent branches (`PROCESS.md` 6.1h)
+
+- [ ] **Step 1: After `[D3-G]` is fast-forwarded to `develop`, write failing test `xtask/tests/gate_epoch_d3_sim_crates.rs` and append `mod gate_epoch_d3_sim_crates` to `xtask/tests/suite/main.rs`**
+
+```rust
+use xtask::gate::remote::GATE_EPOCH;
+
+#[test]
+fn gate_epoch_includes_d3_float_free_registration() {
+    // Replace with the exact 40-hex merged SHA of [D3-G] on develop:
+    const D3_G_MERGE_SHA: &str = "<D3_G_SHA>";
+    assert_eq!(GATE_EPOCH, D3_G_MERGE_SHA);
+}
+```
+
+- [ ] **Step 2: Run test to verify it fails**
+
+Run: `CARGO_INCREMENTAL=0 cargo test -p xtask --test xtask_tests -- gate_epoch_d3_sim_crates::`
+Expected: FAIL (`GATE_EPOCH` still points to the pre-`D3-G` epoch).
+
+- [ ] **Step 3: Update `GATE_EPOCH` in `xtask/src/gate/remote.rs` to `<D3_G_SHA>`**
+
+- [ ] **Step 4: Run `xtask` tests and canary gate**
+
+Run: `CARGO_INCREMENTAL=0 cargo test -p xtask && cargo clippy -p xtask --all-targets -- -D warnings`
+Expected: PASS; remote gate canary passes.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add xtask/src/gate/remote.rs xtask/tests/gate_epoch_d3_sim_crates.rs xtask/tests/suite/main.rs
+git commit -m "[D3-G2] Advance GATE_EPOCH to D3-G float-free crate list"
 ```

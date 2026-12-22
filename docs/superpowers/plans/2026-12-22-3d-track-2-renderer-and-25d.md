@@ -22,10 +22,10 @@
 ## Review Focus
 
 - `Camera3d::view_plane_ray` on ultrawide (21:9), standard (16:9), and portrait (9:19.5) viewports: clicking an off-center 3D box at `(4, 0, -10)` must produce the exact same world hit when the host supplies aspect-scaled `(x_over_half_h, y_over_half_h)` in `MouseInput.pos`; pinned in Task 2 (`view_plane_ray_hits_same_world_point_across_aspect_ratios`).
-- `LookTracker` first-tick pointer-lock engagement and `Shell` pause transitions: engaging `PointerMode3d::LockedLook` when `MouseInput.pos` was previously at `(640, 360)` screen coordinates must snap the baseline without a 640-turn camera jump; pinned in Task 2 (`look_tracker_snaps_on_first_captured_tick_and_combines_aim`).
+- `LookTracker` first-sample baseline snap, right-handed yaw sign, and `Shell` pause transitions: first seen `MouseInput.pos` sample must snap the baseline without jumping, moving mouse right (`+dx`) must yield negative `+Y` yaw delta (turning `-Z` toward `+X`), and pausing/unpausing `Shell` must preserve the runner's monotonic look accumulator without camera jumps; pinned in Task 2 (`look_tracker_snaps_first_sample_and_turns_right_handed`) and Task 13.
 - Camera-relative precision at `chunk = [50_000, 0, -50_000]` (~51,200 km from origin): two boxes 0.5 metres apart near `camera.eye` must interpolate in `Frame3d` with sub-millimetre `f32` precision instead of collapsing to 0 due to `f32` precision loss; pinned in Task 4 (`frame3d_camera_relative_positions_stay_submillimetre_far_from_origin`).
-- 2.5D cutout billboard intersecting a 3D floor and casting/receiving 3D directional shadows: transparent corner texels of an `AlphaMode3d::Mask` sprite must discard before writing `Depth24Plus` so no invisible rectangular depth halo clips geometry behind the character; pinned in Task 8 (`cutout_billboard_discards_transparent_texels_in_depth_and_shadow`).
-- Pure 2D game rendering regression check: rendering an empty `DrawList3d` alongside 2D sprites, lights, and `Space::Screen` UI must produce the exact byte-for-byte RGBA output of the pre-3D `Capturer`; pinned in Task 10 (`empty_3d_list_keeps_2d_capture_byte_identical`).
+- 2.5D cutout billboard intersecting a 3D floor and casting/receiving 3D directional shadows: transparent corner texels of an `AlphaMode3d::Mask` sprite must discard before writing `Depth24Plus` so no invisible rectangular depth halo clips geometry behind the character; pinned in Task 10 (`cutout_billboard_discards_transparent_texels_in_depth_and_shadow`).
+- Pure 2D game rendering regression check: rendering an empty `DrawList3d` alongside 2D sprites, lights, and `Space::Screen` UI must produce the exact byte-for-byte RGBA output of the pre-3D `Capturer`; pinned in Task 12 (`empty_3d_list_keeps_2d_capture_byte_identical`).
 
 ## File Structure
 
@@ -34,33 +34,31 @@
 - Modify: `crates/port/src/lib.rs`
 - Create: `crates/render_core/src/frame3d.rs`, `crates/render_core/src/mesh3d_gen.rs`
 - Modify: `crates/render_core/src/game_frame.rs`, `crates/render_core/src/lib.rs`
-- Create: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/shaders.wgsl`, `crates/render/src/d3/shadow.wgsl`, `crates/render/src/d3/billboard.wgsl`, `crates/render/src/d3/tonemap.wgsl`, `crates/render/src/d3/terrain.rs`, `crates/render/src/d3/aov.rs`
+- Create: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/pipelines.rs`, `crates/render/src/d3/shaders.wgsl`, `crates/render/src/d3/shadow.wgsl`, `crates/render/src/d3/billboard.wgsl`, `crates/render/src/d3/tonemap.wgsl`, `crates/render/src/d3/terrain.rs`, `crates/render/src/d3/aov.rs`
 - Modify: `crates/render/src/compose.rs`, `crates/render/src/capture.rs`, `crates/render/src/lib.rs`
-- Modify: `crates/runtime/src/input/state.rs`, `crates/runtime/src/game_runner.rs`, `crates/web/src/player.rs`
+- Modify: `crates/runtime/src/input/state.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`, `crates/web/src/player.rs`
 - Modify: `crates/linterna/src/lib.rs`
 - Create: `crates/samples/src/tactics_25d.rs`, `crates/samples/src/arena_3d.rs`, `crates/samples/src/bin/tactics_25d.rs`, `crates/samples/src/bin/arena_3d.rs`
 
 ---
 
-### Task 1: `game::d3` Draw List, Materials, Lights, and `Game` Defaults (`[R3-1]`)
+### Task 1: `game::d3` Cameras, `ModelPack`, Draw List, and `Game` Defaults (`[R3-1]`)
 
 **Files:**
-- Create: `crates/game/src/d3/mod.rs`, `crates/game/src/d3/draw.rs`
+- Create: `crates/game/src/d3/mod.rs`, `crates/game/src/d3/camera.rs`, `crates/game/src/d3/draw.rs`
 - Modify: `crates/game/src/lib.rs`
 - Test: `crates/game/tests/draw_3d_api.rs`, `crates/game/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `Fx`, `Angle`, `Vec2Fx`, `Vec3Fx`, `WorldPos3`, `QuatFx`, `Color`, `Rgba`, `SpriteId`, `Viewport`
+- Consumes: `Fx`, `Angle`, `Vec2Fx`, `Vec3Fx`, `WorldPos3`, `QuatFx`, `Color`, `Rgba`, `SpriteId`, `Viewport`, `progress::DrawCtx`
 - Produces:
-  - `pub struct Pose3d { pub pos: WorldPos3, pub rot: QuatFx }`
-  - `pub enum Primitive3d { Box, Sphere, Capsule { half_height: Fx, radius: Fx }, Cylinder, Cone, Ramp, Plane }`
-  - `pub enum AlphaMode3d { Opaque, Mask { cutoff: u8 }, Blend }`, `pub enum Shading3d { Pbr, Toon, Unlit }`, `pub struct Material3d { pub shading: Shading3d, pub base_color: Color, pub metallic: u8, pub roughness: u8, pub emissive: Rgba, pub emissive_strength: Fx, pub alpha_mode: AlphaMode3d, pub double_sided: bool, pub uv_scale: Vec2Fx, pub uv_offset: Vec2Fx, pub texture_set: Option<u32> }`
-  - `pub enum BillboardMode { Spherical, CylindricalY, Fixed(QuatFx) }`
-  - `pub enum Light3dKind { Directional { direction: Vec3Fx }, Point { pos: WorldPos3, range: Fx }, Spot { pos: WorldPos3, direction: Vec3Fx, range: Fx, inner_cone: Angle, outer_cone: Angle } }`
-  - `pub struct Sky3d`, `pub struct Fog3d`, `pub enum Tonemap3d { Agx, Aces, None }`, `pub struct Environment3d`
-  - `pub enum DrawItem3d { Primitive { .. }, Mesh { .. }, SkinnedMesh { .. }, Billboard { .. }, TileExtrusion { .. }, HeightField { .. }, Light { .. } }`
-  - `pub struct DrawList3d` with `pub const EMPTY: DrawList3d`, `new`, `clear`, `is_empty`, `set_camera(Camera3d)`, `set_environment(Environment3d)`, `push(id: u32, item: DrawItem3d)`, `push_snapped(id: u32, item: DrawItem3d)`, `items(&self) -> &[(u32, bool, DrawItem3d)]`
-  - Default bodies on `Game::view`, `Game::draw`, `Game::draw_3d`, and `Game::ghost_3d`
+  - `pub enum Projection3d { Perspective { fov_y: Angle, near: Fx, far: Fx }, Orthographic { half_height: Fx, near: Fx, far: Fx } }`
+  - `pub struct Camera3d { pub eye: WorldPos3, pub orientation: QuatFx, pub projection: Projection3d, pub viewport: Viewport }` with `Camera3d::look_at(eye: WorldPos3, target: WorldPos3, up: Vec3Fx, projection: Projection3d) -> Camera3d`
+  - `pub struct ModelPack { pub blobs: &'static [&'static [u8]] }`, `#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Mesh3dId { pub pack: &'static ModelPack, pub index: u16 }`
+  - `pub struct Pose3d { pub pos: WorldPos3, pub rot: QuatFx }`, `Primitive3d`, `AlphaMode3d`, `Shading3d`, `Material3d`, `BillboardMode`, `Light3dKind`, `Sky3d`, `Fog3d`, `Tonemap3d`, `Environment3d`
+  - `pub enum DrawItem3d { Primitive { .. }, Mesh { pose, scale, mesh: Mesh3dId, submesh: Option<u16>, material_override, cast_shadows }, SkinnedMesh { pose, scale, mesh: Mesh3dId, submesh_mask: u64, skin_pose: SkinPoseId, morph_weights: MorphWeightsId, material_override, cast_shadows }, Billboard { .. }, TileExtrusion { .. }, HeightField { .. }, Light { .. } }`
+  - `pub struct DrawList3d` (`pub const EMPTY: DrawList3d`, `new`, `clear`, `is_empty`, `set_camera(Camera3d)`, `add_camera(Camera3d)` up to 4 viewports, `cameras(&self) -> &[Camera3d]`, `set_environment(Environment3d)`, `push`, `push_snapped`, `push_skin_pose(&mut self, &[Affine3]) -> SkinPoseId`, `push_morph_weights(&mut self, &[(u16, Fx)]) -> MorphWeightsId`, `items`)
+  - Default bodies on `Game::{view, draw, draw_3d, draw_3d_with, ghost_3d}`
 
 - [ ] **Step 1: Write failing test `crates/game/tests/draw_3d_api.rs` and append `mod draw_3d_api` to `crates/game/tests/suite/main.rs`**
 
@@ -127,21 +125,21 @@ git commit -m "[R3-1] Add game::d3 draw list types and pure-3D Game trait defaul
 
 ---
 
-### Task 2: `Camera3d`, `PointerMode3d`, `LookTracker`, and `SpatialWorld3d` (`[R3-2]`)
+### Task 2: `Camera3d::view_plane_ray`, `PointerMode3d`, `LookTracker`, `SpatialWorld3d`, and `Shell<G>` Forwarding (`[R3-2]`)
 
 **Files:**
-- Create: `crates/game/src/d3/camera.rs`, `crates/game/src/d3/pointer.rs`, `crates/game/src/d3/spatial.rs`
-- Modify: `crates/game/src/d3/mod.rs`, `crates/game/src/lib.rs`, `crates/game/src/shell.rs`
+- Modify: `crates/game/src/d3/camera.rs`, `crates/game/src/d3/mod.rs`, `crates/game/src/lib.rs`, `crates/game/src/shell.rs`
+- Create: `crates/game/src/d3/pointer.rs`, `crates/game/src/d3/spatial.rs`
 - Test: `crates/game/tests/camera_and_pointer_3d.rs`, `crates/game/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `WorldPos`, `WorldPos3`, `Vec2Fx`, `Vec3Fx`, `QuatFx`, `Angle`, `Fx`, `Aabb3`, `Ray3`, `Inputs`, `Viewport`
+- Consumes: `Camera3d`, `Projection3d`, `WorldPos`, `WorldPos3`, `Vec2Fx`, `Vec3Fx`, `QuatFx`, `Angle`, `Fx`, `Aabb3`, `Ray3`, `Inputs`, `Viewport`, `Shell`
 - Produces:
-  - `pub enum Projection3d { Perspective { fov_y: Angle, near: Fx, far: Fx }, Orthographic { half_height: Fx, near: Fx, far: Fx } }`
-  - `pub struct Camera3d { pub eye: WorldPos3, pub orientation: QuatFx, pub projection: Projection3d, pub viewport: Viewport }` with `look_at(eye: WorldPos3, target: WorldPos3, up: Vec3Fx) -> Camera3d` and `view_plane_ray(&self, plane_pos: WorldPos, max_dist: Fx) -> Option<(WorldPos3, Ray3)>` (returning ray origin in world space plus camera-relative `Ray3`)
-  - `pub enum PointerMode3d { ViewPlane, LockedLook }`
-  - `pub struct LookTracker` (derives `Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema`) with `hash_into(&self, h: &mut StateHasher)` and `step(&mut self, inputs: &Inputs, slot: usize, captured: bool, stick_turn_per_sec: Angle, tick_rate: u32) -> [i64; 2]` (signed `Angle` deltas `[d_yaw, d_pitch]`)
-  - `pub struct SpatialWorld3d` (`ColliderRole3d`, `SpatialShape3d`, `SpatialBody3d`, `Landmark3d`, `NavTri3d`) and `Game::pointer_3d`, `Game::spatial_3d` (with `Shell` suppressing `pointer_3d` to `None` outside `ShellPhase::Playing`)
+  - `Camera3d::view_plane_ray(&self, plane_pos: WorldPos, max_dist: Fx) -> Option<(WorldPos3, Ray3)>` supporting both `Projection3d::Perspective` and `Projection3d::Orthographic`
+  - `pub enum PointerMode3d { ViewPlane { viewport: Viewport }, LockedLook }`
+  - `pub struct LookTracker` (derives `Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema`) with `reset(&mut self)`, `hash_into(&self, h: &mut StateHasher)`, and deterministic `step(&mut self, inputs: &Inputs, slot: usize, stick_turn_per_sec: Angle, tick_rate: u32) -> [i64; 2]` (`[d_yaw, d_pitch]` in signed `Angle` units, where `+dx` right produces negative `+Y` yaw delta so `QuatFx::from_axis_angle(Vec3Fx::Y, ...)` turns `-Z` right toward `+X`)
+  - `pub struct SpatialWorld3d` (`ColliderRole3d`, `SpatialShape3d`, `SpatialBody3d`, `Landmark3d`, `NavTri3d`) and `Game::{pointer_3d, spatial_3d}`
+  - `Shell<G>` forwarding of `draw_3d`, `draw_3d_with`, `spatial_3d`, and `ghost_3d` while playing, plus `Shell::pointer_3d` returning `None` outside `ShellPhase::Playing`
 
 - [ ] **Step 1: Write failing test `crates/game/tests/camera_and_pointer_3d.rs` and append `mod camera_and_pointer_3d` to `crates/game/tests/suite/main.rs`**
 
@@ -152,37 +150,44 @@ use game::{Inputs, MouseInput};
 
 #[test]
 fn view_plane_ray_hits_same_world_point_across_aspect_ratios() {
-    let cam = Camera3d::look_at(
+    let persp = Camera3d::look_at(
         WorldPos3::ORIGIN,
         WorldPos3::from_units(Fx::ZERO, Fx::ZERO, Fx::from_int(-10)),
         Vec3Fx::Y,
         Projection3d::Perspective { fov_y: Angle::from_degrees(90), near: Fx::ratio(1, 10), far: Fx::from_int(100) },
     );
-    // At fov_y = 90 deg, tan(45 deg) = 1, so target (4, 2, -10) projects to view-plane (4/10, 2/10) on EVERY aspect ratio.
     let plane_pos = WorldPos::from_units(Fx::ratio(2, 5), Fx::ratio(1, 5));
-    let (_, ray) = cam.view_plane_ray(plane_pos, Fx::from_int(50)).unwrap();
-    let t = Fx::from_int(10).div_sat(Fx::from_int(1).add_sat(Fx::ZERO));
-    let _ = t;
-    // Ray direction ratio x / -z == 0.4 and y / -z == 0.2 within 2 Q30 steps.
+    let (origin, ray) = persp.view_plane_ray(plane_pos, Fx::from_int(50)).unwrap();
+    assert_eq!(origin, WorldPos3::ORIGIN);
     let [dx, dy, dz] = ray.dir_q30.map(i64::from);
     assert!((dx * 10 - (-dz) * 4).abs() <= 32);
     assert!((dy * 10 - (-dz) * 2).abs() <= 32);
+
+    let ortho = Camera3d::look_at(
+        WorldPos3::ORIGIN,
+        WorldPos3::from_units(Fx::ZERO, Fx::ZERO, Fx::from_int(-10)),
+        Vec3Fx::Y,
+        Projection3d::Orthographic { half_height: Fx::from_int(5), near: Fx::ZERO, far: Fx::from_int(100) },
+    );
+    let (o_origin, o_ray) = ortho.view_plane_ray(plane_pos, Fx::from_int(50)).unwrap();
+    assert_eq!(o_origin, WorldPos3::from_units(Fx::from_int(2), Fx::ONE, Fx::ZERO));
+    assert_eq!(o_ray.dir_q30, [0, 0, -(1 << 30)]);
 }
 
 #[test]
-fn look_tracker_snaps_on_first_captured_tick_and_combines_aim() {
+fn look_tracker_snaps_first_sample_and_turns_right_handed() {
     let mut tracker = LookTracker::default();
     let mut inputs = Inputs {
         mouse: Some(MouseInput { pos: WorldPos::from_units(Fx::from_int(640), Fx::from_int(360)), buttons: 0, wheel: 0 }),
         ..Inputs::default()
     };
-    assert_eq!(tracker.step(&inputs, 0, true, Angle::QUARTER_TURN, 60), [0, 0]);
+    assert_eq!(tracker.step(&inputs, 0, Angle::QUARTER_TURN, 60), [0, 0]);
+    // Moving mouse +1/4 turn right rotates right-handed +Y yaw by -QUARTER_TURN (-Z -> +X).
     inputs.mouse.as_mut().unwrap().pos = WorldPos::from_units(Fx::from_int(640) + Fx::ratio(1, 4), Fx::from_int(360));
-    let [dyaw, dpitch] = tracker.step(&inputs, 0, true, Angle::QUARTER_TURN, 60);
-    assert_eq!(dyaw, i64::from(Angle::QUARTER_TURN.bits()));
+    let [dyaw, dpitch] = tracker.step(&inputs, 0, Angle::QUARTER_TURN, 60);
+    assert_eq!(dyaw, -i64::from(Angle::QUARTER_TURN.bits()));
     assert_eq!(dpitch, 0);
-    // Repeated pos (as in netplay::predict) yields zero delta.
-    assert_eq!(tracker.step(&inputs, 0, true, Angle::QUARTER_TURN, 60), [0, 0]);
+    assert_eq!(tracker.step(&inputs, 0, Angle::QUARTER_TURN, 60), [0, 0]);
 }
 ```
 
@@ -191,9 +196,9 @@ fn look_tracker_snaps_on_first_captured_tick_and_combines_aim() {
 Run: `CARGO_INCREMENTAL=0 cargo test -p game --test game_tests -- camera_and_pointer_3d::`
 Expected: FAIL to compile.
 
-- [ ] **Step 3: Implement `camera.rs`, `pointer.rs`, `spatial.rs`, and `Shell::pointer_3d`**
+- [ ] **Step 3: Implement `view_plane_ray` (both `Perspective` and `Orthographic`), `pointer.rs`, `spatial.rs`, and `Shell<G>` 3D forwarding**
 
-In `Camera3d::view_plane_ray`, read `plane_xy = WorldPos::default().delta_to(plane_pos)`; for `Perspective`, compute `half = Angle(fov_y.0 >> 1)`, `tan_half = half.sin().div_sat(half.cos())`, local ray dir `(plane_xy.x.mul_sat(tan_half), plane_xy.y.mul_sat(tan_half), -Fx::ONE)`, rotated by `self.orientation`.
+For `Projection3d::Orthographic { half_height, .. }`, compute `ray_origin = self.eye.offset(self.orientation.rotate(Vec3Fx::new(plane_xy.x.mul_sat(half_height), plane_xy.y.mul_sat(half_height), Fx::ZERO)))` and `ray_dir = self.orientation.rotate(Vec3Fx::NEG_Z)`. In `LookTracker::step`, read `inputs.net.and_then(|n| n.pointers[slot]).or_else(|| (slot == 0).then_some(inputs.mouse).flatten())`: when `None`, keep existing baseline unchanged so temporary unlocked `mouse: None` ticks never lose baseline; when `Some(m)`, snap baseline on first seen sample and negate `dx` for right-handed `+Y` yaw.
 
 - [ ] **Step 4: Run tests and clippy**
 
@@ -340,7 +345,7 @@ Expected: FAIL to compile.
 
 - [ ] **Step 3: Implement `frame3d.rs` and additive `GameFrame` fields**
 
-Compute `camera.eye` first (interpolating `prev.camera` to `curr.camera` in camera-relative fixed-point + float `slerp`), then subtract `curr_cam_eye` via `WorldPos3::delta_raw` before converting `i64` Q48.16 raw deltas (`raw as f64 / 65536.0`, narrowed to `f32` only after subtraction!) so large chunk offsets never hit `f32` precision loss. Update the internal `GameFrame { .. }` constructors inside `crates/render` and `crates/runtime` to pass `prev_3d` and `curr_3d`.
+Compute `camera.eye` first (interpolating `prev.cameras()` to `curr.cameras()` per viewport in camera-relative fixed-point + float `slerp`), then subtract `curr_cam_eye` via `WorldPos3::delta_raw` before converting `i64` Q48.16 raw deltas (`raw as f64 / 65536.0`, narrowed to `f32` only after subtraction!) so large chunk offsets never hit `f32` precision loss. Update `GameFrame::is_legacy(&self)` to require `!self.has_3d()` so 3D frames never take the 2D-only legacy shortcut, and update internal `GameFrame { .. }` constructors (`crates/render`, `crates/runtime/src/{game_runner,plans,screenshot,clip}.rs`, `crates/web`) to pass `prev_3d` and `curr_3d`.
 
 - [ ] **Step 4: Run tests across `render_core`, `port`, and `render`**
 
@@ -356,86 +361,125 @@ git commit -m "[R3-4] Add camera-relative Frame3d interpolation and GameFrame 3D
 
 ---
 
-### Task 5: Portable `wgpu` 3D Depth Pipeline and Greybox Mesh Rendering (`[R3-5]`)
+### Task 5: `Renderer3d` GPU Buffers, Primitive Cache, and Pipeline Layout (`[R3-5a]`)
 
 **Files:**
-- Create: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/shaders.wgsl`
-- Modify: `crates/render/src/compose.rs`, `crates/render/src/capture.rs`, `crates/render/src/lib.rs`
+- Create: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/pipelines.rs`
+- Modify: `crates/render/src/lib.rs`
+- Test: `crates/render/tests/d3_pipeline_init.rs`, `crates/render/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `GeneratedMesh3d`, `Gpu`, `Vertex3d`
+- Produces:
+  - `pub struct Renderer3d` owning lazily-sized `Depth24Plus` attachment, uploaded 7-primitive vertex/index + wireframe `LineList` edge-index caches, uniform buffers (camera, lights, material), and bind group layouts (kept under 220 lines)
+
+- [ ] **Step 1: Write failing test `crates/render/tests/d3_pipeline_init.rs` and append `mod d3_pipeline_init` to `crates/render/tests/suite/main.rs`**
+
+```rust
+use render::d3::Renderer3d;
+use render::gpu::Gpu;
+use render::pipeline::OFFSCREEN_FORMAT;
+
+#[test]
+fn renderer3d_initializes_on_headless_gpu_without_allocating_depth_until_used() {
+    let gpu = Gpu::new_headless().unwrap();
+    let r = Renderer3d::new(&gpu, OFFSCREEN_FORMAT);
+    assert!(!r.has_depth_allocation());
+}
+```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_pipeline_init::`, expect FAIL**
+- [ ] **Step 3: Implement `crates/render/src/d3/{mod,pipelines}.rs` (`<= 220` lines)**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_pipeline_init:: && cargo clippy -p render --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[R3-5a] Add Renderer3d GPU primitive caches and Depth24Plus attachment state`**
+
+---
+
+### Task 6: Portable `wgpu` 3D `shaders.wgsl` and Offscreen Greybox Rendering (`[R3-5b]`)
+
+**Files:**
+- Create: `crates/render/src/d3/shaders.wgsl`
+- Modify: `crates/render/src/d3/mod.rs`, `crates/render/src/compose.rs`, `crates/render/src/capture.rs`
 - Test: `crates/render/tests/d3_primitives_capture.rs`, `crates/render/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `Frame3d`, `GeneratedMesh3d`, `Gpu`, `render::shader::portable_violations`
+- Consumes: `Renderer3d`, `Frame3d`, `render::shader::portable_violations`
 - Produces:
-  - `pub struct Renderer3d` owning `Depth24Plus` attachment, static primitive vertex/index buffer cache, uniform buffers (camera, lights, material/bone uniforms), and `Opaque`/`Mask`/`Blend` `wgpu::RenderPipeline`s
+  - `pub const SHADERS_3D_WGSL: &str` passing `portable_violations` (`<= 8` locations, `<= 4` bind groups, WebGL2 GLSL ES 3.00 clean)
   - `Capturer::capture_3d(&mut self, list_3d: &DrawList3d, list_2d: &DrawList, size: [u32; 2]) -> anyhow::Result<RgbaImage>`
 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_primitives_capture.rs` and append `mod d3_primitives_capture` to `crates/render/tests/suite/main.rs`**
 
-Assert: (1) `render::shader::portable_violations` returns empty on `shaders.wgsl` (proving WebGL2 GLSL ES 3.00 portability!); (2) rendering a red box at `z = -4` in front of a larger blue box at `z = -8` shows red at the center pixel `(160, 90)` and blue at the outer ring, *regardless of the push order in `DrawList3d`* (proving hardware `Depth24Plus` occlusion!).
+```rust
+use render::capture::Capturer;
+use render::d3::SHADERS_3D_WGSL;
 
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_primitives_capture::`
-Expected: FAIL to compile.
-
-- [ ] **Step 3: Implement `Renderer3d` and `d3/shaders.wgsl`**
-
-Keep vertex locations to 4 (`pos`, `normal`, `uv`, `tangent`) + 4 per-instance model matrix rows = 8 total attributes (within WebGL2's 16-attribute limit and Linterna's 8-inter-stage-varying limit). Allocate the `Depth24Plus` texture lazily on the first frame where `frame.has_3d()` is true.
-
-- [ ] **Step 4: Run render tests and clippy**
-
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_primitives_capture:: && cargo clippy -p render --all-targets -- -D warnings`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add crates/render/src/d3 crates/render/src/compose.rs crates/render/src/capture.rs crates/render/src/lib.rs crates/render/tests/d3_primitives_capture.rs crates/render/tests/suite/main.rs
-git commit -m "[R3-5] Add portable wgpu Depth24Plus 3D pipeline and greybox rendering"
+#[test]
+fn portable_3d_shader_occludes_by_hardware_depth_regardless_of_push_order() {
+    assert!(render::shader::portable_violations(SHADERS_3D_WGSL).is_empty());
+    let mut cap = Capturer::new().unwrap();
+    // Push near red box (z = -4) BEFORE far larger blue box (z = -8): center must stay red, outer ring blue.
+    let img = cap.capture_two_box_depth_test_fixture([320, 180]).unwrap();
+    let center = img.pixel(160, 90);
+    let edge = img.pixel(120, 90);
+    assert!(center[0] > 150 && center[2] < 60, "center={center:?}");
+    assert!(edge[2] > 150 && edge[0] < 60, "edge={edge:?}");
+}
 ```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_primitives_capture::`, expect FAIL**
+- [ ] **Step 3: Implement `d3/shaders.wgsl` and draw recording in `d3/mod.rs`, `compose.rs`, and `capture.rs` (`<= 240` lines)**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_primitives_capture:: && cargo clippy -p render --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[R3-5b] Render depth-buffered 3D greybox primitives through portable WGSL`**
 
 ---
 
-### Task 6: Calibrated PBR/Toon Lighting, Sky/Hemisphere, Fog, and AgX Tonemapping (`[R3-6]`)
+### Task 7: Direct GGX PBR, Multi-Light Uniforms, Hemisphere Ambient, and `Toon` Shading (`[R3-6a]`)
+
+**Files:**
+- Modify: `crates/render/src/d3/shaders.wgsl`, `crates/render/src/d3/mod.rs`
+- Test: `crates/render/tests/d3_pbr_and_toon.rs`, `crates/render/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `Light3dKind` (1 directional + up to 8 point/spot lights), `Shading3d` (`Pbr`, `Toon`, `Unlit`)
+- Produces:
+  - Cook-Torrance GGX direct PBR + sky/ground hemisphere ambient + `Shading3d::Toon` stepped diffuse/rim shading (`<= 220` lines)
+
+- [ ] **Step 1: Write failing test `crates/render/tests/d3_pbr_and_toon.rs` and append `mod d3_pbr_and_toon` to `crates/render/tests/suite/main.rs`**
+
+Assert `render::shader::portable_violations(render::d3::SHADERS_3D_WGSL).is_empty()`, render a glossy `Primitive3d::Sphere` (`roughness: 32`) vs a matte `Primitive3d::Sphere` (`roughness: 230`) under a directional key light via `Capturer::capture_3d` asserting peak highlight luma exceeds the matte sphere by at least `35`, and render a `Shading3d::Toon` sphere asserting quantized diffuse band steps across its lit hemisphere.
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_pbr_and_toon::`, expect FAIL**
+- [ ] **Step 3: Implement GGX PBR, 8-light uniform loop, hemisphere ambient, and `Toon` mode in `shaders.wgsl`**
+- [ ] **Step 4: Run tests and clippy, expect PASS**
+- [ ] **Step 5: Commit `[R3-6a] Add GGX PBR, 8-light uniform array, hemisphere ambient, and Toon shading`**
+
+---
+
+### Task 8: Sky Gradient Pass, Exponential Fog, and AgX/ACES Filmic Tonemapping (`[R3-6b]`)
 
 **Files:**
 - Create: `crates/render/src/d3/tonemap.wgsl`
-- Modify: `crates/render/src/d3/shaders.wgsl`, `crates/render/src/d3/mod.rs`
-- Test: `crates/render/tests/d3_lighting_and_tonemap.rs`, `crates/render/tests/suite/main.rs`
+- Modify: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/pipelines.rs`
+- Test: `crates/render/tests/d3_sky_fog_tonemap.rs`, `crates/render/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `Light3dKind` (1 directional + up to 8 uniform point/spot lights), `Environment3d` (`Sky3d`, `Fog3d`, `Tonemap3d`), `Shading3d` (`Pbr`, `Toon`, `Unlit`)
+- Consumes: `Environment3d` (`Sky3d`, `Fog3d`, `Tonemap3d`), `effect_format(&caps)`
 - Produces:
-  - Cook-Torrance GGX direct PBR + hemisphere zenith/nadir ambient + `Shading3d::Toon` stepped diffuse/rim + sky gradient pass at depth `1.0` + exponential distance/height fog + AgX / ACES filmic tonemapping resolve pass
+  - `pub const TONEMAP_3D_WGSL: &str` passing `portable_violations`, full-screen sky triangle at depth `1.0`, distance/height fog, and AgX / ACES resolve pass (`<= 220` lines)
 
-- [ ] **Step 1: Write failing test `crates/render/tests/d3_lighting_and_tonemap.rs` and append `mod d3_lighting_and_tonemap` to `crates/render/tests/suite/main.rs`**
+- [ ] **Step 1: Write failing test `crates/render/tests/d3_sky_fog_tonemap.rs` and append `mod d3_sky_fog_tonemap` to `crates/render/tests/suite/main.rs`**
 
-Assert: (1) `tonemap.wgsl` and updated `shaders.wgsl` pass `portable_violations`; (2) changing sphere `roughness` from `32` (`0.125`) to `230` (`0.90`) measurably tightens/widens the directional specular highlight peak luma; (3) sky gradient draws behind opaque geometry without overwriting sphere pixels; (4) high-intensity `intensity = Fx::from_int(8)` light resolves smoothly through AgX without harsh single-channel `[255, 0, 0]` hue clipping; (5) distant box blends toward `Fog3d` colour.
+Assert `render::shader::portable_violations(render::d3::TONEMAP_3D_WGSL).is_empty()`, render a scene with `Sky3d::Gradient`, exponential `Fog3d`, `Tonemap3d::AgX`, an overbright (`intensity = 8.0`) red-orange lit foreground sphere, and a far grey box (`z = -40`), asserting top-row sky pixels match the zenith gradient, the far box blends toward the fog color, and the overbright highlight desaturates smoothly without harsh `[255, 0, 0]` single-channel clipping.
 
-- [ ] **Step 2: Run test to verify it fails**
-
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_lighting_and_tonemap::`
-Expected: FAIL.
-
-- [ ] **Step 3: Implement PBR/Toon lighting, sky pass, fog, and AgX tonemapper**
-
-Render 3D into `effect_format(&caps)` (`Rgba16Float` where available, `Rgba8Unorm` fallback on unextended WebGL2) and resolve through `tonemap.wgsl` into the sRGB scene target.
-
-- [ ] **Step 4: Run tests and clippy**
-
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_lighting_and_tonemap:: && cargo clippy -p render --all-targets -- -D warnings`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add crates/render/src/d3 crates/render/tests/d3_lighting_and_tonemap.rs crates/render/tests/suite/main.rs
-git commit -m "[R3-6] Add GGX PBR/Toon lighting, sky gradient, fog, and AgX tonemapping"
-```
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --test render_tests -- d3_sky_fog_tonemap::`, expect FAIL**
+- [ ] **Step 3: Implement sky pass, fog, and `tonemap.wgsl` HDR-to-sRGB resolve**
+- [ ] **Step 4: Run tests and clippy, expect PASS**
+- [ ] **Step 5: Commit `[R3-6b] Add 3D sky pass, atmospheric fog, and portable AgX/ACES tonemapping`**
 
 ---
 
-### Task 7: Directional `Depth24Plus` Shadow Mapping (`[R3-7]`)
+### Task 9: Directional `Depth24Plus` Shadow Mapping (`[R3-7]`)
 
 **Files:**
 - Create: `crates/render/src/d3/shadow.wgsl`
@@ -474,7 +518,7 @@ git commit -m "[R3-7] Add portable Depth24Plus directional shadow mapping with 4
 
 ---
 
-### Task 8: 2.5D `Billboard` Sprites in 3D Space with Depth Cutout and `#normal` Lighting (`[R3-8]`)
+### Task 10: 2.5D `Billboard` Sprites in 3D Space with Depth Cutout and `#normal` Lighting (`[R3-8]`)
 
 **Files:**
 - Create: `crates/render/src/d3/billboard.wgsl`
@@ -513,7 +557,7 @@ git commit -m "[R3-8] Add 2.5D depth-tested billboards with cutout shadows and n
 
 ---
 
-### Task 9: `TileExtrusion` and `HeightField` 2.5D/3D Terrain Caching (`[R3-9]`)
+### Task 11: `TileExtrusion` and `HeightField` 2.5D/3D Terrain Caching (`[R3-9]`)
 
 **Files:**
 - Create: `crates/render/src/d3/terrain.rs`
@@ -552,25 +596,25 @@ git commit -m "[R3-9] Add cached 3D TileExtrusion and HeightField terrain render
 
 ---
 
-### Task 10: 2D `Space::Screen` HUD Composition Over 3D and Diagnostic AOV Captures (`[R3-10]`)
+### Task 12: 2D `Space::Screen` HUD `LoadOp::Load` Composition Over 3D and Diagnostic AOV Captures (`[R3-10]`)
 
 **Files:**
 - Create: `crates/render/src/d3/aov.rs`
-- Modify: `crates/render/src/compose.rs`, `crates/render/src/capture.rs`
+- Modify: `crates/render/src/compose.rs`, `crates/render/src/pipeline.rs`, `crates/render/src/capture.rs`
 - Test: `crates/render/tests/d3_hud_and_aovs.rs`, `crates/render/tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `GameFrame`, `SpriteRenderer` (`Space::Screen` batches), `Renderer3d`
 - Produces:
-  - `pub enum CapturePass3d { Color, Depth, WorldNormal, ObjectId, Wireframe }`
+  - `pub enum CapturePass3d { Color, Depth, WorldNormal, ObjectId, Wireframe }` (`Wireframe` rendered via portable `wgpu::PrimitiveTopology::LineList` edge index buffers, never non-portable `PolygonMode::Line`)
   - `pub struct DepthReadback { pub image: RgbaImage, pub depth_metres: Vec<f32>, pub near: f32, pub far: f32 }`
   - `pub struct IdReadback { pub image: RgbaImage, pub ids: Vec<Option<u32>> }`
   - `Capturer::{capture_pass_3d, capture_depth_3d, capture_ids_3d}` and deterministic `draw_id_to_rgb(id: u32) -> [u8; 3]`
-  - Automatic 2D `Space::Screen` HUD/UI/text composition on top of the tonemapped 3D frame in `Composer`
+  - Non-clearing `wgpu::LoadOp::Load` 2D `Space::Screen` HUD/UI/text overlay pass in `Composer`/`SpriteRenderer` preserving the tonemapped 3D scene beneath it
 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_hud_and_aovs.rs` and append `mod d3_hud_and_aovs` to `crates/render/tests/suite/main.rs`**
 
-Include `empty_3d_list_keeps_2d_capture_byte_identical` (proving zero regression on 2D frames), assert a `Space::Screen` health bar + text label composites crisply above a 3D scene, and assert `capture_ids_3d` and `capture_depth_3d` report exact `Some(42)` and metric distance `4.0 +- 0.02` metres at the front face of box `42`.
+Include `empty_3d_list_keeps_2d_capture_byte_identical`, assert a `Space::Screen` HUD rectangle + text label composites over a 3D box without clearing the 3D box pixels around the HUD, and assert all four diagnostic passes (`Depth` metric `4.0 +- 0.02` m, `ObjectId` `Some(42)`, `WorldNormal` `+Z` `[128, 128, 255]`, and `Wireframe` lit edges / dark interior on WebGL2-portable `LineList`) read back accurately.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -595,58 +639,62 @@ git commit -m "[R3-10] Composite 2D HUD over 3D frames and add Depth/Normal/Obje
 
 ---
 
-### Task 11: Desktop, Mobile, and Web Runner Wiring (`draw_3d` and `PointerMode3d`) (`[R3-11]`)
+### Task 13: Desktop and Mobile `runtime` Wiring (`draw_3d` and `PointerMode3d`) (`[R3-11a]`)
 
 **Files:**
-- Modify: `crates/runtime/src/input/state.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/screenshot.rs`, `crates/web/src/player.rs`, `crates/linterna/src/lib.rs`
-- Test: `crates/runtime/tests/pointer_mode_3d.rs`, `crates/linterna/tests/screenshot_3d.rs`, `crates/linterna/tests/suite/main.rs`
+- Modify: `crates/runtime/src/input/state.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`
+- Test: `crates/runtime/tests/pointer_mode_3d.rs`
 
 **Interfaces:**
-- Consumes: `Game::draw_3d`, `Game::pointer_3d`, `PointerMode3d`, `GameFrame`
+- Consumes: `Game::draw_3d_with`, `Game::pointer_3d`, `PointerMode3d`, `GameFrame`
 - Produces:
-  - Double-buffered `DrawList3d` (`prev_3d`, `curr_3d`) in `GameRunner`, `web::Player`, `runtime::screenshot::Screenshots`, and `runtime::clip`
-  - `PointerMode3d::ViewPlane` aspect-scaled cursor coordinate conversion and `PointerMode3d::LockedLook` cursor-grab / browser Pointer Lock + touch-drag accumulator feeding `MouseInput.pos`
-  - Re-export of `game::d3` in `linterna::d3` and `linterna::prelude::{Camera3d, DrawItem3d, DrawList3d, LookTracker, Material3d, PointerMode3d, Pose3d, Primitive3d, Projection3d, QuatFx, Vec3Fx, WorldPos3}`
+  - Double-buffered `DrawList3d` (`prev_3d`, `curr_3d`) in `GameRunner`, `plans`, `Screenshots`, and `clip`
+  - `PointerMode3d::ViewPlane { viewport }` aspect-scaled coordinate conversion and `PointerMode3d::LockedLook` monotonic `WorldPos` accumulator (retaining accumulator state across `Shell` pause / modal `UiTree` transitions and omitting `mouse` when unlocked in `LockedLook` so unpausing never jumps!)
 
-- [ ] **Step 1: Write failing tests `crates/runtime/tests/pointer_mode_3d.rs` and `crates/linterna/tests/screenshot_3d.rs` (plus `crates/linterna/tests/suite/main.rs`)**
+- [ ] **Step 1: Write failing test `crates/runtime/tests/pointer_mode_3d.rs`**
 
-Assert: (1) `PointerMode3d::ViewPlane` maps cursor pixel `(960, 180)` on a `1280x720` window to `(Fx::ratio(8, 9), Fx::ratio(1, 2))`; (2) `PointerMode3d::LockedLook` accumulates raw mouse deltas across ticks without clamping at window edges and releases cursor grab immediately when a modal `UiTree` opens; (3) `linterna::screenshot::save_png` captures a 3D `Session` headlessly through the public facade.
+Assert `ViewPlane` maps cursor pixel `(960, 180)` on a `1280x720` full viewport to `(Fx::ratio(8, 9), Fx::ratio(1, 2))`, and `LockedLook -> Shell Pause (cursor click at 640, 280) -> Resume` produces `[0, 0]` `LookTracker` jump on the first resumed playing tick.
 
-- [ ] **Step 2: Run tests to verify they fail**
-
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --test pointer_mode_3d && CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna --test linterna_tests -- screenshot_3d::`
-Expected: FAIL.
-
-- [ ] **Step 3: Implement runner `DrawList3d` double-buffering and `PointerMode3d` routing**
-
-Ensure `cargo check -p linterna --no-default-features` and `cargo check -p runtime --no-default-features` both pass cleanly.
-
-- [ ] **Step 4: Run tests across `runtime`, `web`, and `linterna`**
-
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime -p linterna && cargo check -p web --target wasm32-unknown-unknown && cargo check -p linterna --no-default-features`
-Expected: PASS.
-
-- [ ] **Step 5: Commit**
-
-```bash
-git add crates/runtime crates/web crates/linterna crates/runtime/tests/pointer_mode_3d.rs crates/linterna/tests/screenshot_3d.rs crates/linterna/tests/suite/main.rs
-git commit -m "[R3-11] Wire DrawList3d and PointerMode3d across desktop, web, and facade"
-```
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --test pointer_mode_3d`, expect FAIL**
+- [ ] **Step 3: Implement `runtime` 3D list double-buffering and `PointerMode3d` state machine (`<= 230` lines)**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime && cargo check -p runtime --no-default-features`, expect PASS**
+- [ ] **Step 5: Commit `[R3-11a] Wire DrawList3d and monotonic PointerMode3d in crates/runtime`**
 
 ---
 
-### Task 12: Playable 2.5D Tactics and 3D Arena Samples (`[R3-12]`)
+### Task 14: Browser `web::Player` and `linterna` Facade 3D Re-Exports (`[R3-11b]`)
+
+**Files:**
+- Modify: `crates/web/src/player.rs`, `crates/linterna/src/lib.rs`
+- Test: `crates/linterna/tests/screenshot_3d.rs`, `crates/linterna/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `Game::draw_3d_with`, `Game::pointer_3d`, `PointerMode3d`
+- Produces:
+  - Browser Pointer Lock + touch-drag `PointerMode3d` and double-buffered `DrawList3d` in `crates/web/src/player.rs`
+  - `linterna::d3` and `linterna::prelude::{Camera3d, DrawItem3d, DrawList3d, LookTracker, Material3d, Mesh3dId, ModelPack, PointerMode3d, Pose3d, Primitive3d, Projection3d, QuatFx, Vec3Fx, WorldPos3}`
+
+- [ ] **Step 1: Write failing test `crates/linterna/tests/screenshot_3d.rs` and append `mod screenshot_3d` to `crates/linterna/tests/suite/main.rs`**
+
+Build a minimal 3D `Game` using only `linterna::prelude::*` (`Camera3d`, `DrawList3d`, `DrawItem3d::Primitive`, `LookTracker`, `PointerMode3d`), capture a frame via `linterna::Screenshots`, and assert non-background lit 3D pixels composite cleanly beneath a 2D `Space::Screen` label.
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna --test linterna_tests -- screenshot_3d::`, expect FAIL**
+- [ ] **Step 3: Implement `web/src/player.rs` 3D wiring and `linterna/src/lib.rs` re-exports (`<= 180` lines)**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna -p web && cargo check -p web --target wasm32-unknown-unknown && cargo check -p linterna --no-default-features`, expect PASS**
+- [ ] **Step 5: Commit `[R3-11b] Wire DrawList3d and PointerMode3d in web player and linterna facade`**
+
+---
+
+### Task 15: Playable 2.5D Tactics and 3D Arena Samples (`[R3-12]`)
 
 **Files:**
 - Create: `crates/samples/src/tactics_25d.rs`, `crates/samples/src/arena_3d.rs`, `crates/samples/src/bin/tactics_25d.rs`, `crates/samples/src/bin/arena_3d.rs`
-- Modify: `crates/samples/src/lib.rs`, `crates/samples/Cargo.toml` (`--allow-protected-edits crates/samples/Cargo.toml` for the two `[[bin]]` targets)
+- Modify: `crates/samples/src/lib.rs`
 - Test: `crates/samples/tests/samples_25d_and_3d.rs`, `crates/samples/tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `linterna::prelude::*`, `world::TileMap`, `TileExtrusion`, `Billboard`, `LookTracker`, `PointerMode3d`
 - Produces:
-  - `samples::tactics_25d::Tactics25d`: HD-2D elevated tile battlefield (`TileExtrusion` cliffs + `CylindricalY` cutout `Billboard` units + directional shadows + `PointerMode3d::ViewPlane` tile picking + 2D `Space::Screen` turn HUD)
-  - `samples::arena_3d::Arena3d`: First-person greybox 3D arena (`PointerMode3d::LockedLook` + `LookTracker` + ramps/pillars/collectibles + directional/point lights + sky/fog + 2D HUD)
+  - `samples::tactics_25d::Tactics25d` and `samples::arena_3d::Arena3d`, with `src/bin/{tactics_25d,arena_3d}.rs` auto-discovered by Cargo and guarded with `#[cfg(feature = "window")]` / `#[cfg(not(feature = "window"))]` `main()` functions (matching `src/bin/dodge.rs`) so `cargo check -p samples --no-default-features --lib --bins` passes without touching `crates/samples/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/samples/tests/samples_25d_and_3d.rs` and append `mod samples_25d_and_3d` to `crates/samples/tests/suite/main.rs`**
 
@@ -663,7 +711,7 @@ Note: Game crates depending on `linterna` have a 600-line step allowance (`PROCE
 
 - [ ] **Step 4: Run full Track 2 verification**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples -p render -p render_core -p game && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples -p render -p render_core -p game && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
 Expected: All tests PASS, zero warnings.
 
 - [ ] **Step 5: Commit**
