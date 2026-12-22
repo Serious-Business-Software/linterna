@@ -1,0 +1,85 @@
+---
+title: "Touch modes"
+weight: 310
+description: "Choose what fingers do with const TOUCH: TouchMode (Controls, DualControls, Pinball or Pointer), what each mode presses on iPhone, iPad and Android, and what the browser does."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+This page covers what touches on the screen do in a game on a phone or tablet. A game picks one of four modes with `const TOUCH: TouchMode` on `Game` (the type is in the prelude). The default is `TouchMode::Controls`. Like `ORIENTATION` and `SCREEN`, the choice never reaches a tick or a hash: touch becomes ordinary key presses or mouse input before the game sees it, so recordings and replays hold the same inputs as on a desktop.
+
+```rust,fragment
+impl Game for MyGame {
+    const TOUCH: TouchMode = TouchMode::Pointer;
+    // ...
+}
+```
+
+| Mode | Fingers become | Drawn by | For |
+|---|---|---|---|
+| `Controls` | a stick (A, D, W, S), Action (J) and Start (Space) | the engine, as circles | the default for any game with keyboard or pad controls |
+| `DualControls` | a 4-way stick (A, D, W, S), Action (J), Secondary (K) and Pause (P) | your game | arcade games with two buttons |
+| `Pinball` | two flippers (J, K), Launch (Space), Nudge (W) and Pause (P) | your game | a portrait pinball table |
+| `Pointer` | the mouse pointer and the left button | nothing | cards, boards, drag and drop |
+
+The keys are the default key bindings of player one, so a game that reads `Inputs` buttons and axes works unchanged. These are the keys the engine presses whatever the game's bindings say, so a game that rebinds them away from the defaults loses touch control.
+
+## Controls
+
+The default. On a phone the controls show from the first frame and are hidden once a gamepad button is pressed; on a desktop with a touch screen they show on the first touch. Several fingers work at once.
+
+- A finger that lands on the left half of the screen becomes a floating stick centred where it landed. Moving it more than 24 virtual pixels sideways, or 48 up or down, holds A or D, or W or S. Only one stick at a time.
+- A finger on the right half holds Action (J).
+- A finger near the top middle (within 90 units of the centre line and above y 110) holds Start (Space), so keep that spot free in your HUD.
+
+The engine draws a stick and two buttons as screen-space circles. Positions are in the game's virtual screen (1280 by 720 by default), so they follow `const SCREEN` and the safe area.
+
+## DualControls
+
+A two-button arcade layout with no engine drawing at all: the engine only turns touches into keys, and your `draw_on` draws the buttons, so you can use your own art. Check `Platform::mobile` and `Platform::prefers_touch_prompts` there to know when to draw them. It also reports the first finger as the pointer, so a touch on your own menu button works as a click.
+
+- Left half: a stick that snaps to one direction at a time (A, D, W or S), with a dead zone of 28 units and a bias that keeps a thumb near a diagonal from turning by accident. A touch on or around a D-pad drawn with its centre 90 units in from the left edge of the visible screen and at y 544 (anywhere from 10 to 148 units from that centre) anchors the stick there, so a tap on an arm presses at once. A touch elsewhere on the left half starts a floating stick.
+- Right half: Action (J) by default, and Secondary (K) on a circle of radius 82 centred 88 units in from the right edge of the visible screen at y 446.
+- Pause (P) on a circle of radius 82 centred 88 units in from the right edge at y 124, or on the top middle (within 140 units of the centre line and above y 76).
+
+These positions are fixed numbers, so draw your D-pad, buttons and pause icon at them. The screen is 1280 by 720.
+
+## Pinball
+
+A multi-touch layout for a portrait table. The zones are fixed positions on a 720 by 1280 screen, so a `Pinball` game must use `Screen::PORTRAIT`; on any other screen size they do not line up. Nothing is drawn by the engine.
+
+- Pause (P): a circle of radius 50 at (668, 146).
+- Launch (Space): a circle of radius 56 at (646, 1212), held to pull the plunger.
+- Nudge (W): a box 120 wide and 84 tall centred at (324, 1238).
+- Everywhere else: the left half is the left flipper (J) and the right half is the right flipper (K). Pause, Launch and Nudge win over the flippers where they overlap.
+
+A finger takes the role of the zone it is in now, so a thumb can slide from a flipper onto the next zone, and a held Launch or Nudge lets go when the finger slides off it.
+
+## Pointer
+
+For a game played with the mouse. No controls are drawn or pressed. The first finger down moves the pointer to the touch and holds the left mouse button until it lifts, so `Inputs::mouse` reads the same with a finger as with a mouse, and the game's own hit testing, buttons and drag and drop all work.
+
+- Other fingers are ignored while one is down. A second finger does not take over the pointer.
+- A tap that lands and lifts inside one frame still presses for that frame: the release waits for the next frame.
+- The finger lifts when the app loses focus, goes to the background, the page is hidden or the system cancels the touch.
+- There is no hover, since a finger has no pointer position while it is up. A game that needs a hover state must show it for the pressed finger only.
+
+## Where each mode works
+
+| | iPhone and iPad | Android | Browser |
+|---|---|---|---|
+| `Controls` | stick and buttons | stick and buttons | no controls; taps and drags reach UI panels as gestures |
+| `DualControls` | yes | yes | no controls |
+| `Pinball` | yes | yes | no controls |
+| `Pointer` | yes | yes | yes |
+
+The iPhone, iPad and Android apps share one runner, so they behave the same (see [Linterna on iPhone and iPad](../platforms/ios.md) and [Linterna on Android](../platforms/android.md)). Android is a preview.
+
+The browser player does not draw or press on-screen controls for `Controls`, `DualControls` or `Pinball`. A game in those modes has no touch controls in a phone's browser, so a game meant for the browser on phones should use `Pointer`, or draw its own tap targets as UI widgets, which take touches. In `Pointer` mode the browser canvas also takes `touch-action: none`, so fast taps and drags never zoom or scroll the page, and the browser's own mouse events that follow a touch are dropped so a tap is never counted twice. See [Run in the browser](../platforms/web.md).
+
+## Limits
+
+- Touch is sampled once a frame (about 16 ms), so a tap that lifts within one frame is only guaranteed in `Pointer` mode, where its release is held back a frame. A key that a touch control presses and releases inside one frame can be missed.
+- Only one stick works at a time, and only the left half can start it.
+- The layouts above are fixed. You cannot move the `Controls` circles or the `DualControls` and `Pinball` zones; you can only choose a mode, or leave controls out and read touches yourself as UI widgets.
+- Pinball needs the 720 by 1280 portrait screen (see [Portrait games and phones](portrait-and-phones.md)).
+- A game cannot change its touch mode while it runs.

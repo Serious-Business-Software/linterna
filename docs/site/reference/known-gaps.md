@@ -1,0 +1,67 @@
+---
+title: "Known gaps"
+weight: 10
+description: "What does not work yet in this version, stated plainly: platforms and services, content packs and mods, online play, accessibility, asset reload and the limits of the agent interface. Read this to learn what not to rely on."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says what is missing and, where there is one, the way around it.
+
+## Platforms and services
+
+- Nothing can be bought with real money: the store has only a pretend backend for tests and debug builds, with none for the App Store, Google Play or web payments. See [Selling things](../build/selling-things.md).
+- Game Center is not connected: nothing in the engine talks to it, so achievements and high scores are kept on the device only.
+- In the browser, saves work only for a game registered with `web::GameEntry::with_saves`; they live in `localStorage` (one entry per slot), which browsers limit (often about 5 MiB) and may clear (Safari after seven days without a visit). See [Saves](../build/saves.md).
+- Cloud saves do not run in the web player. Where they do run, the HTTP backend keeps its device token in the game's own save store (the reserved slot `linterna-cloud-auth`), not in the system keychain.
+- Saves have no screenshot thumbnails.
+
+- The browser player has on-screen touch controls for no touch mode. Only `TouchMode::Pointer` works there (a finger acts as the mouse); the other modes press nothing in a browser. See [Touch modes](../build/touch-modes.md). It does not tell a game when the tab goes to the background or comes back.
+- Screen reader support is new and untested with live assistive technology on every platform: the checks are automated tree snapshots and replay tests, and the live per-platform checks in the engine's accessibility checklist are manual. The `Shell`'s own title, pause and settings menus declare no widgets, so a screen reader cannot read them. See [Screen readers](../build/screen-readers.md).
+- Android is a preview and the least tested platform: the record shows a check on an emulator only, not on a real device or with TalkBack. See [Android](../platforms/android.md).
+- Nothing in the engine lays out for the iPhone Duo.
+- Platform ports cover drawing only: no port can run a game in a window yet. See [Platform ports](../platforms/porting.md).
+- `cargo xtask release` builds the files and uploads nothing. A Mac zip for direct distribution is signed but not notarized.
+- The shell and its menus work only on the landscape screen. `linterna::play` has no shell option. The shell's menu text and layout are fixed.
+- Only the default font ships, and a frame draws one font.
+- Shader hot reload is not available on the web or on iOS.
+- A render plan holds at most 4 cameras, 8 targets and 8 passes. Extras are dropped with a warning.
+- `linterna play` has no progress saves.
+- The cloud device token is stored as plain text in the save store.
+- Signing out while offline leaves the server token valid.
+- Conflicts are decided by the device clock.
+- The reference server is not part of the repository at this tag, so its behaviour is not documented here.
+
+## Online play, packs and mods
+
+- Online play goes through a relay only (no direct links). A player who leaves ends the match after 10 seconds, with no drop-in or rejoin, and there are no game sounds online. Only Pong is wired into `linterna online` and the web page; another game needs one line in each. Players do not authenticate each other, and the relay is trusted to forward bytes faithfully, so play over `wss://` and only through relays you trust. See [Online play](../build/online-play.md).
+- Content packs and mods work in sessions, replays, saves, `Shell`, replay queries and tests, but no host loads them yet: the window, the web player, the phone apps and `linterna mcp` have no pack folder, picker or `packs` argument. `linterna pack` only builds and inspects packs. Online play does not carry content, and moment links refuse content. See [Mods and content packs](../build/mods-and-content-packs.md).
+- A `TouchMode::Pointer` game ignores extra fingers while the first is down.
+- Rewind (F6) exists only in debug builds, or in a web build with the `rewind` feature.
+
+## Assets and reloading
+
+- Images and sounds are embedded at build time. In a debug build, `Play::asset_dir` reloads repacked atlas pages and changed sound files while the game runs (not on the web, iOS or Android, and not when an image changed size). A config file passed to `linterna play` reloads when it changes, and shaders reload when the game sets a shader folder (not on the web, iOS or Android).
+
+## The agent interface
+
+- The `linterna` program knows only the games compiled into it: `pong` and `lantern`, and with `--previews` also `particles`, `physics-fixture`, `dodge`, `platformer`, `skel_demo` and `tactics`. A new game made with `cargo xtask new` is not listed in `linterna mcp`, `linterna repl` or `linterna game-capture`. There are two ways to open it from an agent: add one `game::<MyGame>(config, description)` entry to the `GAMES` table of `crates/app/src/registry.rs` (and the crate as a dependency of `crates/app`), which means editing the engine, or, for a game in its own repository, build an `app::Catalog` of your games in a small `main` and call `app::tool::main(catalog)`. Tests, `Session` and `linterna::screenshot` need none of that.
+- Of the games in the `linterna` program only the preview `tactics` declares widgets, so for the others the `ui` command returns an empty list and a `ui` action in `step` is dropped with the reason `no_tree`.
+- The agent cannot play in real time or see a window: it steps whole ticks with inputs it gives, and reads state, hashes and PNG captures. `capture` needs a GPU (a software one is enough) and fails with the `capture` error without one. `play` and `run` are for people and open a window.
+- `step` returns every event the game emitted during the step unless you pass `max_events`.
+- Limits: at most 1,000,000 ticks in one `step` or `load`, and no session, `seek`, `save` then `load`, or `verify` goes past tick 10,000,000.
+- A saved replay is pretty-printed JSON, about 500 bytes per tick, unless `save` is given `compact`. `load` trusts a replay's inputs and does not check its hashes; use `verify` for that.
+- Over MCP, a cancelled call gets no result at all (the protocol forbids it), so the client sees it as cancelled. Send `hash` afterwards to see where the session stopped. Calls on one server run one at a time; wait for an answer before sending a call that depends on it.
+- The MCP server offers tools only (no resources or prompts), over standard input and output only.
+
+## Making games
+
+- `cargo xtask new` makes a single standalone crate. There is no generator and no public example for the web, iOS or agent-catalog layout.
+- `physics`, `scene`, `locale` and `nav` have no guide page at this version.
+- Sound captions are off by default. A caption is localized only when its event names a `caption_key`.
+- Nothing records a whole window session to a file except the F9 bug report.
+- The engine does not detect floats or `HashMap` in a game's `tick`. Only the engine's own gate scans its deterministic crates for floats.
+- Screenshots and clips need a GPU, and their pixels are not byte-stable across GPUs.
+- A session made with `Session::resume` cannot produce a replay.
+- The agent `verify` refuses a replay of more than 10,000,000 ticks, and `load` one of more than 1,000,000.
+- The cast shadows of lights are limited per frame: 16 shadow-casting lights and 2048 occluder edges, and soft penumbra only on `Quality::Full`. See [Normal maps and shadows](../build/normal-maps-and-shadows.md).
+- Skeletal animation draws between ticks along straight lines from one tick's pose to the next, so a fast limb swing at a low tick rate is drawn along chords. See [Skeletal animation](../build/skeletal-animation.md).

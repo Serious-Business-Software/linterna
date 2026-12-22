@@ -1,0 +1,13 @@
+---
+title: "Release notes"
+weight: 80
+description: "What this version contains."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+What this version contains.
+
+- [Release notes for %%TAG%%](v0-10-0.md): What changed in %%TAG%% since v0.9.0 for a game maker: selling things, host services, one release command for every platform, platform builders and the first part of platform ports, staggered isometric maps and many fixes.
+- [Release notes for v0.9.0](v0-9-0.md): What changed in v0.9.0 since v0.8.1 for a game maker: debugging a run with traces, run diffs and config patches, a starter that points agents at the session API, and a touch fix.
+- [Release notes for v0.8.0](v0-8-0.md): The prior release: what changed in v0.8.0 since v0.7.0 for a game maker: screen readers, touch modes, online play, design by goals, room templates, skeletal animation, lighting, mods, profiling, replay tools, Android, and the known limits.
+- [Release notes for v0.7.0](v0-7-0.md): The prior release: what changed in v0.7.0 since v0.6.0 for a game maker: saves, cloud saves, games in their own repositories, and the known limits of this preview.

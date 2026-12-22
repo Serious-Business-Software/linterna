@@ -1,0 +1,14 @@
+---
+title: "Platforms"
+weight: 50
+description: "Release for the web, iPhone, iPad, Mac and Android, and what each platform supports."
+engine_version: "%%ENGINE_VERSION%%"
+---
+
+Release for the web, iPhone, iPad, Mac and Android, and what each platform supports.
+
+- [Release on every platform](releasing.md): One command, cargo xtask release, builds a game for the web, iPhone and iPad, the Mac and Android at one version and build number, all or nothing. Covers versions, what each platform needs and writing your own platform builder.
+- [Run in the browser](web.md): Build a Linterna game for the browser, serve it locally, register your own game with the web player, and what the browser build supports and does not.
+- [Linterna on iPhone and iPad](ios.md): How to make an Xcode project for a Linterna game, run it on an iPhone or iPad, and what the engine does and does not do there.
+- [Linterna on Android](android.md): Preview: build a Linterna game as an Android APK or Google Play bundle with cargo xtask android, run it on a device or emulator, and what is untested.
+- [Platform ports](porting.md): The first part of platform ports: a system implements a whole-frame Renderer or a triangle Canvas, and games draw through it with no window or graphics library. There is no way to plug a port into the window loop yet.
