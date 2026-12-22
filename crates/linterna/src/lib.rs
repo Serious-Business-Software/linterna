@@ -161,10 +161,18 @@ pub mod store {
         Outcome, Period, Product, ProductKind, Purchases, StoreResult, price, title,
     };
 
-    /// The store of the device `G` runs on. For now that is the pretend store in a debug build, keeping its player
-    /// in `G`'s data folder ([`crate::data_dir`]), and none in a release build.
+    /// The store of the device `G` runs on: the App Store in an app whose Xcode project has the `LinternaServices`
+    /// framework (iPhone, iPad and Mac). Without it, an iPhone or iPad has no store, and a desktop gets the pretend
+    /// store in a debug build, keeping its player in `G`'s data folder ([`crate::data_dir`]), and none in a release
+    /// build.
     #[cfg(all(feature = "window", feature = "store"))]
     pub fn on_device<G: game::Game>() -> Box<dyn StoreBackend> {
+        if let Some(app_store) = apple_services::app_store() {
+            return Box::new(app_store);
+        }
+        if cfg!(target_os = "ios") {
+            return Box::new(NoStore);
+        }
         let folder = crate::data_dir(G::NAME).map(|dir| dir.join("saves"));
         pretend(folder.map(crate::saves::SaveFolder::new), G::NAME)
     }

@@ -11891,3 +11891,13 @@ First failing test: `crates/store/tests/bridge.rs`, which does not compile on th
 Results: each request has its exact JSON form, each answer and outcome name parses, and six unreadable messages give `Unavailable` without a panic.
 
 Gate flags: none.
+
+## [HS-13b] apple_services, and the App Store as the device's store
+
+Plan: a new crate, `crates/apple_services`, loads the generated `LinternaServices.framework` from the app's `Frameworks` folder, finds the class by name and implements `store::bridge::Link` over its `start:` and `send:` methods. It is empty but for `app_store()` returning `None` on systems that are not Apple's. `linterna::store::on_device` now gives the App Store when the framework is there; without it an iPhone or iPad has no store (before, a debug build there got the pretend one, which the contract keeps to desktops), and desktops are unchanged.
+
+First failing test: `crates/apple_services/tests/no_framework.rs`, which does not compile on the parent because the crate has no `app_store`.
+
+Results: a program without the framework has no App Store. Clippy is clean for `linterna` and `apple_services` on the Mac and `aarch64-apple-ios`, and for wasm with the `store` feature. The framework path itself is exercised in HS-14.
+
+Gate flags: `--allow-new-member apple_services`, `--allow-protected-edits crates/linterna/Cargo.toml` (and `Cargo.lock` if the gate reports it).

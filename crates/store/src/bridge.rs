@@ -14,6 +14,20 @@ pub trait Link: Send {
     fn receive(&mut self) -> Option<String>;
 }
 
+impl Link for Box<dyn Link> {
+    fn name(&self) -> &'static str {
+        (**self).name()
+    }
+
+    fn send(&mut self, message: String) {
+        (**self).send(message);
+    }
+
+    fn receive(&mut self) -> Option<String> {
+        (**self).receive()
+    }
+}
+
 /// A [`StoreBackend`] that talks to platform code over a [`Link`].
 pub struct BridgeStore<L>(L);
 

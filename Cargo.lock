@@ -340,6 +340,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "apple_services"
+version = "0.10.0"
+dependencies = [
+ "block2 0.6.2",
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+ "store",
+]
+
+[[package]]
 name = "arrayvec"
 version = "0.7.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2022,6 +2032,7 @@ version = "0.10.0"
 dependencies = [
  "ai",
  "anyhow",
+ "apple_services",
  "audio",
  "cloud_http",
  "cloud_saves",

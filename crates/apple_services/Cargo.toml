@@ -1,0 +1,23 @@
+[package]
+name = "apple_services"
+description = "The Rust side of the App Store bridge on iPhone, iPad and Mac (one of the crates allowed unsafe code)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+# Not `[lints] workspace = true`: the workspace forbids unsafe code, and these Objective-C calls need it. The crate
+# root denies unsafe operations outside `unsafe` blocks and every block carries a SAFETY comment.
+
+[dependencies]
+store = { path = "../store" }
+
+[target.'cfg(any(target_os = "ios", target_os = "macos"))'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSObject", "NSPathUtilities", "NSString"] }

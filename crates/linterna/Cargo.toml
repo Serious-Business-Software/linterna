@@ -27,7 +27,7 @@ screen-reader = ["runtime?/screen-reader"]
 cloud = ["dep:cloud_saves"]
 # The host's side of purchases (`linterna::store`), and `Play::store` in the window. On by default: it adds no network
 # code, and a game sells only what it lists in `Game::products`.
-store = ["dep:store", "dep:services"]
+store = ["dep:store", "dep:services", "dep:apple_services"]
 # Design by goals (`linterna::goals`): bots, skill profiles, goal runs, the tuner and reports. `Bot` and `Intent`
 # are in the prelude.
 goals = ["dep:goals"]
@@ -59,6 +59,7 @@ skel = { path = "../skel", optional = true }
 goals = { path = "../goals", optional = true }
 services = { path = "../services", optional = true }
 store = { path = "../store", optional = true }
+apple_services = { path = "../apple_services", optional = true }
 mods = { path = "../mods", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
