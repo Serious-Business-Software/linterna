@@ -12385,3 +12385,13 @@ First failing test: `xtask/tests/assets_videos_check.rs` (added to `tests/suite/
 Results: `cargo test -p xtask --test xtask_tests assets` passes (26 tests); `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-31a] Open sound for a game with video
+
+Plan: the window made an audio player only when the game had `Play::sounds`, so a game whose only sound was in its clips was silent and `Play::captions` showed nothing. `Play::opens_audio` is true for sounds or video, and `run` uses an empty audio config when there is none.
+
+First failing test: `crates/linterna/tests/video_audio.rs` (added to `tests/suite/main.rs`): `Play::opens_audio` does not exist on the parent.
+
+Results: `cargo test -p linterna --test linterna_tests video_` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes. Sound from a real device is unchecked.
+
+Gate flags: none.

@@ -70,5 +70,7 @@ mod store_without_a_folder;
 mod time_scale_prelude;
 #[path = "../ui_names_do_not_collide.rs"]
 mod ui_names_do_not_collide;
+#[path = "../video_audio.rs"]
+mod video_audio;
 #[path = "../video_facade.rs"]
 mod video_facade;

@@ -663,6 +663,12 @@ impl<G: game::Game> Play<G> {
         self
     }
 
+    /// Whether `run` opens the sound device: the game has `sounds` or video clips.
+    #[cfg(feature = "audio")]
+    pub fn opens_audio(&self) -> bool {
+        self.sounds.is_some() || !G::videos().is_empty()
+    }
+
     /// The folder `video_dir` set.
     pub fn videos_dir(&self) -> Option<&std::path::Path> {
         self.videos.as_deref()
@@ -797,6 +803,8 @@ impl<G: game::Game> Play<G> {
             return Ok(());
         }
         let session = self.session()?;
+        #[cfg(feature = "audio")]
+        let opens_audio = self.opens_audio();
         let watch_config = self
             .config_file
             .is_some()
@@ -822,9 +830,13 @@ impl<G: game::Game> Play<G> {
             services: self.take_services(),
             videos: self.videos,
             #[cfg(feature = "audio")]
-            audio: match self.sounds {
-                Some(sounds) => Some(sounds.player(audio::open_default_backend())?),
-                None => None,
+            audio: match opens_audio {
+                // A game with video and no audio config of its own plays its clips through an empty one.
+                true => {
+                    let sounds = self.sounds.unwrap_or_else(|| Sounds::new("{}"));
+                    Some(sounds.player(audio::open_default_backend())?)
+                }
+                false => None,
             },
         };
         #[cfg(feature = "cloud")]
