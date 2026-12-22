@@ -36,6 +36,8 @@ mod docs_check;
 mod docs_commands;
 #[path = "../docs_paths.rs"]
 mod docs_paths;
+#[path = "../docs_paths_fragment.rs"]
+mod docs_paths_fragment;
 #[path = "../docs_quick.rs"]
 mod docs_quick;
 #[path = "../docs_reference.rs"]

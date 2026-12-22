@@ -8,23 +8,50 @@ use std::process::Command;
 fn paths_used(pages: &[Page]) -> Vec<(String, usize, String)> {
     let mut out = Vec::new();
     for p in pages {
-        let mut in_fence = false;
+        let mut fence: Option<bool> = None;
         for (i, l) in p.text.lines().enumerate() {
-            if l.trim_start().starts_with("```") {
-                in_fence = !in_fence;
-            } else if !in_fence {
+            if let Some(info) = l.trim_start().strip_prefix("```") {
+                fence = match fence {
+                    Some(_) => None,
+                    None => Some(info.trim() == "rust,fragment"),
+                };
+            } else if fence == Some(true) {
+                for path in fragment_paths(l) {
+                    out.push((p.rel.clone(), i + 1, path));
+                }
+            } else if fence.is_none() {
                 for span in l.split('`').skip(1).step_by(2) {
                     let s = span.trim_end_matches(['!', '(', ')']);
-                    let ok = s.starts_with("linterna::")
-                        && s.split("::").all(|seg| {
-                            !seg.is_empty() && seg.chars().all(|c| c.is_alphanumeric() || c == '_')
-                        });
-                    if ok {
+                    if is_path(s) {
                         out.push((p.rel.clone(), i + 1, s.to_string()));
                     }
                 }
             }
         }
+    }
+    out
+}
+
+fn is_path(s: &str) -> bool {
+    s.starts_with("linterna::")
+        && s.split("::")
+            .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_alphanumeric() || c == '_'))
+}
+
+/// The `linterna::a::b` paths written in one line of code, cut at a brace group or anything else that is not a name.
+fn fragment_paths(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = line;
+    while let Some(at) = rest.find("linterna::") {
+        let tail = &rest[at..];
+        let end = tail
+            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == ':'))
+            .unwrap_or(tail.len());
+        let path = tail[..end].trim_end_matches(':');
+        if is_path(path) {
+            out.push(path.to_string());
+        }
+        rest = &tail[end.max(1)..];
     }
     out
 }
