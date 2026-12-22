@@ -1061,8 +1061,9 @@ impl VideoDirector {
     /// Applies `events` at state tick `tick`. When `Some(last) = last_tick` and `tick <= last`, it truncates the
     /// event log to ticks `< tick`, resets playheads, and rebuilds by replaying the log (marking unknown ids as
     /// reported without emitting); then applies `events` and stores the log entry for `tick`. Outputs are a pure
-    /// function of the log before `tick` plus `events`, so calling again with the same tick and events returns an
-    /// equal `VideoTick` (equal-tick safe). Notices: `Ended` is evaluated from the pre-event playhead: a
+    /// function of the log before `tick` plus `events`. Calling again with the last tick and the same events returns the
+    /// cached `VideoTick` unchanged (equal-tick safe). A rebuild also emits `Stop` for clips that had a voice and no
+    /// longer exist, and `Volume` after a `Resync` whose gain is not 255. Notices: `Ended` is evaluated from the pre-event playhead: a
     /// non-looping running clip with `tick >= start + ticks` emits `Ended` on the transition tick `E` unless the tick's
     /// events contain `Stop` for it (Stop wins at `E`; a Play restart at `E` does not suppress Ended). The
     /// director keeps an `ended_reported` flag per playhead: `Ended` is emitted only when `E` is reached and the

@@ -12315,3 +12315,13 @@ First failing test: `crates/runtime/tests/video_director_core.rs`: `VideoDirecto
 Results: the 6 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-25] Rewind and notify in the director
+
+Plan: the director logs the video commands of each tick; a tick at or before the last one rebuilds from the log, stops voices of clips that no longer exist and re-syncs the rest; the same question twice returns the same answer (the contract now says it is cached, which the trailing `Resync` rule otherwise contradicted); unknown clip ids are reported once per timeline; `reset` forgets everything.
+
+First failing test: `crates/runtime/tests/video_director_rewind.rs`: `VideoDirector::reset` does not exist on the parent (compile error).
+
+Results: the 5 tests and the director core tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

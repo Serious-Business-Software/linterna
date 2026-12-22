@@ -1,6 +1,8 @@
 //! The presentation state of a game's clips, driven only by its recorded `video.*` events: integer anchors,
 //! one end notice, the audio commands and the caption lines of each tick. It decodes nothing.
 
+use std::collections::BTreeSet;
+
 use game::Event;
 use game::video::{ClipMeta, Playhead, VideoCmd, VideoId, VideoSet};
 
@@ -93,11 +95,24 @@ impl Anchor {
     }
 }
 
+/// The id of a clip that makes sound.
+fn voice(clip: &Anchor) -> Option<VideoId> {
+    (clip.meta.audio_frames > 0).then_some(clip.meta.id)
+}
+
+/// The commands of one tick.
+type Logged = (u32, Vec<VideoCmd>);
+
 /// One playhead per clip, kept in the order their current plays started.
 pub struct VideoDirector {
     set: &'static VideoSet,
     tick_rate: u32,
     clips: Vec<Anchor>,
+    /// Every tick that had video commands, in order.
+    log: Vec<Logged>,
+    /// The last question and its answer.
+    last: Option<(Logged, VideoTick)>,
+    unknown: BTreeSet<VideoId>,
 }
 
 impl VideoDirector {
@@ -107,6 +122,9 @@ impl VideoDirector {
             set,
             tick_rate,
             clips: Vec::new(),
+            log: Vec::new(),
+            last: None,
+            unknown: BTreeSet::new(),
         }
     }
 
@@ -127,19 +145,90 @@ impl VideoDirector {
             .collect()
     }
 
-    /// Applies the events of state tick `tick`.
+    /// Applies the events of state tick `tick`. A tick at or before the last one asked (a rewind or a replay
+    /// seek) rebuilds from the log and re-syncs every voice; the very same question gets the same answer.
     pub fn after_tick(&mut self, events: &[Event], tick: u32) -> VideoTick {
         let cmds: Vec<VideoCmd> = events
             .iter()
             .filter_map(|e| VideoCmd::from_event(*e))
             .collect();
+        let asked = (tick, cmds);
+        let rebuild = match &self.last {
+            Some((last, out)) if *last == asked => return out.clone(),
+            Some((last, _)) => tick <= last.0,
+            None => false,
+        };
+        let voiced: Vec<VideoId> = self.clips.iter().filter_map(voice).collect();
+        if rebuild {
+            self.rebuild(tick);
+        }
         let mut out = VideoTick::default();
-        self.end(&cmds, tick, &mut out);
-        for cmd in cmds {
+        self.end(&asked.1, tick, &mut out);
+        for &cmd in &asked.1 {
             self.apply(cmd, tick, &mut out);
         }
+        if rebuild {
+            self.resync(&voiced, tick, &mut out);
+        }
         out.captions = self.captions(tick);
+        if !asked.1.is_empty() {
+            self.log.push(asked.clone());
+        }
+        self.last = Some((asked, out.clone()));
         out
+    }
+
+    /// Forgets everything: a restarted session, a reloaded config or a loaded save.
+    pub fn reset(&mut self) {
+        self.clips.clear();
+        self.log.clear();
+        self.last = None;
+        self.unknown.clear();
+    }
+
+    /// Replays the log before `tick`.
+    fn rebuild(&mut self, tick: u32) {
+        let mut log = std::mem::take(&mut self.log);
+        log.retain(|entry| entry.0 < tick);
+        self.clips.clear();
+        self.unknown.clear();
+        for (at, cmds) in &log {
+            for &cmd in cmds {
+                self.apply(cmd, *at, &mut VideoTick::default());
+            }
+        }
+        let (before, rate) = (tick.saturating_sub(1), self.tick_rate);
+        for clip in &mut self.clips {
+            clip.ended_reported = clip.playhead(before, rate).ended;
+        }
+        self.log = log;
+    }
+
+    /// Stops the voices of clips that are gone and replaces those of the clips showing.
+    fn resync(&self, voiced: &[VideoId], tick: u32, out: &mut VideoTick) {
+        for &video in voiced {
+            if !self.clips.iter().any(|c| c.meta.id == video) {
+                out.audio.push(VideoAudio::Stop { video });
+            }
+        }
+        for clip in &self.clips {
+            let Some(video) = voice(clip) else {
+                continue;
+            };
+            if clip.playhead(tick, self.tick_rate).ended {
+                continue;
+            }
+            out.audio.push(VideoAudio::Resync {
+                video,
+                sample: clip.sample(tick, self.tick_rate),
+                running: clip.running,
+                looping: clip.looping,
+            });
+            if clip.volume != 255 {
+                let volume = clip.volume;
+                out.audio.push(VideoAudio::Volume { video, volume });
+            }
+        }
     }
 
     /// Reports the clips that ran out before this tick's commands.
@@ -166,6 +255,10 @@ impl VideoDirector {
             return;
         };
         let Some(meta) = self.set.get(video) else {
+            if self.unknown.insert(video) {
+                let error = format!("unknown video id {}", video.0);
+                out.notices.push(VideoNotice::Failed { video, error });
+            }
             return;
         };
         let at = self.clips.iter().position(|c| c.meta.id == video);
