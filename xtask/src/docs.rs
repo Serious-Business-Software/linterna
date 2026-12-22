@@ -371,6 +371,10 @@ pub fn run_check(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<bool> {
     let mut problems = check_site(site, &version);
     let report = crate::docs_blocks::check_blocks(&read_pages(site), &tree.path);
     problems.extend(report.problems);
+    problems.extend(crate::docs_paths::check_paths(
+        &read_pages(site),
+        &tree.path,
+    ));
     let reference = crate::docs_reference::generate(&tree.path, &version)?;
     problems.extend(crate::docs_reference::drift(site, &reference.pages));
     problems.extend(crate::docs_commands::check_commands(
