@@ -3344,6 +3344,7 @@ dependencies = [
  "store",
  "thiserror 2.0.21",
  "ui",
+ "video",
  "web-time",
  "wgpu",
  "winit",

@@ -933,6 +933,8 @@ impl VideoStore {
     /// current folder (development and tests); default opener `FileOpener`. An explicit folder set by
     /// `play`/`Screenshots` is checked before all of them and overrides `LINTERNA_VIDEO_DIR`.
     pub fn new() -> VideoStore;
+    /// The default roots from given values, so tests need not change the process environment.
+    pub fn from_sources(env: Option<PathBuf>, exe: Option<&Path>, current: &Path) -> VideoStore;
     pub fn in_dir(dir: impl Into<PathBuf>) -> VideoStore;
     /// A store with a custom opener (the web player passes `WebOpener`); the opener replaces `FileOpener`.
     pub fn with_opener(opener: Box<dyn BytesOpener>) -> VideoStore;

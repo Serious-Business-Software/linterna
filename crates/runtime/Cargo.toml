@@ -31,6 +31,7 @@ render = { path = "../render" }
 ui = { path = "../ui" }
 services = { path = "../services" }
 store = { path = "../store" }
+video = { path = "../video" }
 wgpu = "30.0"
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 serde = { version = "1", features = ["derive"] }

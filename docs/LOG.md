@@ -12285,3 +12285,13 @@ First failing test: `crates/render/tests/video_textures.rs` (added to `tests/sui
 Results: `cargo test -p render -p render_core -p port` passes with 0 failures; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-22] Resolve video bytes and record failures
+
+Plan: `runtime::video` adds the videos roots (`VideoStore`, explicit folder, `LINTERNA_VIDEO_DIR`, packaged, `videos/`), the `BytesOpener` seam the web player will fill, and `VideoFailures` (first error per clip, 16 clips, reported once until `clear`). The contract gains `VideoStore::from_sources` so the root order is testable without changing the environment.
+
+First failing test: `crates/runtime/tests/video_store.rs`: `runtime::video` does not exist on the parent (compile error).
+
+Results: the 4 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass.
+
+Gate flags: none.

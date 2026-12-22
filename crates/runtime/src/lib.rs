@@ -42,4 +42,5 @@ pub mod stats;
 pub mod toast;
 pub mod trace;
 pub mod ui_feed;
+pub mod video;
 pub mod view;
