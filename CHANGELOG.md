@@ -6,6 +6,7 @@ Linterna follows Semantic Versioning. Releases are source only for now; see the 
 
 - Added: `cargo xtask release <game>` builds a game for the web, iOS, Mac and Android at one version and one build number, all or nothing, and writes any platform project the game lacks. It uploads nothing. See `docs/release.md`.
 - Added: platform builders are plug-ins. A crate that implements `builders::Builder` adds a system, from any repository.
+- Added: a browser game sets its UI theme with `web::GameEntry::ui_theme`.
 - Fixed: a shipped desktop game that names a config file in its author's source folder starts on its built-in config; it used to stop before its window opened.
 
 ## 0.9.0 (preview)

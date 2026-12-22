@@ -985,6 +985,7 @@ pub(crate) type RunFn = fn(
     Vec<String>,
     Option<AudioPlayer<Box<dyn AudioBackend>>>,
     Option<GestureUnlockGuard>,
+    Option<ui::Theme>,
     Option<locale::Catalog>,
     Vec<ui::a11y::AnnouncementSpec>,
     bool,
@@ -1000,6 +1001,7 @@ pub(crate) fn run<G: Game + 'static>(
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     audio_unlock: Option<GestureUnlockGuard>,
+    theme: Option<ui::Theme>,
     catalog: Option<locale::Catalog>,
     announcements: Vec<ui::a11y::AnnouncementSpec>,
     use_shell_bindings: bool,
@@ -1007,7 +1009,7 @@ pub(crate) fn run<G: Game + 'static>(
 ) -> anyhow::Result<()> {
     let page = (canvas, checkpoint, default_config, seed, sets);
     let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
-    run_with::<G>(page, shell, (catalog, announcements), None)
+    run_with::<G>(page, shell, (theme, catalog, announcements), None)
 }
 
 /// [`run`] for a game with saves: its slots in `localStorage` ([`crate::saves::on_page`]).
@@ -1020,6 +1022,7 @@ pub(crate) fn run_saving<G: game::save::SaveGame + 'static>(
     sets: Vec<String>,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     audio_unlock: Option<GestureUnlockGuard>,
+    theme: Option<ui::Theme>,
     catalog: Option<locale::Catalog>,
     announcements: Vec<ui::a11y::AnnouncementSpec>,
     use_shell_bindings: bool,
@@ -1028,7 +1031,7 @@ pub(crate) fn run_saving<G: game::save::SaveGame + 'static>(
     let page = (canvas, checkpoint, default_config, seed, sets);
     let shell = (audio, audio_unlock, use_shell_bindings, force_unattended);
     let hook = runtime::game_saves::hook::<G, _>(crate::saves::on_page(G::NAME));
-    run_with::<G>(page, shell, (catalog, announcements), Some(hook))
+    run_with::<G>(page, shell, (theme, catalog, announcements), Some(hook))
 }
 
 /// The page's part of a start: the canvas, checkpoint tick, default config, seed and overrides.
@@ -1046,13 +1049,17 @@ type ShellArgs = (
     bool,
     bool,
 );
-/// The game's accessibility part: its UI string catalog and host-side announcement rules.
-type A11yArgs = (Option<locale::Catalog>, Vec<ui::a11y::AnnouncementSpec>);
+/// The game's UI part: its theme, its string catalog and host-side announcement rules.
+type A11yArgs = (
+    Option<ui::Theme>,
+    Option<locale::Catalog>,
+    Vec<ui::a11y::AnnouncementSpec>,
+);
 
 fn run_with<G: Game + 'static>(
     (canvas, checkpoint, default_config, seed, sets): PageArgs,
     (audio, audio_unlock, use_shell_bindings, force_unattended): ShellArgs,
-    (catalog, announcements): A11yArgs,
+    (theme, catalog, announcements): A11yArgs,
     saves: Option<Box<dyn runtime::game_saves::SaveHook<G>>>,
 ) -> anyhow::Result<()> {
     let entry = ENTRY.with(|e| e.borrow_mut().take());
@@ -1188,7 +1195,7 @@ fn run_with<G: Game + 'static>(
         progress,
         toasts: Toasts::default(),
         ui: RunnerUi::new(
-            ui::Host::new(ui::Theme::default(), catalog, env, G::TICK_RATE),
+            ui::Host::new(theme.unwrap_or_default(), catalog, env, G::TICK_RATE),
             [1280, 720],
         ),
         moment,
@@ -1356,6 +1363,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 audio,
                 unlock_guard,
                 None,
+                None,
                 Vec::new(),
                 false,
                 false,
@@ -1370,6 +1378,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 default,
                 seed,
                 sets,
+                None,
                 None,
                 None,
                 None,
@@ -1390,6 +1399,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 None,
                 None,
                 None,
+                None,
                 Vec::new(),
                 false,
                 true,
@@ -1407,6 +1417,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 sets,
                 audio,
                 unlock_guard,
+                None,
                 None,
                 Vec::new(),
                 false,
@@ -1432,6 +1443,7 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
                 sets,
                 audio,
                 unlock_guard,
+                entry.ui_theme.map(|f| f()),
                 entry.ui_strings.map(|f| f()),
                 entry.announcements.map_or_else(Vec::new, |f| f()),
                 entry.shell_bindings,

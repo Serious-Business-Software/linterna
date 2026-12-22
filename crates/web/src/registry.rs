@@ -21,6 +21,7 @@ pub struct GameEntry {
     pub(crate) config: &'static str,
     pub(crate) checkpoint: u32,
     pub(crate) sounds: Option<SoundsFn>,
+    pub(crate) ui_theme: Option<fn() -> ui::Theme>,
     pub(crate) ui_strings: Option<fn() -> locale::Catalog>,
     pub(crate) announcements: Option<fn() -> Vec<ui::a11y::AnnouncementSpec>>,
     pub(crate) bindings: Option<&'static str>,
@@ -48,6 +49,7 @@ impl GameEntry {
             config,
             checkpoint: crate::CHECKPOINT_TICK,
             sounds: None,
+            ui_theme: None,
             ui_strings: None,
             announcements: None,
             bindings: None,
@@ -108,6 +110,15 @@ impl GameEntry {
         }
     }
 
+    /// Draws the game's widgets with the theme `theme` builds (colours, text sizes, atlas and font), as
+    /// `linterna::play(..).ui_theme(..)` does on the desktop.
+    pub fn ui_theme(self, theme: fn() -> ui::Theme) -> GameEntry {
+        GameEntry {
+            ui_theme: Some(theme),
+            ..self
+        }
+    }
+
     /// The game's localized string catalog builder for UI and announcements.
     pub fn ui_strings(self, catalog: fn() -> locale::Catalog) -> GameEntry {
         GameEntry {
@@ -161,6 +172,11 @@ impl GameEntry {
     /// Whether the game runs without focus.
     pub fn is_unattended(&self) -> bool {
         self.unattended
+    }
+
+    /// The game's UI theme builder, if provided.
+    pub fn own_ui_theme(&self) -> Option<fn() -> ui::Theme> {
+        self.ui_theme
     }
 
     /// The game's UI string catalog builder, if provided.

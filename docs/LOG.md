@@ -11621,3 +11621,15 @@ First failing test: `crates/world/tests/tiled_staggered_iso.rs`; on the parent i
 Results: every tile centre matches Tiled's own layout in all four cases.
 
 Gate flags: none.
+
+## [OS-70] web: a browser game sets its UI theme
+
+Plan: a desktop game picks its UI theme with `linterna::play(..).ui_theme(..)`, but the browser player always drew the default one. `GameEntry::ui_theme` takes a function that builds the theme, as `ui_strings` does for the strings, and the player hands it to its UI host. The built-in games keep the default theme.
+
+Hypothesis: none (not a performance change).
+
+First failing test: `crates/web/tests/web_game_entry_theme.rs`; on the parent it does not compile, as `GameEntry::ui_theme` does not exist.
+
+Results: see the commit.
+
+Gate flags: none.
