@@ -12375,3 +12375,13 @@ First failing test: `xtask/tests/assets_videos.rs` (added to `tests/suite/main.r
 Results: `cargo test -p xtask --test xtask_tests assets` passes (23 tests); `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-30] Generate videos.rs and copy helpers
+
+Plan: `cargo xtask assets` writes `src/videos.rs` (ids, then the `VideoSet`) for a game with videos and removes it when the last one goes; `--check` compares it, so a changed clip, manifest entry or cue is stale. `copy_videos` puts a game's clips into a folder for the release builders. An engine crate's table imports only what it uses, so it has no unused import.
+
+First failing test: `xtask/tests/assets_videos_check.rs` (added to `tests/suite/main.rs`): `copy_videos` does not exist and `write_game` writes no `videos.rs` on the parent.
+
+Results: `cargo test -p xtask --test xtask_tests assets` passes (26 tests); `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

@@ -22,6 +22,8 @@ mod assets_one_game;
 mod assets_pack;
 #[path = "../assets_videos.rs"]
 mod assets_videos;
+#[path = "../assets_videos_check.rs"]
+mod assets_videos_check;
 #[path = "../audio_encode.rs"]
 mod audio_encode;
 #[path = "../bundle.rs"]

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::skel_assets::{Built, SkeletonSpec, build, json_path, skeleton_table};
 pub use crate::video_assets::{Cue, Video, VideoBusSpec, VideoSpec, probe_videos, video_files};
+pub use crate::video_assets::{copy_videos, video_table};
 
 /// The width and height of an atlas page, in pixels.
 pub const PAGE: u32 = 2048;
@@ -345,6 +346,8 @@ pub struct Packed {
     pub file_clips: Vec<FileClip>,
     /// The game's skeletons, in name order; their images are the sprites named `<skeleton>/<image>`.
     pub skeletons: Vec<Built>,
+    /// The game's video clips, in name order.
+    pub videos: Vec<Video>,
     /// The path the table imports the drawing types from: `linterna::game` for a game that depends on the
     /// `linterna` facade, otherwise `game`.
     pub engine: &'static str,
@@ -559,6 +562,7 @@ pub fn pack_game(dir: &Path) -> Result<Packed> {
         clips: manifest.clips,
         file_clips,
         skeletons,
+        videos: probe_videos(dir, &manifest.videos)?,
         engine: if uses_facade(dir) {
             "linterna::game"
         } else {
@@ -691,6 +695,15 @@ pub fn write_game(dir: &Path, p: &Packed) -> Result<()> {
     for extra in extra_skeletons(dir, p) {
         std::fs::remove_file(extra)?;
     }
+    let videos = dir.join("src/videos.rs");
+    if !p.videos.is_empty() {
+        let text = video_table(&p.videos, p.engine);
+        if std::fs::read_to_string(&videos).ok().as_ref() != Some(&text) {
+            std::fs::write(&videos, text)?;
+        }
+    } else if is_generated(&videos) {
+        std::fs::remove_file(&videos)?;
+    }
     let generated = dir.join("src/skeletons.rs");
     match skeleton_table(&p.skeletons, p.engine)? {
         Some(text) if std::fs::read_to_string(&generated).ok() != Some(text.clone()) => {
@@ -739,6 +752,15 @@ pub fn check_game(dir: &Path) -> Result<Vec<String>> {
     let table = dir.join("src/sprites.rs");
     if std::fs::read_to_string(&table).ok() != Some(rust_table(&p)) {
         stale.push(table.display().to_string());
+    }
+    let videos = dir.join("src/videos.rs");
+    let stale_videos = if p.videos.is_empty() {
+        is_generated(&videos)
+    } else {
+        std::fs::read_to_string(&videos).ok() != Some(video_table(&p.videos, p.engine))
+    };
+    if stale_videos {
+        stale.push(videos.display().to_string());
     }
     Ok(stale)
 }
