@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 #[cfg(feature = "audio")]
-use audio::{AudioBackend, AudioPlayer, PcmSource, PlayParams};
+use audio::{AudioBackend, AudioPlayer, PcmSource, PlayParams, captions::Captions};
 use game::Event;
 use game::video::{VideoId, VideoSet};
 use video::{FRAME_CACHE, MAX_ACTIVE_CLIPS};
@@ -101,6 +101,40 @@ impl VideoHost {
             }
         }
         wanted
+    }
+
+    /// `after_tick`, carried to the player's voices and to the captions.
+    #[cfg(feature = "audio")]
+    pub fn step<B: AudioBackend>(
+        &mut self,
+        events: &[Event],
+        tick: u32,
+        audio: Option<&mut AudioPlayer<B>>,
+        captions: Option<&mut Captions>,
+    ) {
+        let out = self.after_tick(events, tick);
+        if let Some(audio) = audio {
+            self.play(&out.audio, audio);
+        }
+        if let Some(captions) = captions {
+            captions.set_video(&out.captions);
+        }
+    }
+
+    /// Ends the voices and clears the video lines and the timeline, for a new session.
+    #[cfg(feature = "audio")]
+    pub fn restart<B: AudioBackend>(
+        &mut self,
+        audio: Option<&mut AudioPlayer<B>>,
+        captions: Option<&mut Captions>,
+    ) {
+        if let Some(captions) = captions {
+            captions.set_video(&[]);
+        }
+        match audio {
+            Some(audio) => self.reset(audio),
+            None => self.forget(),
+        }
     }
 
     /// The sound of `video`, while it has a voice.

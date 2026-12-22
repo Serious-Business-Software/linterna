@@ -776,6 +776,7 @@ impl<G: game::Game> Play<G> {
             ui: Some(self.ui_host()),
             launch: self.launch_driver(),
             services: self.take_services(),
+            videos: None,
             #[cfg(feature = "audio")]
             audio: match self.sounds {
                 Some(sounds) => Some(sounds.player(audio::open_default_backend())?),

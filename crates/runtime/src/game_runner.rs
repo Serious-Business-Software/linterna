@@ -101,6 +101,8 @@ pub struct PlayOptions {
     pub launch: Option<LaunchDriver<SlotProfile, DeviceClock>>,
     /// The host services the game asks with `TickCtx::ask`, such as its store (HS). A replay asks nobody.
     pub services: Option<services::ServiceHost>,
+    /// A folder of the game's clips, searched before the default ones.
+    pub videos: Option<std::path::PathBuf>,
 }
 
 /// A recording's inputs, one per tick, played back `speed` times faster than real time (F-86).
@@ -256,6 +258,8 @@ struct GameRunner<G: Game> {
     pads_used: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     #[cfg(feature = "audio")]
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
+    /// The clips of a game that has any.
+    video: Option<crate::video::VideoHost>,
     stats: FrameStats,
     prev: DrawList,
     curr: DrawList,
@@ -507,6 +511,7 @@ impl<G: Game> GameRunner<G> {
                 }
                 self.meter.audio(nanos_since(started));
             }
+            self.step_video();
             self.observe_announcements(&listener);
             let started = Instant::now();
             let draw_tok = self.recorder.enter("draw");
@@ -786,7 +791,10 @@ impl<G: Game> GameRunner<G> {
         } else {
             &self.curr
         };
-        let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
+        let mut frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
+        if let Some(video) = self.video.as_ref() {
+            frame = frame.with_videos(video.frames());
+        }
         g.composer.set_safe_area(self.safe);
         g.present_game(&frame)
     }
@@ -969,6 +977,7 @@ impl<G: Game> GameRunner<G> {
             rewind.close();
         }
         self.profiler.clear();
+        self.restart_video();
         self.plans = Plans::new::<G>(self.live.session().state());
         self.redraw();
         self.redraw();
@@ -977,6 +986,33 @@ impl<G: Game> GameRunner<G> {
         if let Some(capture) = self.ui.new_session() {
             self.input.push(input::HostEvent::Capture(capture));
         }
+    }
+
+    /// Takes the video events of the step just made.
+    fn step_video(&mut self) {
+        let Some(video) = self.video.as_mut() else {
+            return;
+        };
+        let session = self.live.session();
+        #[cfg(feature = "audio")]
+        video.step(
+            session.events(),
+            session.tick_index(),
+            self.audio.as_mut(),
+            self.captions.as_mut(),
+        );
+        #[cfg(not(feature = "audio"))]
+        video.after_tick(session.events(), session.tick_index());
+    }
+
+    fn restart_video(&mut self) {
+        let Some(video) = self.video.as_mut() else {
+            return;
+        };
+        #[cfg(feature = "audio")]
+        video.restart(self.audio.as_mut(), self.captions.as_mut());
+        #[cfg(not(feature = "audio"))]
+        video.forget();
     }
 
     fn print_launch_warnings(&mut self) {
@@ -1851,6 +1887,9 @@ fn play_configured<G: Game>(
         pads_used,
         #[cfg(feature = "audio")]
         audio,
+        video: (!G::videos().is_empty()).then(|| {
+            crate::video::VideoHost::new(opts.videos.as_deref(), G::videos(), G::TICK_RATE)
+        }),
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,
@@ -2114,6 +2153,7 @@ pub fn play<G: Game>(session: Session<G>, exit_after_frames: Option<u32>) -> any
             ui: None,
             launch: None,
             services: None,
+            videos: None,
         },
     )
 }

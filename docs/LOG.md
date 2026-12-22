@@ -12345,3 +12345,13 @@ First failing test: `crates/runtime/tests/video_host.rs`: `VideoHost` does not e
 Results: the 3 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass.
 
 Gate flags: none.
+
+## [VP-27b] Run video in the desktop runner
+
+Plan: the runner makes a `VideoHost` for a game with clips (a game with an empty set gets none, so no thread), steps it after every tick (voices and captions follow), draws from its cache, and restarts it whenever the session is replaced. `PlayOptions.videos` names the folder; `VideoHost::step` and `restart` hold the glue so it is testable without a window.
+
+First failing test: `crates/runtime/tests/video_runner_wiring.rs`: `VideoHost::step` and `restart` do not exist on the parent (compile errors).
+
+Results: the 2 tests and the host tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass. No window was opened: playback in a real window is unchecked.
+
+Gate flags: none.

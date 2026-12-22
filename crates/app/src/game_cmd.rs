@@ -224,6 +224,7 @@ pub fn execute_with_audio<G: Game>(
                     ui: None,
                     launch: None,
                     services: None,
+                    videos: None,
                 })
             };
             if shell {
