@@ -1,6 +1,8 @@
 //! Where a game's clip files are found and what went wrong with them. Compiled on every target and never
 //! names the web crate: the web player injects its own [`BytesOpener`].
 
+mod director;
+
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -9,6 +11,8 @@ use render::video::{FrameRgba, VideoFrames};
 use video::{
     ClipBytes, FRAME_CACHE, FileBytes, MAX_ACTIVE_CLIPS, MAX_CLIP_BYTES, VideoDecoder, VideoError,
 };
+
+pub use director::{VideoAudio, VideoDirector, VideoNotice, VideoTick};
 
 /// The environment variable naming a videos folder.
 pub const VIDEO_DIR_ENV: &str = "LINTERNA_VIDEO_DIR";

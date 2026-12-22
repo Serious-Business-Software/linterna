@@ -12305,3 +12305,13 @@ First failing test: `crates/runtime/tests/video_capture_identical.rs` and `video
 Results: the 7 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-24] Drive video anchors and commands
+
+Plan: `runtime::video::VideoDirector` keeps one integer anchor per clip from the recorded `video.*` events, reports a non-looping clip's end once on its transition tick, emits the audio commands of the contract and the deduplicated caption lines. Pause and resume of an ended clip are ignored. No command changes looping without restarting, so `VideoAudio::Loop` is never emitted yet.
+
+First failing test: `crates/runtime/tests/video_director_core.rs`: `VideoDirector` does not exist on the parent (compile error).
+
+Results: the 6 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.
