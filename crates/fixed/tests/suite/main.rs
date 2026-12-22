@@ -38,3 +38,5 @@ mod vec2;
 mod vec3;
 #[path = "../world.rs"]
 mod world;
+#[path = "../world3.rs"]
+mod world3;

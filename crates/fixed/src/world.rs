@@ -3,6 +3,7 @@
 use crate::fx::Fx;
 use crate::ops;
 use crate::vec2::Vec2Fx;
+use crate::world3::WorldPos3;
 
 /// Chunk size is 1024 world units, which is `1 << 26` in raw Q16.16.
 pub const CHUNK_SHIFT: u32 = 26;
@@ -54,6 +55,17 @@ impl WorldPos {
         WorldPos {
             chunk: [0, 0],
             local: [x, y],
+        }
+        .rebase()
+    }
+
+    /// Lifts a 2D ground-plane position `(x, y)` to 3D `(x, elevation, -y)`.
+    pub fn to_3d(self, elevation: Fx) -> WorldPos3 {
+        let r = self.rebase();
+        let raw_z = -((i64::from(r.chunk[1]) << CHUNK_SHIFT) + i64::from(r.local[1].0));
+        WorldPos3 {
+            chunk: [r.chunk[0], 0, (raw_z >> CHUNK_SHIFT) as i32],
+            local: [r.local[0], elevation, Fx((raw_z as i32) & CHUNK_MASK)],
         }
         .rebase()
     }

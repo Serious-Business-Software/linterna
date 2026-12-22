@@ -12564,3 +12564,15 @@ First failing test: `crates/fixed/tests/vec3.rs` (`CARGO_INCREMENTAL=0 cargo tes
 Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`81 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 229 lines (`sqrt.rs` +5, `vec3.rs` +173, `operators.rs` +47, `lib.rs` +3/-1).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [D3-2] Add chunked WorldPos3 and 2D ground-plane bridge
+
+Plan: add `WorldPos3` in `crates/fixed/src/world3.rs` (`ORIGIN`, `rebase`, `from_units`, `offset`, `delta_to`, `delta_raw`, `ground_2d`), `WorldPos::to_3d(elevation)` in `crates/fixed/src/world.rs`, `Add<Vec3Fx>`, `AddAssign<Vec3Fx>`, `Sub<Vec3Fx>`, `SubAssign<Vec3Fx>`, and `Sub<WorldPos3> (Output = Vec3Fx)` in `crates/fixed/src/operators.rs`, and re-export `WorldPos3` in `crates/fixed/src/lib.rs`, mapping 2D `(x, y)` at `elevation` to 3D `(x, elevation, -y)` and preserving multi-chunk `Y` elevation roundtrips.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/world3.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- world3::`), failing to compile on `feat/3d-roadmap` (`12b678fb06d0`) with `error[E0432]: unresolved import fixed::WorldPos3` and `error[E0599]: no method named to_3d found for struct WorldPos`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`85 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 135 lines (`world3.rs` +86, `operators.rs` +35, `world.rs` +12, `lib.rs` +2).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).

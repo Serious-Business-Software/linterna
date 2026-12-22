@@ -6,6 +6,7 @@ use crate::fx::Fx;
 use crate::vec2::Vec2Fx;
 use crate::vec3::Vec3Fx;
 use crate::world::WorldPos;
+use crate::world3::WorldPos3;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
 impl Add for Fx {
@@ -189,6 +190,40 @@ impl Neg for Vec2Fx {
 impl Sub for WorldPos {
     type Output = Vec2Fx;
     fn sub(self, rhs: WorldPos) -> Vec2Fx {
+        rhs.delta_to(self)
+    }
+}
+
+impl Add<Vec3Fx> for WorldPos3 {
+    type Output = WorldPos3;
+    fn add(self, rhs: Vec3Fx) -> WorldPos3 {
+        self.offset(rhs)
+    }
+}
+
+impl AddAssign<Vec3Fx> for WorldPos3 {
+    fn add_assign(&mut self, rhs: Vec3Fx) {
+        *self = Add::add(*self, rhs);
+    }
+}
+
+impl Sub<Vec3Fx> for WorldPos3 {
+    type Output = WorldPos3;
+    fn sub(self, rhs: Vec3Fx) -> WorldPos3 {
+        self.offset(-rhs)
+    }
+}
+
+impl SubAssign<Vec3Fx> for WorldPos3 {
+    fn sub_assign(&mut self, rhs: Vec3Fx) {
+        *self = Sub::sub(*self, rhs);
+    }
+}
+
+/// `a - b` is the vector from `b` to `a`, the same as `b.delta_to(a)`.
+impl Sub for WorldPos3 {
+    type Output = Vec3Fx;
+    fn sub(self, rhs: WorldPos3) -> Vec3Fx {
         rhs.delta_to(self)
     }
 }

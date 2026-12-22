@@ -16,6 +16,7 @@ pub mod sqrt;
 pub mod vec2;
 pub mod vec3;
 pub mod world;
+pub mod world3;
 
 pub use affine::Affine;
 pub use angle::Angle;
@@ -30,3 +31,4 @@ pub use sqrt::{isqrt_u64, isqrt_u128};
 pub use vec2::Vec2Fx;
 pub use vec3::Vec3Fx;
 pub use world::{CHUNK_MASK, CHUNK_SHIFT, MAX_CHUNK_DELTA, WorldPos};
+pub use world3::WorldPos3;
