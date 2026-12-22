@@ -60,3 +60,5 @@ mod spine_import_skins;
 mod storekit_file;
 #[path = "../video_root_package.rs"]
 mod video_root_package;
+#[path = "../video_web_build.rs"]
+mod video_web_build;

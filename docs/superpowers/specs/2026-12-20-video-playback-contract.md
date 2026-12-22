@@ -1426,6 +1426,7 @@ One commit per step on `step/VP-video-playback`, each with tests written first a
 | VP-40 | `[VP-40] Package clips of a game at the repository root` | `devtools::assets::game_dir(root, game)` (`crates/<game>`, else `root` when its own package is the game) used by `video_files`, `copy_videos`, the Xcode script (`XcodeProject::with_video_dir`) and the macOS bundle list | `devtools/tests/video_root_package.rs`; LOG | None |
 | VP-41 | `[VP-41] Package clips in web and Mac release builds` | `cargo xtask release`: `build_web::stage_videos` copies into `site/videos/`; the Mac builder's `build-rust.sh` copies into `Contents/Resources/videos` (`devtools::assets::video_copy_script`, shared with iOS). The iOS and Android builders already package clips | `build_web/tests/release_videos.rs`, `build_apple/tests/mac_videos.rs`; LOG | None |
 | VP-42 | `[VP-42] Videos in a Shell game` | `game::Shell<G>` passes `videos()` through, follows the game's `video.*` events and emits its own: pause on entering the pause menu, resume on leaving it (only clips the game had running), stop on quitting to the title and on run end | `runtime/tests/video_shell.rs`; LOG | None |
+| VP-43 | `[VP-43] Copy clips in a game's own web build` | `devtools::web::build` runs `copy_web_videos`: the clips of the web package, or of `<game>` for a `<game>_web` package, into `<out>/videos` | `devtools/tests/video_web_build.rs`; LOG | None |
 
 ## Conformance tests
 

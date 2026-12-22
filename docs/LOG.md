@@ -12525,3 +12525,13 @@ First failing test: `crates/runtime/tests/video_shell.rs`: on the parent `Shell<
 Results: it and `cargo test -p game` pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-43] Copy clips in a game's own web build
+
+Plan: a game in its own repository builds its page from its own `xtask` through `devtools::web::build`, which copied no clips. It now copies those of the web package, or of the game behind a `<game>_web` package, into `videos/` beside the page.
+
+First failing test: `crates/devtools/tests/video_web_build.rs` (added to `tests/suite/main.rs`): `devtools::web::copy_web_videos` does not exist on the parent.
+
+Results: `cargo test -p devtools` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes. No web build was run.
+
+Gate flags: none.

@@ -253,9 +253,22 @@ pub fn report(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Builds the module and writes the pages into `build.out`, then prints the module's size.
+/// Copies the clips of the game behind the web package `package` into `out/videos/`, where its page fetches them:
+/// the package's own, or, for a `<game>_web` crate, the game's.
+pub fn copy_web_videos(root: &Path, package: &str, out: &Path) -> anyhow::Result<()> {
+    for game in [Some(package), package.strip_suffix("_web")]
+        .into_iter()
+        .flatten()
+    {
+        crate::assets::copy_videos(root, game, &out.join("videos"))?;
+    }
+    Ok(())
+}
+
+/// Builds the module, writes the pages and the game's clips into `build.out`, then prints the module's size.
 pub fn build(root: &Path, build: &WebBuild) -> anyhow::Result<()> {
     module(root, build, build.out)?;
     write_pages(build.pages, build.out)?;
+    copy_web_videos(root, build.package, build.out)?;
     report(build.out)
 }
