@@ -11901,3 +11901,13 @@ First failing test: `crates/apple_services/tests/no_framework.rs`, which does no
 Results: a program without the framework has no App Store. Clippy is clean for `linterna` and `apple_services` on the Mac and `aarch64-apple-ios`, and for wasm with the `store` feature. The framework path itself is exercised in HS-14.
 
 Gate flags: `--allow-new-member apple_services`, `--allow-protected-edits crates/linterna/Cargo.toml` (and `Cargo.lock` if the gate reports it).
+
+## [HS-14a] The Swift framework in the iOS project
+
+Plan: a game that lists `services = ["store"]` under `[package.metadata.linterna]` gets, from `cargo xtask ios --xcode` and the iOS release build, a `LinternaServices` framework target that the app embeds and does not link, with its one Swift file (Swift 6 language mode) written from `devtools/src/LinternaServices.swift`. Once `Products.storekit` is in the project folder the scheme's Run uses it. Projects of games that sell nothing are byte for byte as before. The Swift file speaks `store::bridge`: it lists products, answers `refresh` with what is owned and then every unfinished transaction, buys, restores with `AppStore.sync()`, opens the subscription screen, finishes by name and passes on `Transaction.updates`. Only verified transactions count. In Xcode's test environment a transaction's name includes its date, because ids there restart at 0 when transactions are deleted and the ledger would ignore the repeat. A renewal is finished in Swift and only changes what is owned, so a game does not hear "Purchased" every month.
+
+First failing test: `crates/devtools/tests/ios_store_project.rs`, which fails on the parent because a game that sells gets no framework.
+
+Results: the framework, its dependency and source appear for a game that sells and not otherwise, and the scheme names the `.storekit` file only when it exists.
+
+Gate flags: none (the harness pair line needs none).

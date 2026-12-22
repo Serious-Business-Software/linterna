@@ -7,6 +7,7 @@
 pub mod android;
 pub mod android_gradle;
 pub mod app_store;
+pub mod apple_store;
 pub mod aseprite;
 pub mod assets;
 pub mod audio;

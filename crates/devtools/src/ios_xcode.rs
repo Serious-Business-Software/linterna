@@ -8,9 +8,10 @@
 //! `ios/<Name>/` is committed (so the project opens from a known place), and the generator is the only thing that
 //! writes it: regenerating must not lose anything.
 
+use crate::apple_store::{self, StoreParts};
 use crate::ios::{
-    IosVersion, Orientation, PRIVACY_MANIFEST_FILE, display_name, ios_bundle_identifier,
-    write_privacy_manifest,
+    IosVersion, Orientation, PRIVACY_MANIFEST_FILE, cargo_metadata, display_name,
+    ios_bundle_identifier, package_entry, write_privacy_manifest,
 };
 use anyhow::{Context, Result, bail};
 use std::fs;
@@ -38,7 +39,7 @@ targets:
     type: application
     platform: iOS
     deploymentTarget: \"16.0\"
-{SOURCES}    info:
+{SOURCES}{DEPENDENCIES}    info:
       path: Info.plist
       properties:
         CFBundleDisplayName: {DISPLAY}
@@ -77,8 +78,7 @@ targets:
         outputFiles:
           - \"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)\"
         script: exec \"$SRCROOT/build-rust.sh\"
-    scheme: {}
-";
+{SCHEME}{STORE_TARGET}";
 
 const BUILD_SCRIPT: &str = "#!/bin/sh
 # Builds the {DISPLAY} binary with cargo for the platform Xcode is building, and puts it in the app bundle as its
@@ -137,6 +137,7 @@ pub struct XcodeProject {
     orientation: Orientation,
     version: IosVersion,
     has_assets: bool,
+    store: StoreParts,
 }
 
 impl XcodeProject {
@@ -158,12 +159,19 @@ impl XcodeProject {
                 build: 1,
             },
             has_assets: false,
+            store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
         }
     }
 
     /// Includes `Assets.xcassets` (for `AppIcon`) when present in the project directory.
     pub fn with_assets(mut self, has_assets: bool) -> XcodeProject {
         self.has_assets = has_assets;
+        self
+    }
+
+    /// The same project with the store's framework, for the project folder `dir`.
+    pub fn with_store(mut self, sells: bool, dir: &Path) -> XcodeProject {
+        self.store = StoreParts::new(sells, dir, "iOS", "16.0", &self.identifier);
         self
     }
 
@@ -204,6 +212,9 @@ impl XcodeProject {
             ""
         };
         template
+            .replace("{DEPENDENCIES}", &self.store.dependencies)
+            .replace("{SCHEME}", &self.store.scheme)
+            .replace("{STORE_TARGET}", &self.store.target)
             .replace("{SOURCES}", &sources)
             .replace("{ASSET_SETTINGS}", asset_settings)
             .replace("{PHONE_ORIENTATIONS}", &phone)
@@ -279,12 +290,19 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         Some(out) => root.join(out),
         None => root.join("ios").join(&name),
     };
+    let metadata = cargo_metadata(root)?;
+    let services = &package_entry(&metadata, package)?["metadata"]["linterna"]["services"];
+    let sells = apple_store::sells(Some(services));
     let project = XcodeProject::new(package, &path_to_root(root, &dir)?)
         .with_orientation(Orientation::of_package(root, package)?)
         .with_version(&IosVersion::of_package(root, package)?)
-        .with_assets(dir.join("Assets.xcassets").is_dir());
+        .with_assets(dir.join("Assets.xcassets").is_dir())
+        .with_store(sells, &dir);
     fs::create_dir_all(&dir)?;
     write_privacy_manifest(&dir)?;
+    if sells {
+        apple_store::write_source(&dir)?;
+    }
     fs::write(dir.join("project.yml"), project.project_yml())?;
     let script = dir.join("build-rust.sh");
     fs::write(&script, project.build_script())?;
