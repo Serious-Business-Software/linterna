@@ -50,3 +50,5 @@ mod spine_import_goldens;
 mod spine_import_mesh;
 #[path = "../spine_import_skins.rs"]
 mod spine_import_skins;
+#[path = "../storekit_file.rs"]
+mod storekit_file;

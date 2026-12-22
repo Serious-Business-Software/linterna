@@ -17,4 +17,5 @@ pub mod ios_xcode;
 pub mod scan_private;
 pub mod skel_assets;
 pub mod skel_import;
+pub mod storekit;
 pub mod web;

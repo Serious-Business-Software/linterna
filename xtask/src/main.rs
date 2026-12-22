@@ -130,6 +130,15 @@ enum Command {
     },
     /// Run every game repository's tests (xtask/downstream.txt) against this checkout, or only `game`'s.
     Downstream { game: Option<String> },
+    /// Write a game's `.storekit` file from its products, for trying purchases in Xcode, and list what is left to
+    /// enter in App Store Connect. It creates nothing in any account.
+    Store {
+        /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
+        package: String,
+        /// The game's own repository, for a game made with `new --path` (default this one).
+        #[arg(long)]
+        path: Option<PathBuf>,
+    },
     /// Write a game's screenshots headlessly, with no window or simulator.
     Screenshots {
         /// The game's package, which must have a binary of the same name that plays with `linterna::Play::run`.
@@ -380,6 +389,12 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Downstream { game } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             xtask::downstream::downstream(root, game.as_deref())?;
+            true
+        }
+        Command::Store { package, path } => {
+            let here = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            let root = path.unwrap_or_else(|| here.to_path_buf());
+            devtools::storekit::run(&root, &package)?;
             true
         }
         Command::Screenshots {

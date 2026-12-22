@@ -11931,3 +11931,13 @@ First failing test: `crates/linterna/tests/store_product_list.rs`, which does no
 Results: each product's fields, a subscription's group and period and the retired mark are in the list, and a bad id is refused by name.
 
 Gate flags: none (the harness pair line needs none).
+
+## [HS-15b] cargo xtask store
+
+Plan: `cargo xtask store <game>` (with `--path` for a game in its own repository) asks the game for its products, writes `Products.storekit` into `ios/<Name>/` and, if there is one, `mac/<Name>/`, and prints what is left to enter in App Store Connect. It creates nothing in any account. The logic is `devtools::storekit`, so a game repository's `xtask` can offer it too. Retired products are in the file, since their owners keep them, and not in the checklist. The file leaves out `introductoryOffer`: with a null there, Xcode's test store lists no products at all.
+
+First failing test: `crates/devtools/tests/storekit_file.rs`, which does not compile on the parent because `devtools::storekit` is missing.
+
+Results: the unit tests pass. In a throwaway copy of the garden sample in an iOS 27.1 simulator, with the file and project written by these commands, Xcode's test store listed all three products with their prices, and the unlock, the consumable and the subscription were each bought, recorded in the ledger and finished.
+
+Gate flags: none (the harness pair line needs none).
