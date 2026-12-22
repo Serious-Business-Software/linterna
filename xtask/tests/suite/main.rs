@@ -32,6 +32,8 @@ mod clip_command;
 mod docs_blocks;
 #[path = "../docs_check.rs"]
 mod docs_check;
+#[path = "../docs_reference.rs"]
+mod docs_reference;
 #[path = "../docs_style.rs"]
 mod docs_style;
 #[path = "../downstream.rs"]

@@ -15,6 +15,15 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum DocsCommand {
+    /// Regenerate the command line and MCP tool pages in docs/site/agent/ from the program at --tag.
+    Reference {
+        #[arg(long)]
+        site: Option<PathBuf>,
+        #[arg(long)]
+        root: Option<PathBuf>,
+        #[arg(long, default_value = "HEAD")]
+        tag: String,
+    },
     /// Check the docs pages in docs/site/: front matter, links, anchors, style. Exits non-zero on any problem.
     Check {
         /// The pages folder (default docs/site).
@@ -246,6 +255,15 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Docs { command } => {
             let here = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             match command {
+                DocsCommand::Reference { site, root, tag } => {
+                    let site = site.unwrap_or_else(|| here.join("docs/site"));
+                    xtask::docs::run_reference(
+                        &site,
+                        &root.unwrap_or_else(|| here.to_path_buf()),
+                        &tag,
+                    )?;
+                    true
+                }
                 DocsCommand::Check { site, root, tag } => {
                     let site = site.unwrap_or_else(|| here.join("docs/site"));
                     let root = root.unwrap_or_else(|| here.to_path_buf());

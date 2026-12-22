@@ -2,6 +2,7 @@
 
 pub mod docs;
 pub mod docs_blocks;
+pub mod docs_reference;
 pub mod fonts;
 
 pub use devtools::{
