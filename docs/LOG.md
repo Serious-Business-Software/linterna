@@ -11967,3 +11967,13 @@ First failing test: `crates/devtools/tests/ios_store_expired.rs` finds no expiry
 Results: reproduced in an iOS 27.1 simulator with a subscription bought 90 days in the past (`owned` was empty, `bought` arrived and the ledger granted it), then checked again with the fix.
 
 Gate flags: none (the harness pair line needs none).
+
+## [HS-14e] A replaced subscription level is not granted
+
+Plan: a lower level still unfinished when a higher one of its group is bought arrives with `isUpgraded` set and was reported as bought, so the ledger held both levels although the store listed only the higher one, against rule 15. The framework now finishes it and reports only what is owned.
+
+First failing test: `crates/devtools/tests/ios_store_upgraded.rs` finds no upgrade check in the Swift the project gets.
+
+Results: reproduced in an iOS 27.1 simulator with both levels bought while the game was closed, then checked again with the fix.
+
+Gate flags: none (the harness pair line needs none).

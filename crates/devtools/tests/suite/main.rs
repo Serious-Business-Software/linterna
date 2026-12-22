@@ -24,6 +24,8 @@ mod ios_store_downgrade;
 mod ios_store_expired;
 #[path = "../ios_store_project.rs"]
 mod ios_store_project;
+#[path = "../ios_store_upgraded.rs"]
+mod ios_store_upgraded;
 #[path = "../os9_android_backup_off.rs"]
 mod os9_android_backup_off;
 #[path = "../review_spine.rs"]
