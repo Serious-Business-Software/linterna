@@ -1297,6 +1297,18 @@ player.set_effects(Bus::Music, &[]);
 
 The four effects are `Effect::LowPass { cutoff_hz }` and `Effect::HighPass { cutoff_hz }` (second-order biquads, cutoff clamped to `[10 Hz, 0.45 * sample_rate]`), `Effect::Echo { delay_ms, feedback, mix }` (`delay_ms` clamped to `1..=2000`, `feedback` to `0..=0.95`, `mix` to `0..=1`; an impulse plays dry at `1 - mix`, repeats first at `delay_ms` with amplitude `mix`, and scales each following repeat by `feedback`), and `Effect::Reverb { room, damping, mix }` (a small Freeverb-style stereo reverb, all parameters clamped to `0..=1`). Non-finite parameters are treated as a bypass and never produce NaN or infinity. Bus volumes and `AudioPlayer::silence_music` apply after each bus's effects, so muting a bus silences any active echo or reverb tail too. On the browser backend, sounds playing or started while a bus (or `Master`) has effects route through the software mixer alongside streamed sounds, so live effect changes behave the same on desktop and web. `Mixer::set_effects` takes the same arguments when rendering directly into buffers.
 
+## Video
+
+A game plays short Ogg video clips (Theora picture, Vorbis sound) as cutscenes, menu loops or screens in the world. Put the clips in `crates/<game>/videos/`, list them under `"videos"` in `assets.json` and run `cargo xtask assets <game>`, which writes `src/videos.rs` with a `VideoId` per clip and the `VideoSet`:
+
+```json
+"videos": { "intro": { "path": "intro.ogv", "captions": "intro.json", "bus": "music", "license": "CC0-1.0" } }
+```
+
+Return that set from `Game::videos`, start and stop clips from `tick` with `TickCtx::video` (`Play`, `Pause`, `Resume`, `Stop`, `Seek`, `Volume`), and draw one with `DrawItem::Video`, giving the frame from `ClipMeta::playhead` for the current tick. The game owns the timeline: it records the tick it started a clip and knows when it ends (`ClipMeta::ticks`), so replays, seeks and captures agree. Events emitted during `tick` apply at `ctx.tick() + 1`.
+
+`Play::video_dir` names the folder to read the clips from; `LINTERNA_VIDEO_DIR`, a `videos` folder beside the program and `videos/` in the current folder are tried after it. `Play::captions(true)` shows the clip's cues with the sound captions. `crates/samples/src/video_demo.rs` is a complete example (`cargo run -p samples --bin video_demo`). Web: the browser player decodes on its one thread and fetches clips as it plays, so keep them short and small. Windows has no packaging step for clips yet, so ship the `videos` folder beside the program.
+
 ## Sprites
 
 List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.
@@ -1769,4 +1781,5 @@ To work on the engine and a game together, copy the game's `.cargo/local-engine.
 - Game Center is not connected; achievements and high scores are kept on the device only.
 - Saves have no screenshot thumbnails. Cloud saves do not run in the web player yet, and the HTTP backend keeps its token in the save store rather than the system keychain.
 - Images and sounds are embedded at build time. In a debug build, `linterna::play(config).asset_dir("crates/mygame")` reloads them while the game runs: after `cargo xtask assets <game>` the window draws the new atlas pages (as long as no image changed size; that needs a rebuild), and saving a sound file named in the audio config replaces the sound from its next play. Configs and shaders reload too.
+- Video: the web player decodes on its one thread, so long or large clips can stall a frame; Windows is untested for video and has no packaging step for clips.
 - New games are not yet listed in the `linterna mcp` agent server or `linterna game-capture`; that needs one `game::<MyGame>(config, description)` entry in the `GAMES` table of `crates/app/src/registry.rs`, and the crate as a dependency of `crates/app`. Tests, `Session` and `linterna::screenshot` need none of that.

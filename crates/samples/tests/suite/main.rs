@@ -32,3 +32,5 @@ mod tactics_bag;
 mod tag;
 #[path = "../ui_frame_budget_benchmark.rs"]
 mod ui_frame_budget_benchmark;
+#[path = "../video_demo.rs"]
+mod video_demo;

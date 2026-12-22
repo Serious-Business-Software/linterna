@@ -12395,3 +12395,13 @@ First failing test: `crates/linterna/tests/video_audio.rs` (added to `tests/suit
 Results: `cargo test -p linterna --test linterna_tests video_` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes. Sound from a real device is unchecked.
 
 Gate flags: none.
+
+## [VP-31] Add the video demo and GUIDE video section
+
+Plan: `samples::video_demo` plays `INTRO` as an intro (Start or Back skips it, the natural end reports `Ended`), then loops it on a television and a corner preview. The GUIDE gains `## Video` and a Known gaps line, the README the clip's license. The config type is `VideoDemoConfig`, as in the other samples, and the capture ticks in the contract are corrected for the anchor at tick 1.
+
+First failing test: `crates/samples/tests/video_demo.rs` (added to `tests/suite/main.rs`): `samples::video_demo` and `samples::videos` do not exist on the parent.
+
+Results: `cargo test --workspace` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes; `cargo xtask assets samples` wrote `src/videos.rs`. The window demo is unchecked.
+
+Gate flags: none.

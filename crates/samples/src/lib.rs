@@ -13,6 +13,8 @@ pub mod skeletons;
 pub mod sprites;
 pub mod tactics;
 pub mod tag;
+pub mod video_demo;
+pub mod videos;
 
 use linterna::game::SpriteId;
 use linterna::prelude::*;

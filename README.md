@@ -135,3 +135,5 @@ Linterna is written mostly by AI coding agents, with a human owner reviewing and
 Linterna is licensed under either of the [Apache License, Version 2.0](LICENSE-APACHE) or the [MIT license](LICENSE-MIT), at your option. Unless you state otherwise, any contribution you submit for inclusion in Linterna, as defined in the Apache-2.0 license, is dual licensed as above, without any additional terms or conditions.
 
 The bundled font `assets/fonts/AtkinsonHyperlegible-Regular.ttf` is Atkinson Hyperlegible by the Braille Institute, under the SIL Open Font License 1.1 (`assets/fonts/AtkinsonHyperlegible-OFL.txt`).
+
+The video clip `crates/samples/videos/intro.ogv` is an original synthetic test clip under CC0-1.0 (`crates/samples/videos/README.md`).
