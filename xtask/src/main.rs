@@ -15,6 +15,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum DocsCommand {
+    /// Check the docs in docs/site against a release tag, then write them into the website repository.
+    Snapshot {
+        #[arg(long)]
+        tag: String,
+        /// The website repository (it must hold hugo.toml).
+        #[arg(long)]
+        site: PathBuf,
+    },
     /// Regenerate the command line and MCP tool pages in docs/site/agent/ from the program at --tag.
     Reference {
         #[arg(long)]
@@ -255,6 +263,10 @@ fn main() -> anyhow::Result<ExitCode> {
         Command::Docs { command } => {
             let here = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             match command {
+                DocsCommand::Snapshot { tag, site } => {
+                    xtask::docs_snapshot::run_snapshot(here, &tag, &site)?;
+                    true
+                }
                 DocsCommand::Reference { site, root, tag } => {
                     let site = site.unwrap_or_else(|| here.join("docs/site"));
                     xtask::docs::run_reference(

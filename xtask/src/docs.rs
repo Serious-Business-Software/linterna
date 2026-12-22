@@ -194,6 +194,11 @@ pub fn check_site(dir: &Path, version: &str) -> Vec<String> {
         if p.text.contains("TODO(url)") {
             out.push(format!("{}: TODO(url) is still in the page", p.rel));
         }
+        for m in p.text.split("%%").skip(1).step_by(2) {
+            if !crate::docs_snapshot::FACTS.contains(&m) {
+                out.push(format!("{}: unknown version fact %%{m}%%", p.rel));
+            }
+        }
         let Some((map, body, first)) = split_front_matter(&p.text) else {
             out.push(format!("{}: missing or malformed front matter", p.rel));
             continue;
@@ -366,16 +371,17 @@ impl Drop for Scratch {
 /// `cargo xtask docs check`: checks the pages against the code of `repo` at `rev`, in a scratch worktree.
 /// Prints the problems and the unchecked blocks, and returns whether there were no problems.
 pub fn run_check(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<bool> {
-    let tree = Scratch::at(repo, rev)?;
-    let version = workspace_version(&tree.path)?;
+    check_tree(site, &Scratch::at(repo, rev)?.path, rev)
+}
+
+/// The checks of `run_check` against a tree that is already checked out (`rev` only names it in the report).
+pub fn check_tree(site: &Path, tree: &Path, rev: &str) -> anyhow::Result<bool> {
+    let version = workspace_version(tree)?;
     let mut problems = check_site(site, &version);
-    let report = crate::docs_blocks::check_blocks(&read_pages(site), &tree.path);
+    let report = crate::docs_blocks::check_blocks(&read_pages(site), tree);
     problems.extend(report.problems);
-    problems.extend(crate::docs_paths::check_paths(
-        &read_pages(site),
-        &tree.path,
-    ));
-    let reference = crate::docs_reference::generate(&tree.path, &version)?;
+    problems.extend(crate::docs_paths::check_paths(&read_pages(site), tree));
+    let reference = crate::docs_reference::generate(tree, &version)?;
     problems.extend(crate::docs_reference::drift(site, &reference.pages));
     problems.extend(crate::docs_commands::check_commands(
         &read_pages(site),

@@ -38,6 +38,8 @@ mod docs_commands;
 mod docs_paths;
 #[path = "../docs_reference.rs"]
 mod docs_reference;
+#[path = "../docs_snapshot.rs"]
+mod docs_snapshot;
 #[path = "../docs_style.rs"]
 mod docs_style;
 #[path = "../downstream.rs"]
