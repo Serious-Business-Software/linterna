@@ -14,6 +14,7 @@ local.properties
 build/
 app/build/
 app/src/main/jniLibs/
+app/src/main/assets/videos/
 rust/target/
 *.keystore
 *.jks
@@ -1027,6 +1028,12 @@ pub fn write_project(root: &Path, package: &str, out: Option<&Path>) -> Result<P
     .with_version(version)
     .with_engine_source(source.as_deref())?;
     project.write_to(&dir)?;
+    // Generated and ignored: emptied first, so a clip that left the manifest is not shipped.
+    let videos = dir.join("app/src/main/assets/videos");
+    if videos.exists() {
+        fs::remove_dir_all(&videos).with_context(|| format!("removing {}", videos.display()))?;
+    }
+    crate::assets::copy_videos(root, package, &videos)?;
     let root_lock = root.join("Cargo.lock");
     let rust_lock = dir.join("rust/Cargo.lock");
     if root_lock.is_file() && !rust_lock.exists() {

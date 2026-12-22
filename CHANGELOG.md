@@ -2,6 +2,10 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
+## Unreleased
+
+- Added: video playback (preview). A game lists Ogg Theora clips in `assets.json`, plays them from its update with `VideoCmd`, and draws them in the world or on screen, with their sound and captions, without affecting determinism. Desktop and the web (`cargo xtask web video_demo`) play them, and builds for macOS, the web, iOS and Android package them. Nothing has been checked by eye or ear on any of these yet. See the guide's Video section and the `video_demo` sample.
+
 ## 0.10.0 (preview)
 
 - Added: selling things. A game lists its products (`Game::products`), keeps a `linterna::store::Purchases` in its state, and `play(..).store(..)` sells unlocks, consumables and subscriptions, with restore, refunds, offline ownership and one delivery per purchase. `linterna::store::ui::panel` is a ready-made shop. Only a pretend store exists so far; the App Store, Google Play and web payments come later.

@@ -38,6 +38,8 @@ Build a release Google Play App Bundle (`.aab`) in `dist/android/<Name>/`:
 cargo xtask android <package> --release --aab
 ```
 
+Videos listed in the game's `assets.json` are copied into the project's `app/src/main/assets/videos/` (ignored by git, rewritten each time the project is generated). On first play each clip is copied from the APK into app storage, and again when its content changes, because the decoder has to seek. Playback has not been checked on an emulator or a device.
+
 ## Versions, signing, and Google Play checklist
 
 - **`versionName`** comes from the package's `version` in `Cargo.toml`.

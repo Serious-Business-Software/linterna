@@ -3,6 +3,7 @@
 
 mod director;
 mod host;
+mod stage;
 mod worker;
 
 use std::path::{Component, Path, PathBuf};
@@ -15,6 +16,7 @@ use render::video::{FrameRgba, VideoFrames};
 pub use ::video::*;
 pub use director::{VideoAudio, VideoDirector, VideoNotice, VideoTick};
 pub use host::VideoHost;
+pub use stage::stage_clip;
 pub use worker::VideoWorker;
 
 /// The environment variable naming a videos folder.
@@ -87,7 +89,10 @@ impl VideoStore {
         VideoStore {
             explicit: None,
             roots,
+            #[cfg(not(target_os = "android"))]
             opener: Box::new(FileOpener),
+            #[cfg(target_os = "android")]
+            opener: Box::new(stage::ApkOpener),
         }
     }
 

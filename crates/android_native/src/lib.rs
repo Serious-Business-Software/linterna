@@ -9,6 +9,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod app;
+pub mod assets;
 pub mod audio_session;
 pub mod clock;
 pub mod haptics;

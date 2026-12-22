@@ -12475,3 +12475,13 @@ First failing test: `xtask/tests/ios_videos.rs` (added to `tests/suite/main.rs`)
 Results: the xtask iOS tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target aarch64-apple-ios -p runtime -p video` pass. Not run on a simulator or a device.
 
 Gate flags: none.
+
+## [VP-38] Package videos on Android
+
+Plan: generating the Gradle project puts the manifest's clips in the APK assets (git ignores them). The decoder seeks, which asset streams do badly, so the player's Android opener copies a clip into app storage on first use, and again when its recorded SHA-256 differs; a half copy is never renamed into place.
+
+First failing tests: `crates/runtime/tests/video_stage.rs` (`runtime::video::stage_clip` does not exist on the parent) and `xtask/tests/android_videos.rs` (added to `tests/suite/main.rs`: no `assets/videos` on the parent).
+
+Results: both pass, as do the xtask Android tests; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy --target aarch64-linux-android -p android_native -p runtime -p video -- -D warnings` pass. Not run on an emulator or a device.
+
+Gate flags: none.
