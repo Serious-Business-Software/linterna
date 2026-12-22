@@ -13,7 +13,7 @@
 ## Global Constraints
 
 - Prerequisites: Tracks 1 (including `D3-G` + `GATE_EPOCH` bump) through 6 merged to `develop`.
-- `crates/nav3d` is 100% float-free (`#![forbid(unsafe_code)]`), using `BinaryHeap` with total-order integer tie-breakers (`(f_cost, g_cost, poly_id)`) so paths are identical on every target. All test geometry fixtures live in `crates/nav3d/tests/support/mod.rs` (never in `src/`).
+- `crates/nav3d` is 100% float-free (`#![forbid(unsafe_code)]`), using `BinaryHeap` with total-order integer tie-breakers (`(f_cost, g_cost, poly_id)`) so paths are identical on every target. Test geometry fixtures live in `crates/nav3d/tests/support/mod.rs` (never in `src/`), written once in Task 1 with both `two_floor_bridge_and_low_duct_fixture` and `two_floor_staircase_fixture` (and `#![allow(dead_code)]`), because the file is frozen after that step.
 - `event_positions_3d` on `GameReplay` uses `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]` so all existing 2D replay files remain byte-for-byte unchanged, and rebases event indices inside `TickCtx::at_seed_tick` so `Shell<G>` games preserve exact 3D event indices.
 - Every step changes at most **300 lines** of non-test source. No em dashes or emojis.
 
@@ -22,7 +22,7 @@
 - Multi-story overlap (a bridge or second floor at `y = 3.0` directly above a ground corridor at `y = 0.0` with identical `(x, z)` coordinates): `NavMesh3d::closest_poly` and pathfinding must resolve the correct vertical floor layer and reject low-ceiling crawlspaces (`ceiling_gap < agent_height`); pinned in Task 1 (`navmesh3d_separates_stacked_floors_and_rejects_low_ceilings`).
 - Equal-cost symmetric paths around a square pillar in `NavMesh3d::find_path`: tie-breaking must be strictly deterministic by `(f_cost, g_cost, poly_id)` with bounded `max_nodes` so disconnected goals fail fast without scanning unbounded graphs; pinned in Task 2 (`nav3d_astar_and_funnel_route_over_stairs_and_break_ties_deterministically`).
 - `spatial_check` `Reachability` when a crate blocks a doorway in a `.scene3d.json` room: must report `ok: false` with the blocked landmark pair and nearest reachable world witness position; pinned in Task 4 (`spatial_check_reachability_detects_blocked_3d_doorway`).
-- 3D event positions across `TickCtx::at_seed_tick` rebasing, `GameReplay` 2D JSON omission, `repro::BugBundle` rewind truncation, `netplay` replay/sync parity, and `goals` `(x, z)` heat-map projection: pinned in Task 5 (`event_positions_3d_rebases_truncates_and_syncs_in_netplay`).
+- 3D event positions across `TickCtx::at_seed_tick` rebasing, `GameReplay` 2D JSON omission, `repro::BugBundle` rewind truncation, `netplay` replay/sync parity, and `goals` `(x, z)` heat-map projection: pinned in Task 5 (`event_positions_3d_rebases_and_truncates`, `event_positions_3d_survive_a_rollback`, `heat_map_projects_3d_events_onto_the_ground`).
 - 3D positional audio directly behind (`+Z` in listener local space), directly above (`+Y`), coincident with the listener (`distance == 0`), and out-of-range silent 3D sound suppression in `audio::Captions` / `Announcer`: pinned in Task 6 (`audio_3d_pans_listener_relative_azimuth_and_suppresses_out_of_range_captions`).
 - Autonomous `goals::Bot<Arena3d>` playtesting `Arena3d` across stairs and elevated platforms: must reach 100% of collectibles headlessly with deterministic hashes; pinned in Task 7 (`goals_bot_completes_multistory_arena3d_deterministically`).
 
@@ -169,10 +169,10 @@ fn steering3d_separates_head_on_agents_without_vertical_launch() {
 - Test: `crates/app/tests/spatial_check_reachability.rs`, `crates/app/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `nav3d::{NavAgent3d, NavMesh3d}`, `SpatialWorld3d`, `SpatialRule3d::Reachability`
+- Consumes: `Arena3d`'s scene nodes `player_spawn`, `exit` and `door_blocker` (added in `[S3-7]`; `nodes` is a map, so the test's pointer names the node), `nav3d::{NavAgent3d, NavMesh3d}`, `SpatialWorld3d`, `SpatialRule3d::Reachability`
 - Produces:
   - Live `SpatialRule3d::Reachability { from_landmark, to_landmark }` evaluation in `agent::Engine`
-  - `linterna` feature `nav3d = ["dep:nav3d", "dep:geom3d"]`
+  - `linterna` feature `nav3d = ["dep:nav3d", "dep:geom3d"]` (not in `default`)
 - Gate flags: `--allow-protected-edits crates/agent/Cargo.toml --allow-protected-edits crates/linterna/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/app/tests/spatial_check_reachability.rs` and append `mod spatial_check_reachability` to `crates/app/tests/suite/main.rs`**
@@ -218,7 +218,7 @@ fn spatial_check_reachability_detects_blocked_3d_doorway() {
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p app --test app_tests -- spatial_check_reachability::`, expect FAIL**
 - [ ] **Step 3: Implement `Reachability` evaluation in `crates/agent/src/spatial3d/check.rs` and `linterna::nav3d` re-export**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent -p app -p linterna && cargo check -p linterna --no-default-features`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent -p app -p linterna --features nav3d && cargo check -p linterna --no-default-features`, expect PASS**
 - [ ] **Step 5: Commit `[N3-3] Connect nav3d to agent spatial_check reachability and linterna facade`**
 
 ---
@@ -229,12 +229,12 @@ fn spatial_check_reachability_detects_blocked_3d_doorway() {
 - Modify: `crates/game/src/event_position.rs`, `crates/game/src/ctx.rs`, `crates/game/src/session.rs`, `crates/game/src/replay.rs`, `crates/game/src/moment.rs`, `crates/game/src/repro.rs`
 - Modify: `crates/netplay/src/timeline.rs`, `crates/netplay/src/timeline/history.rs`, `crates/netplay/src/sync_test.rs`, `crates/goals/src/metrics.rs`
 - Modify (protected): `crates/game/tests/moment_link.rs`
-- Test: `crates/game/tests/event_positions_3d.rs`, `crates/game/tests/suite/main.rs`
+- Test: `crates/game/tests/event_positions_3d.rs`, `crates/netplay/tests/event_positions_3d_rollback.rs`, `crates/goals/tests/heat_maps_3d.rs`, and the three crates' `tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `WorldPos3`, `TickCtx::at_seed_tick`, `GameReplay`, `BugBundle`, `netplay::Timeline`, `goals::metrics`
 - Produces:
-  - `EventPosition3d(pub WorldPos3)` and `pub type EventPositions3d = BTreeMap<usize, EventPosition3d>;`
+  - `EventPosition3d(pub WorldPos3)` (serialized through `game::serde_pos3`) and `pub type EventPositions3d = BTreeMap<usize, EventPosition3d>;`
   - `TickCtx::emit_at_3d(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos3)` with `positions_3d` event-index rebasing by `offset = self.output.events.len()` inside `TickCtx::at_seed_tick`
   - `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub event_positions_3d: BTreeMap<u32, EventPositions3d>` on `GameReplay` (omitted from serialized JSON whenever empty so all 2D replays stay byte-identical; truncated by `replay.event_positions_3d.retain(|t, _| *t < tick)` in `BugBundle::of`; recorded, exported, and rollback-verified alongside 2D `EventPositions` in `netplay::Timeline` / `history::build_replay` / `sync_test`)
   - Horizontal `(x, -z)` 2D ground-plane projection in `crates/goals/src/metrics.rs` for both `session.event_positions_3d()` and 3-element `WorldPos3` / `Vec3Fx` state JSON pointers (`<= 230` lines total)
@@ -242,12 +242,23 @@ fn spatial_check_reachability_detects_blocked_3d_doorway() {
 
 - [ ] **Step 1: Write failing test `crates/game/tests/event_positions_3d.rs` and append `mod event_positions_3d` to `crates/game/tests/suite/main.rs`**
 
-Include `event_positions_3d_rebases_truncates_and_syncs_in_netplay`:
+Include `event_positions_3d_rebases_and_truncates`:
 1. Wrap `Shell<ThreeDSoundGame>` inside an outer `Game` whose `tick` calls `ctx.emit("outer", 0, 0)` before `Shell::<ThreeDSoundGame>::tick(...)` (driving `TickCtx::at_seed_tick` when `self.output.events.len() == 1`) and assert `ctx.emit_at_3d("boom", 1, 0, pos)` records `pos` at rebased index `1`.
 2. Round-trip `&session.record()` through `serde_json::to_string` and `load_game_replay`, asserting `"event_positions_3d"` is omitted completely from JSON when no 3D event fired and preserved identically when present.
 3. Rewind `session` via `seek` and assert `BugBundle::of(&session, None)` drops `event_positions_3d` ticks `>= session.tick_index()`.
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game --test game_tests -- event_positions_3d::`, expect FAIL**
+- [ ] **Step 1b: Write failing test `crates/netplay/tests/event_positions_3d_rollback.rs` (plus its suite entry)**
+
+Use a two-player game that calls `emit_at_3d("step", slot, 0, pos)` whenever a player's position changes. Include `event_positions_3d_survive_a_rollback`:
+1. Drive a `Timeline` whose remote input arrives eight ticks late and differs from the prediction, and assert `stats()` shows a rollback happened.
+2. Assert the confirmed events carry the same `positions_3d` as a plain `Session` given the same final inputs, tick by tick, and that `record()`'s `event_positions_3d` equals that session's.
+3. Run `sync_test` on the same game and expect `Ok`; `sync_test` now compares 3D positions beside the 2D ones.
+
+- [ ] **Step 1c: Write failing test `crates/goals/tests/heat_maps_3d.rs` (plus its suite entry)**
+
+Include `heat_map_projects_3d_events_onto_the_ground`: a run that emits at `(10, 5, -20)` and `(10, 0, -20)` lands both in the heat-map cell of `(10, 20)`, and a `WorldPos3` state pointer at the same place gives the same cell.
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game -p netplay -p goals`, expect FAIL to compile in all three new files**
 - [ ] **Step 3: Implement `emit_at_3d`, `at_seed_tick` rebasing, `BugBundle` truncation, `netplay` `EventPositions3d` parity, and `goals` `(x, -z)` heat-map projection**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game -p netplay -p goals && cargo clippy -p game -p netplay -p goals --all-targets -- -D warnings`, expect PASS**
 - [ ] **Step 5: Commit `[N3-4a] Add TickCtx::emit_at_3d across Session, GameReplay, BugBundle, netplay, and goals`**
@@ -295,7 +306,7 @@ Also assert `Captions::hear_3d` produces zero captions for the `25 m` out-of-ran
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p audio --test audio_tests -- spatial_3d::`, expect FAIL**
 - [ ] **Step 3: Implement `audio::spatial3d`, `Captions::hear_3d`, and active `Camera3d` listener wiring across runners**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p audio -p runtime -p app -p web && cargo check -p web --target wasm32-unknown-unknown`, expect PASS**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p audio -p runtime -p app -p web --features d3 && cargo check -p web --target wasm32-unknown-unknown`, expect PASS**
 - [ ] **Step 5: Commit `[N3-4b] Add listener-relative 3D positional audio, captions, and runner routing`**
 
 ---
@@ -309,7 +320,7 @@ Also assert `Captions::hear_3d` produces zero captions for the `25 m` out-of-ran
 **Interfaces:**
 - Consumes: `linterna::nav3d::*`, `linterna::goals::{Bot, Intent}`, `fixed::Rng`, `TickCtx::emit_at_3d`, `Arena3d`
 - Produces:
-  - `"goals"` and `"nav3d"` enabled on `linterna` in `crates/samples/Cargo.toml`
+  - `linterna/goals` and `linterna/nav3d` added to `samples`' `d3` feature in `crates/samples/Cargo.toml`
   - `pub struct Arena3dPathBot` implementing `linterna::goals::Bot<Arena3d>` (`Bot::start` and `Bot::intent(&mut self, state, tick, rng) -> Intent` driving `Intent.player` movement and `Intent.aim` yaw/pitch), registered on `arena_3d` in `crates/app/src/registry.rs` under `#[cfg(feature = "fixtures")]`
   - 2.5D and 3D authoring + MCP spatial verification chapter in `docs/GUIDE.md`
 - Gate flag: `--allow-protected-edits crates/samples/Cargo.toml`
@@ -347,11 +358,11 @@ fn goals_bot_completes_multistory_arena3d_deterministically() {
 }
 ```
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --test samples_tests -- arena_3d_goals_bot::`, expect FAIL**
-- [ ] **Step 3: Enable `linterna/{goals,nav3d}` in `samples/Cargo.toml`, implement `Bot<Arena3d>` for `Arena3dPathBot`, register under `#[cfg(feature = "fixtures")]` in `app::registry`, and document 2.5D/3D in `docs/GUIDE.md`**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --features d3 --test samples_tests -- arena_3d_goals_bot::`, expect FAIL**
+- [ ] **Step 3: Add `linterna/goals` and `linterna/nav3d` to `samples`' `d3` feature, implement `Bot<Arena3d>` for `Arena3dPathBot`, register under `#[cfg(feature = "fixtures")]` in `app::registry`, and document 2.5D/3D in `docs/GUIDE.md`**
 - [ ] **Step 4: Run full workspace verification**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p nav3d -p audio -p agent -p samples -p app && cargo check -p app --no-default-features && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check && cargo deny check`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p nav3d -p audio -p agent -p samples -p app --features d3 && cargo check -p app --no-default-features && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check && cargo deny check`
 Expected: PASS.
 
 - [ ] **Step 5: Commit `[N3-5] Add NavMesh3d goals::Bot for Arena3d and 2.5D/3D guide section`**

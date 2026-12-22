@@ -86,12 +86,12 @@ git commit -m "[S3-1] Create float-free crates/scene3d hierarchical 3D scene gra
 **Interfaces:**
 - Consumes: `Fx::from_decimal`, `Angle::from_degrees_fx`, `QuatFx`, `ContentSet`, `Scene3d`
 - Produces:
-  - `pub struct Scene3dDoc` (`Serialize, Deserialize, JsonSchema`, `#[serde(deny_unknown_fields)]`) supporting nodes with `"name"`, `"parent"`, `"pos": [DecimalFx; 3]`, `"rot_deg": [DecimalFx; 3]` or `"quat_q30": [i32; 4]`, `"scale": [DecimalFx; 3]`, `"payload"` (`Primitive`, `Billboard`, `Model`, `Light`, `CameraBookmark`, `Landmark`, `PrefabRef`), `"material"`, and `"collider"` (`Static`, `Dynamic`, `Trigger`, `None`)
+  - `pub struct Scene3dDoc` (`Serialize, Deserialize, JsonSchema`, `#[serde(deny_unknown_fields)]`) whose `"nodes"` is a map keyed by node name (a non-empty name without `/` or `~`, so `/nodes/<name>/pos/1` is always a valid RFC 6901 pointer), each node having `"parent"` (a node name), `"pos": [DecimalFx; 3]`, `"rot_deg": [DecimalFx; 3]` or `"quat_q30": [i32; 4]`, `"scale": [DecimalFx; 3]`, `"payload"` (`Primitive`, `Billboard`, `Model`, `Light`, `CameraBookmark`, `Landmark`, `PrefabRef`), `"material"`, and `"collider"` (`Static`, `Dynamic`, `Trigger`, `None`)
   - `Scene3d::from_doc(&Scene3dDoc, &ContentSet) -> Result<Scene3d, Scene3dError>` and `Scene3dDoc::from_json_str(&str) -> Result<Scene3dDoc, Scene3dError>`
 
 - [ ] **Step 1: Write failing test `crates/scene3d/tests/format.rs`**
 
-Include `scene3d_json_rejects_cycles_duplicates_and_out_of_range_decimals`, nested `PrefabRef` instantiation with local offset overrides, and `schemars::schema_for!(Scene3dDoc)` round-trip validation.
+Include `scene3d_json_rejects_cycles_duplicates_and_out_of_range_decimals` (a repeated key in `"nodes"` is refused by a map visitor, because `serde_json` would otherwise keep the last one silently), a node name containing `/` refused, `apply_overrides` moving a node through `/nodes/crate_a/pos/1`, nested `PrefabRef` instantiation with local offset overrides, and `schemars::schema_for!(Scene3dDoc)` round-trip validation.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -126,7 +126,7 @@ git commit -m "[S3-2] Add .scene3d.json schema, exact decimal loader, and prefab
 - Produces:
   - `BlockoutBuilder` helpers (`room_shell`, `corridor`, `stair_run`, `ramp`, `pillar_row`, `doorway_wall` composed into clean convex/box nodes with matched visual and `SpatialShape3d` colliders)
   - `Scene3d::draw(&self, out: &mut DrawList3d)` (stable `u32` draw ID per `Node3dId`) and `Scene3d::describe_spatial(&self, out: &mut SpatialWorld3d)`
-  - `linterna` Cargo feature `d3 = ["dep:scene3d"]` (default on, compiling cleanly when `--no-default-features` turns it off)
+  - `linterna` Cargo feature `d3 = ["runtime?/d3", "dep:scene3d"]` (still not in `default`, so a 2D game never compiles it; Track 2's `d3_is_opt_in` test keeps checking that)
 - Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/scene3d/tests/blockout_and_emit.rs`**
@@ -142,7 +142,7 @@ Expected: FAIL to compile.
 
 - [ ] **Step 4: Run tests and `--no-default-features` check**
 
-Run: `CARGO_INCREMENTAL=0 cargo test -p scene3d -p linterna && cargo check -p linterna --no-default-features && cargo clippy -p scene3d -p linterna --all-targets -- -D warnings`
+Run: `CARGO_INCREMENTAL=0 cargo test -p scene3d -p linterna --features d3 && cargo check -p linterna --no-default-features && cargo clippy -p scene3d -p linterna --features d3 --all-targets -- -D warnings`
 Expected: PASS.
 
 - [ ] **Step 5: Commit**
@@ -157,7 +157,7 @@ git commit -m "[S3-3] Add greybox blockout builders, spatial emission, and linte
 ### Task 4: `DynSession` 3D Forwarding and `capture` Multi-View `sheet_4up` & AOV Passes (`[S3-4]`)
 
 **Files:**
-- Modify: `crates/agent/src/registry.rs`, `crates/agent/src/command.rs`, `crates/agent/src/engine.rs`
+- Modify: `crates/agent/src/registry.rs`, `crates/agent/src/command.rs`, `crates/agent/src/parse.rs`, `crates/agent/src/engine.rs`, `crates/agent/Cargo.toml` (`render` with `features = ["d3"]`), `crates/app/src/mcp.rs`, `docs/AGENT-INTERFACE.md`
 - Create: `crates/agent/src/spatial3d/mod.rs`, `crates/agent/src/spatial3d/sheet.rs`
 - Modify: `crates/agent/src/lib.rs`
 - Test: `crates/agent/tests/capture_3d_sheets_and_passes.rs`, `crates/agent/tests/suite/main.rs`
@@ -166,11 +166,13 @@ git commit -m "[S3-3] Add greybox blockout builders, spatial emission, and linte
 - Consumes: `Game::draw_3d`, `Game::spatial_3d`, `Capturer::{capture_pass_3d, capture_depth_3d, capture_ids_3d}`
 - Produces:
   - `DynSession::{draw_3d(&self, &mut DrawList3d), spatial_3d(&self, &mut SpatialWorld3d)}`
-  - Optional `#[serde(default)]` fields on `Command::Capture`: `camera_3d: Option<CaptureCamera3d>` (`Active`, `Bookmark(String)`, `LookAt { eye, target, fov_deg }`, `Orbit { target, yaw_deg, pitch_deg, distance }`, `FrameIds(Vec<u32>)`, `Sheet4Up`) and `pass: Option<CapturePassArg>` (`Color`, `Depth`, `Normal`, `Id`, `Wireframe`, `Colliders`, `Navmesh`)
+  - `Command::Capture` keeps its exact three fields, because seven frozen test files build it with full struct literals. A new `#[serde(skip)] Command::Capture3d { session, dir, size, camera_3d, pass }` is made by `parse_command` when a `capture` line has `camera_3d` or `pass`, as `SaveCompact` is for `save` with `compact`; a line with neither (or both `null`) still parses to `Command::Capture`. `Capture3d` answers with `Response::Captured`. `mcp.rs` adds the two properties to the `capture` tool's input schema by hand, as it does for `compact`
+  - The two keys: `camera_3d: Option<CaptureCamera3d>` (`Active`, `Bookmark(String)`, `LookAt { eye, target, fov_deg }`, `Orbit { target, yaw_deg, pitch_deg, distance }`, `FrameIds(Vec<u32>)`, `Sheet4Up`) and `pass: Option<CapturePassArg>` (`Color`, `Depth`, `Normal`, `Id`, `Wireframe`, `Colliders`, `Navmesh`)
+- Gate flag: `--allow-protected-edits crates/agent/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/agent/tests/capture_3d_sheets_and_passes.rs` and append `mod capture_3d_sheets_and_passes` to `crates/agent/tests/suite/main.rs`**
 
-Include `capture_2d_response_stays_byte_compatible` (verifying 2D `pong` capture JSON keys match pre-3D output) and verify `camera_3d: "sheet_4up"` produces one 2x2 PNG whose four quadrants (`active`, `top_ortho`, `side_ortho`, `three_quarter`) render distinct camera projections, plus `pass: "depth" | "id" | "colliders"`.
+Include `capture_2d_response_stays_byte_compatible` (verifying 2D `pong` capture JSON keys match pre-3D output, and that a `capture` line without the new keys still parses to `Command::Capture`) and verify `camera_3d: "sheet_4up"` produces one 2x2 PNG whose four quadrants (`active`, `top_ortho`, `side_ortho`, `three_quarter`) render distinct camera projections, plus `pass: "depth" | "id" | "colliders"`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -182,12 +184,12 @@ Expected: FAIL to compile.
 - [ ] **Step 4: Run `agent` and `app` parity tests**
 
 Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent -p app && cargo clippy -p agent -p app --all-targets -- -D warnings`
-Expected: PASS (`front_end_parity.rs` untouched and green!).
+Expected: PASS (`front_end_parity.rs` and every test that builds `Command::Capture` untouched and green).
 
 - [ ] **Step 5: Commit**
 
 ```bash
-git add crates/agent crates/app
+git add crates/agent crates/app docs/AGENT-INTERFACE.md
 git commit -m "[S3-4] Add 3D multi-view sheet_4up, camera overrides, and AOV passes to agent capture"
 ```
 
@@ -269,45 +271,62 @@ fn spatial_check_grounding_finds_elevated_support_and_flags_floating_or_sinking(
 ### Task 7: `Arena3d` `.scene3d.json` Integration and Preview Catalog Registration (`[S3-7]`)
 
 **Files:**
-- Modify: `crates/samples/Cargo.toml`, `crates/samples/src/arena_3d.rs`, `crates/app/src/registry.rs`
+- Modify: `crates/samples/src/arena_3d.rs`, `crates/app/src/registry.rs`
 - Test: `crates/app/tests/agent_3d_preview_branch.rs`, `crates/app/tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `Scene3dDoc`, `Arena3d`, `Tactics25d`
 - Produces:
-  - `"d3"` feature enabled on `linterna` in `crates/samples/Cargo.toml` (`samples` sets `default-features = false` on `linterna`)
-  - `Arena3d::Config` backed by `Scene3dDoc` so RFC 6901 `sets` overrides at `open` and `branch` tune 3D level layouts without recompiling Rust
+  - `Arena3d::Config { scene: Scene3dDoc, .. }` (through `samples`' `d3` feature from `[R3-12]`, which already turns on `linterna/d3`) so RFC 6901 `sets` overrides at `open` and `branch` tune 3D level layouts without recompiling Rust
+  - Named scene nodes that later tracks rely on and must keep: landmarks `player_spawn` and `exit` in two rooms joined by one doorway, and `door_blocker`, a `Static` portcullis raised clear of that doorway at `pos` `[_, "6", _]` (at `y = "0.5"` it closes the doorway). `Arena3d::State` keeps `door_blocker: WorldPos3` (`game::serde_pos3`), set from the scene at `init` and hashed
   - `arena_3d` and `tactics_25d` registered under `--previews` in `crates/app/src/registry.rs` inside `#[cfg(feature = "fixtures")]` (preserving `cargo check -p app --no-default-features`)
-- Gate flag: `--allow-protected-edits crates/samples/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/app/tests/agent_3d_preview_branch.rs` and append `mod agent_3d_preview_branch` to `crates/app/tests/suite/main.rs`**
 
 ```rust
+use agent::{Engine, NoProgress, parse_command};
+use serde_json::{Value, json};
+
+fn run(e: &mut Engine, line: Value) -> Value {
+    let answer = e.execute(parse_command(&line.to_string()).unwrap(), &NoProgress).unwrap();
+    serde_json::to_value(answer).unwrap()
+}
+
 #[test]
 fn agent_branch_with_scene3d_override_replays_and_seeks_cleanly() {
-    let mut engine = agent::Engine::new(app::registry::agent_registry_with_previews());
-    let opened = engine.execute(
-        agent::parse_command(r#"{"command":"open","game":"arena_3d","seed":1}"#).unwrap(),
-        &agent::NoProgress,
-    ).unwrap();
-    let agent::Response::Opened { session, .. } = opened else { panic!("expected Opened") };
-    // Branch with RFC 6901 scene node position override, step 60 ticks, and verify seek back and forth matches hashes.
-    let _ = engine.execute(
-        agent::parse_command(&format!(r#"{{"command":"step","session":"{session}","ticks":60}}"#)).unwrap(),
-        &agent::NoProgress,
-    ).unwrap();
-    let h60 = engine.execute(agent::parse_command(&format!(r#"{{"command":"hash","session":"{session}"}}"#)).unwrap(), &agent::NoProgress).unwrap();
-    let _ = engine.execute(agent::parse_command(&format!(r#"{{"command":"seek","session":"{session}","tick":10}}"#)).unwrap(), &agent::NoProgress).unwrap();
-    let h60_again = engine.execute(agent::parse_command(&format!(r#"{{"command":"seek","session":"{session}","tick":60}}"#)).unwrap(), &agent::NoProgress).unwrap();
-    assert_eq!(format!("{h60:?}"), format!("{h60_again:?}"));
+    let mut e = Engine::new(app::registry::agent_registry_with_previews());
+    let source = run(&mut e, json!({"command": "open", "game": "arena_3d", "seed": 1}))["session"].clone();
+    run(&mut e, json!({"command": "step", "session": source, "ticks": 60}));
+    let source_hash = run(&mut e, json!({"command": "hash", "session": source}))["hash"].clone();
+
+    let branched = run(&mut e, json!({
+        "command": "branch", "session": source, "until": 60, "keep": true,
+        "sets": ["/scene/nodes/door_blocker/pos/1=\"0.5\""]
+    }));
+    let branch = branched["session"].clone();
+    assert!(branch.is_string(), "keep: true leaves a session: {branched}");
+
+    // The override reached the branch's state, and only the branch's.
+    let mut blocker_y = |session: &Value| {
+        run(&mut e, json!({"command": "state", "session": session, "pointer": "/door_blocker/local/1"}))["value"].clone()
+    };
+    assert_eq!(blocker_y(&branch), json!(1 << 15)); // 0.5 in Q16.16
+    assert_eq!(blocker_y(&source), json!(6 << 16));
+
+    let h60 = run(&mut e, json!({"command": "hash", "session": branch}));
+    assert_eq!((&h60["tick"], &h60["hash"]), (&json!(60), &branched["branch_hash"]));
+    assert_ne!(h60["hash"], source_hash);
+    run(&mut e, json!({"command": "seek", "session": branch, "tick": 10}));
+    let again = run(&mut e, json!({"command": "seek", "session": branch, "tick": 60}));
+    assert_eq!(again["hash"], h60["hash"]);
 }
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p app --test app_tests -- agent_3d_preview_branch::`, expect FAIL**
-- [ ] **Step 3: Enable `linterna/d3` in `samples/Cargo.toml`, embed `Scene3dDoc` in `Arena3d::Config`, and register `#[cfg(feature = "fixtures")]` previews in `app/src/registry.rs`**
+- [ ] **Step 3: Embed `Scene3dDoc` in `Arena3d::Config`, and register `#[cfg(feature = "fixtures")]` previews in `app/src/registry.rs`**
 - [ ] **Step 4: Run full Track 3 verification**
 
-Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d -p agent -p app -p samples && cargo check -p app --no-default-features && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
+Run: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d -p agent -p app -p samples --features d3 && cargo check -p app --no-default-features && cargo check -p samples --no-default-features --lib --bins && cargo clippy --workspace --all-targets -- -D warnings && cargo fmt --all --check`
 Expected: All tests PASS, including `front_end_parity.rs` and `--no-default-features` checks.
 
 - [ ] **Step 5: Commit `[S3-7] Back Arena3d with Scene3dDoc and register 2.5D/3D agent previews`**
