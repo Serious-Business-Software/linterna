@@ -11871,3 +11871,13 @@ Plan: set the workspace version to 0.10.0 (minor: the store, services, release c
 Results: see the commit.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and changelog only, no code"`.
+
+## [HS-12] The gate allows a third native crate, apple_services
+
+Plan: lane B of the store contract needs one Apple crate that talks to the generated Swift framework through the Objective-C runtime, which takes `unsafe` calls on iOS and macOS. `NATIVE_CRATES` gains `apple_services` in `crates/apple_services`, which may use `objc2`, `block2` and `objc2-foundation` and nothing else beyond the general list. The rules are those of the other native crates: `#![deny(unsafe_op_in_unsafe_fn)]`, exempt by name and folder only. It lands alone because the gate judges a step with develop's code. HS-11, a throwaway that is not merged, showed that a generated iOS project can load such a framework by name from the Rust binary and buy from a `.storekit` file.
+
+First failing test: `xtask/tests/gate_apple_services_crate.rs`, which fails on the parent because `apple_services` is not native, so its `unsafe` is refused.
+
+Results: the crate with the deny attribute may use `unsafe` and the three binding crates; without it, with other bindings or in another folder it is refused.
+
+Gate flags: `--allow-protected-edits` for whatever the gate reports on `xtask/src/gate/checks/static_checks.rs`; the harness pair line needs none.

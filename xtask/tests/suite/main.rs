@@ -46,6 +46,8 @@ mod gate_answer_key;
 mod gate_answer_key_leaves_no_stale_build;
 #[path = "../gate_answer_key_shared.rs"]
 mod gate_answer_key_shared;
+#[path = "../gate_apple_services_crate.rs"]
+mod gate_apple_services_crate;
 #[path = "../gate_approves_getrandom.rs"]
 mod gate_approves_getrandom;
 #[path = "../gate_approves_gif.rs"]

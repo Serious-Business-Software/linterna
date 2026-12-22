@@ -27,6 +27,11 @@ const NATIVE_CRATES: &[NativeCrate] = &[
         dir: "crates/android_native",
         approved_deps: "jni",
     },
+    NativeCrate {
+        name: "apple_services",
+        dir: "crates/apple_services",
+        approved_deps: "objc2 block2 objc2-foundation",
+    },
 ];
 
 /// Returns the matching native crate entry if both package name and folder match.
