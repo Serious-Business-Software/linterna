@@ -11,6 +11,7 @@ pub mod hash;
 mod operators;
 pub mod ops;
 pub mod quat;
+mod quat_interp;
 pub mod rng;
 pub mod sat;
 pub mod sqrt;

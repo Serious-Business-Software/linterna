@@ -32,6 +32,8 @@ mod operators;
 mod ops;
 #[path = "../quat.rs"]
 mod quat;
+#[path = "../quat_interp.rs"]
+mod quat_interp;
 #[path = "../rng.rs"]
 mod rng;
 #[path = "../vec2.rs"]

@@ -12588,3 +12588,15 @@ First failing test: `crates/fixed/tests/quat.rs` (`CARGO_INCREMENTAL=0 cargo tes
 Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`89 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 281 lines (`quat.rs` +258, `operators.rs` +21, `lib.rs` +2).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [D3-4] Add shortest-arc QuatFx nlerp, slerp, and angle_between
+
+Plan: add `QuatFx::nlerp`, `QuatFx::slerp`, and `QuatFx::angle_between` in `crates/fixed/src/quat_interp.rs` and declare `mod quat_interp;` in `crates/fixed/src/lib.rs`, clamping `t` to `0..=Fx::ONE`, flipping `to` on `dot_q60 < 0` for shortest-arc blending, clamping `abs_dot_q60` to `1 << 60` so rounded unit norms do not underflow `isqrt_u128`, delegating near-parallel pairs (`cos_half_q30 > (1 << 30) - (1 << 18)`) to `nlerp`, and handling 180-degree turns via `Angle::atan2` + `Angle::sin`.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/quat_interp.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- quat_interp::`), failing to compile on `feat/3d-roadmap` (`977956b74f97`) with `error[E0599]: no method named slerp / angle_between / nlerp found for struct QuatFx`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`92 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 92 lines (`quat_interp.rs` +91, `lib.rs` +1).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
