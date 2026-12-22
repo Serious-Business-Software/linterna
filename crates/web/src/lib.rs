@@ -23,6 +23,7 @@ pub mod services;
 pub mod settings;
 pub mod text;
 pub mod touch;
+pub mod video;
 
 use game::{Event, Inputs, buttons};
 use runtime::bindings::ActionMap;

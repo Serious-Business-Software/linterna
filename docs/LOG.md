@@ -12405,3 +12405,13 @@ First failing test: `crates/samples/tests/video_demo.rs` (added to `tests/suite/
 Results: `cargo test --workspace` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes; `cargo xtask assets samples` wrote `src/videos.rs`. The window demo is unchecked.
 
 Gate flags: none.
+
+## [VP-32] Fetch video bytes into a window
+
+Plan: `web::video` holds the fetch window. `WebPump` shares a `FetchQueue` with every `WebClipBytes`; a `Transport` serves its range requests (the browser's comes in VP-33, tests serve from memory). Each reader has its own window of at most 1 MiB, so the picture and sound decoders do not fight over one, and a reader dropped after `Pending` passes its window to the next open. A wrong total length is `Corrupt`.
+
+First failing test: `crates/web/tests/video_window.rs` (added to `tests/suite/main.rs`): `web::video` does not exist on the parent.
+
+Results: `cargo test -p web --test web_tests video_` passes (4 tests); `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass.
+
+Gate flags: none expected; `--allow-protected-edits crates/web/Cargo.toml` if the gate flags the added dependency line.
