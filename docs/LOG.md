@@ -12295,3 +12295,13 @@ First failing test: `crates/runtime/tests/video_store.rs`: `runtime::video` does
 Results: the 4 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p runtime --no-default-features` pass.
 
 Gate flags: none.
+
+## [VP-23] Cache video frames and capture them
+
+Plan: `runtime::video::VideoCache` decodes the requested frame on a miss with one fallback decoder, keeps three frames of two clips, records a broken clip once, and is the `VideoFrames` provider of every `Screenshots` capture. `Screenshots::video_dir` picks the folder, and `described` also reports video items that drew nothing.
+
+First failing test: `crates/runtime/tests/video_capture_identical.rs` and `video_failure.rs`: `VideoCache` and `Screenshots::video_dir` do not exist on the parent (compile errors).
+
+Results: the 7 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

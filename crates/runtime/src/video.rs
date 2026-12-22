@@ -2,10 +2,13 @@
 //! names the web crate: the web player injects its own [`BytesOpener`].
 
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use game::video::{ClipMeta, VideoId};
-use video::{ClipBytes, FileBytes, MAX_CLIP_BYTES, VideoError};
+use game::video::{ClipMeta, VideoId, VideoSet};
+use render::video::{FrameRgba, VideoFrames};
+use video::{
+    ClipBytes, FRAME_CACHE, FileBytes, MAX_ACTIVE_CLIPS, MAX_CLIP_BYTES, VideoDecoder, VideoError,
+};
 
 /// The environment variable naming a videos folder.
 pub const VIDEO_DIR_ENV: &str = "LINTERNA_VIDEO_DIR";
@@ -204,5 +207,184 @@ impl VideoFailures {
     /// Forgets everything, for a restarted session.
     pub fn clear(&mut self) {
         *self = VideoFailures::default();
+    }
+}
+
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The cached frames of one clip, the most recently used last.
+struct Bucket {
+    video: VideoId,
+    used: u64,
+    frames: Vec<(u32, FrameRgba)>,
+}
+
+struct Cache {
+    store: VideoStore,
+    set: &'static VideoSet,
+    failures: VideoFailuresHandle,
+    buckets: Vec<Bucket>,
+    /// The one decoder for misses, on the clip that missed last.
+    fallback: Option<(VideoId, VideoDecoder)>,
+    clock: u64,
+}
+
+impl Cache {
+    fn hit(&mut self, video: VideoId, frame: u32) -> Option<FrameRgba> {
+        self.clock += 1;
+        let bucket = self.buckets.iter_mut().find(|b| b.video == video)?;
+        bucket.used = self.clock;
+        let at = bucket.frames.iter().position(|f| f.0 == frame)?;
+        bucket.frames[at..].rotate_left(1);
+        bucket.frames.last().map(|f| f.1.clone())
+    }
+
+    /// Keeps `rgba`; with no bucket free a clip without one gets the least recently used one when `evict`.
+    fn keep(&mut self, video: VideoId, frame: u32, rgba: FrameRgba, evict: bool) {
+        self.clock += 1;
+        let at = match self.buckets.iter().position(|b| b.video == video) {
+            Some(at) => at,
+            None => {
+                if self.buckets.len() >= MAX_ACTIVE_CLIPS {
+                    if !evict {
+                        return;
+                    }
+                    let oldest = self.buckets.iter().enumerate().min_by_key(|(_, b)| b.used);
+                    if let Some((oldest, _)) = oldest {
+                        self.buckets.remove(oldest);
+                    }
+                }
+                self.buckets.push(Bucket {
+                    video,
+                    used: 0,
+                    frames: Vec::new(),
+                });
+                self.buckets.len() - 1
+            }
+        };
+        let bucket = &mut self.buckets[at];
+        bucket.used = self.clock;
+        bucket.frames.retain(|f| f.0 != frame);
+        if bucket.frames.len() >= FRAME_CACHE {
+            bucket.frames.remove(0);
+        }
+        bucket.frames.push((frame, rgba));
+    }
+
+    fn decode(&mut self, meta: &ClipMeta, frame: u32) -> Result<FrameRgba, VideoError> {
+        let open = self.fallback.take().filter(|(video, _)| *video == meta.id);
+        let mut decoder = match open {
+            Some((_, decoder)) => decoder,
+            None => VideoDecoder::open(self.store.bytes(meta)?)?,
+        };
+        let mut pixels = Vec::new();
+        let decoded = decoder.frame(frame, &mut pixels);
+        let (width, height) = (decoder.headers().width, decoder.headers().height);
+        // A decoder that is only waiting for bytes is kept to resume.
+        if matches!(decoded, Ok(()) | Err(VideoError::Pending(_))) {
+            self.fallback = Some((meta.id, decoder));
+        }
+        decoded?;
+        Ok(FrameRgba {
+            width,
+            height,
+            pixels: Arc::new(pixels),
+        })
+    }
+}
+
+/// Decoded frames by tick frame, decoding on the calling thread when one is missing. Clones share the cache:
+/// `FRAME_CACHE` frames of each of `MAX_ACTIVE_CLIPS` clips; further clips are decoded on every miss.
+#[derive(Clone)]
+pub struct VideoCache {
+    inner: Arc<Mutex<Cache>>,
+}
+
+impl VideoCache {
+    /// An empty cache of `set`'s clips, read through `store`.
+    pub fn new(store: VideoStore, set: &'static VideoSet) -> VideoCache {
+        let cache = Cache {
+            store,
+            set,
+            failures: VideoFailuresHandle::default(),
+            buckets: Vec::new(),
+            fallback: None,
+            clock: 0,
+        };
+        VideoCache {
+            inner: Arc::new(Mutex::new(cache)),
+        }
+    }
+
+    /// Exactly `frame` of `video`; `None` past the end of the clip or when the clip is broken, which is
+    /// recorded once and not tried again until the failures are cleared.
+    pub fn get(&self, video: VideoId, frame: u32) -> Option<FrameRgba> {
+        let mut cache = lock(&self.inner);
+        let Some(meta) = cache.set.get(video) else {
+            let error = VideoError::UnknownVideo(video.0).to_string();
+            lock(&cache.failures).push(video, error);
+            return None;
+        };
+        if frame >= meta.frames || lock(&cache.failures).get(video).is_some() {
+            return None;
+        }
+        if let Some(found) = cache.hit(video, frame) {
+            return Some(found);
+        }
+        match cache.decode(meta, frame) {
+            Ok(rgba) => {
+                cache.keep(video, frame, rgba.clone(), false);
+                Some(rgba)
+            }
+            // The web's bytes are still in flight: try again later.
+            Err(VideoError::Pending(_)) => None,
+            Err(error) => {
+                lock(&cache.failures).push(video, error.to_string());
+                None
+            }
+        }
+    }
+
+    /// Keeps a frame decoded elsewhere, closing the least recently used other clip when full.
+    pub fn insert(&self, video: VideoId, frame: u32, rgba: FrameRgba) {
+        lock(&self.inner).keep(video, frame, rgba, true);
+    }
+
+    /// The failures, shared with the worker and the runner.
+    pub fn failures(&self) -> VideoFailuresHandle {
+        lock(&self.inner).failures.clone()
+    }
+
+    /// Why `frame` of `video` cannot be drawn.
+    pub fn error(&self, video: VideoId, frame: u32) -> Option<String> {
+        let cache = lock(&self.inner);
+        if let Some(error) = lock(&cache.failures).get(video) {
+            return Some(error.to_string());
+        }
+        let meta = cache.set.get(video)?;
+        (frame >= meta.frames)
+            .then(|| format!("frame {frame} is past the clip's {} frames", meta.frames))
+    }
+}
+
+impl VideoFrames for VideoCache {
+    fn frame(&self, video: VideoId, frame: u32) -> Option<FrameRgba> {
+        self.get(video, frame)
+    }
+
+    fn error(&self, video: VideoId, frame: u32) -> Option<String> {
+        VideoCache::error(self, video, frame)
+    }
+}
+
+impl std::fmt::Debug for VideoCache {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let cache = lock(&self.inner);
+        f.debug_struct("VideoCache")
+            .field("clips", &cache.set.len())
+            .field("cached", &cache.buckets.len())
+            .finish()
     }
 }

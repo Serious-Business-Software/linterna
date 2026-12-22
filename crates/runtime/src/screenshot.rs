@@ -3,13 +3,15 @@
 //! and materials, with its shaders), background and ambient light. Games reach it as `linterna::screenshot` from
 //! their own tests and examples; bug reports and `linterna game-capture` use it too.
 
+use crate::video::{VideoCache, VideoStore};
 use game::Game;
 use game::platform::Platform;
 use game::render::Quality;
 use game::session::Session;
-use render::capture::{Capturer, describe_plan};
+use game::video::VideoSet;
+use render::capture::{Capturer, describe_plan, describe_with};
 use render::compose::GameFrame;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub use render::readback::RgbaImage;
 
@@ -49,6 +51,10 @@ pub struct Screenshots {
     shaders_of: Option<&'static str>,
     /// The device's insets in drawable pixels (left, top, right, bottom) and whether it is a phone.
     device: ([u32; 4], bool),
+    /// The videos folder `video_dir` set.
+    videos_dir: Option<PathBuf>,
+    /// The frame cache and the set it serves.
+    videos: Option<(&'static VideoSet, VideoCache)>,
 }
 
 impl Screenshots {
@@ -60,6 +66,8 @@ impl Screenshots {
             quality: None,
             shaders_of: None,
             device: ([0; 4], false),
+            videos_dir: None,
+            videos: None,
         })
     }
 
@@ -71,6 +79,8 @@ impl Screenshots {
             quality,
             shaders_of: (!G::shaders().is_empty()).then(std::any::type_name::<G>),
             device: ([0; 4], false),
+            videos_dir: None,
+            videos: None,
         })
     }
 
@@ -79,6 +89,29 @@ impl Screenshots {
     /// phone's home indicator, and the draw context's view and safe area follow. Zero and `false` by default.
     pub fn set_device(&mut self, insets: [u32; 4], phone: bool) {
         self.device = (insets, phone);
+    }
+
+    /// Loads clips from `path` before the default videos folders (`LINTERNA_VIDEO_DIR`, the packaged `videos`
+    /// folder, `videos/` in the current folder). Decoded frames are kept between captures of one game.
+    pub fn video_dir(&mut self, path: impl Into<PathBuf>) {
+        self.videos_dir = Some(path.into());
+        self.videos = None;
+    }
+
+    /// The frame cache for `set`, kept while the set and the folder stay the same.
+    fn cache(&mut self, set: &'static VideoSet) -> VideoCache {
+        match &self.videos {
+            Some((held, cache)) if std::ptr::eq(*held, set) => cache.clone(),
+            _ => {
+                let mut store = VideoStore::new();
+                if let Some(dir) = &self.videos_dir {
+                    store.set_dir(dir);
+                }
+                let cache = VideoCache::new(store, set);
+                self.videos = Some((set, cache.clone()));
+                cache
+            }
+        }
     }
 
     /// The placement setup for `G` on this capturer's device.
@@ -125,7 +158,7 @@ impl Screenshots {
     }
 
     /// `image`, with a description of the game's render plan and what drawing it reported (warnings and
-    /// fallbacks) when the plan is not the default.
+    /// fallbacks) when the plan is not the default, and of the draw list when a video item drew nothing.
     pub fn described<G: Game>(
         &mut self,
         session: &Session<G>,
@@ -171,10 +204,20 @@ impl Screenshots {
         G::render(state, &mut plan);
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
         let tick = session.tick_index();
-        let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE);
+        let videos = self.cache(G::videos());
+        let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE)
+            .with_videos(&videos);
         self.capturer.set_screen(self.setup::<G>());
         let (image, report) = self.capturer.capture_frame(&frame, size)?;
-        let described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
+        let draws = self.capturer.composer().videos();
+        let mut described = (!plan.is_default()).then(|| describe_plan(&plan, &report));
+        if draws.iter().any(|draw| draw.omitted.is_some()) {
+            let mut text = describe_with(&list, G::videos(), draws);
+            if let Some(plan) = described {
+                text = text + "\n" + &plan;
+            }
+            described = Some(text);
+        }
         Ok((image, described))
     }
 
