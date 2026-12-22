@@ -20,6 +20,8 @@ mod dragonbones_import_review_r2;
 mod dragonbones_import_skins;
 #[path = "../ios_store_downgrade.rs"]
 mod ios_store_downgrade;
+#[path = "../ios_store_expired.rs"]
+mod ios_store_expired;
 #[path = "../ios_store_project.rs"]
 mod ios_store_project;
 #[path = "../os9_android_backup_off.rs"]

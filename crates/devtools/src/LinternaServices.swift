@@ -91,6 +91,10 @@ public final class LinternaServices: NSObject, Sendable {
         if transaction.revocationDate != nil {
             say(["refunded": name(transaction)])
             await owned()
+        } else if let expiry = transaction.expirationDate, expiry < Date() {
+            // Over before the game saw it, so never granted. A billing grace period still shows in what is owned.
+            await transaction.finish()
+            await owned()
         } else if isRenewal(transaction) {
             // Nothing to record: what is owned says it.
             await transaction.finish()

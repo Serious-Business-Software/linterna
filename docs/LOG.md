@@ -11957,3 +11957,13 @@ First failing test: `crates/devtools/tests/ios_store_downgrade.rs` finds no end 
 Results: reproduced in an iOS 27.1 simulator with two levels in one group (the second buy repeated the first transaction and no `ended`), then checked again with the fix.
 
 Gate flags: none (the harness pair line needs none).
+
+## [HS-14d] An expired subscription is not granted
+
+Plan: review found that an unfinished subscription that had already expired (an Ask to Buy approved, the game opened weeks later) was reported as bought, so it read as active until a later refresh, against rule 15. The framework now finishes it and reports only what is owned.
+
+First failing test: `crates/devtools/tests/ios_store_expired.rs` finds no expiry check in the Swift the project gets.
+
+Results: reproduced in an iOS 27.1 simulator with a subscription bought 90 days in the past (`owned` was empty, `bought` arrived and the ledger granted it), then checked again with the fix.
+
+Gate flags: none (the harness pair line needs none).
