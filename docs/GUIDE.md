@@ -1309,6 +1309,8 @@ Return that set from `Game::videos`, start and stop clips from `tick` with `Tick
 
 `Play::video_dir` names the folder to read the clips from; `LINTERNA_VIDEO_DIR`, a `videos` folder beside the program and `videos/` in the current folder are tried after it. `Play::captions(true)` shows the clip's cues with the sound captions. `crates/samples/src/video_demo.rs` is a complete example (`cargo run -p samples --bin video_demo`). Web: the browser player decodes on its one thread and fetches clips as it plays, so keep them short and small. Windows has no packaging step for clips yet, so ship the `videos` folder beside the program.
 
+In a `Shell`, clips need nothing extra: they pause under the pause menu and resume with play (a clip the game had paused stays paused), and they stop on quitting to the title or when the run ends.
+
 ## Sprites
 
 List your images in an `assets.json` and run `cargo xtask assets <game>` (the crate's folder name under `crates/`, or the path of a crate folder). It packs only that game's images into an atlas and writes a `sprites.rs` with one `SpriteId` constant per image (add `pub mod sprites;` to your crate). Draw one with `DrawItem::Sprite`. A crate that depends on `linterna` gets a table that imports through the facade. `crates/samples` is a working example: its art was drawn with a pixel-art tool, exported as horizontal sprite sheets of 16 by 16 frames, and listed with `"frame": [16, 16]`. A repack rewrites only files whose pixels or text changed, so committing after it never picks up another game's files; `cargo xtask assets --all` repacks every game, and `cargo xtask assets --check` reports any game whose packed files are out of date.

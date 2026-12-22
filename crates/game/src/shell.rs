@@ -11,6 +11,7 @@ use serde::Serialize;
 
 mod mail;
 mod save;
+mod video;
 use mail::Mail;
 pub use save::SaveSlot;
 use save::{InputLog, SaveHistory};
@@ -74,6 +75,9 @@ pub struct Shell<G: Game> {
     run_inputs: InputLog,
     #[serde(skip)]
     history: SaveHistory,
+    /// The game's clips, so the menus can pause and stop them.
+    #[serde(skip)]
+    clips: video::Clips,
 }
 
 impl<G: Game> Clone for Shell<G> {
@@ -94,6 +98,7 @@ impl<G: Game> Clone for Shell<G> {
             mail: self.mail.clone(),
             run_inputs: self.run_inputs.clone(),
             history: self.history.clone(),
+            clips: self.clips.clone(),
         }
     }
 }
@@ -223,6 +228,7 @@ impl<G: Game> Shell<G> {
             mail: Mail::default(),
             run_inputs: InputLog::default(),
             history,
+            clips: video::Clips::default(),
         }
     }
 
@@ -384,6 +390,7 @@ impl<G: Game> Game for Shell<G> {
         let back = pressed & (buttons::BACK | buttons::BACKGROUNDED) != 0;
         // The game hears signals only on its own ticks, so any other tick keeps them for it.
         let mut heard = false;
+        let was = state.phase;
         match state.phase {
             ShellPhase::Playing
                 if back || (pressed & buttons::START != 0 && !G::reserves_start(&state.inner)) =>
@@ -434,6 +441,7 @@ impl<G: Game> Game for Shell<G> {
         if !heard {
             state.mail.hold(inputs.signal);
         }
+        state.clips.follow(was, state.phase, ctx);
         state.previous = *inputs;
         state.history.push(*inputs);
     }
@@ -608,6 +616,10 @@ impl<G: Game> Game for Shell<G> {
 
     fn shaders() -> &'static [ShaderSource] {
         G::shaders()
+    }
+
+    fn videos() -> &'static crate::video::VideoSet {
+        G::videos()
     }
 
     fn achievements() -> &'static [crate::progress::Achievement] {

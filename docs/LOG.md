@@ -12515,3 +12515,13 @@ First failing tests: `crates/build_web/tests/release_videos.rs` (`build_web::sta
 Results: `cargo test -p devtools -p build_web -p build_apple` and the xtask iOS tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes. No release build was run.
 
 Gate flags: none.
+
+## [VP-42] Videos in a Shell game
+
+Plan: `Shell<G>` passed no `videos()` through, so a game in a shell showed none. It now does, and since clips are timed by the outer ticks, which go on under a menu, the shell records `video.pause` and `video.resume` around the pause menu and `video.stop` when the run is left, only for clips the game started. The events are recorded, so rewinds and replays agree. Cue captions of a paused clip stay up over the menu, as for any paused clip.
+
+First failing test: `crates/runtime/tests/video_shell.rs`: on the parent `Shell<Clips>::videos()` is empty.
+
+Results: it and `cargo test -p game` pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.
