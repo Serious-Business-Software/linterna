@@ -1129,7 +1129,9 @@ impl runtime::video::BytesOpener for WebOpener {
 /// failed). The wasm `player` calls this same helper.
 pub struct VideoPlayback { .. }
 impl VideoPlayback {
-    pub fn new(set: &'static VideoSet, tick_rate: u32, store: VideoStore, pump: WebPump) -> VideoPlayback;
+    /// It builds its stores over `WebOpener::new(pump)` and drives `VideoHost::inline`, the runtime's host with
+    /// no thread (`VideoWorker::inline`, VP-34a); the composer draws from `frames()`, decoded frames only.
+    pub fn new(set: &'static VideoSet, tick_rate: u32, pump: WebPump) -> VideoPlayback;
     /// Drives the director, then maps `VideoTick.audio` to the `AudioPlayer` (`play_directed`, `pause_directed`,
     /// `seek_directed`+`resume_directed` on `Resume`, `stop_directed` on `Stop`/`Ended`, `set_directed_looping`,
     /// `set_directed_volume`) and `WebPump::attach_audio` on `Start`/`Resync`/`Resume`, `detach_audio` on
@@ -1142,8 +1144,7 @@ impl VideoPlayback {
 }
 // In the web player:
 //   let pump = web::video::WebPump::new();
-//   let store = runtime::video::VideoStore::with_opener(Box::new(web::video::WebOpener::new(pump.clone())));
-//   let mut play = web::video::VideoPlayback::new(G::videos(), G::TICK_RATE, store);
+//   let mut play = web::video::VideoPlayback::new(G::videos(), G::TICK_RATE, pump);
 //   each frame: pump.poll(); ...; play.after_tick(events, tick); play.frame(tick);
 // The runtime never names the web crate.
 

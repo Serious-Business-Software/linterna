@@ -211,6 +211,8 @@ struct Player<G: Game> {
     bindings_rev: u64,
     audio: Option<AudioPlayer<Box<dyn AudioBackend>>>,
     _audio_unlock: Option<GestureUnlockGuard>,
+    /// The game's clips, when it has any.
+    video: Option<crate::video::VideoPlayback>,
     ends: crate::EndHistory,
     /// The tick whose hash `status` keeps as the checkpoint.
     checkpoint: u32,
@@ -357,6 +359,9 @@ impl<G: Game> Player<G> {
             &mut self.curr,
         );
         self.plans = Plans::new::<G>(self.live.session().state());
+        if let Some(video) = self.video.as_mut() {
+            video.restart(self.audio.as_mut(), self.captions.as_mut());
+        }
         self.ends = crate::EndHistory::default();
         if let Some(rewind) = self.rewind.as_mut() {
             rewind.close();
@@ -574,6 +579,14 @@ impl<G: Game> Player<G> {
             let tick = self.live.session().tick_index();
             self.ends
                 .after_step(&inputs, self.live.session().events(), tick);
+            if let Some(video) = self.video.as_mut() {
+                video.step(
+                    self.live.session().events(),
+                    tick,
+                    self.audio.as_mut(),
+                    self.captions.as_mut(),
+                );
+            }
             if self.moment.is_playback() {
                 // A recording never writes the player's achievements or scores.
             } else if let Err(e) = self.progress.after_tick(self.live.session().events()) {
@@ -717,7 +730,14 @@ impl<G: Game> Player<G> {
             } else {
                 &self.curr
             };
-            let frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, frac);
+            let mut frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, frac);
+            let videos = self.video.as_mut().map(|video| {
+                video.pump();
+                video.frames()
+            });
+            if let Some(videos) = videos.as_ref() {
+                frame = frame.with_videos(videos);
+            }
             match g.present_game(&frame) {
                 // A frame of a page that is not running passes no time, so the meter does not count it.
                 Ok(_) if ns > 0 => {
@@ -1232,6 +1252,10 @@ fn run_with<G: Game + 'static>(
         bindings_rev,
         audio,
         _audio_unlock: audio_unlock,
+        video: (!G::videos().is_empty()).then(|| {
+            let pump = crate::video::WebPump::new();
+            crate::video::VideoPlayback::new(G::videos(), G::TICK_RATE, pump)
+        }),
         ends: crate::EndHistory::default(),
         checkpoint,
         default_config,

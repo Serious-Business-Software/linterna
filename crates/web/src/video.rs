@@ -4,6 +4,9 @@
 
 #[cfg(target_arch = "wasm32")]
 mod fetch;
+mod playback;
+
+pub use playback::VideoPlayback;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -15,6 +18,8 @@ use runtime::video::BytesOpener;
 pub const WEB_FETCH_WINDOW: usize = 1 << 20;
 /// The most bytes one fetch asks for.
 pub const WEB_FETCH_CHUNK: usize = 256 << 10;
+/// The most frames decoded in one animation frame.
+pub const WEB_DECODE_SLICE_PACKETS: usize = 8;
 
 /// One range of a clip to fetch.
 #[derive(Clone, Debug, PartialEq, Eq)]

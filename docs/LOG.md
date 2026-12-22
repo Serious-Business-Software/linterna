@@ -12435,3 +12435,13 @@ First failing test: `crates/runtime/tests/video_inline.rs`: `VideoWorker::inline
 Results: `cargo test -p runtime -p video` passes; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass.
 
 Gate flags: none.
+
+## [VP-34] Play video on the web
+
+Plan: `web::video::VideoPlayback` wraps the runtime's inline `VideoHost` over the fetch pump: each tick drives the director, sound and captions, each animation frame fetches and decodes at most eight frames, and the player draws only decoded frames, so a late clip draws nothing and never another frame. The player creates one for a game with video and restarts it with the session. The contract's `new` takes the pump and builds the stores itself.
+
+First failing test: `crates/web/tests/video_player.rs` (added to `tests/suite/main.rs`): `web::video::VideoPlayback` does not exist on the parent.
+
+Results: `cargo test -p web` passes; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target wasm32-unknown-unknown -p video -p web` pass. The web player has not run in a browser.
+
+Gate flags: none.
