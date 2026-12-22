@@ -4,6 +4,7 @@ use crate::mac_xcode;
 use crate::xcode::{Project, STORE, Tools};
 use anyhow::{Result, bail};
 use builders::{Artifact, Builder, GameInfo, Need, Release};
+use devtools::apple_store;
 use std::path::Path;
 
 /// Builds a game for the Mac App Store, or for a direct download.
@@ -55,7 +56,9 @@ impl Builder for Mac {
 
     fn prepare(&self, game: &GameInfo, release: &Release) -> Result<()> {
         let project = project(game)?;
-        mac_xcode::write(game, release, &project.dir)?;
+        // StoreKit serves only the Mac App Store's copy.
+        let sells = project.method == STORE && apple_store::sells(game.setting("services"));
+        mac_xcode::write(game, release, &project.dir, sells)?;
         self.tools.generate(&project)
     }
 

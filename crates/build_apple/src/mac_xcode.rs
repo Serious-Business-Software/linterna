@@ -3,6 +3,7 @@
 
 use anyhow::{Context, Result};
 use builders::{GameInfo, Release};
+use devtools::apple_store::{self, StoreParts};
 use devtools::ios::ios_bundle_identifier;
 use std::fs;
 use std::path::Path;
@@ -29,7 +30,7 @@ targets:
     type: application
     platform: macOS
     deploymentTarget: \"13.0\"
-{SOURCES}    info:
+{SOURCES}{DEPENDENCIES}    info:
       path: Info.plist
       properties:
         CFBundleDisplayName: {DISPLAY}
@@ -56,8 +57,7 @@ targets:
         outputFiles:
           - \"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)\"
         script: exec \"$SRCROOT/build-rust.sh\"
-    scheme: {}
-";
+{SCHEME}{STORE_TARGET}";
 
 const BUILD_SCRIPT: &str = "#!/bin/sh
 # Builds the {DISPLAY} binary with cargo and puts it in the app as its executable: for both kinds of Mac chip in a
@@ -121,8 +121,8 @@ const ENTITLEMENTS: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 ";
 
 /// Writes the project for `game` into `dir`, everything but what XcodeGen makes from it. The entitlements are written
-/// once and then the game's own.
-pub fn write(game: &GameInfo, release: &Release, dir: &Path) -> Result<()> {
+/// once and then the game's own. `sells` adds the store's framework.
+pub fn write(game: &GameInfo, release: &Release, dir: &Path, sells: bool) -> Result<()> {
     let (sources, assets) = if dir.join("Assets.xcassets").is_dir() {
         (
             "    sources:\n      - path: Assets.xcassets\n",
@@ -135,14 +135,19 @@ pub fn write(game: &GameInfo, release: &Release, dir: &Path) -> Result<()> {
         .strip_prefix(&game.root)
         .context("the project must be inside the repository")?;
     let up = vec![".."; inside.components().count()].join("/");
+    let identifier = ios_bundle_identifier(&game.package);
+    let store = StoreParts::new(sells, dir, "macOS", "13.0", &identifier);
     let fill = |template: &str| {
         template
+            .replace("{DEPENDENCIES}", &store.dependencies)
+            .replace("{SCHEME}", &store.scheme)
+            .replace("{STORE_TARGET}", &store.target)
             .replace("{SOURCES}", sources)
             .replace("{ASSET_SETTINGS}", assets)
             .replace("{NAME}", &game.name())
             .replace("{DISPLAY}", &game.display_name)
             .replace("{PACKAGE}", &game.package)
-            .replace("{ID}", &ios_bundle_identifier(&game.package))
+            .replace("{ID}", &identifier)
             .replace("{VERSION}", &release.version)
             .replace("{BUILD}", &release.build.to_string())
             .replace("{TARGETS}", &TARGETS.join(" "))
@@ -151,6 +156,9 @@ pub fn write(game: &GameInfo, release: &Release, dir: &Path) -> Result<()> {
     let config = dir.join("Config");
     fs::create_dir_all(&config)?;
     fs::write(dir.join("project.yml"), fill(PROJECT_YML))?;
+    if sells {
+        apple_store::write_source(dir)?;
+    }
     let script = dir.join("build-rust.sh");
     fs::write(&script, fill(BUILD_SCRIPT))?;
     #[cfg(unix)]

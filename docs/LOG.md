@@ -11911,3 +11911,13 @@ First failing test: `crates/devtools/tests/ios_store_project.rs`, which fails on
 Results: the framework, its dependency and source appear for a game that sells and not otherwise, and the scheme names the `.storekit` file only when it exists.
 
 Gate flags: none (the harness pair line needs none).
+
+## [HS-14b] The same framework in the Mac project
+
+Plan: `cargo xtask release` writes `mac/<Name>/` for the Mac. A game that lists the store gets the same framework target, source and scheme there, at macOS 13, but only for the Mac App Store: StoreKit serves no other copy, so a direct download has no framework and no App Store.
+
+First failing test: `crates/build_apple/tests/mac_store_project.rs`, which fails on the parent because the project has no framework.
+
+Results: the App Store project embeds the framework at the game's version; a direct download and a game without the store are unchanged. The framework target from such a project builds with `xcodebuild` for macOS in Swift 6 mode. A Mac app was not launched against a store.
+
+Gate flags: none.
