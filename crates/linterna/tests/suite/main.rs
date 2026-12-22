@@ -62,6 +62,8 @@ mod skel_follow_bone;
 mod skel_follow_bone_animated;
 #[path = "../sounds.rs"]
 mod sounds;
+#[path = "../store_product_list.rs"]
+mod store_product_list;
 #[path = "../store_without_a_folder.rs"]
 mod store_without_a_folder;
 #[path = "../time_scale_prelude.rs"]

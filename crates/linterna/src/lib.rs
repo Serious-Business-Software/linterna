@@ -117,6 +117,11 @@ pub const APP_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_APP_STORE_SCREENSHOTS";
 #[cfg(feature = "window")]
 pub const PLAY_STORE_SCREENSHOTS_ENV: &str = "LINTERNA_PLAY_STORE_SCREENSHOTS";
 
+/// Set to a file, this makes [`Play::run`] write the game's product list there ([`store::products_json`]) and return
+/// without opening a window. `cargo xtask store <game>` sets it.
+#[cfg(all(feature = "window", feature = "store"))]
+pub const STORE_PRODUCTS_ENV: &str = "LINTERNA_STORE_PRODUCTS";
+
 /// Progress saves: a game that implements [`SaveGame`](saves::SaveGame) saves its state to named slots and loads it
 /// back into a session that plays on exactly like the original run. [`Saves`](saves::Saves) keeps one game's slots in
 /// a [`SaveStore`](saves::SaveStore); with the `window` feature [`on_device`](saves::on_device) keeps them in the
@@ -160,6 +165,38 @@ pub mod store {
     pub use game::purchases::{
         Outcome, Period, Product, ProductKind, Purchases, StoreResult, price, title,
     };
+
+    /// `G`'s product list as JSON: each product's `id`, `title`, `about`, `kind` (`unlock`, `consumable` or
+    /// `subscription`), a subscription's `group` and `period`, `test_price` and `retired`. A list that breaks the
+    /// rules is an error naming the product.
+    #[cfg(all(feature = "window", feature = "store"))]
+    pub fn products_json<G: game::Game>() -> anyhow::Result<String> {
+        game::purchases::check::<G>()?;
+        let list: Vec<_> = G::products()
+            .iter()
+            .map(|p| {
+                let (kind, group, period) = match p.kind {
+                    ProductKind::Unlock => ("unlock", None, None),
+                    ProductKind::Consumable => ("consumable", None, None),
+                    ProductKind::Subscription { group, period } => {
+                        let period = match period {
+                            Period::Week => "week",
+                            Period::Month => "month",
+                            Period::Quarter => "quarter",
+                            Period::HalfYear => "half_year",
+                            Period::Year => "year",
+                        };
+                        ("subscription", Some(group), Some(period))
+                    }
+                };
+                serde_json::json!({
+                    "id": p.id, "title": p.title, "about": p.about, "kind": kind,
+                    "group": group, "period": period, "test_price": p.test_price, "retired": p.retired,
+                })
+            })
+            .collect();
+        Ok(serde_json::to_string(&list)?)
+    }
 
     /// The store of the device `G` runs on: the App Store in an app whose Xcode project has the `LinternaServices`
     /// framework (iPhone, iPad and Mac). Without it, an iPhone or iPad has no store, and a desktop gets the pretend
@@ -696,6 +733,11 @@ impl<G: game::Game> Play<G> {
         if let Some(json) = std::env::var_os(CLIP_ENV) {
             let request: ClipRequest = serde_json::from_str(&json.to_string_lossy())?;
             println!("{}", request.run::<G>()?);
+            return Ok(());
+        }
+        #[cfg(feature = "store")]
+        if let Some(out) = std::env::var_os(STORE_PRODUCTS_ENV) {
+            std::fs::write(out, store::products_json::<G>()?)?;
             return Ok(());
         }
         if let Some(out) = std::env::var_os(APP_STORE_SCREENSHOTS_ENV) {

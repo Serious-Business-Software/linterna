@@ -11921,3 +11921,13 @@ First failing test: `crates/build_apple/tests/mac_store_project.rs`, which fails
 Results: the App Store project embeds the framework at the game's version; a direct download and a game without the store are unchanged. The framework target from such a project builds with `xcodebuild` for macOS in Swift 6 mode. A Mac app was not launched against a store.
 
 Gate flags: none.
+
+## [HS-15a] A game says what it sells
+
+Plan: `cargo xtask store` runs outside the game, and `Game::products` is compiled into it. As with screenshots, the tool runs the game's binary with a variable set: with `LINTERNA_STORE_PRODUCTS` naming a file, `Play::run` checks the list and writes it there as JSON (`linterna::store::products_json`) without opening a window.
+
+First failing test: `crates/linterna/tests/store_product_list.rs`, which does not compile on the parent because `products_json` is missing.
+
+Results: each product's fields, a subscription's group and period and the retired mark are in the list, and a bad id is refused by name.
+
+Gate flags: none (the harness pair line needs none).
