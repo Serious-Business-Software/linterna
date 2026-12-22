@@ -76,6 +76,8 @@ mod touch_pointer_web;
 mod video_fetch;
 #[path = "../video_player.rs"]
 mod video_player;
+#[path = "../video_registered.rs"]
+mod video_registered;
 #[path = "../video_window.rs"]
 mod video_window;
 #[path = "../web_aria_mirror_diff_and_live.rs"]

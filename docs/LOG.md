@@ -12485,3 +12485,13 @@ First failing tests: `crates/runtime/tests/video_stage.rs` (`runtime::video::sta
 Results: both pass, as do the xtask Android tests; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy --target aarch64-linux-android -p android_native -p runtime -p video -- -D warnings` pass. Not run on an emulator or a device.
 
 Gate flags: none.
+
+## [VP-39] Sound for registered web games' clips
+
+Plan: a registered web game got an audio player only when it had sounds, so a game with clips and no sounds played them silently. `GameEntry` now remembers whether its game has videos and gives it a player with no sounds, as the desktop window does (VP-31a).
+
+First failing test: `crates/web/tests/video_registered.rs` (added to `tests/suite/main.rs`): `registered_audio_player` returns `None` on the parent.
+
+Results: `cargo test -p web` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

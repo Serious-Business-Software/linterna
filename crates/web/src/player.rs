@@ -1521,9 +1521,9 @@ pub fn start(canvas_id: &str, game: &str, seed: u32, sets: Vec<String>) -> anyho
             if let Some(json) = entry.bindings {
                 set_bindings(ActionMap::from_json(json)?);
             }
-            let (audio, unlock_guard) = match entry.sounds {
-                Some(_) => web_audio(&canvas, game),
-                None => (None, None),
+            let (audio, unlock_guard) = match entry.has_audio() {
+                true => web_audio(&canvas, game),
+                false => (None, None),
             };
             (entry.run)(
                 canvas,

@@ -22,6 +22,8 @@ pub struct GameEntry {
     pub(crate) config: &'static str,
     pub(crate) checkpoint: u32,
     pub(crate) sounds: Option<SoundsFn>,
+    /// Whether the game has clips, whose sound needs a player even when the game has no sounds.
+    videos: fn() -> bool,
     pub(crate) ui_theme: Option<fn() -> ui::Theme>,
     pub(crate) ui_strings: Option<fn() -> locale::Catalog>,
     pub(crate) announcements: Option<fn() -> Vec<ui::a11y::AnnouncementSpec>>,
@@ -51,6 +53,7 @@ impl GameEntry {
             config,
             checkpoint: crate::CHECKPOINT_TICK,
             sounds: None,
+            videos: || !G::videos().is_empty(),
             ui_theme: None,
             ui_strings: None,
             announcements: None,
@@ -95,6 +98,11 @@ impl GameEntry {
             entry_named: game::launch::entry_named::<game::Shell<G>>,
             ..GameEntry::new::<G>(name, config)
         }
+    }
+
+    /// Whether the page needs an audio player: for the game's sounds or its clips'.
+    pub(crate) fn has_audio(&self) -> bool {
+        self.sounds.is_some() || (self.videos)()
     }
 
     /// The tick whose state hash the page checks against the desktop value.
@@ -259,12 +267,19 @@ pub fn game_names() -> Vec<&'static str> {
     names
 }
 
-/// The registered game's audio player on `backend`; `None` when no such game is registered or it has no sounds.
+/// The registered game's audio player on `backend`; `None` when no such game is registered or it has neither sounds
+/// nor videos.
 pub fn registered_audio_player(
     name: &str,
     backend: Box<dyn AudioBackend>,
 ) -> Option<anyhow::Result<AudioPlayer<Box<dyn AudioBackend>>>> {
-    registered(name)?.sounds.map(|sounds| sounds(backend))
+    let entry = registered(name)?;
+    match entry.sounds {
+        Some(sounds) => Some(sounds(backend)),
+        None => entry
+            .has_audio()
+            .then(|| Ok(AudioPlayer::new(backend, Default::default()))),
+    }
 }
 
 pub(crate) fn unknown(name: &str) -> String {
