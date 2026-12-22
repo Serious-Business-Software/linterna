@@ -210,6 +210,20 @@ pub fn bundle_paths_for(slug: &str, target: Target) -> Result<Vec<PathBuf>> {
     }
 }
 
+/// [`bundle_paths_for`] plus the clips the game at `root` packages.
+pub fn bundle_paths_in(root: &Path, slug: &str, target: Target) -> Result<Vec<PathBuf>> {
+    let mut paths = bundle_paths_for(slug, target)?;
+    let (folder, game) = match target {
+        Target::Mac => (mac_bundle(mac_game(slug)?).join("Contents/Resources"), slug),
+        Target::Web => (web_bundle(slug), web::video_crate(slug)),
+    };
+    let videos = root.join("crates").join(game).join("videos");
+    for clip in devtools::assets::video_files(root, game)? {
+        paths.push(folder.join("videos").join(clip.strip_prefix(&videos)?));
+    }
+    Ok(paths)
+}
+
 /// The bundle's file paths relative to the workspace root, including the macOS resource directory.
 pub fn bundle_paths(game: Game, target: Target) -> Vec<PathBuf> {
     bundle_paths_for(game.slug(), target)
@@ -269,6 +283,7 @@ pub fn write_mac_bundle(root: &Path, slug: &str, binary: &Path) -> Result<PathBu
     }
     copied.with_context(|| format!("installing {}", executable.display()))?;
     fs::write(plist, info.to_xml())?;
+    devtools::assets::copy_videos(root, game.slug, &resources.join("videos"))?;
     Ok(root.join(mac_bundle(game)))
 }
 

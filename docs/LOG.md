@@ -12455,3 +12455,13 @@ First failing test: `xtask/tests/web_videos.rs` (added to `tests/suite/main.rs`)
 Results: `cargo test -p web` and the xtask web and bundle tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes; `cargo check --target wasm32-unknown-unknown -p web` passes, also with `--no-default-features --features video_demo`. The page has not run in a browser.
 
 Gate flags: `--allow-protected-edits crates/web/Cargo.toml --allow-protected-edits xtask/tests/bundle_games.rs`
+
+## [VP-36] Package videos on macOS, the web bundle and beside the binary
+
+Plan: `write_mac_bundle` copies the game's manifest clips into `Contents/Resources/videos`, the web build and bundle copy any game's clips, and `bundle_paths_in` lists them. The player already looks beside the executable and in `../Resources/videos`, so no runtime change and no `video_store_roots.rs`.
+
+First failing test: `xtask/tests/bundle_videos.rs` (added to `tests/suite/main.rs`): `xtask::bundle::bundle_paths_in` does not exist on the parent.
+
+Results: the xtask web and bundle tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

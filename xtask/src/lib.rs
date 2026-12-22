@@ -120,12 +120,18 @@ pub mod web {
         [game].into_iter().chain(store).collect()
     }
 
+    /// The crate holding the clips of the browser game `name`: its own, or `samples` for the video demo.
+    pub fn video_crate(name: &str) -> &str {
+        match name {
+            "video_demo" => "samples",
+            own => own,
+        }
+    }
+
     /// Copies the clips `name`'s manifest lists into `dir/videos/`, where its page fetches them; most games have
     /// none.
     pub fn write_videos(root: &Path, name: &str, dir: &Path) -> anyhow::Result<()> {
-        if name == "video_demo" {
-            devtools::assets::copy_videos(root, "samples", &dir.join("videos"))?;
-        }
+        devtools::assets::copy_videos(root, video_crate(name), &dir.join("videos"))?;
         Ok(())
     }
 

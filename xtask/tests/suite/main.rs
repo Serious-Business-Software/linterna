@@ -30,6 +30,8 @@ mod audio_encode;
 mod bundle;
 #[path = "../bundle_games.rs"]
 mod bundle_games;
+#[path = "../bundle_videos.rs"]
+mod bundle_videos;
 #[path = "../clip_command.rs"]
 mod clip_command;
 #[path = "../docs_blocks.rs"]
