@@ -19,47 +19,86 @@
 
 ## Review Focus
 
-- Malformed or hostile `.glb` inputs (truncated BIN chunk, `byteOffset + byteLength` integer overflow in `u32`/`usize`, out-of-bounds indices, cyclic node hierarchy, non-unit quaternions, `NaN` vertex positions): must fail cleanly with typed `Asset3dError` and never panic or OOM; pinned in Task 1 (`glb_validator_rejects_overflowing_accessors_cycles_and_nan_vertices`).
-- Rest-forward `+Z` -> `-Z` normalization across vertices, normals, tangents (`tangent.w` handedness preserved!), `GlbLandmark` sockets, and collider children: a character authored facing `+Z` with a right-hand weapon socket at `(+0.4, 1.0, +0.2)` must face `-Z` at `QuatFx::IDENTITY` with its right-hand socket at `(-0.4, 1.0, -0.2)` (180-degree `+Y` turn, determinant `+1`, never a mirror reflection!); pinned in Task 2 (`rest_forward_normalization_rotates_without_mirroring_handedness`).
-- Arcilla `.glb` files carrying `extensionsUsed: ["KHR_materials_ior", "KHR_materials_clearcoat", "KHR_lights_punctual"]`, `TEXCOORD_1`, and 24 morph targets with `TANGENT` deltas: must import cleanly without failing, whereas `extensionsRequired: ["EXT_meshopt_compression"]` fails loudly naming `"EXT_meshopt_compression"`; pinned in Task 3 (`arcilla_extensions_and_256_morph_targets_import_while_unknown_required_fails`).
-- Submesh partitioning when a character skin references 90 bones: triangles straddling >64 bones must partition into `<= 64`-bone draw submeshes with remapped `JOINTS_0` (`0..64`) so every submesh draws identically without exceeding WebGL2 uniform limits; pinned in Task 5 (`skin_partitioner_splits_90_bone_mesh_into_valid_64_bone_batches`).
-- `+Y`-up tangent-space normal map orientation and `KHR_texture_transform` UV scale/offset/rotation: lighting a `.glb` quad from `+X` vs `+Y` must brighten the `+R` and `+G` normal-map slopes respectively (matching Arcilla's `flip_normal_y` GLB convention); pinned in Task 7 (`pbr_normal_map_and_uv_transform_match_gltf_plus_y_convention`).
+- Malformed or hostile `.glb` inputs (truncated BIN chunk, `byteOffset + byteLength` integer overflow in `u32`/`usize`, out-of-bounds indices, cyclic node hierarchy, non-unit quaternions, `NaN` vertex positions): must fail cleanly with typed `Asset3dError` and never panic or OOM; pinned in Tasks 1 and 2 (`glb_validator_rejects_overflowing_accessors_cycles_and_nan_vertices`).
+- Rest-forward `+Z` -> `-Z` normalization across vertices, normals, tangents (`tangent.w` handedness preserved!), `node.extras.renderLandmark` + `node.matrix` sockets, and collider children: a character authored facing `+Z` with a right-hand weapon socket at `(+0.4, 1.0, +0.2)` must face `-Z` at `QuatFx::IDENTITY` with its right-hand socket at `(-0.4, 1.0, -0.2)` (180-degree `+Y` turn, determinant `+1`, never a mirror reflection!); pinned in Task 3 (`rest_forward_normalization_rotates_without_mirroring_handedness`).
+- Arcilla `.glb` files carrying `extensionsUsed: ["KHR_materials_ior", "KHR_materials_clearcoat", "KHR_lights_punctual"]`, `TEXCOORD_1`, and 24 morph targets (`mesh.extras.targetNames`) with `TANGENT` deltas: must import cleanly without failing, whereas `extensionsRequired: ["EXT_meshopt_compression"]` fails loudly naming `"EXT_meshopt_compression"`; pinned in Task 4 (`arcilla_extensions_and_256_morph_targets_import_while_unknown_required_fails`).
+- Submesh partitioning when a character skin references 90 bones: triangles straddling >64 bones must partition into `<= 64`-bone draw submeshes with remapped `JOINTS_0` (`0..64`) so every submesh draws identically without exceeding WebGL2 uniform limits; pinned in Task 6 (`skin_partitioner_splits_90_bone_mesh_into_valid_64_bone_batches`).
+- `+Y`-up tangent-space normal map orientation and `KHR_texture_transform` UV scale/offset/rotation: lighting a `.glb` quad from `+X` vs `+Y` must brighten the `+R` and `+G` normal-map slopes respectively (matching Arcilla's `flip_normal_y` GLB convention); pinned in Task 8 (`pbr_normal_map_and_uv_transform_match_gltf_plus_y_convention`).
 
 ## File Structure
 
-- Create: `crates/assets3d/Cargo.toml`, `crates/assets3d/src/lib.rs`, `crates/assets3d/src/wire.rs`, `crates/assets3d/src/schema.rs`, `crates/assets3d/src/extract.rs`, `crates/assets3d/src/material.rs`, `crates/assets3d/src/l3d.rs`
+- Create: `crates/assets3d/Cargo.toml`, `crates/assets3d/src/lib.rs`, `crates/assets3d/src/wire.rs`, `crates/assets3d/src/schema.rs`, `crates/assets3d/src/validate.rs`, `crates/assets3d/src/extract.rs`, `crates/assets3d/src/material.rs`, `crates/assets3d/src/l3d.rs`
 - Create: `crates/devtools/src/models3d.rs`, `crates/devtools/src/models3d_pack.rs`
 - Modify: `crates/devtools/src/assets.rs`, `crates/devtools/src/lib.rs`, `crates/devtools/Cargo.toml`
 - Create: `crates/render/src/d3/models.rs`, `crates/render/src/d3/pbr_textured.wgsl`
-- Modify: `crates/render/src/d3/mod.rs`, `crates/render/Cargo.toml`, `crates/game/src/d3/draw.rs`
+- Modify: `crates/render/src/d3/mod.rs`, `crates/render/Cargo.toml`, `crates/linterna/Cargo.toml`, `crates/linterna/src/lib.rs`
 
 ---
 
-### Task 1: `crates/assets3d` `.glb` Wire Parser and Accessor/Graph Validator (`[A3-1]`)
+### Task 1: `crates/assets3d` `.glb` Wire Chunk Parser and JSON Schema (`[A3-1a]`)
 
 **Files:**
 - Create: `crates/assets3d/Cargo.toml`, `crates/assets3d/src/lib.rs`, `crates/assets3d/src/wire.rs`, `crates/assets3d/src/schema.rs`
-- Test: `crates/assets3d/tests/glb_wire_and_validation.rs`
+- Test: `crates/assets3d/tests/glb_wire.rs`
 
 **Interfaces:**
-- Consumes: `fixed::ieee754_u32_to_fx`, `serde_json`, `png`, `sha2`, `thiserror`
+- Consumes: `fixed::ieee754_u32_to_fx`, `serde`, `serde_json`, `png`, `sha2`, `thiserror`
 - Produces:
-  - `pub enum Asset3dError` (wire header mismatch, chunk bounds overflow, unknown `extensionsRequired`, invalid accessor stride/offset/index, node cycle, non-finite float)
-  - `pub struct ParsedGlb<'a> { pub root: GlbJsonRoot, pub bin: &'a [u8] }` and `pub fn parse_and_validate_glb(bytes: &[u8]) -> Result<ParsedGlb<'_>, Asset3dError>`
+  - `pub enum Asset3dError` (wire header mismatch, chunk length overflow, missing JSON/BIN chunk, malformed JSON)
+  - `pub struct RawGlbChunks<'a> { pub root: GlbJsonRoot, pub bin: &'a [u8] }` and `pub fn parse_glb_chunks(bytes: &[u8]) -> Result<RawGlbChunks<'_>, Asset3dError>` (`<= 210` lines)
 - Gate flag: `--allow-new-member assets3d`
 
-- [ ] **Step 1: Write failing test `crates/assets3d/tests/glb_wire_and_validation.rs`**
+- [ ] **Step 1: Write failing test `crates/assets3d/tests/glb_wire.rs`**
 
-Include `glb_validator_rejects_overflowing_accessors_cycles_and_nan_vertices` plus a minimal valid `.glb` fixture passing validation.
+```rust
+use assets3d::{Asset3dError, parse_glb_chunks};
+
+#[test]
+fn glb_wire_rejects_bad_magic_and_truncated_chunk_lengths() {
+    assert!(matches!(parse_glb_chunks(b"not_a_glb_12"), Err(Asset3dError::BadMagic)));
+    let mut truncated = Vec::from(*b"glTF");
+    truncated.extend_from_slice(&2u32.to_le_bytes());
+    truncated.extend_from_slice(&100u32.to_le_bytes());
+    assert!(matches!(parse_glb_chunks(&truncated), Err(Asset3dError::LengthMismatch)));
+}
+```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d`, expect FAIL**
-- [ ] **Step 3: Implement `wire.rs` (12-byte GLB header `0x46546C67`, version 2, checked `usize` chunk slicing) and `schema.rs` (glTF 2.0 JSON + checked accessor/bufferView/node DAG validation)**
+- [ ] **Step 3: Implement `wire.rs` (12-byte GLB header `0x46546C67`, version 2, checked `usize` chunk slicing) and `schema.rs` (`GlbJsonRoot` structs including `asset.extras`, `scene.extras`, `node.matrix`, `node.extras`, and `mesh.extras`)**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d && cargo clippy -p assets3d --all-targets -- -D warnings`, expect PASS**
-- [ ] **Step 5: Commit `[A3-1] Create crates/assets3d with clean-room GLB wire and graph validator`**
+- [ ] **Step 5: Commit `[A3-1a] Create crates/assets3d with clean-room GLB chunk parser and JSON schema`**
 
 ---
 
-### Task 2: Rest-Forward Normalization and Float-Free Simulation Extraction (`[A3-2]`)
+### Task 2: Accessor Bounds, Node DAG Cycle, and NaN Graph Validator (`[A3-1b]`)
+
+**Files:**
+- Create: `crates/assets3d/src/validate.rs`
+- Modify: `crates/assets3d/src/lib.rs`
+- Test: `crates/assets3d/tests/glb_validation.rs`
+
+**Interfaces:**
+- Consumes: `RawGlbChunks`, `fixed::ieee754_u32_to_fx`
+- Produces:
+  - `pub struct ParsedGlb<'a> { pub root: GlbJsonRoot, pub bin: &'a [u8] }`
+  - `pub fn parse_and_validate_glb(bytes: &[u8]) -> Result<ParsedGlb<'_>, Asset3dError>` checking `byteOffset + byteLength` via `checked_add`, triangle index bounds, node parent DAG acyclicity, unit quaternion bounds, and finite `POSITION` words (`<= 220` lines)
+
+- [ ] **Step 1: Write failing test `crates/assets3d/tests/glb_validation.rs`**
+
+Build minimal two-chunk GLB byte vectors via a test helper `pack_test_glb(json: serde_json::Value, bin: &[u8]) -> Vec<u8>` and assert `parse_and_validate_glb` returns:
+- `Err(Asset3dError::BufferBoundsOverflow)` when `bufferViews[0]` has `byteOffset: u32::MAX - 4` and `byteLength: 16`
+- `Err(Asset3dError::NodeCycle)` when `nodes[0].children == [1]` and `nodes[1].children == [0]`
+- `Err(Asset3dError::NonFiniteVertex)` when a `POSITION` accessor contains quiet-NaN word `0x7FC0_0000`
+- `Err(Asset3dError::IndexOutOfBounds)` when a triangle `INDICES` accessor references vertex index `4` on a 3-vertex mesh
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d --test glb_validation`, expect FAIL**
+- [ ] **Step 3: Implement `validate.rs`**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d && cargo clippy -p assets3d --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[A3-1b] Add checked accessor bounds, DAG cycle, and finite-vertex GLB validator`**
+
+---
+
+### Task 3: Arcilla Wire Schema, `node.matrix`, and `-Z` Rest-Forward Extraction (`[A3-2]`)
 
 **Files:**
 - Create: `crates/assets3d/src/extract.rs`
@@ -69,11 +108,11 @@ Include `glb_validator_rejects_overflowing_accessors_cycles_and_nan_vertices` pl
 **Interfaces:**
 - Consumes: `ParsedGlb`, `fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx, ieee754_u32_to_fx, ieee754_u32_to_q30}`
 - Produces:
-  - `pub enum AuthoredForward { PosZ, NegZ, PosX, NegX }` (parsed from `extras.renderForward`, defaulting to `PosZ`)
-  - `pub struct Socket3d { pub name: String, pub bone: Option<u16>, pub local_pos: Vec3Fx, pub local_rot: QuatFx }` (from Arcilla `GlbLandmark` and `socket:*` nodes)
-  - `pub struct EquipmentSet3d { pub group: String, pub active_by_default: bool, pub submeshes: Vec<u16> }` (from Arcilla `GlbEquipment` / `GlbEquipmentGroup`)
-  - `pub struct ExtractedCollider3d { pub name: String, pub kind: ColliderTag3d, pub aabb: Aabb3, pub hull_points: Vec<Vec3Fx> }` (from `*-col`, `*-convex`, `*-trimesh`, `*-trigger`, or `extras.linterna.collider`)
-  - `pub fn extract_model_sim(glb: &ParsedGlb<'_>) -> Result<ModelSimData, Asset3dError>`
+  - `pub enum AuthoredForward { PosZ, NegZ, PosX, NegX }` (read from `asset.extras["renderForward"]` and `scenes[active_scene].extras["renderForward"]`, failing with `Asset3dError::ConflictingForward` if both exist and disagree, defaulting to `PosZ` when omitted)
+  - Float-free decomposition of both node TRS (`translation`/`rotation`/`scale`) and 16-float column-major `node.matrix` arrays into `(Vec3Fx, QuatFx, Vec3Fx)`
+  - `pub struct Socket3d { pub name: String, pub bone: Option<u16>, pub local_pos: Vec3Fx, pub local_rot: QuatFx }` (parsed from `node.extras.renderLandmark` + `node.matrix` and `socket:*` nodes)
+  - `pub struct EquipmentSet3d { pub id: String, pub parts: Vec<String>, pub submesh_mask: u64 }` (unifying Arcilla's multi-mesh character exports: `"character"`, `"character_static"`, and per-equipment-mesh nodes carrying `node.extras.renderEquipment: { "id", "parts" }`)
+  - `pub struct ExtractedCollider3d { pub name: String, pub kind: ColliderTag3d, pub aabb: Aabb3, pub hull_points: Vec<Vec3Fx> }` and `pub fn extract_model_sim(glb: &ParsedGlb<'_>) -> Result<ModelSimData, Asset3dError>`
 
 - [ ] **Step 1: Write failing test `crates/assets3d/tests/sim_extract_and_forward.rs`**
 
@@ -86,7 +125,7 @@ Include `rest_forward_normalization_rotates_without_mirroring_handedness` (testi
 
 ---
 
-### Task 3: Material, Texture, Morph Target, and Extension Extraction (`[A3-3]`)
+### Task 4: Material, Texture, Morph Target (`mesh.extras.targetNames`), and Extension Extraction (`[A3-3]`)
 
 **Files:**
 - Create: `crates/assets3d/src/material.rs`
@@ -97,7 +136,7 @@ Include `rest_forward_normalization_rotates_without_mirroring_handedness` (testi
 - Consumes: `ParsedGlb`, `png`
 - Produces:
   - `pub struct MaterialAsset3d` (`base_color: Rgba`, `metallic: u8`, `roughness: u8`, `emissive: Rgba`, `emissive_strength: Fx`, `alpha_mode: AlphaMode3d`, `double_sided: bool`, `unlit: bool`, `uv_transform: UvTransform3d`, texture indices for `base_color_tex`, `normal_tex`, `metallic_roughness_tex`, `occlusion_tex`, `emissive_tex`)
-  - `pub struct MorphTargetAsset3d` (up to 256 targets per mesh, storing `name` and packed `POSITION`/`NORMAL` delta `u32` words while consuming/validating optional `TANGENT` deltas)
+  - `pub struct MorphTargetAsset3d` (up to 256 unified morph targets across multi-mesh character exports, reading names from `mesh.extras.targetNames` and storing packed `POSITION`/`NORMAL` delta `u32` words while consuming/validating optional `TANGENT` deltas)
   - `pub struct ImportDiagnostics { pub degraded_extensions: Vec<String>, pub punctual_lights: Vec<PunctualLightAsset3d> }`
 
 - [ ] **Step 1: Write failing test `crates/assets3d/tests/materials_and_extensions.rs`**
@@ -111,7 +150,7 @@ Include `arcilla_extensions_and_256_morph_targets_import_while_unknown_required_
 
 ---
 
-### Task 4: Deterministic `.l3d` Binary Runtime Format (`[A3-4]`)
+### Task 5: Deterministic `.l3d` Binary Runtime Format with 7-Attribute Vertex Layout (`[A3-4]`)
 
 **Files:**
 - Create: `crates/assets3d/src/l3d.rs`
@@ -119,9 +158,10 @@ Include `arcilla_extensions_and_256_morph_targets_import_while_unknown_required_
 - Test: `crates/assets3d/tests/l3d_roundtrip.rs`
 
 **Interfaces:**
-- Consumes: `ModelSimData`, `MaterialAsset3d`, `MorphTargetAsset3d`, packed `[u32; 12]` `Vertex3dWords`
+- Consumes: `ModelSimData`, `MaterialAsset3d`, `MorphTargetAsset3d`
 - Produces:
   - `pub const L3D_MAGIC: [u8; 4] = *b"L3D1";`
+  - `#[repr(C)] pub struct L3dVertexWords { pub pos: [u32; 3], pub normal: [u32; 3], pub uv0: [u32; 2], pub tangent: [u32; 4], pub color_rgba8: u32, pub uv1: [u32; 2], pub joints_u8x4: u32, pub weights_unorm16x4: [u32; 2] }` (72 bytes, zero `f32` tokens in `assets3d`, carrying `COLOR_0`, `TEXCOORD_1`, `JOINTS_0`, and `WEIGHTS_0` within 7 GPU `@location`s)
   - `pub struct ModelAsset3d` (`fingerprint: [u8; 32]`, `sim: ModelSimData`, `submeshes: Vec<SubmeshAsset3d>`, `materials: Vec<MaterialAsset3d>`, `textures: Vec<DecodedTexture3d>`, `skins: Vec<SkinBindAsset3d>`, `clips: Vec<RawClipAsset3d>`)
   - `ModelAsset3d::{from_glb_bytes(&[u8]) -> Result<(Self, ImportDiagnostics), Asset3dError>, encode_l3d(&self) -> Vec<u8>, decode_l3d(&[u8]) -> Result<Self, Asset3dError>}`
 
@@ -136,7 +176,7 @@ Assert `encode_l3d` is deterministic byte-for-byte, `decode_l3d` round-trips `Mo
 
 ---
 
-### Task 5: Pack-Time Tangent Generation and 64-Bone Submesh Partitioning (`[A3-5]`)
+### Task 6: Pack-Time Tangent Generation and 64-Bone Submesh Partitioning (`[A3-5]`)
 
 **Files:**
 - Create: `crates/devtools/src/models3d.rs`
@@ -160,19 +200,23 @@ Include `skin_partitioner_splits_90_bone_mesh_into_valid_64_bone_batches` and mi
 
 ---
 
-### Task 6: `cargo xtask assets` `"models"` Manifest Packing and `models.rs` Codegen (`[A3-6]`)
+### Task 7: `cargo xtask assets` `"models"` Packing, `ModelPack` Codegen, and `linterna::assets3d` (`[A3-6]`)
 
 **Files:**
 - Create: `crates/devtools/src/models3d_pack.rs`
-- Modify: `crates/devtools/src/assets.rs`, `crates/devtools/src/lib.rs`
+- Modify: `crates/devtools/src/assets.rs`, `crates/devtools/src/lib.rs`, `crates/linterna/Cargo.toml`, `crates/linterna/src/lib.rs`
 - Test: `crates/devtools/tests/models3d_assets_pack.rs`, `crates/devtools/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `assets.json` optional `"models"` map (`"crate_oak": "models/crate_oak.glb"` or `{ "path": "...", "strict_extensions": false, "ignore": [...] }`)
+- Consumes: `assets.json` optional `"models"` map (`#[serde(default)]` added to `Manifest::images` in `crates/devtools/src/assets.rs` so pure-3D manifests without `"images"` parse cleanly), `game::d3::{Mesh3dId, ModelPack}`
 - Produces:
-  - Packed `.l3d` files and generated `src/models.rs` constants (`pub const CRATE_OAK: Mesh3dId = Mesh3dId(0);`, `pub static MODELS: ModelPack = ...;`) checked by `cargo xtask assets --check`, leaving games without `"models"` byte-identical
+  - Packed `.l3d` files and generated `src/models.rs` embedding `pub static MODELS: linterna::d3::ModelPack = linterna::d3::ModelPack { blobs: &[include_bytes!(...)] };` and `pub const CRATE_OAK: linterna::d3::Mesh3dId = linterna::d3::Mesh3dId { pack: &MODELS, index: 0 };`, checked by `cargo xtask assets --check`, leaving 2D games without `"models"` byte-identical
+  - `assets3d` re-exported under `linterna`'s `d3` feature (`d3 = ["dep:scene3d", "dep:assets3d"]`)
+- Gate flag: `--allow-protected-edits crates/linterna/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/devtools/tests/models3d_assets_pack.rs` and append `mod models3d_assets_pack` to `crates/devtools/tests/suite/main.rs`**
+
+Assert packing a temp project whose `assets.json` contains ONLY `"models": { "crate_oak": "art/crate_oak.glb" }` (omitting `"images"`) writes a deterministic `.l3d` output and `src/models.rs` with `MODELS: linterna::d3::ModelPack` and `CRATE_OAK: linterna::d3::Mesh3dId`, passes `--check` on re-run, and leaves existing 2D-only `assets.json` codegen byte-for-byte unchanged.
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p devtools --test devtools_tests -- models3d_assets_pack::`, expect FAIL**
 - [ ] **Step 3: Implement `models3d_pack.rs` and hook into `devtools::assets`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p devtools && cargo clippy -p devtools --all-targets -- -D warnings`, expect PASS**
@@ -180,18 +224,18 @@ Include `skin_partitioner_splits_90_bone_mesh_into_valid_64_bone_batches` and mi
 
 ---
 
-### Task 7: Textured PBR (`base_color`, `normal`, `metallic_roughness`, `AO`, `emissive`) in `crates/render` (`[A3-7]`)
+### Task 8: Lazy `ModelPack` GPU Upload and Textured PBR (`base_color`, `normal`, `metallic_roughness`, `AO`, `emissive`) (`[A3-7]`)
 
 **Files:**
 - Create: `crates/render/src/d3/models.rs`, `crates/render/src/d3/pbr_textured.wgsl`
-- Modify: `crates/render/src/d3/mod.rs`, `crates/render/Cargo.toml`, `crates/game/src/d3/draw.rs`
+- Modify: `crates/render/src/d3/mod.rs`, `crates/render/Cargo.toml`
 - Test: `crates/render/tests/d3_glb_pbr_capture.rs`, `crates/render/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `ModelAsset3d`, `DrawItem3d::Mesh`, `MaterialAsset3d`, `UvTransform3d`
+- Consumes: `Mesh3dId { pack, index }`, `ModelAsset3d::decode_l3d`, `DrawItem3d::Mesh`, `MaterialAsset3d`, `UvTransform3d`
 - Produces:
-  - `Renderer3d::upload_models(&mut self, gpu: &Gpu, models: &[ModelAsset3d])` (uploading vertex/index buffers and sRGB `base_color`/`emissive` + linear `normal`/`metallic_roughness`/`occlusion` 2D textures with 1x1 white/flat-normal default fallbacks)
-  - `pbr_textured.wgsl` passing `render::shader::portable_violations` (WebGL2 GLSL ES 3.00 compliant!)
+  - Lazy `ModelPack` decoding and GPU mesh/texture caching inside `Renderer3d` keyed by `(pack.blobs.as_ptr(), index)` (mirroring `SpriteRenderer`'s lazy `Atlas` upload so `GameRunner`, `web::Player`, `Screenshots`, `Capturer`, and `linterna mcp` render `.glb`/`.l3d` models automatically with zero runner changes)
+  - `pub const PBR_TEXTURED_WGSL: &str` passing `render::shader::portable_violations` (WebGL2 GLSL ES 3.00 compliant)
 - Gate flag: `--allow-protected-edits crates/render/Cargo.toml` (add `assets3d` dependency)
 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_glb_pbr_capture.rs` and append `mod d3_glb_pbr_capture` to `crates/render/tests/suite/main.rs`**
@@ -205,7 +249,7 @@ Include `pbr_normal_map_and_uv_transform_match_gltf_plus_y_convention` plus emis
 
 ---
 
-### Task 8: Wire `Scene3d` `.glb` Model Nodes, Sockets, and Sample Showcase (`[A3-8]`)
+### Task 9: Wire `Scene3d` `.glb` Model Nodes, Sockets, and Sample Showcase (`[A3-8]`)
 
 **Files:**
 - Modify: `crates/scene3d/Cargo.toml`, `crates/scene3d/src/emit.rs`, `crates/samples/Cargo.toml`, `crates/samples/src/arena_3d.rs`

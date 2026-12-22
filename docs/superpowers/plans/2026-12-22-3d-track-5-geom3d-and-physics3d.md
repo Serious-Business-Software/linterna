@@ -21,14 +21,14 @@
 
 - Internal triangle-edge ghost collisions ("edge catching") when a sphere or character capsule slides across a flat floor made of two coplanar `TriMesh3` triangles: contact normals on shared internal edges must clamp to the triangle face normal so sliding bodies never snag on seam edges; pinned in Task 3 (`trimesh3_internal_seam_does_not_snag_sliding_capsule`).
 - Degenerate GJK/EPA simplex cases (zero-volume collinear hull points, concentric identical spheres at exact distance `0`, deep center-overlap): must return a deterministic separation axis (`+Y` fallback on exact zero center delta) within `GJK_MAX_ITERS` without division by zero; pinned in Task 2 (`gjk_epa_handles_concentric_overlap_and_degenerate_hulls_within_budget`).
-- Fast bullet tunneling when *both* 3D dynamic bodies move toward each other with `ccd: true` (`v_a = +40 m/s`, `v_b = -40 m/s`, thickness `0.2 m` at `60 Hz`): relative swept cast must catch first time-of-impact instead of passing through; pinned in Task 7 (`ccd_catches_head_on_fast_moving_pair`).
-- 3D character controller climbing `0.30 m` stair steps vs hitting a `0.60 m` wall vs sliding down a `55 deg` unwalkable slope (`max_slope = 45 deg`, `max_step = 0.35 m`): must step smoothly onto `0.30 m` stairs, block horizontally on `0.60 m` walls without launching upward, and slide down `55 deg` slopes; pinned in Task 8 (`character3d_climbs_stairs_blocks_walls_and_slides_steep_slopes`).
-- Checkpoint save/restore mid-stack-settle and rollback `netplay::sync_test`: restoring a serialized `FixedPhysics3d` checkpoint at tick 120 must produce the exact per-tick `StateHash` through tick 300 as an uninterrupted run; pinned in Tasks 6 and 9 (`checkpoint_restore_matches_uninterrupted_stack_hashes`, `arena3d_physics_passes_netplay_sync_test`).
+- Fast bullet tunneling when *both* 3D dynamic bodies move toward each other with `ccd: true` (`v_a = +40 m/s`, `v_b = -40 m/s`, thickness `0.2 m` at `60 Hz`): relative swept cast must catch first time-of-impact instead of passing through; pinned in Task 10 (`ccd_catches_head_on_fast_moving_pair`).
+- 3D character controller climbing `0.30 m` stair steps, riding a moving kinematic platform, blocking on a `0.60 m` wall, and sliding down a `55 deg` unwalkable slope (`max_slope = 45 deg`, `max_step = 0.35 m`): pinned in Task 12 (`character3d_climbs_stairs_rides_platforms_and_slides_steep_slopes`).
+- Checkpoint save/restore mid-stack-settle and rollback `netplay::sync_test`: restoring a serialized `FixedPhysics3d` checkpoint at tick 120 must produce the exact per-tick `StateHash` through tick 300 as an uninterrupted run; pinned in Tasks 9 and 13 (`checkpoint_restore_matches_uninterrupted_stack_hashes`, `arena3d_physics_passes_netplay_sync_test`).
 
 ## File Structure
 
-- Create: `crates/geom3d/Cargo.toml`, `crates/geom3d/src/lib.rs`, `crates/geom3d/src/shapes.rs`, `crates/geom3d/src/gjk_epa.rs`, `crates/geom3d/src/bvh.rs`, `crates/geom3d/src/cast.rs`
-- Create: `crates/physics3d/Cargo.toml`, `crates/physics3d/src/lib.rs`, `crates/physics3d/src/types.rs`, `crates/physics3d/src/backend.rs`, `crates/physics3d/src/conformance.rs`, `crates/physics3d/src/solver.rs`, `crates/physics3d/src/ccd_joints.rs`, `crates/physics3d/src/character.rs`, `crates/physics3d/src/spatial.rs`
+- Create: `crates/geom3d/Cargo.toml`, `crates/geom3d/src/lib.rs`, `crates/geom3d/src/shapes.rs`, `crates/geom3d/src/gjk_epa.rs`, `crates/geom3d/src/bvh.rs`, `crates/geom3d/src/heightfield.rs`, `crates/geom3d/src/cast.rs`
+- Create: `crates/physics3d/Cargo.toml`, `crates/physics3d/src/lib.rs`, `crates/physics3d/src/types.rs`, `crates/physics3d/src/backend.rs`, `crates/physics3d/src/conformance.rs`, `crates/physics3d/src/world.rs`, `crates/physics3d/src/solver.rs`, `crates/physics3d/src/sleep_queries.rs`, `crates/physics3d/src/ccd.rs`, `crates/physics3d/src/joints.rs`, `crates/physics3d/src/character.rs`, `crates/physics3d/src/spatial.rs`
 - Modify: `crates/linterna/Cargo.toml`, `crates/linterna/src/lib.rs` (add `physics3d` feature)
 - Modify: `crates/samples/src/arena_3d.rs`
 
@@ -125,7 +125,7 @@ fn gjk_epa_handles_concentric_overlap_and_degenerate_hulls_within_budget() {
 
 ---
 
-### Task 3: Static `TriMesh3` BVH, Internal-Edge Smoothing, and `HeightField3` (`[P3-3]`)
+### Task 3: Static `TriMesh3` BVH and Internal-Edge Normal Smoothing (`[P3-3a]`)
 
 **Files:**
 - Create: `crates/geom3d/src/bvh.rs`
@@ -135,9 +135,7 @@ fn gjk_epa_handles_concentric_overlap_and_degenerate_hulls_within_budget() {
 **Interfaces:**
 - Consumes: `Aabb3`, `Ray3`, `RayHit3`, `Convex3`, `Contact3`
 - Produces:
-  - `pub struct TriMesh3` (`build(vertices: Vec<Vec3Fx>, triangles: Vec<[u32; 3]>) -> Result<TriMesh3, Geom3dError>`, precomputing flat BVH nodes and shared internal-edge adjacency mask so internal seam contacts clamp normals toward face normals)
-  - `pub struct HeightField3` (`new(cols: usize, rows: usize, cell_size: Fx, heights: Vec<Fx>) -> Result<HeightField3, Geom3dError>`)
-  - `TriMesh3::{raycast(Ray3) -> Option<(u32, RayHit3)>, contacts_convex(&self, &Convex3, Vec3Fx, QuatFx, &mut Vec<Contact3>)}` and matching `HeightField3` queries
+  - `pub struct TriMesh3` (`build(vertices: Vec<Vec3Fx>, triangles: Vec<[u32; 3]>) -> Result<TriMesh3, Geom3dError>`, `raycast(Ray3) -> Option<(u32, RayHit3)>`, `contacts_convex(&self, &Convex3, Vec3Fx, QuatFx, &mut Vec<Contact3>)`, `<= 240` lines)
 
 - [ ] **Step 1: Write failing test `crates/geom3d/tests/trimesh_bvh.rs`**
 
@@ -159,25 +157,55 @@ fn trimesh3_internal_seam_does_not_snag_sliding_capsule() {
     .unwrap();
     let cap = Convex3::CapsuleY { half_height: Fx::ratio(1, 2), radius: Fx::ratio(1, 2) };
     let mut contacts = Vec::new();
-    // Directly straddling the diagonal seam x == z with slight penetration: normal must stay purely +Y, zero horizontal snag!
     floor.contacts_convex(&cap, Vec3Fx::new(Fx::ZERO, Fx::ratio(95, 100), Fx::ZERO), QuatFx::IDENTITY, &mut contacts);
     assert!(!contacts.is_empty());
     for c in contacts {
-        assert_eq!(c.normal.x, Fx::ZERO);
-        assert_eq!(c.normal.z, Fx::ZERO);
-        assert_eq!(c.normal.y, Fx::ONE);
+        assert_eq!(c.normal, Vec3Fx::Y);
     }
 }
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p geom3d --test trimesh_bvh`, expect FAIL**
-- [ ] **Step 3: Implement deterministic median-split `TriMesh3` BVH, internal-edge normal clamping, and `HeightField3`**
+- [ ] **Step 3: Implement deterministic median-split `TriMesh3` BVH and internal-edge normal clamping in `bvh.rs`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p geom3d && cargo clippy -p geom3d --all-targets -- -D warnings`, expect PASS**
-- [ ] **Step 5: Commit `[P3-3] Add TriMesh3 BVH with seam-normal smoothing and HeightField3`**
+- [ ] **Step 5: Commit `[P3-3a] Add TriMesh3 BVH with internal-edge seam normal smoothing`**
 
 ---
 
-### Task 4: Swept 3D Convex Shape Cast (`cast3`) (`[P3-4]`)
+### Task 4: `HeightField3` Grid Collision and Raycast (`[P3-3b]`)
+
+**Files:**
+- Create: `crates/geom3d/src/heightfield.rs`
+- Modify: `crates/geom3d/src/lib.rs`
+- Test: `crates/geom3d/tests/heightfield3.rs`
+
+**Interfaces:**
+- Consumes: `Ray3`, `RayHit3`, `Convex3`, `Contact3`, `Fx`, `Vec3Fx`
+- Produces:
+  - `pub struct HeightField3` (`new(cols: usize, rows: usize, cell_size: Fx, heights: Vec<Fx>) -> Result<HeightField3, Geom3dError>`, `raycast(Ray3) -> Option<RayHit3>`, `contacts_convex(&self, &Convex3, Vec3Fx, QuatFx, &mut Vec<Contact3>)`, `<= 190` lines)
+
+- [ ] **Step 1: Write failing test `crates/geom3d/tests/heightfield3.rs`**
+
+```rust
+use fixed::{Fx, Ray3, Vec3Fx};
+use geom3d::HeightField3;
+
+#[test]
+fn heightfield3_raycast_and_sphere_contact_match_cell_elevation() {
+    let hf = HeightField3::new(3, 3, Fx::from_int(2), vec![Fx::ONE; 9]).unwrap();
+    let ray = Ray3::new(Vec3Fx::new(Fx::from_int(2), Fx::from_int(5), Fx::from_int(-2)), Vec3Fx::new(Fx::ZERO, -Fx::ONE, Fx::ZERO), Fx::from_int(10)).unwrap();
+    assert_eq!(hf.raycast(ray).unwrap().toi, Fx::from_int(4));
+}
+```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p geom3d --test heightfield3`, expect FAIL**
+- [ ] **Step 3: Implement `heightfield.rs` with 2D grid DDA ray traversal and overlapped-cell triangle contact queries**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p geom3d && cargo clippy -p geom3d --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[P3-3b] Add HeightField3 DDA raycast and convex contact queries`**
+
+---
+
+### Task 5: Swept 3D Convex Shape Cast (`cast3`) (`[P3-4]`)
 
 **Files:**
 - Create: `crates/geom3d/src/cast.rs`
@@ -224,19 +252,19 @@ fn cast_convex3_stops_at_exact_first_time_of_impact() {
 
 ---
 
-### Task 5: `crates/physics3d` Trait Seam and Executable Conformance Suite (`[P3-5]`)
+### Task 6: `crates/physics3d` Trait Seam and Base Conformance Suite (`[P3-5]`)
 
 **Files:**
 - Create: `crates/physics3d/Cargo.toml`, `crates/physics3d/src/lib.rs`, `crates/physics3d/src/types.rs`, `crates/physics3d/src/backend.rs`, `crates/physics3d/src/conformance.rs`
 - Test: `crates/physics3d/tests/trait_seam.rs`
 
 **Interfaces:**
-- Consumes: `WorldPos3`, `Vec3Fx`, `QuatFx`, `StateHasher`, `geom3d::{Convex3, TriMesh3, HeightField3}`
+- Consumes: `WorldPos3`, `Vec3Fx`, `QuatFx`, `game::StateHasher`, `geom3d::{Convex3, TriMesh3, HeightField3}`
 - Produces:
   - `Body3dId(pub u64)`, `Collider3dId(pub u64)`, `Joint3dId(pub u64)`, `Pose3 { pub position: WorldPos3, pub rotation: QuatFx }`, `Velocity3 { pub linear: Vec3Fx, pub angular: Vec3Fx }`
   - `Physics3dConfig`, `Body3dDef`, `Collider3dDef`, `CollisionFilter`, `Physics3dEvent`
-  - `pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned` (`step`, `add_body`, `remove_body`, `body_state`, `set_kinematic_target`, `raycast`, `shape_cast`, `hash_into`)
-  - `physics3d::conformance::run_all<B: Physics3dBackend>()`
+  - `pub trait Physics3dBackend: Clone + Serialize + DeserializeOwned` (`step`, `add_body`, `remove_body`, `add_collider`, `body_state`, `set_kinematic_target`, `body_frame_displacement(Body3dId) -> Vec3Fx`, `raycast`, `shape_cast`, `hash_into`)
+  - Base rigid-body/stack/checkpoint conformance helpers in `conformance.rs` (extended incrementally in `[P3-7a]`, `[P3-7b]`, and `[P3-8]` as CCD, joints, and character types land; `<= 250` lines)
 - Gate flag: `--allow-new-member physics3d`
 
 - [ ] **Step 1: Write failing test `crates/physics3d/tests/trait_seam.rs`**
@@ -256,23 +284,88 @@ fn physics3d_config_validates_tick_rate_and_origin() {
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d`, expect FAIL**
-- [ ] **Step 3: Create `crates/physics3d` with types, `Physics3dBackend`, and `conformance.rs` fixture suite**
+- [ ] **Step 3: Create `crates/physics3d` with types, `Physics3dBackend`, and base `conformance.rs`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d && cargo clippy -p physics3d --all-targets -- -D warnings`, expect PASS**
-- [ ] **Step 5: Commit `[P3-5] Create crates/physics3d trait seam and conformance suite`**
+- [ ] **Step 5: Commit `[P3-5] Create crates/physics3d trait seam and base conformance suite`**
 
 ---
 
-### Task 6: Fixed-Point 3D Rigid-Body Solver, Sleeping, and Checkpoints (`[P3-6]`)
+### Task 7: `FixedPhysics3d` World Storage, Broadphase, and Contact Manifolds (`[P3-6a]`)
 
 **Files:**
-- Create: `crates/physics3d/src/solver.rs`
+- Create: `crates/physics3d/src/world.rs`
 - Modify: `crates/physics3d/src/lib.rs`
-- Test: `crates/physics3d/tests/solver_and_checkpoints.rs`
+- Test: `crates/physics3d/tests/world_broadphase.rs`
 
 **Interfaces:**
 - Consumes: `Physics3dBackend`, `geom3d`
 - Produces:
-  - `pub struct FixedPhysics3d` implementing `Physics3dBackend` (spatial hash / dynamic AABB broadphase, persistent contact warm-starting keyed by `(Collider3dId, Collider3dId)`, Coulomb tangent friction pyramid, island sleeping, sensors, and exact `Serialize`/`Deserialize` checkpoint continuation)
+  - `FixedPhysics3d` deterministic `BTreeMap` body/collider storage, kinematic displacement tracking (`body_frame_displacement`), spatial-hash broadphase, and sorted narrowphase contact manifold collection (`<= 240` lines)
+
+- [ ] **Step 1: Write failing test `crates/physics3d/tests/world_broadphase.rs`**
+
+```rust
+use fixed::{Fx, Vec3Fx, WorldPos3};
+use physics3d::{FixedPhysics3d, Physics3dConfig};
+
+#[test]
+fn broadphase_collects_sorted_manifold_pairs_deterministically() {
+    let mut w = FixedPhysics3d::new(Physics3dConfig::standard(60, WorldPos3::ORIGIN));
+    let pairs = w.insert_two_overlapping_boxes_and_collect_manifolds(Vec3Fx::new(Fx::ratio(1, 2), Fx::ZERO, Fx::ZERO));
+    assert_eq!(pairs.len(), 1);
+}
+```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test world_broadphase`, expect FAIL**
+- [ ] **Step 3: Implement `world.rs`**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d && cargo clippy -p physics3d --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[P3-6a] Add FixedPhysics3d world storage, broadphase, and contact manifolds`**
+
+---
+
+### Task 8: Fixed-Point 3D Sequential-Impulse Normal and Friction Solver (`[P3-6b]`)
+
+**Files:**
+- Create: `crates/physics3d/src/solver.rs`
+- Modify: `crates/physics3d/src/world.rs`, `crates/physics3d/src/lib.rs`
+- Test: `crates/physics3d/tests/solver_stacks.rs`
+
+**Interfaces:**
+- Consumes: `FixedPhysics3d` manifolds
+- Produces:
+  - 3D inertia tensor integration, persistent warm-started normal + 2-axis tangent Coulomb friction sequential-impulse solver, and Baumgarte/split-impulse penetration stabilization (`<= 250` lines)
+
+- [ ] **Step 1: Write failing test `crates/physics3d/tests/solver_stacks.rs`**
+
+```rust
+use fixed::Fx;
+use physics3d::{FixedPhysics3d, conformance};
+
+#[test]
+fn three_box_stack_rests_stably_on_floor_without_drifting() {
+    let top_y = conformance::run_three_box_stack_ticks::<FixedPhysics3d>(180);
+    assert!((top_y - Fx::ratio(5, 2)).abs() <= Fx::ratio(1, 10));
+}
+```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test solver_stacks`, expect FAIL**
+- [ ] **Step 3: Implement `solver.rs`**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d && cargo clippy -p physics3d --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[P3-6b] Implement FixedPhysics3d sequential-impulse normal and friction solver`**
+
+---
+
+### Task 9: Island Sleeping, Sensors, Ray/Shape Queries, and Checkpoints (`[P3-6c]`)
+
+**Files:**
+- Create: `crates/physics3d/src/sleep_queries.rs`
+- Modify: `crates/physics3d/src/world.rs`, `crates/physics3d/src/lib.rs`
+- Test: `crates/physics3d/tests/solver_and_checkpoints.rs`
+
+**Interfaces:**
+- Consumes: `FixedPhysics3d`, `Physics3dBackend`
+- Produces:
+  - Island sleeping/waking, sensor enter/exit `Physics3dEvent` ordering, world `raycast` and `shape_cast`, `hash_into`, and full `Physics3dBackend` implementation with exact `Serialize`/`Deserialize` checkpoint continuation (`<= 240` lines)
 
 - [ ] **Step 1: Write failing test `crates/physics3d/tests/solver_and_checkpoints.rs`**
 
@@ -290,29 +383,28 @@ fn checkpoint_restore_matches_uninterrupted_stack_hashes() {
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test solver_and_checkpoints`, expect FAIL**
-- [ ] **Step 3: Implement `FixedPhysics3d` in `solver.rs`**
+- [ ] **Step 3: Implement `sleep_queries.rs` and complete `impl Physics3dBackend for FixedPhysics3d`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d && cargo clippy -p physics3d --all-targets -- -D warnings`, expect PASS**
-- [ ] **Step 5: Commit `[P3-6] Implement FixedPhysics3d sequential-impulse solver, sleeping, and checkpoints`**
+- [ ] **Step 5: Commit `[P3-6c] Add FixedPhysics3d sleeping, sensors, casts, and exact checkpoints`**
 
 ---
 
-### Task 7: Relative-Motion 3D CCD and Ball/Hinge/Slider/Fixed Joints (`[P3-7]`)
+### Task 10: Relative-Motion 3D Continuous Collision Detection (`[P3-7a]`)
 
 **Files:**
-- Create: `crates/physics3d/src/ccd_joints.rs`
-- Modify: `crates/physics3d/src/solver.rs`, `crates/physics3d/src/lib.rs`
-- Test: `crates/physics3d/tests/ccd_and_joints.rs`
+- Create: `crates/physics3d/src/ccd.rs`
+- Modify: `crates/physics3d/src/world.rs`, `crates/physics3d/src/conformance.rs`, `crates/physics3d/src/lib.rs`
+- Test: `crates/physics3d/tests/ccd3d.rs`
 
 **Interfaces:**
 - Consumes: `FixedPhysics3d`, `geom3d::cast_convex3`
 - Produces:
-  - `Joint3dDef` (`Ball`, `Hinge { axis: Vec3Fx, limits: Option<[Angle; 2]> }`, `Slider { axis: Vec3Fx, limits: Option<[Fx; 2]> }`, `Fixed`)
-  - Relative-motion sub-stepped CCD preventing both fast-vs-static and fast-vs-fast (`ccd: true` pair) tunneling
+  - Relative-motion sub-stepped CCD preventing both fast-vs-static and opposing fast-vs-fast (`ccd: true` pair) tunneling (`<= 190` lines)
 
-- [ ] **Step 1: Write failing test `crates/physics3d/tests/ccd_and_joints.rs`**
+- [ ] **Step 1: Write failing test `crates/physics3d/tests/ccd3d.rs`**
 
 ```rust
-use fixed::{Fx, Vec3Fx, WorldPos3};
+use fixed::{Fx, Vec3Fx};
 use physics3d::{FixedPhysics3d, conformance};
 
 #[test]
@@ -323,30 +415,61 @@ fn ccd_catches_head_on_fast_moving_pair() {
         Fx::ratio(1, 5),
     );
     assert!(collided, "opposing 40 m/s 0.2m bullets must collide, never tunnel");
+}
+```
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test ccd3d`, expect FAIL**
+- [ ] **Step 3: Implement `ccd.rs` and add `run_head_on_ccd_pair` to `conformance.rs`**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d && cargo clippy -p physics3d --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[P3-7a] Add relative-motion 3D continuous collision detection`**
+
+---
+
+### Task 11: 3D Ball, Hinge, Slider, and Fixed Joints (`[P3-7b]`)
+
+**Files:**
+- Create: `crates/physics3d/src/joints.rs`
+- Modify: `crates/physics3d/src/backend.rs`, `crates/physics3d/src/world.rs`, `crates/physics3d/src/conformance.rs`, `crates/physics3d/src/lib.rs`
+- Test: `crates/physics3d/tests/joints3d.rs`
+
+**Interfaces:**
+- Consumes: `FixedPhysics3d`, `Physics3dBackend`
+- Produces:
+  - `Joint3dDef` (`Ball`, `Hinge { axis: Vec3Fx, limits: Option<[Angle; 2]> }`, `Slider { axis: Vec3Fx, limits: Option<[Fx; 2]> }`, `Fixed`)
+  - `Physics3dBackend::{add_joint, remove_joint}` and constraint velocity/position projection in `joints.rs` (`<= 240` lines)
+
+- [ ] **Step 1: Write failing test `crates/physics3d/tests/joints3d.rs`**
+
+```rust
+use fixed::WorldPos3;
+use physics3d::{FixedPhysics3d, conformance};
+
+#[test]
+fn hinge_and_slider_joints_respect_angular_and_linear_limits() {
     conformance::verify_hinge_door_limits::<FixedPhysics3d>(WorldPos3::ORIGIN);
 }
 ```
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test ccd_and_joints`, expect FAIL**
-- [ ] **Step 3: Implement relative-motion CCD and 3D joints in `ccd_joints.rs`**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test joints3d`, expect FAIL**
+- [ ] **Step 3: Implement `joints.rs`, add `add_joint`/`remove_joint` to `Physics3dBackend`, and add `verify_hinge_door_limits` to `conformance.rs`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d && cargo clippy -p physics3d --all-targets -- -D warnings`, expect PASS**
-- [ ] **Step 5: Commit `[P3-7] Add relative-motion 3D CCD and ball/hinge/slider/fixed joints`**
+- [ ] **Step 5: Commit `[P3-7b] Add 3D ball, hinge, slider, and fixed constraint solvers`**
 
 ---
 
-### Task 8: 3D Kinematic Character Controller (`[P3-8]`)
+### Task 12: 3D Kinematic Character Controller with Moving-Platform Carry (`[P3-8]`)
 
 **Files:**
 - Create: `crates/physics3d/src/character.rs`, `crates/physics3d/src/spatial.rs`
-- Modify: `crates/physics3d/src/lib.rs`, `crates/linterna/Cargo.toml`, `crates/linterna/src/lib.rs`
+- Modify: `crates/physics3d/src/conformance.rs`, `crates/physics3d/src/lib.rs`, `crates/linterna/Cargo.toml`, `crates/linterna/src/lib.rs`
 - Test: `crates/physics3d/tests/character3d.rs`
 
 **Interfaces:**
-- Consumes: `Physics3dBackend`, `Convex3::CapsuleY`, `Angle`, `SpatialWorld3d`
+- Consumes: `Physics3dBackend::body_frame_displacement`, `Convex3::CapsuleY`, `Angle`, `SpatialWorld3d`
 - Produces:
   - `pub struct Character3dConfig { pub half_height: Fx, pub radius: Fx, pub max_slope: Angle, pub max_step_height: Fx, pub snap_down: Fx, pub skin_width: Fx }`
-  - `pub struct Character3dMove { pub position: WorldPos3, pub grounded: bool, pub ground_normal: Vec3Fx, pub ground_body: Option<Body3dId>, pub hit_wall: bool, pub hit_ceiling: bool }`
-  - `pub fn move_character_3d<B: Physics3dBackend>(world: &B, cfg: &Character3dConfig, pos: WorldPos3, desired_delta: Vec3Fx, filter: CollisionFilter) -> Character3dMove`
+  - `pub struct Character3dState { pub position: WorldPos3, pub grounded: bool, pub ground_normal: Vec3Fx, pub ground_body: Option<Body3dId>, pub hit_wall: bool, pub hit_ceiling: bool }` (serialized in `Game::State` so `move_character_3d` carries the character by `world.body_frame_displacement(prev_ground)` on moving platforms before sweeping `desired_delta`)
+  - `pub fn move_character_3d<B: Physics3dBackend>(world: &B, cfg: &Character3dConfig, state: &mut Character3dState, desired_delta: Vec3Fx, filter: CollisionFilter)`
   - `FixedPhysics3d::describe_spatial(&self, out: &mut SpatialWorld3d)` and `linterna` feature `physics3d = ["dep:physics3d", "dep:geom3d"]`
 - Gate flag: `--allow-protected-edits crates/linterna/Cargo.toml`
 
@@ -357,7 +480,7 @@ use fixed::{Angle, Fx};
 use physics3d::{Character3dConfig, FixedPhysics3d, conformance};
 
 #[test]
-fn character3d_climbs_stairs_blocks_walls_and_slides_steep_slopes() {
+fn character3d_climbs_stairs_rides_platforms_and_slides_steep_slopes() {
     let cfg = Character3dConfig {
         half_height: Fx::ratio(1, 2),
         radius: Fx::ratio(2, 5),
@@ -366,18 +489,18 @@ fn character3d_climbs_stairs_blocks_walls_and_slides_steep_slopes() {
         snap_down: Fx::ratio(2, 5),
         skin_width: Fx::ratio(1, 50),
     };
-    conformance::verify_character_stairs_walls_and_slopes::<FixedPhysics3d>(&cfg);
+    conformance::verify_character_stairs_platforms_walls_and_slopes::<FixedPhysics3d>(&cfg);
 }
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d --test character3d`, expect FAIL**
-- [ ] **Step 3: Implement sweep-and-slide + up-over-down stair step + downward ground snap in `character.rs` and `describe_spatial` in `spatial.rs`**
+- [ ] **Step 3: Implement `character.rs` (moving-platform carry + sweep-and-slide + up-over-down stair step + ground snap), `spatial.rs`, and `conformance.rs` character tests**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p physics3d -p linterna && cargo check -p linterna --no-default-features`, expect PASS**
-- [ ] **Step 5: Commit `[P3-8] Add 3D kinematic character controller and SpatialWorld3d bridge`**
+- [ ] **Step 5: Commit `[P3-8] Add 3D kinematic character controller with platform carry and SpatialWorld3d`**
 
 ---
 
-### Task 9: `Arena3d` Full 3D Physics + 2-Player Rollback `netplay::sync_test` (`[P3-9]`)
+### Task 13: `Arena3d` Full 3D Physics + 2-Player Rollback `netplay::sync_test` (`[P3-9]`)
 
 **Files:**
 - Modify: `crates/samples/Cargo.toml`, `crates/samples/src/arena_3d.rs`
