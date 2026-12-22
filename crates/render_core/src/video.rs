@@ -1,7 +1,9 @@
 //! Video pixels for the renderer: one RGBA8 frame per texture slot, supplied by the host's `VideoFrames`
 //! provider while a frame is built.
 
+use crate::frame::layer;
 use game::video::VideoId;
+use game::{DrawItem, DrawList};
 
 /// One decoded RGBA8 frame ready for upload; `pixels.len() == width * height * 4`, top-down, alpha 255.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,4 +41,79 @@ pub trait VideoFrames: std::fmt::Debug {
     fn error(&self, _video: VideoId, _frame: u32) -> Option<String> {
         None
     }
+}
+
+/// One `DrawItem::Video` in a frame and what the renderer does with it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoDraw {
+    /// The clip.
+    pub video: VideoId,
+    /// The display frame of that clip.
+    pub frame: u32,
+    /// The texture slot (0 to `MAX_VIDEO_TEXTURES - 1`) it samples, or `None` when omitted.
+    pub slot: Option<u8>,
+    /// Why it draws nothing: no provider, the provider's error, or over `MAX_VIDEO_TEXTURES` distinct keys.
+    pub omitted: Option<String>,
+}
+
+/// The video textures of one frame: the pixels of each slot and what every video item does.
+#[derive(Debug, Default)]
+pub struct VideoSlots {
+    /// Slot `n` is entry `n`: the `n`th distinct key in draw order.
+    pub frames: Vec<(VideoKey, FrameRgba)>,
+    /// Every video item of the list, in draw order.
+    pub draws: Vec<VideoDraw>,
+}
+
+/// Assigns the frame's texture slots to the video items of `curr` in draw order (space, layer, list order),
+/// asking `videos` once for the pixels of each distinct key that has a slot free.
+pub fn video_slots(curr: &DrawList, videos: Option<&dyn VideoFrames>) -> VideoSlots {
+    let mut items: Vec<_> = curr
+        .items()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, e)| match e.2 {
+            DrawItem::Video { video, frame, .. } => {
+                Some((curr.space(i), layer(&e.2), i, VideoKey { video, frame }))
+            }
+            _ => None,
+        })
+        .collect();
+    items.sort_unstable_by_key(|i| (i.0, i.1, i.2));
+    let mut out = VideoSlots::default();
+    for (.., key) in items {
+        let (slot, omitted) = match slot_of(&mut out.frames, videos, key) {
+            Ok(slot) => (Some(slot), None),
+            Err(why) => (None, Some(why)),
+        };
+        let (video, frame) = (key.video, key.frame);
+        out.draws.push(VideoDraw {
+            video,
+            frame,
+            slot,
+            omitted,
+        });
+    }
+    out
+}
+
+/// The slot of `key`, taking the next free one for a key not yet in `frames`.
+fn slot_of(
+    frames: &mut Vec<(VideoKey, FrameRgba)>,
+    videos: Option<&dyn VideoFrames>,
+    key: VideoKey,
+) -> Result<u8, String> {
+    let videos = videos.ok_or("no video provider")?;
+    if let Some(at) = frames.iter().position(|f| f.0 == key) {
+        return Ok(at as u8);
+    }
+    if frames.len() == MAX_VIDEO_TEXTURES {
+        return Err("more than MAX_VIDEO_TEXTURES distinct video frames".to_string());
+    }
+    let Some(pixels) = videos.frame(key.video, key.frame) else {
+        let why = videos.error(key.video, key.frame);
+        return Err(why.unwrap_or_else(|| "no video pixels".to_string()));
+    };
+    frames.push((key, pixels));
+    Ok(frames.len() as u8 - 1)
 }

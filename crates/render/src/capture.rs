@@ -7,11 +7,13 @@ use crate::gpu::Gpu;
 use crate::pipeline::{CLEAR_COLOR, OFFSCREEN_FORMAT, render_frame_offscreen};
 use crate::plan::{pass_text, scale_name};
 use crate::readback::{Readback, RgbaImage};
+use crate::video::VideoDraw;
 use fixed::{Fx, Vec2Fx, WorldPos};
 use game::render::{
     AmbientScale, HudResolution, PostStage, Quality, RenderPlan, Resolution, ShaderSource,
 };
 use game::text::Align;
+use game::video::VideoSet;
 use game::{DrawItem, DrawList, OccluderShape, Space, View};
 use render_core::present::units;
 
@@ -433,6 +435,24 @@ pub fn describe(draw: &DrawList) -> String {
     }
     for (index, (id, _, item)) in draw.items().iter().enumerate() {
         out.push_str(&describe_text(*id, tag(draw.space(index)), item, &r));
+    }
+    out
+}
+
+/// `describe` and then one line for each omitted video item of `videos` (`Composer::videos`), named through the
+/// game's `set`: `video <name> frame <n>: <reason>`.
+pub fn describe_with(draw: &DrawList, set: &VideoSet, videos: &[VideoDraw]) -> String {
+    let mut out = describe(draw);
+    for v in videos {
+        let Some(why) = &v.omitted else { continue };
+        let name = match set.get(v.video) {
+            Some(meta) => meta.name.to_string(),
+            None => format!("<unknown #{}>", v.video.0),
+        };
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out += &format!("video {name} frame {}: {why}", v.frame);
     }
     out
 }

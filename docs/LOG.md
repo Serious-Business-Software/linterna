@@ -12265,3 +12265,13 @@ First failing test: `crates/render/tests/video_layers.rs` (added to `tests/suite
 Results: `cargo test -p render -p render_core` passes with 0 failures; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-21a] Describe the video items of a frame
+
+Plan: VP-21 split in two (this step: which slot each video item takes and why it draws nothing; VP-21b: textures on the GPU). `render_core::video` adds `VideoDraw`, `VideoSlots` and `video_slots`, the composer keeps the slots of the frame it last drew (`Composer::videos`), and `capture::describe_with` names omitted items. The contract put the list on `FrameReport`, but the protected test `resolved_plans_describe_stably.rs` builds that struct field by field, so it stays as it is and the contract now says `Composer::videos`.
+
+First failing test: `crates/render/tests/video_report.rs` (added to `tests/suite/main.rs`): `render::video::video_slots`, `VideoDraw` and `capture::describe_with` do not exist on the parent (compile errors).
+
+Results: the 3 tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

@@ -20,6 +20,7 @@ use crate::pool::{Pool, Slot, copy_rect, slot};
 use crate::present::Camera;
 use crate::scope::Made;
 use crate::shader::{ShaderError, ShaderSet, ShaderState};
+use crate::video::{VideoDraw, VideoSlots, video_slots};
 use game::render::{Filter, Quality, ShaderSource, TargetContent, TargetId};
 use game::{DrawList, Fx, Screen, ScreenSetup, WorldPos};
 pub use render_core::game_frame::{FrameReport, GameFrame};
@@ -99,6 +100,8 @@ pub struct Composer {
     frame: Frame,
     warned: WarnOnce,
     shaders: ShaderSet,
+    /// The video textures of the frame last drawn.
+    video: VideoSlots,
     /// Shader failures already printed, so each prints once for the life of the composer.
     printed: Vec<String>,
     /// On the web, where stderr goes nowhere, what was printed since the player last took it for the console.
@@ -171,6 +174,7 @@ impl Composer {
             frame: Frame::default(),
             warned: WarnOnce::default(),
             shaders: ShaderSet::new(shaders),
+            video: VideoSlots::default(),
             printed: Vec::new(),
             unread: Vec::new(),
             safe: [0.0; 4],
@@ -269,6 +273,11 @@ impl Composer {
         }
     }
 
+    /// Every video item of the frame last drawn, in draw order, with its texture slot or why it drew nothing.
+    pub fn videos(&self) -> &[VideoDraw] {
+        &self.video.draws
+    }
+
     /// What plan resolution knows about this composer's device.
     pub fn caps(&self) -> DeviceCaps {
         self.caps
@@ -318,6 +327,7 @@ impl Composer {
         frame: &GameFrame,
     ) -> FrameReport {
         let clear = clear_color(frame.background);
+        self.video = video_slots(frame.curr, frame.videos);
         if frame.is_legacy() {
             let aspect = size[0] as f32 / size[1] as f32;
             let camera = camera_for_view_in(&frame.view, aspect, self.safe);
