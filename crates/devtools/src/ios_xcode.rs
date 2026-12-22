@@ -139,6 +139,8 @@ pub struct XcodeProject {
     has_assets: bool,
     store: StoreParts,
     videos: Vec<String>,
+    /// The folder the clips are in, relative to the repository root.
+    video_dir: Option<String>,
 }
 
 impl XcodeProject {
@@ -162,6 +164,7 @@ impl XcodeProject {
             has_assets: false,
             store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
             videos: Vec::new(),
+            video_dir: None,
         }
     }
 
@@ -236,6 +239,12 @@ impl XcodeProject {
         self
     }
 
+    /// Where the clips are, relative to the repository root, when not `crates/<package>/videos`.
+    pub fn with_video_dir(mut self, dir: String) -> XcodeProject {
+        self.video_dir = Some(dir);
+        self
+    }
+
     /// The build script's lines for the clips; nothing for a game without videos.
     fn copy_videos(&self) -> String {
         let quote = |text: String| format!("'{}'", text.replace('\'', r"'\''"));
@@ -246,7 +255,11 @@ impl XcodeProject {
                     "\n# Videos from assets.json; generate the project again when they change.\n",
                 );
             }
-            let from = quote(format!("crates/{}/videos/{clip}", self.package));
+            let dir = match &self.video_dir {
+                Some(dir) => dir.clone(),
+                None => format!("crates/{}/videos", self.package),
+            };
+            let from = quote(format!("{dir}/{clip}"));
             let to = quote(format!("videos/{clip}"));
             let to = format!("\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"/{to}");
             lines.push_str(&format!(
@@ -323,7 +336,7 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
     let metadata = cargo_metadata(root)?;
     let services = &package_entry(&metadata, package)?["metadata"]["linterna"]["services"];
     let sells = apple_store::sells(Some(services));
-    let clips = root.join("crates").join(package).join("videos");
+    let clips = crate::assets::game_dir(root, package).join("videos");
     let videos = crate::assets::video_files(root, package)?
         .iter()
         .map(|clip| Ok(clip.strip_prefix(&clips)?.to_string_lossy().into_owned()))
@@ -332,6 +345,7 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
         .with_orientation(Orientation::of_package(root, package)?)
         .with_version(&IosVersion::of_package(root, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir())
+        .with_video_dir(clips.strip_prefix(root)?.to_string_lossy().into_owned())
         .with_videos(videos)
         .with_store(sells, &dir);
     fs::create_dir_all(&dir)?;

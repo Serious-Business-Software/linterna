@@ -217,7 +217,7 @@ pub fn bundle_paths_in(root: &Path, slug: &str, target: Target) -> Result<Vec<Pa
         Target::Mac => (mac_bundle(mac_game(slug)?).join("Contents/Resources"), slug),
         Target::Web => (web_bundle(slug), web::video_crate(slug)),
     };
-    let videos = root.join("crates").join(game).join("videos");
+    let videos = devtools::assets::game_dir(root, game).join("videos");
     for clip in devtools::assets::video_files(root, game)? {
         paths.push(folder.join("videos").join(clip.strip_prefix(&videos)?));
     }

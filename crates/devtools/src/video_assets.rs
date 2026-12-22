@@ -191,9 +191,32 @@ fn read_cues(path: &Path, probe: &ClipProbe) -> Result<Vec<Cue>> {
     Ok(cues)
 }
 
-/// The clip files of `crates/<game>` under `root`, in name order; none without an `assets.json`.
+/// The folder of the crate `game` under `root`: `crates/<game>`, or `root` itself when its own package is the game.
+pub fn game_dir(root: &Path, game: &str) -> PathBuf {
+    let nested = root.join("crates").join(game);
+    if !nested.is_dir() && root_package(root).as_deref() == Some(game) {
+        return root.to_path_buf();
+    }
+    nested
+}
+
+/// The `name` in the `[package]` table of `root`'s manifest.
+fn root_package(root: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(root.join("Cargo.toml")).ok()?;
+    let mut lines = text.lines().map(str::trim);
+    lines.find(|line| *line == "[package]")?;
+    lines
+        .take_while(|line| !line.starts_with('['))
+        .find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key.trim() == "name").then(|| value.trim().trim_matches(['"', '\'']).to_string())
+        })
+}
+
+/// The clip files of the crate `game` under `root` (see [`game_dir`]), in name order; none without an
+/// `assets.json`.
 pub fn video_files(root: &Path, game: &str) -> Result<Vec<PathBuf>> {
-    let dir = root.join("crates").join(game);
+    let dir = game_dir(root, game);
     let path = dir.join("assets.json");
     if !path.exists() {
         return Ok(Vec::new());
@@ -282,10 +305,10 @@ fn clip_entry(video: &Video) -> String {
     s + "    },\n"
 }
 
-/// Copies every clip of `crates/<game>` into `dest`, keeping its path under the videos folder, for a release
+/// Copies every clip of the crate `game` into `dest`, keeping its path under the videos folder, for a release
 /// build. Returns the files written, in name order.
 pub fn copy_videos(root: &Path, game: &str, dest: &Path) -> Result<Vec<PathBuf>> {
-    let videos = root.join("crates").join(game).join("videos");
+    let videos = game_dir(root, game).join("videos");
     video_files(root, game)?
         .iter()
         .map(|from| {

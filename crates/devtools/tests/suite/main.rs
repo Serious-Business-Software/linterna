@@ -58,3 +58,5 @@ mod spine_import_mesh;
 mod spine_import_skins;
 #[path = "../storekit_file.rs"]
 mod storekit_file;
+#[path = "../video_root_package.rs"]
+mod video_root_package;

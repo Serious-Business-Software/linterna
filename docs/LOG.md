@@ -12495,3 +12495,13 @@ First failing test: `crates/web/tests/video_registered.rs` (added to `tests/suit
 Results: `cargo test -p web` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-40] Package clips of a game at the repository root
+
+Plan: clips were looked for only in `crates/<game>`, so a game whose crate is its repository's root (`cargo xtask new <name> --path <dir>`) packaged none. `game_dir` finds the root package by its manifest's name, and the copy helpers and the generated Xcode script use it.
+
+First failing test: `crates/devtools/tests/video_root_package.rs` (added to `tests/suite/main.rs`): `XcodeProject::with_video_dir` does not exist on the parent, and `video_files` returns nothing for a root package.
+
+Results: the devtools and xtask video, bundle, iOS and Android tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.

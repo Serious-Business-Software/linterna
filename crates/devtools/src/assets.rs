@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use crate::skel_assets::{Built, SkeletonSpec, build, json_path, skeleton_table};
 pub use crate::video_assets::{Cue, Video, VideoBusSpec, VideoSpec, probe_videos, video_files};
-pub use crate::video_assets::{copy_videos, video_table};
+pub use crate::video_assets::{copy_videos, game_dir, video_table};
 
 /// The width and height of an atlas page, in pixels.
 pub const PAGE: u32 = 2048;
