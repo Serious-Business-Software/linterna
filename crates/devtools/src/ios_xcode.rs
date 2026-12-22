@@ -114,7 +114,7 @@ env -i \\
 
 mkdir -p \"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"
 cp \"$root/target/$triple/$profile/{PACKAGE}\" \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"
-";
+{VIDEOS}";
 
 const BASE_XCCONFIG: &str = "// Build settings for {DISPLAY}, written by `cargo xtask ios {PACKAGE} --xcode`. No team is kept in the
 // repository: copy Local.xcconfig.example to Local.xcconfig (which git ignores) and put yours there.
@@ -138,6 +138,7 @@ pub struct XcodeProject {
     version: IosVersion,
     has_assets: bool,
     store: StoreParts,
+    videos: Vec<String>,
 }
 
 impl XcodeProject {
@@ -160,6 +161,7 @@ impl XcodeProject {
             },
             has_assets: false,
             store: StoreParts::new(false, Path::new(""), "iOS", "16.0", ""),
+            videos: Vec::new(),
         }
     }
 
@@ -228,6 +230,32 @@ impl XcodeProject {
             .replace("{ROOT}", &self.root)
     }
 
+    /// The clips the build script copies into the app, each relative to the game's `videos` folder.
+    pub fn with_videos(mut self, videos: Vec<String>) -> XcodeProject {
+        self.videos = videos;
+        self
+    }
+
+    /// The build script's lines for the clips; nothing for a game without videos.
+    fn copy_videos(&self) -> String {
+        let quote = |text: String| format!("'{}'", text.replace('\'', r"'\''"));
+        let mut lines = String::new();
+        for clip in &self.videos {
+            if lines.is_empty() {
+                lines.push_str(
+                    "\n# Videos from assets.json; generate the project again when they change.\n",
+                );
+            }
+            let from = quote(format!("crates/{}/videos/{clip}", self.package));
+            let to = quote(format!("videos/{clip}"));
+            let to = format!("\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"/{to}");
+            lines.push_str(&format!(
+                "mkdir -p \"$(dirname {to})\"\ncp \"$root\"/{from} {to}\n"
+            ));
+        }
+        lines
+    }
+
     /// The XcodeGen spec, `project.yml`.
     pub fn project_yml(&self) -> String {
         self.fill(PROJECT_YML)
@@ -235,7 +263,9 @@ impl XcodeProject {
 
     /// The Run Script, `build-rust.sh`.
     pub fn build_script(&self) -> String {
+        // Filled last, so nothing in a clip's name is taken for a placeholder.
         self.fill(BUILD_SCRIPT)
+            .replace("{VIDEOS}", &self.copy_videos())
     }
 
     /// `Config/Base.xcconfig`: an empty team, then the untracked `Local.xcconfig` if there is one.
@@ -293,10 +323,16 @@ pub fn write_spec(root: &Path, package: &str, out: Option<&Path>) -> Result<(Pat
     let metadata = cargo_metadata(root)?;
     let services = &package_entry(&metadata, package)?["metadata"]["linterna"]["services"];
     let sells = apple_store::sells(Some(services));
+    let clips = root.join("crates").join(package).join("videos");
+    let videos = crate::assets::video_files(root, package)?
+        .iter()
+        .map(|clip| Ok(clip.strip_prefix(&clips)?.to_string_lossy().into_owned()))
+        .collect::<Result<_>>()?;
     let project = XcodeProject::new(package, &path_to_root(root, &dir)?)
         .with_orientation(Orientation::of_package(root, package)?)
         .with_version(&IosVersion::of_package(root, package)?)
         .with_assets(dir.join("Assets.xcassets").is_dir())
+        .with_videos(videos)
         .with_store(sells, &dir);
     fs::create_dir_all(&dir)?;
     write_privacy_manifest(&dir)?;

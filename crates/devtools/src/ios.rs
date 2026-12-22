@@ -435,6 +435,7 @@ pub fn build(
     };
     let orientation = Orientation::of_package(root, package)?;
     write_app_bundle(&app, &binary, &plist, orientation)?;
+    crate::assets::copy_videos(root, package, &app.join("videos"))?;
     let app_text = app.to_string_lossy().into_owned();
     println!("wrote {app_text}");
     match target {

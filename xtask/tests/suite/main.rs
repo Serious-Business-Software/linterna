@@ -280,6 +280,8 @@ mod ios_fixture_plist;
 mod ios_fixture_project;
 #[path = "../ios_privacy_manifest.rs"]
 mod ios_privacy_manifest;
+#[path = "../ios_videos.rs"]
+mod ios_videos;
 #[path = "../new_game.rs"]
 mod new_game;
 #[path = "../new_game_agnostic_tests.rs"]

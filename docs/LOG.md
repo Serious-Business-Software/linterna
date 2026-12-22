@@ -12465,3 +12465,13 @@ First failing test: `xtask/tests/bundle_videos.rs` (added to `tests/suite/main.r
 Results: the xtask web and bundle tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-37] Package videos on iOS
+
+Plan: `cargo xtask ios` copies the manifest's clips into the app bundle, and the generated `build-rust.sh` copies each one in an Xcode build. The executable is at the bundle's root, so the store's beside-the-executable root finds them: no `ios_native` change and no new `unsafe`, unlike the contract's `resource_dir`.
+
+First failing test: `xtask/tests/ios_videos.rs` (added to `tests/suite/main.rs`): `XcodeProject::with_videos` does not exist on the parent.
+
+Results: the xtask iOS tests pass; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check --target aarch64-apple-ios -p runtime -p video` pass. Not run on a simulator or a device.
+
+Gate flags: none.
