@@ -11853,3 +11853,13 @@ First failing test: `crates/linterna/tests/store_without_a_folder.rs` and `crate
 Results: a purchase that cannot be recorded is owned and not finished, and only the news that the app left gets past a sheet.
 
 Gate flags: none.
+
+## [HS-10f] The release command refuses the pretend store
+
+Plan: `cargo xtask release` arrived on `develop` while the store was being written, so only `cargo xtask bundle` refused a browser build with the pretend store. A game whose web crate turns on `web/test-store` could have shipped a shop that gives everything away (HS rule 23). `build_web::finish_site` now checks the module before it adds the page and `version.json`.
+
+First failing test: `crates/build_web/tests/pretend_store.rs`, which does not compile on the parent because `finish_site` is missing.
+
+Results: a module with the store's banner is refused before its folder is finished, and a clean one gets its page and version.
+
+Gate flags: none.

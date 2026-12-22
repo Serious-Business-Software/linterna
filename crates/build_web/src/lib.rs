@@ -99,11 +99,19 @@ impl Builder for Web {
             out: &site,
         };
         devtools::web::build(&source.root, &build)?;
-        copy_folder(&source.page, &site)?;
-        let version = serde_json::json!({"version": release.version, "build": release.build});
-        fs::write(site.join("version.json"), format!("{version}\n"))?;
+        finish_site(&source.page, &site, release)?;
         Ok(vec![Artifact::new("site", "site", Signing::NotNeeded)])
     }
+}
+
+/// Turns the built module in `site` into the folder players get: refuses one with the pretend store, then adds the
+/// game's page and `version.json`.
+pub fn finish_site(page: &Path, site: &Path, release: &Release) -> Result<()> {
+    devtools::web::refuse_pretend_store(site)?;
+    copy_folder(page, site)?;
+    let version = serde_json::json!({"version": release.version, "build": release.build});
+    fs::write(site.join("version.json"), format!("{version}\n"))?;
+    Ok(())
 }
 
 /// Lets cargo add what the wrapper needs beyond the game's own `Cargo.lock`, which the build reads the version of the
