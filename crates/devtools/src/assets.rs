@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::skel_assets::{Built, SkeletonSpec, build, json_path, skeleton_table};
+pub use crate::video_assets::{Cue, Video, VideoBusSpec, VideoSpec, probe_videos, video_files};
 
 /// The width and height of an atlas page, in pixels.
 pub const PAGE: u32 = 2048;
@@ -23,6 +24,9 @@ pub struct Manifest {
     /// Skeletons (rule 29 of the skeletal animation contract).
     #[serde(default)]
     pub skeletons: BTreeMap<String, SkeletonSpec>,
+    /// Video clips, whose ids are their places in name order.
+    #[serde(default)]
+    pub videos: BTreeMap<String, VideoSpec>,
 }
 
 /// A sequence of named sprites to turn into a game clip.
@@ -196,10 +200,11 @@ pub fn read_manifest(text: &str) -> Result<Manifest> {
             );
         }
     }
+    crate::video_assets::check_videos(&m.videos)?;
     Ok(m)
 }
 
-fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
         && name
             .chars()

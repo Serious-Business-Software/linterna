@@ -20,6 +20,8 @@ mod assets_fresh;
 mod assets_one_game;
 #[path = "../assets_pack.rs"]
 mod assets_pack;
+#[path = "../assets_videos.rs"]
+mod assets_videos;
 #[path = "../audio_encode.rs"]
 mod audio_encode;
 #[path = "../bundle.rs"]

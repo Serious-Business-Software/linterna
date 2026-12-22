@@ -32,6 +32,8 @@ vorbis-enc = "0.1.2"
 # Skeleton import (`skel_import`): exact decimals, colours and the `.skel.json` model.
 fixed = { path = "../fixed" }
 game = { path = "../game" }
+# Probes the clips listed in `assets.json`.
+video = { path = "../video" }
 skel = { path = "../skel" }
 
 [dev-dependencies]

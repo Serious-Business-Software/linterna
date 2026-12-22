@@ -12365,3 +12365,13 @@ First failing test: `crates/linterna/tests/video_facade.rs` (added to `tests/sui
 Results: `cargo test -p linterna -p runtime` passes with 0 failures; `cargo clippy --workspace --all-targets -- -D warnings` and `cargo check -p linterna --no-default-features` pass.
 
 Gate flags: none.
+
+## [VP-29] Add videos to the asset schema and probe
+
+Plan: `assets.json` takes a `videos` map (name order). The new `devtools::video_assets` module checks the entries, probes each clip with `video::probe`, converts caption seconds to frames with integer arithmetic and lists a game's clip files. Nothing is generated yet.
+
+First failing test: `xtask/tests/assets_videos.rs` (added to `tests/suite/main.rs`): `probe_videos`, `video_files` and `Manifest::videos` do not exist on the parent (compile errors).
+
+Results: `cargo test -p xtask --test xtask_tests assets` passes (23 tests); `cargo clippy --workspace --all-targets -- -D warnings` passes.
+
+Gate flags: none.
