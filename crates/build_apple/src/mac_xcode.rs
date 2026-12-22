@@ -90,7 +90,7 @@ done
 
 mkdir -p \"$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH\"
 lipo -create \"$@\" -output \"$TARGET_BUILD_DIR/$EXECUTABLE_PATH\"
-";
+{VIDEOS}";
 
 const BASE_XCCONFIG: &str = "// Build settings for {DISPLAY}, written by `cargo xtask release`. No team is kept in the repository: copy
 // Local.xcconfig.example to Local.xcconfig (which git ignores) and put yours there.
@@ -160,7 +160,26 @@ pub fn write(game: &GameInfo, release: &Release, dir: &Path, sells: bool) -> Res
         apple_store::write_source(dir)?;
     }
     let script = dir.join("build-rust.sh");
-    fs::write(&script, fill(BUILD_SCRIPT))?;
+    let videos = game.dir.join("videos");
+    let clips = devtools::assets::video_files_in(&game.dir)?
+        .iter()
+        .map(|clip| Ok(clip.strip_prefix(&videos)?.to_string_lossy().into_owned()))
+        .collect::<Result<Vec<_>>>()?;
+    let copy = match clips.is_empty() {
+        true => String::new(),
+        false => {
+            // cargo reports the package's folder with links resolved, which `root` may not be.
+            let from = fs::canonicalize(&videos)?;
+            let from = from.strip_prefix(fs::canonicalize(&game.root)?)?;
+            devtools::assets::video_copy_script(
+                &from.to_string_lossy(),
+                &clips,
+                "UNLOCALIZED_RESOURCES_FOLDER_PATH",
+            )
+        }
+    };
+    // Filled last, so nothing in a clip's name is taken for a placeholder.
+    fs::write(&script, fill(BUILD_SCRIPT).replace("{VIDEOS}", &copy))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

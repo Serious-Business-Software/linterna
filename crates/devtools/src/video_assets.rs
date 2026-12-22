@@ -216,7 +216,11 @@ fn root_package(root: &Path) -> Option<String> {
 /// The clip files of the crate `game` under `root` (see [`game_dir`]), in name order; none without an
 /// `assets.json`.
 pub fn video_files(root: &Path, game: &str) -> Result<Vec<PathBuf>> {
-    let dir = game_dir(root, game);
+    video_files_in(&game_dir(root, game))
+}
+
+/// [`video_files`] for the crate in `dir`.
+pub fn video_files_in(dir: &Path) -> Result<Vec<PathBuf>> {
     let path = dir.join("assets.json");
     if !path.exists() {
         return Ok(Vec::new());
@@ -308,8 +312,13 @@ fn clip_entry(video: &Video) -> String {
 /// Copies every clip of the crate `game` into `dest`, keeping its path under the videos folder, for a release
 /// build. Returns the files written, in name order.
 pub fn copy_videos(root: &Path, game: &str, dest: &Path) -> Result<Vec<PathBuf>> {
-    let videos = game_dir(root, game).join("videos");
-    video_files(root, game)?
+    copy_videos_in(&game_dir(root, game), dest)
+}
+
+/// [`copy_videos`] for the crate in `dir`.
+pub fn copy_videos_in(dir: &Path, dest: &Path) -> Result<Vec<PathBuf>> {
+    let videos = dir.join("videos");
+    video_files_in(dir)?
         .iter()
         .map(|from| {
             let to = dest.join(from.strip_prefix(&videos)?);
@@ -321,4 +330,27 @@ pub fn copy_videos(root: &Path, game: &str, dest: &Path) -> Result<Vec<PathBuf>>
             Ok(to)
         })
         .collect()
+}
+
+/// Shell lines that copy `clips`, in `dir` relative to `$root`, into `videos/` under the folder Xcode names
+/// `$TARGET_BUILD_DIR/$<folder>`; nothing for a game without videos.
+pub fn video_copy_script(dir: &str, clips: &[String], folder: &str) -> String {
+    let quote = |text: String| format!("'{}'", text.replace('\'', r"'\''"));
+    let mut lines = String::new();
+    for clip in clips {
+        if lines.is_empty() {
+            lines.push_str(
+                "\n# Videos from assets.json; generate the project again when they change.\n",
+            );
+        }
+        let from = quote(format!("{dir}/{clip}"));
+        let to = format!(
+            "\"$TARGET_BUILD_DIR/${folder}\"/{}",
+            quote(format!("videos/{clip}"))
+        );
+        lines.push_str(&format!(
+            "mkdir -p \"$(dirname {to})\"\ncp \"$root\"/{from} {to}\n"
+        ));
+    }
+    lines
 }

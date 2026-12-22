@@ -99,9 +99,16 @@ impl Builder for Web {
             out: &site,
         };
         devtools::web::build(&source.root, &build)?;
+        stage_videos(game, &site)?;
         finish_site(&source.page, &site, release)?;
         Ok(vec![Artifact::new("site", "site", Signing::NotNeeded)])
     }
+}
+
+/// Copies the clips the game's `assets.json` lists into `site/videos/`, where its page fetches them.
+pub fn stage_videos(game: &GameInfo, site: &Path) -> Result<()> {
+    devtools::assets::copy_videos_in(&game.dir, &site.join("videos"))?;
+    Ok(())
 }
 
 /// Turns the built module in `site` into the folder players get: refuses one with the pretend store, then adds the

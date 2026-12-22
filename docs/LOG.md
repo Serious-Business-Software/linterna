@@ -12505,3 +12505,13 @@ First failing test: `crates/devtools/tests/video_root_package.rs` (added to `tes
 Results: the devtools and xtask video, bundle, iOS and Android tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes.
 
 Gate flags: none.
+
+## [VP-41] Package clips in web and Mac release builds
+
+Plan: `cargo xtask release`, how a game in its own repository ships, packaged clips on iOS and Android only. The web builder now copies them beside the page, and the Mac builder's generated script copies them into the app's resources, with the same lines the iOS project uses.
+
+First failing tests: `crates/build_web/tests/release_videos.rs` (`build_web::stage_videos` does not exist on the parent) and `crates/build_apple/tests/mac_videos.rs` (the parent's script has no video section).
+
+Results: `cargo test -p devtools -p build_web -p build_apple` and the xtask iOS tests pass; `cargo clippy --workspace --all-targets -- -D warnings` passes. No release build was run.
+
+Gate flags: none.

@@ -247,26 +247,11 @@ impl XcodeProject {
 
     /// The build script's lines for the clips; nothing for a game without videos.
     fn copy_videos(&self) -> String {
-        let quote = |text: String| format!("'{}'", text.replace('\'', r"'\''"));
-        let mut lines = String::new();
-        for clip in &self.videos {
-            if lines.is_empty() {
-                lines.push_str(
-                    "\n# Videos from assets.json; generate the project again when they change.\n",
-                );
-            }
-            let dir = match &self.video_dir {
-                Some(dir) => dir.clone(),
-                None => format!("crates/{}/videos", self.package),
-            };
-            let from = quote(format!("{dir}/{clip}"));
-            let to = quote(format!("videos/{clip}"));
-            let to = format!("\"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH\"/{to}");
-            lines.push_str(&format!(
-                "mkdir -p \"$(dirname {to})\"\ncp \"$root\"/{from} {to}\n"
-            ));
-        }
-        lines
+        let dir = match &self.video_dir {
+            Some(dir) => dir.clone(),
+            None => format!("crates/{}/videos", self.package),
+        };
+        crate::assets::video_copy_script(&dir, &self.videos, "CONTENTS_FOLDER_PATH")
     }
 
     /// The XcodeGen spec, `project.yml`.
