@@ -3,6 +3,7 @@
 //! returns the dividend.
 
 use crate::fx::Fx;
+use crate::quat::QuatFx;
 use crate::vec2::Vec2Fx;
 use crate::vec3::Vec3Fx;
 use crate::world::WorldPos;
@@ -225,5 +226,25 @@ impl Sub for WorldPos3 {
     type Output = Vec3Fx;
     fn sub(self, rhs: WorldPos3) -> Vec3Fx {
         rhs.delta_to(self)
+    }
+}
+
+impl Mul<QuatFx> for QuatFx {
+    type Output = QuatFx;
+    fn mul(self, rhs: QuatFx) -> QuatFx {
+        QuatFx::mul(self, rhs)
+    }
+}
+
+impl MulAssign<QuatFx> for QuatFx {
+    fn mul_assign(&mut self, rhs: QuatFx) {
+        *self = Mul::mul(*self, rhs);
+    }
+}
+
+impl Mul<Vec3Fx> for QuatFx {
+    type Output = Vec3Fx;
+    fn mul(self, rhs: Vec3Fx) -> Vec3Fx {
+        self.rotate(rhs)
     }
 }

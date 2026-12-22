@@ -30,6 +30,8 @@ mod hash;
 mod operators;
 #[path = "../ops.rs"]
 mod ops;
+#[path = "../quat.rs"]
+mod quat;
 #[path = "../rng.rs"]
 mod rng;
 #[path = "../vec2.rs"]

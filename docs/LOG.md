@@ -12576,3 +12576,15 @@ First failing test: `crates/fixed/tests/world3.rs` (`CARGO_INCREMENTAL=0 cargo t
 Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`85 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 135 lines (`world3.rs` +86, `operators.rs` +35, `world.rs` +12, `lib.rs` +2).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [D3-3] Add canonical Q2.30 QuatFx rotations and look_rotation
+
+Plan: add `QuatFx` in `crates/fixed/src/quat.rs` (`ONE_Q30`, `IDENTITY`, `x_q30`/`y_q30`/`z_q30`/`w_q30`/`components_q30`, `from_q30_normalized`, `from_q30_exact`, `from_axis_angle`, `from_yaw_pitch_roll`, `look_rotation`, `conjugate`, `mul`, `rotate`, `dot_q30`, plus `pub(crate) from_q30_wide` pre-shifting into `[1 << 59, 1 << 60)` before `isqrt_u128` and enforcing canonical hemisphere sign), `Mul<QuatFx>` / `MulAssign<QuatFx>` / `Mul<Vec3Fx>` in `crates/fixed/src/operators.rs`, and re-export `QuatFx` in `crates/fixed/src/lib.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/quat.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- quat::`), failing to compile on `feat/3d-roadmap` (`9275ac1ad26c`) with `error[E0432]: unresolved import fixed::QuatFx`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`89 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 281 lines (`quat.rs` +258, `operators.rs` +21, `lib.rs` +2).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
