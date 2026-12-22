@@ -371,9 +371,12 @@ pub fn run_check(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<bool> {
     let mut problems = check_site(site, &version);
     let report = crate::docs_blocks::check_blocks(&read_pages(site), &tree.path);
     problems.extend(report.problems);
-    problems.extend(crate::docs_reference::drift(
-        site,
-        &crate::docs_reference::generate(&tree.path, &version)?,
+    let reference = crate::docs_reference::generate(&tree.path, &version)?;
+    problems.extend(crate::docs_reference::drift(site, &reference.pages));
+    problems.extend(crate::docs_commands::check_commands(
+        &read_pages(site),
+        &reference.linterna,
+        &reference.xtask,
     ));
     for p in &problems {
         println!("{p}");
@@ -393,7 +396,7 @@ pub fn run_check(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<bool> {
 pub fn run_reference(site: &Path, repo: &Path, rev: &str) -> anyhow::Result<()> {
     let tree = Scratch::at(repo, rev)?;
     let version = workspace_version(&tree.path)?;
-    for (rel, text) in crate::docs_reference::generate(&tree.path, &version)? {
+    for (rel, text) in crate::docs_reference::generate(&tree.path, &version)?.pages {
         let path = site.join(&rel);
         std::fs::create_dir_all(path.parent().unwrap())?;
         std::fs::write(&path, text)?;

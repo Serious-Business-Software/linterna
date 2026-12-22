@@ -186,8 +186,32 @@ pub fn mcp_tools(bin: &Path, cwd: &Path) -> anyhow::Result<(String, Value)> {
     Ok((instructions, tools))
 }
 
-/// Builds `linterna` in the tree and returns the generated pages as `(path relative to the site, text)`.
-pub fn generate(tree: &Path, version: &str) -> anyhow::Result<Vec<(String, String)>> {
+/// What the program at a tag says about itself.
+pub struct Reference {
+    /// The generated pages as `(path relative to the site, text)`.
+    pub pages: Vec<(String, String)>,
+    /// `--help` of `linterna` and each command, then of `cargo xtask` and each of its commands.
+    pub linterna: Vec<(String, String)>,
+    pub xtask: Vec<(String, String)>,
+}
+
+/// `cargo xtask --help` and the help of each of its commands, run in the tree.
+fn xtask_helps(tree: &Path) -> anyhow::Result<Vec<(String, String)>> {
+    let run = |args: &[&str]| {
+        let mut all = vec!["run", "-q", "-p", "xtask", "--"];
+        all.extend(args);
+        capture(Path::new("cargo"), &all, tree)
+    };
+    let root = run(&["--help"])?;
+    let mut out = vec![("cargo xtask".to_string(), root.clone())];
+    for c in parse_commands(&root) {
+        out.push((format!("cargo xtask {c}"), run(&[&c, "--help"])?));
+    }
+    Ok(out)
+}
+
+/// Builds `linterna` in the tree and reads what it and `cargo xtask` print.
+pub fn generate(tree: &Path, version: &str) -> anyhow::Result<Reference> {
     let st = Command::new("cargo")
         .args(["build", "--release", "-p", "app", "--bin", "linterna"])
         .current_dir(tree)
@@ -200,18 +224,23 @@ pub fn generate(tree: &Path, version: &str) -> anyhow::Result<Vec<(String, Strin
     );
     let target = std::env::var_os("CARGO_TARGET_DIR").map_or(tree.join("target"), Into::into);
     let bin = target.join("release/linterna");
-    let helps = cli_helps(&bin, tree)?;
+    let linterna = cli_helps(&bin, tree)?;
     let (instructions, tools) = mcp_tools(&bin, tree)?;
-    Ok(vec![
+    let pages = vec![
         (
             "agent/command-line.md".to_string(),
-            render_cli(version, &helps),
+            render_cli(version, &linterna),
         ),
         (
             "agent/mcp-tools.md".to_string(),
             render_mcp(version, &instructions, &tools),
         ),
-    ])
+    ];
+    Ok(Reference {
+        pages,
+        linterna,
+        xtask: xtask_helps(tree)?,
+    })
 }
 
 /// Problems for every generated page that is missing from `site` or differs from what the program produces now.
