@@ -14,7 +14,25 @@ struct Cli {
 }
 
 #[derive(Subcommand)]
+enum DocsCommand {
+    /// Check the docs pages in docs/site/: front matter, links, anchors, style. Exits non-zero on any problem.
+    Check {
+        /// The pages folder (default docs/site).
+        #[arg(long)]
+        site: Option<PathBuf>,
+        /// The checkout whose code the pages describe (default this one); its Cargo.toml gives the version.
+        #[arg(long)]
+        root: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
 enum Command {
+    /// Check, generate and snapshot the documentation pages.
+    Docs {
+        #[command(subcommand)]
+        command: DocsCommand,
+    },
     /// Run the merge gate.
     Gate(Box<GateArgs>),
     /// Build the browser games into dist/web/<game>/, sharing one module with every game, or only `game`, with a
@@ -222,6 +240,15 @@ enum Command {
 fn main() -> anyhow::Result<ExitCode> {
     let ok = match Cli::parse().command {
         Command::Gate(args) => gate::run(&args)?,
+        Command::Docs { command } => {
+            let here = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+            match command {
+                DocsCommand::Check { site, root } => {
+                    let site = site.unwrap_or_else(|| here.join("docs/site"));
+                    xtask::docs::run_check(&site, &root.unwrap_or_else(|| here.to_path_buf()))?
+                }
+            }
+        }
         Command::Web { game, test_store } => {
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
             match game {

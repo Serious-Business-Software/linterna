@@ -1,0 +1,259 @@
+//! `cargo xtask docs`: checks on the docs source pages in `docs/site/`, the pages the website publishes per release.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// The page groups, in the order the site lists them.
+pub const GROUPS: [&str; 8] = [
+    "start",
+    "concepts",
+    "build",
+    "agent",
+    "platforms",
+    "cloud",
+    "reference",
+    "release-notes",
+];
+
+/// A page: its path relative to the site folder (with `/`), and its text.
+pub struct Page {
+    pub rel: String,
+    pub text: String,
+}
+
+/// Every `.md` page under `dir`, sorted by path.
+pub fn read_pages(dir: &Path) -> Vec<Page> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<Page>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(base, &p, out);
+            } else if p.extension().is_some_and(|x| x == "md") {
+                let rel = p
+                    .strip_prefix(base)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                let text = std::fs::read_to_string(&p).unwrap_or_default();
+                out.push(Page { rel, text });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort_by(|a, b| a.rel.cmp(&b.rel));
+    out
+}
+
+/// Splits a page into its front matter pairs and the body, with the body's first line number (1-based).
+fn split_front_matter(text: &str) -> Option<(BTreeMap<String, String>, Vec<&str>, usize)> {
+    let mut lines = text.lines();
+    if lines.next()? != "---" {
+        return None;
+    }
+    let mut map = BTreeMap::new();
+    let mut used = 1;
+    for line in lines.by_ref() {
+        used += 1;
+        if line == "---" {
+            let body: Vec<&str> = text.lines().skip(used).collect();
+            return Some((map, body, used + 1));
+        }
+        let (k, v) = line.split_once(':')?;
+        map.insert(k.trim().to_string(), v.trim().trim_matches('"').to_string());
+    }
+    None
+}
+
+/// The body's lines with fenced code blocks blanked out (`None` for a fenced line), keeping line numbers.
+fn prose_lines<'a>(body: &[&'a str]) -> Vec<Option<&'a str>> {
+    let mut in_fence = false;
+    body.iter()
+        .map(|l| {
+            if l.trim_start().starts_with("```") {
+                in_fence = !in_fence;
+                None
+            } else if in_fence {
+                None
+            } else {
+                Some(*l)
+            }
+        })
+        .collect()
+}
+
+/// The anchor Hugo gives a heading: lowercase, spaces to dashes, only letters, digits, `-` and `_`.
+fn slug(heading: &str) -> String {
+    heading
+        .trim()
+        .to_lowercase()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' => Some('-'),
+            c if c.is_alphanumeric() || c == '-' || c == '_' => Some(c),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Every anchor a page defines, with Hugo's `-1`, `-2` suffixes for repeated headings.
+fn anchors(body: &[&str]) -> BTreeSet<String> {
+    let mut seen: BTreeMap<String, u32> = BTreeMap::new();
+    let mut out = BTreeSet::new();
+    for l in prose_lines(body).into_iter().flatten() {
+        if let Some(h) = l.strip_prefix('#') {
+            let s = slug(h.trim_start_matches('#'));
+            let n = seen.entry(s.clone()).or_insert(0);
+            out.insert(if *n == 0 { s } else { format!("{s}-{n}") });
+            *n += 1;
+        }
+    }
+    out
+}
+
+/// The targets of every `](target)` link in a line, skipping inline code.
+fn link_targets(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, part) in line.split('`').enumerate() {
+        if i % 2 == 1 {
+            continue;
+        }
+        let mut rest = part;
+        while let Some(at) = rest.find("](") {
+            rest = &rest[at + 2..];
+            if let Some(end) = rest.find(')') {
+                out.push(rest[..end].to_string());
+                rest = &rest[end..];
+            }
+        }
+    }
+    out
+}
+
+/// Front matter must carry `title`, an integer `weight`, a one-line `description` and the engine version.
+fn front_matter(rel: &str, map: &BTreeMap<String, String>, version: &str, out: &mut Vec<String>) {
+    for key in ["title", "description"] {
+        if map.get(key).is_none_or(|v| v.is_empty()) {
+            out.push(format!("{rel}: front matter needs `{key}`"));
+        }
+    }
+    if map.get("weight").is_none_or(|v| v.parse::<i64>().is_err()) {
+        out.push(format!("{rel}: front matter needs an integer `weight`"));
+    }
+    match map.get("engine_version") {
+        Some(v) if v == version => {}
+        other => out.push(format!(
+            "{rel}: engine_version is {other:?} but the engine is {version}"
+        )),
+    }
+}
+
+/// Checks every page of the docs source folder `dir` against the engine's workspace version. Returns one line per
+/// problem; empty means the pages pass.
+pub fn check_site(dir: &Path, version: &str) -> Vec<String> {
+    let pages = read_pages(dir);
+    let mut out = Vec::new();
+    let mut parsed: BTreeMap<&str, (Vec<&str>, usize, BTreeSet<String>)> = BTreeMap::new();
+    for p in &pages {
+        if p.text.contains("TODO(url)") {
+            out.push(format!("{}: TODO(url) is still in the page", p.rel));
+        }
+        let Some((map, body, first)) = split_front_matter(&p.text) else {
+            out.push(format!("{}: missing or malformed front matter", p.rel));
+            continue;
+        };
+        front_matter(&p.rel, &map, version, &mut out);
+        let a = anchors(&body);
+        parsed.insert(&p.rel, (body, first, a));
+    }
+    for (rel, (body, first, _)) in &parsed {
+        for (i, l) in prose_lines(body).into_iter().enumerate() {
+            for target in l.into_iter().flat_map(link_targets) {
+                check_link(rel, first + i, &target, &parsed, &mut out);
+            }
+        }
+    }
+    out
+}
+
+fn check_link(
+    rel: &str,
+    at: usize,
+    target: &str,
+    parsed: &BTreeMap<&str, (Vec<&str>, usize, BTreeSet<String>)>,
+    out: &mut Vec<String>,
+) {
+    if target.contains("://") || target.starts_with("mailto:") {
+        return;
+    }
+    let (path, anchor) = match target.split_once('#') {
+        Some((p, a)) => (p, Some(a)),
+        None => (target, None),
+    };
+    let dest: String = if path.is_empty() {
+        rel.to_string()
+    } else {
+        let mut parts: Vec<&str> = rel.split('/').collect();
+        parts.pop();
+        for seg in path.split('/') {
+            match seg {
+                "." | "" => {}
+                ".." => {
+                    parts.pop();
+                }
+                s => parts.push(s),
+            }
+        }
+        parts.join("/")
+    };
+    let Some((_, _, anchors)) = parsed.get(dest.as_str()) else {
+        out.push(format!(
+            "{rel}:{at}: link to {target} does not resolve to a page"
+        ));
+        return;
+    };
+    if let Some(a) = anchor
+        && !anchors.contains(a)
+    {
+        out.push(format!("{rel}:{at}: link to {target} has no heading #{a}"));
+    }
+}
+
+/// The workspace version in `root/Cargo.toml`.
+pub fn workspace_version(root: &Path) -> anyhow::Result<String> {
+    let text = std::fs::read_to_string(root.join("Cargo.toml"))?;
+    let mut in_pkg = false;
+    for l in text.lines() {
+        if l.starts_with('[') {
+            in_pkg = l.trim() == "[workspace.package]";
+        } else if in_pkg && let Some(v) = l.strip_prefix("version") {
+            return Ok(v
+                .trim_start_matches([' ', '='])
+                .trim()
+                .trim_matches('"')
+                .to_string());
+        }
+    }
+    anyhow::bail!(
+        "no [workspace.package] version in {}/Cargo.toml",
+        root.display()
+    )
+}
+
+/// `cargo xtask docs check`: prints the problems and returns whether there were none.
+pub fn run_check(site: &Path, root: &Path) -> anyhow::Result<bool> {
+    let version = workspace_version(root)?;
+    let problems = check_site(site, &version);
+    for p in &problems {
+        println!("{p}");
+    }
+    println!(
+        "docs check: {} problem(s) in {}",
+        problems.len(),
+        PathBuf::from(site).display()
+    );
+    Ok(problems.is_empty())
+}

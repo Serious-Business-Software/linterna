@@ -28,6 +28,8 @@ mod bundle;
 mod bundle_games;
 #[path = "../clip_command.rs"]
 mod clip_command;
+#[path = "../docs_check.rs"]
+mod docs_check;
 #[path = "../downstream.rs"]
 mod downstream;
 #[path = "../fonts_committed.rs"]
