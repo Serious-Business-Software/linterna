@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod affine;
+pub mod affine3;
 pub mod angle;
 mod atan;
 pub mod collide;
@@ -21,6 +22,7 @@ pub mod world;
 pub mod world3;
 
 pub use affine::Affine;
+pub use affine3::Affine3;
 pub use angle::Angle;
 pub use collide::{Aabb, Contact, circle_vs_aabb, circle_vs_circle, reflect};
 pub use decimal::{decimal_product_scaled, decimal_scaled};

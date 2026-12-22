@@ -1,5 +1,7 @@
 #[path = "../affine.rs"]
 mod affine;
+#[path = "../affine3.rs"]
+mod affine3;
 #[path = "../affine_extremes.rs"]
 mod affine_extremes;
 #[path = "../affine_parts.rs"]

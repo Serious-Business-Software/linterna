@@ -12600,3 +12600,15 @@ First failing test: `crates/fixed/tests/quat_interp.rs` (`CARGO_INCREMENTAL=0 ca
 Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`92 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 92 lines (`quat_interp.rs` +91, `lib.rs` +1).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [D3-5] Add saturating Affine3 3D transforms and inverse
+
+Plan: add `Affine3` (`cols: [Vec3Fx; 3]`, `translation: Vec3Fx`) in `crates/fixed/src/affine3.rs` and re-export it from `crates/fixed/src/lib.rs`, implementing `IDENTITY`, `Default`, `from_trs`/`from_trs_c`, `then`/`then_c`, `apply`/`apply_c`, `apply_vector`/`apply_vector_c`, exact Q48.48 `det_raw`, and `inverse`/`inverse_c` via `i128` cofactors, `floor_div`, and `Sat::narrow_wide`.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/affine3.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- affine3::`), failing to compile on `feat/3d-roadmap` (`b6f693464ad1`) with `error[E0432]: unresolved import fixed::Affine3`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`95 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 172 lines (`affine3.rs` +170, `lib.rs` +2).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
