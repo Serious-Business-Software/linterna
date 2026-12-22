@@ -509,6 +509,7 @@ fn character3d_climbs_stairs_rides_platforms_and_slides_steep_slopes() {
 **Interfaces:**
 - Consumes: `linterna::physics3d::*`, `netplay::sync_test`
 - Produces:
+  - `"physics3d"` feature enabled on `linterna` and `netplay = { path = "../netplay" }` added under `[dev-dependencies]` in `crates/samples/Cargo.toml`
   - `Arena3d` upgraded with `FixedPhysics3d`, `move_character_3d` over stairs/ramps, knockable dynamic physics crates, `NETPLAY = Netplay::players(2, 2)`, and `spatial_3d` collider reporting
 - Gate flag: `--allow-protected-edits crates/samples/Cargo.toml`
 

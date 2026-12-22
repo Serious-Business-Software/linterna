@@ -36,8 +36,8 @@
 - Modify: `crates/render_core/src/game_frame.rs`, `crates/render_core/src/lib.rs`
 - Create: `crates/render/src/d3/mod.rs`, `crates/render/src/d3/pipelines.rs`, `crates/render/src/d3/shaders.wgsl`, `crates/render/src/d3/shadow.wgsl`, `crates/render/src/d3/billboard.wgsl`, `crates/render/src/d3/tonemap.wgsl`, `crates/render/src/d3/terrain.rs`, `crates/render/src/d3/aov.rs`
 - Modify: `crates/render/src/compose.rs`, `crates/render/src/capture.rs`, `crates/render/src/lib.rs`
-- Modify: `crates/runtime/src/input/state.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`, `crates/web/src/player.rs`
-- Modify: `crates/linterna/src/lib.rs`
+- Modify: `crates/runtime/src/input/mod.rs`, `crates/runtime/src/input/desktop/mod.rs`, `crates/runtime/src/input/desktop/window.rs`, `crates/runtime/src/input/state.rs`, `crates/runtime/src/rewind.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`
+- Modify: `crates/web/src/player.rs`, `crates/linterna/src/lib.rs`, `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`
 - Create: `crates/samples/src/tactics_25d.rs`, `crates/samples/src/arena_3d.rs`, `crates/samples/src/bin/tactics_25d.rs`, `crates/samples/src/bin/arena_3d.rs`
 
 ---
@@ -57,7 +57,7 @@
   - `pub struct ModelPack { pub blobs: &'static [&'static [u8]] }`, `#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct Mesh3dId { pub pack: &'static ModelPack, pub index: u16 }`
   - `pub struct Pose3d { pub pos: WorldPos3, pub rot: QuatFx }`, `Primitive3d`, `AlphaMode3d`, `Shading3d`, `Material3d`, `BillboardMode`, `Light3dKind`, `Sky3d`, `Fog3d`, `Tonemap3d`, `Environment3d`
   - `pub enum DrawItem3d { Primitive { .. }, Mesh { pose, scale, mesh: Mesh3dId, submesh: Option<u16>, material_override, cast_shadows }, SkinnedMesh { pose, scale, mesh: Mesh3dId, submesh_mask: u64, skin_pose: SkinPoseId, morph_weights: MorphWeightsId, material_override, cast_shadows }, Billboard { .. }, TileExtrusion { .. }, HeightField { .. }, Light { .. } }`
-  - `pub struct DrawList3d` (`pub const EMPTY: DrawList3d`, `new`, `clear`, `is_empty`, `set_camera(Camera3d)`, `add_camera(Camera3d)` up to 4 viewports, `cameras(&self) -> &[Camera3d]`, `set_environment(Environment3d)`, `push`, `push_snapped`, `push_skin_pose(&mut self, &[Affine3]) -> SkinPoseId`, `push_morph_weights(&mut self, &[(u16, Fx)]) -> MorphWeightsId`, `items`)
+  - `pub struct DrawList3d` (`pub const EMPTY: DrawList3d`, `new`, `clear`, `is_empty`, `set_camera(Camera3d)`, `add_camera(Camera3d)` up to 4 viewports, `cameras(&self) -> &[Camera3d]`, `set_environment(Environment3d)`, `push(&mut self, id: u32, item: DrawItem3d)` storing `(id, false, item)`, `push_snapped(&mut self, id: u32, item: DrawItem3d)` storing `(id, true, item)`, `push_skin_pose(&mut self, &[Affine3]) -> SkinPoseId`, `push_morph_weights(&mut self, &[(u16, Fx)]) -> MorphWeightsId`, `items(&self) -> &[(u32, bool, DrawItem3d)]`)
   - Default bodies on `Game::{view, draw, draw_3d, draw_3d_with, ghost_3d}`
 
 - [ ] **Step 1: Write failing test `crates/game/tests/draw_3d_api.rs` and append `mod draw_3d_api` to `crates/game/tests/suite/main.rs`**
@@ -139,7 +139,7 @@ git commit -m "[R3-1] Add game::d3 draw list types and pure-3D Game trait defaul
   - `pub enum PointerMode3d { ViewPlane { viewport: Viewport }, LockedLook }`
   - `pub struct LookTracker` (derives `Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema`) with `reset(&mut self)`, `hash_into(&self, h: &mut StateHasher)`, and deterministic `step(&mut self, inputs: &Inputs, slot: usize, stick_turn_per_sec: Angle, tick_rate: u32) -> [i64; 2]` (`[d_yaw, d_pitch]` in signed `Angle` units, where `+dx` right produces negative `+Y` yaw delta so `QuatFx::from_axis_angle(Vec3Fx::Y, ...)` turns `-Z` right toward `+X`)
   - `pub struct SpatialWorld3d` (`ColliderRole3d`, `SpatialShape3d`, `SpatialBody3d`, `Landmark3d`, `NavTri3d`) and `Game::{pointer_3d, spatial_3d}`
-  - `Shell<G>` forwarding of `draw_3d`, `draw_3d_with`, `spatial_3d`, and `ghost_3d` while playing, plus `Shell::pointer_3d` returning `None` outside `ShellPhase::Playing`
+  - `Shell<G>` forwarding of `draw_3d`, `draw_3d_with`, `spatial_3d`, and `ghost_3d` during `ShellPhase::Playing | ShellPhase::Replaying` (matching `Shell::draw_on` so replaying a finished run renders the 3D scene beneath the `"REPLAY"` overlay), plus `Shell::pointer_3d` forwarding only during `ShellPhase::Playing` (returning `None` on `Title`, `Paused`, `Replaying`, `Settings`, and `Ended`)
 
 - [ ] **Step 1: Write failing test `crates/game/tests/camera_and_pointer_3d.rs` and append `mod camera_and_pointer_3d` to `crates/game/tests/suite/main.rs`**
 
@@ -190,6 +190,8 @@ fn look_tracker_snaps_first_sample_and_turns_right_handed() {
     assert_eq!(tracker.step(&inputs, 0, Angle::QUARTER_TURN, 60), [0, 0]);
 }
 ```
+
+Also include `shell_forwards_draw_3d_while_playing_and_replaying_and_unlocks_pointer_outside_playing` in `camera_and_pointer_3d.rs`, stepping a `Shell<ThreeDTestGame>` from `Title -> Playing -> Ended -> Replaying` and asserting `draw_3d` emits items in both `Playing` and `Replaying` while `Shell::pointer_3d` is `Some(...)` only in `Playing`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -610,11 +612,11 @@ git commit -m "[R3-9] Add cached 3D TileExtrusion and HeightField terrain render
   - `pub struct DepthReadback { pub image: RgbaImage, pub depth_metres: Vec<f32>, pub near: f32, pub far: f32 }`
   - `pub struct IdReadback { pub image: RgbaImage, pub ids: Vec<Option<u32>> }`
   - `Capturer::{capture_pass_3d, capture_depth_3d, capture_ids_3d}` and deterministic `draw_id_to_rgb(id: u32) -> [u8; 3]`
-  - Non-clearing `wgpu::LoadOp::Load` 2D `Space::Screen` HUD/UI/text overlay pass in `Composer`/`SpriteRenderer` preserving the tonemapped 3D scene beneath it
+  - Non-clearing `wgpu::LoadOp::Load` 2D `Space::Screen` HUD/UI/text overlay pass in `Composer`/`SpriteRenderer` preserving the tonemapped 3D scene beneath it, and skipping `Pass::Camera` (and 2D `Lighting::record` ambient multiplication) whenever `frame.has_3d()` and 2D `Space::World` is empty so `Game::ambient < 255` never double-darkens the tonemapped 3D colour buffer
 
 - [ ] **Step 1: Write failing test `crates/render/tests/d3_hud_and_aovs.rs` and append `mod d3_hud_and_aovs` to `crates/render/tests/suite/main.rs`**
 
-Include `empty_3d_list_keeps_2d_capture_byte_identical`, assert a `Space::Screen` HUD rectangle + text label composites over a 3D box without clearing the 3D box pixels around the HUD, and assert all four diagnostic passes (`Depth` metric `4.0 +- 0.02` m, `ObjectId` `Some(42)`, `WorldNormal` `+Z` `[128, 128, 255]`, and `Wireframe` lit edges / dark interior on WebGL2-portable `LineList`) read back accurately.
+Include `empty_3d_list_keeps_2d_capture_byte_identical`, assert a `Space::Screen` HUD rectangle + text label composites over a 3D box with `frame.ambient = 64` without clearing or 2D-ambient-darkening the 3D box pixels around the HUD, and assert all four diagnostic passes (`Depth` metric `4.0 +- 0.02` m, `ObjectId` `Some(42)`, `WorldNormal` `+Z` `[128, 128, 255]`, and `Wireframe` lit edges / dark interior on WebGL2-portable `LineList`) read back accurately.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -623,7 +625,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement 3D+2D HUD composition in `compose.rs` and `d3/aov.rs` diagnostic passes**
 
-Encode `ObjectId` in an unblended `Rgba8Unorm` pass (`id == 0` reserved/encoded via alpha=255 flag so `DrawId(0)` distinguishes cleanly from sky `alpha = 0`), and linear camera-Z depth into `Rgba8Unorm` 24-bit fixed-point `(depth - near) / (far - near)` so `capture_depth_3d` works identically on WebGL2 and headless lavapipe without float readback extensions.
+Encode `ObjectId` in an unblended `Rgba8Unorm` pass (`id == 0` encoded via `alpha = 255` flag so draw ID `0` distinguishes cleanly from sky `alpha = 0`), and linear camera-Z depth into `Rgba8Unorm` 24-bit fixed-point `(depth - near) / (far - near)` so `capture_depth_3d` works identically on WebGL2 and headless lavapipe without float readback extensions.
 
 - [ ] **Step 4: Run ALL `render` tests to verify zero 2D regressions**
 
@@ -639,26 +641,28 @@ git commit -m "[R3-10] Composite 2D HUD over 3D frames and add Depth/Normal/Obje
 
 ---
 
-### Task 13: Desktop and Mobile `runtime` Wiring (`draw_3d` and `PointerMode3d`) (`[R3-11a]`)
+### Task 13: Desktop and Mobile `runtime` Wiring (`draw_3d`, `Rewind::draw_3d_on`, and `PointerMode3d`) (`[R3-11a]`)
 
 **Files:**
-- Modify: `crates/runtime/src/input/state.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`
+- Modify: `crates/runtime/src/input/mod.rs`, `crates/runtime/src/input/desktop/mod.rs`, `crates/runtime/src/input/desktop/window.rs`, `crates/runtime/src/input/state.rs`, `crates/runtime/src/rewind.rs`, `crates/runtime/src/game_runner.rs`, `crates/runtime/src/plans.rs`, `crates/runtime/src/screenshot.rs`, `crates/runtime/src/clip.rs`
 - Test: `crates/runtime/tests/pointer_mode_3d.rs`
 
 **Interfaces:**
-- Consumes: `Game::draw_3d_with`, `Game::pointer_3d`, `PointerMode3d`, `GameFrame`
+- Consumes: `Game::{draw_3d_with, pointer_3d, ghost_3d}`, `PointerMode3d`, `GameFrame`, `winit::event::DeviceEvent::MouseMotion`
 - Produces:
-  - Double-buffered `DrawList3d` (`prev_3d`, `curr_3d`) in `GameRunner`, `plans`, `Screenshots`, and `clip`
-  - `PointerMode3d::ViewPlane { viewport }` aspect-scaled coordinate conversion and `PointerMode3d::LockedLook` monotonic `WorldPos` accumulator (retaining accumulator state across `Shell` pause / modal `UiTree` transitions and omitting `mouse` when unlocked in `LockedLook` so unpausing never jumps!)
+  - `Plans::frame_3d` pairing `[&DrawList; 2]` and `[&DrawList3d; 2]` while keeping `Plans::frame` untouched (preserving frozen `crates/runtime/tests/runner_frames_carry_the_plan.rs`)
+  - Double-buffered `DrawList3d` (`prev_3d`, `curr_3d`) in `GameRunner`, `Screenshots`, and `clip`
+  - `Rewind::shows` checking `G::ghost` or `G::ghost_3d`, plus `Rewind::draw_3d_on(&self, out: &mut DrawList3d)` rendering a translucent 3D ghost sphere marker at `G::ghost_3d`
+  - Raw desktop `DeviceEvent::MouseMotion` plumbing (`ApplicationHandler::device_event` on `GameRunner<G>`, gated on window focus + active cursor grab with `CursorGrabMode::Locked` -> `Confined` fallback when `ExternalError::NotSupported`), `PointerMode3d::ViewPlane { viewport }` aspect-scaled coordinate conversion, and `PointerMode3d::LockedLook` monotonic `WorldPos` accumulator (retaining accumulator state across `Shell` pause / modal `UiTree` transitions and omitting `mouse` when unlocked in `LockedLook` so unpausing never jumps)
 
 - [ ] **Step 1: Write failing test `crates/runtime/tests/pointer_mode_3d.rs`**
 
-Assert `ViewPlane` maps cursor pixel `(960, 180)` on a `1280x720` full viewport to `(Fx::ratio(8, 9), Fx::ratio(1, 2))`, and `LockedLook -> Shell Pause (cursor click at 640, 280) -> Resume` produces `[0, 0]` `LookTracker` jump on the first resumed playing tick.
+Assert `Plans::frame_3d` carries both 2D and 3D lists while `Plans::frame` stays unchanged, `Rewind::draw_3d_on` emits a 3D ghost sphere when `G::ghost_3d` is `Some`, `ViewPlane` maps cursor pixel `(960, 180)` on a `1280x720` full viewport to `(Fx::ratio(8, 9), Fx::ratio(1, 2))`, and `LockedLook -> raw MouseMotion delta -> Shell Pause (cursor click at 640, 280) -> Resume` produces `[0, 0]` `LookTracker` jump on the first resumed playing tick.
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --test pointer_mode_3d`, expect FAIL**
-- [ ] **Step 3: Implement `runtime` 3D list double-buffering and `PointerMode3d` state machine (`<= 230` lines)**
+- [ ] **Step 3: Implement `Plans::frame_3d`, `Rewind::draw_3d_on`, raw `DeviceEvent::MouseMotion` grab plumbing, and `PointerMode3d` state machine (`<= 270` lines)**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime && cargo check -p runtime --no-default-features`, expect PASS**
-- [ ] **Step 5: Commit `[R3-11a] Wire DrawList3d and monotonic PointerMode3d in crates/runtime`**
+- [ ] **Step 5: Commit `[R3-11a] Wire Plans::frame_3d, Rewind::draw_3d_on, and desktop LockedLook in runtime`**
 
 ---
 
@@ -669,14 +673,14 @@ Assert `ViewPlane` maps cursor pixel `(960, 180)` on a `1280x720` full viewport 
 - Test: `crates/linterna/tests/screenshot_3d.rs`, `crates/linterna/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `Game::draw_3d_with`, `Game::pointer_3d`, `PointerMode3d`
+- Consumes: `Game::draw_3d_with`, `Game::pointer_3d`, `PointerMode3d`, `Plans::frame_3d`
 - Produces:
-  - Browser Pointer Lock + touch-drag `PointerMode3d` and double-buffered `DrawList3d` in `crates/web/src/player.rs`
+  - Browser Pointer Lock + touch-drag `PointerMode3d`, `Rewind::draw_3d_on`, and double-buffered `DrawList3d` in `crates/web/src/player.rs`
   - `linterna::d3` and `linterna::prelude::{Camera3d, DrawItem3d, DrawList3d, LookTracker, Material3d, Mesh3dId, ModelPack, PointerMode3d, Pose3d, Primitive3d, Projection3d, QuatFx, Vec3Fx, WorldPos3}`
 
 - [ ] **Step 1: Write failing test `crates/linterna/tests/screenshot_3d.rs` and append `mod screenshot_3d` to `crates/linterna/tests/suite/main.rs`**
 
-Build a minimal 3D `Game` using only `linterna::prelude::*` (`Camera3d`, `DrawList3d`, `DrawItem3d::Primitive`, `LookTracker`, `PointerMode3d`), capture a frame via `linterna::Screenshots`, and assert non-background lit 3D pixels composite cleanly beneath a 2D `Space::Screen` label.
+Build a minimal 3D `Game` using only `linterna::prelude::*` (`Camera3d`, `DrawList3d`, `DrawItem3d::Primitive`, `LookTracker`, `PointerMode3d`), capture a frame via `linterna::screenshot::Screenshots`, and assert non-background lit 3D pixels composite cleanly beneath a 2D `Space::Screen` label.
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna --test linterna_tests -- screenshot_3d::`, expect FAIL**
 - [ ] **Step 3: Implement `web/src/player.rs` 3D wiring and `linterna/src/lib.rs` re-exports (`<= 180` lines)**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p linterna -p web && cargo check -p web --target wasm32-unknown-unknown && cargo check -p linterna --no-default-features`, expect PASS**
@@ -684,7 +688,29 @@ Build a minimal 3D `Game` using only `linterna::prelude::*` (`Camera3d`, `DrawLi
 
 ---
 
-### Task 15: Playable 2.5D Tactics and 3D Arena Samples (`[R3-12]`)
+### Task 15: Online Rollback Window and Web Online 3D Wiring (`[R3-11c]`)
+
+**Files:**
+- Modify: `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`
+- Test: `crates/app/tests/online_window_3d_frame.rs`, `crates/app/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `Game::draw_3d`, `Plans::frame_3d`, `DrawList3d`
+- Produces:
+  - Double-buffered `[DrawList3d; 2]` + `Plans::frame_3d` presentation in `crates/app/src/online_window.rs` and `crates/web/src/online/play.rs` so windowed and browser rollback multiplayer games (`linterna online`) draw 3D scenes identically to local play (`<= 120` lines)
+
+- [ ] **Step 1: Write failing test `crates/app/tests/online_window_3d_frame.rs` and append `mod online_window_3d_frame` to `crates/app/tests/suite/main.rs`**
+
+Assert stepping a rollback `OnlineMatch` on a minimal 3D `Game` and building the online runner's `GameFrame` populates `frame.has_3d() == true` with the active `Camera3d` and 3D items.
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p app --test app_tests -- online_window_3d_frame::`, expect FAIL**
+- [ ] **Step 3: Wire `[DrawList3d; 2]` and `Plans::frame_3d` into `crates/app/src/online_window.rs` and `crates/web/src/online/play.rs`**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p app -p web && cargo check -p web --target wasm32-unknown-unknown && cargo check -p app --no-default-features`, expect PASS**
+- [ ] **Step 5: Commit `[R3-11c] Wire double-buffered DrawList3d into desktop and web online rollback runners`**
+
+---
+
+### Task 16: Playable 2.5D Tactics and 3D Arena Samples (`[R3-12]`)
 
 **Files:**
 - Create: `crates/samples/src/tactics_25d.rs`, `crates/samples/src/arena_3d.rs`, `crates/samples/src/bin/tactics_25d.rs`, `crates/samples/src/bin/arena_3d.rs`

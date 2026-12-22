@@ -23,7 +23,7 @@
 - `Vec3Fx::length` and `Vec3Fx::cross` at `Fx(i32::MIN)` / `Fx(i32::MAX)`: `i32::MIN.wrapping_abs()` overflows signed 32-bit if not widened to `i64`/`i128` first; pinned in Task 1 (`vec3_extremes_do_not_panic_or_wrap_length`).
 - `WorldPos3::rebase` and `WorldPos::to_3d` with negative local offsets (`-0.25` units) and chunk boundary crossings: arithmetic shift must floor into `chunk - 1` with `local` in `0..1024`, and `to_3d(e).ground_2d()` must round-trip negative coordinates; pinned in Task 2 (`world3_negative_rebase_and_ground_roundtrip`).
 - Antipodal quaternions `q` and `-q` in `QuatFx`: must canonicalize to the exact same bit pattern (`w > 0`, or first non-zero `x, y, z > 0` when `w == 0`) so state hashes and `slerp` shortest-arc paths never flip; pinned in Task 3 (`quat_canonicalizes_antipodal_and_zero_w_ties`).
-- Near-parallel and 180-degree opposite endpoints in `QuatFx::slerp`: `dot` near `1` must avoid `0 / 0`, and opposite vectors in `QuatFx::look_rotation` (`forward = +Z, up = +Y`) must choose a deterministic orthogonal axis without returning zero; pinned in Tasks 3 and 4 (`look_rotation_handles_parallel_up_and_opposite_forward`, `quat_slerp_handles_collinear_and_antipodal_inputs`).
+- Near-parallel and 180-degree 3D rotations in `QuatFx::slerp`: `cos_half_q30` near `1 << 30` delegates to `nlerp` to avoid `0 / 0`, `cos_half_q30 == 0` (`theta_half == Angle::QUARTER_TURN`, a 180-degree 3D rotation around `to`'s axis) interpolates along `to`'s exact great circle on `S^3` without substituting an arbitrary perpendicular axis, and opposite vectors in `QuatFx::look_rotation` (`forward = +Z, up = +Y`) choose a deterministic orthogonal axis without returning zero; pinned in Tasks 3 and 4 (`look_rotation_handles_parallel_up_and_opposite_forward`, `quat_slerp_handles_collinear_and_antipodal_inputs`).
 - IEEE-754 negative zero (`0x8000_0000`), tiny subnormals (`0x0000_0001`), `-32768.0` (`0xC700_0000` -> `Fx(i32::MIN)`), `NaN`, `+-Inf`, and ties-to-even midpoint rounding (`0x3700_0000` = `2^-17` = 0.5 Q16.16 ulp, `0x37C0_0000` = `3 * 2^-17` = 1.5 Q16.16 ulp): must never panic on wide right shifts, silently saturate `NaN`/`Inf`, or bias midpoint rounding; pinned in Task 7 (`ieee754_rejects_non_finite_and_rounds_ties_to_even`).
 
 ## File Structure
@@ -290,10 +290,13 @@ fn quat_slerp_handles_collinear_and_antipodal_inputs() {
     let over_unit = QuatFx::from_q30_normalized(759_250_125, 759_250_125, 0, 0);
     assert_eq!(over_unit.angle_between(over_unit), Angle::ZERO);
     assert_eq!(over_unit.slerp(over_unit, Fx::ratio(1, 2)), over_unit);
-    // 180-degree rotation around Y: midpoint must be 90 degrees, never NaN or zero.
-    let half = QuatFx::from_axis_angle(Vec3Fx::Y, Angle::HALF_TURN);
-    let mid = QuatFx::IDENTITY.slerp(half, Fx::ratio(1, 2));
-    assert!((mid.angle_between(QuatFx::IDENTITY).to_degrees_fx().raw() - Fx::from_int(90).raw()).abs() <= 64);
+    // 180-degree 3D rotations (cos_half_q30 == 0, theta_half == 90deg on S^3) must preserve the exact rotation axis of `to`.
+    for axis in [Vec3Fx::Y, Vec3Fx::Z] {
+        let half = QuatFx::from_axis_angle(axis, Angle::HALF_TURN);
+        let mid = QuatFx::IDENTITY.slerp(half, Fx::ratio(1, 2));
+        let expected_quarter = QuatFx::from_axis_angle(axis, Angle::QUARTER_TURN);
+        assert!(mid.angle_between(expected_quarter).to_degrees_fx() <= Fx::ratio(1, 50));
+    }
 }
 ```
 
@@ -304,7 +307,7 @@ Expected: FAIL to compile (`slerp`, `nlerp`, `angle_between` missing).
 
 - [ ] **Step 3: Implement `nlerp`, `slerp`, and `angle_between`**
 
-Clamp `t` to `0..=Fx::ONE`. Compute raw Q4.60 `dot_q60: i128 = sum(a_i as i128 * b_i as i128)`; if `dot_q60 < 0`, negate `to`'s raw `[i32; 4]` components for shortest-arc blending (before final canonical re-normalization). Clamp `abs_dot_q60 = dot_q60.abs().min(1i128 << 60)` so rounded unit norms slightly above `1 << 60` never underflow, derive `cos_half_q30 = ((abs_dot_q60 + (1 << 29)) >> 30).min(1 << 30) as i32`, and compute `sin_half_q30 = isqrt_u128((1u128 << 60).saturating_sub((cos_half_q30 as u128).pow(2))) as i32`. Compute `theta_half = Angle::atan2(Fx(sin_half_q30), Fx(cos_half_q30))` (note `Angle::atan2` normalizes its two Q16.16/Q30 ratio arguments homogeneously). When `cos_half_q30 > (1 << 30) - (1 << 18)` (within ~0.09 degrees), delegate to `nlerp`; when `cos_half_q30 == 0` (exact 180-degree opposite endpoints), pick a deterministic orthogonal unit quaternion perpendicular to `self`; otherwise blend weights `sin((1 - t) * theta_half)` and `sin(t * theta_half)` via `Angle::sin` and normalize via `from_q30_wide`.
+Clamp `t` to `0..=Fx::ONE`. Compute raw Q4.60 `dot_q60: i128 = sum(a_i as i128 * b_i as i128)`; if `dot_q60 < 0`, negate `to`'s raw `[i32; 4]` components for shortest-arc blending (so antipodal `-self` becomes `+self` with `cos_half_q30 == 1 << 30`, while a 180-degree 3D rotation around a specific axis has `cos_half_q30 == 0`, `theta_half == Angle::QUARTER_TURN`, and `sin(theta_half) == Fx::ONE`). Clamp `abs_dot_q60 = dot_q60.abs().min(1i128 << 60)` so rounded unit norms slightly above `1 << 60` never underflow, derive `cos_half_q30 = ((abs_dot_q60 + (1 << 29)) >> 30).min(1 << 30) as i32`, and compute `sin_half_q30 = isqrt_u128((1u128 << 60).saturating_sub((cos_half_q30 as u128).pow(2))) as i32`. When `cos_half_q30 > (1 << 30) - (1 << 18)` (within ~0.09 degrees), delegate to `nlerp`; otherwise compute `theta_half = Angle::atan2(Fx(sin_half_q30), Fx(cos_half_q30))` (non-singular across `theta_half in (0, Angle::QUARTER_TURN]`, preserving `to`'s exact rotation axis even when `cos_half_q30 == 0`), blend weights `sin((1 - t) * theta_half)` and `sin(t * theta_half)` via `Angle::sin`, and normalize via `from_q30_wide`.
 
 - [ ] **Step 4: Run tests and clippy**
 
@@ -620,13 +623,31 @@ git commit -m "[D3-G] Pre-register 3D simulation crates in FLOAT_FREE_CRATES"
 - [ ] **Step 1: After `[D3-G]` is fast-forwarded to `develop`, write failing test `xtask/tests/gate_epoch_d3_sim_crates.rs` and append `mod gate_epoch_d3_sim_crates` to `xtask/tests/suite/main.rs`**
 
 ```rust
+use std::path::Path;
+use std::process::Command;
 use xtask::gate::remote::GATE_EPOCH;
 
 #[test]
 fn gate_epoch_includes_d3_float_free_registration() {
     // Replace with the exact 40-hex merged SHA of [D3-G] on develop:
     const D3_G_MERGE_SHA: &str = "<D3_G_SHA>";
-    assert_eq!(GATE_EPOCH, D3_G_MERGE_SHA);
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut cmd = Command::new("git");
+    for (k, _) in std::env::vars_os() {
+        if k.to_string_lossy().starts_with("GIT_") {
+            cmd.env_remove(&k);
+        }
+    }
+    let ancestor = cmd
+        .arg("-C")
+        .arg(root)
+        .args(["merge-base", "--is-ancestor", D3_G_MERGE_SHA, GATE_EPOCH])
+        .output()
+        .unwrap();
+    assert!(
+        ancestor.status.success(),
+        "D3-G ({D3_G_MERGE_SHA}) must be an ancestor of GATE_EPOCH ({GATE_EPOCH})"
+    );
 }
 ```
 

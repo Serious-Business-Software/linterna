@@ -14,14 +14,14 @@
 
 - Prerequisites: Tracks 1 (including `D3-G` + `GATE_EPOCH` bump), 2, and 3 merged to `develop`.
 - Zero new third-party crates; `assets3d` contains zero `f32`/`f64` tokens (uses `fixed::ieee754_u32_to_fx` / `ieee754_u32_to_q30` for simulation extracts, and stores GPU vertex float words as `u32` IEEE-754 bit patterns!).
-- **Arcilla `.glb` contract:** Default model rest-front when `extras.renderForward` is absent is `+Z` (Khronos glTF 2.0 Section 3.4 & Arcilla `ForwardAxis::PositiveZ`), baked once into Linterna `-Z` forward at pack/import time; support up to 256 authored morph targets per mesh (including `TANGENT` deltas); fail hard on unknown `extensionsRequired`; cleanly degrade optional `extensionsUsed` (`KHR_materials_ior`, `clearcoat`, `transmission`, `sheen`, `KHR_lights_punctual`, `TEXCOORD_1`).
+- **Arcilla `.glb` contract:** Default model rest-front when `extras.renderForward` is absent is `+Z` (Khronos glTF 2.0 Section 3.4 & Arcilla `ForwardAxis::PositiveZ`), baked once into Linterna `-Z` forward at pack/import time; support indexed and non-indexed (`primitive.indices` omitted when `vertex_count % 3 == 0`) `TRIANGLES` primitives, `skeleton_path` wrapper chains, `primitive.extras.{renderPartName, renderPartOrder}`, and up to 256 authored morph targets per mesh (dense, omitted-`bufferView` zero, and `accessor.sparse` `5121`/`5123`/`5125` deltas including `TANGENT`); fail hard on unknown `extensionsRequired`; cleanly degrade optional `extensionsUsed` (`KHR_materials_ior`, `specular`, `clearcoat`, `transmission`, `sheen`, `KHR_lights_punctual`, `TEXCOORD_1`, plus any non-required `extensionsUsed` entry when `strict_extensions` is false).
 - Every step changes at most **300 lines** of non-test source. No em dashes or emojis.
 
 ## Review Focus
 
 - Malformed or hostile `.glb` inputs (truncated BIN chunk, `byteOffset + byteLength` integer overflow in `u32`/`usize`, out-of-bounds indices, cyclic node hierarchy, non-unit quaternions, `NaN` vertex positions): must fail cleanly with typed `Asset3dError` and never panic or OOM; pinned in Tasks 1 and 2 (`glb_validator_rejects_overflowing_accessors_cycles_and_nan_vertices`).
 - Rest-forward `+Z` -> `-Z` normalization across vertices, normals, tangents (`tangent.w` handedness preserved!), `node.extras.renderLandmark` + `node.matrix` sockets, and collider children: a character authored facing `+Z` with a right-hand weapon socket at `(+0.4, 1.0, +0.2)` must face `-Z` at `QuatFx::IDENTITY` with its right-hand socket at `(-0.4, 1.0, -0.2)` (180-degree `+Y` turn, determinant `+1`, never a mirror reflection!); pinned in Task 3 (`rest_forward_normalization_rotates_without_mirroring_handedness`).
-- Arcilla `.glb` files carrying `extensionsUsed: ["KHR_materials_ior", "KHR_materials_clearcoat", "KHR_lights_punctual"]`, `TEXCOORD_1`, and 24 morph targets (`mesh.extras.targetNames`) with `TANGENT` deltas: must import cleanly without failing, whereas `extensionsRequired: ["EXT_meshopt_compression"]` fails loudly naming `"EXT_meshopt_compression"`; pinned in Task 4 (`arcilla_extensions_and_256_morph_targets_import_while_unknown_required_fails`).
+- Arcilla `.glb` files carrying `extensionsUsed: ["KHR_materials_ior", "KHR_materials_specular", "KHR_materials_clearcoat", "KHR_lights_punctual"]`, `TEXCOORD_1`, non-indexed `TRIANGLES` primitives, and 24 morph targets (`mesh.extras.targetNames`) encoded across dense, omitted-`bufferView` zero, and `accessor.sparse` delta accessors with `TANGENT` deltas: must import cleanly without failing, whereas `extensionsRequired: ["EXT_meshopt_compression"]` fails loudly naming `"EXT_meshopt_compression"`; pinned in Task 4 (`arcilla_extensions_and_256_morph_targets_import_while_unknown_required_fails`).
 - Submesh partitioning when a character skin references 90 bones: triangles straddling >64 bones must partition into `<= 64`-bone draw submeshes with remapped `JOINTS_0` (`0..64`) so every submesh draws identically without exceeding WebGL2 uniform limits; pinned in Task 6 (`skin_partitioner_splits_90_bone_mesh_into_valid_64_bone_batches`).
 - `+Y`-up tangent-space normal map orientation and `KHR_texture_transform` UV scale/offset/rotation: lighting a `.glb` quad from `+X` vs `+Y` must brighten the `+R` and `+G` normal-map slopes respectively (matching Arcilla's `flip_normal_y` GLB convention); pinned in Task 8 (`pbr_normal_map_and_uv_transform_match_gltf_plus_y_convention`).
 
@@ -64,7 +64,7 @@ fn glb_wire_rejects_bad_magic_and_truncated_chunk_lengths() {
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d`, expect FAIL**
-- [ ] **Step 3: Implement `wire.rs` (12-byte GLB header `0x46546C67`, version 2, checked `usize` chunk slicing) and `schema.rs` (`GlbJsonRoot` structs including `asset.extras`, `scene.extras`, `node.matrix`, `node.extras`, and `mesh.extras`)**
+- [ ] **Step 3: Implement `wire.rs` (12-byte GLB header `0x46546C67`, version 2, checked `usize` chunk slicing) and `schema.rs` (`GlbJsonRoot` structs including `asset.extras`, `scene.extras`, `node.matrix`, `node.extras`, `mesh.extras`, `primitive.indices: Option<u32>`, `primitive.extras` (`renderPartName`, `renderPartOrder`), `accessor.buffer_view: Option<u32>`, and `accessor.sparse: Option<GlbAccessorSparse>`)**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d && cargo clippy -p assets3d --all-targets -- -D warnings`, expect PASS**
 - [ ] **Step 5: Commit `[A3-1a] Create crates/assets3d with clean-room GLB chunk parser and JSON schema`**
 
@@ -81,7 +81,7 @@ fn glb_wire_rejects_bad_magic_and_truncated_chunk_lengths() {
 - Consumes: `RawGlbChunks`, `fixed::ieee754_u32_to_fx`
 - Produces:
   - `pub struct ParsedGlb<'a> { pub root: GlbJsonRoot, pub bin: &'a [u8] }`
-  - `pub fn parse_and_validate_glb(bytes: &[u8]) -> Result<ParsedGlb<'_>, Asset3dError>` checking `byteOffset + byteLength` via `checked_add`, triangle index bounds, node parent DAG acyclicity, unit quaternion bounds, and finite `POSITION` words (`<= 220` lines)
+  - `pub fn parse_and_validate_glb(bytes: &[u8]) -> Result<ParsedGlb<'_>, Asset3dError>` checking `byteOffset + byteLength` via `checked_add` on dense and `accessor.sparse` (`indices` `5121`/`5123`/`5125` and `values`) bufferViews, omitted-`bufferView` zero-initialized accessors, sparse index `< accessor.count`, indexed triangle index bounds and non-indexed `TRIANGLES` (`primitive.indices == None` requiring `vertex_count > 0 && vertex_count % 3 == 0`), node parent DAG acyclicity, unit quaternion bounds, and finite `POSITION` words (`<= 240` lines)
 
 - [ ] **Step 1: Write failing test `crates/assets3d/tests/glb_validation.rs`**
 
@@ -89,7 +89,8 @@ Build minimal two-chunk GLB byte vectors via a test helper `pack_test_glb(json: 
 - `Err(Asset3dError::BufferBoundsOverflow)` when `bufferViews[0]` has `byteOffset: u32::MAX - 4` and `byteLength: 16`
 - `Err(Asset3dError::NodeCycle)` when `nodes[0].children == [1]` and `nodes[1].children == [0]`
 - `Err(Asset3dError::NonFiniteVertex)` when a `POSITION` accessor contains quiet-NaN word `0x7FC0_0000`
-- `Err(Asset3dError::IndexOutOfBounds)` when a triangle `INDICES` accessor references vertex index `4` on a 3-vertex mesh
+- `Err(Asset3dError::IndexOutOfBounds)` when a triangle `INDICES` accessor references vertex index `4` on a 3-vertex mesh or an `accessor.sparse` index equals `accessor.count`
+- `Ok(_)` on a valid non-indexed `TRIANGLES` primitive (`indices` omitted, 3 vertices) and `Err(Asset3dError::InvalidTriangleCount)` when `indices` is omitted on a 4-vertex `TRIANGLES` primitive
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d --test glb_validation`, expect FAIL**
 - [ ] **Step 3: Implement `validate.rs`**
@@ -109,9 +110,9 @@ Build minimal two-chunk GLB byte vectors via a test helper `pack_test_glb(json: 
 - Consumes: `ParsedGlb`, `fixed::{Aabb3, Affine3, Fx, QuatFx, Vec3Fx, ieee754_u32_to_fx, ieee754_u32_to_q30}`
 - Produces:
   - `pub enum AuthoredForward { PosZ, NegZ, PosX, NegX }` (read from `asset.extras["renderForward"]` and `scenes[active_scene].extras["renderForward"]`, failing with `Asset3dError::ConflictingForward` if both exist and disagree, defaulting to `PosZ` when omitted)
-  - Float-free decomposition of both node TRS (`translation`/`rotation`/`scale`) and 16-float column-major `node.matrix` arrays into `(Vec3Fx, QuatFx, Vec3Fx)`
+  - Float-free decomposition of both node TRS (`translation`/`rotation`/`scale`) and 16-float column-major `node.matrix` arrays across full node ancestor chains (handling Arcilla `skeleton_path` wrapper container nodes above character rigs, meshes, and landmarks) into `(Vec3Fx, QuatFx, Vec3Fx)`
   - `pub struct Socket3d { pub name: String, pub bone: Option<u16>, pub local_pos: Vec3Fx, pub local_rot: QuatFx }` (parsed from `node.extras.renderLandmark` + `node.matrix` and `socket:*` nodes)
-  - `pub struct EquipmentSet3d { pub id: String, pub parts: Vec<String>, pub submesh_mask: u64 }` (unifying Arcilla's multi-mesh character exports: `"character"`, `"character_static"`, and per-equipment-mesh nodes carrying `node.extras.renderEquipment: { "id", "parts" }`)
+  - `pub struct EquipmentSet3d { pub id: String, pub parts: Vec<String>, pub submesh_mask: u64 }` (unifying Arcilla's multi-mesh character exports: `"character"`, `"character_static"`, per-equipment-mesh nodes carrying `node.extras.renderEquipment: { "id", "parts" }`, and split-material primitive `extras.{renderPartName, renderPartOrder}`)
   - `pub struct ExtractedCollider3d { pub name: String, pub kind: ColliderTag3d, pub aabb: Aabb3, pub hull_points: Vec<Vec3Fx> }` and `pub fn extract_model_sim(glb: &ParsedGlb<'_>) -> Result<ModelSimData, Asset3dError>`
 
 - [ ] **Step 1: Write failing test `crates/assets3d/tests/sim_extract_and_forward.rs`**
@@ -136,12 +137,12 @@ Include `rest_forward_normalization_rotates_without_mirroring_handedness` (testi
 - Consumes: `ParsedGlb`, `png`
 - Produces:
   - `pub struct MaterialAsset3d` (`base_color: Rgba`, `metallic: u8`, `roughness: u8`, `emissive: Rgba`, `emissive_strength: Fx`, `alpha_mode: AlphaMode3d`, `double_sided: bool`, `unlit: bool`, `uv_transform: UvTransform3d`, texture indices for `base_color_tex`, `normal_tex`, `metallic_roughness_tex`, `occlusion_tex`, `emissive_tex`)
-  - `pub struct MorphTargetAsset3d` (up to 256 unified morph targets across multi-mesh character exports, reading names from `mesh.extras.targetNames` and storing packed `POSITION`/`NORMAL` delta `u32` words while consuming/validating optional `TANGENT` deltas)
-  - `pub struct ImportDiagnostics { pub degraded_extensions: Vec<String>, pub punctual_lights: Vec<PunctualLightAsset3d> }`
+  - `pub struct MorphTargetAsset3d` (up to 256 unified morph targets across multi-mesh character exports, reading names from `mesh.extras.targetNames` and expanding dense, omitted-`bufferView` zero-filled, and `accessor.sparse` `5121`/`5123`/`5125` `POSITION`/`NORMAL` delta `u32` words while consuming/validating optional `TANGENT` deltas, matching Arcilla's `pack_morph_delta_accessor` and `morph_stream`)
+  - `pub struct ImportDiagnostics { pub degraded_extensions: Vec<String>, pub punctual_lights: Vec<PunctualLightAsset3d> }` (degrading `KHR_materials_ior`, `KHR_materials_specular`, `KHR_materials_clearcoat`, `KHR_materials_transmission`, `KHR_materials_sheen`, `KHR_lights_punctual`, and any other extension present only in `extensionsUsed` and absent from `extensionsRequired` when `strict_extensions` is false)
 
 - [ ] **Step 1: Write failing test `crates/assets3d/tests/materials_and_extensions.rs`**
 
-Include `arcilla_extensions_and_256_morph_targets_import_while_unknown_required_fails` and embedded PNG decode validation (`png::Decoder` rejecting corrupt/oversized textures > 4096x4096).
+Include `arcilla_extensions_and_256_morph_targets_import_while_unknown_required_fails` (covering `KHR_materials_specular`, omitted-`bufferView` zero morph deltas, `accessor.sparse` `UNSIGNED_SHORT` and `UNSIGNED_INT` morph deltas, `skeleton_path` wrapper nodes, and `renderPartName`/`renderPartOrder`) plus embedded PNG decode validation (`png::Decoder` rejecting corrupt/oversized textures > 4096x4096).
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 cargo test -p assets3d --test materials_and_extensions`, expect FAIL**
 - [ ] **Step 3: Implement `material.rs`**

@@ -22,17 +22,19 @@
 - Multi-story overlap (a bridge or second floor at `y = 3.0` directly above a ground corridor at `y = 0.0` with identical `(x, z)` coordinates): `NavMesh3d::closest_poly` and pathfinding must resolve the correct vertical floor layer and reject low-ceiling crawlspaces (`ceiling_gap < agent_height`); pinned in Task 1 (`navmesh3d_separates_stacked_floors_and_rejects_low_ceilings`).
 - Equal-cost symmetric paths around a square pillar in `NavMesh3d::find_path`: tie-breaking must be strictly deterministic by `(f_cost, g_cost, poly_id)` with bounded `max_nodes` so disconnected goals fail fast without scanning unbounded graphs; pinned in Task 2 (`nav3d_astar_and_funnel_route_over_stairs_and_break_ties_deterministically`).
 - `spatial_check` `Reachability` when a crate blocks a doorway in a `.scene3d.json` room: must report `ok: false` with the blocked landmark pair and nearest reachable world witness position; pinned in Task 4 (`spatial_check_reachability_detects_blocked_3d_doorway`).
-- 3D positional audio directly behind (`+Z` in listener local space), directly above (`+Y`), and coincident with the listener (`distance == 0`), plus `Shell<G>` `emit_at_3d` index rebasing and 2D replay JSON omission: pinned in Task 5 (`audio_3d_pans_listener_relative_azimuth_and_shell_rebases_emit_at_3d`).
-- Autonomous `goals::Bot<Arena3d>` playtesting `Arena3d` across stairs and elevated platforms: must reach 100% of collectibles headlessly with deterministic hashes; pinned in Task 6 (`goals_bot_completes_multistory_arena3d_deterministically`).
+- 3D event positions across `TickCtx::at_seed_tick` rebasing, `GameReplay` 2D JSON omission, `repro::BugBundle` rewind truncation, `netplay` replay/sync parity, and `goals` `(x, z)` heat-map projection: pinned in Task 5 (`event_positions_3d_rebases_truncates_and_syncs_in_netplay`).
+- 3D positional audio directly behind (`+Z` in listener local space), directly above (`+Y`), coincident with the listener (`distance == 0`), and out-of-range silent 3D sound suppression in `audio::Captions` / `Announcer`: pinned in Task 6 (`audio_3d_pans_listener_relative_azimuth_and_suppresses_out_of_range_captions`).
+- Autonomous `goals::Bot<Arena3d>` playtesting `Arena3d` across stairs and elevated platforms: must reach 100% of collectibles headlessly with deterministic hashes; pinned in Task 7 (`goals_bot_completes_multistory_arena3d_deterministically`).
 
 ## File Structure
 
 - Create: `crates/nav3d/Cargo.toml`, `crates/nav3d/src/lib.rs`, `crates/nav3d/src/build.rs`, `crates/nav3d/src/path.rs`, `crates/nav3d/src/steering.rs`
 - Modify: `crates/agent/Cargo.toml`, `crates/agent/src/spatial3d/check.rs`
-- Modify: `crates/game/src/event_position.rs`, `crates/game/src/ctx.rs`, `crates/game/src/session.rs`, `crates/game/src/replay.rs`, `crates/game/src/moment.rs`, `crates/netplay/src/timeline/history.rs`
+- Modify: `crates/game/src/event_position.rs`, `crates/game/src/ctx.rs`, `crates/game/src/session.rs`, `crates/game/src/replay.rs`, `crates/game/src/moment.rs`, `crates/game/src/repro.rs`
+- Modify: `crates/netplay/src/timeline.rs`, `crates/netplay/src/timeline/history.rs`, `crates/netplay/src/sync_test.rs`, `crates/goals/src/metrics.rs`
 - Modify (protected): `crates/game/tests/moment_link.rs`
 - Create: `crates/audio/src/spatial3d.rs`
-- Modify: `crates/audio/src/events.rs`, `crates/audio/src/lib.rs`, `crates/runtime/src/game_runner.rs`, `crates/web/src/player.rs`
+- Modify: `crates/audio/src/events.rs`, `crates/audio/src/captions.rs`, `crates/audio/src/lib.rs`, `crates/runtime/src/game_runner.rs`, `crates/web/src/player.rs`, `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`
 - Modify: `crates/linterna/Cargo.toml`, `crates/linterna/src/lib.rs`, `crates/samples/Cargo.toml`, `crates/samples/src/arena_3d.rs`, `crates/app/src/registry.rs`, `docs/GUIDE.md`
 
 ---
@@ -181,7 +183,7 @@ use serde_json::json;
 
 #[test]
 fn spatial_check_reachability_detects_blocked_3d_doorway() {
-    let mut engine = Engine::new(app::registry::preview_registry());
+    let mut engine = Engine::new(app::registry::agent_registry_with_previews());
     let Response::Opened { session, .. } = engine
         .execute(parse_command(&json!({"command": "open", "game": "arena_3d", "seed": 1}).to_string()).unwrap(), &NoProgress)
         .unwrap()
@@ -221,32 +223,59 @@ fn spatial_check_reachability_detects_blocked_3d_doorway() {
 
 ---
 
-### Task 5: `TickCtx::emit_at_3d`, `Shell` Index Rebasing, and Listener-Relative 3D Positional Audio (`[N3-4]`)
+### Task 5: `TickCtx::emit_at_3d`, Replay/Repro, `netplay` Parity, and `goals` 3D Heat Maps (`[N3-4a]`)
 
 **Files:**
-- Modify: `crates/game/src/event_position.rs`, `crates/game/src/ctx.rs`, `crates/game/src/session.rs`, `crates/game/src/replay.rs`, `crates/game/src/moment.rs`, `crates/netplay/src/timeline/history.rs`
+- Modify: `crates/game/src/event_position.rs`, `crates/game/src/ctx.rs`, `crates/game/src/session.rs`, `crates/game/src/replay.rs`, `crates/game/src/moment.rs`, `crates/game/src/repro.rs`
+- Modify: `crates/netplay/src/timeline.rs`, `crates/netplay/src/timeline/history.rs`, `crates/netplay/src/sync_test.rs`, `crates/goals/src/metrics.rs`
 - Modify (protected): `crates/game/tests/moment_link.rs`
-- Create: `crates/audio/src/spatial3d.rs`
-- Modify: `crates/audio/src/events.rs`, `crates/audio/src/lib.rs`, `crates/runtime/src/game_runner.rs`, `crates/web/src/player.rs`
-- Test: `crates/game/tests/event_positions_3d.rs`, `crates/game/tests/suite/main.rs`, `crates/audio/tests/spatial_3d.rs`, `crates/audio/tests/suite/main.rs`
+- Test: `crates/game/tests/event_positions_3d.rs`, `crates/game/tests/suite/main.rs`
 
 **Interfaces:**
-- Consumes: `WorldPos3`, `QuatFx`, `Falloff`, `AudioPlayer`, `Shell`, `TickCtx::at_seed_tick`
+- Consumes: `WorldPos3`, `TickCtx::at_seed_tick`, `GameReplay`, `BugBundle`, `netplay::Timeline`, `goals::metrics`
 - Produces:
   - `EventPosition3d(pub WorldPos3)` and `pub type EventPositions3d = BTreeMap<usize, EventPosition3d>;`
-  - `TickCtx::emit_at_3d(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos3)` with `positions_3d` event-index rebasing by `offset = self.output.events.len()` inside `TickCtx::at_seed_tick` (so `Shell<G>` games preserve exact 3D event indices!)
-  - `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub event_positions_3d: BTreeMap<u32, EventPositions3d>` on `GameReplay` (initialized in `moment.rs`, `netplay/src/timeline/history.rs`, and `moment_link.rs`, and omitted from serialized JSON whenever empty so all 2D replays stay byte-identical)
-  - `pub fn spatial_gain_and_pan_3d(listener_pos: WorldPos3, listener_rot: QuatFx, source_pos: WorldPos3, falloff: Falloff) -> Option<(f32, f32)>` and `AudioPlayer::handle_event_records_at_3d`
+  - `TickCtx::emit_at_3d(&mut self, kind: &'static str, id: u32, value: i32, position: WorldPos3)` with `positions_3d` event-index rebasing by `offset = self.output.events.len()` inside `TickCtx::at_seed_tick`
+  - `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")] pub event_positions_3d: BTreeMap<u32, EventPositions3d>` on `GameReplay` (omitted from serialized JSON whenever empty so all 2D replays stay byte-identical; truncated by `replay.event_positions_3d.retain(|t, _| *t < tick)` in `BugBundle::of`; recorded, exported, and rollback-verified alongside 2D `EventPositions` in `netplay::Timeline` / `history::build_replay` / `sync_test`)
+  - Horizontal `(x, -z)` 2D ground-plane projection in `crates/goals/src/metrics.rs` for both `session.event_positions_3d()` and 3-element `WorldPos3` / `Vec3Fx` state JSON pointers (`<= 230` lines total)
 - Gate flag: `--allow-protected-edits crates/game/tests/moment_link.rs`
 
-- [ ] **Step 1: Write failing tests `crates/game/tests/event_positions_3d.rs` and `crates/audio/tests/spatial_3d.rs` (plus `suite/main.rs` entries)**
+- [ ] **Step 1: Write failing test `crates/game/tests/event_positions_3d.rs` and append `mod event_positions_3d` to `crates/game/tests/suite/main.rs`**
+
+Include `event_positions_3d_rebases_truncates_and_syncs_in_netplay`:
+1. Wrap `Shell<ThreeDSoundGame>` inside an outer `Game` whose `tick` calls `ctx.emit("outer", 0, 0)` before `Shell::<ThreeDSoundGame>::tick(...)` (driving `TickCtx::at_seed_tick` when `self.output.events.len() == 1`) and assert `ctx.emit_at_3d("boom", 1, 0, pos)` records `pos` at rebased index `1`.
+2. Round-trip `&session.record()` through `serde_json::to_string` and `load_game_replay`, asserting `"event_positions_3d"` is omitted completely from JSON when no 3D event fired and preserved identically when present.
+3. Rewind `session` via `seek` and assert `BugBundle::of(&session, None)` drops `event_positions_3d` ticks `>= session.tick_index()`.
+
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game --test game_tests -- event_positions_3d::`, expect FAIL**
+- [ ] **Step 3: Implement `emit_at_3d`, `at_seed_tick` rebasing, `BugBundle` truncation, `netplay` `EventPositions3d` parity, and `goals` `(x, -z)` heat-map projection**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game -p netplay -p goals && cargo clippy -p game -p netplay -p goals --all-targets -- -D warnings`, expect PASS**
+- [ ] **Step 5: Commit `[N3-4a] Add TickCtx::emit_at_3d across Session, GameReplay, BugBundle, netplay, and goals`**
+
+---
+
+### Task 6: Listener-Relative 3D Positional Audio, Captions, and Runner Wiring (`[N3-4b]`)
+
+**Files:**
+- Create: `crates/audio/src/spatial3d.rs`
+- Modify: `crates/audio/src/events.rs`, `crates/audio/src/captions.rs`, `crates/audio/src/lib.rs`, `crates/runtime/src/game_runner.rs`, `crates/web/src/player.rs`, `crates/app/src/online_window.rs`, `crates/web/src/online/play.rs`
+- Test: `crates/audio/tests/spatial_3d.rs`, `crates/audio/tests/suite/main.rs`
+
+**Interfaces:**
+- Consumes: `EventPositions3d`, `WorldPos3`, `QuatFx`, `Falloff`, `AudioPlayer`, `Captions`, `Camera3d`
+- Produces:
+  - `pub fn spatial_gain_and_pan_3d(listener_pos: WorldPos3, listener_rot: QuatFx, source_pos: WorldPos3, falloff: Falloff) -> Option<(f32, f32)>`
+  - `AudioPlayer::handle_event_records_at_3d` and `Captions::{hear_3d, hear_3d_with}` computing 3D distance falloff and listener-relative azimuth pan so out-of-range silent 3D events emit neither audio nor phantom captions/screen-reader announcements while audible 3D events carry `<` / `>` azimuth side indicators
+  - Active `Camera3d` `(eye, orientation)` listener routing in `GameRunner`, `web::Player`, `online_window`, and `web::online::play` (`<= 220` lines)
+
+- [ ] **Step 1: Write failing test `crates/audio/tests/spatial_3d.rs` and append `mod spatial_3d` to `crates/audio/tests/suite/main.rs`**
 
 ```rust
 use audio::{Falloff, spatial_gain_and_pan_3d};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 
 #[test]
-fn audio_3d_pans_listener_relative_azimuth_and_shell_rebases_emit_at_3d() {
+fn audio_3d_pans_listener_relative_azimuth_and_suppresses_out_of_range_captions() {
     let falloff = Falloff { inner: 2, outer: 10 };
     assert_eq!(spatial_gain_and_pan_3d(WorldPos3::ORIGIN, QuatFx::IDENTITY, WorldPos3::ORIGIN, falloff), Some((1.0, 0.0)));
     let overhead = WorldPos3::from_units(Fx::ZERO, Fx::ONE, Fx::ZERO);
@@ -257,19 +286,21 @@ fn audio_3d_pans_listener_relative_azimuth_and_shell_rebases_emit_at_3d() {
     let face_east = QuatFx::from_axis_angle(Vec3Fx::Y, Angle::QUARTER_TURN.neg());
     let (_, pan_turned) = spatial_gain_and_pan_3d(WorldPos3::ORIGIN, face_east, east, falloff).unwrap();
     assert!(pan_turned.abs() < 1e-3);
+    let out_of_range = WorldPos3::from_units(Fx::from_int(25), Fx::ZERO, Fx::ZERO);
+    assert_eq!(spatial_gain_and_pan_3d(WorldPos3::ORIGIN, QuatFx::IDENTITY, out_of_range, falloff), None);
 }
 ```
 
-And in `crates/game/tests/event_positions_3d.rs`: assert a `Shell<ThreeDSoundGame>` tick that emits a shell event followed by `ctx.emit_at_3d("boom", 1, 0, pos)` records `pos` at rebased index `1`, round-trips through `save_game_replay` / `load_game_replay`, and omits `"event_positions_3d"` completely from JSON when no 3D event fired.
+Also assert `Captions::hear_3d` produces zero captions for the `25 m` out-of-range `emit_at_3d` event and a right-side (`>`) caption for the `4 m` east event.
 
-- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game --test game_tests -- event_positions_3d::`, expect FAIL**
-- [ ] **Step 3: Implement `emit_at_3d`, `TickCtx::at_seed_tick` rebasing, `GameReplay::event_positions_3d`, and `audio::spatial3d`**
-- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p game -p netplay -p audio -p runtime`, expect PASS**
-- [ ] **Step 5: Commit `[N3-4] Add TickCtx::emit_at_3d with Shell rebasing and 3D positional audio`**
+- [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p audio --test audio_tests -- spatial_3d::`, expect FAIL**
+- [ ] **Step 3: Implement `audio::spatial3d`, `Captions::hear_3d`, and active `Camera3d` listener wiring across runners**
+- [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p audio -p runtime -p app -p web && cargo check -p web --target wasm32-unknown-unknown`, expect PASS**
+- [ ] **Step 5: Commit `[N3-4b] Add listener-relative 3D positional audio, captions, and runner routing`**
 
 ---
 
-### Task 6: Autonomous `goals::Bot<Arena3d>` and 3D Guide Documentation (`[N3-5]`)
+### Task 7: Autonomous `goals::Bot<Arena3d>` and 3D Guide Documentation (`[N3-5]`)
 
 **Files:**
 - Modify: `crates/samples/Cargo.toml`, `crates/samples/src/arena_3d.rs`, `crates/app/src/registry.rs`, `docs/GUIDE.md`
@@ -298,7 +329,7 @@ fn goals_bot_completes_multistory_arena3d_deterministically() {
         let cfg = Config::default();
         let mut session = Session::<Arena3d>::new(cfg.clone(), seed, 60).unwrap();
         let mut bot = Arena3dPathBot::start(&cfg, session.state(), 0);
-        let mut rng = Rng::new(seed, 0);
+        let mut rng = Rng::new(seed);
         for _ in 0..600 {
             let intent = bot.intent(session.state(), session.tick_index(), &mut rng);
             let mut inputs = Inputs::default();

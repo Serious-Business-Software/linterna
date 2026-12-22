@@ -125,13 +125,13 @@ git commit -m "[S3-2] Add .scene3d.json schema, exact decimal loader, and prefab
 - Consumes: `Scene3d`, `DrawList3d`, `SpatialWorld3d`
 - Produces:
   - `BlockoutBuilder` helpers (`room_shell`, `corridor`, `stair_run`, `ramp`, `pillar_row`, `doorway_wall` composed into clean convex/box nodes with matched visual and `SpatialShape3d` colliders)
-  - `Scene3d::draw(&self, out: &mut DrawList3d)` (stable `DrawId` per `Node3dId`) and `Scene3d::describe_spatial(&self, out: &mut SpatialWorld3d)`
+  - `Scene3d::draw(&self, out: &mut DrawList3d)` (stable `u32` draw ID per `Node3dId`) and `Scene3d::describe_spatial(&self, out: &mut SpatialWorld3d)`
   - `linterna` Cargo feature `d3 = ["dep:scene3d"]` (default on, compiling cleanly when `--no-default-features` turns it off)
 - Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`
 
 - [ ] **Step 1: Write failing test `crates/scene3d/tests/blockout_and_emit.rs`**
 
-Assert a `BlockoutBuilder` room with a doorway, stair run, and props emits deterministic `DrawId`s into `DrawList3d` and matching `Static`/`Dynamic` `Aabb3` colliders and `Landmark3d`s into `SpatialWorld3d`.
+Assert a `BlockoutBuilder` room with a doorway, stair run, and props emits deterministic `u32` draw IDs into `DrawList3d` and matching `Static`/`Dynamic` `Aabb3` colliders and `Landmark3d`s into `SpatialWorld3d`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -198,7 +198,7 @@ git commit -m "[S3-4] Add 3D multi-view sheet_4up, camera overrides, and AOV pas
 **Files:**
 - Create: `crates/agent/src/spatial3d/inspect.rs`
 - Modify: `crates/agent/src/spatial3d/mod.rs`, `crates/agent/src/command.rs`, `crates/agent/src/parse.rs`, `crates/agent/src/engine.rs`, `crates/app/src/mcp.rs`, `docs/AGENT-INTERFACE.md`
-- Modify (protected): `crates/agent/tests/ui_command_count.rs`, `crates/app/tests/mcp_ui_tool.rs`
+- Modify (protected): `crates/agent/tests/ui_command_count.rs`, `crates/agent/tests/branch_command.rs`, `crates/app/tests/mcp_ui_tool.rs`
 - Test: `crates/agent/tests/inspect_3d.rs`, `crates/agent/tests/suite/main.rs`, `crates/app/tests/mcp_inspect_3d_tool.rs`, `crates/app/tests/suite/main.rs`
 
 **Interfaces:**
@@ -206,8 +206,8 @@ git commit -m "[S3-4] Add 3D multi-view sheet_4up, camera overrides, and AOV pas
 - Produces:
   - `Command::Inspect3d { session: String, size: Option<[u32; 2]>, camera_3d: Option<CaptureCamera3d>, #[serde(default)] pixels: Vec<[u32; 2]>, #[serde(default)] targets: Vec<u32> }`
   - `Response::Inspected3d { tick: u32, has_3d: bool, size: [u32; 2], picks: Vec<PixelPick3d>, visibility: Vec<TargetVisibility3d> }` (when called on a pure-2D session with no active 3D camera, returns `Ok(Response::Inspected3d { has_3d: false, picks: [hit: None, ..], visibility: [] })`, never an error, so the `docs/AGENT-INTERFACE.md` example runs cleanly against 2D `pong` session `s1` in `front_end_parity.rs` without `--previews`)
-  - Simultaneous `COMMAND_NAMES`, `mcp::TOOLS`, and `docs/AGENT-INTERFACE.md` update (following `[RB-4]` `48570f8d`, advancing protocol counts `18/15 -> 19/16`)
-- Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`
+  - Simultaneous `COMMAND_NAMES`, `mcp::TOOLS`, and `docs/AGENT-INTERFACE.md` update (following `[RB-4]` `48570f8d`, advancing protocol schema counts `18/15 -> 19/16` and MCP tool count `18 -> 19`)
+- Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`
 
 - [ ] **Step 1: Write failing tests `crates/agent/tests/inspect_3d.rs` and `crates/app/tests/mcp_inspect_3d_tool.rs` (plus `suite/main.rs` entries)**
 
@@ -225,7 +225,7 @@ fn inspect_3d_distinguishes_occluded_object_from_offscreen_object() {
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent --test agent_tests -- inspect_3d::`, expect FAIL**
-- [ ] **Step 3: Implement `inspect.rs`, register `"inspect_3d"` in `parse.rs` and `app/src/mcp.rs`, add `docs/AGENT-INTERFACE.md` example on `s1`, and bump counts to `19` / `16` in `ui_command_count.rs` and `mcp_ui_tool.rs`**
+- [ ] **Step 3: Implement `inspect.rs`, register `"inspect_3d"` in `parse.rs` and `app/src/mcp.rs`, add `docs/AGENT-INTERFACE.md` example on `s1`, bump `18/15 -> 19/16` in `ui_command_count.rs` and `branch_command.rs`, and bump `18 -> 19` in `mcp_ui_tool.rs`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent -p app && cargo clippy -p agent -p app --all-targets -- -D warnings`, expect PASS (`front_end_parity.rs` and `mcp.rs` green)**
 - [ ] **Step 5: Commit `[S3-5] Add inspect_3d agent command and MCP tool with occlusion reports`**
 
@@ -235,17 +235,17 @@ fn inspect_3d_distinguishes_occluded_object_from_offscreen_object() {
 
 **Files:**
 - Create: `crates/agent/src/spatial3d/check.rs`
-- Modify: `crates/agent/src/spatial3d/mod.rs`, `crates/agent/src/command.rs`, `crates/agent/src/parse.rs`, `crates/agent/src/engine.rs`, `crates/app/src/mcp.rs`, `docs/AGENT-INTERFACE.md`
-- Modify (protected): `crates/agent/tests/ui_command_count.rs`, `crates/app/tests/mcp_ui_tool.rs`
+- Modify: `crates/agent/src/spatial3d/mod.rs`, `crates/agent/src/command.rs`, `crates/agent/src/parse.rs`, `crates/agent/src/engine.rs`, `crates/app/src/mcp.rs`, `crates/app/src/repl.rs`, `docs/AGENT-INTERFACE.md`
+- Modify (protected): `crates/agent/tests/ui_command_count.rs`, `crates/agent/tests/branch_command.rs`, `crates/app/tests/mcp_ui_tool.rs`
 - Test: `crates/agent/tests/spatial_check.rs`, `crates/agent/tests/suite/main.rs`, `crates/app/tests/mcp_spatial_check_tool.rs`, `crates/app/tests/suite/main.rs`
 
 **Interfaces:**
 - Consumes: `SpatialWorld3d`, `DrawList3d`, `Camera3d`, `Frustum3`, `Aabb3`
 - Produces:
   - `Command::SpatialCheck { session: String, #[serde(default)] checks: Vec<SpatialRule3d> }`
-  - `Response::SpatialChecked { tick: u32, has_3d: bool, ok: bool, findings: Vec<SpatialFinding3d> }` (returns `has_3d: false, ok: true, findings: []` on pure-2D sessions so `docs/AGENT-INTERFACE.md`'s example on `s1` passes `front_end_parity.rs` across MCP, REPL, and library)
-  - Simultaneous `COMMAND_NAMES`, `mcp::TOOLS`, and `docs/AGENT-INTERFACE.md` update (advancing protocol counts `19/16 -> 20/17`)
-- Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`
+  - `Response::SpatialChecked { tick: u32, has_3d: bool, ok: bool, findings: Vec<SpatialFinding3d> }` (returns `has_3d: false, ok: true, findings: []` on pure-2D sessions so `docs/AGENT-INTERFACE.md`'s example on `s1` passes `front_end_parity.rs` across MCP, REPL, and library; like `verify`, `spatial_check` keeps its own `ok` field in REPL JSON answers so a failing check answers `{"ok": false, "response": "spatial_checked", ...}` with no `"error"`, documented in `crates/app/src/repl.rs` and `docs/AGENT-INTERFACE.md`)
+  - Simultaneous `COMMAND_NAMES`, `mcp::TOOLS`, and `docs/AGENT-INTERFACE.md` update (advancing protocol schema counts `19/16 -> 20/17` and MCP tool count `19 -> 20`)
+- Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`
 
 - [ ] **Step 1: Write failing tests `crates/agent/tests/spatial_check.rs` and `crates/app/tests/mcp_spatial_check_tool.rs` (plus `suite/main.rs` entries)**
 
@@ -260,7 +260,7 @@ fn spatial_check_grounding_finds_elevated_support_and_flags_floating_or_sinking(
 ```
 
 - [ ] **Step 2: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent --test agent_tests -- spatial_check::`, expect FAIL**
-- [ ] **Step 3: Implement `check.rs`, register `"spatial_check"` in `parse.rs` and `app/src/mcp.rs`, add `docs/AGENT-INTERFACE.md` example, and bump counts to `20` / `17` in `ui_command_count.rs` and `mcp_ui_tool.rs`**
+- [ ] **Step 3: Implement `check.rs`, register `"spatial_check"` in `parse.rs` and `app/src/mcp.rs`, update `repl.rs` and `docs/AGENT-INTERFACE.md` (`verify` and `spatial_check` both retain their own `ok` field), bump `19/16 -> 20/17` in `ui_command_count.rs` and `branch_command.rs`, and bump `19 -> 20` in `mcp_ui_tool.rs`**
 - [ ] **Step 4: Run `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent -p app && cargo clippy -p agent -p app --all-targets -- -D warnings`, expect PASS**
 - [ ] **Step 5: Commit `[S3-6] Add spatial_check agent command and MCP tool`**
 
@@ -285,7 +285,7 @@ fn spatial_check_grounding_finds_elevated_support_and_flags_floating_or_sinking(
 ```rust
 #[test]
 fn agent_branch_with_scene3d_override_replays_and_seeks_cleanly() {
-    let mut engine = agent::Engine::new(app::registry::preview_registry());
+    let mut engine = agent::Engine::new(app::registry::agent_registry_with_previews());
     let opened = engine.execute(
         agent::parse_command(r#"{"command":"open","game":"arena_3d","seed":1}"#).unwrap(),
         &agent::NoProgress,
