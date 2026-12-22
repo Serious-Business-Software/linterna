@@ -2,15 +2,25 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
-## Unreleased
+## 0.10.0 (preview)
 
-- Added: `cargo xtask release <game>` builds a game for the web, iOS, Mac and Android at one version and one build number, all or nothing, and writes any platform project the game lacks. It uploads nothing. See `docs/release.md`.
-- Added: platform builders are plug-ins. A crate that implements `builders::Builder` adds a system, from any repository.
-- Added: a browser game sets its UI theme with `web::GameEntry::ui_theme`.
 - Added: selling things. A game lists its products (`Game::products`), keeps a `linterna::store::Purchases` in its state, and `play(..).store(..)` sells unlocks, consumables and subscriptions, with restore, refunds, offline ownership and one delivery per purchase. `linterna::store::ui::panel` is a ready-made shop. Only a pretend store exists so far; the App Store, Google Play and web payments come later.
 - Added: host services. A game asks with `ctx.ask("ask.<service>...")` and hears answers in `Inputs::signal`, which recordings hold, so replays never talk to a service. `play(..).service(..)` adds any `linterna::services::Service`.
-- Added: the `garden` sample, a small game with a shop.
-- Fixed: a shipped desktop game that names a config file in its author's source folder starts on its built-in config; it used to stop before its window opened.
+- Added: the `garden` sample, a small game with a shop, also in the browser (`cargo xtask web garden --test-store`).
+- Added: `cargo xtask release <game>` builds a game for the web, iOS, Mac and Android at one version and one build number, all or nothing, and writes any platform project the game lacks. It uploads nothing and refuses a build with the pretend store. See `docs/release.md`.
+- Added: platform builders are plug-ins. A crate that implements `builders::Builder` adds a system, from any repository.
+- Added: the first part of platform ports. A system that can fill textured, see-through triangles can draw a game through `port::Canvas`, with no graphics library; Pong and Lantern are the proof. The shipped platforms are unchanged.
+- Added: staggered isometric Tiled maps.
+- Added: a browser game sets its UI theme with `web::GameEntry::ui_theme`.
+- Added: `linterna pack build` and `linterna pack inspect` for content packs.
+- Added: the agent's `step` takes `max_events` and `save` takes `compact`; `tactics` is a preview game with UI widgets.
+- Added: `cargo xtask bundle` packs every Mac and browser game.
+- Added: the generated iOS project has a privacy manifest.
+- Changed: HTTP cloud saves connect directly and ignore proxy environment variables.
+- Changed: HTTP cloud saves refuse a weak link code from the server.
+- Fixed: a cloud sign-in that fails partway leaves no device behind, one oversized answer fails only its slot, and a delete from another device keeps a conflict copy (at most three are kept).
+- Fixed: the generated starter gives its score and clock different draw ids.
+- Fixed: a shipped desktop or sandboxed Mac game whose config file it cannot find or read starts on its built-in config.
 
 ## 0.9.0 (preview)
 

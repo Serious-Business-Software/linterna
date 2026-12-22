@@ -11863,3 +11863,11 @@ First failing test: `crates/build_web/tests/pretend_store.rs`, which does not co
 Results: a module with the store's banner is refused before its folder is finished, and a clean one gets its page and version.
 
 Gate flags: none.
+
+## [OS-71] Version 0.10.0
+
+Plan: set the workspace version to 0.10.0 (minor: the store, services, release command and ports are new), update `Cargo.lock`, and write the changelog entry.
+
+Results: see the commit.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and changelog only, no code"`.
