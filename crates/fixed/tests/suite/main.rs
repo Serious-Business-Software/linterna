@@ -34,5 +34,7 @@ mod ops;
 mod rng;
 #[path = "../vec2.rs"]
 mod vec2;
+#[path = "../vec3.rs"]
+mod vec3;
 #[path = "../world.rs"]
 mod world;

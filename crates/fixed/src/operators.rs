@@ -4,6 +4,7 @@
 
 use crate::fx::Fx;
 use crate::vec2::Vec2Fx;
+use crate::vec3::Vec3Fx;
 use crate::world::WorldPos;
 use core::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Neg, Sub, SubAssign};
 
@@ -95,6 +96,52 @@ impl Mul<Fx> for Vec2Fx {
 impl MulAssign<Fx> for Vec2Fx {
     fn mul_assign(&mut self, rhs: Fx) {
         *self = Mul::mul(*self, rhs);
+    }
+}
+
+impl Add for Vec3Fx {
+    type Output = Vec3Fx;
+    fn add(self, rhs: Vec3Fx) -> Vec3Fx {
+        Vec3Fx::add(self, rhs)
+    }
+}
+
+impl AddAssign for Vec3Fx {
+    fn add_assign(&mut self, rhs: Vec3Fx) {
+        *self = Add::add(*self, rhs);
+    }
+}
+
+impl Sub for Vec3Fx {
+    type Output = Vec3Fx;
+    fn sub(self, rhs: Vec3Fx) -> Vec3Fx {
+        Vec3Fx::sub(self, rhs)
+    }
+}
+
+impl SubAssign for Vec3Fx {
+    fn sub_assign(&mut self, rhs: Vec3Fx) {
+        *self = Sub::sub(*self, rhs);
+    }
+}
+
+impl Mul<Fx> for Vec3Fx {
+    type Output = Vec3Fx;
+    fn mul(self, rhs: Fx) -> Vec3Fx {
+        self.scale(rhs)
+    }
+}
+
+impl MulAssign<Fx> for Vec3Fx {
+    fn mul_assign(&mut self, rhs: Fx) {
+        *self = Mul::mul(*self, rhs);
+    }
+}
+
+impl Neg for Vec3Fx {
+    type Output = Vec3Fx;
+    fn neg(self) -> Vec3Fx {
+        Vec3Fx::neg(self)
     }
 }
 

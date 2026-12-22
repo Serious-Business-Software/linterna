@@ -12553,3 +12553,14 @@ First failing test: `xtask/tests/docs_cache.rs` (`xtask::docs_cache` does not ex
 Results: see the commit.
 
 Gate flags: none.
+## [D3-1] Add isqrt_u128 and Vec3Fx fixed-point 3D vectors
+
+Plan: add `isqrt_u128(x: u128) -> u64` in `crates/fixed/src/sqrt.rs` and `Vec3Fx` in `crates/fixed/src/vec3.rs` (constants `ZERO`, `ONE`, `X`, `Y`, `Z`, `NEG_Z`, `new`, `splat`, wrapping `add`/`sub`/`neg`/`scale`, saturating `add_sat`/`sub_sat`/`scale_sat`, `dot_wide`, `dot`, `cross`, `cross_c`, `length_sq_raw`, `length_raw`, `length`, `normalize_or_zero`, `normalize_q30`), with `+`, `-`, `Neg`, `Mul<Fx>` (and `AddAssign`, `SubAssign`, `MulAssign<Fx>`) in `crates/fixed/src/operators.rs` and top-level re-exports in `crates/fixed/src/lib.rs`, keeping `crates/fixed` 100% float-free and `#![forbid(unsafe_code)]`.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/vec3.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- vec3::`), failing to compile on the parent (`20830fbc`) with `error[E0432]: unresolved imports fixed::Vec3Fx, fixed::isqrt_u128`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`81 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 229 lines (`sqrt.rs` +5, `vec3.rs` +173, `operators.rs` +47, `lib.rs` +3/-1).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).

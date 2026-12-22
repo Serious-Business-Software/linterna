@@ -14,6 +14,7 @@ pub mod rng;
 pub mod sat;
 pub mod sqrt;
 pub mod vec2;
+pub mod vec3;
 pub mod world;
 
 pub use affine::Affine;
@@ -25,6 +26,7 @@ pub use fx::{Fx, ParseFxError};
 pub use hash::{StateHash, mix32, rand, rand_below};
 pub use rng::Rng;
 pub use sat::Sat;
-pub use sqrt::isqrt_u64;
+pub use sqrt::{isqrt_u64, isqrt_u128};
 pub use vec2::Vec2Fx;
+pub use vec3::Vec3Fx;
 pub use world::{CHUNK_MASK, CHUNK_SHIFT, MAX_CHUNK_DELTA, WorldPos};
