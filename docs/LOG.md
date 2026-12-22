@@ -11881,3 +11881,13 @@ First failing test: `xtask/tests/gate_apple_services_crate.rs`, which fails on t
 Results: the crate with the deny attribute may use `unsafe` and the three binding crates; without it, with other bindings or in another folder it is refused.
 
 Gate flags: `--allow-protected-edits` for whatever the gate reports on `xtask/src/gate/checks/static_checks.rs`; the harness pair line needs none.
+
+## [HS-13a] The messages platform store code speaks
+
+Plan: StoreKit can only be called from Swift (and Play Billing from Kotlin), so the contract keeps those files thin: each request and answer is one line of JSON and the logic stays in Rust. `store::bridge` adds `Link` (send a message, receive one) and `BridgeStore`, a `StoreBackend` over any link. A request is `{"products":[ids]}`, `"refresh"`, `{"buy":id}`, `"restore"`, `"manage"` or `{"finish":transaction}`. An answer is `products`, `owned`, `bought` (quantity 1 when left out), `finished`, `refunded`, `ended` or `unavailable`; unknown fields are ignored and a message that cannot be read is `Unavailable`.
+
+First failing test: `crates/store/tests/bridge.rs`, which does not compile on the parent because `store::bridge` is missing.
+
+Results: each request has its exact JSON form, each answer and outcome name parses, and six unreadable messages give `Unavailable` without a panic.
+
+Gate flags: none.
