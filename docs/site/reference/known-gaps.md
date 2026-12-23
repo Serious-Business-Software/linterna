@@ -9,7 +9,8 @@ This page lists what does not work yet in %%ENGINE_VERSION%%. Each item says wha
 
 ## Platforms and services
 
-- Nothing can be bought with real money: the store has only a pretend backend for tests and debug builds, with none for the App Store, Google Play or web payments. See [Selling things](../build/selling-things.md).
+- The App Store is the only real store, and it is tested only against Xcode's test store in the iOS simulator: not on a device, in the Apple sandbox or in a launched Mac app. There is no Google Play or web payments. See [Selling things](../build/selling-things.md).
+- Video is a preview. Only the desktop has been watched and heard; the web, iOS and Android have not. The web player decodes on its one thread, so long or large clips can stall a frame. A paused clip's captions stay drawn over the `Shell` pause menu. Windows is untested and has no packaging step for clips. See [Video](../build/video.md).
 - Game Center is not connected: nothing in the engine talks to it, so achievements and high scores are kept on the device only.
 - In the browser, saves work only for a game registered with `web::GameEntry::with_saves`; they live in `localStorage` (one entry per slot), which browsers limit (often about 5 MiB) and may clear (Safari after seven days without a visit). See [Saves](../build/saves.md).
 - Cloud saves do not run in the web player. Where they do run, the HTTP backend keeps its device token in the game's own save store (the reserved slot `linterna-cloud-auth`), not in the system keychain.

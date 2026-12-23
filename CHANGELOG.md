@@ -2,9 +2,10 @@
 
 Linterna follows Semantic Versioning. Releases are source only for now; see the GitHub release page for each tag.
 
-## Unreleased
+## 0.11.0 (preview)
 
-- Added: video playback (preview). A game lists Ogg Theora clips in `assets.json`, plays them from its update with `VideoCmd`, and draws them in the world or on screen, with their sound and captions, without affecting determinism. Desktop and the web (`cargo xtask web video_demo`) play them, and builds for macOS, the web, iOS and Android package them. Nothing has been checked by eye or ear on any of these yet. See the guide's Video section and the `video_demo` sample.
+- Added: video playback (preview). A game lists Ogg Theora clips in `assets.json`, plays them from its update with `VideoCmd`, and draws them in the world or on screen, with their sound and captions, without affecting determinism. Desktop and the web (`cargo xtask web video_demo`) play them, and builds for macOS, the web, iOS and Android package them. Only the desktop demo has been watched and heard; the web, iOS and Android builds have not. See the guide's Video section and the `video_demo` sample.
+- Added: selling through the App Store on iPhone, iPad and Mac. A game puts `services = ["store"]` under `[package.metadata.linterna]`, `cargo xtask ios <game> --xcode` or `cargo xtask release` adds the Swift framework, and `cargo xtask store <game>` writes `Products.storekit` and lists what is left to enter in App Store Connect. So far it is tested only against Xcode's test store in the iOS simulator: nothing on a device, in the Apple sandbox or in a launched Mac app. Google Play and web payments come later.
 
 ## 0.10.0 (preview)
 

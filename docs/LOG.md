@@ -12535,3 +12535,11 @@ First failing test: `crates/devtools/tests/video_web_build.rs` (added to `tests/
 Results: `cargo test -p devtools` passes; `cargo clippy --workspace --all-targets -- -D warnings` passes. No web build was run.
 
 Gate flags: none.
+
+## [OS-72] Version 0.11.0
+
+Plan: set the workspace version to 0.11.0 (minor: video playback and the App Store adapter are new), update `Cargo.lock`, the changelog, the guide's known gaps and the docs site.
+
+Results: see the commit.
+
+Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.

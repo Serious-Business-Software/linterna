@@ -26,6 +26,7 @@ Every part of making a game, one topic per page.
 - [Menus, panels, dialogs and inventories](menus-and-panels.md): Declare menus, panels, modal dialogs, inventories with drag and drop, and typewriter dialogue boxes with Game::ui, as replayable state that agents and bug reports see too.
 - [A title screen](title-screen.md): game::Shell<G> wraps a game in a title screen, pause, settings and an end screen; how to draw your own title and where the shell is available.
 - [Sound](sound.md): Play sounds and music from game events with an audio config: buses, music and stop events, looping, spatial falloff, captions, Ogg encoding and streaming.
+- [Video](video.md): Play Ogg Theora clips as cutscenes, menu loops and screens in the world, with sound and captions, without affecting determinism. New in v0.11.0 as a preview.
 - [Tile maps from a sprite sheet](tile-maps.md): Draw a tile map from a sprite sheet with world::draw_tile_sprites, including autotiling that picks each tile frame from its neighbours.
 - [Isometric and hex maps](iso-and-hex-maps.md): Isometric and hexagonal tile maps: drawing, picking tiles, depth sorting, hex paths, movement range and line of sight, and importing both from Tiled.
 - [Achievements and high scores](achievements.md): How a game declares achievements and high-score tables, reports them from tick, shows them in draw_with, and where the device keeps the record.
@@ -33,7 +34,7 @@ Every part of making a game, one topic per page.
 - [Saves](saves.md): How a game saves its state to named slots and loads it back so it plays on identically: SaveGame, slot names, where files live, state versions and migrations, errors, conflicts and optional cloud sync.
 - [AI in a game](ai-in-a-game.md): Keep a guard or other agent as a deterministic state machine with a blackboard in your game state, using linterna::ai, with a note on behaviour trees and utility scoring.
 - [The rest of the engine](rest-of-the-engine.md): A map of the engine crates a game reaches through linterna (world, physics, scene, locale, game, nav, ai, ui, audio, skel and more), what each added in the latest version, and the fixed-point numbers.
-- [Selling things and host services](selling-things.md): Sell unlocks, consumables and subscriptions from a game, with restore, refunds and a ready-made shop, and ask any other host service for answers that replays record. Only a pretend store exists so far.
+- [Selling things and host services](selling-things.md): Sell unlocks, consumables and subscriptions from a game, with restore, refunds and a ready-made shop, and ask any other host service for answers that replays record. The App Store is the only real store so far.
 - [Small helpers](small-helpers.md): A list of small utilities that save a few lines in a game: config range checks, button edges, draw ids, camera options, session edits in tests and tile map helpers.
 - [A game in its own repository](own-repository.md): How to keep a game outside the engine checkout: cargo xtask new --path makes a standalone crate that depends on the engine by path, and the app, web and devtools crates support a larger layout.
 - [Normal maps and shadows](normal-maps-and-shadows.md): Give sprites relief that lights shade with normal maps, and make lights cast shadows from occluders and tile maps.
