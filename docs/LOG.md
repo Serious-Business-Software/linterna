@@ -12948,3 +12948,11 @@ Added `NodeMeta` storage (`meta`, `set_meta`, and `despawn_subtree` cleanup) in 
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`9 passed; 0 failed` across `format`, `format_doc`, and `graph`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 121 lines (`load.rs` +103, `graph.rs` +17, `lib.rs` +1).
 
 Gate flags: none.
+
+### Step `[S3-3a]` - Add `Scene3d` draw/spatial emission and `linterna` `d3` feature
+
+Added `crates/scene3d/src/emit.rs` (`Scene3d::draw` pushing deterministic `Node3dId.0` `Primitive`/`Light` draw items into `DrawList3d`, `Scene3d::describe_spatial` emitting `Aabb3` colliders and `Landmark3d`s into `SpatialWorld3d`, and `Scene3d::camera_bookmarks`) and wired optional `scene3d` into `crates/linterna/Cargo.toml` (`d3 = ["runtime?/d3", "dep:scene3d"]`, off in `default`) and `crates/linterna/src/lib.rs` (`#[cfg(feature = "d3")] pub use scene3d;`). Verified red compile failure on parent `501fe175` (`no method named draw / describe_spatial / camera_bookmarks`) in `crates/scene3d/tests/emit.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`10 passed; 0 failed`), `cargo test -p linterna --features d3` passed (`85 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check -p linterna --no-default-features --lib` and `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p linterna --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 184 lines (`emit.rs` +181, `linterna/src/lib.rs` +2, `scene3d/src/lib.rs` +1).
+
+Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.

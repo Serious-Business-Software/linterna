@@ -2047,6 +2047,7 @@ dependencies = [
  "physics",
  "runtime",
  "scene",
+ "scene3d",
  "schemars",
  "serde",
  "serde_json",

@@ -39,7 +39,7 @@ skel = ["dep:skel", "scene/skel"]
 # default; content packs themselves need no feature (`linterna::game::content`).
 mods = ["dep:mods"]
 # 3D rendering (`linterna::d3`): hardware depth buffer, GGX PBR, Toon, sky, fog, shadows, and 2.5D billboards.
-d3 = ["runtime?/d3"]
+d3 = ["runtime?/d3", "dep:scene3d"]
 
 [dependencies]
 fixed = { path = "../fixed" }
@@ -63,6 +63,7 @@ services = { path = "../services", optional = true }
 store = { path = "../store", optional = true }
 apple_services = { path = "../apple_services", optional = true }
 mods = { path = "../mods", optional = true }
+scene3d = { path = "../scene3d", optional = true }
 anyhow = "1"
 serde_json = { version = "1", optional = true }
 

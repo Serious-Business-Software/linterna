@@ -1,6 +1,7 @@
 //! Deterministic float-free 3D scene graph and declarative scene helpers.
 #![forbid(unsafe_code)]
 
+pub mod emit;
 pub mod format;
 pub mod graph;
 mod load;

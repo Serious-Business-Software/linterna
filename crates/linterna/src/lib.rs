@@ -36,6 +36,8 @@ pub use mods;
 pub use runtime;
 #[cfg(all(feature = "window", target_os = "android"))]
 pub use runtime::android_native;
+#[cfg(feature = "d3")]
+pub use scene3d;
 #[cfg(feature = "skel")]
 pub use skel;
 
