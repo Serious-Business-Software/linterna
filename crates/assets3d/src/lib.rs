@@ -4,6 +4,7 @@ pub mod accessor;
 pub mod extract;
 pub mod forward;
 pub mod material;
+pub mod morph;
 pub mod schema;
 pub mod validate;
 pub mod wire;
@@ -17,6 +18,7 @@ pub use material::{
     DecodedTexture3d, ImportDiagnostics, MaterialAsset3d, PunctualLightAsset3d, UvTransform3d,
     extract_materials, extract_materials_and_diagnostics, extract_textures_and_diagnostics,
 };
+pub use morph::{MAX_MORPH_TARGETS, MeshMorphTargets3d, MorphTargetAsset3d, extract_morph_targets};
 pub use schema::*;
 pub use validate::parse_and_validate_glb;
 pub use wire::{

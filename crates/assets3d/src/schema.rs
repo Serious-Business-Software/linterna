@@ -105,6 +105,7 @@ pub struct GlbNode {
     pub rotation: Option<[JsonDecimal; 4]>,
     pub scale: Option<[JsonDecimal; 3]>,
     pub matrix: Option<[JsonDecimal; 16]>,
+    pub weights: Vec<JsonDecimal>,
     pub extras: Option<GlbNodeExtras>,
 }
 
@@ -134,6 +135,7 @@ pub struct GlbLinternaExtras {
 pub struct GlbMesh {
     pub name: Option<String>,
     pub primitives: Vec<GlbPrimitive>,
+    pub weights: Vec<JsonDecimal>,
     pub extras: Option<GlbMeshExtras>,
 }
 

@@ -13122,6 +13122,19 @@ Results: `cargo test -p assets3d --locked` (`9 passed; 0 failed`), `cargo test -
 
 Gate flags: none.
 
+### [A3-3c] Extract up to 256 glTF morph targets and TANGENT deltas
+
+Implemented morph target extraction (completing Task 4) in `crates/assets3d`:
+- `crates/assets3d/src/schema.rs`: added `weights` to `GlbNode` and `GlbMesh`.
+- `crates/assets3d/src/morph.rs` & `crates/assets3d/src/lib.rs`: added `MAX_MORPH_TARGETS` (256), `MorphTargetAsset3d`, `MeshMorphTargets3d`, and `extract_morph_targets` supporting `mesh.extras.targetNames`, dense, omitted-`bufferView` zero, and `accessor.sparse` (`5121`/`5123`/`5125`) `POSITION`/`NORMAL`/`TANGENT` deltas rotated into `-Z` forward, sorted by `renderPartOrder`, rejecting >256 targets with `TooManyMorphTargets`.
+- `crates/assets3d/tests/morph_targets.rs`: tests 256 morph targets with `skeleton_path`, `renderPartName`/`renderPartOrder`, dense `POSITION`, omitted `NORMAL`, sparse `u16`/`u32` `TANGENT` deltas, forward rotation, and 257-target error.
+
+Red check before implementation on `784182a6`: `cargo test -p assets3d --test morph_targets` failed on missing `extract_morph_targets`.
+
+Results: `cargo test -p assets3d --locked` (`10 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `784182a6` is 180 changed lines (`morph.rs` +176, `schema.rs` +2, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
