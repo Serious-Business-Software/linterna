@@ -12660,3 +12660,15 @@ First failing test: `crates/game/tests/draw_3d_api.rs` (`CARGO_INCREMENTAL=0 car
 Results: `CARGO_INCREMENTAL=0 cargo test -p game` passed (`576 passed; 0 failed` in `game_tests`, `5 passed; 0 failed` in `game` doctests); `cargo check --workspace` passed; `cargo clippy -p game --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 285 lines (`d3/mod.rs` +4, `d3/camera.rs` +25, `d3/draw.rs` +238, `lib.rs` +18).
 
 Gate flags: none (the harness pair line in `crates/game/tests/suite/main.rs` needs none).
+
+## [R3-2] Add Camera3d ray unprojection, PointerMode3d, LookTracker, and SpatialWorld3d
+
+Plan: add `Camera3d::view_plane_ray` in `crates/game/src/d3/camera.rs` (handling both `Perspective` via `tan(fov_y / 2)` and `Orthographic` view-plane offsets), `PointerMode3d` and `LookTracker` in `crates/game/src/d3/pointer.rs` (`reset`, `hash_into`, and `step` snapping first pointer sample, preserving baseline when `mouse: None`, negating `+dx` for right-handed `+Y` yaw, and combining tick-rate-scaled `Inputs::aim`), `SpatialWorld3d` (`ColliderRole3d`, `SpatialShape3d`, `SpatialBody3d`, `Landmark3d`, `NavTri3d`) in `crates/game/src/d3/spatial.rs`, re-exports in `crates/game/src/d3/mod.rs`, `Game::{pointer_3d, spatial_3d}` defaults in `crates/game/src/lib.rs`, and `Shell<G>` forwarding (`draw_3d`, `draw_3d_with`, `spatial_3d`, `ghost_3d` in `Playing | Replaying`; `pointer_3d` in `Playing` only) in `crates/game/src/shell.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/camera_and_pointer_3d.rs` (`CARGO_INCREMENTAL=0 cargo test -p game --test game_tests -- camera_and_pointer_3d::`), failing to compile on `feat/3d-roadmap` (`c3e820ae2bdf`) with `error[E0432]: unresolved imports` for `ColliderRole3d`, `LookTracker`, `PointerMode3d`, `SpatialShape3d`, `SpatialWorld3d`, `error[E0407]: method pointer_3d / spatial_3d is not a member of trait Game`, and `error[E0599]: no method named view_plane_ray` / `Shell::{spatial_3d, pointer_3d}`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p game` passed (`579 passed; 0 failed` in `game_tests`, `5 passed; 0 failed` in `game` doctests); `cargo check --workspace` passed; `cargo clippy -p game --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 274 lines (`pointer.rs` +69, `spatial.rs` +119, `camera.rs` +45/-1, `mod.rs` +6, `lib.rs` +4, `shell.rs` +30).
+
+Gate flags: none (the harness pair line in `crates/game/tests/suite/main.rs` needs none).

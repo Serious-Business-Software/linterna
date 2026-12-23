@@ -232,6 +232,10 @@ pub trait Game: Sized {
     fn draw_3d_with(state: &Self::State, _ctx: &progress::DrawCtx, out: &mut d3::DrawList3d) {
         Self::draw_3d(state, out);
     }
+    fn pointer_3d(_state: &Self::State) -> Option<d3::PointerMode3d> {
+        None
+    }
+    fn spatial_3d(_state: &Self::State, _out: &mut d3::SpatialWorld3d) {}
     /// Draws for the device the game is on, such as "Tap" prompts on a touch screen or a HUD kept inside the safe
     /// area. Runners call this; by default it is `draw`. `platform` is not state, so it must change only what is
     /// drawn.

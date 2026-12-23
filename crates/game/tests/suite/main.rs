@@ -8,6 +8,8 @@ mod atlas_normal_of;
 mod button_edges;
 #[path = "../camera.rs"]
 mod camera;
+#[path = "../camera_and_pointer_3d.rs"]
+mod camera_and_pointer_3d;
 #[path = "../camera_state.rs"]
 mod camera_state;
 #[path = "../color_filter_setting.rs"]

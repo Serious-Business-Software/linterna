@@ -591,6 +591,36 @@ impl<G: Game> Game for Shell<G> {
         G::ghost(&state.inner)
     }
 
+    fn draw_3d(state: &Self, out: &mut crate::d3::DrawList3d) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::draw_3d(&state.inner, out);
+        }
+    }
+
+    fn draw_3d_with(state: &Self, ctx: &crate::progress::DrawCtx, out: &mut crate::d3::DrawList3d) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::draw_3d_with(&state.inner, ctx, out);
+        }
+    }
+
+    fn pointer_3d(state: &Self) -> Option<crate::d3::PointerMode3d> {
+        (state.phase == ShellPhase::Playing)
+            .then(|| G::pointer_3d(&state.inner))
+            .flatten()
+    }
+
+    fn spatial_3d(state: &Self, out: &mut crate::d3::SpatialWorld3d) {
+        if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
+            G::spatial_3d(&state.inner, out);
+        }
+    }
+
+    fn ghost_3d(state: &Self) -> Option<fixed::WorldPos3> {
+        matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying)
+            .then(|| G::ghost_3d(&state.inner))
+            .flatten()
+    }
+
     fn ambient(state: &Self) -> u8 {
         if matches!(state.phase, ShellPhase::Playing | ShellPhase::Replaying) {
             G::ambient(&state.inner)
