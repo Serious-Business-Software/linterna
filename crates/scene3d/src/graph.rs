@@ -306,6 +306,97 @@ impl Scene3d {
                 .iter()
                 .for_each(|&c| h.write_i32(c));
             wv(h, node.transform.scale);
+            hash_meta(self.meta.get(&id), h, &ws);
         }
     }
+}
+
+fn hash_meta(
+    meta: Option<&crate::format::NodeMeta>,
+    h: &mut StateHasher,
+    ws: &impl Fn(&mut StateHasher, &str),
+) {
+    use crate::format::{LightKindDoc as L, NodePayload as P};
+    let Some(m) = meta else {
+        h.write_u32(0);
+        return;
+    };
+    h.write_u32(1);
+    match &m.payload {
+        None => h.write_u32(0),
+        Some(P::Primitive { shape, size }) => {
+            h.write_u32(1);
+            h.write_u32(*shape as u32);
+            h.write_u32(u32::from(size.is_some()));
+            if let Some(sz) = size {
+                sz.iter().for_each(|d| h.write_fx(d.0));
+            }
+        }
+        Some(P::Billboard { sprite, size }) => {
+            h.write_u32(2);
+            ws(h, sprite);
+            h.write_u32(u32::from(size.is_some()));
+            if let Some(sz) = size {
+                sz.iter().for_each(|d| h.write_fx(d.0));
+            }
+        }
+        Some(P::Model { id }) => {
+            h.write_u32(3);
+            ws(h, id);
+        }
+        Some(P::Light {
+            light,
+            color,
+            intensity,
+            shadows,
+        }) => {
+            h.write_u32(4);
+            match *light {
+                L::Directional => h.write_u32(0),
+                L::Point { range } => {
+                    h.write_u32(1);
+                    h.write_fx(range.0);
+                }
+                L::Spot { range, angle_deg } => {
+                    h.write_u32(2);
+                    h.write_fx(range.0);
+                    h.write_fx(angle_deg.0);
+                }
+            }
+            color.iter().for_each(|&b| h.write_u32(u32::from(b)));
+            h.write_fx(intensity.0);
+            h.write_u32(u32::from(*shadows));
+        }
+        Some(P::CameraBookmark { fov_deg }) => {
+            h.write_u32(5);
+            h.write_u32(u32::from(fov_deg.is_some()));
+            if let Some(f) = fov_deg {
+                h.write_fx(f.0);
+            }
+        }
+        Some(P::Landmark) => h.write_u32(6),
+        Some(P::PrefabRef { path, overrides }) => {
+            h.write_u32(7);
+            ws(h, path);
+            h.write_u32(overrides.len() as u32);
+            for (k, v) in overrides {
+                ws(h, k);
+                ws(h, &v.to_string());
+            }
+        }
+    }
+    match &m.material {
+        None => h.write_u32(0),
+        Some(mat) => {
+            h.write_u32(1);
+            mat.base_color
+                .iter()
+                .for_each(|&b| h.write_u32(u32::from(b)));
+            h.write_u32(u32::from(mat.metallic));
+            h.write_u32(u32::from(mat.roughness));
+            ws(h, mat.shading.as_deref().unwrap_or(""));
+            h.write_u32(u32::from(mat.double_sided));
+        }
+    }
+    h.write_u32(m.collider.map_or(0, |c| 1 + c as u32));
 }

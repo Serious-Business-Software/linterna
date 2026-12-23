@@ -10,8 +10,14 @@ use render::capture::Capturer;
 use render::readback::RgbaImage;
 
 fn blit(dst: &mut RgbaImage, src: &RgbaImage, ox: u32, oy: u32) {
-    let w = src.width.min(dst.width.saturating_sub(ox)) as usize;
-    let h = src.height.min(dst.height.saturating_sub(oy)) as usize;
+    if ox >= dst.width || oy >= dst.height {
+        return;
+    }
+    let w = src.width.min(dst.width - ox) as usize;
+    let h = src.height.min(dst.height - oy) as usize;
+    if w == 0 || h == 0 {
+        return;
+    }
     for y in 0..h {
         let s_off = y * src.width as usize * 4;
         let d_off = ((oy as usize + y) * dst.width as usize + ox as usize) * 4;
@@ -53,10 +59,23 @@ pub(crate) fn render_sheet_4up(
     let side_cam = Camera3d::look_at(pt(d * 2.0, 0.0, 0.0), tgt, Vec3Fx::Y, ortho);
     let tq_cam = Camera3d::look_at(pt(d * 0.7, d * 0.65, d * 0.85), tgt, Vec3Fx::Y, persp);
 
+    let pixel_bytes = (size[0] as usize)
+        .checked_mul(size[1] as usize)
+        .and_then(|n| n.checked_mul(4))
+        .ok_or_else(|| AgentError {
+            code: crate::ErrorCode::Capture,
+            message: "capture size overflows pixel buffer".into(),
+            valid: Vec::new(),
+        })?;
+    capturer.check_capture_size(size).map_err(|e| AgentError {
+        code: crate::ErrorCode::Capture,
+        message: e.to_string(),
+        valid: Vec::new(),
+    })?;
     let mut out = RgbaImage {
         width: size[0],
         height: size[1],
-        pixels: vec![0; (size[0] * size[1] * 4) as usize],
+        pixels: vec![0; pixel_bytes],
     };
     let empty_2d = DrawList::default();
     let slots = [

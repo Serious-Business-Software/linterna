@@ -65,6 +65,16 @@ impl Capturer {
         self.composer.set_screen(setup);
     }
 
+    /// Fails with a clear message when `size` exceeds this GPU's capture limits.
+    pub fn check_capture_size(&self, size: [u32; 2]) -> anyhow::Result<()> {
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )
+    }
+
     /// The composer every capture draws through.
     pub fn composer(&mut self) -> &mut Composer {
         &mut self.composer

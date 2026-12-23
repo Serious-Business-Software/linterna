@@ -13021,6 +13021,19 @@ Results: `cargo test -p scene3d -p agent -p app --all-features` passed (`scene3d
 
 Gate flags: none.
 
+### [S3-F1] Track 3 Gate 2 fixes: Scene3d meta hashing and inspect_3d/sheet_4up bounds
+
+Fixed three Track 3 Gate 2 blocking issues:
+- `crates/scene3d/src/graph.rs`: updated `Scene3d::hash_into` to hash each node's `NodeMeta` (`payload`, `material`, `collider`) deterministically in `by_name` order without raw `Node3dId` values or floats, and added `crates/scene3d/tests/hash_meta.rs`.
+- `crates/agent/src/spatial3d/inspect.rs`: moved `py as usize * size[0] as usize + px as usize` inside the `(px < size[0] && py < size[1])` guard so huge out-of-bounds pixel coordinates return `hit: None` without `u32` overflow.
+- `crates/render/src/capture.rs` & `crates/agent/src/spatial3d/sheet.rs`: added `Capturer::check_capture_size`, validated full `size` and checked byte buffer multiplication before allocating in `render_sheet_4up`, guarded `blit` when `ox >= dst.width || oy >= dst.height` or tile extent is zero, and added `crates/agent/tests/spatial3d_gate2_fixes.rs` (wired into `crates/agent/tests/suite/main.rs`).
+
+Red check before implementation on `136e316b`: `cargo test -p scene3d --test hash_meta` failed on unmodified payload hash equality, and `cargo test -p agent --test agent_tests -- spatial3d_gate2_fixes::` panicked on `u32` overflow in `inspect.rs` and OOB slice range in `sheet.rs`.
+
+Results: `cargo test -p scene3d -p agent -p app -p samples --all-features` passed (`scene3d`: `12 passed; 0 failed` across 6 integration test binaries, `agent`: `183 passed; 0 failed`, `app`: `270 passed; 0 failed`, `samples`: `57 passed; 0 failed`), `cargo test -p samples` (`57 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `136e316b` is 133 changed lines (`126` added, `7` deleted: `graph.rs` +91, `capture.rs` +10, `sheet.rs` +22/-3, `inspect.rs` +3/-4).
+
+Gate flags: none.
+
 
 
 

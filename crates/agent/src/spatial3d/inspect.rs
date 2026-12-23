@@ -137,11 +137,10 @@ pub fn inspect_session_3d(
             .capture_pass_3d(&draw_3d, &empty, size, CapturePass3d::WorldNormal)
             .map_err(cap_err)?;
         for &pixel @ [px, py] in pixels {
-            let i = (py * size[0] + px) as usize;
             let hit = (px < size[0] && py < size[1])
-                .then(|| id_rb.ids[i])
-                .flatten()
-                .map(|draw_id| {
+                .then(|| py as usize * size[0] as usize + px as usize)
+                .and_then(|i| id_rb.ids[i].map(|draw_id| (i, draw_id)))
+                .map(|(i, draw_id)| {
                     let d = depth_rb.depth_metres[i];
                     let np = nrm.pixel(px, py);
                     let normal = [0, 1, 2].map(|c| fmt_fx((np[c] as f32 / 255.0) * 2.0 - 1.0));
