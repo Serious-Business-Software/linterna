@@ -68,6 +68,8 @@ mod composer_draws_through_the_scene_texture;
 mod custom_post_passes_read_their_parameters_and_textures;
 #[path = "../d3_pipeline_init.rs"]
 mod d3_pipeline_init;
+#[path = "../d3_primitives_capture.rs"]
+mod d3_primitives_capture;
 #[path = "../describe_screen.rs"]
 mod describe_screen;
 #[path = "../describe_text.rs"]

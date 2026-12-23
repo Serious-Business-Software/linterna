@@ -121,6 +121,23 @@ impl Capturer {
         self.legacy([draw, draw], 1.0, view, size, clear, ambient)
     }
 
+    /// Captures `list_3d` (with optional 2D `list_2d` overlay) offscreen at `size`.
+    #[cfg(feature = "d3")]
+    pub fn capture_3d(
+        &mut self,
+        list_3d: &game::d3::DrawList3d,
+        list_2d: &DrawList,
+        size: [u32; 2],
+    ) -> anyhow::Result<RgbaImage> {
+        let plan = RenderPlan::default();
+        let view = View {
+            center: WorldPos::default(),
+            half_height: Fx::from_int(10),
+        };
+        let frame = GameFrame::still_3d(list_2d, list_3d, &plan, view, None, 255, 0, 60);
+        Ok(self.capture_frame(&frame, size)?.0)
+    }
+
     /// Captures `frame` at `size` through the composer into an `OFFSCREEN_FORMAT` texture that is read back, and
     /// reports how it was drawn. A legacy frame (Fixed rule 2) draws exactly as `capture_with_ambient` does.
     pub fn capture_frame(

@@ -12708,3 +12708,15 @@ First failing test: `crates/render/tests/d3_pipeline_init.rs` (`CARGO_INCREMENTA
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pipeline_init::` passed (`1 passed; 0 failed`), `cargo test -p render --features d3` passed (`455 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 221 lines (`d3/mod.rs` +4, `d3/pipelines.rs` +215, `lib.rs` +2).
 
 Gate flags: `--allow-protected-edits crates/render/Cargo.toml --allow-protected-edits crates/render/tests/d3_pipeline_init.rs` (`Cargo.toml` adds `[features] d3 = ["render_core/d3"]`; `d3_pipeline_init.rs` uses `#![cfg(feature = "d3")]`).
+
+## [R3-5b] Render depth-buffered 3D greybox primitives through portable WGSL
+
+Plan: add `crates/render/src/d3/shaders.wgsl` (`<= 4` bind groups, 4 vertex `@location`s, 3 inter-stage `@location`s, GLSL ES 3.00 clean under `portable_violations`), wire `SHADERS_3D_WGSL`, `solid_cull`/`solid_nocull` `Depth24Plus` render pipelines, and `ensure_draw_capacity` into `crates/render/src/d3/pipelines.rs`, implement `Renderer3d::render_game_frame` (`build_frames_3d`, model/normal matrix upload, dynamic draw UBO offsets, viewport/scissor, and hardware depth pass) in `crates/render/src/d3/mod.rs`, mount `#[cfg(feature = "d3")] d3: Renderer3d` into `Composer` in `crates/render/src/compose.rs` (only rendering when `frame.has_3d()` so pure-2D frames allocate zero depth), and add `#[cfg(feature = "d3")] Capturer::capture_3d` in `crates/render/src/capture.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_primitives_capture.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_primitives_capture::`), failing on `feat/3d-roadmap` (`d66c9004`) with exit code 101 (`error[E0432]: unresolved import render::d3::SHADERS_3D_WGSL` and `error[E0599]: no method named capture_3d found for struct Capturer`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_p` passed (`2 passed; 0 failed`), `cargo test -p render --features d3` passed (`456 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 297 lines (`d3/mod.rs` +141/-1, `d3/pipelines.rs` +84/-3, `d3/shaders.wgsl` +39, `capture.rs` +17, `compose.rs` +12).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_primitives_capture.rs` (`d3_primitives_capture.rs` uses `#![cfg(feature = "d3")]`).

@@ -14,7 +14,8 @@ use wgpu::{
 };
 
 const INITIAL_DRAWS: usize = 64;
-const DRAW_STRIDE: u64 = 256;
+pub(super) const DRAW_STRIDE: u64 = 256;
+pub const SHADERS_3D_WGSL: &str = include_str!("shaders.wgsl");
 const VERT_ATTRS: [wgpu::VertexAttribute; 4] =
     wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x4];
 
@@ -52,8 +53,8 @@ pub struct GpuMesh3d {
 }
 pub struct Renderer3d {
     pub color_format: TextureFormat,
-    depth: Option<([u32; 2], Texture, TextureView)>,
-    primitives: HashMap<Primitive3d, GpuMesh3d>,
+    pub(super) depth: Option<([u32; 2], Texture, TextureView)>,
+    pub(super) primitives: HashMap<Primitive3d, GpuMesh3d>,
     pub camera_buf: Buffer,
     pub lights_buf: Buffer,
     pub draw_buf: Buffer,
@@ -63,6 +64,8 @@ pub struct Renderer3d {
     pub frame_group: BindGroup,
     pub draw_group: BindGroup,
     pub pipeline_layout: PipelineLayout,
+    pub solid_cull: wgpu::RenderPipeline,
+    pub solid_nocull: wgpu::RenderPipeline,
 }
 
 pub fn vertex_layout_3d() -> wgpu::VertexBufferLayout<'static> {
@@ -164,6 +167,13 @@ impl Renderer3d {
             bind_group_layouts: &[Some(&frame_layout), Some(&draw_layout)],
             immediate_size: 0,
         });
+        let shader = dev.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("d3_shaders"),
+            source: wgpu::ShaderSource::Wgsl(SHADERS_3D_WGSL.into()),
+        });
+        let mk_pipe =
+            |cull| make_solid_pipeline(dev, &pipeline_layout, &shader, color_format, cull);
+        let (solid_cull, solid_nocull) = (mk_pipe(Some(wgpu::Face::Back)), mk_pipe(None));
         Self {
             color_format,
             depth: None,
@@ -177,7 +187,36 @@ impl Renderer3d {
             frame_group,
             draw_group,
             pipeline_layout,
+            solid_cull,
+            solid_nocull,
         }
+    }
+
+    pub fn ensure_draw_capacity(&mut self, gpu: &Gpu, needed: usize) {
+        if needed <= self.draw_capacity {
+            return;
+        }
+        self.draw_capacity = needed.next_power_of_two();
+        self.draw_buf = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("d3_draws"),
+            size: self.draw_capacity as u64 * DRAW_STRIDE,
+            usage: Usages::UNIFORM | Usages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let b = wgpu::BufferBinding {
+            buffer: &self.draw_buf,
+            offset: 0,
+            size: NonZeroU64::new(DRAW_STRIDE),
+        };
+        let entries = [Bge {
+            binding: 0,
+            resource: wgpu::BindingResource::Buffer(b),
+        }];
+        self.draw_group = gpu.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("d3_draw_group"),
+            layout: &self.draw_layout,
+            entries: &entries,
+        });
     }
 
     pub fn has_depth_allocation(&self) -> bool {
@@ -212,4 +251,46 @@ impl Renderer3d {
         self.depth = Some((sz, tex, view));
         &self.depth.as_ref().expect("just set").2
     }
+}
+
+fn make_solid_pipeline(
+    dev: &wgpu::Device,
+    layout: &PipelineLayout,
+    shader: &wgpu::ShaderModule,
+    format: TextureFormat,
+    cull_mode: Option<wgpu::Face>,
+) -> wgpu::RenderPipeline {
+    let depth = wgpu::DepthStencilState {
+        format: TextureFormat::Depth24Plus,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::Less),
+        stencil: Default::default(),
+        bias: Default::default(),
+    };
+    let (buffers, targets) = ([Some(vertex_layout_3d())], [Some(format.into())]);
+    dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("d3_solid"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &targets,
+        }),
+        primitive: wgpu::PrimitiveState {
+            cull_mode,
+            front_face: wgpu::FrontFace::Ccw,
+            ..Default::default()
+        },
+        depth_stencil: Some(depth),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }

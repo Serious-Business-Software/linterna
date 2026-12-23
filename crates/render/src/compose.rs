@@ -82,6 +82,8 @@ pub struct Composer {
     caps: DeviceCaps,
     /// Draws legacy frames straight to the output, and everything else when the output is `OFFSCREEN_FORMAT`.
     renderer: SpriteRenderer,
+    #[cfg(feature = "d3")]
+    d3: crate::d3::Renderer3d,
     /// Draws into the composer's textures when the output format differs, made on the first frame that needs it.
     scene_renderer: Option<SpriteRenderer>,
     /// The atlas pages last swapped in (`replace_atlas_pages`) and the atlas they replace, for a scene renderer made
@@ -162,6 +164,8 @@ impl Composer {
             quality,
             caps,
             renderer: SpriteRenderer::new(gpu, output_format),
+            #[cfg(feature = "d3")]
+            d3: crate::d3::Renderer3d::new(gpu, OFFSCREEN_FORMAT),
             scene_renderer: None,
             swap: None,
             copy,
@@ -372,6 +376,11 @@ impl Composer {
             return FrameReport::default();
         };
         fill(gpu, &scene.view, clear);
+        #[cfg(feature = "d3")]
+        if frame.has_3d() {
+            self.d3
+                .render_game_frame(gpu, &scene.view, scene_size, frame);
+        }
         let mut current = scene.clone();
         let out_size = [i64::from(size[0]), i64::from(size[1]), 0, 0];
         self.pool.recycle();
@@ -455,6 +464,9 @@ impl Composer {
                         gpu.queue.submit([enc.finish()]);
                     }
                     let mut idx = items(&resolved, pass, frame.curr, &mut warnings);
+                    if frame.has_3d() && idx.is_empty() {
+                        continue;
+                    }
                     idx.extend(lights_in(pass, frame.curr, &frame.view, self.safe));
                     idx.extend(occluders(frame.curr));
                     let lists = [frame.prev, frame.curr];
