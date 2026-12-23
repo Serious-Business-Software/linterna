@@ -12879,3 +12879,16 @@ First failing test: `crates/samples/tests/samples_25d.rs` (checked on `85b735b3`
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples` passed (`48 passed; 0 failed`), `cargo test -p samples --features d3` passed (`48 passed; 0 failed`, verifying 300-tick determinism, `replay::verify`, `seek(150)`, and headless 3D `Capturer` render buckets), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins` and `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p samples --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 455 lines (`tactics_25d.rs` +436, `bin/tactics_25d.rs` +14, `samples/Cargo.toml` +2, `app/Cargo.toml` +1/-1, `samples/src/lib.rs` +1).
 
 Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/app/Cargo.toml` (`samples` opt-in `d3` feature and `app` enabling `samples/d3`).
+
+
+## [R3-12b] Add arena_3d 3D sample game
+
+Plan: add `pub mod arena_3d` in `crates/samples/src/lib.rs`, the golden-hour 12x12 `TileExtrusion` + directional shadows + central point beacon + `Tonemap3d::Aces` + `PointerMode3d::LockedLook` FPS `Arena3d` game in `crates/samples/src/arena_3d.rs`, and the `#[cfg(all(feature = "window", feature = "d3"))]` guarded binary `crates/samples/src/bin/arena_3d.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/samples_3d.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --test samples_tests -- samples_3d::`), failing on `feat/3d-roadmap` (`95ec1a14`) with exit code 101 (`E0432`: unresolved import `samples::arena_3d`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples` passed (`49 passed; 0 failed`), `cargo test -p samples --features d3` passed (`49 passed; 0 failed`, verifying 300-tick determinism, `replay::verify`, `seek(150)`, `PointerMode3d::LockedLook`, and headless 3D `Capturer` render buckets), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins` and `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p samples --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 452 lines (`arena_3d.rs` +440, `bin/arena_3d.rs` +11, `samples/src/lib.rs` +1).
+
+Gate flags: none.

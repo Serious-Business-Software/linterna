@@ -20,6 +20,8 @@ mod portrait_ui_matches_goldens;
 mod repro_from_bug_reports;
 #[path = "../samples_25d.rs"]
 mod samples_25d;
+#[path = "../samples_3d.rs"]
+mod samples_3d;
 #[path = "../skel_demo.rs"]
 mod skel_demo;
 #[path = "../skel_demo_imported.rs"]
