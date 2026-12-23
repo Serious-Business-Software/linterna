@@ -31,6 +31,8 @@ pub struct LiveState {
     viewport: [u32; 2],
     capture: Capture,
     focused: bool,
+    pointer_3d: Option<game::d3::PointerMode3d>,
+    raw_look_active: bool,
     text: Vec<TextEvent>,
 }
 
@@ -56,6 +58,8 @@ impl LiveState {
             viewport,
             capture: Capture::Play,
             focused: true,
+            pointer_3d: None,
+            raw_look_active: false,
             text: Vec::new(),
         }
     }
@@ -115,6 +119,9 @@ impl LiveState {
                 self.mouse_buttons.clear();
                 self.tapped
                     .retain(|s| !matches!(s, DigitalSource::Mouse(_)));
+            }
+            D::RawMouseDelta(delta) if self.raw_look_active && self.capture == Capture::Play => {
+                self.mouse.add_raw_mouse_delta(delta);
             }
             D::MouseButton(button, down) => {
                 self.mouse.set_mouse_button(button, down);
@@ -230,6 +237,11 @@ impl LiveInputState for LiveState {
         out.append(&mut self.text);
     }
 
+    fn set_pointer_mode(&mut self, mode: Option<game::d3::PointerMode3d>, locked: bool) {
+        self.pointer_3d = mode;
+        self.raw_look_active = locked;
+    }
+
     fn pad_for_player(&self, player: usize) -> Option<PadId> {
         self.pads.get(player).copied().flatten()
     }
@@ -286,7 +298,13 @@ impl LiveInputState for LiveState {
         }
         let mouse = self
             .mouse
-            .take_tick_inputs_in(camera, viewport, space)
+            .take_tick_inputs_3d(
+                camera,
+                viewport,
+                space,
+                self.pointer_3d,
+                self.raw_look_active,
+            )
             .mouse;
         (Controls::from_players(players), mouse)
     }

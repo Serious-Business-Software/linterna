@@ -228,9 +228,38 @@ fn screen_rect(out: &mut DrawList, id: u32, x: [i32; 2], y: [i32; 2], color: Rgb
 }
 
 impl<G: Game> Rewind<G> {
-    /// Whether [`Rewind::draw_on`] draws anything: the bar is open, or a ghost has a position.
+    /// Whether [`Rewind::draw_on`] or [`Rewind::draw_3d_on`] draws anything: the bar is open, or a ghost has a position.
     pub fn shows(&self) -> bool {
-        self.is_scrubbing() || self.ghost().and_then(|g| G::ghost(g.state())).is_some()
+        self.is_scrubbing()
+            || self
+                .ghost()
+                .is_some_and(|g| G::ghost(g.state()).is_some() || G::ghost_3d(g.state()).is_some())
+    }
+
+    /// Appends a translucent 3D ghost sphere marker when `G::ghost_3d` returns `Some`.
+    pub fn draw_3d_on(&self, out: &mut game::d3::DrawList3d) {
+        if let Some(ghost) = self.ghost()
+            && let Some(pos) = G::ghost_3d(ghost.state())
+        {
+            use game::d3::*;
+            let mat = Material3d {
+                alpha_mode: AlphaMode3d::Blend,
+                ..Material3d::pbr(Color::Rgba(GHOST))
+            };
+            out.push(
+                DRAW_ID,
+                DrawItem3d::Primitive {
+                    pose: Pose3d {
+                        pos,
+                        rot: fixed::QuatFx::IDENTITY,
+                    },
+                    scale: fixed::Vec3Fx::splat(Fx::ratio(1, 2)),
+                    shape: Primitive3d::Sphere,
+                    material: mat,
+                    cast_shadows: false,
+                },
+            );
+        }
     }
 
     /// The ticks a frame runs: none while the bar is open, else `due`.

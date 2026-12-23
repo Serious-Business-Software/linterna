@@ -154,7 +154,7 @@ impl Screenshots {
     ) -> anyhow::Result<RgbaImage> {
         let ctx = capture_ctx(self.setup::<G>(), size, *platform, session.tick_index());
         let draw = |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list);
-        Ok(self.drawn_with(session, size, draw)?.0)
+        Ok(self.drawn_with(session, size, &ctx, draw)?.0)
     }
 
     /// `image`, with a description of the game's render plan and what drawing it reported (warnings and
@@ -173,6 +173,7 @@ impl Screenshots {
         self.drawn_with(
             session,
             size,
+            &ctx,
             |state: &G::State, list: &mut game::DrawList| G::draw_with(state, &ctx, list),
         )
     }
@@ -182,6 +183,7 @@ impl Screenshots {
         &mut self,
         session: &Session<G>,
         size: [u32; 2],
+        ctx: &game::progress::DrawCtx<'_>,
         draw: impl FnOnce(&G::State, &mut game::DrawList),
     ) -> anyhow::Result<(RgbaImage, Option<String>)> {
         let game = std::any::type_name::<G>();
@@ -191,8 +193,9 @@ impl Screenshots {
             self.shaders_of = wanted;
         }
         let state = session.state();
-        let mut list = game::DrawList::default();
+        let (mut list, mut list_3d) = (game::DrawList::default(), game::d3::DrawList3d::new());
         draw(state, &mut list);
+        G::draw_3d_with(state, ctx, &mut list_3d);
         // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
         ui::draw_capture_on(
             &game::UiTree::of::<G>(state),
@@ -205,8 +208,17 @@ impl Screenshots {
         let (view, background, ambient) = (G::view(state), G::background(state), G::ambient(state));
         let tick = session.tick_index();
         let videos = self.cache(G::videos());
-        let frame = GameFrame::still(&list, &plan, view, background, ambient, tick, G::TICK_RATE)
-            .with_videos(&videos);
+        let frame = GameFrame::still_3d(
+            &list,
+            &list_3d,
+            &plan,
+            view,
+            background,
+            ambient,
+            tick,
+            G::TICK_RATE,
+        )
+        .with_videos(&videos);
         self.capturer.set_screen(self.setup::<G>());
         let (image, report) = self.capturer.capture_frame(&frame, size)?;
         let draws = self.capturer.composer().videos();

@@ -262,6 +262,10 @@ impl RunnerInput {
         self.live.set_screen(setup);
     }
 
+    pub fn set_pointer_mode(&mut self, mode: Option<game::d3::PointerMode3d>, locked: bool) {
+        self.live.set_pointer_mode(mode, locked);
+    }
+
     pub fn take_text(&mut self, out: &mut Vec<TextEvent>) {
         self.live.take_text(out);
     }

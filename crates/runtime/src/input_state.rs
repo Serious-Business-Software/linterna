@@ -1,7 +1,9 @@
 //! Unified per-tick input aggregator combining keyboard, mouse, and gamepads via `ActionMap`.
 
 use crate::bindings::{Action, ActionMap, InputSource, MouseButton, PadButton};
-use fixed::{Fx, WorldPos};
+use fixed::{Fx, Vec2Fx, WorldPos};
+use game::d3::PointerMode3d;
+use game::render::Viewport;
 use game::{Inputs, MouseInput, PlayerInput, Space, buttons, mouse_buttons};
 use render::present::Camera;
 use std::collections::HashSet;
@@ -71,6 +73,7 @@ pub struct InputState {
     wheel_frac: f32,
     mouse_seen: bool,
     cursor_inside: bool,
+    look_pos: WorldPos,
     pads: [PadState; 4],
     /// The game's screen and the device's insets, which screen-space pointers map through (E5 rule 7).
     screen: game::ScreenSetup,
@@ -86,6 +89,7 @@ impl InputState {
             wheel_frac: 0.0,
             mouse_seen: false,
             cursor_inside: false,
+            look_pos: WorldPos::default(),
             pads: [PadState::default(); 4],
             screen: game::ScreenSetup::default(),
         }
@@ -219,6 +223,56 @@ impl InputState {
             .any(|&src| self.source_down(player, src))
     }
 
+    pub fn add_raw_mouse_delta(&mut self, delta: [f32; 2]) {
+        if delta[0].is_finite() && delta[1].is_finite() {
+            let dx = (f64::from(delta[0]) * 32.0).round() as i32;
+            let dy = (-f64::from(delta[1]) * 32.0).round() as i32;
+            self.look_pos = self.look_pos.offset(Vec2Fx::new(Fx(dx), Fx(dy))).rebase();
+            self.mouse_seen = true;
+        }
+    }
+
+    pub fn take_tick_inputs_3d(
+        &mut self,
+        camera: &Camera,
+        viewport: [u32; 2],
+        space: Space,
+        pointer_3d: Option<PointerMode3d>,
+        locked: bool,
+    ) -> Inputs {
+        let mut out = self.take_tick_inputs_in(camera, viewport, space);
+        match pointer_3d {
+            None => {}
+            Some(PointerMode3d::ViewPlane { viewport: vp3 }) => {
+                let wheel = out.mouse.map_or(0, |m| m.wheel);
+                let pos = self
+                    .cursor_inside
+                    .then(|| view_plane_pos(self.cursor_px, viewport, vp3))
+                    .flatten();
+                out.mouse = pos.map(|pos| {
+                    MouseInput {
+                        pos,
+                        buttons: self.mouse_buttons,
+                        wheel,
+                    }
+                    .clamped()
+                });
+            }
+            Some(PointerMode3d::LockedLook) => {
+                let wheel = out.mouse.map_or(0, |m| m.wheel);
+                out.mouse = locked.then(|| {
+                    MouseInput {
+                        pos: self.look_pos,
+                        buttons: self.mouse_buttons,
+                        wheel,
+                    }
+                    .clamped()
+                });
+            }
+        }
+        out
+    }
+
     /// Snapshots one tick's `Inputs`, draining integer scroll-wheel notches and converting cursor to world space.
     pub fn take_tick_inputs(&mut self, camera: &Camera, viewport: [u32; 2]) -> Inputs {
         self.take_tick_inputs_in(camera, viewport, Space::World)
@@ -335,4 +389,19 @@ fn screen_pointer(
     let y = axis(cursor[1], top, height, fh);
     let (x, y) = x.zip(y).unwrap_or((Fx::from_int(-1), Fx::from_int(-1)));
     Some(WorldPos::from_units(x, y))
+}
+
+fn view_plane_pos(px: [f32; 2], target: [u32; 2], vp: Viewport) -> Option<WorldPos> {
+    let [vx, vy, vw, vh] = vp.pixels(target)?;
+    let cx = (f64::from(px[0]) * 65536.0).round() as i128;
+    let cy = (f64::from(px[1]) * 65536.0).round() as i128;
+    let (vx, vy, vw, vh) = (
+        i128::from(vx),
+        i128::from(vy),
+        i128::from(vw),
+        i128::from(vh),
+    );
+    let x = ((2 * (cx - (vx << 16)) - (vw << 16)) / vh) as i32;
+    let y = (((vh << 16) - 2 * (cy - (vy << 16))) / vh) as i32;
+    Some(WorldPos::from_units(Fx(x), Fx(y)))
 }

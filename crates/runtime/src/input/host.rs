@@ -121,6 +121,7 @@ pub enum DeviceEvent {
     Key(KeyCode, bool),
     Pointer([f32; 2]),
     PointerLeft,
+    RawMouseDelta([f32; 2]),
     MouseButton(MouseButton, bool),
     WheelLines(f32),
     WheelPixels(f32),

@@ -52,6 +52,20 @@ impl Plans {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn frame_3d<'a, G: Game>(
+        &'a self,
+        state: &G::State,
+        lists: [&'a DrawList; 2],
+        lists_3d: [&'a DrawList3d; 2],
+        tick: u32,
+        alpha: f32,
+    ) -> GameFrame<'a> {
+        let mut f = self.frame::<G>(state, lists, tick, alpha);
+        (f.prev_3d, f.curr_3d) = (lists_3d[0], lists_3d[1]);
+        f
+    }
+
     /// After a tick: the current plan becomes the previous one and the current one is rebuilt from `state` on a
     /// cleared plan.
     pub fn advance<G: Game>(&mut self, state: &G::State) {

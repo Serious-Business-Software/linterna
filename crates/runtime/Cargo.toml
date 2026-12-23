@@ -16,6 +16,7 @@ workspace = true
 
 [features]
 default = ["audio", "gamepad", "screen-reader"]
+d3 = ["render/d3"]
 audio = ["dep:audio"]
 gamepad = ["dep:gilrs"]
 screen-reader = ["dep:accesskit", "dep:accesskit_winit"]

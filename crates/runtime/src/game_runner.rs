@@ -266,6 +266,10 @@ struct GameRunner<G: Game> {
     stats: FrameStats,
     prev: DrawList,
     curr: DrawList,
+    prev_3d: game::d3::DrawList3d,
+    curr_3d: game::d3::DrawList3d,
+    window_focused: bool,
+    cursor_locked: bool,
     plans: Plans,
     last_frame: Instant,
     frames: u64,
@@ -339,6 +343,7 @@ impl<G: Game> GameRunner<G> {
         let viewport = self.gfx.as_ref().map_or([1280, 720], |g| g.size);
         self.input.set_viewport(viewport);
         self.touch.set_viewport(viewport);
+        self.sync_cursor_grab();
         // iOS safeAreaInsets can update asynchronously after UIWindowScene attach or rotation
         // without firing a separate WindowEvent::Resized; refresh cheaply whenever insets change.
         #[cfg(target_os = "ios")]
@@ -439,6 +444,7 @@ impl<G: Game> GameRunner<G> {
         let due = self.rewind.as_ref().map_or(due, |r| r.frame_ticks(due));
         for _ in 0..frame_tick_budget(due, scale) {
             self.begin_tick();
+            self.sync_cursor_grab();
             let state = self.live.session().state();
             let (plan, view) = (&self.plans.curr, G::view(state));
             let camera = pointer_camera_in(plan, &view, viewport, self.safe);
@@ -794,7 +800,20 @@ impl<G: Game> GameRunner<G> {
         } else {
             &self.curr
         };
-        let mut frame = self.plans.frame::<G>(state, [&self.prev, curr], tick, t);
+        let mut ghost_3d = None;
+        if let Some(rewind) = self.rewind.as_ref()
+            && rewind
+                .ghost()
+                .is_some_and(|g| G::ghost_3d(g.state()).is_some())
+        {
+            let mut l3 = self.curr_3d.clone();
+            rewind.draw_3d_on(&mut l3);
+            ghost_3d = Some(l3);
+        }
+        let curr_3d = ghost_3d.as_ref().unwrap_or(&self.curr_3d);
+        let mut frame =
+            self.plans
+                .frame_3d::<G>(state, [&self.prev, curr], [&self.prev_3d, curr_3d], tick, t);
         if let Some(video) = self.video.as_ref() {
             frame = frame.with_videos(video.frames());
         }
@@ -1053,6 +1072,9 @@ impl<G: Game> GameRunner<G> {
             tick: self.live.session().tick_index(),
         };
         G::draw_with(self.live.session().state(), &ctx, &mut self.curr);
+        std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
+        self.curr_3d.clear();
+        G::draw_3d_with(self.live.session().state(), &ctx, &mut self.curr_3d);
         self.plans.advance::<G>(self.live.session().state());
     }
 
@@ -1071,7 +1093,41 @@ impl<G: Game> GameRunner<G> {
         let state = self.live.session().state();
         self.curr
             .with_profiler(&mut self.recorder, |out| G::draw_with(state, &ctx, out));
+        std::mem::swap(&mut self.prev_3d, &mut self.curr_3d);
+        self.curr_3d.clear();
+        G::draw_3d_with(state, &ctx, &mut self.curr_3d);
         self.plans.advance::<G>(self.live.session().state());
+    }
+
+    fn sync_cursor_grab(&mut self) {
+        let state = self.live.session().state();
+        let mode = G::pointer_3d(state);
+        let scrubbing = self.rewind.as_ref().is_some_and(|r| r.is_scrubbing());
+        let locked = self.replay.is_none()
+            && self.window_focused
+            && !self.console.is_open()
+            && !scrubbing
+            && !self.ui.shows()
+            && mode == Some(game::d3::PointerMode3d::LockedLook);
+        self.input.set_pointer_mode(mode, locked);
+        if locked != self.cursor_locked {
+            self.cursor_locked = locked;
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(g) = self.gfx.as_ref() {
+                use winit::{error::ExternalError, window::CursorGrabMode};
+                if locked {
+                    if let Err(ExternalError::NotSupported(_)) =
+                        g.window.set_cursor_grab(CursorGrabMode::Locked)
+                    {
+                        let _ = g.window.set_cursor_grab(CursorGrabMode::Confined);
+                    }
+                    g.window.set_cursor_visible(false);
+                } else {
+                    let _ = g.window.set_cursor_grab(CursorGrabMode::None);
+                    g.window.set_cursor_visible(true);
+                }
+            }
+        }
     }
 
     /// The safe part of the world view as the window shows the current state (M-30); empty before the window opens.
@@ -1532,13 +1588,19 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
                 return;
             }
             WindowEvent::Focused(false) => {
+                self.window_focused = false;
+                self.sync_cursor_grab();
                 self.console.reset_modifiers();
                 self.debug.reset_held();
                 self.touch.release_all();
                 self.pointer.release_all();
                 self.left_foreground();
             }
-            WindowEvent::Focused(true) => self.came_back(),
+            WindowEvent::Focused(true) => {
+                self.window_focused = true;
+                self.sync_cursor_grab();
+                self.came_back();
+            }
             WindowEvent::CloseRequested => {
                 el.exit();
                 return;
@@ -1588,6 +1650,23 @@ impl<G: Game> ApplicationHandler<RunnerEvent> for GameRunner<G> {
         }
         #[cfg(not(all(feature = "screen-reader", not(target_arch = "wasm32"))))]
         match event {}
+    }
+
+    fn device_event(
+        &mut self,
+        _el: &ActiveEventLoop,
+        _id: winit::event::DeviceId,
+        event: winit::event::DeviceEvent,
+    ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let winit::event::DeviceEvent::MouseMotion { delta: (dx, dy) } = event
+            && self.window_focused
+            && self.cursor_locked
+        {
+            self.desktop.push(WindowInput::RawMouseDelta([dx, dy]));
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = event;
     }
 
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
@@ -1739,6 +1818,10 @@ fn play_configured<G: Game>(
     G::draw_with(session.state(), &ctx, &mut curr);
     let mut prev = DrawList::default();
     G::draw_with(session.state(), &ctx, &mut prev);
+    let mut curr_3d = game::d3::DrawList3d::new();
+    G::draw_3d_with(session.state(), &ctx, &mut curr_3d);
+    let mut prev_3d = game::d3::DrawList3d::new();
+    G::draw_3d_with(session.state(), &ctx, &mut prev_3d);
     let plans = Plans::new::<G>(session.state());
     #[cfg(feature = "audio")]
     let audio = opts.audio.map(|mut audio| {
@@ -1903,6 +1986,10 @@ fn play_configured<G: Game>(
         stats: FrameStats::with_window(WINDOW),
         prev,
         curr,
+        prev_3d,
+        curr_3d,
+        window_focused: true,
+        cursor_locked: false,
         plans,
         last_frame: Instant::now(),
         frames: 0,

@@ -67,6 +67,7 @@ pub trait LiveInputState {
     fn clear_controls(&mut self) {
         self.clear_keys();
     }
+    fn set_pointer_mode(&mut self, _mode: Option<game::d3::PointerMode3d>, _locked: bool) {}
     fn sample(
         &mut self,
         viewport: [u32; 2],
@@ -136,6 +137,10 @@ impl LiveInput {
 
     pub fn pad_for_player(&self, player: usize) -> Option<PadId> {
         self.state.pad_for_player(player)
+    }
+
+    pub fn set_pointer_mode(&mut self, mode: Option<game::d3::PointerMode3d>, locked: bool) {
+        self.state.set_pointer_mode(mode, locked);
     }
 
     pub fn sample(

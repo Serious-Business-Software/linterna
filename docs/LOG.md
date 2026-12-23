@@ -12821,3 +12821,16 @@ First failing test: `crates/render/tests/d3_split_screen.rs` (`CARGO_INCREMENTAL
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core --features d3` passed (`14 passed; 0 failed` across 6 test binaries), `cargo test -p render --features d3` passed (`467 passed; 0 failed`, including `d3_split_screen::two_cameras_draw_in_their_own_halves`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 41 lines (`d3/mod.rs` +27/-12, `d3/pipelines.rs` +2).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_split_screen.rs` (`d3_split_screen.rs` uses `#![cfg(feature = "d3")]`).
+
+
+## [R3-11a] Runtime 3D double buffer, Rewind hooks, and raw mouse look
+
+Plan: declare `d3 = ["render/d3"]` in `crates/runtime/Cargo.toml`; add `Plans::frame_3d` in `crates/runtime/src/plans.rs`; extend `Rewind::shows` and add `Rewind::draw_3d_on` in `crates/runtime/src/rewind.rs` for translucent 3D ghost sphere markers; wire `G::draw_3d_with` and `GameFrame::still_3d` into `Screenshots` (covering `clip` as well) in `crates/runtime/src/screenshot.rs`; add `DeviceEvent::RawMouseDelta` and `WindowInput::RawMouseDelta` plumbing with `InputState::take_tick_inputs_3d` (`ViewPlane` aspect-scaled coordinates and `LockedLook` monotonic `WorldPos` accumulation that retains look state across pauses and omits `mouse` while unlocked) in `crates/runtime/src/input/` and `crates/runtime/src/input_state.rs`; and wire double-buffered `prev_3d`/`curr_3d`, `ApplicationHandler::device_event`, and `CursorGrabMode::Locked -> Confined` grab synchronization in `crates/runtime/src/game_runner.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/runtime/tests/pointer_mode_3d.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime --test pointer_mode_3d`), failing on `feat/3d-roadmap` (`d5c25ada`) with exit code 101 (`E0599`: missing `Plans::frame_3d`, `Rewind::draw_3d_on`, `RunnerInput::set_pointer_mode`, and `DeviceEvent::RawMouseDelta`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p runtime` passed (`417 passed; 0 failed`), `cargo test -p runtime --features d3` passed (`417 passed; 0 failed`), `cargo check -p runtime --no-default-features` passed, `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p runtime --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 264 lines (`game_runner.rs` +89/-2, `input_state.rs` +70/-1, `rewind.rs` +31/-2, `input/state.rs` +19/-1, `screenshot.rs` +15/-3, `plans.rs` +14, `input/desktop/window.rs` +7, `input/live.rs` +5, `input/frame.rs` +4, `input/host.rs` +1).
+
+Gate flags: `--allow-protected-edits crates/runtime/Cargo.toml` (`d3 = ["render/d3"]` feature addition).

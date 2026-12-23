@@ -15,6 +15,7 @@ pub enum WindowInput {
     },
     Cursor([f64; 2]),
     CursorLeft,
+    RawMouseDelta([f64; 2]),
     MouseButton {
         button: WinitMouseButton,
         down: bool,
@@ -148,6 +149,12 @@ pub fn translate(input: WindowInput) -> Option<HostEvent> {
             DeviceEvent::Pointer([x as f32, y as f32])
         }
         WindowInput::CursorLeft => DeviceEvent::PointerLeft,
+        WindowInput::RawMouseDelta([dx, dy]) => {
+            if !dx.is_finite() || !dy.is_finite() {
+                return None;
+            }
+            DeviceEvent::RawMouseDelta([dx as f32, dy as f32])
+        }
         WindowInput::MouseButton { button, down } => {
             DeviceEvent::MouseButton(mouse_button(button)?, down)
         }
