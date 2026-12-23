@@ -12924,3 +12924,11 @@ Updated `GATE_EPOCH` in `xtask/src/gate/remote.rs` to `"81208f9acb7a1fa977fc650c
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p xtask` passed (`645 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 2 lines (`xtask/src/gate/remote.rs` +1/-1).
 
 Gate flags: none.
+
+### Step `[S3-1]` - Create float-free `crates/scene3d` hierarchical 3D scene graph
+
+Created `crates/scene3d` (`#![forbid(unsafe_code)]`, `[lints] workspace = true`, zero floats under `FLOAT_FREE_CRATES`) implementing `Node3dId`, `Transform3d` (`IDENTITY`, `to_affine`), `Scene3dError`, `Node3d`, and `Scene3d` (`spawn`, `spawn_child`, `set_transform`, cycle-checked `reparent`, `despawn_subtree`, `world_affine`, `world_pose`, and canonical name-ordered `hash_into`), plus upfront dependencies (`fixed`, `game`, `content`, `serde`, `serde_json`, `schemars`, `thiserror`, dev `proptest`). Verified `cargo test -p scene3d` failed on parent `3bef1b44` (`package ID specification scene3d did not match any packages`) and added `crates/scene3d/tests/graph.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`3 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` lines added: 298 (`crates/scene3d/src/graph.rs` 292, `crates/scene3d/src/lib.rs` 6).
+
+Gate flags: `--allow-new-member scene3d`.

@@ -1,0 +1,292 @@
+//! Hierarchical fixed-point 3D scene graph with cycle-safe reparenting and canonical hashing.
+
+use fixed::{Affine3, QuatFx, Vec3Fx, WorldPos3};
+use game::{StateHasher, serde_quat, serde_vec3};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use thiserror::Error;
+
+/// Stable node handle inside a [`Scene3d`].
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+pub struct Node3dId(pub u32);
+
+/// Local translation, orientation, and scale relative to a node's parent (or `Scene3d::origin`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+pub struct Transform3d {
+    #[serde(with = "serde_vec3")]
+    #[schemars(with = "game::Vec3FxSchema")]
+    pub pos: Vec3Fx,
+    #[serde(with = "serde_quat")]
+    #[schemars(with = "game::QuatFxSchema")]
+    pub rot: QuatFx,
+    #[serde(with = "serde_vec3")]
+    #[schemars(with = "game::Vec3FxSchema")]
+    pub scale: Vec3Fx,
+}
+
+impl Transform3d {
+    pub const IDENTITY: Transform3d = Transform3d {
+        pos: Vec3Fx::ZERO,
+        rot: QuatFx::IDENTITY,
+        scale: Vec3Fx::ONE,
+    };
+
+    pub fn to_affine(self) -> Affine3 {
+        Affine3::from_trs(self.pos, self.rot, self.scale)
+    }
+}
+
+impl Default for Transform3d {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+/// Errors produced by [`Scene3d`] graph operations.
+#[derive(Clone, Debug, PartialEq, Eq, Error)]
+pub enum Scene3dError {
+    #[error("unknown scene3d node id {0:?}")]
+    UnknownNode(Node3dId),
+    #[error("duplicate scene3d node name {0:?}")]
+    DuplicateName(String),
+    #[error("invalid scene3d node name {0:?}: must be non-empty and contain no '/' or '~'")]
+    InvalidName(String),
+    #[error("reparenting {node:?} under {parent:?} creates a cycle")]
+    Cycle { node: Node3dId, parent: Node3dId },
+    #[error("scene3d node id space exhausted")]
+    Capacity,
+}
+
+/// One node in a [`Scene3d`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Node3d {
+    pub id: Node3dId,
+    pub name: String,
+    pub parent: Option<Node3dId>,
+    pub children: Vec<Node3dId>,
+    pub transform: Transform3d,
+}
+
+/// Deterministic hierarchical 3D scene rooted at a chunked world origin.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Scene3d {
+    pub origin: WorldPos3,
+    nodes: BTreeMap<Node3dId, Node3d>,
+    by_name: BTreeMap<String, Node3dId>,
+    next_id: u32,
+}
+
+impl Default for Scene3d {
+    fn default() -> Self {
+        Self::new(WorldPos3::ORIGIN)
+    }
+}
+
+impl Scene3d {
+    pub fn new(origin: WorldPos3) -> Scene3d {
+        Scene3d {
+            origin: origin.rebase(),
+            nodes: BTreeMap::new(),
+            by_name: BTreeMap::new(),
+            next_id: 0,
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.nodes.is_empty()
+    }
+    pub fn node(&self, id: Node3dId) -> Option<&Node3d> {
+        self.nodes.get(&id)
+    }
+    pub fn node_by_name(&self, name: &str) -> Option<Node3dId> {
+        self.by_name.get(name).copied()
+    }
+    pub fn ids(&self) -> impl Iterator<Item = Node3dId> + '_ {
+        self.nodes.keys().copied()
+    }
+
+    pub fn spawn(
+        &mut self,
+        name: impl Into<String>,
+        t: Transform3d,
+    ) -> Result<Node3dId, Scene3dError> {
+        self.spawn_inner(None, name.into(), t)
+    }
+
+    pub fn spawn_child(
+        &mut self,
+        parent: Node3dId,
+        name: impl Into<String>,
+        t: Transform3d,
+    ) -> Result<Node3dId, Scene3dError> {
+        self.spawn_inner(Some(parent), name.into(), t)
+    }
+
+    fn spawn_inner(
+        &mut self,
+        parent: Option<Node3dId>,
+        name: String,
+        transform: Transform3d,
+    ) -> Result<Node3dId, Scene3dError> {
+        if let Some(p) = parent
+            && !self.nodes.contains_key(&p)
+        {
+            return Err(Scene3dError::UnknownNode(p));
+        }
+        if name.is_empty() || name.contains('/') || name.contains('~') {
+            return Err(Scene3dError::InvalidName(name));
+        }
+        if self.by_name.contains_key(&name) {
+            return Err(Scene3dError::DuplicateName(name));
+        }
+        let raw = self.next_id;
+        self.next_id = self.next_id.checked_add(1).ok_or(Scene3dError::Capacity)?;
+        let id = Node3dId(raw);
+        self.by_name.insert(name.clone(), id);
+        let node = Node3d {
+            id,
+            name,
+            parent,
+            children: Vec::new(),
+            transform,
+        };
+        self.nodes.insert(id, node);
+        if let Some(p) = parent.and_then(|p| self.nodes.get_mut(&p)) {
+            p.children.push(id);
+        }
+        Ok(id)
+    }
+
+    pub fn set_transform(&mut self, id: Node3dId, t: Transform3d) -> Result<(), Scene3dError> {
+        self.nodes
+            .get_mut(&id)
+            .ok_or(Scene3dError::UnknownNode(id))?
+            .transform = t;
+        Ok(())
+    }
+
+    pub fn reparent(&mut self, id: Node3dId, parent: Option<Node3dId>) -> Result<(), Scene3dError> {
+        let old_parent = self
+            .nodes
+            .get(&id)
+            .ok_or(Scene3dError::UnknownNode(id))?
+            .parent;
+        if let Some(new_p) = parent {
+            if !self.nodes.contains_key(&new_p) {
+                return Err(Scene3dError::UnknownNode(new_p));
+            }
+            let mut cur = Some(new_p);
+            while let Some(c) = cur {
+                if c == id {
+                    return Err(Scene3dError::Cycle {
+                        node: id,
+                        parent: new_p,
+                    });
+                }
+                cur = self.nodes.get(&c).and_then(|n| n.parent);
+            }
+        }
+        if old_parent == parent {
+            return Ok(());
+        }
+        if let Some(p) = old_parent.and_then(|p| self.nodes.get_mut(&p)) {
+            p.children.retain(|&c| c != id);
+        }
+        if let Some(p) = parent.and_then(|p| self.nodes.get_mut(&p)) {
+            p.children.push(id);
+        }
+        if let Some(node) = self.nodes.get_mut(&id) {
+            node.parent = parent;
+        }
+        Ok(())
+    }
+
+    pub fn despawn_subtree(&mut self, id: Node3dId) -> Result<usize, Scene3dError> {
+        let parent = self
+            .nodes
+            .get(&id)
+            .ok_or(Scene3dError::UnknownNode(id))?
+            .parent;
+        if let Some(p_node) = parent.and_then(|p| self.nodes.get_mut(&p)) {
+            p_node.children.retain(|&c| c != id);
+        }
+        let (mut stack, mut removed) = (vec![id], 0usize);
+        while let Some(cur) = stack.pop() {
+            if let Some(node) = self.nodes.remove(&cur) {
+                self.by_name.remove(&node.name);
+                stack.extend(node.children);
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    fn chain_to_root(&self, id: Node3dId) -> Option<Vec<&Node3d>> {
+        let (mut chain, mut cur) = (Vec::new(), Some(id));
+        while let Some(nid) = cur {
+            let n = self.nodes.get(&nid)?;
+            chain.push(n);
+            cur = n.parent;
+        }
+        chain.reverse();
+        Some(chain)
+    }
+
+    fn world_trs(&self, id: Node3dId) -> Option<(Affine3, QuatFx, Vec3Fx)> {
+        let mut acc = (Affine3::IDENTITY, QuatFx::IDENTITY, Vec3Fx::ONE);
+        for n in self.chain_to_root(id)? {
+            acc.0 = acc.0.then(n.transform.to_affine());
+            acc.1 *= n.transform.rot;
+            acc.2 = Vec3Fx::new(
+                acc.2.x.mul_sat(n.transform.scale.x),
+                acc.2.y.mul_sat(n.transform.scale.y),
+                acc.2.z.mul_sat(n.transform.scale.z),
+            );
+        }
+        Some(acc)
+    }
+
+    /// World-space affine transform relative to `self.origin`.
+    pub fn world_affine(&self, id: Node3dId) -> Option<Affine3> {
+        self.world_trs(id).map(|(a, _, _)| a)
+    }
+
+    /// World-space chunked position, orientation, and scale for node `id`.
+    pub fn world_pose(&self, id: Node3dId) -> Option<(WorldPos3, QuatFx, Vec3Fx)> {
+        self.world_trs(id)
+            .map(|(a, r, s)| (self.origin.offset(a.translation), r, s))
+    }
+
+    /// Canonical deterministic hash across node names, parent relationships, and transforms.
+    pub fn hash_into(&self, h: &mut StateHasher) {
+        let ws = |h: &mut StateHasher, s: &str| {
+            h.write_u32(s.len() as u32);
+            s.bytes().for_each(|b| h.write_u32(u32::from(b)));
+        };
+        let wv =
+            |h: &mut StateHasher, v: Vec3Fx| [v.x, v.y, v.z].iter().for_each(|&f| h.write_fx(f));
+        let o = self.origin.rebase();
+        o.chunk.iter().for_each(|&c| h.write_i32(c));
+        o.local.iter().for_each(|&l| h.write_fx(l));
+        h.write_u32(self.by_name.len() as u32);
+        for (name, &id) in &self.by_name {
+            ws(h, name);
+            let node = &self.nodes[&id];
+            let p = node.parent.and_then(|p| self.nodes.get(&p));
+            ws(h, p.map_or("", |n| n.name.as_str()));
+            wv(h, node.transform.pos);
+            node.transform
+                .rot
+                .components_q30()
+                .iter()
+                .for_each(|&c| h.write_i32(c));
+            wv(h, node.transform.scale);
+        }
+    }
+}

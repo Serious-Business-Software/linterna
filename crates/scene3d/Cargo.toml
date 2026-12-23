@@ -1,0 +1,27 @@
+[package]
+name = "scene3d"
+description = "Deterministic float-free 3D scene graph, declarative .scene3d.json format, and greybox blockout helpers for Linterna."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+content = { path = "../content" }
+fixed = { path = "../fixed" }
+game = { path = "../game" }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
