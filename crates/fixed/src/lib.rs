@@ -9,6 +9,7 @@ pub mod decimal;
 pub mod ease;
 pub mod fx;
 pub mod hash;
+pub mod ieee754;
 mod operators;
 pub mod ops;
 pub mod quat;
@@ -30,6 +31,10 @@ pub use decimal::{decimal_product_scaled, decimal_scaled};
 pub use ease::{Ease, Tween, ease};
 pub use fx::{Fx, ParseFxError};
 pub use hash::{StateHash, mix32, rand, rand_below};
+pub use ieee754::{
+    Ieee754Error, ieee754_le_quat, ieee754_le_vec3, ieee754_u32_to_fx, ieee754_u32_to_micros,
+    ieee754_u32_to_q30,
+};
 pub use quat::QuatFx;
 pub use rng::Rng;
 pub use sat::Sat;

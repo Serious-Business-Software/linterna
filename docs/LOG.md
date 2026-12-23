@@ -12624,3 +12624,15 @@ First failing test: `crates/fixed/tests/spatial3.rs` (`CARGO_INCREMENTAL=0 cargo
 Results: `CARGO_INCREMENTAL=0 cargo test -p fixed` passed (`99 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` doctests); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 297 lines (`spatial3.rs` +295, `lib.rs` +2).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [D3-7] Add float-free IEEE-754 binary32 to fixed-point decoders
+
+Plan: add `Ieee754Error`, `ieee754_u32_to_fx`, `ieee754_u32_to_q30`, `ieee754_u32_to_micros`, `ieee754_le_vec3`, and `ieee754_le_quat` in `crates/fixed/src/ieee754.rs` and re-export them from `crates/fixed/src/lib.rs`, unpacking sign, biased exponent, and significand via pure integer arithmetic with round-to-nearest ties-to-even, subnormal support, `-0.0 -> 0`, and explicit `Nan`/`Infinite`/`OutOfRange` errors.
+
+Hypothesis: none.
+
+First failing test: `crates/fixed/tests/ieee754.rs` (`CARGO_INCREMENTAL=0 cargo test -p fixed --test fixed_tests -- ieee754::`), failing to compile on `feat/3d-roadmap` (`c7bd27b93bd6`) with `error[E0432]: unresolved imports fixed::Ieee754Error, fixed::ieee754_le_quat, fixed::ieee754_le_vec3, fixed::ieee754_u32_to_fx, fixed::ieee754_u32_to_micros, fixed::ieee754_u32_to_q30`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p fixed -p geom` passed (`102 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` in `fixed` doctests, `9 passed; 0 failed` in `geom_tests`); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 168 lines (`ieee754.rs` +163, `lib.rs` +5).
+
+Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
