@@ -12808,3 +12808,16 @@ First failing test: `crates/render/tests/d3_hud_and_aovs.rs` (`CARGO_INCREMENTAL
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`466 passed; 0 failed`, including `d3_hud_and_aovs::empty_3d_list_keeps_2d_capture_byte_identical` and `d3_hud_and_aovs::hud_load_composition_and_all_diagnostic_aovs`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 235 lines (`capture.rs` +80, `compose.rs` +5, `d3/aov.rs` +121/-2, `d3/mod.rs` +18/-9).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_hud_and_aovs.rs` (`d3_hud_and_aovs.rs` uses `#![cfg(feature = "d3")]`).
+
+
+## [R3-10b] Split-screen 3D viewports
+
+Plan: accumulate up to 4 scissored camera viewports from `build_frames_3d` into the shared HDR color texture (`LoadOp::Clear(BLACK)` on camera 0, `LoadOp::Load` on subsequent cameras, clearing depth per viewport and fitting each camera's shadow pass), then run a single `d3_tonemap` pass across every camera viewport rect into `target` before `Pass::Screen` HUD composition; record `Renderer3d::last_tonemap_passes` in `crates/render/src/d3/pipelines.rs` and `crates/render/src/d3/mod.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_split_screen.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_split_screen::`), failing on `feat/3d-roadmap` (`67788009`) with exit code 101 (`E0609`: missing `Renderer3d::last_tonemap_passes` and per-camera clear/tonemap splitting instead of shared-HDR single-tonemap).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core --features d3` passed (`14 passed; 0 failed` across 6 test binaries), `cargo test -p render --features d3` passed (`467 passed; 0 failed`, including `d3_split_screen::two_cameras_draw_in_their_own_halves`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 41 lines (`d3/mod.rs` +27/-12, `d3/pipelines.rs` +2).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_split_screen.rs` (`d3_split_screen.rs` uses `#![cfg(feature = "d3")]`).

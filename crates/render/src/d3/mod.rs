@@ -156,20 +156,38 @@ impl Renderer3d {
         } else {
             2048
         };
-        for f3d in build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size) {
-            self.render_one(gpu, target, size, frame.curr_3d, &f3d, s_res);
+        let frames = build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size);
+        self.last_tonemap_passes = 0;
+        if frames.is_empty() {
+            return;
         }
+        for (i, f3d) in frames.iter().enumerate() {
+            self.render_one(gpu, size, frame.curr_3d, f3d, s_res, i == 0);
+        }
+        let (_, _, _, tm_group) = self.hdr.as_ref().expect("just ensured");
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_tonemap");
+            pass.set_pipeline(&self.tonemap_pipe);
+            pass.set_bind_group(0, tm_group, &[]);
+            for f3d in &frames {
+                set_vp(&mut pass, f3d.viewport_px);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        gpu.queue.submit([enc.finish()]);
+        self.last_tonemap_passes += 1;
         self.terrain.finish_frame();
     }
 
     fn render_one(
         &mut self,
         gpu: &Gpu,
-        target: &wgpu::TextureView,
         size: [u32; 2],
         curr_3d: &DrawList3d,
         f3d: &Frame3d,
         s_res: u32,
+        clear_hdr: bool,
     ) {
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         let (mut draws, mut jobs) = (Vec::new(), Vec::new());
@@ -299,7 +317,7 @@ impl Renderer3d {
         self.ensure_hdr(gpu, size);
         self.ensure_shadow(gpu, if shadow_on { s_res } else { 1 });
         let depth_view = &self.depth.as_ref().expect("just ensured").2;
-        let (_, _, hdr_view, tm_group) = self.hdr.as_ref().expect("just ensured");
+        let hdr_view = &self.hdr.as_ref().expect("just ensured").2;
         let (_, _, shadow_view, shadow_group) = self.shadow.as_ref().expect("just ensured");
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
@@ -338,7 +356,11 @@ impl Renderer3d {
                 view: hdr_view,
                 depth_slice: None,
                 resolve_target: None,
-                ops: ops(LoadOp::Clear(wgpu::Color::BLACK)),
+                ops: ops(if clear_hdr {
+                    LoadOp::Clear(wgpu::Color::BLACK)
+                } else {
+                    LoadOp::Load
+                }),
             };
             let da = RenderPassDepthStencilAttachment {
                 view: depth_view,
@@ -375,13 +397,6 @@ impl Renderer3d {
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             self.draw_bbs(&mut pass, 1, &bb_blend);
-        }
-        {
-            let mut pass = crate::light::begin(&mut enc, target, LoadOp::Load, "d3_tonemap");
-            set_vp(&mut pass, vp);
-            pass.set_pipeline(&self.tonemap_pipe);
-            pass.set_bind_group(0, tm_group, &[]);
-            pass.draw(0..3, 0..1);
         }
         gpu.queue.submit([enc.finish()]);
     }
