@@ -1,9 +1,11 @@
 //! 3D camera overrides and scene bounds for agent inspection and multi-view captures.
 
+mod check;
 mod debug;
 mod inspect;
 mod sheet;
 
+pub use check::{SpatialCheckReport, SpatialFinding3d, SpatialRule3d, check_session_3d};
 pub(crate) use debug::capture_view;
 pub use debug::render_capture_3d;
 pub use inspect::{Blocker3d, PixelHit3d, PixelPick3d, TargetVisibility3d, inspect_session_3d};

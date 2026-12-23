@@ -12997,5 +12997,14 @@ Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 ca
 
 Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`.
 
+### Step `[S3-6a]` - Add 3D `spatial_check` grounding, intersection, and framing verifier
+
+Implemented `crates/agent/src/spatial3d/check.rs` (`SpatialRule3d`, `SpatialFinding3d`, `SpatialCheckReport`, and `check_session_3d` supporting `Grounding`, `Intersections`, `Framing` via `Frustum3`, `Reachability` landmark validation, and `has_3d: false` pass-through on 2D sessions) and exported them in `crates/agent/src/spatial3d/mod.rs`. Verified red compile failure on parent `a5c67d1d` (`unresolved imports agent::spatial3d::SpatialRule3d, agent::spatial3d::check_session_3d`) in `crates/agent/tests/spatial_check.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p agent --all-features` passed (`179 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 277 changed lines (`spatial3d/check.rs` +275, `spatial3d/mod.rs` +2).
+
+Gate flags: none.
+
+
 
 
