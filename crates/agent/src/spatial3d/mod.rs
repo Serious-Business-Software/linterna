@@ -1,5 +1,11 @@
 //! 3D camera overrides and scene bounds for agent inspection and multi-view captures.
 
+mod debug;
+mod sheet;
+
+pub(crate) use debug::capture_view;
+pub use debug::render_capture_3d;
+
 use crate::{AgentError, ErrorCode};
 use fixed::{Angle, Fx, QuatFx, Vec3Fx, WorldPos3};
 use game::d3::{Camera3d, DrawItem3d, DrawList3d, Projection3d, SpatialWorld3d};

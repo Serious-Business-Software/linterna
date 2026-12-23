@@ -12972,3 +12972,12 @@ Added `DynSession::{draw_3d, spatial_3d}` forwarding in `crates/agent/src/regist
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent` passed (`172 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 230 lines (`spatial3d/mod.rs` +219, `registry.rs` +10, `lib.rs` +1).
 
 Gate flags: `--allow-protected-edits crates/agent/Cargo.toml`.
+
+### Step `[S3-4b]` - Add 3D `sheet_4up` stitching and diagnostic AOV/collider captures
+
+Implemented `crates/agent/src/spatial3d/sheet.rs` (`render_sheet_4up` 2x2 contact sheet combining `active`, `top_ortho`, `side_ortho`, and `three_quarter` quadrants) and `crates/agent/src/spatial3d/debug.rs` (`debug_scene` for `Colliders`/`Navmesh`, `capture_view` routing `Color`/`Depth`/`Normal`/`Id`/`Wireframe`/`Colliders`/`Navmesh`, and `render_capture_3d`), re-exporting `render_capture_3d` from `crates/agent/src/spatial3d/mod.rs`. Verified red compile failure on parent `882bb528` (`error[E0432]: unresolved import agent::spatial3d::render_capture_3d`) in `crates/agent/tests/spatial3d_sheet.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p agent --all-features` passed (`173 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 298 lines (`spatial3d/debug.rs` +216, `spatial3d/sheet.rs` +76, `spatial3d/mod.rs` +6).
+
+Gate flags: none.
+

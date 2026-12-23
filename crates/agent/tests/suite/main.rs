@@ -104,6 +104,8 @@ mod save_compact;
 mod sessions_expose_the_ui_tree;
 #[path = "../spatial3d_cameras.rs"]
 mod spatial3d_cameras;
+#[path = "../spatial3d_sheet.rs"]
+mod spatial3d_sheet;
 #[path = "../step_max_events.rs"]
 mod step_max_events;
 #[path = "../ui_command_count.rs"]
