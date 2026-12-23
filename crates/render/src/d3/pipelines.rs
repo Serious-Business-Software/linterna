@@ -32,6 +32,8 @@ pub struct LightsEnvUniform3d {
     pub dir_hemi: [[f32; 4]; 4],
     pub point_pos: [[f32; 4]; 8],
     pub point_color: [[f32; 4]; 8],
+    pub spot_dir: [[f32; 4]; 8],
+    pub spot_extra: [[f32; 4]; 8],
     pub fog_sky: [[f32; 4]; 4],
 }
 #[repr(C)]

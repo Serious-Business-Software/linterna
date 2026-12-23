@@ -5,7 +5,7 @@ pub use pipelines::*;
 
 use crate::gpu::Gpu;
 use bytemuck::Zeroable;
-use game::d3::Shading3d;
+use game::d3::{DrawItem3d, DrawList3d, Light3dKind, Shading3d, Sky3d};
 use render_core::frame3d::{DrawKind3d, Frame3d, build_frames_3d};
 use render_core::game_frame::GameFrame;
 use render_core::palette::srgb_to_linear;
@@ -52,11 +52,18 @@ impl Renderer3d {
         frame: &GameFrame,
     ) {
         for f3d in build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size) {
-            self.render_one(gpu, target, size, &f3d);
+            self.render_one(gpu, target, size, frame.curr_3d, &f3d);
         }
     }
 
-    fn render_one(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: [u32; 2], f3d: &Frame3d) {
+    fn render_one(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+        curr_3d: &DrawList3d,
+        f3d: &Frame3d,
+    ) {
         let lin = |r: game::Rgba| [r.r, r.g, r.b].map(srgb_to_linear);
         let (mut draws, mut jobs) = (Vec::new(), Vec::new());
         for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
@@ -91,9 +98,7 @@ impl Renderer3d {
             cam_rot: f3d.camera_rot,
             params: [vp[2] as f32, vp[3] as f32, 0.0, 0.0],
         };
-        let mut lights_ubo = LightsEnvUniform3d::zeroed();
-        let amb = f3d.env.0.ambient_intensity.0 as f32 / 65536.0;
-        lights_ubo.dir_hemi[2] = [1.0, 1.0, 1.0, amb];
+        let lights_ubo = pack_lights_env(curr_3d, f3d, &lin);
         self.ensure_draw_capacity(gpu, draws.len().max(1));
         let wr = |b, v| gpu.queue.write_buffer(b, 0, v);
         wr(&self.camera_buf, bytemuck::bytes_of(&cam_ubo));
@@ -141,4 +146,83 @@ impl Renderer3d {
         }
         gpu.queue.submit([enc.finish()]);
     }
+}
+
+fn pack_lights_env(
+    curr_3d: &DrawList3d,
+    f3d: &Frame3d,
+    lin: &impl Fn(game::Rgba) -> [f32; 3],
+) -> LightsEnvUniform3d {
+    let fx = |v: fixed::Fx| v.0 as f32 / 65536.0;
+    let norm3 = |v: fixed::Vec3Fx| {
+        let [x, y, z] = [fx(v.x), fx(v.y), fx(v.z)];
+        let l = (x * x + y * y + z * z).sqrt().max(1e-6);
+        [x / l, y / l, z / l]
+    };
+    let mut u = LightsEnvUniform3d::zeroed();
+    let amb = fx(f3d.env.0.ambient_intensity);
+    let (sky, ground) = match f3d.env.0.sky {
+        Sky3d::Solid(c) => {
+            let l = lin(c.rgba());
+            (l, [l[0] * 0.35, l[1] * 0.35, l[2] * 0.35])
+        }
+        Sky3d::Gradient { zenith, nadir, .. } => (lin(zenith.rgba()), lin(nadir.rgba())),
+    };
+    for (_, _, item) in curr_3d.items() {
+        if let DrawItem3d::Light {
+            kind: Light3dKind::Directional { direction },
+            color,
+            intensity,
+            ..
+        } = *item
+        {
+            let [dx, dy, dz] = norm3(direction);
+            let [r, g, b] = lin(color.rgba());
+            u.dir_hemi[0] = [dx, dy, dz, 1.0];
+            u.dir_hemi[1] = [r, g, b, fx(intensity)];
+            break;
+        }
+    }
+    let count = f3d.lights.0.len().min(8);
+    for (k, &(idx, pos)) in f3d.lights.0.iter().take(count).enumerate() {
+        if let DrawItem3d::Light {
+            kind,
+            color,
+            intensity,
+            ..
+        } = curr_3d.items()[idx as usize].2
+        {
+            let [r, g, b] = lin(color.rgba());
+            u.point_color[k] = [r, g, b, fx(intensity)];
+            match kind {
+                Light3dKind::Point { range, .. } => {
+                    u.point_pos[k] = [pos[0], pos[1], pos[2], fx(range)]
+                }
+                Light3dKind::Spot {
+                    direction,
+                    range,
+                    inner_cone,
+                    outer_cone,
+                    ..
+                } => {
+                    let [dx, dy, dz] = norm3(direction);
+                    let ang = |a: fixed::Angle| {
+                        ((a.bits() as f64 / 4_294_967_296.0) * std::f64::consts::TAU).cos() as f32
+                    };
+                    u.point_pos[k] = [pos[0], pos[1], pos[2], fx(range)];
+                    u.spot_dir[k] = [dx, dy, dz, ang(inner_cone)];
+                    u.spot_extra[k] = [ang(outer_cone), 1.0, 0.0, 0.0];
+                }
+                Light3dKind::Directional { .. } => {}
+            }
+        }
+    }
+    let has_lights = u.dir_hemi[0][3] > 0.5 || count > 0;
+    u.dir_hemi[2] = if has_lights {
+        [sky[0], sky[1], sky[2], amb]
+    } else {
+        [1.0, 1.0, 1.0, amb]
+    };
+    u.dir_hemi[3] = [ground[0], ground[1], ground[2], count as f32];
+    u
 }

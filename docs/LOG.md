@@ -12720,3 +12720,15 @@ First failing test: `crates/render/tests/d3_primitives_capture.rs` (`CARGO_INCRE
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_p` passed (`2 passed; 0 failed`), `cargo test -p render --features d3` passed (`456 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 297 lines (`d3/mod.rs` +141/-1, `d3/pipelines.rs` +84/-3, `d3/shaders.wgsl` +39, `capture.rs` +17, `compose.rs` +12).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_primitives_capture.rs` (`d3_primitives_capture.rs` uses `#![cfg(feature = "d3")]`).
+
+## [R3-6a] Add GGX PBR, 8-light uniform array, hemisphere ambient, and Toon shading
+
+Plan: extend `LightsEnvUniform3d` in `crates/render/src/d3/pipelines.rs` with 16-byte aligned spot-light vectors (`spot_dir`, `spot_extra`), implement `pack_lights_env` in `crates/render/src/d3/mod.rs` to upload 1 directional light, up to 8 point/spot lights from `Frame3d::lights` + `curr_3d.items()`, and sky/ground hemisphere ambient from `Environment3d`, and implement Cook-Torrance GGX direct PBR, `Shading3d::Toon` quantized diffuse/specular/rim bands, and `Shading3d::Unlit` in `crates/render/src/d3/shaders.wgsl` while preserving unlit-greybox ambient when no lights are present.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_pbr_and_toon.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_pbr_and_toon::`), failing on `feat/3d-roadmap` (`87f65f3f`) with assertion failure `expected glossy peak (96) >= matte peak (96) + 35`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_` passed (`3 passed; 0 failed`), `cargo test -p render --features d3` passed (`457 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 170 lines (`d3/mod.rs` +90/-6, `d3/pipelines.rs` +2, `d3/shaders.wgsl` +66/-6).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_pbr_and_toon.rs` (`d3_pbr_and_toon.rs` uses `#![cfg(feature = "d3")]`).

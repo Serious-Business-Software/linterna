@@ -3,6 +3,8 @@ struct LightsEnvUniform {
     dir_hemi: array<vec4<f32>, 4>,
     point_pos: array<vec4<f32>, 8>,
     point_color: array<vec4<f32>, 8>,
+    spot_dir: array<vec4<f32>, 8>,
+    spot_extra: array<vec4<f32>, 8>,
     fog_sky: array<vec4<f32>, 4>,
 }
 struct DrawUniform {
@@ -27,13 +29,71 @@ fn vs_main(@location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>, @locatio
     let n = draw.normal_cols[0].xyz * normal.x + draw.normal_cols[1].xyz * normal.y + draw.normal_cols[2].xyz * normal.z;
     return VsOut(cam.view_proj * wp, wp.xyz, normalize(n), uv);
 }
+fn eval_light(
+    n: vec3<f32>, v: vec3<f32>, l: vec3<f32>, rad: vec3<f32>,
+    albedo: vec3<f32>, f0: vec3<f32>, rough: f32, metal: f32, toon: bool,
+) -> vec3<f32> {
+    let ndl = max(dot(n, l), 0.0);
+    if (ndl <= 0.0) { return vec3<f32>(0.0); }
+    let h = normalize(v + l);
+    let ndh = max(dot(n, h), 0.0);
+    if (toon) {
+        let band = select(0.15, select(0.55, 1.0, ndl > 0.65), ndl > 0.2);
+        let sp = select(0.0, 0.35, pow(ndh, mix(16.0, 96.0, 1.0 - rough)) > 0.85);
+        return (albedo * band + vec3<f32>(sp)) * rad;
+    }
+    let a = rough * rough;
+    let a2 = a * a;
+    let r1 = rough + 1.0;
+    let k = (r1 * r1) / 8.0;
+    let ndv = max(dot(n, v), 0.001);
+    let denom = ndh * ndh * (a2 - 1.0) + 1.0;
+    let ndf = a2 / (3.14159265 * denom * denom + 1e-6);
+    let g = (ndv / (ndv * (1.0 - k) + k)) * (ndl / (ndl * (1.0 - k) + k));
+    let fres = f0 + (vec3<f32>(1.0) - f0) * pow(clamp(1.0 - max(dot(h, v), 0.0), 0.0, 1.0), 5.0);
+    let spec = (ndf * g * fres) / max(4.0 * ndv * ndl, 1e-4);
+    let kd = (vec3<f32>(1.0) - fres) * (1.0 - metal);
+    return (kd * albedo / 3.14159265 + spec) * rad * ndl;
+}
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    if (draw.params.w > 1.5) {
-        return vec4<f32>(draw.base_color.rgb + draw.emissive.rgb, draw.base_color.a);
+    let albedo = draw.base_color.rgb;
+    if (draw.params.w > 1.5) { return vec4<f32>(albedo + draw.emissive.rgb, draw.base_color.a); }
+    let n = normalize(in.world_n);
+    if (env.dir_hemi[0].w < 0.5 && env.dir_hemi[3].w < 0.5) {
+        let amb = env.dir_hemi[2].rgb * env.dir_hemi[2].w;
+        let ndl = max(dot(n, normalize(vec3<f32>(0.35, 0.75, 0.55))), 0.0);
+        return vec4<f32>(albedo * (amb + vec3<f32>(0.25 * ndl)) + draw.emissive.rgb, draw.base_color.a);
     }
-    let amb = env.dir_hemi[2].rgb * env.dir_hemi[2].w;
-    let ndl = max(dot(normalize(in.world_n), normalize(vec3<f32>(0.35, 0.75, 0.55))), 0.0);
-    let rgb = draw.base_color.rgb * (amb + vec3<f32>(0.25 * ndl)) + draw.emissive.rgb;
-    return vec4<f32>(rgb, draw.base_color.a);
+    let toon = draw.params.w > 0.5;
+    let rough = clamp(draw.params.x, 0.045, 1.0);
+    let metal = clamp(draw.params.y, 0.0, 1.0);
+    let v = normalize(-in.world_pos);
+    let f0 = mix(vec3<f32>(0.04), albedo, metal);
+    var lit = vec3<f32>(0.0);
+    if (env.dir_hemi[0].w > 0.5) {
+        let dl = normalize(-env.dir_hemi[0].xyz);
+        lit = lit + eval_light(n, v, dl, env.dir_hemi[1].rgb * env.dir_hemi[1].w, albedo, f0, rough, metal, toon);
+    }
+    for (var i: u32 = 0u; i < 8u; i = i + 1u) {
+        if (f32(i) >= env.dir_hemi[3].w) { break; }
+        let lp = env.point_pos[i];
+        let lc = env.point_color[i];
+        let to_l = lp.xyz - in.world_pos;
+        let d = length(to_l);
+        let l = to_l / max(d, 1e-4);
+        let ratio = clamp(d / max(lp.w, 1e-3), 0.0, 1.0);
+        let win = max(1.0 - ratio * ratio * ratio * ratio, 0.0);
+        var att = (win * win) / (d * d + 1.0);
+        if (env.spot_extra[i].y > 0.5) {
+            let cd = dot(-l, normalize(env.spot_dir[i].xyz));
+            att = att * clamp((cd - env.spot_extra[i].x) / max(env.spot_dir[i].w - env.spot_extra[i].x, 1e-4), 0.0, 1.0);
+        }
+        lit = lit + eval_light(n, v, l, lc.rgb * lc.w * att, albedo, f0, rough, metal, toon);
+    }
+    let h_t = select(n.y * 0.5 + 0.5, select(0.0, 1.0, n.y >= 0.0), toon);
+    let hemi = mix(env.dir_hemi[3].rgb, env.dir_hemi[2].rgb, h_t);
+    let rim = select(0.0, select(0.0, 0.12, 1.0 - max(dot(n, v), 0.0) > 0.72), toon);
+    let amb = hemi * env.dir_hemi[2].w * albedo * select(1.0 - metal * 0.5, 1.0, toon);
+    return vec4<f32>(lit + amb + vec3<f32>(rim) * albedo + draw.emissive.rgb, draw.base_color.a);
 }
