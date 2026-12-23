@@ -125,6 +125,18 @@ Queries exact pixel picks (`draw_id`, `world_pos`, `depth`, `normal`) and per-ta
 {"response": "inspected_3d", "tick": 600, "has_3d": false, "size": [320, 180], "picks": [{"pixel": [160, 90], "hit": null}], "visibility": []}
 ```
 
+### spatial_check
+
+Evaluates automated 3D spatial rules (`"grounding"`, `"intersections"`, `"framing"`, `"reachability"`; defaults to grounding and intersections when `checks` is empty or omitted). Like `verify`, `spatial_check` keeps its own `ok` field in REPL JSON answers so a failing check answers `{"ok": false, "response": "spatial_checked", ...}` with no `error`. When called on a pure-2D session with no 3D content, it returns `has_3d: false`, `ok: true`, and `findings: []`.
+
+```json
+{"command": "spatial_check", "session": "s1"}
+```
+
+```json
+{"response": "spatial_checked", "tick": 600, "has_3d": false, "ok": true, "findings": []}
+```
+
 ### fork
 
 Copies a session, history included, into a new independent session at the same tick, so you can try two things from one moment.

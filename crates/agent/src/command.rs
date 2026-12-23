@@ -69,6 +69,12 @@ pub enum Command {
         #[serde(default)]
         targets: Vec<u32>,
     },
+    /// Verify 3D grounding, intersections, framing, and landmark reachability checks.
+    SpatialCheck {
+        session: String,
+        #[serde(default)]
+        checks: Vec<crate::spatial3d::SpatialRule3d>,
+    },
     /// A session's tick and state hash.
     Hash { session: String },
     /// Copy a session into a new, independent one.
@@ -352,5 +358,12 @@ pub enum Response {
         size: [u32; 2],
         picks: Vec<crate::spatial3d::PixelPick3d>,
         visibility: Vec<crate::spatial3d::TargetVisibility3d>,
+    },
+    /// The answer to `spatial_check`: whether all checks passed and any findings.
+    SpatialChecked {
+        tick: u32,
+        has_3d: bool,
+        ok: bool,
+        findings: Vec<crate::spatial3d::SpatialFinding3d>,
     },
 }

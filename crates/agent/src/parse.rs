@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// Every command name, as the `command` field spells it.
-pub const COMMAND_NAMES: [&str; 19] = [
+pub const COMMAND_NAMES: [&str; 20] = [
     "games",
     "schema",
     "open",
@@ -27,6 +27,7 @@ pub const COMMAND_NAMES: [&str; 19] = [
     "query",
     "branch",
     "inspect_3d",
+    "spatial_check",
 ];
 
 const INPUT_SHAPES: &str =

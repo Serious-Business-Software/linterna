@@ -13005,6 +13005,15 @@ Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 ca
 
 Gate flags: none.
 
+### Step `[S3-6b]` - Wire `spatial_check` command, MCP tool, REPL handling, and docs
+
+Added `Command::SpatialCheck` and `Response::SpatialChecked` in `crates/agent/src/command.rs`, registered `"spatial_check"` in `crates/agent/src/parse.rs` (`20` commands) and `crates/app/src/mcp.rs` (`20` MCP tools), wired dispatch in `crates/agent/src/engine.rs`, documented `spatial_check` (retaining its own `ok` field like `verify`, plus a 2D-safe `pong` example on `s1`) in `crates/app/src/repl.rs` and `docs/AGENT-INTERFACE.md`, and bumped the protocol/tool counts (`19/16 -> 20/17`, `19 -> 20`) in `crates/agent/tests/ui_command_count.rs`, `crates/agent/tests/branch_command.rs`, and `crates/app/tests/mcp_ui_tool.rs`. Verified red compile failure on parent `9f69d86d` (`no variant named SpatialCheck / SpatialChecked`) in `crates/agent/tests/spatial_check_wiring.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p agent -p app --all-features` passed (`agent`: `181 passed; 0 failed`; `app`: `269 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 50 changed lines (`43` added, `7` deleted: `command.rs` +13, `engine.rs` +13/-1, `mcp.rs` +11/-1, `repl.rs` +4/-4, `parse.rs` +2/-1).
+
+Gate flags: `--allow-protected-edits crates/agent/tests/ui_command_count.rs --allow-protected-edits crates/agent/tests/branch_command.rs --allow-protected-edits crates/app/tests/mcp_ui_tool.rs`.
+
+
 
 
 

@@ -112,6 +112,8 @@ mod spatial3d_cameras;
 mod spatial3d_sheet;
 #[path = "../spatial_check.rs"]
 mod spatial_check;
+#[path = "../spatial_check_wiring.rs"]
+mod spatial_check_wiring;
 #[path = "../step_max_events.rs"]
 mod step_max_events;
 #[path = "../ui_command_count.rs"]
