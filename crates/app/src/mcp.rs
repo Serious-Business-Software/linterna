@@ -197,6 +197,31 @@ fn output(responses: &Value, error: &Value, answer: &str) -> JsonObject {
     finish(schema.as_object().cloned().unwrap_or_default())
 }
 
+fn insert_opt_schema<T: schemars::JsonSchema>(
+    input: &mut JsonObject,
+    key: &str,
+    description: &str,
+) {
+    let mut sub = serde_json::to_value(schemars::schema_for!(Option<T>))
+        .expect("a schema is JSON")
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    sub.remove("$schema");
+    if let Some(Value::Object(d)) = sub.remove("$defs")
+        && let Some(defs) = input
+            .entry("$defs")
+            .or_insert_with(|| Value::Object(JsonObject::new()))
+            .as_object_mut()
+    {
+        defs.extend(d);
+    }
+    sub.insert("description".into(), Value::String(description.into()));
+    if let Some(Value::Object(props)) = input.get_mut("properties") {
+        props.insert(key.into(), Value::Object(sub));
+    }
+}
+
 /// One tool per command: its description and input schema are the command's (without the `command` tag, which the
 /// tool name gives), its output schema the response it answers with or an `AgentError`.
 fn tools() -> Vec<Tool> {
@@ -234,6 +259,18 @@ fn tools() -> Vec<Tool> {
                         }),
                     );
                 }
+            }
+            if name == "capture" {
+                insert_opt_schema::<agent::spatial3d::CaptureCamera3d>(
+                    &mut input,
+                    "camera_3d",
+                    "Optional 3D camera override (active, bookmark, look_at, orbit, frame_ids, or sheet_4up for a 2x2 multi-view contact sheet). Omit or pass null for the session's active camera.",
+                );
+                insert_opt_schema::<agent::spatial3d::CapturePassArg>(
+                    &mut input,
+                    "pass",
+                    "Optional 3D diagnostic pass (color, depth, normal, id, wireframe, colliders, or navmesh). Omit or pass null for color.",
+                );
             }
             if let Some(Value::Array(r)) = input.get_mut("required") {
                 r.retain(|f| f != "command");

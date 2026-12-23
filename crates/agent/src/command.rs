@@ -143,6 +143,15 @@ pub enum Command {
     /// A `save` with `compact: true`: made by `parse_command`, never read or written as JSON.
     #[serde(skip)]
     SaveCompact { session: String, path: PathBuf },
+    /// A `capture` with 3D `camera_3d` or `pass` overrides: made by `parse_command`, never read or written as JSON.
+    #[serde(skip)]
+    Capture3d {
+        session: String,
+        dir: Option<PathBuf>,
+        size: [u32; 2],
+        camera_3d: Option<crate::spatial3d::CaptureCamera3d>,
+        pass: Option<crate::spatial3d::CapturePassArg>,
+    },
 }
 
 /// The host the `ui` command lays the widgets out for; every field is optional.

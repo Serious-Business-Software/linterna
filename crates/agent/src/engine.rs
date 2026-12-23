@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use crate::files::{CAPTURE_DIR, FileRoot, prepare_capture_dir, write_new, write_replay};
 use crate::overrides::apply_overrides;
 use crate::pointer::lookup;
+use crate::spatial3d::{CaptureCamera3d, CapturePassArg, render_capture_3d};
 use crate::{
     AgentError, BotInfo, Command, DynSession, ErrorCode, GameEntry, GameInfo, MAX_SEEK_TICK,
     MAX_SESSIONS, MAX_STEP_TICKS, Registry, Response, StepInputs, UiRejected,
@@ -279,7 +280,16 @@ impl Engine {
                 tests,
                 expect,
             } => self.repro(&path, tests, expect.as_deref()),
-            Command::Capture { session, dir, size } => self.capture(&session, dir, size),
+            Command::Capture { session, dir, size } => {
+                self.capture(&session, dir, size, None, None)
+            }
+            Command::Capture3d {
+                session,
+                dir,
+                size,
+                camera_3d,
+                pass,
+            } => self.capture(&session, dir, size, camera_3d, pass),
             Command::Goals {
                 action,
                 path,
@@ -295,45 +305,65 @@ impl Engine {
         id: &str,
         dir: Option<PathBuf>,
         size: [u32; 2],
+        camera_3d: Option<CaptureCamera3d>,
+        pass: Option<CapturePassArg>,
     ) -> Result<Response, AgentError> {
         let i = self.index_of(id)?;
         let dir = dir.unwrap_or_else(|| PathBuf::from(CAPTURE_DIR));
         let path = self.resolve(&dir.join(format!("{id}-t{}.png", self.sessions[i].1.tick())))?;
         let s = self.sessions[i].1.as_ref();
-        let mut draw = DrawList::default();
-        s.draw(&mut draw);
-        // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
-        ui::draw_capture_on(&s.ui_tree(), &s.view(), s.screen(), &mut draw);
+        let wants_3d = if camera_3d.is_some() || pass.is_some() {
+            true
+        } else {
+            let mut d3 = game::d3::DrawList3d::new();
+            s.draw_3d(&mut d3);
+            !d3.items().is_empty() || !d3.cameras().is_empty()
+        };
         let capturer = match &mut self.capturer {
             Some(c) => c,
             None => self
                 .capturer
                 .insert(Capturer::new().map_err(capture_error)?),
         };
-        let mut plan = game::RenderPlan::default();
-        s.render(&mut plan);
-        let (view, background, ambient) = (s.view(), s.background(), s.ambient());
-        let frame = GameFrame::still(
-            &draw,
-            &plan,
-            view,
-            background,
-            ambient,
-            s.tick(),
-            s.tick_rate(),
-        );
-        capturer.set_screen(game::ScreenSetup {
-            screen: s.screen(),
-            ..game::ScreenSetup::default()
-        });
-        let (image, report) = capturer
-            .capture_frame(&frame, size)
-            .map_err(capture_error)?;
-        // A plan's summary follows only when the game has one, so existing descriptions are unchanged.
-        let mut description = describe(&draw);
-        if !plan.is_default() {
-            description = format!("{description}\n{}", describe_plan(&plan, &report));
-        }
+        let (image, description) = if wants_3d {
+            if size[0] == 0 || size[1] == 0 {
+                return Err(error(
+                    ErrorCode::Capture,
+                    "capture size must be non-zero".into(),
+                ));
+            }
+            render_capture_3d(capturer, s, size, camera_3d.as_ref(), pass)?
+        } else {
+            let mut draw = DrawList::default();
+            s.draw(&mut draw);
+            // The widgets as every capture draws them: settled, with the default theme (UI contract, Fixed rule 17).
+            ui::draw_capture_on(&s.ui_tree(), &s.view(), s.screen(), &mut draw);
+            let mut plan = game::RenderPlan::default();
+            s.render(&mut plan);
+            let (view, background, ambient) = (s.view(), s.background(), s.ambient());
+            let frame = GameFrame::still(
+                &draw,
+                &plan,
+                view,
+                background,
+                ambient,
+                s.tick(),
+                s.tick_rate(),
+            );
+            capturer.set_screen(game::ScreenSetup {
+                screen: s.screen(),
+                ..game::ScreenSetup::default()
+            });
+            let (image, report) = capturer
+                .capture_frame(&frame, size)
+                .map_err(capture_error)?;
+            // A plan's summary follows only when the game has one, so existing descriptions are unchanged.
+            let mut description = describe(&draw);
+            if !plan.is_default() {
+                description = format!("{description}\n{}", describe_plan(&plan, &report));
+            }
+            (image, description)
+        };
         let png = image.png_bytes().map_err(capture_error)?;
         prepare_capture_dir(path.parent().unwrap_or(Path::new(".")))?;
         write_new(&path, &png)?;

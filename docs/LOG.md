@@ -12981,3 +12981,12 @@ Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 ca
 
 Gate flags: none.
 
+### Step `[S3-4c]` - Wire `capture` 3D `camera_3d` and `pass` options through `agent` and MCP
+
+Added `#[serde(skip)] Command::Capture3d` in `crates/agent/src/command.rs` (keeping `Command::Capture` at its exact three fields), parsed optional `camera_3d` and `pass` overrides in `crates/agent/src/parse.rs` when non-null, routed 3D and diagnostic captures through `spatial3d::render_capture_3d` in `crates/agent/src/engine.rs` (keeping pure-2D `capture` output byte-compatible), added the `camera_3d` and `pass` properties to `capture` in `crates/app/src/mcp.rs`, and documented them in `docs/AGENT-INTERFACE.md`. Verified red compile failure on parent `42130d7b` (`error[E0599]: no variant named Capture3d found for enum agent::Command`) in `crates/agent/tests/capture_3d_sheets_and_passes.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 CARGO_PROFILE_DEV_DEBUG=0 cargo test -p agent --all-features` passed (`175 passed; 0 failed`), `cargo test -p app --all-features` passed (`267 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 137 lines (`engine.rs` +59/-29, `mcp.rs` +37, `parse.rs` +32, `command.rs` +9).
+
+Gate flags: none.
+
+

@@ -98,7 +98,7 @@ The session's tick and hash, without changing anything.
 
 ### capture
 
-Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file.
+Renders the session's current frame to a PNG at `size` (width, height) and returns its path and a short text description of what was drawn (each draw item's id and bounds). The file is `<dir>/<session>-t<tick>.png`; `dir` defaults to `<root>/.linterna/captures`. The image bytes are not sent back: read the file. For 3D sessions, optional `camera_3d` (`"active"`, `{"bookmark": "<name>"}`, `{"look_at": {"eye": [x, y, z], "target": [x, y, z], "fov_deg": ...}}`, `{"orbit": {"target": [x, y, z], "yaw_deg": ..., "pitch_deg": ..., "distance": ...}}`, `{"frame_ids": [id, ...]}`, or `"sheet_4up"` for a 2x2 contact sheet of active, top ortho, side ortho, and three-quarter views) overrides the viewpoint, and optional `pass` (`"color"`, `"depth"`, `"normal"`, `"id"`, `"wireframe"`, `"colliders"`, `"navmesh"`) renders diagnostic AOV or spatial geometry views; omitting both (or passing `null`) preserves the default capture behavior.
 
 Only games registered in `crates/app` can be opened here; any other game takes the same screenshot from its own tests or examples with `linterna::screenshot` (see the guide's "Screenshots without a window").
 

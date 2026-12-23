@@ -1,5 +1,6 @@
 //! Parsing a raw JSON command, with errors that say what is wrong instead of serde's untagged-enum message.
 
+use crate::spatial3d::{CaptureCamera3d, CapturePassArg};
 use crate::{AgentError, Command, ErrorCode};
 use game::{Inputs, UiDir};
 use serde::Deserialize;
@@ -55,6 +56,13 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
     {
         compact = parse_compact(&raw)?;
     }
+    let (mut camera_3d, mut pass) = (None, None);
+    if name == "capture"
+        && let Some(obj) = value.as_object_mut()
+    {
+        camera_3d = take_capture_opt::<CaptureCamera3d>(obj, "camera_3d")?;
+        pass = take_capture_opt::<CapturePassArg>(obj, "pass")?;
+    }
     if name == "branch" && navigate.iter().any(Option::is_some) {
         let message =
             "branch inputs cannot navigate (it needs each tick's state); activate a widget by key";
@@ -77,8 +85,32 @@ pub fn parse_command(json: &str) -> Result<Command, AgentError> {
             }
         }
         Command::Save { session, path } if compact => Command::SaveCompact { session, path },
+        Command::Capture { session, dir, size } if camera_3d.is_some() || pass.is_some() => {
+            Command::Capture3d {
+                session,
+                dir,
+                size,
+                camera_3d,
+                pass,
+            }
+        }
         other => other,
     })
+}
+
+fn take_capture_opt<T: for<'de> Deserialize<'de>>(
+    obj: &mut serde_json::Map<String, Value>,
+    key: &str,
+) -> Result<Option<T>, AgentError> {
+    let Some(raw) = obj.remove(key) else {
+        return Ok(None);
+    };
+    if raw.is_null() {
+        return Ok(None);
+    }
+    T::deserialize(&raw)
+        .map(Some)
+        .map_err(|e| bad(format!("command \"capture\": {key}: {e}"), Vec::new()))
 }
 
 fn parse_compact(raw: &Value) -> Result<bool, AgentError> {
