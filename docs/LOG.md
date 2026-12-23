@@ -13085,6 +13085,18 @@ Results: `cargo test -p assets3d --locked` (`5 passed; 0 failed`), `cargo test -
 
 Gate flags: none.
 
+### [A3-2b] Extract float-free colliders, Arcilla sockets, and -Z normalized bounds
+
+Implemented `extract_model_sim` and simulation extraction types in `crates/assets3d`:
+- `crates/assets3d/src/extract.rs` & `crates/assets3d/src/lib.rs`: added `ColliderTag3d`, `Socket3d` (`renderLandmark` and `socket:*` nodes through ancestor chains rotated without mirroring), `EquipmentSet3d` (body group `0` plus `renderEquipment` IDs `1..=63`, failing above 64 groups with `TooManyEquipmentGroups`), `ExtractedCollider3d` (`-convex`, `-col`/`-trimesh`, `-trigger`, and `extras.linterna.collider`), and `ModelSimData` with normalized `-Z`-forward `Aabb3` bounds.
+- `crates/assets3d/tests/sim_extract_and_forward.rs`: tests `+Z`/`-Z`/`+X` forward normalization across vertices, landmark matrices, and colliders plus the 64-group equipment limit and 65-group error.
+
+Red check before implementation on `bb907d16`: `cargo test -p assets3d --test sim_extract_and_forward` failed on missing `ColliderTag3d` and `extract_model_sim`.
+
+Results: `cargo test -p assets3d --locked` (`7 passed; 0 failed` across 5 integration test binaries), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `bb907d16` is 225 changed lines (`extract.rs` +221, `lib.rs` +4), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
