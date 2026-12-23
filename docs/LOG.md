@@ -13135,6 +13135,19 @@ Results: `cargo test -p assets3d --locked` (`10 passed; 0 failed`), `cargo test 
 
 Gate flags: none.
 
+### [A3-3d1] Extract glTF skin trees, wrapper transforms, and inverse binds
+
+Added glTF skin and animation schema/data structures plus fixed-point skin extraction in `crates/assets3d`:
+- `crates/assets3d/src/schema.rs`, `wire.rs`, & `material.rs`: added `GlbSkin`, `GlbAnimation`, `GlbAnimChannel`, `GlbAnimTarget`, `GlbAnimSampler`, `GlbNode.skin`, `ImportDiagnostics::skipped_channels`, and animation/skin error variants (`DuplicateJoint`, `NonIncreasingKeyTimes`, `AnimOutputCountMismatch`, `InvalidSkin`).
+- `crates/assets3d/src/animation.rs` & `crates/assets3d/src/lib.rs`: added `JointAsset3d`, `SkinBindAsset3d`, `RawClipAsset3d`, `RawTrack3d`, `RawTrackKind3d`, `RawInterp3d`, `RawTangentData3d`, `RawTangents3d`, `RawEvent3d`, and `extract_skins` preserving `skin.joints` order, computing `root_transform` from `skeleton_path` wrapper chains, decoding `inverseBindMatrices` via `fixed::ieee754_u32_to_fx`, and conjugating by `AuthoredForward`.
+- `crates/assets3d/tests/skins_bind.rs`: tests wrapper `root_transform`, parent-joint chain + `inverse_bind` identity composition under `+Z -> -Z` turn, and duplicate joint rejection.
+
+Red check before implementation on `bf44b707`: `cargo test -p assets3d --test skins_bind` failed on missing `extract_skins` and `DuplicateJoint`.
+
+Results: `cargo test -p assets3d --locked` (`11 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `bf44b707` is 256 changed lines (`animation.rs` +200, `schema.rs` +42, `wire.rs` +8, `lib.rs` +5, `material.rs` +1), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

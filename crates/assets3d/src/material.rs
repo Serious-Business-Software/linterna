@@ -31,6 +31,7 @@ pub struct PunctualLightAsset3d {
 pub struct ImportDiagnostics {
     pub degraded_extensions: Vec<String>,
     pub punctual_lights: Vec<PunctualLightAsset3d>,
+    pub skipped_channels: Vec<String>,
 }
 
 pub(crate) fn unorm8(d: &JsonDecimal) -> Result<u8, Asset3dError> {

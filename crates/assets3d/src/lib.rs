@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod accessor;
+pub mod animation;
 pub mod extract;
 pub mod forward;
 pub mod material;
@@ -10,6 +11,10 @@ pub mod validate;
 pub mod wire;
 
 pub use accessor::ParsedGlb;
+pub use animation::{
+    JointAsset3d, RawClipAsset3d, RawEvent3d, RawInterp3d, RawTangentData3d, RawTangents3d,
+    RawTrack3d, RawTrackKind3d, SkinBindAsset3d, extract_skins,
+};
 pub use extract::{
     ColliderTag3d, EquipmentSet3d, ExtractedCollider3d, ModelSimData, Socket3d, extract_model_sim,
 };

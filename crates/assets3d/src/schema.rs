@@ -70,6 +70,8 @@ pub struct GlbJsonRoot {
     pub images: Vec<GlbImage>,
     pub buffer_views: Vec<GlbBufferView>,
     pub accessors: Vec<GlbAccessor>,
+    pub skins: Vec<GlbSkin>,
+    pub animations: Vec<GlbAnimation>,
     pub extensions_used: Vec<String>,
     pub extensions_required: Vec<String>,
     pub extensions: Option<GlbRootExtensions>,
@@ -101,6 +103,7 @@ pub struct GlbNode {
     pub name: Option<String>,
     pub children: Vec<u32>,
     pub mesh: Option<u32>,
+    pub skin: Option<u32>,
     pub translation: Option<[JsonDecimal; 3]>,
     pub rotation: Option<[JsonDecimal; 4]>,
     pub scale: Option<[JsonDecimal; 3]>,
@@ -314,4 +317,43 @@ pub struct GlbPunctualLightExt {
     pub color: Option<[JsonDecimal; 3]>,
     pub intensity: Option<JsonDecimal>,
     pub range: Option<JsonDecimal>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbSkin {
+    pub name: Option<String>,
+    pub inverse_bind_matrices: Option<u32>,
+    pub skeleton: Option<u32>,
+    pub joints: Vec<u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct GlbAnimation {
+    pub name: Option<String>,
+    pub channels: Vec<GlbAnimChannel>,
+    pub samplers: Vec<GlbAnimSampler>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbAnimChannel {
+    pub sampler: u32,
+    pub target: GlbAnimTarget,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbAnimTarget {
+    pub node: Option<u32>,
+    pub path: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[serde(default)]
+pub struct GlbAnimSampler {
+    pub input: u32,
+    pub interpolation: Option<String>,
+    pub output: u32,
 }

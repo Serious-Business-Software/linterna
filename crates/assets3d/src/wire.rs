@@ -56,6 +56,14 @@ pub enum Asset3dError {
     InvalidTexture(String),
     #[error("too many morph targets ({count} exceeds 256)")]
     TooManyMorphTargets { count: usize },
+    #[error("duplicate skin joint node {node}")]
+    DuplicateJoint { node: u32 },
+    #[error("animation keyframe times are not strictly increasing")]
+    NonIncreasingKeyTimes,
+    #[error("animation sampler output count mismatch")]
+    AnimOutputCountMismatch,
+    #[error("invalid skin or animation: {0}")]
+    InvalidSkin(&'static str),
 }
 
 #[derive(Clone, Debug)]
