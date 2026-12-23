@@ -1,11 +1,13 @@
 //! Deterministic float-free 3D scene graph and declarative scene helpers.
 #![forbid(unsafe_code)]
 
+pub mod blockout;
 pub mod emit;
 pub mod format;
 pub mod graph;
 mod load;
 
+pub use blockout::BlockoutBuilder;
 pub use format::{
     ColliderKindDoc, DecimalFx, LightKindDoc, MaterialDoc, NodeMeta, NodePayload, PrimitiveKind,
     Scene3dDoc, SceneNodeDoc,

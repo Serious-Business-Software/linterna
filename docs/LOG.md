@@ -12956,3 +12956,11 @@ Added `crates/scene3d/src/emit.rs` (`Scene3d::draw` pushing deterministic `Node3
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`10 passed; 0 failed`), `cargo test -p linterna --features d3` passed (`85 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check -p linterna --no-default-features --lib` and `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p linterna --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 184 lines (`emit.rs` +181, `linterna/src/lib.rs` +2, `scene3d/src/lib.rs` +1).
 
 Gate flags: `--allow-protected-edits crates/linterna/Cargo.toml`.
+
+### Step `[S3-3b]` - Add `BlockoutBuilder` greybox CSG builders for `scene3d`
+
+Added `crates/scene3d/src/blockout.rs` (`BlockoutBuilder` with `room_shell`, `corridor`, `stair_run`, `ramp`, `pillar_row`, and `doorway_wall`, composing architectural greybox volumes with `ColliderKindDoc::Static`) and exported `pub mod blockout;` + `BlockoutBuilder` in `crates/scene3d/src/lib.rs`. Verified red compile failure on parent `f8d08834` (`unresolved import scene3d::blockout`) in `crates/scene3d/tests/blockout_and_emit.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`11 passed; 0 failed` across `blockout_and_emit`, `emit`, `format`, `format_doc`, and `graph`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 290 lines (`blockout.rs` +288, `scene3d/src/lib.rs` +2).
+
+Gate flags: none.
