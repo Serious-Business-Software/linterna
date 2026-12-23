@@ -47,6 +47,7 @@ pub struct Frame3d {
     pub opaque_draws: Vec<Instance3d>,
     pub transparent_draws: Vec<Instance3d>,
     pub billboards: Vec<BillboardInstance3d>,
+    pub terrains: Vec<(u32, u32, [f32; 3], bool)>,
     pub lights: LightsUniform3d,
     pub env: EnvUniform3d,
 }
@@ -155,6 +156,19 @@ fn lpos(it: &DrawItem3d) -> Option<WorldPos3> {
         _ => None,
     }
 }
+fn ter_orig(it: &DrawItem3d) -> Option<(WorldPos3, bool)> {
+    match *it {
+        DrawItem3d::TileExtrusion {
+            ref spec,
+            cast_shadows,
+        } => Some((spec.origin, cast_shadows)),
+        DrawItem3d::HeightField {
+            ref spec,
+            cast_shadows,
+        } => Some((spec.origin, cast_shadows)),
+        _ => None,
+    }
+}
 fn build_one(
     [pl, cl]: [&DrawList3d; 2],
     [pc, cc]: [Camera3d; 2],
@@ -172,8 +186,8 @@ fn build_one(
     for (id, _, it) in pl.items() {
         pmap.entry((*id, discriminant(it))).or_insert(it);
     }
-    let (mut opaque_draws, mut transparent_draws, mut billboards, mut lights) =
-        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut opaque_draws, mut transparent_draws, mut billboards, mut terrains, mut lights) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
         let item_index = idx as u32;
         let p_it = (!snap)
@@ -220,6 +234,8 @@ fn build_one(
                 size,
                 cam_space_z: cz(cam_rel_pos),
             });
+        } else if let Some((orig, cs)) = ter_orig(item) {
+            terrains.push((*id, item_index, rel_lerp(pe, orig, ce, orig, t), cs));
         } else if let Some(cp) = lpos(item) {
             let pp = p_it.and_then(lpos).unwrap_or(cp);
             lights.push((item_index, rel_lerp(pe, pp, ce, cp, t)));
@@ -234,6 +250,7 @@ fn build_one(
         opaque_draws,
         transparent_draws,
         billboards,
+        terrains,
         lights: LightsUniform3d(lights),
         env: EnvUniform3d(cl.environment()),
     }

@@ -149,6 +149,28 @@ impl Default for Environment3d {
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TileExtrusionSpec {
+    pub revision: u64,
+    pub origin: WorldPos3,
+    pub cols: u16,
+    pub rows: u16,
+    pub cell_size: Fx,
+    pub step_height: Fx,
+    pub heights: Vec<u16>,
+    pub materials: Vec<Material3d>,
+    pub cell_materials: Vec<u16>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeightFieldSpec {
+    pub revision: u64,
+    pub origin: WorldPos3,
+    pub cols: u16,
+    pub rows: u16,
+    pub cell_size: Fx,
+    pub heights: Vec<Fx>,
+    pub material: Material3d,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DrawItem3d {
     Primitive {
         pose: Pose3d,
@@ -175,8 +197,14 @@ pub enum DrawItem3d {
         alpha_mode: AlphaMode3d,
         cast_shadows: bool,
     },
-    TileExtrusion,
-    HeightField,
+    TileExtrusion {
+        spec: TileExtrusionSpec,
+        cast_shadows: bool,
+    },
+    HeightField {
+        spec: HeightFieldSpec,
+        cast_shadows: bool,
+    },
     Light {
         kind: Light3dKind,
         color: Color,

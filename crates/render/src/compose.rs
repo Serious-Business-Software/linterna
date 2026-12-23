@@ -255,6 +255,11 @@ impl Composer {
         self.safe = safe;
     }
 
+    #[cfg(feature = "d3")]
+    pub fn d3(&self) -> &crate::d3::Renderer3d {
+        &self.d3
+    }
+
     /// Output pixels per virtual pixel in a texture of `out` belonging to an output of `size` (`LnFrame::virtual_px`):
     /// its height over 720 for the landscape screen, the placed frame's height over the screen's otherwise (E5
     /// rule 6).

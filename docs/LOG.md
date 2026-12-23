@@ -12769,3 +12769,16 @@ First failing test: `crates/render/tests/d3_billboard_25d.rs` (`CARGO_INCREMENTA
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`460 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 297 lines (`d3/mod.rs` +138/-5, `d3/pipelines.rs` +120/-1, `d3/billboard.wgsl` +33).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_billboard_25d.rs` (`d3_billboard_25d.rs` uses `#![cfg(feature = "d3")]`).
+
+
+## [R3-9] TileExtrusion and HeightField cached terrain meshes
+
+Plan: add `TileExtrusionSpec`, `HeightFieldSpec`, and fields on `DrawItem3d::{TileExtrusion, HeightField}` in `crates/game/src/d3/draw.rs`; collect terrain draw origins in `Frame3d::terrains` in `crates/render_core/src/frame3d.rs`; implement `crates/render/src/d3/terrain.rs` (`build_tile_extrusion_mesh` with internal-wall culling between equal/lower neighbor cells and per-material index ranges, `build_height_field_mesh` with finite-difference normals/tangents, and `TerrainCache3d` keyed by `(draw_id, revision)` with `u32` GPU index buffers and 2-unused-frame eviction); expose `Composer::d3` and `Renderer3d::terrain` (`Uint32` index draws in both main and shadow passes and terrain sphere bounds in `dir_shadow_vp`).
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_tile_extrusion.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_tile_extrusion::`), failing on `feat/3d-roadmap` (`ba5432c2`) with exit code 101 (`E0432`: unresolved `HeightFieldSpec`, `TileExtrusionSpec`, and `render::d3::terrain`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`461 passed; 0 failed`, including `d3_tile_extrusion::tile_extrusion_culls_internal_faces_and_renders_cached_terrain`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 294 lines (`game/src/d3/draw.rs` +30/-2, `render_core/src/frame3d.rs` +19/-2, `render/src/compose.rs` +5, `render/src/d3/pipelines.rs` +2, `render/src/d3/mod.rs` +55/-2, `render/src/d3/terrain.rs` +177).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_tile_extrusion.rs` (`d3_tile_extrusion.rs` uses `#![cfg(feature = "d3")]`).

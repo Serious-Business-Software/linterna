@@ -78,6 +78,8 @@ mod d3_primitives_capture;
 mod d3_shadows;
 #[path = "../d3_sky_fog_tonemap.rs"]
 mod d3_sky_fog_tonemap;
+#[path = "../d3_tile_extrusion.rs"]
+mod d3_tile_extrusion;
 #[path = "../describe_screen.rs"]
 mod describe_screen;
 #[path = "../describe_text.rs"]

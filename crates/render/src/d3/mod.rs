@@ -1,6 +1,7 @@
 //! 3D wgpu rendering state, pipelines, and frame draw recording.
 
 pub mod pipelines;
+pub mod terrain;
 pub use pipelines::*;
 
 use crate::gpu::Gpu;
@@ -121,6 +122,21 @@ impl Renderer3d {
         }
     }
 
+    fn draw_ter(&self, p: &mut wgpu::RenderPass<'_>, jobs: &[terrain::TerrainJob], sh: bool) {
+        for &(i, key, st, cnt, dbl, cast) in jobs {
+            if !sh || cast {
+                if !sh {
+                    p.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(dbl)]);
+                }
+                let ct = &self.terrain.entries[&key];
+                p.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
+                p.set_vertex_buffer(0, ct.0.slice(..));
+                p.set_index_buffer(ct.1.slice(..), wgpu::IndexFormat::Uint32);
+                p.draw_indexed(st..(st + cnt), 0, 0..1);
+            }
+        }
+    }
+
     pub fn render_game_frame(
         &mut self,
         gpu: &Gpu,
@@ -136,6 +152,7 @@ impl Renderer3d {
         for f3d in build_frames_3d(frame.prev_3d, frame.curr_3d, frame.alpha, size) {
             self.render_one(gpu, target, size, frame.curr_3d, &f3d, s_res);
         }
+        self.terrain.finish_frame();
     }
 
     fn render_one(
@@ -175,7 +192,32 @@ impl Renderer3d {
             });
             jobs.push((shape, m.double_sided, inst.cast_shadows));
         }
-        let lights_ubo = pack_lights_env(curr_3d, f3d, &lin, s_res);
+        let (mut t_jobs, mut t_bounds) = (Vec::new(), Vec::new());
+        for &(id, ii, orig, cast) in &f3d.terrains {
+            if let Some(key) = self
+                .terrain
+                .ensure_item(gpu, id, &curr_3d.items()[ii as usize].2)
+            {
+                let ct = &self.terrain.entries[&key];
+                if cast {
+                    let b = ct.3;
+                    t_bounds.push(([orig[0] + b[0], orig[1] + b[1], orig[2] + b[2]], b[3]));
+                }
+                let (model, nc) = model_and_normal(orig, [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
+                for &(m, st, cnt) in &ct.2 {
+                    let ([r, g, b], f) = (lin(m.base_color.rgba()), |v| f32::from(v) / 255.0);
+                    let t = |s| u8::from(m.shading == s);
+                    let sh = f32::from(t(Shading3d::Toon) + 2 * t(Shading3d::Unlit));
+                    let mut du = DrawUniform3d::zeroed();
+                    (du.model, du.normal_cols) = (model, nc);
+                    du.base_color = [r, g, b, f(m.base_color.rgba().a)];
+                    du.params = [f(m.roughness), f(m.metallic), 0.5, sh];
+                    t_jobs.push((draws.len() as u32, key, st, cnt, m.double_sided, cast));
+                    draws.push(du);
+                }
+            }
+        }
+        let lights_ubo = pack_lights_env(curr_3d, f3d, &t_bounds, &lin, s_res);
         let shadow_on = lights_ubo.shadow_params[0] > 0.5;
         let lf = [0, 1, 2].map(|i| lights_ubo.dir_hemi[0][i]);
         let (mut bb_mask, mut bb_blend, mut bb_sh) = (Vec::new(), Vec::new(), Vec::new());
@@ -280,6 +322,7 @@ impl Renderer3d {
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
+                self.draw_ter(&mut pass, &t_jobs, true);
                 self.draw_bbs(&mut pass, 2, &bb_sh);
             }
         }
@@ -317,6 +360,7 @@ impl Renderer3d {
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
+            self.draw_ter(&mut pass, &t_jobs, false);
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             self.draw_bbs(&mut pass, 1, &bb_blend);
@@ -335,6 +379,7 @@ impl Renderer3d {
 fn pack_lights_env(
     curr_3d: &DrawList3d,
     f3d: &Frame3d,
+    t_bounds: &[([f32; 3], f32)],
     lin: &impl Fn(game::Rgba) -> [f32; 3],
     s_res: u32,
 ) -> LightsEnvUniform3d {
@@ -395,7 +440,7 @@ fn pack_lights_env(
     }
     if dir_shadows {
         let [dx, dy, dz] = [u.dir_hemi[0][0], u.dir_hemi[0][1], u.dir_hemi[0][2]];
-        (u.shadow_vp, u.shadow_params) = dir_shadow_vp([dx, dy, dz], curr_3d, f3d, s_res);
+        (u.shadow_vp, u.shadow_params) = dir_shadow_vp([dx, dy, dz], curr_3d, f3d, t_bounds, s_res);
     }
     let count = f3d.lights.0.len().min(8);
     for (k, &(idx, pos)) in f3d.lights.0.iter().take(count).enumerate() {
@@ -445,6 +490,7 @@ fn dir_shadow_vp(
     fwd: [f32; 3],
     curr_3d: &DrawList3d,
     f3d: &Frame3d,
+    t_bounds: &[([f32; 3], f32)],
     s_res: u32,
 ) -> ([[f32; 4]; 4], [f32; 4]) {
     let cross = |a: [f32; 3], b: [f32; 3]| {
@@ -498,6 +544,13 @@ fn dir_shadow_vp(
         };
         any = true;
         let (r, p) = (0.5 * bb.size[0].hypot(bb.size[1]) + 2.0, bb.cam_rel_pos);
+        let c = [dot(p, right), dot(p, up), dot(p, fwd)];
+        for i in 0..3 {
+            (min_b[i], max_b[i]) = (min_b[i].min(c[i] - r), max_b[i].max(c[i] + r));
+        }
+    }
+    for &(p, r) in t_bounds {
+        any = true;
         let c = [dot(p, right), dot(p, up), dot(p, fwd)];
         for i in 0..3 {
             (min_b[i], max_b[i]) = (min_b[i].min(c[i] - r), max_b[i].max(c[i] + r));
