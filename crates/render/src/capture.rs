@@ -1,6 +1,8 @@
 //! Headless capture of a game frame: render a draw list offscreen at a size, with no window, and describe it.
 
 use crate::compose::{Composer, FrameReport, GameFrame};
+#[cfg(feature = "d3")]
+pub use crate::d3::{CapturePass3d, DepthReadback, IdReadback, draw_id_to_rgb};
 use crate::draw_list::camera_for_view;
 use crate::frame::{Frame, build_frame_on, screen_camera_in};
 use crate::gpu::Gpu;
@@ -136,6 +138,84 @@ impl Capturer {
         };
         let frame = GameFrame::still_3d(list_2d, list_3d, &plan, view, None, 255, 0, 60);
         Ok(self.capture_frame(&frame, size)?.0)
+    }
+
+    #[cfg(feature = "d3")]
+    pub fn capture_pass_3d(
+        &mut self,
+        list_3d: &game::d3::DrawList3d,
+        list_2d: &DrawList,
+        size: [u32; 2],
+        pass: CapturePass3d,
+    ) -> anyhow::Result<RgbaImage> {
+        match pass {
+            CapturePass3d::Color => self.capture_3d(list_3d, list_2d, size),
+            CapturePass3d::ObjectId => Ok(self.capture_ids_3d(list_3d, size)?.image),
+            other => self.capture_aov_raw(list_3d, size, other),
+        }
+    }
+
+    #[cfg(feature = "d3")]
+    pub fn capture_depth_3d(
+        &mut self,
+        list_3d: &game::d3::DrawList3d,
+        size: [u32; 2],
+    ) -> anyhow::Result<DepthReadback> {
+        let (near, far) = crate::d3::aov::cam_near_far(list_3d);
+        let img = self.capture_aov_raw(list_3d, size, CapturePass3d::Depth)?;
+        Ok(crate::d3::aov::decode_depth(img, near, far))
+    }
+
+    #[cfg(feature = "d3")]
+    pub fn capture_ids_3d(
+        &mut self,
+        list_3d: &game::d3::DrawList3d,
+        size: [u32; 2],
+    ) -> anyhow::Result<IdReadback> {
+        anyhow::ensure!(
+            list_3d.items().len() <= (1 << 24),
+            "too many 3D items for 24-bit ObjectId"
+        );
+        let img = self.capture_aov_raw(list_3d, size, CapturePass3d::ObjectId)?;
+        Ok(crate::d3::aov::decode_ids(img, list_3d))
+    }
+
+    #[cfg(feature = "d3")]
+    fn capture_aov_raw(
+        &mut self,
+        list_3d: &game::d3::DrawList3d,
+        size: [u32; 2],
+        pass: CapturePass3d,
+    ) -> anyhow::Result<RgbaImage> {
+        let limits = self.gpu.device.limits();
+        check_size(
+            size,
+            limits.max_texture_dimension_2d,
+            limits.max_buffer_size,
+        )?;
+        let tex = self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("capture_aov"),
+            size: wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&Default::default());
+        self.composer
+            .d3_mut()
+            .render_aov(&self.gpu, list_3d, &view, size, pass);
+        let readback = Readback::new(&self.gpu, size);
+        let mut enc = self.gpu.device.create_command_encoder(&Default::default());
+        readback.encode_copy(&mut enc, &tex);
+        self.gpu.queue.submit([enc.finish()]);
+        readback.finish(&self.gpu)
     }
 
     /// Captures `frame` at `size` through the composer into an `OFFSCREEN_FORMAT` texture that is read back, and

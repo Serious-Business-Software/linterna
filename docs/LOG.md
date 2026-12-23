@@ -12795,3 +12795,16 @@ First failing test: `crates/render/tests/d3_hud_overlay.rs` (`CARGO_INCREMENTAL=
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`464 passed; 0 failed`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 235 lines (`compose.rs` +4/-4, `d3/mod.rs` +2, `d3/pipelines.rs` +2, `d3/aov.rs` +223).
 
 Gate flags: `--allow-protected-edits crates/render/tests/d3_hud_overlay.rs` (`d3_hud_overlay.rs` uses `#![cfg(feature = "d3")]`).
+
+
+## [R3-10a2] GPU diagnostic AOV passes and Capturer 3D readback
+
+Plan: implement `Renderer3d::render_aov` in `crates/render/src/d3/aov.rs` encoding Depth (24-bit fixed-point linear camera-Z in `Rgba8Unorm`), WorldNormal, ObjectId (24-bit item index, sky alpha = 0), and Wireframe (`LineList` edge buffers over a depth pre-pass); parameterize `Renderer3d::draw_ter` in `crates/render/src/d3/mod.rs` with `Option<[&wgpu::RenderPipeline; 2]>` so terrains share both main HDR and `Rgba8Unorm` AOV pipelines; expose `Composer::d3_mut` in `crates/render/src/compose.rs`; and expose `CapturePass3d`, `DepthReadback`, `IdReadback`, `draw_id_to_rgb`, `Capturer::capture_pass_3d`, `Capturer::capture_depth_3d`, and `Capturer::capture_ids_3d` in `crates/render/src/capture.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/render/tests/d3_hud_and_aovs.rs` (`CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3 --test render_tests -- d3_hud_and_aovs::`), failing on `feat/3d-roadmap` (`70e96d6f`) with exit code 101 (`E0432`/`E0599`: unresolved `render::capture::CapturePass3d`/`draw_id_to_rgb` and missing `Capturer::{capture_pass_3d, capture_depth_3d, capture_ids_3d}`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render --features d3` passed (`466 passed; 0 failed`, including `d3_hud_and_aovs::empty_3d_list_keeps_2d_capture_byte_identical` and `d3_hud_and_aovs::hud_load_composition_and_all_diagnostic_aovs`), `cargo test -p render` passed (`454 passed; 0 failed`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render --features d3 --lib --test render_tests -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 235 lines (`capture.rs` +80, `compose.rs` +5, `d3/aov.rs` +121/-2, `d3/mod.rs` +18/-9).
+
+Gate flags: `--allow-protected-edits crates/render/tests/d3_hud_and_aovs.rs` (`d3_hud_and_aovs.rs` uses `#![cfg(feature = "d3")]`).

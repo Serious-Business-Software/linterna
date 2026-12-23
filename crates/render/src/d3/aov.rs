@@ -1,11 +1,17 @@
 //! Diagnostic 3D AOV capture types, portable WGSL shader, pipelines, and readback decoders.
 
 use super::Renderer3d;
-use super::pipelines::vertex_layout_3d;
+use super::pipelines::{CameraUniform3d, DRAW_STRIDE, DrawUniform3d, vertex_layout_3d};
+use super::{model_and_normal, ops, set_vp};
 use crate::gpu::Gpu;
 use crate::readback::RgbaImage;
+use bytemuck::Zeroable;
 use game::d3::{DrawList3d, Projection3d};
-use wgpu::{DepthStencilState, Face, PrimitiveTopology, TextureFormat};
+use render_core::frame3d::{DrawKind3d, build_frames_3d};
+use wgpu::{
+    DepthStencilState, Face, LoadOp, PrimitiveTopology, RenderPassColorAttachment,
+    RenderPassDepthStencilAttachment, TextureFormat,
+};
 
 pub const AOV_3D_WGSL: &str = r#"
 struct CameraUniform { view_proj: mat4x4<f32>, cam_rot: mat4x4<f32>, params: vec4<f32> }
@@ -219,5 +225,118 @@ impl Renderer3d {
     pub fn ensure_aov(&mut self, gpu: &Gpu) -> &AovPipelines {
         self.aov
             .get_or_insert_with(|| AovPipelines::new(&gpu.device, &self.pipeline_layout))
+    }
+
+    pub(crate) fn render_aov(
+        &mut self,
+        gpu: &Gpu,
+        list_3d: &DrawList3d,
+        target: &wgpu::TextureView,
+        size: [u32; 2],
+        pass_kind: CapturePass3d,
+    ) {
+        use CapturePass3d as P;
+        let (mode, cc) = match pass_kind {
+            P::Depth => (0.0, [1.0, 1.0, 1.0, 0.0]),
+            P::WorldNormal => (1.0, [0.0; 4]),
+            P::ObjectId => (2.0, [0.0; 4]),
+            P::Wireframe => (3.0, [0.0, 0.0, 0.0, 1.0]),
+            P::Color => return,
+        };
+        crate::compose::fill(gpu, target, cc);
+        let (near, far) = cam_near_far(list_3d);
+        let id_col = |idx: u32| [0, 8, 16].map(|s| ((idx >> s) & 255) as f32 / 255.0);
+        for f3d in build_frames_3d(list_3d, list_3d, 1.0, size) {
+            let (mut draws, mut jobs, mut t_jobs) = (Vec::new(), Vec::new(), Vec::new());
+            for inst in f3d.opaque_draws.iter().chain(&f3d.transparent_draws) {
+                let DrawKind3d::Primitive(shape) = inst.kind else {
+                    continue;
+                };
+                self.primitive_mesh(gpu, shape);
+                let (model, normal_cols) = model_and_normal(inst.cam_rel_pos, inst.rot, inst.scale);
+                let [r, g, b] = id_col(inst.item_index);
+                let mut du = DrawUniform3d::zeroed();
+                (du.model, du.normal_cols, du.emissive) = (model, normal_cols, [r, g, b, 1.0]);
+                draws.push(du);
+                jobs.push((shape, inst.material.double_sided));
+            }
+            for &(id, ii, orig, cast) in &f3d.terrains {
+                if let Some(key) =
+                    self.terrain
+                        .ensure_item(gpu, id, &list_3d.items()[ii as usize].2)
+                {
+                    let ct = &self.terrain.entries[&key];
+                    let (model, nc) = model_and_normal(orig, [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
+                    let [r, g, b] = id_col(ii);
+                    for &(m, st, cnt) in &ct.2 {
+                        let mut du = DrawUniform3d::zeroed();
+                        (du.model, du.normal_cols, du.emissive) = (model, nc, [r, g, b, 1.0]);
+                        t_jobs.push((draws.len() as u32, key, st, cnt, m.double_sided, cast));
+                        draws.push(du);
+                    }
+                }
+            }
+            self.ensure_draw_capacity(gpu, draws.len().max(1));
+            let cu = CameraUniform3d {
+                view_proj: f3d.camera_view_proj,
+                cam_rot: f3d.camera_rot,
+                params: [mode, near, far, 0.0],
+            };
+            gpu.queue
+                .write_buffer(&self.camera_buf, 0, bytemuck::bytes_of(&cu));
+            if !draws.is_empty() {
+                gpu.queue
+                    .write_buffer(&self.draw_buf, 0, bytemuck::cast_slice(&draws));
+            }
+            self.ensure_depth(gpu, size);
+            self.ensure_aov(gpu);
+            let dv = &self.depth.as_ref().expect("just ensured").2;
+            let ap = self.aov.as_ref().expect("just ensured");
+            let mut enc = gpu.device.create_command_encoder(&Default::default());
+            {
+                let ca = RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: ops(LoadOp::Load),
+                };
+                let da = RenderPassDepthStencilAttachment {
+                    view: dv,
+                    depth_ops: Some(ops(LoadOp::Clear(1.0))),
+                    stencil_ops: None,
+                };
+                let mut p = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("d3_aov"),
+                    color_attachments: &[Some(ca)],
+                    depth_stencil_attachment: Some(da),
+                    timestamp_writes: None,
+                    occlusion_query_set: None,
+                    multiview_mask: None,
+                });
+                set_vp(&mut p, f3d.viewport_px);
+                p.set_bind_group(0, &self.frame_group, &[]);
+                for (i, (shape, dbl)) in jobs.iter().enumerate() {
+                    let mesh = &self.primitives[shape];
+                    p.set_pipeline([&ap.solid_cull, &ap.solid_nocull][usize::from(*dbl)]);
+                    p.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+                    p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                    p.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                    p.draw_indexed(0..mesh.index_count, 0, 0..1);
+                }
+                self.draw_ter(&mut p, &t_jobs, Some([&ap.solid_cull, &ap.solid_nocull]));
+                if pass_kind == P::Wireframe {
+                    p.set_pipeline(&ap.wire);
+                    for (i, (shape, _)) in jobs.iter().enumerate() {
+                        let mesh = &self.primitives[shape];
+                        p.set_bind_group(1, &self.draw_group, &[i as u32 * DRAW_STRIDE as u32]);
+                        p.set_vertex_buffer(0, mesh.vertex_buffer.slice(..));
+                        p.set_index_buffer(mesh.edge_buffer.slice(..), wgpu::IndexFormat::Uint16);
+                        p.draw_indexed(0..mesh.edge_count, 0, 0..1);
+                    }
+                }
+            }
+            gpu.queue.submit([enc.finish()]);
+        }
+        self.terrain.finish_frame();
     }
 }

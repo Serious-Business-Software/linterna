@@ -19,7 +19,7 @@ use wgpu::{
     LoadOp, Operations, RenderPassColorAttachment, RenderPassDepthStencilAttachment, StoreOp,
 };
 
-fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
+pub(super) fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
     if vp[2] > 0 && vp[3] > 0 {
         pass.set_viewport(
             vp[0] as f32,
@@ -33,14 +33,14 @@ fn set_vp(pass: &mut wgpu::RenderPass<'_>, vp: [u32; 4]) {
     }
 }
 
-fn ops<V>(load: LoadOp<V>) -> Operations<V> {
+pub(super) fn ops<V>(load: LoadOp<V>) -> Operations<V> {
     Operations {
         load,
         store: StoreOp::Store,
     }
 }
 
-fn model_and_normal(
+pub(super) fn model_and_normal(
     pos: [f32; 3],
     [x, y, z, w]: [f32; 4],
     s: [f32; 3],
@@ -124,11 +124,16 @@ impl Renderer3d {
         }
     }
 
-    fn draw_ter(&self, p: &mut wgpu::RenderPass<'_>, jobs: &[terrain::TerrainJob], sh: bool) {
+    pub(super) fn draw_ter(
+        &self,
+        p: &mut wgpu::RenderPass<'_>,
+        jobs: &[terrain::TerrainJob],
+        pipes: Option<[&wgpu::RenderPipeline; 2]>,
+    ) {
         for &(i, key, st, cnt, dbl, cast) in jobs {
-            if !sh || cast {
-                if !sh {
-                    p.set_pipeline([&self.solid_cull, &self.solid_nocull][usize::from(dbl)]);
+            if pipes.is_some() || cast {
+                if let Some(ps) = pipes {
+                    p.set_pipeline(ps[usize::from(dbl)]);
                 }
                 let ct = &self.terrain.entries[&key];
                 p.set_bind_group(1, &self.draw_group, &[i * DRAW_STRIDE as u32]);
@@ -324,7 +329,7 @@ impl Renderer3d {
                     pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                     pass.draw_indexed(0..mesh.index_count, 0, 0..1);
                 }
-                self.draw_ter(&mut pass, &t_jobs, true);
+                self.draw_ter(&mut pass, &t_jobs, None);
                 self.draw_bbs(&mut pass, 2, &bb_sh);
             }
         }
@@ -362,7 +367,11 @@ impl Renderer3d {
                 pass.set_index_buffer(mesh.index_buffer.slice(..), wgpu::IndexFormat::Uint16);
                 pass.draw_indexed(0..mesh.index_count, 0, 0..1);
             }
-            self.draw_ter(&mut pass, &t_jobs, false);
+            self.draw_ter(
+                &mut pass,
+                &t_jobs,
+                Some([&self.solid_cull, &self.solid_nocull]),
+            );
             pass.set_bind_group(3, shadow_group, &[]);
             self.draw_bbs(&mut pass, 0, &bb_mask);
             self.draw_bbs(&mut pass, 1, &bb_blend);
