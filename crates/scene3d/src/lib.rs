@@ -3,6 +3,7 @@
 
 pub mod format;
 pub mod graph;
+mod load;
 
 pub use format::{
     ColliderKindDoc, DecimalFx, LightKindDoc, MaterialDoc, NodeMeta, NodePayload, PrimitiveKind,

@@ -78,6 +78,7 @@ pub struct Scene3d {
     pub origin: WorldPos3,
     nodes: BTreeMap<Node3dId, Node3d>,
     by_name: BTreeMap<String, Node3dId>,
+    meta: BTreeMap<Node3dId, crate::format::NodeMeta>,
     next_id: u32,
 }
 
@@ -93,6 +94,7 @@ impl Scene3d {
             origin: origin.rebase(),
             nodes: BTreeMap::new(),
             by_name: BTreeMap::new(),
+            meta: BTreeMap::new(),
             next_id: 0,
         }
     }
@@ -111,6 +113,20 @@ impl Scene3d {
     }
     pub fn ids(&self) -> impl Iterator<Item = Node3dId> + '_ {
         self.nodes.keys().copied()
+    }
+    pub fn meta(&self, id: Node3dId) -> Option<&crate::format::NodeMeta> {
+        self.meta.get(&id)
+    }
+    pub fn set_meta(
+        &mut self,
+        id: Node3dId,
+        meta: crate::format::NodeMeta,
+    ) -> Result<(), Scene3dError> {
+        if !self.nodes.contains_key(&id) {
+            return Err(Scene3dError::UnknownNode(id));
+        }
+        self.meta.insert(id, meta);
+        Ok(())
     }
 
     pub fn spawn(
@@ -222,6 +238,7 @@ impl Scene3d {
         while let Some(cur) = stack.pop() {
             if let Some(node) = self.nodes.remove(&cur) {
                 self.by_name.remove(&node.name);
+                self.meta.remove(&cur);
                 stack.extend(node.children);
                 removed += 1;
             }

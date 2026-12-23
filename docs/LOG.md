@@ -12940,3 +12940,11 @@ Added `crates/scene3d/src/format.rs` with `DecimalFx` (exact dyadic terminating 
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`5 passed; 0 failed` across `format_doc` and `graph`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 255 lines (`format.rs` +248, `lib.rs` +5, `graph.rs` +2).
 
 Gate flags: none.
+
+### Step `[S3-2b]` - Add `Scene3d::from_doc` loader and nested `PrefabRef` instantiation
+
+Added `NodeMeta` storage (`meta`, `set_meta`, and `despawn_subtree` cleanup) in `crates/scene3d/src/graph.rs` and implemented `Scene3d::from_doc` in `crates/scene3d/src/load.rs` (declaring `mod load;` in `crates/scene3d/src/lib.rs`) with cycle-checked parent resolution, `rot_deg`/`quat_q30` validation (`QuatFx::from_q30_exact` and exact `i128` degree conversion), and recursive `PrefabRef` instantiation with local `ContentSet` lookups, cycle checks, and RFC 6901 overrides. Restored `crates/scene3d/tests/format.rs` and verified red compile failure on parent `d71c7071` (`no function or associated item named from_doc found for struct Scene3d`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`9 passed; 0 failed` across `format`, `format_doc`, and `graph`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 121 lines (`load.rs` +103, `graph.rs` +17, `lib.rs` +1).
+
+Gate flags: none.
