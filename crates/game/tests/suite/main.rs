@@ -30,6 +30,8 @@ mod content_sessions;
 mod core;
 #[path = "../default_font_has_the_ui_sizes.rs"]
 mod default_font_has_the_ui_sizes;
+#[path = "../draw_3d_api.rs"]
+mod draw_3d_api;
 #[path = "../draw_blend_modes.rs"]
 mod draw_blend_modes;
 #[path = "../draw_ids.rs"]

@@ -5,6 +5,7 @@ pub mod a11y;
 pub mod anim;
 pub mod camera;
 pub mod ctx;
+pub mod d3;
 pub mod dialogue;
 pub mod draw;
 pub mod event_position;
@@ -220,8 +221,17 @@ pub trait Game: Sized {
     }
     fn tick(state: &mut Self::State, inputs: &Inputs, ctx: &mut TickCtx);
     fn hash(state: &Self::State, h: &mut StateHasher);
-    fn draw(state: &Self::State, out: &mut DrawList);
-    fn view(state: &Self::State) -> View;
+    fn draw(_state: &Self::State, _out: &mut DrawList) {}
+    fn view(_state: &Self::State) -> View {
+        View {
+            center: WorldPos::default(),
+            half_height: Fx::from_int(10),
+        }
+    }
+    fn draw_3d(_state: &Self::State, _out: &mut d3::DrawList3d) {}
+    fn draw_3d_with(state: &Self::State, _ctx: &progress::DrawCtx, out: &mut d3::DrawList3d) {
+        Self::draw_3d(state, out);
+    }
     /// Draws for the device the game is on, such as "Tap" prompts on a touch screen or a HUD kept inside the safe
     /// area. Runners call this; by default it is `draw`. `platform` is not state, so it must change only what is
     /// drawn.
@@ -282,6 +292,10 @@ pub trait Game: Sized {
     /// One world position to mark the old future by after a development rewind branches (runtime `rewind`), such
     /// as the player or the ball; `None`, the default, draws no ghost.
     fn ghost(_state: &Self::State) -> Option<WorldPos> {
+        None
+    }
+
+    fn ghost_3d(_state: &Self::State) -> Option<fixed::WorldPos3> {
         None
     }
 

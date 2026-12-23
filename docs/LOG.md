@@ -12648,3 +12648,15 @@ First failing test: `crates/game/tests/serde_3d.rs` (`CARGO_INCREMENTAL=0 cargo 
 Results: `CARGO_INCREMENTAL=0 cargo test -p game` passed (`574 passed; 0 failed` in `game_tests`, `5 passed; 0 failed` in `game` doctests); `cargo clippy -p game --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 113 lines (`serde_3d.rs` +109, `lib.rs` +4).
 
 Gate flags: none (the harness pair line in `crates/game/tests/suite/main.rs` needs none).
+
+## [R3-1] Add game::d3 draw list types and pure-3D Game trait defaults
+
+Plan: add `crates/game/src/d3/{mod,camera,draw}.rs` (`Projection3d`, `Camera3d::look_at`, `ModelPack`, `Mesh3dId` with pointer-based `PartialEq`/`Eq`/`Hash` and index-only `Debug`, `Pose3d`, `Primitive3d`, `AlphaMode3d`, `Shading3d`, `Material3d::pbr` defaulting `roughness: 180`, `BillboardMode`, `Light3dKind`, `Sky3d`, `Fog3d`, `Tonemap3d`, `Environment3d`, `DrawItem3d`, and `DrawList3d` with `EMPTY`, up to 4 cameras, `environment`, and `push`/`push_snapped`), expose `pub mod d3;` in `crates/game/src/lib.rs`, and add default bodies for `Game::{draw, view, draw_3d, draw_3d_with, ghost_3d}` (deferring `SkinnedMesh` and skin/morph arena slices to Track 6 `K3-5` to keep the step within the 300-line limit).
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/draw_3d_api.rs` (`CARGO_INCREMENTAL=0 cargo test -p game --test game_tests -- draw_3d_api::`), failing to compile on `feat/3d-roadmap` (`13e182a264d0`) with `error[E0432]: unresolved import game::d3`, `error[E0407]: method draw_3d is not a member of trait Game`, `error[E0046]: not all trait items implemented, missing: draw, view`, and `error[E0599]: no function or associated item named draw_3d found for struct CubeGame`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p game` passed (`576 passed; 0 failed` in `game_tests`, `5 passed; 0 failed` in `game` doctests); `cargo check --workspace` passed; `cargo clippy -p game --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 285 lines (`d3/mod.rs` +4, `d3/camera.rs` +25, `d3/draw.rs` +238, `lib.rs` +18).
+
+Gate flags: none (the harness pair line in `crates/game/tests/suite/main.rs` needs none).

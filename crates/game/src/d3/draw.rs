@@ -1,0 +1,238 @@
+use crate::d3::camera::Camera3d;
+use crate::draw::{Color, Rgba, SpriteId};
+use fixed::{Angle, Fx, QuatFx, Vec2Fx, Vec3Fx, WorldPos3};
+use std::hash::{Hash, Hasher};
+#[derive(Debug)]
+pub struct ModelPack {
+    pub blobs: &'static [&'static [u8]],
+}
+#[derive(Clone, Copy)]
+pub struct Mesh3dId {
+    pub pack: &'static ModelPack,
+    pub index: u16,
+}
+impl PartialEq for Mesh3dId {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self.pack, other.pack) && self.index == other.index
+    }
+}
+impl Eq for Mesh3dId {}
+impl Hash for Mesh3dId {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::ptr::hash(self.pack, state);
+        self.index.hash(state);
+    }
+}
+impl std::fmt::Debug for Mesh3dId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Mesh3dId({})", self.index)
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Pose3d {
+    pub pos: WorldPos3,
+    pub rot: QuatFx,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Primitive3d {
+    Box,
+    Sphere,
+    Capsule { half_height: Fx, radius: Fx },
+    Cylinder,
+    Cone,
+    Ramp,
+    Plane,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum AlphaMode3d {
+    #[default]
+    Opaque,
+    Mask {
+        cutoff: u8,
+    },
+    Blend,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Shading3d {
+    #[default]
+    Pbr,
+    Toon,
+    Unlit,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Material3d {
+    pub shading: Shading3d,
+    pub base_color: Color,
+    pub metallic: u8,
+    pub roughness: u8,
+    pub emissive: Rgba,
+    pub emissive_strength: Fx,
+    pub alpha_mode: AlphaMode3d,
+    pub double_sided: bool,
+}
+impl Material3d {
+    pub const fn pbr(base_color: Color) -> Material3d {
+        Material3d {
+            shading: Shading3d::Pbr,
+            base_color,
+            metallic: 0,
+            roughness: 180,
+            emissive: Rgba::new(0, 0, 0, 0),
+            emissive_strength: Fx::ONE,
+            alpha_mode: AlphaMode3d::Opaque,
+            double_sided: false,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BillboardMode {
+    #[default]
+    Spherical,
+    CylindricalY,
+    Fixed(QuatFx),
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Light3dKind {
+    Directional {
+        direction: Vec3Fx,
+    },
+    Point {
+        pos: WorldPos3,
+        range: Fx,
+    },
+    Spot {
+        pos: WorldPos3,
+        direction: Vec3Fx,
+        range: Fx,
+        inner_cone: Angle,
+        outer_cone: Angle,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sky3d {
+    Solid(Color),
+    Gradient {
+        zenith: Color,
+        horizon: Color,
+        nadir: Color,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fog3d {
+    pub color: Color,
+    pub density: Fx,
+    pub start_dist: Fx,
+    pub height_falloff: Fx,
+}
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Tonemap3d {
+    #[default]
+    Agx,
+    Aces,
+    None,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Environment3d {
+    pub sky: Sky3d,
+    pub ambient_intensity: Fx,
+    pub fog: Option<Fog3d>,
+    pub tonemap: Tonemap3d,
+}
+impl Default for Environment3d {
+    fn default() -> Self {
+        Environment3d {
+            sky: Sky3d::Solid(Color::Dim),
+            ambient_intensity: Fx::ratio(1, 2),
+            fog: None,
+            tonemap: Tonemap3d::Agx,
+        }
+    }
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DrawItem3d {
+    Primitive {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        shape: Primitive3d,
+        material: Material3d,
+        cast_shadows: bool,
+    },
+    Mesh {
+        pose: Pose3d,
+        scale: Vec3Fx,
+        mesh: Mesh3dId,
+        submesh: Option<u16>,
+        material_override: Option<Material3d>,
+        cast_shadows: bool,
+    },
+    Billboard {
+        pos: WorldPos3,
+        size: Vec2Fx,
+        mode: BillboardMode,
+        sprite: SpriteId,
+        frame: u16,
+        tint: Color,
+        alpha_mode: AlphaMode3d,
+        cast_shadows: bool,
+    },
+    TileExtrusion,
+    HeightField,
+    Light {
+        kind: Light3dKind,
+        color: Color,
+        intensity: Fx,
+        shadows: bool,
+    },
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrawList3d {
+    cameras: Vec<Camera3d>,
+    environment: Option<Environment3d>,
+    items: Vec<(u32, bool, DrawItem3d)>,
+}
+impl DrawList3d {
+    pub const EMPTY: DrawList3d = DrawList3d {
+        cameras: Vec::new(),
+        environment: None,
+        items: Vec::new(),
+    };
+    pub const fn new() -> DrawList3d {
+        Self::EMPTY
+    }
+    pub fn clear(&mut self) {
+        *self = Self::EMPTY;
+    }
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.cameras.is_empty() && self.environment.is_none()
+    }
+    pub fn set_camera(&mut self, cam: Camera3d) {
+        if self.cameras.is_empty() {
+            self.cameras.push(cam);
+        } else {
+            self.cameras[0] = cam;
+        }
+    }
+    pub fn add_camera(&mut self, cam: Camera3d) {
+        if self.cameras.len() < 4 {
+            self.cameras.push(cam);
+        }
+    }
+    pub fn cameras(&self) -> &[Camera3d] {
+        &self.cameras
+    }
+    pub fn set_environment(&mut self, env: Environment3d) {
+        self.environment = Some(env);
+    }
+    pub fn environment(&self) -> Environment3d {
+        self.environment.unwrap_or_default()
+    }
+    pub fn push(&mut self, id: u32, item: DrawItem3d) {
+        self.items.push((id, false, item));
+    }
+    pub fn push_snapped(&mut self, id: u32, item: DrawItem3d) {
+        self.items.push((id, true, item));
+    }
+    pub fn items(&self) -> &[(u32, bool, DrawItem3d)] {
+        &self.items
+    }
+}
