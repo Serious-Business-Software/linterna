@@ -33,6 +33,10 @@ pub trait DynSession: Send {
     /// no longer seek or record. The replay walker calls it so a long walk costs no memory for its length.
     fn stop_recording(&mut self);
     fn draw(&self, out: &mut DrawList);
+    /// Writes the session's 3D draw list (`Game::draw_3d`); empty for pure-2D games.
+    fn draw_3d(&self, _out: &mut game::d3::DrawList3d) {}
+    /// Writes the session's 3D spatial descriptors (`Game::spatial_3d`); empty by default.
+    fn spatial_3d(&self, _out: &mut game::d3::SpatialWorld3d) {}
     fn view(&self) -> View;
     /// The colour behind everything drawn; `None` keeps the renderer's default.
     fn background(&self) -> Option<Color> {
@@ -165,6 +169,12 @@ where
     }
     fn draw(&self, out: &mut DrawList) {
         G::draw(self.state(), out);
+    }
+    fn draw_3d(&self, out: &mut game::d3::DrawList3d) {
+        G::draw_3d(self.state(), out);
+    }
+    fn spatial_3d(&self, out: &mut game::d3::SpatialWorld3d) {
+        G::spatial_3d(self.state(), out);
     }
     fn view(&self) -> View {
         G::view(self.state())

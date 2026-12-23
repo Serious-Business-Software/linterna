@@ -12964,3 +12964,11 @@ Added `crates/scene3d/src/blockout.rs` (`BlockoutBuilder` with `room_shell`, `co
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p scene3d` passed (`11 passed; 0 failed` across `blockout_and_emit`, `emit`, `format`, `format_doc`, and `graph`), `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 290 lines (`blockout.rs` +288, `scene3d/src/lib.rs` +2).
 
 Gate flags: none.
+
+### Step `[S3-4a]` - Add `DynSession` 3D hooks and `CaptureCamera3d` resolver
+
+Added `DynSession::{draw_3d, spatial_3d}` forwarding in `crates/agent/src/registry.rs`, enabled `render/d3` in `crates/agent/Cargo.toml`, exposed `pub mod spatial3d;` in `crates/agent/src/lib.rs`, and implemented `crates/agent/src/spatial3d/mod.rs` (`CaptureCamera3d` with `#[serde(rename = "sheet_4up")]`, `CapturePassArg`, `scene_bounds`, and `resolve_camera` supporting `Active`, `Bookmark`, `LookAt`, `Orbit`, `FrameIds`, and `Sheet4Up`). Verified red compile failure on parent `4fc6d48f` (`unresolved import agent::spatial3d`, `no method named draw_3d / spatial_3d`) in `crates/agent/tests/spatial3d_cameras.rs`.
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p agent` passed (`172 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test `.rs` diff is 230 lines (`spatial3d/mod.rs` +219, `registry.rs` +10, `lib.rs` +1).
+
+Gate flags: `--allow-protected-edits crates/agent/Cargo.toml`.

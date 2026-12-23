@@ -11,6 +11,7 @@ pub mod parse;
 pub mod pointer;
 pub mod query;
 pub mod registry;
+pub mod spatial3d;
 mod widgets;
 
 pub use command::{
