@@ -12916,3 +12916,11 @@ Added `"scene3d"`, `"assets3d"`, `"geom3d"`, `"physics3d"`, `"skel3d"`, and `"na
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p xtask` passed (`644 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 25 lines (`xtask/src/gate/checks/static_checks.rs` +20/-5).
 
 Gate flags: none.
+
+### Step `[D3-G2]` - Advance `GATE_EPOCH` to `D3-G` float-free crate list
+
+Updated `GATE_EPOCH` in `xtask/src/gate/remote.rs` to `"81208f9acb7a1fa977fc650c8a6ba7ec85e8a685"` (`[D3-G]`) so remote gate judges enforce all 17 `FLOAT_FREE_CRATES` entries on subsequent Tracks 3 through 7. Added `xtask/tests/gate_epoch_d3_sim_crates.rs` (wired into `xtask/tests/suite/main.rs`) and verified red failure on parent `81208f9a` (`D3-G (81208f9acb7a1fa977fc650c8a6ba7ec85e8a685) must be an ancestor of GATE_EPOCH (0d2e218c66c69726c174f4148736af7e8e460ad2)`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p xtask` passed (`645 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 2 lines (`xtask/src/gate/remote.rs` +1/-1).
+
+Gate flags: none.
