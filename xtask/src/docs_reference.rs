@@ -196,11 +196,20 @@ pub struct Reference {
 }
 
 /// `cargo xtask --help` and the help of each of its commands, run in the tree.
-fn xtask_helps(tree: &Path) -> anyhow::Result<Vec<(String, String)>> {
+fn xtask_helps(tree: &Path, target: &Path) -> anyhow::Result<Vec<(String, String)>> {
     let run = |args: &[&str]| {
-        let mut all = vec!["run", "-q", "-p", "xtask", "--"];
-        all.extend(args);
-        capture(Path::new("cargo"), &all, tree)
+        let out = Command::new("cargo")
+            .args(["run", "-q", "-p", "xtask", "--"])
+            .args(args)
+            .env("CARGO_TARGET_DIR", target)
+            .current_dir(tree)
+            .output()?;
+        anyhow::ensure!(
+            out.status.success(),
+            "cargo xtask {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        Ok::<_, anyhow::Error>(String::from_utf8_lossy(&out.stdout).into_owned())
     };
     let root = run(&["--help"])?;
     let mut out = vec![("cargo xtask".to_string(), root.clone())];
@@ -212,8 +221,10 @@ fn xtask_helps(tree: &Path) -> anyhow::Result<Vec<(String, String)>> {
 
 /// Builds `linterna` in the tree and reads what it and `cargo xtask` print.
 pub fn generate(tree: &Path, version: &str) -> anyhow::Result<Reference> {
+    let target = crate::docs_cache::build_dir(tree).unwrap_or_else(|| tree.join("target"));
     let st = Command::new("cargo")
         .args(["build", "--release", "-p", "app", "--bin", "linterna"])
+        .env("CARGO_TARGET_DIR", &target)
         .current_dir(tree)
         .env_remove("RUSTFLAGS")
         .status()?;
@@ -222,7 +233,6 @@ pub fn generate(tree: &Path, version: &str) -> anyhow::Result<Reference> {
         "building linterna in {} failed",
         tree.display()
     );
-    let target = std::env::var_os("CARGO_TARGET_DIR").map_or(tree.join("target"), Into::into);
     let bin = target.join("release/linterna");
     let linterna = cli_helps(&bin, tree)?;
     let (instructions, tools) = mcp_tools(&bin, tree)?;
@@ -239,7 +249,7 @@ pub fn generate(tree: &Path, version: &str) -> anyhow::Result<Reference> {
     Ok(Reference {
         pages,
         linterna,
-        xtask: xtask_helps(tree)?,
+        xtask: xtask_helps(tree, &target)?,
     })
 }
 

@@ -2,6 +2,7 @@
 
 pub mod docs;
 pub mod docs_blocks;
+pub mod docs_cache;
 pub mod docs_commands;
 pub mod docs_paths;
 pub mod docs_reference;

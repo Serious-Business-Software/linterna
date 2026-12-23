@@ -38,6 +38,8 @@ mod bundle_videos;
 mod clip_command;
 #[path = "../docs_blocks.rs"]
 mod docs_blocks;
+#[path = "../docs_cache.rs"]
+mod docs_cache;
 #[path = "../docs_check.rs"]
 mod docs_check;
 #[path = "../docs_commands.rs"]

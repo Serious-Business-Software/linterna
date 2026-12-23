@@ -12543,3 +12543,13 @@ Plan: set the workspace version to 0.11.0 (minor: video playback and the App Sto
 Results: see the commit.
 
 Gate flags: `--allow-protected-edits Cargo.toml --no-test-reason "version bump and docs only, no code"`.
+
+## [OS-73] A docs snapshot does not repeat a check that passed
+
+Plan: `docs snapshot` compiled the engine from scratch in a temporary folder although `docs check` had just passed on the same commit. Remember a pass for that commit and those pages, and keep the check's cargo builds in `target/docs-check`.
+
+First failing test: `xtask/tests/docs_cache.rs` (`xtask::docs_cache` does not exist on the parent).
+
+Results: see the commit.
+
+Gate flags: none.

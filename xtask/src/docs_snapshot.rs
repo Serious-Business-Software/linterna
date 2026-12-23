@@ -166,6 +166,10 @@ pub fn snapshot(
 /// `cargo xtask docs snapshot`: the real check, the repository this xtask is in.
 pub fn run_snapshot(repo: &Path, tag: &str, site: &Path) -> anyhow::Result<()> {
     snapshot(repo, tag, site, &|pages, tree| {
+        if crate::docs_cache::passed(pages, tree) {
+            println!("docs check: these pages already passed against {tag}, not run again");
+            return Ok(true);
+        }
         crate::docs::check_tree(pages, tree, tag)
     })?;
     println!(

@@ -409,6 +409,9 @@ pub fn check_tree(site: &Path, tree: &Path, rev: &str) -> anyhow::Result<bool> {
         problems.len(),
         report.unchecked.len()
     );
+    if problems.is_empty() {
+        crate::docs_cache::record_pass(site, tree);
+    }
     Ok(problems.is_empty())
 }
 

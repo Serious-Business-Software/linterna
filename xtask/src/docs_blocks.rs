@@ -128,10 +128,11 @@ fn compile(blocks: &[Block], root: &Path, report: &mut BlockReport) {
         lib.push_str(&format!("/// ```\npub fn b{i}() {{}}\n\n"));
     }
     std::fs::write(dir.join("src/lib.rs"), lib).unwrap();
+    let target = crate::docs_cache::build_dir(root).unwrap_or_else(|| dir.join("target"));
     let out = Command::new("cargo")
         .args(["test", "--doc", "--quiet"])
         .current_dir(&dir)
-        .env("CARGO_TARGET_DIR", dir.join("target"))
+        .env("CARGO_TARGET_DIR", target)
         .env_remove("RUSTFLAGS")
         .output();
     match out {
