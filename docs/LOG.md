@@ -13060,6 +13060,18 @@ Results: `cargo test -p assets3d --locked` (`3 passed; 0 failed` across `glb_wir
 
 Gate flags: none.
 
+### [A3-1b2] Add mesh, DAG cycle, and finite-vertex GLB validator
+
+Added full GLB mesh and node-graph validation in `crates/assets3d`:
+- `crates/assets3d/src/validate.rs` & `crates/assets3d/src/lib.rs`: added `parse_and_validate_glb` validating triangle primitive `POSITION` (`VEC3` `FLOAT`, finite via `fixed::ieee754_u32_to_fx`), attribute and morph-target vertex count equality, indexed and non-indexed (`indices == None`, `vertex_count % 3 == 0`) triangle bounds, scene/node/mesh index bounds, unit quaternion norm (`node.rotation` via Q2.30), and 3-color DFS node DAG acyclicity.
+- `crates/assets3d/tests/glb_validation.rs`: tests rejecting `bufferView` overflow, node cycles, quiet-NaN vertex positions, out-of-bounds triangle and sparse indices, bad non-indexed vertex counts, and non-unit quaternions while accepting valid non-indexed `TRIANGLES`.
+
+Red check before implementation on `98e3c15a`: `cargo test -p assets3d --test glb_validation` failed on missing `parse_and_validate_glb`.
+
+Results: `cargo test -p assets3d --locked` (`4 passed; 0 failed` across `glb_wire`, `glb_accessors`, and `glb_validation`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `98e3c15a` is 108 changed lines (`validate.rs` +106, `lib.rs` +2), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 
