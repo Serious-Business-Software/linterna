@@ -1,6 +1,7 @@
 //! What a renderer is handed for one frame and what it says about it.
 
 use crate::plan::PlanWarning;
+use game::d3::DrawList3d;
 use game::render::RenderPlan;
 use game::{Color, DrawItem, DrawList, View};
 
@@ -10,6 +11,8 @@ use game::{Color, DrawItem, DrawList, View};
 pub struct GameFrame<'a> {
     pub prev: &'a DrawList,
     pub curr: &'a DrawList,
+    pub prev_3d: &'a DrawList3d,
+    pub curr_3d: &'a DrawList3d,
     pub prev_plan: &'a RenderPlan,
     pub plan: &'a RenderPlan,
     pub view: View,
@@ -21,6 +24,8 @@ pub struct GameFrame<'a> {
     /// Pixels for `DrawItem::Video`; `None` draws no video items.
     pub videos: Option<&'a dyn crate::video::VideoFrames>,
 }
+
+static EMPTY_3D: DrawList3d = DrawList3d::EMPTY;
 
 impl<'a> GameFrame<'a> {
     /// A frame at fraction 1 with prev = curr, as every capture uses.
@@ -36,6 +41,8 @@ impl<'a> GameFrame<'a> {
         GameFrame {
             prev: list,
             curr: list,
+            prev_3d: &EMPTY_3D,
+            curr_3d: &EMPTY_3D,
             prev_plan: plan,
             plan,
             view,
@@ -54,8 +61,28 @@ impl<'a> GameFrame<'a> {
         self
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn still_3d(
+        list: &'a DrawList,
+        list_3d: &'a DrawList3d,
+        plan: &'a RenderPlan,
+        view: View,
+        background: Option<Color>,
+        ambient: u8,
+        tick: u32,
+        tick_rate: u32,
+    ) -> GameFrame<'a> {
+        let mut f = Self::still(list, plan, view, background, ambient, tick, tick_rate);
+        (f.prev_3d, f.curr_3d) = (list_3d, list_3d);
+        f
+    }
+
+    pub fn has_3d(&self) -> bool {
+        !self.prev_3d.is_empty() || !self.curr_3d.is_empty()
+    }
+
     /// Whether the frame takes the legacy path (Fixed rule 2): a plain plan (`RenderPlan::is_plain`, at most an
-    /// ambient scale), and no item in either list with a material or of kind `DrawItem::Target`.
+    /// ambient scale), no active 3D scene, and no item in either 2D list with a material or `DrawItem::Target`.
     pub fn is_legacy(&self) -> bool {
         let plain = |l: &DrawList| {
             let new = |(i, e): (usize, &(u32, bool, DrawItem))| {
@@ -64,7 +91,7 @@ impl<'a> GameFrame<'a> {
             };
             !l.items().iter().enumerate().any(new)
         };
-        self.plan.is_plain() && plain(self.prev) && plain(self.curr)
+        !self.has_3d() && self.plan.is_plain() && plain(self.prev) && plain(self.curr)
     }
 }
 

@@ -1,7 +1,10 @@
 //! The render plans a runner keeps beside its two draw lists.
 
+use game::d3::DrawList3d;
 use game::{DrawList, Game, RenderPlan};
 use render::compose::GameFrame;
+
+static EMPTY_3D: DrawList3d = DrawList3d::EMPTY;
 
 /// The previous and the current tick's render plans, kept exactly as a runner keeps its `prev` and `curr` draw
 /// lists (render contract, Fixed rule 1), so the renderer can pair a target's own list across ticks.
@@ -35,6 +38,8 @@ impl Plans {
         GameFrame {
             prev: lists[0],
             curr: lists[1],
+            prev_3d: &EMPTY_3D,
+            curr_3d: &EMPTY_3D,
             prev_plan: &self.prev,
             plan: &self.curr,
             view,

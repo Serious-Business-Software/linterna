@@ -12684,3 +12684,15 @@ First failing test: `crates/render_core/tests/mesh3d_gen.rs` (`CARGO_INCREMENTAL
 Results: `CARGO_INCREMENTAL=0 cargo test -p render_core -p port --features d3` passed (`port`: 21 passed across 6 test binaries; `render_core`: 11 passed across 5 test binaries including `mesh3d_gen`), `CARGO_INCREMENTAL=0 cargo test -p render_core -p port` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed with 0 warnings, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 276 lines (`mesh3d_gen.rs` +270, `port/src/lib.rs` +4, `render_core/src/lib.rs` +2).
 
 Gate flags: `--allow-protected-edits crates/render_core/Cargo.toml --allow-protected-edits crates/render_core/tests/mesh3d_gen.rs` (`Cargo.toml` adds `[features] d3 = []`; `mesh3d_gen.rs` uses `#![cfg(feature = "d3")]`).
+
+## [R3-4] Add camera-relative Frame3d interpolation and GameFrame 3D lists
+
+Plan: wire `prev_3d` and `curr_3d` (`&'a DrawList3d`) onto `GameFrame<'a>` in `crates/render_core/src/game_frame.rs` (adding `still_3d`, `has_3d`, updating `still` and `is_legacy` to require `!self.has_3d()`), update `Plans::frame` in `crates/runtime/src/plans.rs` to pass `&DrawList3d::EMPTY`, and add `#[cfg(feature = "d3")] pub mod frame3d;` in `crates/render_core/src/lib.rs` + `crates/render_core/src/frame3d.rs` (`Instance3d`, `BillboardInstance3d`, `LightsUniform3d`, `EnvUniform3d`, `Frame3d`, `build_frame_3d`, `build_frames_3d`) computing camera-relative positions in `i64` Q48.16 via `WorldPos3::delta_raw` before `f64`/`f32` conversion, interpolating `(id, discriminant)` pairs via shortest-arc slerp, sorting transparent/billboard draws back-to-front by `cam_space_z`, and supporting split-screen camera viewports.
+
+Hypothesis: none.
+
+First failing test: `crates/render_core/tests/frame3d_interp.rs` (`CARGO_INCREMENTAL=0 cargo test -p render_core --features d3 --test frame3d_interp`), failing to compile on `feat/3d-roadmap` (`8f027cc7`) with exit code 101 (`error[E0432]: unresolved import render_core::frame3d`, `error[E0599]: no method named has_3d`, and `error[E0599]: no function or associated item named still_3d`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core -p port --features d3` passed (`port`: 21 passed across 6 test binaries; `render_core`: 12 passed across 6 test binaries including 3 in `frame3d_interp`), `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p render_core -p port` passed, `cargo check --workspace --all-targets` passed, `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p render_core -p port --features d3 --lib --test frame3d_interp -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 298 lines (`frame3d.rs` +260, `game_frame.rs` +29/-2, `lib.rs` +2, `plans.rs` +5).
+
+Gate flags: `--allow-protected-edits crates/render_core/tests/frame3d_interp.rs` (`frame3d_interp.rs` uses `#![cfg(feature = "d3")]`).

@@ -1,0 +1,260 @@
+//! Camera-relative 3D frame interpolation.
+
+use fixed::{Fx, QuatFx, Vec3Fx, WorldPos3};
+use game::Color;
+use game::d3::*;
+use std::collections::HashMap;
+use std::mem::{Discriminant, discriminant};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DrawKind3d {
+    Primitive(Primitive3d),
+    Mesh {
+        mesh: Mesh3dId,
+        submesh: Option<u16>,
+    },
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Instance3d {
+    pub draw_id: u32,
+    pub item_index: u32,
+    pub kind: DrawKind3d,
+    pub cam_rel_pos: [f32; 3],
+    pub rot: [f32; 4],
+    pub scale: [f32; 3],
+    pub material: Material3d,
+    pub cast_shadows: bool,
+    pub cam_space_z: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BillboardInstance3d {
+    pub draw_id: u32,
+    pub item_index: u32,
+    pub cam_rel_pos: [f32; 3],
+    pub size: [f32; 2],
+    pub cam_space_z: f32,
+}
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LightsUniform3d(pub Vec<(u32, [f32; 3])>);
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EnvUniform3d(pub Environment3d);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Frame3d {
+    pub viewport_px: [u32; 4],
+    pub camera_view_proj: [[f32; 4]; 4],
+    pub camera_rot: [[f32; 4]; 4],
+    pub opaque_draws: Vec<Instance3d>,
+    pub transparent_draws: Vec<Instance3d>,
+    pub billboards: Vec<BillboardInstance3d>,
+    pub lights: LightsUniform3d,
+    pub env: EnvUniform3d,
+}
+
+fn fx_f(v: Fx) -> f32 {
+    v.0 as f32 / 65536.0
+}
+fn vec_f(v: Vec3Fx) -> [f32; 3] {
+    [fx_f(v.x), fx_f(v.y), fx_f(v.z)]
+}
+fn quat_f(q: QuatFx) -> [f32; 4] {
+    q.components_q30().map(|c| c as f32 / 1_073_741_824.0)
+}
+fn rel_lerp(pe: WorldPos3, pp: WorldPos3, ce: WorldPos3, cp: WorldPos3, t: f32) -> [f32; 3] {
+    let (pr, cr, td) = (pe.delta_raw(pp), ce.delta_raw(cp), f64::from(t));
+    [0, 1, 2].map(|i| (((1.0 - td) * pr[i] as f64 + td * cr[i] as f64) / 65536.0) as f32)
+}
+fn slerp_f(a: [f32; 4], mut b: [f32; 4], t: f32) -> [f32; 4] {
+    let mut dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+    if dot < 0.0 {
+        (b, dot) = ([-b[0], -b[1], -b[2], -b[3]], -dot);
+    }
+    let out = if dot > 0.9995 {
+        [0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t)
+    } else {
+        let th = dot.clamp(-1.0, 1.0).acos();
+        let (wa, wb) = (((1.0 - t) * th).sin() / th.sin(), (t * th).sin() / th.sin());
+        [0, 1, 2, 3].map(|i| a[i] * wa + b[i] * wb)
+    };
+    let l = out.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-8);
+    out.map(|v| v / l)
+}
+fn quat_mat([x, y, z, w]: [f32; 4]) -> [[f32; 4]; 4] {
+    let (x2, y2, z2) = (x * 2.0, y * 2.0, z * 2.0);
+    let [xx, yy, zz, xy, xz, yz, wx, wy, wz] = [
+        x * x2,
+        y * y2,
+        z * z2,
+        x * y2,
+        x * z2,
+        y * z2,
+        w * x2,
+        w * y2,
+        w * z2,
+    ];
+    [
+        [1.0 - yy - zz, xy + wz, xz - wy, 0.0],
+        [xy - wz, 1.0 - xx - zz, yz + wx, 0.0],
+        [xz + wy, yz - wx, 1.0 - xx - yy, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+fn proj_mat(proj: Projection3d, aspect: f32) -> [[f32; 4]; 4] {
+    use Projection3d::*;
+    let (asp, mut m) = (aspect.max(1e-3), [[0.0f32; 4]; 4]);
+    match proj {
+        Perspective { fov_y, near, far } => {
+            let fov = (fov_y.bits() as f64 / 4_294_967_296.0) * std::f64::consts::PI;
+            let (f, n) = ((1.0 / fov.tan()) as f32, fx_f(near).max(1e-3));
+            let d = n - fx_f(far).max(n + 1e-2);
+            (m[0][0], m[1][1], m[2][2], m[2][3], m[3][2]) =
+                (f / asp, f, (n - d) / d, -1.0, n * (n - d) / d);
+        }
+        Orthographic {
+            half_height,
+            near,
+            far,
+        } => {
+            let (hh, n) = (fx_f(half_height).max(1e-3), fx_f(near));
+            let d = n - fx_f(far).max(n + 1e-2);
+            (m[0][0], m[1][1], m[2][2], m[3][2], m[3][3]) =
+                (1.0 / (hh * asp), 1.0 / hh, 1.0 / d, n / d, 1.0);
+        }
+    }
+    m
+}
+fn geom(it: &DrawItem3d) -> Option<(DrawKind3d, Pose3d, Vec3Fx, Material3d, bool)> {
+    use DrawItem3d::{Mesh, Primitive};
+    use DrawKind3d as K;
+    let d = Material3d::pbr(Color::White);
+    match *it {
+        Primitive {
+            pose: p,
+            scale: s,
+            shape: h,
+            material: m,
+            cast_shadows: c,
+        } => Some((K::Primitive(h), p, s, m, c)),
+        Mesh {
+            pose: p,
+            scale: s,
+            mesh,
+            submesh,
+            material_override: o,
+            cast_shadows: c,
+        } => Some((K::Mesh { mesh, submesh }, p, s, o.unwrap_or(d), c)),
+        _ => None,
+    }
+}
+fn lpos(it: &DrawItem3d) -> Option<WorldPos3> {
+    match *it {
+        DrawItem3d::Light {
+            kind: Light3dKind::Point { pos, .. } | Light3dKind::Spot { pos, .. },
+            ..
+        } => Some(pos),
+        _ => None,
+    }
+}
+fn build_one(
+    [pl, cl]: [&DrawList3d; 2],
+    [pc, cc]: [Camera3d; 2],
+    vp: [u32; 4],
+    (t, asp): (f32, f32),
+) -> Frame3d {
+    let (t, pe, ce) = (t.clamp(0.0, 1.0), pc.eye, cc.eye);
+    let cam_q = slerp_f(quat_f(pc.orientation), quat_f(cc.orientation), t);
+    let view = quat_mat([-cam_q[0], -cam_q[1], -cam_q[2], cam_q[3]]);
+    let proj = proj_mat(cc.projection, asp);
+    let camera_view_proj =
+        [0, 1, 2, 3].map(|c| [0, 1, 2, 3].map(|r| (0..4).map(|k| proj[k][r] * view[c][k]).sum()));
+    let cz = |p: [f32; 3]| view[0][2] * p[0] + view[1][2] * p[1] + view[2][2] * p[2];
+    let mut pmap: HashMap<(u32, Discriminant<DrawItem3d>), &DrawItem3d> = HashMap::new();
+    for (id, _, it) in pl.items() {
+        pmap.entry((*id, discriminant(it))).or_insert(it);
+    }
+    let (mut opaque_draws, mut transparent_draws, mut billboards, mut lights) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (idx, (id, snap, item)) in cl.items().iter().enumerate() {
+        let item_index = idx as u32;
+        let p_it = (!snap)
+            .then(|| pmap.get(&(*id, discriminant(item))).copied())
+            .flatten();
+        if let Some((kind, pose, sc, material, cast_shadows)) = geom(item) {
+            let (pp, pr, ps) = p_it.and_then(geom).map_or(
+                (pose.pos, quat_f(pose.rot), vec_f(sc)),
+                |(_, p, s, _, _)| (p.pos, quat_f(p.rot), vec_f(s)),
+            );
+            let cam_rel_pos = rel_lerp(pe, pp, ce, pose.pos, t);
+            let (rot, cs) = (slerp_f(pr, quat_f(pose.rot), t), vec_f(sc));
+            let scale = [0, 1, 2].map(|k| ps[k] + (cs[k] - ps[k]) * t);
+            let dst = if material.alpha_mode == AlphaMode3d::Blend {
+                &mut transparent_draws
+            } else {
+                &mut opaque_draws
+            };
+            dst.push(Instance3d {
+                draw_id: *id,
+                item_index,
+                kind,
+                cam_rel_pos,
+                rot,
+                scale,
+                material,
+                cast_shadows,
+                cam_space_z: cz(cam_rel_pos),
+            });
+        } else if let DrawItem3d::Billboard { pos, size, .. } = *item {
+            let cs = [fx_f(size.x), fx_f(size.y)];
+            let (pp, ps) = p_it.map_or((pos, cs), |it| match *it {
+                DrawItem3d::Billboard {
+                    pos: p, size: s, ..
+                } => (p, [fx_f(s.x), fx_f(s.y)]),
+                _ => (pos, cs),
+            });
+            let cam_rel_pos = rel_lerp(pe, pp, ce, pos, t);
+            let size = [0, 1].map(|k| ps[k] + (cs[k] - ps[k]) * t);
+            billboards.push(BillboardInstance3d {
+                draw_id: *id,
+                item_index,
+                cam_rel_pos,
+                size,
+                cam_space_z: cz(cam_rel_pos),
+            });
+        } else if let Some(cp) = lpos(item) {
+            let pp = p_it.and_then(lpos).unwrap_or(cp);
+            lights.push((item_index, rel_lerp(pe, pp, ce, cp, t)));
+        }
+    }
+    transparent_draws.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));
+    billboards.sort_by(|a, b| a.cam_space_z.total_cmp(&b.cam_space_z));
+    Frame3d {
+        viewport_px: vp,
+        camera_view_proj,
+        camera_rot: quat_mat(cam_q),
+        opaque_draws,
+        transparent_draws,
+        billboards,
+        lights: LightsUniform3d(lights),
+        env: EnvUniform3d(cl.environment()),
+    }
+}
+
+pub fn build_frame_3d(p: &DrawList3d, c: &DrawList3d, alpha: f32, asp: f32) -> Option<Frame3d> {
+    let cc = *c.cameras().first()?;
+    let pc = p.cameras().first().copied().unwrap_or(cc);
+    Some(build_one([p, c], [pc, cc], [0, 0, 1, 1], (alpha, asp)))
+}
+pub fn build_frames_3d(p: &DrawList3d, c: &DrawList3d, alpha: f32, sz: [u32; 2]) -> Vec<Frame3d> {
+    if sz[0] == 0 || sz[1] == 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (i, cc) in c.cameras().iter().enumerate() {
+        if let Some(vp) = cc.viewport.pixels(sz) {
+            let pc = p.cameras().get(i).copied().unwrap_or(*cc);
+            let a = vp[2] as f32 / vp[3] as f32;
+            out.push(build_one([p, c], [pc, *cc], vp, (alpha, a)));
+        }
+    }
+    out
+}

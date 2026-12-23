@@ -6,6 +6,8 @@
 pub mod atlas_page;
 pub mod draw_list;
 pub mod frame;
+#[cfg(feature = "d3")]
+pub mod frame3d;
 pub mod game_frame;
 pub mod image;
 pub mod instance;
