@@ -1,8 +1,9 @@
 use crate::accessor::ParsedGlb;
-use crate::schema::JsonDecimal;
+use crate::schema::{GlbTextureInfo, JsonDecimal};
 use crate::wire::Asset3dError;
-use fixed::Fx;
+use fixed::{Fx, Vec2Fx};
 use game::Rgba;
+use game::d3::AlphaMode3d;
 
 const CORE_EXTS: [&str; 3] = [
     "KHR_materials_emissive_strength",
@@ -135,4 +136,188 @@ pub fn extract_textures_and_diagnostics(
         textures.push(decode_png(&glb.bin[s..s + bv.byte_length as usize])?);
     }
     Ok((textures, diag))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UvTransform3d {
+    pub offset: Vec2Fx,
+    pub scale: Vec2Fx,
+    pub rotation: Fx,
+    pub tex_coord: u32,
+}
+
+impl Default for UvTransform3d {
+    fn default() -> Self {
+        Self {
+            offset: Vec2Fx::ZERO,
+            scale: Vec2Fx::new(Fx::ONE, Fx::ONE),
+            rotation: Fx::ZERO,
+            tex_coord: 0,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MaterialAsset3d {
+    pub base_color: Rgba,
+    pub metallic: u8,
+    pub roughness: u8,
+    pub emissive: Rgba,
+    pub emissive_strength: Fx,
+    pub alpha_mode: AlphaMode3d,
+    pub double_sided: bool,
+    pub unlit: bool,
+    pub uv_transform: UvTransform3d,
+    pub base_color_tex: Option<u32>,
+    pub normal_tex: Option<u32>,
+    pub metallic_roughness_tex: Option<u32>,
+    pub occlusion_tex: Option<u32>,
+    pub emissive_tex: Option<u32>,
+}
+
+fn tex_source(
+    glb: &ParsedGlb<'_>,
+    info: Option<&GlbTextureInfo>,
+) -> Result<Option<u32>, Asset3dError> {
+    let Some(t) = info else { return Ok(None) };
+    let tex = glb
+        .root
+        .textures
+        .get(t.index as usize)
+        .ok_or(Asset3dError::IndexOutOfBounds)?;
+    let Some(src) = tex.source else {
+        return Ok(None);
+    };
+    if src as usize >= glb.root.images.len() {
+        return Err(Asset3dError::IndexOutOfBounds);
+    }
+    Ok(Some(src))
+}
+
+fn parse_uv(info: Option<&GlbTextureInfo>) -> Result<UvTransform3d, Asset3dError> {
+    let Some(t) = info else {
+        return Ok(UvTransform3d::default());
+    };
+    let Some(xt) = t
+        .extensions
+        .as_ref()
+        .and_then(|e| e.texture_transform.as_ref())
+    else {
+        return Ok(UvTransform3d {
+            tex_coord: t.tex_coord,
+            ..UvTransform3d::default()
+        });
+    };
+    let offset = match &xt.offset {
+        Some(v) => Vec2Fx::new(v[0].to_fx()?, v[1].to_fx()?),
+        None => Vec2Fx::ZERO,
+    };
+    let scale = match &xt.scale {
+        Some(v) => Vec2Fx::new(v[0].to_fx()?, v[1].to_fx()?),
+        None => Vec2Fx::new(Fx::ONE, Fx::ONE),
+    };
+    let rotation = xt
+        .rotation
+        .as_ref()
+        .map(|r| r.to_fx())
+        .transpose()?
+        .unwrap_or(Fx::ZERO);
+    Ok(UvTransform3d {
+        offset,
+        scale,
+        rotation,
+        tex_coord: xt.tex_coord.unwrap_or(t.tex_coord),
+    })
+}
+
+pub fn extract_materials(glb: &ParsedGlb<'_>) -> Result<Vec<MaterialAsset3d>, Asset3dError> {
+    let mut mats = Vec::with_capacity(glb.root.materials.len());
+    for m in &glb.root.materials {
+        let pbr = m.pbr_metallic_roughness.as_ref();
+        let base_color = match pbr.and_then(|p| p.base_color_factor.as_ref()) {
+            Some(c) => Rgba::new(
+                unorm8(&c[0])?,
+                unorm8(&c[1])?,
+                unorm8(&c[2])?,
+                unorm8(&c[3])?,
+            ),
+            None => Rgba::new(255, 255, 255, 255),
+        };
+        let metallic = pbr
+            .and_then(|p| p.metallic_factor.as_ref())
+            .map(unorm8)
+            .transpose()?
+            .unwrap_or(255);
+        let roughness = pbr
+            .and_then(|p| p.roughness_factor.as_ref())
+            .map(unorm8)
+            .transpose()?
+            .unwrap_or(255);
+        let emissive = match &m.emissive_factor {
+            Some(c) => Rgba::new(unorm8(&c[0])?, unorm8(&c[1])?, unorm8(&c[2])?, 255),
+            None => Rgba::new(0, 0, 0, 255),
+        };
+        let emissive_strength = m
+            .extensions
+            .as_ref()
+            .and_then(|e| e.emissive_strength.as_ref())
+            .and_then(|s| s.emissive_strength.as_ref())
+            .map(|x| x.to_fx())
+            .transpose()?
+            .unwrap_or(Fx::ONE);
+        let alpha_mode = match m.alpha_mode.as_deref() {
+            Some("MASK") => AlphaMode3d::Mask {
+                cutoff: m
+                    .alpha_cutoff
+                    .as_ref()
+                    .map(unorm8)
+                    .transpose()?
+                    .unwrap_or(128),
+            },
+            Some("BLEND") => AlphaMode3d::Blend,
+            _ => AlphaMode3d::Opaque,
+        };
+        let base_info = pbr.and_then(|p| p.base_color_texture.as_ref());
+        let uv_info = base_info.or(m.normal_texture.as_ref());
+        mats.push(MaterialAsset3d {
+            base_color,
+            metallic,
+            roughness,
+            emissive,
+            emissive_strength,
+            alpha_mode,
+            double_sided: m.double_sided,
+            unlit: m
+                .extensions
+                .as_ref()
+                .and_then(|e| e.unlit.as_ref())
+                .is_some(),
+            uv_transform: parse_uv(uv_info)?,
+            base_color_tex: tex_source(glb, base_info)?,
+            normal_tex: tex_source(glb, m.normal_texture.as_ref())?,
+            metallic_roughness_tex: tex_source(
+                glb,
+                pbr.and_then(|p| p.metallic_roughness_texture.as_ref()),
+            )?,
+            occlusion_tex: tex_source(glb, m.occlusion_texture.as_ref())?,
+            emissive_tex: tex_source(glb, m.emissive_texture.as_ref())?,
+        });
+    }
+    Ok(mats)
+}
+
+pub fn extract_materials_and_diagnostics(
+    glb: &ParsedGlb<'_>,
+    strict_extensions: bool,
+) -> Result<
+    (
+        Vec<MaterialAsset3d>,
+        Vec<DecodedTexture3d>,
+        ImportDiagnostics,
+    ),
+    Asset3dError,
+> {
+    let (textures, diag) = extract_textures_and_diagnostics(glb, strict_extensions)?;
+    let mats = extract_materials(glb)?;
+    Ok((mats, textures, diag))
 }

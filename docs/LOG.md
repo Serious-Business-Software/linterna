@@ -13110,6 +13110,18 @@ Results: `cargo test -p assets3d --locked` (`8 passed; 0 failed`), `cargo test -
 
 Gate flags: none.
 
+### [A3-3b] Extract float-free PBR materials and KHR_texture_transform
+
+Implemented metallic-roughness PBR material and UV transform extraction in `crates/assets3d`:
+- `crates/assets3d/src/material.rs` & `crates/assets3d/src/lib.rs`: added `UvTransform3d`, `MaterialAsset3d`, `extract_materials`, and `extract_materials_and_diagnostics` decoding `pbrMetallicRoughness`, `normalTexture`, `metallicRoughnessTexture`, `occlusionTexture`, `emissiveTexture`, `alphaMode`/`alphaCutoff`, `KHR_materials_emissive_strength`, `KHR_materials_unlit`, and `KHR_texture_transform` in float-free `Rgba`, `u8`, `Fx`, and `Vec2Fx` values.
+- `crates/assets3d/tests/materials_and_textures.rs`: tests PBR factor conversion, `MASK` cutoff, `KHR_materials_emissive_strength`, `KHR_texture_transform`, PNG texture binding indices, strict-mode extension rejection, and corrupt PNG failure.
+
+Red check before implementation on `d4c52fb0`: `cargo test -p assets3d --test materials_and_textures` failed on missing `extract_materials_and_diagnostics`.
+
+Results: `cargo test -p assets3d --locked` (`9 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo fmt --all -- --check` all passed. Non-test `.rs` diff vs `d4c52fb0` is 192 changed lines (`material.rs` +187/-2, `lib.rs` +2/-1), with zero `f32`/`f64` tokens and zero `macro_rules!`.
+
+Gate flags: none.
+
 
 
 

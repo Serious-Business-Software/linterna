@@ -14,7 +14,8 @@ pub use extract::{
 };
 pub use forward::{AuthoredForward, decompose_node_matrix, node_local_trs, resolve_forward};
 pub use material::{
-    DecodedTexture3d, ImportDiagnostics, PunctualLightAsset3d, extract_textures_and_diagnostics,
+    DecodedTexture3d, ImportDiagnostics, MaterialAsset3d, PunctualLightAsset3d, UvTransform3d,
+    extract_materials, extract_materials_and_diagnostics, extract_textures_and_diagnostics,
 };
 pub use schema::*;
 pub use validate::parse_and_validate_glb;
