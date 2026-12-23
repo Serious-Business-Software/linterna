@@ -30,6 +30,7 @@ pub mod replay;
 pub mod repro;
 pub mod save;
 pub mod screen;
+pub mod serde_3d;
 pub mod serde_fx;
 pub mod serde_pos;
 pub mod session;
@@ -70,6 +71,9 @@ pub use particles::{Emitter, EmitterConfig, Particle, ParticleShape};
 pub use platformer::{Jump, JumpConfig, JumpStep};
 pub use render::{RenderPlan, ShaderSource};
 pub use screen::{Placement, Screen, ScreenAlign, ScreenFit, ScreenSetup, ScreenView};
+pub use serde_3d::{
+    QuatFxSchema, Vec3FxSchema, WorldPos3Schema, serde_pos3, serde_quat, serde_vec3,
+};
 pub use shake::ScreenShake;
 pub use shell::{RunEnd, SaveSlot, Settings, Shell, ShellPhase};
 pub use signal::{Signal, SignalKind};

@@ -172,6 +172,8 @@ mod scene_transitions;
 mod screen_shake;
 #[path = "../screens_place_exactly.rs"]
 mod screens_place_exactly;
+#[path = "../serde_3d.rs"]
+mod serde_3d;
 #[path = "../serde_fx.rs"]
 mod serde_fx;
 #[path = "../serde_pos_compat.rs"]

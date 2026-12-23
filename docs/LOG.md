@@ -12636,3 +12636,15 @@ First failing test: `crates/fixed/tests/ieee754.rs` (`CARGO_INCREMENTAL=0 cargo 
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p fixed -p geom` passed (`102 passed; 0 failed` in `fixed_tests`, `2 passed; 0 failed` in `fixed` doctests, `9 passed; 0 failed` in `geom_tests`); `cargo clippy -p fixed --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 168 lines (`ieee754.rs` +163, `lib.rs` +5).
 
 Gate flags: none (the harness pair line in `crates/fixed/tests/suite/main.rs` needs none).
+
+## [R3-0] Add serde helpers for WorldPos3, Vec3Fx and QuatFx
+
+Plan: add `crates/game/src/serde_3d.rs` with `serde_pos3` (`{ "chunk": [x, y, z], "local": [x, y, z] }` raw `i32` locals, calling `.rebase()` on deserialize), `serde_vec3` (`[x, y, z]` raw `i32`s), `serde_quat` (`[x, y, z, w]` raw Q2.30 `i32`s validated via `QuatFx::from_q30_exact`), and JSON schema structs `WorldPos3Schema`, `Vec3FxSchema`, and `QuatFxSchema`; expose `pub mod serde_3d;` and re-export the helpers and schemas from `crates/game/src/lib.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/game/tests/serde_3d.rs` (`CARGO_INCREMENTAL=0 cargo test -p game --test game_tests -- serde_3d::`), failing to compile on `feat/3d-roadmap` (`f244b4a0c963`) with `error[E0432]: unresolved imports game::QuatFxSchema, game::Vec3FxSchema, game::WorldPos3Schema` and `error[E0433]: cannot find serde_pos3 / serde_vec3 / serde_quat in game`.
+
+Results: `CARGO_INCREMENTAL=0 cargo test -p game` passed (`574 passed; 0 failed` in `game_tests`, `5 passed; 0 failed` in `game` doctests); `cargo clippy -p game --all-targets -- -D warnings` passed with 0 warnings; `cargo fmt --all -- --check` exited 0. Non-test source diff is 113 lines (`serde_3d.rs` +109, `lib.rs` +4).
+
+Gate flags: none (the harness pair line in `crates/game/tests/suite/main.rs` needs none).
