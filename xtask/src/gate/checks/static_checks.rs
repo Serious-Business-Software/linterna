@@ -461,12 +461,27 @@ pub fn minimal_feature_failures_with_target(root: &Path, target: Option<&Path>) 
 
 /// Crates scanned whole for floats: the numbers, the simulation, every crate holding simulation geometry
 /// (fixed rule 1 of the shapes and maps contract), the pure rollback netcode core (rollback netcode
-/// decision 11), skeletal animation (skeletal animation contract, rule 7), and design by goals' statistics and
-/// search (design-by-goals decision 9), and runtime content packs and the mod host (mods and runtime content contract,
-/// rules 21 and 23).
-const FLOAT_FREE_CRATES: [&str; 11] = [
-    "fixed", "sim", "geom", "physics", "nav", "world", "netplay", "skel", "goals", "content",
+/// decision 11), skeletal animation (skeletal animation contract, rule 7), design by goals' statistics and
+/// search (design-by-goals decision 9), runtime content packs and the mod host (mods and runtime content contract,
+/// rules 21 and 23), and the six 3D simulation crates (`scene3d`, `assets3d`, `geom3d`, `physics3d`, `skel3d`, `nav3d`).
+const FLOAT_FREE_CRATES: [&str; 17] = [
+    "fixed",
+    "sim",
+    "geom",
+    "physics",
+    "nav",
+    "world",
+    "netplay",
+    "skel",
+    "goals",
+    "content",
     "mods",
+    "scene3d",
+    "assets3d",
+    "geom3d",
+    "physics3d",
+    "skel3d",
+    "nav3d",
 ];
 
 pub fn float_failures(root: &Path) -> Vec<String> {

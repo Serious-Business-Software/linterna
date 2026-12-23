@@ -12908,3 +12908,11 @@ Fixed `arena_3d` movement scaling in `crates/samples/src/arena_3d.rs` by switchi
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples --all-features` passed (`51 passed; 0 failed`, including `samples_gate2_fixes::` `2 passed; 0 failed`), `cargo test -p samples` passed (`51 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p samples --all-features --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 52 lines (`crates/samples/src/arena_3d.rs` +5/-5, `crates/samples/src/tactics_25d.rs` +32/-10; 0 engine-crate lines).
 
 Gate flags: none.
+
+### Step `[D3-G]` - Pre-register 3D simulation crates in `FLOAT_FREE_CRATES`
+
+Added `"scene3d"`, `"assets3d"`, `"geom3d"`, `"physics3d"`, `"skel3d"`, and `"nav3d"` to `FLOAT_FREE_CRATES` (17 entries total) in `xtask/src/gate/checks/static_checks.rs` so all upcoming 3D simulation and asset crates are scanned for floats automatically from their first commit. Added `xtask/tests/gate_3d_sim_crates_are_float_free.rs` (wired into `xtask/tests/suite/main.rs`) and verified red failure on parent `a49f2687` (`crates/scene3d/src/lib.rs not flagged: []`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p xtask` passed (`644 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 25 lines (`xtask/src/gate/checks/static_checks.rs` +20/-5).
+
+Gate flags: none.

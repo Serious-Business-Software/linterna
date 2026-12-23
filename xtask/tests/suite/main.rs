@@ -66,6 +66,8 @@ mod downstream;
 mod fonts_committed;
 #[path = "../fonts_pack.rs"]
 mod fonts_pack;
+#[path = "../gate_3d_sim_crates_are_float_free.rs"]
+mod gate_3d_sim_crates_are_float_free;
 #[path = "../gate_all_features.rs"]
 mod gate_all_features;
 #[path = "../gate_all_features_suite.rs"]
