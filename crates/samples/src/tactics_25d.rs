@@ -49,6 +49,7 @@ pub struct Tactics25dState {
     pub cursor: [u8; 2],
     pub prev_buttons: u16,
     pub prev_mouse_buttons: u8,
+    pub last_mouse: Option<[i32; 4]>,
     pub move_cooldown: u8,
     pub turn: u32,
     pub score: u32,
@@ -184,6 +185,7 @@ impl Game for Tactics25d {
             cursor: [2, 5],
             prev_buttons: 0,
             prev_mouse_buttons: 0,
+            last_mouse: None,
             move_cooldown: 0,
             turn: 1,
             score: 0,
@@ -215,7 +217,18 @@ impl Game for Tactics25d {
             return;
         }
 
+        let mouse_pos = inputs.mouse.map(|m| {
+            [
+                m.pos.chunk[0],
+                m.pos.chunk[1],
+                m.pos.local[0].0,
+                m.pos.local[1].0,
+            ]
+        });
+        let mouse_moved = mouse_pos != state.last_mouse;
+        state.last_mouse = mouse_pos;
         if let Some(m) = inputs.mouse
+            && (mouse_moved || mouse_edge)
             && let Some((origin, ray)) = camera().view_plane_ray(m.pos, Fx::from_int(80))
             && ray.dir_q30[1] < -(1 << 22)
         {
@@ -287,6 +300,14 @@ impl Game for Tactics25d {
         h.write_u32(state.turn);
         h.write_u32(state.score);
         h.write_u32(state.won.map_or(0, |w| u32::from(w) + 1));
+        if let Some(lp) = state.last_mouse {
+            h.write_u32(1);
+            for v in lp {
+                h.write_i32(v);
+            }
+        } else {
+            h.write_u32(0);
+        }
     }
 
     fn draw_3d(state: &Self::State, out: &mut DrawList3d) {
@@ -399,16 +420,6 @@ impl Game for Tactics25d {
     }
 
     fn draw(state: &Self::State, out: &mut DrawList) {
-        out.push_in(
-            Space::Screen,
-            100,
-            false,
-            DrawItem::Rect {
-                center: WorldPos::from_units(Fx::from_int(220), Fx::from_int(38)),
-                half: Vec2Fx::new(Fx::from_int(204), Fx::from_int(26)),
-                color: Color::Rgba(Rgba::new(18, 24, 34, 195)),
-            },
-        );
         let status = match state.won {
             Some(0) => format!("CITADEL TACTICS 2.5D  VICTORY  SCORE {}", state.score),
             Some(_) => format!("CITADEL TACTICS 2.5D  DEFEAT   SCORE {}", state.score),
@@ -417,6 +428,17 @@ impl Game for Tactics25d {
                 state.turn, state.score
             ),
         };
+        let half_w = ((status.len() as i32) * 7 + 24).max(264);
+        out.push_in(
+            Space::Screen,
+            100,
+            false,
+            DrawItem::Rect {
+                center: WorldPos::from_units(Fx::from_int(16 + half_w), Fx::from_int(38)),
+                half: Vec2Fx::new(Fx::from_int(half_w), Fx::from_int(26)),
+                color: Color::Rgba(Rgba::new(18, 24, 34, 195)),
+            },
+        );
         out.push_in(
             Space::Screen,
             101,

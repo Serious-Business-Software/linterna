@@ -172,8 +172,8 @@ impl Game for Arena3d {
         let fwd = yaw_rot.rotate(Vec3Fx::NEG_Z);
         let right = yaw_rot.rotate(Vec3Fx::X);
         let speed = Fx(state.speed_q16);
-        let move_x = Fx(i32::from(p.axis[0].signum())).mul_sat(speed);
-        let move_z = Fx(i32::from(p.axis[1].signum())).mul_sat(speed);
+        let move_x = Fx::from_int(i32::from(p.axis[0].signum())).mul_sat(speed);
+        let move_z = Fx::from_int(i32::from(p.axis[1].signum())).mul_sat(speed);
         let nx = state.pos_q16[0] + right.x.mul_sat(move_x).raw() + fwd.x.mul_sat(move_z).raw();
         let nz = state.pos_q16[2] + right.z.mul_sat(move_x).raw() + fwd.z.mul_sat(move_z).raw();
         let min_b = Fx::ratio(5, 2).raw();
@@ -274,9 +274,9 @@ impl Game for Arena3d {
             sky: Sky3d::Gradient {
                 zenith: Color::Rgba(Rgba::new(42, 62, 118, 255)),
                 horizon: Color::Rgba(Rgba::new(234, 152, 98, 255)),
-                nadir: Color::Rgba(Rgba::new(52, 42, 48, 255)),
+                nadir: Color::Rgba(Rgba::new(84, 76, 88, 255)),
             },
-            ambient_intensity: Fx::ratio(2, 5),
+            ambient_intensity: Fx::ratio(11, 20),
             fog: Some(Fog3d {
                 color: Color::Rgba(Rgba::new(212, 152, 114, 255)),
                 density: Fx::ratio(1, 130),
@@ -315,7 +315,7 @@ impl Game for Arena3d {
             Material3d {
                 metallic: 64,
                 roughness: 160,
-                ..Material3d::pbr(Color::Rgba(Rgba::new(78, 86, 102, 255)))
+                ..Material3d::pbr(Color::Rgba(Rgba::new(112, 122, 140, 255)))
             },
         ];
         let cell_materials = heights
