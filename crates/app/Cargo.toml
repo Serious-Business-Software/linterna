@@ -45,7 +45,7 @@ goals = { path = "../goals" }
 goals_remote = { path = "../goals_remote" }
 lantern = { path = "../lantern", features = ["goals"], optional = true }
 physics = { path = "../physics" }
-samples = { path = "../samples", optional = true }
+samples = { path = "../samples", features = ["d3"], optional = true }
 audio = { path = "../audio" }
 runtime = { path = "../runtime", features = ["d3"] }
 skel = { path = "../skel" }

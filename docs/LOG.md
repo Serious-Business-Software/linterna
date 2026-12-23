@@ -12866,3 +12866,16 @@ First failing test: `crates/app/tests/online_window_3d_frame.rs` (`CARGO_INCREME
 Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p app -p web` passed (`app` `267 passed; 0 failed`, `web` `149 passed; 0 failed`), `cargo test -p web --features d3` passed (`149 passed; 0 failed`), `cargo test -p render_core --features d3` passed (`14 passed; 0 failed`), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo clippy --workspace --all-targets -- -D warnings` passed, `cargo clippy -p web --features d3 --all-targets -- -D warnings` passed, `cargo check -p app --no-default-features` and `cargo check -p web --target wasm32-unknown-unknown` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 281 lines (`app/Cargo.toml` +1/-1, `app/src/online_window.rs` +111/-26, `runtime/src/input_state.rs` +55, `web/src/online/play.rs` +83/-4).
 
 Gate flags: `--allow-protected-edits crates/app/Cargo.toml --allow-protected-edits crates/render_core/tests/mesh3d_gen.rs` (`runtime` `d3` feature on `app` and workspace-unified clippy `is_multiple_of` fix on line 24 of `mesh3d_gen.rs`).
+
+
+## [R3-12a] Add tactics_25d 2.5D sample game and d3 feature wiring
+
+Plan: declare `d3 = ["linterna/d3"]` (off by default) in `crates/samples/Cargo.toml` and `samples = { ..., features = ["d3"], optional = true }` in `crates/app/Cargo.toml`; add `pub mod tactics_25d` in `crates/samples/src/lib.rs`, the terraced 8x8 `TileExtrusion` + directional shadow + cylindrical `Billboard` + `ViewPlane` ray-picking `Tactics25d` game in `crates/samples/src/tactics_25d.rs`, and the `#[cfg(all(feature = "window", feature = "d3"))]` guarded binary `crates/samples/src/bin/tactics_25d.rs`.
+
+Hypothesis: none.
+
+First failing test: `crates/samples/tests/samples_25d.rs` (checked on `85b735b3`, `E0432`: unresolved import `samples::tactics_25d`).
+
+Results: `CARGO_INCREMENTAL=0 LINTERNA_NO_DEVICES=1 cargo test -p samples` passed (`48 passed; 0 failed`), `cargo test -p samples --features d3` passed (`48 passed; 0 failed`, verifying 300-tick determinism, `replay::verify`, `seek(150)`, and headless 3D `Capturer` render buckets), `cargo test -p xtask --test xtask_tests -- d3_is_opt_in::` passed (`1 passed; 0 failed`), `cargo check -p samples --no-default-features --lib --bins` and `cargo check --workspace` passed, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo clippy -p samples --features d3 --all-targets -- -D warnings` passed, and `cargo fmt --all -- --check` exited 0. Non-test source diff is 455 lines (`tactics_25d.rs` +436, `bin/tactics_25d.rs` +14, `samples/Cargo.toml` +2, `app/Cargo.toml` +1/-1, `samples/src/lib.rs` +1).
+
+Gate flags: `--allow-protected-edits crates/samples/Cargo.toml --allow-protected-edits crates/app/Cargo.toml` (`samples` opt-in `d3` feature and `app` enabling `samples/d3`).

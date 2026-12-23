@@ -12,6 +12,7 @@ pub mod skel_demo;
 pub mod skeletons;
 pub mod sprites;
 pub mod tactics;
+pub mod tactics_25d;
 pub mod tag;
 pub mod video_demo;
 pub mod videos;

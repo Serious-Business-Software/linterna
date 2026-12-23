@@ -15,6 +15,8 @@ workspace = true
 default = ["window"]
 # The bins play in a window; without it the crate is the games alone, as the web player uses them.
 window = ["linterna/window"]
+# 3D sample binaries require the 3D GPU renderer (kept off by default so 2D web builds exclude render/d3).
+d3 = ["linterna/d3"]
 
 [dependencies]
 linterna = { path = "../linterna", default-features = false, features = ["audio", "gamepad", "skel", "mods", "store"] }

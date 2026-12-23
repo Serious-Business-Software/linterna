@@ -18,6 +18,8 @@ mod platformer;
 mod portrait_ui_matches_goldens;
 #[path = "../repro_from_bug_reports.rs"]
 mod repro_from_bug_reports;
+#[path = "../samples_25d.rs"]
+mod samples_25d;
 #[path = "../skel_demo.rs"]
 mod skel_demo;
 #[path = "../skel_demo_imported.rs"]
